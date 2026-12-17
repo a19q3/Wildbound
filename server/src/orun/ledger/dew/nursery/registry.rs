@@ -1,0 +1,306 @@
+//! Global provenance and one exclusive use per individual. Only the
+//! operator's fenced ledger transaction may publish a family checkpoint.
+use super::*;
+use serde_json::{Value, json};
+
+mod transfer;
+
+// Only the individual travels. Position, current duty, water and food
+// belong to the settlement. The original birth stays independently verifiable.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+enum Portable {
+    Day {
+        trained: bool,
+        deliveries: u32,
+        spills: u32,
+    },
+    Mist,
+    Young {
+        birth: Birth,
+        taught: bool,
+        deliveries: u32,
+        spills: u32,
+    },
+    Egg(Egg),
+    Builder,
+}
+
+struct Claim {
+    asset: Uuid,
+    keeper: Uuid,
+    purpose: &'static str,
+    body: Portable,
+}
+
+impl Carrier {
+    fn claims(&self) -> Vec<Claim> {
+        let mut out = Vec::new();
+        let parent = if self.reserved() {
+            "incubation"
+        } else {
+            "home"
+        };
+        if let Some(keeper) = self.owner {
+            out.push(Claim {
+                asset: self.individual,
+                keeper,
+                purpose: if self.working { "work" } else { parent },
+                body: Portable::Day {
+                    trained: self.learned_irrigation,
+                    deliveries: self.deliveries,
+                    spills: self.spills,
+                },
+            });
+        }
+        if let Some(n) = self.nest {
+            if let Some(keeper) = n.keeper {
+                out.push(Claim {
+                    asset: n.veilmist,
+                    keeper,
+                    purpose: parent,
+                    body: Portable::Mist,
+                });
+                if let Some(egg) = n.egg {
+                    out.push(Claim {
+                        asset: egg.job,
+                        keeper,
+                        purpose: "incubation",
+                        body: Portable::Egg(egg),
+                    });
+                }
+            }
+            if let Some(y) = n.young {
+                out.push(Claim {
+                    asset: y.birth.id,
+                    keeper: y.birth.owner,
+                    purpose: if y.assigned { "work" } else { "home" },
+                    body: Portable::Young {
+                        birth: y.birth,
+                        taught: y.taught,
+                        deliveries: y.deliveries,
+                        spills: y.spills,
+                    },
+                });
+            }
+        }
+        out
+    }
+}
+
+impl Claim {
+    fn origin(&self) -> (&'static str, &'static str, Value) {
+        let species = common_net::msg::orun::species::DEWGULLET;
+        match self.body {
+            Portable::Day { .. } => ("day", species, json!({"rhythm":[0,0]})),
+            Portable::Mist => ("mist", "wildbound:veilmist", json!({"rhythm":[1,1]})),
+            Portable::Young { birth, .. } => ("young", species, json!(birth)),
+            Portable::Egg(egg) => ("egg", species, json!(egg)),
+            Portable::Builder => ("builder", "wildbound:wedgeknuckle", json!({})),
+        }
+    }
+
+    // Upgrade an older hosted checkpoint only if the original action
+    // proves the issuer and owner. Never derive ownership from the host.
+    fn evidence(&self, tx: &mut Transaction<'_>, id: &str) -> Result<String> {
+        let key = self.asset.to_string();
+        let keeper = self.keeper.to_string();
+        match self.body {
+            Portable::Day { .. } | Portable::Mist => {
+                let resource = if matches!(self.body, Portable::Mist) {
+                    "orun.001.mist"
+                } else {
+                    "orun.001.befriend"
+                };
+                let row = tx.query_one(
+                    "SELECT revision FROM orun_edits WHERE campaign=$1
+                   AND actor=$2 AND resource=$3 AND carrier_request::jsonb->>'individual'=$4",
+                    &[&id, &keeper, &resource, &key],
+                )?;
+                Ok(format!("capture:{}", row.get::<_, i64>(0)))
+            },
+            Portable::Egg(egg) => {
+                tx.query_one(
+                    "SELECT 1 FROM orun_incubations WHERE campaign=$1 AND owner_id=$2
+                   AND job=$3 AND egg=$4",
+                    &[&id, &keeper, &key, &serde_json::to_string(&egg)?],
+                )?;
+                Ok(format!("egg:{key}"))
+            },
+            Portable::Young { birth, .. } => {
+                tx.query_one(
+                    "SELECT 1 FROM orun_births WHERE campaign=$1 AND individual=$2 AND birth=$3",
+                    &[&id, &key, &serde_json::to_string(&birth)?],
+                )?;
+                Ok(format!("birth:{}", birth.egg.job))
+            },
+            Portable::Builder => {
+                let row = tx.query_one(
+                    "SELECT min(revision) FROM orun_edits WHERE campaign=$1
+                    AND actor=$2 AND resource='orun.002.pitch' HAVING count(*)>0",
+                    &[&id, &keeper],
+                )?;
+                Ok(format!("yard:{}", row.get::<_, i64>(0)))
+            },
+        }
+    }
+
+    fn persist(&self, tx: &mut Transaction<'_>, id: &str, epoch: i64, revision: i64) -> Result<()> {
+        let asset = self.asset.to_string();
+        let actor = self.keeper.to_string();
+        let (kind, species, lineage) = self.origin();
+        let lineage = lineage.to_string();
+        let digest = Sha256::digest(lineage.as_bytes());
+        let state = serde_json::to_string(&self.body)?;
+        if let Some(row) = tx.query_opt(
+            "SELECT kind,commitment,species FROM wb_origin WHERE asset=$1::text::uuid",
+            &[&asset],
+        )? {
+            if row.get::<_, &str>(0) != kind
+                || row.get::<_, &[u8]>(1) != &digest[..]
+                || row.get::<_, &str>(2) != species
+            {
+                return Err("companion ancestry mismatch".into());
+            }
+            // Travel, stable and terminal eggs cannot be resurrected by loading a save.
+            tx.query_one(
+                "UPDATE wb_assignment SET epoch=$4,
+                generation=generation+CASE WHEN purpose<>$5 THEN 1 ELSE 0 END,
+                revision=revision+CASE WHEN purpose<>$5 OR state<>$6::text::jsonb THEN 1 ELSE 0 \
+                 END,
+                receipt=CASE WHEN purpose<>$5 OR state<>$6::text::jsonb THEN $7 ELSE receipt END,
+                purpose=$5,state=$6::text::jsonb
+                WHERE asset=$1::text::uuid AND principal=$2::text::uuid AND world=$3
+                AND mode='registry' AND purpose IN ('work','home','incubation','construction')
+                AND epoch<=$4 RETURNING generation",
+                &[
+                    &asset,
+                    &actor,
+                    &id,
+                    &epoch,
+                    &self.purpose,
+                    &state,
+                    &format!("{id}:{revision}"),
+                ],
+            )?;
+        } else {
+            let event = self.evidence(tx, id)?;
+            if let Portable::Young { birth, .. } = self.body {
+                // Pre-registry homes can already contain a hatched child.
+                // Prove its original egg before consuming the reservation.
+                let job = birth.egg.job.to_string();
+                if tx
+                    .query_opt("SELECT 1 FROM wb_origin WHERE asset=$1::text::uuid", &[
+                        &job,
+                    ])?
+                    .is_none()
+                {
+                    Claim {
+                        asset: birth.egg.job,
+                        keeper: self.keeper,
+                        purpose: "incubation",
+                        body: Portable::Egg(birth.egg),
+                    }
+                    .persist(tx, id, epoch, revision)?;
+                }
+                tx.query_one(
+                    "UPDATE wb_assignment SET world=NULL,epoch=NULL,purpose='hatched',
+                    generation=generation+1,revision=revision+1,receipt=$3
+                    WHERE asset=$1::text::uuid AND world=$2 AND purpose='incubation'
+                    AND principal=$4::text::uuid AND state=$5::text::jsonb RETURNING generation",
+                    &[
+                        &job,
+                        &id,
+                        &format!("birth:{}", birth.id),
+                        &actor,
+                        &serde_json::to_string(&Portable::Egg(birth.egg))?,
+                    ],
+                )?;
+            }
+            tx.execute(
+                "INSERT INTO wb_origin(asset,kind,species,issuer,event,rules,lineage,commitment)
+                VALUES($1::text::uuid,$2,$3,$4,$5,1,$6::text::jsonb,$7)",
+                &[&asset, &kind, &species, &id, &event, &lineage, &&digest[..]],
+            )?;
+            tx.execute(
+                "INSERT INTO \
+                 wb_assignment(asset,principal,world,epoch,purpose,state,generation,revision,\
+                 receipt)
+                VALUES($1::text::uuid,$2::text::uuid,$3,$4,$5,$6::text::jsonb,1,1,$7)",
+                &[
+                    &asset,
+                    &actor,
+                    &id,
+                    &epoch,
+                    &self.purpose,
+                    &state,
+                    &format!("{id}:{event}"),
+                ],
+            )?;
+        }
+        Ok(())
+    }
+}
+
+pub(in crate::orun::ledger) fn verify(tx: &mut Transaction<'_>, id: &str) -> Result<()> {
+    tx.query_one(
+        "SELECT 1 FROM wb_home h JOIN orun_rooms r USING(campaign)
+        WHERE campaign=$1 AND r.official AND (h.family_digest IS NULL
+        OR h.family_digest=sha256(convert_to(r.dew,'UTF8')))",
+        &[&id],
+    )?;
+    Ok(())
+}
+
+pub(in crate::orun::ledger) fn builder(tx: &mut Transaction<'_>, id: &str) -> Result<()> {
+    if !id.starts_with(crate::orun::home::PREFIX) {
+        return Ok(());
+    }
+    let Some(row) = tx.query_opt(
+        "SELECT wedge_id,host,epoch,revision,yard::jsonb->>'job' IS NOT NULL
+        FROM orun_rooms WHERE campaign=$1 AND official AND wedge_id IS NOT NULL",
+        &[&id],
+    )?
+    else {
+        return Ok(());
+    };
+    Claim {
+        asset: row.get::<_, &str>(0).parse()?,
+        keeper: row.get::<_, &str>(1).parse()?,
+        purpose: if row.get(4) { "construction" } else { "home" },
+        body: Portable::Builder,
+    }
+    .persist(tx, id, row.get(2), row.get(3))
+}
+
+impl Carrier {
+    pub(in crate::orun::ledger) fn checkpoint(
+        &self,
+        tx: &mut Transaction<'_>,
+        id: &str,
+    ) -> Result<()> {
+        if !id.starts_with(crate::orun::home::PREFIX) {
+            return Ok(());
+        }
+        let row = tx.query_one(
+            "UPDATE wb_home h SET family_digest=sha256(convert_to(r.dew,'UTF8'))
+            FROM orun_rooms r WHERE h.campaign=$1 AND h.campaign=r.campaign
+            AND r.official AND r.epoch=h.generation RETURNING r.epoch,r.revision",
+            &[&id],
+        )?;
+        let claims = self.claims();
+        for claim in &claims {
+            claim.persist(tx, id, row.get(0), row.get(1))?;
+        }
+        let count: i64 = tx
+            .query_one(
+                "SELECT count(*) FROM wb_assignment JOIN wb_origin USING(asset)
+            WHERE world=$1 AND kind<>'builder'",
+                &[&id],
+            )?
+            .get(0);
+        if count != claims.len() as i64 {
+            return Err("companion missing from home checkpoint".into());
+        }
+        Ok(())
+    }
+}

@@ -1,5 +1,6 @@
 import { check, checkProof, hash, lockIdentity, nameKey, networks, secret, token } from './identity.js'
 
+import { stable, move, cancel } from './stable.js'
 import { admission, provision, setMember, wake } from './home.js'
 
 const audience='wildbound.desktop'
@@ -120,6 +121,15 @@ export function service(pool,issuer,network,registry) {
     },
     async member(input,bearer) {
       return atomic(pool,async db=>setMember(db,(await session(db,bearer)).id,network,input))
+    },
+    async stable(input,bearer) {
+      return atomic(pool,async db=>stable(db,(await session(db,bearer)).id,input))
+    },
+    async move(input,bearer) {
+      return atomic(pool,async db=>move(db,(await session(db,bearer)).id,input))
+    },
+    async cancel(input,bearer) {
+      return atomic(pool,async db=>cancel(db,(await session(db,bearer)).id,input))
     },
     async wake(input,bearer) {
       return atomic(pool,async db=>wake(db,(await session(db,bearer)).id,input))

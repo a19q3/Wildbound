@@ -73,3 +73,61 @@ CREATE TABLE IF NOT EXISTS wb_member (
 );
 ALTER TABLE wb_home ADD COLUMN IF NOT EXISTS dispatched boolean NOT NULL DEFAULT false;
 ALTER TABLE wb_ticket ADD COLUMN IF NOT EXISTS home_generation bigint;
+
+-- Only hosted workers issue these records. Provenance survives every move.
+ALTER TABLE wb_home ADD COLUMN IF NOT EXISTS settling boolean NOT NULL DEFAULT false;
+ALTER TABLE wb_home ADD COLUMN IF NOT EXISTS family_digest bytea;
+CREATE TABLE IF NOT EXISTS wb_origin (
+    asset uuid PRIMARY KEY,
+    kind text NOT NULL CHECK(kind IN ('day','mist','egg','young','builder')),
+    species text NOT NULL,
+    issuer text NOT NULL REFERENCES wb_home,
+    event text NOT NULL,
+    rules integer NOT NULL CHECK(rules>0),
+    lineage jsonb NOT NULL,
+    commitment bytea NOT NULL CHECK(octet_length(commitment)=32),
+    spore bytea UNIQUE,
+    UNIQUE(issuer,event)
+);
+-- A single row owns all purposes. World eviction never frees an assignment.
+CREATE TABLE IF NOT EXISTS wb_assignment (
+    asset uuid PRIMARY KEY REFERENCES wb_origin,
+    principal uuid NOT NULL REFERENCES wb_player,
+    mode text NOT NULL DEFAULT 'registry' CHECK(mode='registry'),
+    purpose text NOT NULL CHECK(purpose IN
+        ('home','work','incubation','hatched','travel','stable','construction')),
+    world text REFERENCES wb_home,
+    epoch bigint,
+    generation bigint NOT NULL CHECK(generation>0),
+    revision bigint NOT NULL CHECK(revision>0),
+    receipt text NOT NULL,
+    state jsonb NOT NULL,
+    CHECK ((world IS NULL)=(epoch IS NULL)),
+    CHECK ((world IS NULL)=(purpose IN ('travel','stable','hatched'))),
+    UNIQUE(asset,principal)
+);
+CREATE INDEX IF NOT EXISTS wb_assignment_world ON wb_assignment(world);
+CREATE INDEX IF NOT EXISTS wb_assignment_principal ON wb_assignment(principal);
+CREATE TABLE IF NOT EXISTS wb_transfer (
+    ticket uuid PRIMARY KEY,
+    asset uuid NOT NULL,
+    principal uuid NOT NULL,
+    expected bigint NOT NULL CHECK(expected>0),
+    source text REFERENCES wb_home,
+    destination text REFERENCES wb_home,
+    status text NOT NULL CHECK(status IN ('queued','transit','delivered','stable','rejected','cancelled')),
+    departure bigint,
+    arrival bigint,
+    water_returned smallint NOT NULL DEFAULT 0 CHECK(water_returned BETWEEN 0 AND 2),
+    reason text,
+    requested_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    FOREIGN KEY(asset,principal) REFERENCES wb_assignment(asset,principal),
+    CHECK (source IS DISTINCT FROM destination),
+    CHECK (status<>'queued' OR source IS NOT NULL),
+    CHECK (status<>'transit' OR destination IS NOT NULL),
+    CHECK ((status='delivered')=(arrival IS NOT NULL))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS wb_one_move ON wb_transfer(asset) WHERE status IN ('queued','transit');
+CREATE INDEX IF NOT EXISTS wb_transfer_history ON wb_transfer(asset,requested_at DESC,ticket DESC);
+CREATE INDEX IF NOT EXISTS wb_departures ON wb_transfer(source) WHERE status='queued';
+CREATE INDEX IF NOT EXISTS wb_arrivals ON wb_transfer(destination) WHERE status='transit';

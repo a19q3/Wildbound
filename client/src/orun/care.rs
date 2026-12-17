@@ -21,15 +21,29 @@ impl NurseryCard {
         f: Family,
         room: Snapshot,
         garden: bool,
-        owned: bool,
+        actor: Option<Uuid>,
         sneak: bool,
         trays: u8,
     ) -> Self {
+        let owned = actor.is_some() && actor == d.owner;
         let picking =
-            !garden && owned && f.keeper.is_some() && f.egg.is_none() && f.child.is_none();
-        let harvest =
-            !garden && owned && room.jug.watered == jug::ROWS && f.pods <= nursery::PANTRY - 3;
-        let (hint, action) = if d.owner.is_none() {
+            !garden && owned && f.keeper == actor && f.egg.is_none() && f.child.is_none();
+        let gardener = d.owner.or_else(|| f.child.map(|y| y.birth.owner));
+        let harvest = !garden && actor.is_some() && actor == gardener
+            && room.jug.watered == jug::ROWS && f.pods <= nursery::PANTRY - 3;
+        let (hint, action) = if sneak && harvest {
+            ("orun-nest-harvest", Some(Care::Harvest))
+        } else if !garden && let Some(y) = f.child {
+            if Some(y.birth.owner) != actor {
+                ("orun-nest-guest", None)
+            } else if y.assigned {
+                ("orun-nest-rest", Some(Care::Rest))
+            } else if y.taught {
+                ("orun-nest-resume", Some(Care::Teach))
+            } else {
+                ("orun-nest-teach", Some(Care::Teach))
+            }
+        } else if d.owner.is_none() {
             ("orun-nest-first", None)
         } else if !owned {
             ("orun-nest-guest", None)
@@ -47,18 +61,10 @@ impl NurseryCard {
             } else {
                 ("orun-nest-bond", Some(Care::Bond))
             }
-        } else if sneak && harvest {
-            ("orun-nest-harvest", Some(Care::Harvest))
         } else if f.egg.is_some() {
             ("orun-nest-busy", None)
-        } else if let Some(y) = f.child {
-            if y.assigned {
-                ("orun-nest-rest", Some(Care::Rest))
-            } else if y.taught {
-                ("orun-nest-resume", Some(Care::Teach))
-            } else {
-                ("orun-nest-teach", Some(Care::Teach))
-            }
+        } else if f.keeper.is_some() && f.keeper != actor {
+            ("orun-nest-guest", None)
         } else if f.keeper.is_none() {
             ("orun-nest-find", None)
         } else if f.pods < nursery::MEAL {
@@ -96,15 +102,15 @@ impl Client {
             return None;
         }
         let d = self.dewgullet()?;
-        let owned = self
+        let actor = self
             .uid()
             .and_then(|uid| self.player_list.get(&uid))
-            .is_some_and(|p| d.owner == Some(p.uuid));
+            .map(|p| p.uuid);
         let sneak = self
             .current::<CharacterState>()
             .is_some_and(|s| s.is_stealthy());
         Some(NurseryCard::preview(
-            d, d.family?, self.orun?, garden, owned, sneak, trays,
+            d, d.family?, self.orun?, garden, actor, sneak, trays,
         ))
     }
 
@@ -194,8 +200,8 @@ mod tests {
             family: Some(f),
             route_blocked: false,
         };
-        let preview = |f, garden, owned, sneak, trays| {
-            NurseryCard::preview(day, f, room, garden, owned, sneak, trays).action
+        let preview = |f, garden, owned: bool, sneak, trays| {
+            NurseryCard::preview(day, f, room, garden, owned.then_some(owner), sneak, trays).action
         };
         assert_eq!(preview(f, true, true, false, 0), Some(Care::Shade));
         assert_eq!(preview(f, false, true, true, 0), Some(Care::Harvest));

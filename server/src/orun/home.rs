@@ -138,7 +138,7 @@ impl Lease {
 
     pub(super) fn release(&self, tx: &mut Transaction<'_>, id: &str) -> Result<()> {
         tx.query_one(
-            "UPDATE wb_home SET phase='idle',instance=NULL,lease_until=NULL,join_until=NULL
+            "UPDATE wb_home SET phase='idle',settling=false,instance=NULL,lease_until=NULL,join_until=NULL
             WHERE campaign=$1 AND instance=$2::text::uuid AND generation=$3
               AND lease_until>clock_timestamp() RETURNING generation",
             &[&id, &self.instance.to_string(), &self.generation],

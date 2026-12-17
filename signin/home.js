@@ -2,13 +2,13 @@ import { check } from './identity.js'
 
 // Lock the world first in every control operation. Workers take the same
 // lock before changing the settlement, including on a cold restore.
-async function lock(db,campaign) {
+export async function lock(db,campaign) {
   const {rows:[home]}=await db.query(`SELECT *,lease_until>clock_timestamp() AS live
     FROM wb_home WHERE campaign=$1 FOR UPDATE`,[campaign])
   check(home)
   return home
 }
-async function role(db,home,player) {
+export async function role(db,home,player) {
   if(home.administrator===player)return 'administrator'
   const {rows:[member]}=await db.query(
     'SELECT role FROM wb_member WHERE campaign=$1 AND player=$2',[home.campaign,player])
@@ -55,9 +55,9 @@ export async function wake(db,actor,{campaign}) {
   const home=await lock(db,campaign)
   check(await role(db,home,actor)!=='visitor')
   // A second caller observes the same reservation and cannot prolong it.
-  if(!home.live){
+  if(!home.live||home.settling){
     const {rows:[next]}=await db.query(`UPDATE wb_home SET generation=generation+1,
-      instance=gen_random_uuid(),dispatched=false,phase='pending',lease_until=clock_timestamp()+interval '2 minutes',
+      instance=gen_random_uuid(),dispatched=false,settling=false,phase='pending',lease_until=clock_timestamp()+interval '2 minutes',
       join_until=NULL WHERE campaign=$1 RETURNING *`,[campaign])
     Object.assign(home,next)
   }
@@ -67,7 +67,7 @@ export async function wake(db,actor,{campaign}) {
 export async function admission(db,actor,server,campaign) {
   if(!campaign.startsWith('wb-home-'))return null
   const home=await lock(db,campaign)
-  check(home.live && home.instance===server && ['ready','active','grace'].includes(home.phase))
+  check(!home.settling && home.live && home.instance===server && ['ready','active','grace'].includes(home.phase))
   const access=await role(db,home,actor)
   check(access!=='visitor'||home.phase==='active')
   return home.generation

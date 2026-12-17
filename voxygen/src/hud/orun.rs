@@ -354,7 +354,7 @@ pub(super) fn dew_hint(
     {
         return "orun-dew-blocked";
     }
-    if let Some(f) = d.family && d.owner.is_some() && !near {
+    if let Some(f) = d.family && (d.owner.is_some() || f.child.is_some()) && !near {
         if f.egg.is_some() { return "orun-nest-timer"; }
         if let Some(y) = f.child {
             if !y.taught { return "orun-nest-born"; }

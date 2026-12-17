@@ -23,6 +23,10 @@ pub mod lod;
 pub mod login_provider;
 pub mod metrics;
 mod orun;
+
+pub fn settle_home() -> std::io::Result<()> {
+    orun::settle_home().map_err(std::io::Error::other)
+}
 pub mod persistence;
 mod pet;
 pub mod presence;

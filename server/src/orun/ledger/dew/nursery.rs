@@ -1,5 +1,6 @@
 //! A family shares one garden, one cistern and a finite pantry. Only the
 //! day keeper can start a clutch. The egg seed never goes on the wire.
+pub(in crate::orun::ledger) mod registry;
 use super::{
     Action, Carrier, Dew, Ledger, Result, Snapshot, Talk, Uuid, record_edit, snapshot,
 };
@@ -155,9 +156,13 @@ impl Carrier {
             }
             n.pods -= 1;
         }
+        // A visiting night worker may share the beds with an unclaimed
+        // day animal. Only the latter can enter the first-bond offer.
+        let day_owner = self.owner.replace(child.birth.owner);
         child.exchange(self);
         let effect = self.travel(state, dt);
         child.exchange(self);
+        self.owner = day_owner;
         n.young = Some(child);
         self.nest = Some(n);
         if departing { Some("feed") } else { effect }
@@ -174,7 +179,11 @@ impl Carrier {
             || request.install.is_some()
             || request.sequence != self.sequence
             || request.epoch != s.epoch
-            || self.owner != Some(actor)
+            || match care {
+                Care::Teach | Care::Rest => self.nest?.young?.birth.owner != actor,
+                Care::Harvest if self.owner.is_none() => self.nest?.young?.birth.owner != actor,
+                _ => self.owner != Some(actor),
+            }
         {
             return None;
         }
@@ -347,6 +356,7 @@ impl Carrier {
         id: &str,
         s: Snapshot,
     ) -> Result<bool> {
+        let hosted = id.starts_with(crate::orun::home::PREFIX);
         let created = self.nest.is_none();
         let mut n = self.nest.unwrap_or_default();
         if self.genome != [0, 0]
@@ -354,7 +364,7 @@ impl Carrier {
             || n.veilmist.is_nil()
             || n.veilmist == self.individual
             || n.pods > nursery::PANTRY
-            || n.keeper.is_some_and(|p| !n.shaded || self.owner != Some(p))
+            || n.keeper.is_some_and(|p| !n.shaded || p.is_nil() || (!hosted && self.owner != Some(p)))
             || (n.young.is_some() && n.egg.is_some())
         {
             return Err("incompatible nursery save".into());
@@ -362,17 +372,24 @@ impl Carrier {
         let mut born = false;
         if let Some(egg) = n.egg.or(n.young.map(|y| y.birth.egg)) {
             let job = egg.job.to_string();
+            // A relocated child keeps its original birth, independent of
+            // the adults now living in either garden.
+            let origin = if hosted && let Some(y) = n.young {
+                tx.query_opt("SELECT issuer FROM wb_origin WHERE asset=$1::text::uuid AND kind='young'",
+                    &[&y.birth.id.to_string()])?.map(|r| r.get::<_, String>(0))
+            } else { None };
             let row = tx.query_one(
                 "SELECT j.owner_id,j.seed,j.rules,j.finish_ms,b.birth,j.egg
                  FROM orun_incubations j LEFT JOIN orun_births b USING(campaign,job)
                  WHERE campaign=$1 AND job=$2",
-                &[&id, &job],
+                &[&origin.as_deref().unwrap_or(id), &job],
             )?;
             let owner: Uuid = row.get::<_, &str>(0).parse()?;
             if serde_json::from_str::<Egg>(row.get(5))? != egg
-                || egg.parents != [self.individual, n.veilmist]
-                || egg.rhythms != [self.genome, n.rhythm]
-                || n.keeper != Some(owner)
+                || ((!hosted || n.egg.is_some())
+                    && (egg.parents != [self.individual, n.veilmist]
+                        || egg.rhythms != [self.genome, n.rhythm]
+                        || n.keeper != Some(owner) || self.owner != Some(owner)))
                 || row.get::<_, i16>(2) != egg.rules as i16
                 || row.get::<_, i64>(3) != egg.finish_ms
             {
@@ -476,6 +493,7 @@ impl Ledger {
         let mut s = snapshot(&mut tx, &self.id)?;
         let mut next = self.dew.clone();
         if next.reconcile(&mut tx, &self.id, s)? {
+            next.checkpoint(&mut tx, &self.id)?;
             s = snapshot(&mut tx, &self.id)?;
         }
         tx.commit()?;

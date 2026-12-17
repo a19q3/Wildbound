@@ -525,9 +525,9 @@ impl Client {
             && (at_tap || (self.handle_dew(dew) && (!dew.working || sneak)))
         {
             let install = if at_tap {
-                if !self.orun_is_host || dew.owner.is_none() { return true; }
+                if !self.orun_is_host { return true; }
                 match (dew.cistern, sneak) {
-                    (None, false) => Some(true),
+                    (None, false) if dew.owner.is_some() => Some(true),
                     (Some(0), true) => Some(false),
                     _ => return true,
                 }

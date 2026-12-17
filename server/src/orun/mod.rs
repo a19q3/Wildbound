@@ -34,6 +34,22 @@ use common_net::msg::{
 };
 use common_state::State;
 use ledger::Phase;
+
+/// Short-lived operator reservation. Settle one ticket through exactly
+/// the gameplay ledger, without opening a listener or ticking production.
+pub(crate) fn settle_home() -> ledger::Result<()> {
+    let dsn = std::env::var("WILDBOUND_HOME_DATABASE")?;
+    let id = std::env::var("ORUN_CAMPAIGN")?;
+    let instance = std::env::var("WILDBOUND_HOME_INSTANCE")?.parse()?;
+    let admin = home::administrator(&dsn, &id, instance)?;
+    let profile = common_net::msg::orun_profile(id.clone());
+    let (mut store, _) = ledger::Ledger::hosted(&dsn, &profile, admin, instance)?;
+    store.move_pulse()?;
+    let mut tx = store.db.transaction()?;
+    store.home.as_ref().ok_or("missing operator lease")?.release(&mut tx, &id)?;
+    tx.commit()?;
+    Ok(())
+}
 use parking_lot::Mutex;
 use specs::{Entity, Join, WorldExt};
 use std::{
@@ -566,7 +582,7 @@ impl Room {
             (common_net::msg::orun::nursery::near(point, pos), point + Vec3::unit_z() * 1.25)
         } else if request.install.is_some() {
             use common_net::msg::orun::dew::{by_tap, tap};
-            (r.host == actor && dew.owner.is_some() && by_tap(pos), tap())
+            (r.host == actor && by_tap(pos), tap())
         } else {
             (dew.can_handle(actor) && dew.nearby(pos), dew.pos + Vec3::unit_z() * 0.8)
         };

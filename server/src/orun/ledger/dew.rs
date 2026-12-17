@@ -2,6 +2,7 @@
 //! district even when one end is outside every player's streaming radius.
 mod route;
 mod nursery;
+pub(super) use nursery::registry;
 mod schedule;
 use super::{Ledger, Result, Snapshot, Uuid, record_edit, snapshot};
 use common::orun::{self, SITES, jug};
@@ -191,7 +192,7 @@ impl Carrier {
             || self.sequence < 0
             || self
                 .cistern
-                .is_some_and(|n| n > CAPACITY || self.owner.is_none())
+                .is_some_and(|n| n > CAPACITY)
             || !self.clock.valid()
             || !self.routes.contains(0, self.cleared, self.cursor)
             || self.child_leg().is_some_and(|(_, cleared, cursor)| {
@@ -254,7 +255,7 @@ impl Carrier {
         }
         if let Some(install) = request.install {
             // Host authority is checked under the room row lock.
-            self.owner?;
+            if install { self.owner?; }
             if s.tank.is_some() { return None; }
             let result = match (install, self.cistern) {
                 (true, None) => {
@@ -292,7 +293,7 @@ impl Carrier {
     // The sluice reaches only the low bed. Both automated sources leave
     // room for every unit already reserved in the keeper's hand jug.
     fn night_water(&mut self, s: &mut Snapshot) -> Option<&'static str> {
-        if self.owner.is_none() && s.tank.is_none() {
+        if self.owner.is_none() && s.tank.is_none() && self.cistern.is_none() {
             return None;
         }
         let limit = jug::ROWS - s.jug.carried;
@@ -328,7 +329,9 @@ impl Carrier {
         self.night = night;
         // A previously watered save must still have a first delivery.
         // Let a full garden dry before an unbonded carrier pours.
-        if (self.owner.is_some() || s.tank.is_some() || self.action == Pour) && s.jug.watered > 0 {
+        if (self.owner.is_some() || self.second_action().is_some() || self.cistern.is_some()
+            || s.tank.is_some() || self.action == Pour) && s.jug.watered > 0
+        {
             self.wet = (self.wet - dt).max(0.);
             if dusk || self.wet == 0. {
                 self.wet = MOISTURE;
@@ -596,6 +599,7 @@ impl Ledger {
                 id,
                 &serde_json::to_string(&next)?,
             ])?;
+            next.checkpoint(&mut tx, id)?;
             if self.dew.cistern != next.cistern {
                 let k = world::orun_cistern::key();
                 tx.execute(

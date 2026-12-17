@@ -82,7 +82,7 @@ test('PostgreSQL sign-in, identity races, PKCE and ticket lifecycle',async t=>{
   await assert.rejects(api.verify(expired))
   const three=await login(await begin(b,other))
   assert.notEqual(one.player,three.player)
-  await t.test('two residents share a wake and tickets follow current membership and instance',async()=>{
+  await t.test('two residents share a wake and tickets follow current membership and instance',async t=>{
     async function joiner(){
       const address=makeAccount()
       membership.set(address,new Set([key1.pubkey]))
@@ -132,9 +132,14 @@ test('PostgreSQL sign-in, identity races, PKCE and ticket lifecycle',async t=>{
     await assert.rejects(wrongNetwork.wake({campaign},one.session))
     await assert.rejects(wrongIssuer.wake({campaign},three.session))
     await update("phase='idle',lease_until=NULL,instance=NULL")
+    let asset
+    await t.test('exclusive assignment, recall after expulsion and cancellation',async()=>{
+      const {stableTest}=await import('./stable.test.js')
+      asset=await stableTest(pool,api,campaign,resident,one,visitor)
+    })
     if(process.env.WILDBOUND_TEST_NATIVE==='1'){
       const {nativeHome}=await import('./native-home.js')
-      await nativeHome(pool,api,campaign,resident,spare)
+      await nativeHome(pool,api,campaign,resident,spare,asset)
     }
   })
   const name='Yarrow'+randomBytes(5).toString('hex')

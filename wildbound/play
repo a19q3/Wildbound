@@ -196,6 +196,11 @@ REPORT
     unset ORUN_DATABASE WILDBOUND_HOME_DATABASE WILDBOUND_HOME_INSTANCE
     if [[ "$1" == home ]]; then exec "$bin/keeper_account" "$@"; fi
     exec "$bin/keeper_account" ;;
+ settle-home)
+    [[ "$ORUN_CAMPAIGN" =~ ^wb-home-[a-f0-9]{32}$ ]] || exit 2
+    : "${WILDBOUND_HOME_INSTANCE:?Missing settlement reservation}"
+    : "${WILDBOUND_HOME_DATABASE:?Missing operator database}"
+    exec "$bin/wildbound-server" --settle-home ;;
  server|serve-home)
     if [[ "$1" == serve-home ]]; then
       [[ "$ORUN_CAMPAIGN" =~ ^wb-home-[a-f0-9]{32}$ ]] || exit 2
@@ -234,5 +239,5 @@ RON
       printf '(graphics: (terrain_view_distance: 5, entity_view_distance: 5))\n' >"$cfg"
     fi
     exec "$bin/wildbound" --server 127.0.0.1:24114 ;;
- *) echo 'Usage: wildbound/play {build|probe|walk|relief|inlet|family|gallery|plate|dew|nursery|ecology|colony|watershed [seed]|startup|crossing|work|chalk|recovery|routes|tank|wash|crew|account|home|solo|server|serve-home|host|visitor}' >&2; exit 2 ;;
+ *) echo 'Usage: wildbound/play {build|probe|walk|relief|inlet|family|gallery|plate|dew|nursery|ecology|colony|watershed [seed]|startup|crossing|work|chalk|recovery|routes|tank|wash|crew|account|home|solo|server|serve-home|settle-home|host|visitor}' >&2; exit 2 ;;
 esac

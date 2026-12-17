@@ -1745,7 +1745,7 @@ impl Hud {
                         let there = common::orun::local(d.pos.xy().as_::<i32>());
                         let hint = if client.at_cistern() {
                             match d.cistern {
-                                _ if d.owner.is_none() => "orun-cistern-bond",
+                                None if d.owner.is_none() => "orun-cistern-bond",
                                 _ if !client.orun_is_host => "orun-cistern-guest",
                                 None => "orun-cistern-place",
                                 Some(0) => "orun-cistern-pack",

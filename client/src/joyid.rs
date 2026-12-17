@@ -224,6 +224,21 @@ pub(crate) async fn search(actor: Uuid, name: String) -> Option<(Uuid, String)> 
 pub async fn home_command(args: &[String]) -> Option<serde_json::Value> {
     let (operation, input) = match args {
         [] => ("home", json!({})),
+        [cmd, rest @ ..] if cmd == "stable" && rest.len() <= 1 => {
+            ("stable", json!({"after":rest.first()}))
+        },
+        [cmd, ticket] if cmd == "cancel" => {
+            ("cancel", json!({"ticket":ticket.parse::<Uuid>().ok()?}))
+        },
+        [cmd, asset, expected, to, rest @ ..] if cmd == "move" && rest.len() <= 1 => {
+            let ticket = match rest.first() {
+                Some(id) => id.parse::<Uuid>().ok()?,
+                None => Uuid::new_v4(),
+            };
+            let destination = (to != "stable").then_some(to);
+            ("move", json!({"asset":asset.parse::<Uuid>().ok()?, "ticket":ticket,
+                "expected":expected, "destination":destination}))
+        },
         [wake, id] if wake == "wake" => ("wake", json!({"campaign":id})),
         [role, id, actor] if matches!(role.as_str(), "resident" | "visitor" | "remove") => {
             let player = actor.parse::<Uuid>().ok()?;

@@ -193,6 +193,7 @@ impl Ledger {
             if rows != 1 {
                 return Err("stale carrier transfer".into());
             }
+            next.checkpoint(&mut tx, &self.id)?;
             tx.commit()?;
         }
         Ok(())

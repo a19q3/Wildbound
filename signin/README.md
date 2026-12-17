@@ -44,6 +44,14 @@ The desktop calls `/v1/home`, `/v1/member` and `/v1/wake` with its JoyID session
 
 A wake reserves up to two minutes for startup. An empty ready listener waits up to 90 seconds for a member. These waits grant no production. The native worker renews its six-second lease on each heartbeat. Once the last eligible member leaves, a 90-second grace period allows a return to the current instance. After expiry the worker drains, saves its cursor and releases the lease. A replacement uses a new generation. The previous connection cannot spend, renew or close that generation.
 
+## Hosted stable
+
+The desktop calls `/v1/stable`, `/v1/move` and `/v1/cancel` through the same authenticated service. See [player commands](../README.md#move-a-companion-between-hosted-homes). Requests carry the current assignment generation as a decimal string. Only the issuer-managed ledger can register a capture or birth. The first open of an older hosted home checks the original events before registering its occupants. Keep the issuer and all hosted tables together when backing up the database.
+
+The worker can settle a ticket while serving another home. An idle world takes a short reservation and runs the native ledger without a game listener. A resident wake can replace this reservation. A live world processes one request on each heartbeat. Pinning a worker limits both roles to that campaign. Both ends must have worker coverage.
+
+The source settles its movement cursor, ends the assignment and records its departure revision with the ticket. A revoked invitation or an occupied destination slot sends the animal to the stable. The destination locks the same ticket as cancellation, checks the travelling generation and records arrival in the same transaction as the new home state. A process interruption leaves either the original request or the committed result for the next worker.
+
 ## Private Orun saves
 
 The embedded server creates a startup UUID. After the user selects Continue with JoyID, the desktop requests a ticket for that UUID and a campaign identifier derived from the permanent player ID. The server consumes the ticket and checks the returned owner against that campaign before opening the save. The display name plays no part in selecting a save.
@@ -60,6 +68,6 @@ Run the PostgreSQL tests against a disposable database whose name begins with wi
 
 The [systemd unit](deploy/wildbound-signin.service) runs Node.js 24 under the unprivileged wildbound account. Install the Node binary at `/opt/wildbound/bin/node`. The dedicated PostgreSQL 16 cluster named wildbound uses peer authentication on the local Unix socket, port 55432, with TCP disabled. The wildbound login role owns only wildbound_signin. Keep game saves in a separate database. The service discards expired requests, authorization codes, tickets and sessions every 15 minutes. Player records survive cleanup.
 
-Build the service with the locked npm install and browser build above. Publish the runtime dependencies, package metadata, index.html, signin.html, signin.css, dist/signin.js, identity.js, home.js, service.js, server.js and schema.sql in a new root-owned release directory. Point `/opt/wildbound/current` at that directory. Restart only wildbound-signin when switching releases. Keep the previous release for rollback.
+Build the service with the locked npm install and browser build above. Publish the runtime dependencies, package metadata, index.html, signin.html, signin.css, dist/signin.js, identity.js, home.js, stable.js, service.js, server.js and schema.sql in a new root-owned release directory. Point `/opt/wildbound/current` at that directory. Restart only wildbound-signin when switching releases. Keep the previous release for rollback.
 
 Use the HTTP challenge location in [the Nginx site](deploy/wildbound.conf) to provision the certificate by webroot before enabling the HTTPS block. Check the configuration with `nginx -t` before a graceful reload and after renewal. Nginx handles TLS and sends the original host over a private Unix socket. With `WILDBOUND_SIGNIN_SOCKET` set to an absolute path, the application opens no TCP listener. Keep access logging off for the sign-in site, including any outer proxy.

@@ -49,6 +49,9 @@ lazy_static::lazy_static! {
 const TPS: u64 = 30;
 
 fn main() -> io::Result<()> {
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--settle-home")) {
+        return server::settle_home();
+    }
     common_base::startup::launch("dedicated");
     #[cfg(feature = "tracy")]
     common_base::tracy_client::Client::start();

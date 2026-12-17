@@ -133,10 +133,10 @@ pub struct Family {
 impl Family {
     pub fn valid_for(self, dew: &super::dew::Dew) -> bool {
         let valid_egg = |egg: Egg| {
-            self.keeper.is_some()
-                && !egg.job.is_nil()
+            !egg.job.is_nil()
+                && egg.parents.iter().all(|id| !id.is_nil())
+                && egg.parents[0] != egg.parents[1]
                 && egg.rules == RULES
-                && egg.parents == [dew.individual, self.veilmist]
                 && egg.rhythms == [[0, 0], [1, 1]]
                 && egg.finish_ms > 0
                 && egg.revisions.iter().all(|r| *r >= 0)
@@ -146,14 +146,16 @@ impl Family {
             && self.pods <= PANTRY
             && self
                 .keeper
-                .is_none_or(|id| Some(id) == dew.owner && self.shaded)
+                .is_none_or(|id| !id.is_nil() && self.shaded)
             && self
                 .egg
-                .is_none_or(|egg| self.child.is_none() && valid_egg(egg))
+                .is_none_or(|egg| self.child.is_none() && valid_egg(egg)
+                    && self.keeper.is_some() && self.keeper == dew.owner
+                    && egg.parents == [dew.individual, self.veilmist])
             && self.child.is_none_or(|y| {
                 let b = y.birth;
                 valid_egg(b.egg)
-                    && Some(b.owner) == self.keeper
+                    && !b.owner.is_nil() && b.id != dew.individual && b.id != self.veilmist
                     && !b.id.is_nil()
                     && !b.egg.parents.contains(&b.id)
                     && b.rhythm == [0, 1]

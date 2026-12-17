@@ -33,7 +33,7 @@ fn save(tx: &mut Transaction<'_>, id: &str, yard: Option<Yard>) -> Result<()> {
             &yard.map(|y| y.worker.to_string()),
         ],
     )?;
-    Ok(())
+    super::dew::registry::builder(tx, id)
 }
 
 fn debit(y: &mut Yard, actor: Uuid, edit: Edit) -> Result<()> {

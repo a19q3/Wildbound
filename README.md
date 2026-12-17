@@ -169,6 +169,21 @@ export ORUN_CAMPAIGN='<campaign returned by home>'
 
 An administrator or resident can wake the home. Concurrent requests share one instance. Repeating the wake command reports the current phase. When the worker is ready, use Multiplayer and Continue with JoyID at the worker’s address. For a worker on this machine, run `./wildbound/play host` with the selected campaign. A visitor needs an active room. Only the administrator may assign seats or remove one with `./wildbound/play home remove "$ORUN_CAMPAIGN" '<player UUID>'`. Changes apply to live sessions, including the loss of access after removal. See the [lifecycle tests](wildbound/Orun.md#hosted-home-recovery).
 
+### Move a companion between hosted homes
+
+Use the desktop command with the same JoyID account that bonded with the animal. List companions to get the `asset` and `generation`. Pass the returned `next` UUID after `stable` to see another page. Each transfer gets a ticket. For retries you can supply your own UUID as the last argument and reuse the exact request.
+
+```sh
+./wildbound/play home stable
+./wildbound/play home move '<asset>' '<generation>' '<destination campaign>'
+./wildbound/play home move '<asset>' '<generation>' stable
+./wildbound/play home cancel '<ticket>'
+```
+
+Choose a destination **or** deposit in the stable. Run `home stable` again to see the latest outcome and current generation. You may recall your animal after losing your seat at the source. The receiving home needs a free slot and must still admit you. A Veilmist needs shade. Incubation reserves both parents and the egg. The construction worker stays with its worksite. Local campaigns have separate inventories.
+
+A queued cancellation leaves the animal at home. Cancelling in transit deposits it in the stable. A completed journey stays delivered. Training and parentage travel with the animal. Start its next job at the destination. [See recovery and ownership checks](wildbound/Orun.md#hosted-home-recovery).
+
 ### Host a local game
 
 For a dedicated room, use `./wildbound/play account` to retrieve your permanent player ID. Use a fresh campaign name and an Orun database as above.

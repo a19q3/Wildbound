@@ -252,6 +252,7 @@ impl Ledger {
             "SELECT dew,carrier_manifest,habitat,spring_sill FROM orun_rooms WHERE campaign=$1",
             &[&id],
         )?;
+        if home.is_some() { dew::registry::verify(&mut tx, &id)?; }
         let mut dew: dew::Carrier = match (
             saved.get::<_, Option<&str>>(0),
             saved.get::<_, Option<&[u8]>>(1),
@@ -300,6 +301,8 @@ impl Ledger {
         if dew.reconcile(&mut tx, &id, state)? {
             state = snapshot(&mut tx, &id)?;
         }
+        dew.checkpoint(&mut tx, &id)?;
+        dew::registry::builder(&mut tx, &id)?;
         let mut pump = pump::load(&mut tx, &id)?;
         let colony = ecology::read(saved.get(2), pump.ms)?;
         pump.colony = ecology::view(colony);
@@ -403,6 +406,7 @@ impl Ledger {
         };
         if let Some(h) = &mut self.home {
             h.draining = h.renew(&mut tx, &self.id, phase)?;
+            self.dew.checkpoint(&mut tx, &self.id)?;
         }
         tx.commit()?;
         self.sill = sill;
@@ -448,6 +452,7 @@ impl Ledger {
             ],
         )? == 1
         {
+            self.dew.checkpoint(&mut tx, &self.id)?;
             self.sill = sill;
             self.pump.joint = wash::view(sill);
             self.pump.ms = ms;

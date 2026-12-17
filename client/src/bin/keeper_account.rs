@@ -11,7 +11,8 @@ fn main() -> std::process::ExitCode {
         }
         eprintln!(
             "JoyID home request unavailable. Use home, home wake WORLD or home \
-             resident|visitor|remove WORLD PLAYER."
+             resident|visitor|remove WORLD PLAYER, home stable [AFTER], home \
+             move ASSET GENERATION WORLD|stable [TICKET] or home cancel TICKET."
         );
         return std::process::ExitCode::FAILURE;
     }

@@ -172,7 +172,10 @@ impl Worker {
                     home: store.home.clone(),
                     nursery: if store.home.as_ref().is_some_and(|h|h.draining) {
                         None
-                    } else { store.nursery_pulse()? },
+                    } else {
+                        let nursery = store.nursery_pulse()?;
+                        store.move_pulse()?.or(nursery)
+                    },
                     works: restored.is_some().then(|| store.works()).transpose()?,
                     restored,
                     pump: store.pump,
