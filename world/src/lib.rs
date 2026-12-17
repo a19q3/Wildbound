@@ -19,6 +19,7 @@ pub mod index;
 pub mod land;
 pub mod layer;
 pub mod orun;
+pub mod orun_plate;
 #[cfg(test)]
 mod shoulder_tests;
 pub mod pathfinding;

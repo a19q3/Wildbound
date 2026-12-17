@@ -17,15 +17,6 @@ use world::orun::{self as district, Overlay};
 #[ignore = "requires an X11 Vulkan display and ORUN_GALLERY_DIR"]
 fn photograph_cut() {
     let output = std::env::var_os("ORUN_GALLERY_DIR").unwrap();
-    let dir = Path::new(&output);
-    fs::create_dir_all(dir).unwrap();
-    let (_events, _runtime, mut renderer, mut data) = studio();
-    let r = &mut renderer;
-    let size = r.resolution();
-    let sky = r.create_model(&create_skybox_mesh()).unwrap();
-    // The scene is cropped to loaded chunks. No distant substitute geometry.
-    let lod = LodData::dummy(r);
-    let bindings = r.bind_globals(&data, &lod);
     let focus = gallery::cell(5).unwrap().as_::<f32>() + Vec3::unit_z();
     let front = Vec3::new(8.35, -0.24, 1.56);
     let center = Vec3::new(0.5, 0.5, 0.83);
@@ -39,6 +30,62 @@ fn photograph_cut() {
         .fold(0, |mask, i| mask | (1u64 << i));
     let widened = lane | (lane >> 4);
     let key = gallery::key();
+    capture(Path::new(&output), key, focus, &[
+        ("01-wall", 0, false, front, center, None),
+        ("02-passage", lane, false, front, center, None),
+        ("03-roof", widened, false, roof, overlook, None),
+        ("04-wash", widened, false, pocket, water, None),
+        ("05-drained", widened, true, pocket, water, None),
+        ("06-backfill", 0, false, front, center, None),
+    ]);
+}
+
+#[test]
+#[ignore = "requires an X11 Vulkan display and ORUN_PLATE_DIR"]
+fn photograph_plate() {
+    use common_net::msg::orun::pump::Plate;
+    let output = std::env::var_os("ORUN_PLATE_DIR").unwrap();
+    let focus = common::orun::world(Vec2::new(109, 391))
+        .as_::<f32>()
+        .with_z((common::orun::SEA + 24) as f32);
+    let (outside, groove) = (Vec3::new(7.3, -4.7, 5.7), Vec3::new(0.5, 0.9, 0.4));
+    let (inside, tank) = (Vec3::new(-2.8, -5.8, 3.5), Vec3::new(-6.3, -3.2, -0.2));
+    let dry = Some(Plate::default());
+    let full = Some(Plate {
+        full: true,
+        braced: false,
+    });
+    let shared = Some(Plate {
+        full: true,
+        braced: true,
+    });
+    capture(Path::new(&output), world::orun_plate::key(), focus, &[
+        ("01-level", 0, false, outside, groove, dry),
+        ("02-overflow", 0, false, outside, groove, full),
+        ("03-supported", 0, false, outside, groove, shared),
+        ("04-empty", 0, false, inside, tank, dry),
+        ("05-full", 0, false, inside, tank, full),
+        ("06-braced", 0, false, inside, tank, shared),
+    ]);
+}
+
+type View = (
+    &'static str,
+    u64,
+    bool,
+    Vec3<f32>,
+    Vec3<f32>,
+    Option<common_net::msg::orun::pump::Plate>,
+);
+fn capture(dir: &Path, key: Vec2<i32>, focus: Vec3<f32>, views: &[View]) {
+    fs::create_dir_all(dir).unwrap();
+    let (_events, _runtime, mut renderer, mut data) = studio();
+    let r = &mut renderer;
+    let size = r.resolution();
+    let sky = r.create_model(&create_skybox_mesh()).unwrap();
+    // The scene is cropped to loaded chunks. No distant substitute geometry.
+    let lod = LodData::dummy(r);
+    let bindings = r.bind_globals(&data, &lod);
     let mut grid = TerrainGrid::new(
         MapSizeLg::new(Vec2::new(7, 7)).unwrap(),
         Arc::new(TerrainChunk::water(0)),
@@ -51,14 +98,7 @@ fn photograph_cut() {
             grid.insert(k, Arc::new(chunk));
         }
     }
-    for (name, mask, diverted, eye, look) in [
-        ("01-wall", 0, false, front, center),
-        ("02-passage", lane, false, front, center),
-        ("03-roof", widened, false, roof, overlook),
-        ("04-wash", widened, false, pocket, water),
-        ("05-drained", widened, true, pocket, water),
-        ("06-backfill", 0, false, front, center),
-    ] {
+    for &(name, mask, diverted, eye, look, plate) in views {
         let overlay = Overlay {
             gallery: mask,
             diverted,
@@ -70,6 +110,11 @@ fn photograph_cut() {
                 let k = key + Vec2::new(x, y);
                 let mut chunk = grid.remove(k).unwrap();
                 district::restore(k, Arc::make_mut(&mut chunk), overlay);
+                if let Some(plate) = plate
+                    && k == world::orun_plate::key()
+                {
+                    world::orun_plate::restore(Arc::make_mut(&mut chunk), plate);
+                }
                 grid.insert(k, chunk);
             }
         }

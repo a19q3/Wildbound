@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-field="gallery">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Wildbound · 泉口侧道</title>
@@ -50,7 +50,18 @@ footer{border-top:1px solid #517075;padding-top:14px}
 <footer>使用原生区块、碰撞层对应的地形网格和水面渲染。离线取景不含玩家、HUD、植被精灵和远景地形。</footer>
 </main>
 <script>
-const views=[
+const plate=document.documentElement.dataset.field==='plate'
+if(plate){
+  document.title='Wildbound · 泵房承重试验'
+  document.querySelector('h1').textContent='泵房承重试验'
+  document.querySelector('header small').textContent='ORUN　/　A　·　PUMP HOUSE'
+}
+const views=plate?[
+  ['注水与溢流','01-level','02-overflow','空箱 · 单肋 2','满箱 · 单肋 6','从东侧看泵房。注水后，北侧的四格水进入室内蓄水箱。承重板超过限值 5，另外三格水流入南槽。'],
+  ['分担负荷','02-overflow','03-supported','单肋 6 · 溢流','双肋各 3 · 回流','保持满箱，潜行时按交互键增加第二道支撑。每条肋骨承受的重量减半，承重板回正，南槽排空。'],
+  ['蓄水箱','04-empty','05-full','空箱','满箱','从东门进屋，在铜边水箱旁按交互键注水或排水。四个水格在进水槽与蓄水箱之间移动。'],
+  ['支撑与回水','05-full','06-braced','单肋过载','双肋承重','第二道支撑启用后，承重点变为青色，水箱仍满。外侧南槽的三格水回到屋内缓冲槽。']
+]:[
   ['破壁','01-wall','02-passage','开挖前','开挖后','从闸板向西看。瞄准两根木柱间的赭色岩块，按交互键逐块开挖。中间一列打通后，两个落脚点相距七米。'],
   ['上层干路',null,'03-roof','','岩脊上方','沿西侧台阶越过泉口。石阶与下方侧道交叉，脚下仍有完整的承重石板。南侧的岩峰从芦苇池就能看到。'],
   ['涨落','04-wash','05-drained','旧道有水','引水后','从侧道往北再挖一排，露出浅水槽。调整 D 点闸板，水槽随旧道排空。水位回升时仍低于侧道地面。'],

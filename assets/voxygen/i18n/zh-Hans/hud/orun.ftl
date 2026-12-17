@@ -126,3 +126,13 @@ orun-pump-late = 关晚了。[{ $key }] 重新开阀
 orun-pump-wait = 槽底的石头静了下来……
 orun-pump-note = 温水涌上来了！[{ $key }] 记下并重启
 orun-pump-watch = 留意第三拍时碗里的水纹
+
+orun-plate-steady = A   ·   承重板平稳   /   南槽干燥
+orun-plate-spill = A   ·   承重板倾斜   /   南槽溢流
+orun-plate-meters = 单肋负荷 { $load } / { $limit }     ·     蓄水 { $water } / 4     ·     脉搏 { $tap } / 3
+orun-plate-fill = [{ $key }] 注满蓄水箱
+orun-plate-drain = [{ $key }] 排空蓄水箱
+orun-plate-brace = 潜行时按交互键，让两条肋骨分担重量
+orun-plate-unbrace = 潜行时按交互键，撤去第二道支撑
+orun-plate-guest = 房主可以操作蓄水箱
+orun-plate-watch = 沿泵房东墙查看溢流槽

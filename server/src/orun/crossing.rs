@@ -41,6 +41,7 @@ fn regenerate(state: &mut State, room: &Room) {
     for key in seam() {
         let mut chunk = district::generate(key, Default::default()).unwrap();
         district::restore(key, &mut chunk, room.overlay());
+        room.restore_plate(key, &mut chunk);
         state.insert_chunk(key, Arc::new(chunk));
     }
 }
@@ -417,7 +418,7 @@ fn copper_trough_requires_a_nearby_host_and_agrees_on_both_peers() -> Result<()>
     let first = Operate {
         expected: 0,
         epoch,
-        restart: false,
+        control: common_net::msg::orun::pump::Control::Bowl,
     };
     room.operate_pump(guest, beside, &state.terrain(), first);
     room.operate_pump(host, orun::feet(orun::SITES[0].1), &state.terrain(), first);
@@ -491,11 +492,48 @@ fn copper_trough_requires_a_nearby_host_and_agrees_on_both_peers() -> Result<()>
     assert_eq!(a.pump.unwrap().notes, 1);
     assert_eq!(a.pump, b.pump);
     assert_eq!(b.snapshot.unwrap().logs, 1);
-    assert_eq!(
-        pump::trough().xy(),
-        orun::feet(Vec3::new(109, 391, 24)).xy()
-    );
-    room.stop(18);
+    use pump::Control::{Brace, Transfer};
+    let inside = orun::feet(Vec3::new(105, 395, 24));
+    for peer in [&mut a, &mut b] {
+        peer.refresh(&state);
+    }
+    // Moving water must reach both terrain streams. A brace relieves the
+    // plate without emptying the tank. Draining alone works as well.
+    for (i, (control, load, spill)) in [
+        (Transfer, 6, true), (Brace, 3, false), (Transfer, 1, false),
+        (Brace, 2, false), (Transfer, 6, true), (Transfer, 2, false),
+    ].into_iter().enumerate() {
+        let tick = 14 + i as u64;
+        let expected = 6 + i as i64;
+        let request = Operate { epoch, expected, control };
+        room.operate_pump(host, inside, &state.terrain(), request);
+        wait_for("tank", || {
+            room.drain(&state, tick);
+            (room.0.as_ref()?.state.revision == expected + 1).then_some(())
+        });
+        state.apply_terrain_changes(|_, _| {});
+        room.publish(&state, tick);
+        for peer in [&mut a, &mut b] {
+            peer.synced(&room);
+            let pulse = peer.pump.unwrap();
+            assert_eq!((pulse.plate.load(), pulse.plate.tilted()), (load, spill));
+            assert_eq!(pulse.notes, 1);
+            peer.transfer(&state, ServerGeneral::TerrainBlockUpdates(CompressedData::compress(
+                &state.terrain_changes().modified_blocks, 1,
+            )));
+            assert!(world::orun_plate::updates(pulse.plate)
+                .all(|(p, block)| peer.view.get(p).ok() == Some(&block)));
+            let mut wet = 0;
+            for (pos, water) in pulse.plate.cells() {
+                let actual = peer.view.get(pos).unwrap().kind() == common::terrain::BlockKind::Water;
+                assert_eq!(actual, water);
+                wet += i32::from(actual);
+            }
+            assert_eq!(wet, 7);
+            assert!(peer.consistent());
+        }
+    }
+    room.stop(20);
     Ok(())
 }
 

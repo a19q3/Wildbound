@@ -14,7 +14,54 @@ pub fn trough() -> Vec3<f32> { orun::feet(Vec3::new(109, 391, 24)) + Vec3::unit_
 pub struct Operate {
     pub epoch: i64,
     pub expected: i64,
-    pub restart: bool,
+    pub control: Control,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Control {
+    Bowl,
+    Restart,
+    Transfer,
+    Brace,
+}
+
+pub fn plate() -> Vec3<f32> {
+    orun::feet(Vec3::new(103, 395, 24)) + Vec3::unit_z() * 0.85
+}
+
+impl Control {
+    pub fn target(self) -> Vec3<f32> {
+        match self {
+            Self::Bowl | Self::Restart => trough(),
+            Self::Transfer | Self::Brace => plate(),
+        }
+    }
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Plate {
+    pub full: bool,
+    pub braced: bool,
+}
+
+impl Plate {
+    pub const LIMIT: i32 = 5;
+    pub fn tank(self) -> i32 { if self.full { 4 } else { 0 } }
+    pub fn load(self) -> i32 { (2 + self.tank()) / if self.braced { 2 } else { 1 } }
+    pub fn tilted(self) -> bool { self.load() > Self::LIMIT }
+
+    /// Four units move between the header and tank. The lip transfers the
+    /// remaining three between the buffer and the outside wash groove.
+    pub fn cells(self) -> impl Iterator<Item = (Vec3<i32>, bool)> {
+        let cell = |x,y,z| orun::world(vek::Vec2::new(x,y)).with_z(orun::SEA + z);
+        (0..4).flat_map(move |n| [
+            (cell(109, 387+n, 24), !self.full),
+            (cell(101+n%2, 394+n/2, 23), self.full),
+        ]).chain((0..3).flat_map(move |n| [
+            (cell(103+n, 392, 23), !self.tilted()),
+            (cell(109, 391+n, 24), self.tilted()),
+        ]))
+    }
 }
 
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -37,6 +84,7 @@ pub struct Pulse {
     pub since: i64,
     pub stage: Stage,
     pub notes: i32,
+    pub plate: Plate,
 }
 
 impl Pulse {

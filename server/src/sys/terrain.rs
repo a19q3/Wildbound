@@ -161,6 +161,7 @@ impl<'a> System<'a> for Sys {
             if data.orun.tracks(key) {
                 let overlay = data.orun.overlay();
                 world::orun::restore(key, &mut chunk, overlay);
+                data.orun.restore_plate(key, &mut chunk);
                 tracing::info!(
                     ?key,
                     tick = data.tick.0,

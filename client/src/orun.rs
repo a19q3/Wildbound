@@ -235,6 +235,12 @@ impl Client {
         })
     }
 
+    pub fn at_plate(&self) -> bool {
+        self.orun.is_some() && self.position().is_some_and(|p| {
+            (p + Vec3::unit_z()).distance(pump::plate()) <= pump::REACH
+        })
+    }
+
     /// Interpolate the last authoritative sample for sound and the needles.
     /// A stalled stream cannot keep playing beats indefinitely.
     pub fn orun_pulse(&self) -> Option<pump::Pulse> {
@@ -348,15 +354,21 @@ impl Client {
                 return true;
             }
             Intent::Gallery(edit)
-        } else if self.at_pump() {
+        } else if self.at_pump() || self.at_plate() {
             if self.orun_is_host && self.orun_pulse().is_some()
                 && matches!(self.orun_feedback(), None | Some(Feedback::Result(_)))
             {
-                let restart = self.current::<CharacterState>().is_some_and(|s| s.is_stealthy());
+                let sneak = self.current::<CharacterState>().is_some_and(|s| s.is_stealthy());
+                let control = match (self.at_plate(), sneak) {
+                    (true, false) => pump::Control::Transfer,
+                    (true, true) => pump::Control::Brace,
+                    (false, true) => pump::Control::Restart,
+                    (false, false) => pump::Control::Bowl,
+                };
                 let _ = self.send_msg_err(ClientGeneral::OrunPump(pump::Operate {
                     expected: snapshot.revision,
                     epoch: snapshot.epoch,
-                    restart,
+                    control,
                 }));
             }
             return true;

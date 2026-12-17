@@ -18,7 +18,7 @@ The pump remains at local (112, 398), world (1136, 1137), chunk (35, 35). At vie
 
 ## Terrain recovery
 
-Room protocol 9 sends a verification plan on entry and after ledger recovery. For the version 6 map it covers 59 sets of cells in 19 chunks and takes 9,082 bytes before transport compression. Each settlement snapshot selects the expected SHA-256 digest for each set. These chunks use lossless terrain encoding so the client can check paint as well as collision. All changes still arrive through native block or chunk messages.
+Room protocol 10 sends a verification plan on entry and after ledger recovery. For the version 6 map it covers 59 sets of cells in 19 chunks and takes 9,082 bytes before transport compression. Each settlement snapshot selects the expected SHA-256 digest for each set. These chunks use lossless terrain encoding so the client can check paint as well as collision. All changes still arrive through native block or chunk messages.
 
 A mismatch pauses new settlement edits. Normal block updates have 400 ms to catch up. If a nearby loaded chunk is still wrong, the client requests it again. One repair can use one of the two request slots per tick, subject to the usual limit of twelve pending chunks. A failed request can retry after three seconds. Unloaded chunks use normal streaming. At the orchard both sides of the crossing and the route must be available. Operating the spring requires its handle and all nearby loaded reaches to match.
 
@@ -50,6 +50,14 @@ At A, stand beside the copper channel at east 109, south 391. The shelf on the e
 Open the old wash valve with Interact. Wait one beat and press Interact to close it. This prototype accepts 650–1,350 milliseconds between the two inputs at the room. Early or late closes let you reopen immediately. After a good close wait 1.5 seconds for warm water, then press Interact to record the observation and start the wheel again. Sneak and interact to reset an unfinished run. You can repeat the experiment without a timber harvest, a gallery edit or any jug water.
 
 The host handles the controls and visitors see the same result. The room saves elapsed active time, valve position and notes. The client interpolates the instruments between room samples. Turn off flashing lights in Accessibility for the still display. It keeps the pressure reading, beat markers and return colour. The wheel and bowl are instruments on the HUD. Their physical models and animal cues are still pending.
+
+## Pump house load trial
+
+Enter the east door of the pump house and stand beside the copper rim at east 103, south 395. Interact transfers four water units between the north header and the recessed tank. Sneak and interact to engage or release the second support. Visitors see the plumb bob, gauges and water changes. Only the host operates this installation.
+
+The empty assembly weighs two units. A full tank loads a single rib to six, above its local limit of five. The plate tips and the three units in the indoor buffer move to the south groove. A second rib brings the load down to three per rib, so the buffer refills even with the tank full. Draining also restores the plate. All four configurations keep seven units in the circuit. The apparatus is a closed hydraulic test with prototype weights. It has no connection to the spring, crop flow or portable jug.
+
+Room protocol 10 installs this apparatus over the existing version 6 pump floor. The room saves tank and support positions with the chunk revision. On recovery or streaming it reconstructs the same cells without migrating district terrain or prior receipts. Run `./wildbound/play plate` with X11 and Vulkan for six fixed views at `target/orun-evidence/orun/plate/index.html`.
 
 ## Spring Cut gallery
 

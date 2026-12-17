@@ -1646,7 +1646,7 @@ impl Hud {
                     .mid_top_with_margin_on(ui_widgets.window, 2.0)
                     .set(self.ids.version, ui_widgets);
 
-                if client.at_pump() && !self.show.map && !self.show.bag
+                if (client.at_pump() || client.at_plate()) && !self.show.map && !self.show.bag
                     && let Some(pulse) = client.orun_pulse()
                     && matches!(client.orun_feedback(), None | Some(client::orun::Feedback::Result(_)))
                 {
@@ -1654,7 +1654,7 @@ impl Hud {
                         .map(|key| key.display_string()).unwrap_or_default();
                     orun::instrument(ui_widgets, &self.ids, &self.fonts, i18n, pulse,
                         global_state.settings.graphics.render_mode.flashing_lights_enabled,
-                        client.orun_is_host, &binding);
+                        client.orun_is_host, client.at_plate(), &binding);
                 } else if let Some(stock) = client.orun
                     && !self.show.map
                     && !self.show.bag

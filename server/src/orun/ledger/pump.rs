@@ -1,6 +1,6 @@
 //! The room observes the two valve gestures. The client supplies no times.
 use super::{Ledger, Result, Snapshot, Uuid, record_edit, snapshot};
-use common_net::msg::orun::pump::{BEAT_MS, Operate, Pulse, Stage, Stage::*};
+use common_net::msg::orun::pump::{BEAT_MS, Control, Operate, Plate, Pulse, Stage, Stage::*};
 use std::time::Instant;
 
 const STAGES: [(&str, Stage); 7] = [
@@ -15,7 +15,7 @@ const STAGES: [(&str, Stage); 7] = [
 
 pub(super) fn load(tx: &mut postgres::Transaction<'_>, id: &str) -> Result<Pulse> {
     let row = tx.query_one(
-        "SELECT pulse_ms,pump_since,pump_stage,pump_notes FROM orun_rooms WHERE campaign=$1",
+        "SELECT pulse_ms,pump_since,pump_stage,pump_notes,tank_full,tank_braced FROM orun_rooms WHERE campaign=$1",
         &[&id],
     )?;
     let name = row.get::<_, &str>(2);
@@ -29,6 +29,7 @@ pub(super) fn load(tx: &mut postgres::Transaction<'_>, id: &str) -> Result<Pulse
         since: row.get(1),
         stage,
         notes: row.get(3),
+        plate: Plate { full: row.get(4), braced: row.get(5) },
     };
     if pulse.since < 0 || pulse.ms < pulse.since || pulse.notes < 0 {
         return Err("invalid pump reading".into());
@@ -73,15 +74,16 @@ impl Ledger {
         if self.active_at.is_none() {
             return Ok(None);
         }
-        let Some(next) = advance(
-            Pulse {
-                ms: self.pump_time(sent),
-                ..self.pump
+        let mut next = Pulse { ms: self.pump_time(sent), ..self.pump };
+        match request.control {
+            Control::Transfer => next.plate.full = !next.plate.full,
+            Control::Brace => next.plate.braced = !next.plate.braced,
+            Control::Bowl | Control::Restart => {
+                let Some(changed) = advance(next, request.control == Control::Restart)
+                    else { return Ok(None) };
+                next = changed;
             },
-            request.restart,
-        ) else {
-            return Ok(None);
-        };
+        }
         let mut tx = self.db.transaction()?;
         let actor = host.to_string();
         let id = &self.id;
@@ -103,12 +105,15 @@ impl Ledger {
             return Ok(None);
         }
         let stage = STAGES.iter().find(|(_, s)| *s == next.stage).unwrap().0;
-        let action = if next.notes > self.pump.notes {
-            "record"
-        } else {
-            stage
+        let action = match request.control {
+            Control::Transfer if next.plate.full => "fill",
+            Control::Transfer => "drain",
+            Control::Brace if next.plate.braced => "brace",
+            Control::Brace => "unbrace",
+            _ if next.notes > self.pump.notes => "record",
+            _ => stage,
         };
-        record_edit(
+        let revision = record_edit(
             &mut tx,
             id,
             &actor,
@@ -117,10 +122,19 @@ impl Ledger {
             &format!("orun.a.pump.{action}"),
             &Uuid::new_v4().to_string(),
         )?;
+        if next.plate != self.pump.plate {
+            let k = world::orun_plate::key();
+            tx.execute(
+                "INSERT INTO orun_chunks(campaign,x,y,revision) VALUES($1,$2,$3,$4)
+                 ON CONFLICT(campaign,x,y) DO UPDATE SET revision=excluded.revision",
+                &[id, &k.x, &k.y, &revision],
+            )?;
+        }
         tx.execute(
-            "UPDATE orun_rooms SET pulse_ms=$2,pump_since=$2,pump_stage=$3,pump_notes=$4
+            "UPDATE orun_rooms SET pulse_ms=$2,pump_since=$5,pump_stage=$3,pump_notes=$4,
+             tank_full=$6,tank_braced=$7
              WHERE campaign=$1",
-            &[id, &next.ms, &stage, &next.notes],
+            &[id, &next.ms, &stage, &next.notes, &next.since, &next.plate.full, &next.plate.braced],
         )?;
         let state = snapshot(&mut tx, id)?;
         tx.commit()?;
@@ -202,7 +216,7 @@ mod tests {
         let action = |epoch, expected| Operate {
             epoch,
             expected,
-            restart: false,
+            control: Control::Bowl,
         };
         assert!(db.operate(Uuid::new_v4(), action(epoch, 0), t)?.is_none());
         for (n, stage) in [Still, Dipped, Open].into_iter().enumerate() {

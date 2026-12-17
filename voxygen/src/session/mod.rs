@@ -1795,6 +1795,9 @@ impl PlayState for SessionState {
                     let lifted = warm && self.orun_sound.is_some_and(|(_, old)| !old);
                     let sound = if lifted {
                         Some((pump::trough(), SfxEvent::SplashSmall, 0.55))
+                    } else if next && client.at_plate() {
+                        let event = if pulse.plate.tilted() && beat % 3 == 2 { SfxEvent::OrunHollow } else { SfxEvent::OrunTap };
+                        Some((pump::plate(), event, 0.44))
                     } else if next && bowl {
                         let event = if pulse.ripple() { SfxEvent::OrunHollow } else { SfxEvent::OrunTap };
                         Some((pump::trough(), event, 0.48))

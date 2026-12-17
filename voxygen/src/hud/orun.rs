@@ -99,12 +99,13 @@ pub(super) fn instrument(
     pulse: Pulse,
     motion: bool,
     host: bool,
+    plate: bool,
     key: &str,
 ) {
     let ink = Color::Rgba(0.12, 0.20, 0.22, 1.);
     let paper = Color::Rgba(0.96, 0.92, 0.81, 0.98);
     let copper = Color::Rgba(0.68, 0.31, 0.16, 1.);
-    let water = if pulse.warm() {
+    let water = if (plate && pulse.plate.tilted()) || (!plate && pulse.warm()) {
         Color::Rgba(0.96, 0.64, 0.22, 1.)
     } else {
         Color::Rgba(0.10, 0.65, 0.66, 1.)
@@ -136,11 +137,22 @@ pub(super) fn instrument(
     } else {
         0.
     };
-    for i in 0..6 {
-        needle(&mut hands, wheel, 21., angle + TAU * i as f64 / 6.);
+    if plate {
+        // The plumb bob rests off centre when the local bearing is overloaded.
+        let top = [wheel[0], wheel[1] + 16.];
+        let angle = -TAU / 4. + if pulse.plate.tilted() { 0.44 } else { 0. };
+        needle(&mut hands, top, 30., angle);
+        disc(&mut rim, offset(top, 29., angle), 5.);
+        if pulse.plate.full {
+            disc(&mut rim, bowl, 19.);
+        }
+    } else {
+        for i in 0..6 {
+            needle(&mut hands, wheel, 21., angle + TAU * i as f64 / 6.);
+        }
+        disc(&mut hands, wheel, 5.);
+        needle(&mut rim, wheel, 22., if running { 0.85 } else { 3.55 });
     }
-    disc(&mut hands, wheel, 5.);
-    needle(&mut rim, wheel, 22., if running { 0.85 } else { 3.55 });
     let stroke = if motion { (1. - phase).powi(5) } else { 0. };
     for i in 0..3 {
         let mark = offset(tap, 17., 2.55 - i as f64);
@@ -148,7 +160,7 @@ pub(super) fn instrument(
     }
     needle(&mut hands, tap, 12. + stroke * 4., 2.55 - beat as f64);
     disc(&mut hands, tap, 3.);
-    if !matches!(pulse.stage, Stage::Running | Stage::Still) {
+    if !plate && !matches!(pulse.stage, Stage::Running | Stage::Still) {
         disc(&mut rim, bowl, 20.);
         if pulse.ripple() {
             let radius = if motion { 3. + 16. * phase } else { 17. };
@@ -177,22 +189,39 @@ pub(super) fn instrument(
             .graphics_for(anchor)
             .set(id, ui);
     }
-    let status = i18n.get_msg_ctx("orun-pump-meters", &i18n::fluent_args! {
+    let status = if plate {
+        i18n.get_msg_ctx("orun-plate-meters", &i18n::fluent_args! {
+            "load" => pulse.plate.load(), "limit" => client::orun::pump::Plate::LIMIT,
+            "water" => pulse.plate.tank(), "tap" => (beat + 1) as i32
+        })
+    } else { i18n.get_msg_ctx("orun-pump-meters", &i18n::fluent_args! {
         "pressure" => i32::from(running), "tap" => (beat+1) as i32
-    });
-    let notes = i18n.get_msg_ctx(
+    }) };
+    let notes = if plate {
+        i18n.get_msg(if !host { "orun-plate-watch" } else if pulse.plate.braced {
+            "orun-plate-unbrace"
+        } else { "orun-plate-brace" })
+    } else { i18n.get_msg_ctx(
         "orun-pump-notes",
         &i18n::fluent_args! {"notes" => pulse.notes},
-    );
+    ) };
     let prompt = i18n.get_msg_ctx(
-        if host {
+        if plate {
+            match (host, pulse.plate.full) {
+                (false, _) => "orun-plate-guest",
+                (true, false) => "orun-plate-fill",
+                (true, true) => "orun-plate-drain",
+            }
+        } else if host {
             instruction(pulse)
         } else {
             "orun-pump-watch"
         },
         &i18n::fluent_args! {"key" => key},
     );
-    let title = i18n.get_msg("orun-pump-title");
+    let title = i18n.get_msg(if !plate { "orun-pump-title" }
+        else if pulse.plate.tilted() { "orun-plate-spill" }
+        else { "orun-plate-steady" });
     for (id, line, top, size, colour) in [
         (ids.pump_title, title, 6., 15, ink),
         (ids.pump_reading, status, 90., 13, ink),

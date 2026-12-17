@@ -126,3 +126,13 @@ orun-pump-late = Too late. [{ $key }] Open the valve again
 orun-pump-wait = The stone is quiet…
 orun-pump-note = Warm water! [{ $key }] Record and restart
 orun-pump-watch = Watch the bowl on the third beat
+
+orun-plate-steady = A   ·   Level plate   /   Dry groove
+orun-plate-spill = A   ·   Tilted plate   /   South overflow
+orun-plate-meters = Load { $load } / { $limit }     ·     Tank { $water } / 4     ·     Beat { $tap } / 3
+orun-plate-fill = [{ $key }] Fill the tank
+orun-plate-drain = [{ $key }] Drain the tank
+orun-plate-brace = Sneak + Interact to share the load across two ribs
+orun-plate-unbrace = Sneak + Interact to release the second rib
+orun-plate-guest = The host controls the tank
+orun-plate-watch = Follow the groove along the east wall

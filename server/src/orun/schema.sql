@@ -21,7 +21,9 @@ ALTER TABLE orun_rooms
     ADD COLUMN IF NOT EXISTS pulse_ms bigint NOT NULL DEFAULT 0,
     ADD COLUMN IF NOT EXISTS pump_since bigint NOT NULL DEFAULT 0,
     ADD COLUMN IF NOT EXISTS pump_stage text NOT NULL DEFAULT 'running',
-    ADD COLUMN IF NOT EXISTS pump_notes integer NOT NULL DEFAULT 0;
+    ADD COLUMN IF NOT EXISTS pump_notes integer NOT NULL DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS tank_full boolean NOT NULL DEFAULT false,
+    ADD COLUMN IF NOT EXISTS tank_braced boolean NOT NULL DEFAULT false;
 CREATE TABLE IF NOT EXISTS orun_edits (
     campaign text REFERENCES orun_rooms,
     revision bigint NOT NULL,

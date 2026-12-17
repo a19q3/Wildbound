@@ -65,6 +65,7 @@ struct Session {
     checks: Vec<common_net::msg::orun::Check>,
     water_dirty: bool,
     terrace_dirty: bool,
+    plate_dirty: bool,
     crossing: carry::Crossing,
     guests: roster::Guests,
     jobs: SyncSender<Job>,
@@ -106,6 +107,7 @@ impl Session {
             checks: checks::build(),
             water_dirty: true,
             terrace_dirty: true,
+            plate_dirty: false,
             crossing: carry::Crossing::default(),
             jobs,
             done: Mutex::new(done),
@@ -149,6 +151,16 @@ impl Session {
             },
             _ => OrunStatus::Recovering,
         }
+    }
+
+    fn project_pump(&mut self, pump: Pulse, state: &State) {
+        if self.pump.plate != pump.plate && state.terrain().contains_key_real(world::orun_plate::key()) {
+            for (p, block) in world::orun_plate::updates(pump.plate) {
+                state.set_block(p, block);
+            }
+            self.plate_dirty = true;
+        }
+        self.pump = pump;
     }
 
     fn live(&self) -> bool { self.status(Instant::now()) == OrunStatus::Active }
@@ -348,7 +360,7 @@ impl Room {
     ) {
         let Some(r) = &self.0 else { return };
         let eye = pos + Vec3::unit_z();
-        let target = pump::trough();
+        let target = request.control.target();
         let range = eye.distance(target);
         if r.live() && actor == r.host
             && request.epoch == r.state.epoch && request.expected == r.state.revision
@@ -370,6 +382,12 @@ impl Room {
             && request.builder.is_none_or(|guest| r.guests.contains(guest))
         {
             let _ = r.jobs.try_send(Job::Assign(request));
+        }
+    }
+
+    pub(crate) fn restore_plate(&self, key: vek::Vec2<i32>, chunk: &mut TerrainChunk) {
+        if key == world::orun_plate::key() && let Some(r) = &self.0 {
+            world::orun_plate::restore(chunk, r.pump.plate);
         }
     }
 
@@ -527,7 +545,7 @@ impl Room {
                 Ok(Completion::Pump(snapshot, pump)) => {
                     if snapshot.epoch == r.state.epoch {
                         r.project(snapshot, state, tick);
-                        r.pump = pump;
+                        r.project_pump(pump, state);
                     }
                 },
                 Ok(Completion::Builder(snapshot, builder, connection)) => {
@@ -550,7 +568,7 @@ impl Room {
                     restored,
                     pump,
                 }) => {
-                    r.pump = pump;
+                    r.project_pump(pump, state);
                     if epoch != r.state.epoch
                         || r.phase.as_ref().map(std::mem::discriminant)
                             != Some(std::mem::discriminant(&phase))
@@ -695,7 +713,12 @@ impl Room {
         let gallery_ready = !terrain.contains_key_real(orun::gallery::key())
             || district::gallery::updates(r.state.gallery)
                 .all(|(pos, b)| terrain.get(pos).ok() == Some(&b));
-        r.published = arch_ready && gallery_ready && !r.terrace_dirty && !r.water_dirty && !(loaded && r.dirty);
+        if r.plate_dirty {
+            r.plate_dirty = terrain.contains_key_real(world::orun_plate::key())
+                && !world::orun_plate::updates(r.pump.plate).all(|(p,b)| terrain.get(p).ok() == Some(&b));
+        }
+        r.published = arch_ready && gallery_ready && !r.terrace_dirty && !r.water_dirty
+            && !r.plate_dirty && !(loaded && r.dirty);
         let mut keeper = None;
         let status = r.status(Instant::now());
         for (e, c, p, _, pos) in

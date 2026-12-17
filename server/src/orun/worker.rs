@@ -397,7 +397,7 @@ mod tests {
             let request = Operate {
                 epoch,
                 expected: revision,
-                restart: false,
+                control: common_net::msg::orun::pump::Control::Bowl,
             };
             let Some(Completion::Pump(state, pump)) =
                 worker.process(Job::Pump(request, start + Duration::from_millis(ms)))
@@ -408,6 +408,22 @@ mod tests {
             revision = state.revision;
         }
         assert_eq!(revision, 19);
+        use common_net::msg::orun::pump::Control::{Brace, Transfer};
+        for (control, load, tilted) in [
+            (Transfer, 6, true), (Brace, 3, false), (Transfer, 1, false),
+            (Brace, 2, false), (Transfer, 6, true),
+        ] {
+            let action = Operate { epoch, expected: revision, control };
+            let Some(Completion::Pump(state, pump)) =
+                worker.process(Job::Pump(action, start + Duration::from_millis(3200)))
+            else { panic!("missing load response") };
+            assert_eq!((pump.plate.load(), pump.plate.tilted()), (load, tilted));
+            assert_eq!((state.logs, state.jug.watered, state.crop_flow, pump.notes), (0, 2, 2, 1));
+            assert_eq!(pump.plate.cells().filter(|(_, wet)| *wet).count(), 7);
+            assert!(worker.process(Job::Pump(action, start + Duration::from_millis(3201))).is_none());
+            revision = state.revision;
+        }
+        assert_eq!(revision, 24);
         worker.store.as_mut().unwrap().fail_writes()?;
         let stale = pulse(true, 2);
         assert!(matches!(
@@ -492,6 +508,9 @@ mod tests {
                 Some(district::gallery::block(index, true))
             );
         }
+        assert!(restored.pump.plate.tilted());
+        assert!(world::orun_plate::updates(restored.pump.plate)
+            .all(|(p,b)| state.get_block(p) == Some(b)));
         assert!(restored.channel.matches(&state.terrain(), true));
         for key in district::terrace::keys() {
             assert!(district::terrace::matches(key, restored.state.jug, |p| {
@@ -531,6 +550,14 @@ mod tests {
         drop(worker.store.take());
         let (mut last, final_state) = Ledger::open(&worker.dsn, &worker.profile, host)?;
         assert_eq!(last.pump.notes, 1);
+        assert_eq!(last.pump.plate, restored.pump.plate);
+        let key = world::orun_plate::key();
+        let mut chunk = district::generate(key, room.overlay()).unwrap();
+        world::orun_plate::restore(&mut chunk, last.pump.plate);
+        let origin = key.cpos_to_wpos().with_z(0);
+        for (p, b) in world::orun_plate::updates(last.pump.plate) {
+            assert_eq!(chunk.get(p - origin).ok(), Some(&b));
+        }
         assert_eq!(final_state.jug, room_state.jug);
         assert_eq!(final_state.gallery, room_state.gallery);
         assert_eq!(last.heartbeat(false, 8)?, (epoch, Phase::Suspended));
