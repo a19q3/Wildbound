@@ -111,3 +111,69 @@ fn concurrent_gate_encodes_are_invalidated_on_both_transitions() {
         }
     }
 }
+
+#[test]
+fn arch_checks_both_landings_and_replaces_late_chunks() {
+    use district::arch;
+    let key = arch::key();
+    let center = orun::feet(orun::PLANK);
+    let from_east = center + Vec3::new(2., 1., 1.);
+    let from_west = center + Vec3::new(-2., 1., 2.);
+    assert!(!super::on_plank(from_west - Vec3::unit_z()));
+    for pos in orun::plank_cells() {
+        let foot = pos.as_::<f32>() + Vec3::new(0.5, 0.5, 0.);
+        assert!(super::on_plank(foot));
+        assert!(super::on_plank(foot + Vec3::unit_z() * (6. / 11.)));
+    }
+    for lossy in [true, false] {
+        let mut live = grid();
+        let mut peer = grid();
+        let mut saved = district::generate(key, Overlay::default()).unwrap();
+        live.insert(key, Arc::new(saved.clone()));
+        for fitted in [true, false] {
+            // The pier south of the approach must block interaction.
+            assert!(!super::clear_plank(
+                &live,
+                from_west - Vec3::unit_y() * 2.,
+                !fitted,
+                fitted
+            ));
+            for eye in [from_east, from_west] {
+                assert!(
+                    super::clear_plank(&live, eye, !fitted, fitted),
+                    "eye={eye:?} fitted={fitted}"
+                );
+            }
+            let (old, _) = encode(&live, key, lossy);
+            for (pos, b) in arch::updates(fitted) {
+                live.set(pos, b).unwrap();
+            }
+            assert_eq!(old.delivery(&live), Delivery::Refresh(key));
+            let (_, fresh) = encode(&live, key, lossy);
+            peer.insert(key, Arc::new(fresh.to_chunk().unwrap()));
+            assert!(arch::matches(fitted, |p| peer.get(p).ok().copied()));
+            district::restore(key, &mut saved, Overlay {
+                planked: fitted,
+                ..Overlay::default()
+            });
+            assert!(arch::matches(fitted, |p| saved
+                .get(p - key.cpos_to_wpos().with_z(0))
+                .ok()
+                .copied()));
+        }
+        let p = orun::plank_cells()[0];
+        let support = p - Vec3::unit_z();
+        let rock = *live.get(support).unwrap();
+        for (cell, replace) in [
+            (support, Block::empty()),
+            (p + Vec3::unit_z() * 3, rock),
+            (p + Vec3::unit_x() - Vec3::unit_z(), Block::empty()),
+            (orun::plank_cells()[1] + Vec3::unit_z(), rock),
+        ] {
+            let original = *live.get(cell).unwrap();
+            live.set(cell, replace).unwrap();
+            assert!(!super::clear_plank(&live, from_east, false, true));
+            live.set(cell, original).unwrap();
+        }
+    }
+}

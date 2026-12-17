@@ -270,6 +270,9 @@ sprites! {
         BenchWood2Middle = 0xD1,
         BenchWood2Side = 0xD2,
         BenchWood2Middle2 = 0xD3,
+        OrunTread = 0xD4,
+        OrunSocket = 0xD5,
+        OrunTrack = 0xD6,
     },
     // Sprites representing plants that may grow over time (this does not include plant parts, like fruit).
     Plant = 3 has Growth, Owned, SnowCovered, Collectable {
@@ -661,6 +664,7 @@ impl SpriteKind {
         // Beware: the height *must* be <= `MAX_HEIGHT` or the collision system will not
         // properly detect it!
         Some(match self {
+            SpriteKind::OrunTread => 6.0 / 11.0,
             SpriteKind::Bedroll => 0.3,
             SpriteKind::BedrollSnow => 0.4,
             SpriteKind::BedrollPirate => 0.3,

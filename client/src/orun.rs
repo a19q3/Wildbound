@@ -4,9 +4,9 @@
 mod invitation;
 use crate::{Client, joyid};
 use common::{
-    comp::PresenceKind,
+    comp::{CharacterState, PresenceKind},
     orun::{self, Command, Intent, Outcome, Profile, Receipt, Update},
-    terrain::{BlockKind, CoordinateConversions},
+    terrain::{BlockKind, CoordinateConversions, SpriteKind},
     uuid::Uuid,
 };
 use common_net::msg::{ClientGeneral, OrunStatus, orun_profile};
@@ -197,6 +197,20 @@ impl Client {
                 .is_some_and(|p| (p + Vec3::unit_z()).distance(orun::board()) <= orun::REACH)
     }
 
+    pub fn at_plank(&self) -> bool {
+        self.orun.is_some()
+            && self
+                .position()
+                .is_some_and(|p| (p + Vec3::unit_z()).distance(orun::plank_rim()) <= orun::REACH)
+    }
+
+    pub fn near_arch(&self) -> bool {
+        self.orun.is_some()
+            && self
+                .position()
+                .is_some_and(|p| p.distance(orun::plank_rim()) <= 14.)
+    }
+
     pub fn at_orchard(&self) -> bool {
         self.orun.is_some()
             && self
@@ -224,6 +238,17 @@ impl Client {
                                 }
                             })
                 })
+        } else if self.at_plank() {
+            let expected = if state.planked {
+                SpriteKind::OrunTread
+            } else {
+                SpriteKind::OrunSocket
+            };
+            orun::plank_cells().iter().all(|&p| {
+                self.state
+                    .get_block(p)
+                    .is_some_and(|b| b.get_sprite() == Some(expected))
+            })
         } else if self.at_sluice() {
             self.state
                 .get_block(orun::board().map(|v| v.floor() as i32))
@@ -260,11 +285,26 @@ impl Client {
             return false;
         };
         let intent = if self.at_sluice() {
-            if !self.orun_can_divert {
+            if !self.orun_is_host {
                 return true;
             }
             Intent::SetSluice {
                 diverted: !snapshot.diverted,
+            }
+        } else if self.at_plank() {
+            // Deliberate salvage. An extra tap of Interact after fitting
+            // must not remove the new crossing.
+            let ready = if snapshot.planked {
+                self.current::<CharacterState>()
+                    .is_some_and(|s| s.is_stealthy())
+            } else {
+                snapshot.logs > 0
+            };
+            if !self.orun_is_host || !ready {
+                return true;
+            }
+            Intent::SetPlank {
+                fitted: !snapshot.planked,
             }
         } else if self.at_orchard() && !snapshot.felled {
             Intent::FellOrchardTree
@@ -294,11 +334,11 @@ impl Client {
         if self.orun.is_none_or(|old| {
             (old.epoch, old.revision) <= (update.state.epoch, update.state.revision)
         }) {
-            if !update.can_divert || self.orun.is_some_and(|old| old.epoch != update.state.epoch) {
+            if !update.is_host || self.orun.is_some_and(|old| old.epoch != update.state.epoch) {
                 self.orun_invitation = Invitation::Idle;
             }
             self.orun = Some(update.state);
-            self.orun_can_divert = update.can_divert;
+            self.orun_is_host = update.is_host;
         }
         if let Some(receipt) = update.receipt
             && let Some(journal) = &mut self.orun_journal

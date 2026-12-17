@@ -282,7 +282,7 @@ pub struct Client {
     runtime: Arc<Runtime>,
     server_info: ServerInfo,
     pub orun: Option<common::orun::Snapshot>,
-    pub orun_can_divert: bool,
+    pub orun_is_host: bool,
     orun_journal: Option<orun::Journal>,
     orun_invitation: orun::Invitation,
     orun_status: common_net::msg::OrunStatus,
@@ -964,7 +964,7 @@ impl Client {
             runtime,
             server_info,
             orun: None,
-            orun_can_divert: false,
+            orun_is_host: false,
             orun_journal: None,
             orun_invitation: orun::Invitation::Idle,
             orun_status: Default::default(),
@@ -3286,7 +3286,7 @@ impl Client {
     /// Clean client ECS state
     fn clean_state(&mut self) {
         self.orun = None;
-        self.orun_can_divert = false;
+        self.orun_is_host = false;
         self.orun_journal = None;
         self.orun_invitation = orun::Invitation::Idle;
         self.orun_status = Default::default();

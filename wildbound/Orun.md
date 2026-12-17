@@ -6,13 +6,19 @@ The spring outlet at D has a head of 42 metres. Its lined channel descends to th
 
 A publication check samples the inside of each channel cell and the faces on either side of it. At a drop the upper and lower water cells must touch. The gauge reports the number of wet voxels, which measures covered volume separately from discharge per round. The probe compares an in-place switch in each direction with regeneration from the same overlay.
 
+## Broken Arch
+
+On the pool side of B, the trail rises from 27 to 28 metres. The three seats at east 179, south 336–338 share one room edit. The fitted tread is six voxels high at eleven voxels per metre. It splits a one-metre climb into rises of 545 and 455 millimetres. The probe checks both directions with two and three blocks of clearance. It compares each installation and removal against fresh chunk generation. The walk test samples actual foot heights on six passes. It does not simulate a companion or water loss.
+
+To edit the slices, change `wildbound/foundry/arch.py`, regenerate with `python3 wildbound/foundry/arch.py` and run the same command with `--check`. The three VOX files are part of the terrain package hash. Run the native sprite checks with `cargo test --locked -p wildbound-voxygen --no-default-features --features simd,singleplayer,shaderc-from-source --lib scene::terrain::sprite::test::`.
+
 ## Interactive report
 
 A successful run writes `target/orun-evidence/orun/terrain.html`. Open it locally to compare stairs, spring diversion and two clearance profiles. Set `ORUN_REPORT_PATH` to save another run separately. The map shows two-metre relief samples, the exact search paths at one-block resolution and the first solid voxel hit by each camera ray. Route lengths are checked against the recorded steps. The diverter and the report use the same prototype rate function. Each open round splits nine units into six for wash, two for crops and one for spill. Gate changes update rates only. Elapsed crop growth is a separate milestone.
 
 ## Controller replay
 
-Run `./wildbound/play walk` for a fresh pair of physics tests followed by the terrain probe. Open `target/orun-evidence/orun/walk.html` offline. The three runs share the same seed. Select a run and click a leg to seek. The elevation chart follows the character's feet. Pale yellow shows the recording across all gate states. Orange marks the current leg. The other two tabs return to independent clearance and sightline inspection.
+Run `./wildbound/play walk` for three physics tests followed by the terrain probe. Open `target/orun-evidence/orun/walk.html` offline. All three tests use the same seed. Choose 断拱木阶 or append `#arch` to the URL for the six pool-to-arch passes. Each row seeks to the step. The dashed line shows the original foot heights in the same direction. The solid line shows the selected pass. Select a run and click a leg to seek. The elevation chart follows the character's feet. Pale yellow shows the recording across all gate states. Orange marks the current leg. The other two tabs return to independent clearance and sightline inspection.
 
 The fixture uses the server's 30 Hz cadence, a human with height scale 128 and Voxygen's default 0.35 walking input. A steering controller follows the computed waypoints through the native character and terrain collision systems. Only the initial spawn sets position. There is no jumping, forced movement, login or connection. Intermediate sites must be reached within half a metre without braking. Timing uses simulation ticks and excludes the initial attempt to walk into the tree, the return to the start and the pause between circuits.
 

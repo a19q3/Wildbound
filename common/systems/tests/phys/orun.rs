@@ -37,7 +37,9 @@ fn site(p: Vec3<i32>) -> char {
 }
 
 impl Walk {
-    fn new(overlay: Overlay) -> Self {
+    fn new(overlay: Overlay) -> Self { Self::at(overlay, SITES[0].1) }
+
+    fn at(overlay: Overlay, spawn: Vec3<i32>) -> Self {
         let mut state = utils::setup(utils::add_char_and_phys_systems);
         state.ecs_mut().insert(EventBus::<BonkEvent>::default());
         let min = orun::world(Vec2::new(0, orun::WIDTH - 1)).wpos_to_cpos();
@@ -54,7 +56,7 @@ impl Walk {
             })
             .unwrap();
         human.height_scale = 128;
-        let actor = utils::spawn(&mut state, human.into(), orun::feet(SITES[0].1));
+        let actor = utils::spawn(&mut state, human.into(), orun::feet(spawn));
         Self {
             state,
             actor,
@@ -157,7 +159,7 @@ impl Walk {
             ticks as f64 / TPS as f64,
             self.pos()
         );
-        self.legs.push(json!({"from":a,"to":b,"mm":mm,"begin":begin,"end":finish,"open":self.overlay.diverted,"stairs":self.overlay.stairs,"felled":self.overlay.felled}));
+        self.legs.push(json!({"from":a,"to":b,"mm":mm,"begin":begin,"end":finish,"open":self.overlay.diverted,"stairs":self.overlay.stairs,"felled":self.overlay.felled,"planked":self.overlay.planked}));
         mm
     }
 
@@ -243,4 +245,36 @@ fn sluice_and_stairs() {
     walk.leg(d, c);
     walk.leg(c, b);
     walk.save("shortcuts.json");
+}
+
+#[test]
+fn broken_arch_step() {
+    let pool = SITES[2].1;
+    let arch = SITES[1].1;
+    let mut walk = Walk::at(Overlay::default(), pool);
+    for fitted in [false, true, false] {
+        for (p, b) in district::arch::updates(fitted) {
+            walk.state.set_block(p, b);
+        }
+        walk.state.apply_terrain_changes(|_, _| {});
+        walk.overlay.planked = fitted;
+        assert!(district::arch::matches(fitted, |p| walk.state.get_block(p)));
+        for (from, to) in [(pool, arch), (arch, pool)] {
+            let begin = walk.samples.len();
+            let mm = walk.leg(from, to);
+            let heights: Vec<_> = walk.samples[begin..]
+                .iter()
+                .filter(|p| {
+                    p[0].abs_diff(orun::PLANK.x * 1000) < 480
+                        && p[1].abs_diff(orun::PLANK.y * 1000) < 1500
+                })
+                .map(|p| p[2])
+                .collect();
+            println!("arch fitted={fitted} goal={to} heights_mm={heights:?}");
+            assert!(!heights.is_empty());
+            assert_eq!(heights.iter().any(|z| z.abs_diff(27_545) < 5), fitted);
+            assert_eq!(mm, if fitted { 93_112 } else { 93_290 });
+        }
+    }
+    walk.save("arch.json");
 }

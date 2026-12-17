@@ -234,6 +234,35 @@ mod test {
     use common::assets::AssetExt;
 
     #[test]
+    fn orun_deck_matches_collision_and_marks_clear_the_ground() {
+        use super::super::SPRITE_SCALE;
+        use common::{assets::DotVox, terrain::SpriteKind};
+        let spec = SpriteSpec::load_expect("voxygen.voxel.sprite_manifest").read();
+        for kind in [
+            SpriteKind::OrunTread,
+            SpriteKind::OrunSocket,
+            SpriteKind::OrunTrack,
+        ] {
+            let model = &spec.0[&kind][0].variations[0];
+            let asset = DotVox::load_expect(&model.model).read();
+            let vox = &asset.0.models[0];
+            let (x, y, z) = model.offset;
+            assert_eq!(
+                (x * 2., y * 2.),
+                (-(vox.size.x as f32), -(vox.size.y as f32))
+            );
+            let top =
+                (vox.voxels.iter().map(|v| v.z).max().unwrap() as f32 + 1. + z) * SPRITE_SCALE.z;
+            if kind == SpriteKind::OrunTread {
+                assert!((top - kind.solid_height().unwrap()).abs() < 1e-6);
+                assert_eq!(vox.voxels.iter().filter(|v| v.z == 5).count(), 11 * 11);
+            } else {
+                assert!(kind.solid_height().is_none() && top > 0. && top < 0.02);
+            }
+        }
+    }
+
+    #[test]
     fn test_sprite_spec_valid() {
         let spec = SpriteSpec::load_expect("voxygen.voxel.sprite_manifest").read();
 

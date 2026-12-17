@@ -78,6 +78,7 @@ impl Sys {
         server_physics_forced: bool,
         maybe_admin: &Option<&Admin>,
         orun: &crate::orun::Room,
+        plank_occupied: bool,
         actor: Option<&Player>,
         stamina: Option<&common::comp::Energy>,
         time_for_vd_changes: Instant,
@@ -175,7 +176,16 @@ impl Sys {
                 {
                     let fit = healths.get(entity).is_some_and(|h| !h.is_dead)
                         && stamina.is_some_and(|e| e.current() >= 1.);
-                    orun.submit(entity, actor, client, pos.0, fit, terrain, request);
+                    orun.submit(
+                        entity,
+                        actor,
+                        client,
+                        pos.0,
+                        fit,
+                        plank_occupied,
+                        terrain,
+                        request,
+                    );
                 }
             },
             ClientGeneral::BreakBlock(_) | ClientGeneral::PlaceBlock(_, _) if settings.orun => {},
@@ -391,6 +401,10 @@ impl<'a> System<'a> for Sys {
         });
 
         let player_physics_settings = &*player_physics_settings_;
+        let plank_occupied = settings.orun
+            && (&players, &positions)
+                .join()
+                .any(|(_, pos)| crate::orun::on_plank(pos.0));
         let mut deferred_updates = (
             &entities,
             &mut clients,
@@ -460,6 +474,7 @@ impl<'a> System<'a> for Sys {
                             is_server_physics_forced,
                             &maybe_admin,
                             &orun,
+                            plank_occupied,
                             maybe_player,
                             energy.get(entity),
                             time_for_vd_changes,

@@ -9,7 +9,7 @@ use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use vek::{Rgb, Vec2, Vec3};
 use wildbound_world::orun::{
-    self as district, Overlay,
+    self as district, Overlay, arch,
     audit::{self, Failure},
     water,
 };
@@ -50,6 +50,41 @@ fn digest(chunk: &TerrainChunk) -> [u8; 32] {
     }
     h.finalize().into()
 }
+/// The seam must change the cost of this actual approach for both
+/// clearance profiles. Check reversibility against fresh chunk generation.
+fn verify_arch(grid: &mut Grid, initial: Overlay) {
+    let key = arch::key();
+    let bare = digest(&grid.0[&key]);
+    let lower = Vec3::new(181, 336, 27);
+    let upper = Vec3::new(175, 336, 28);
+    for planked in [false, true, false] {
+        let overlay = Overlay { planked, ..initial };
+        let chunk = grid.0.get_mut(&key).unwrap();
+        district::restore(key, chunk, overlay);
+        assert_eq!(
+            digest(chunk),
+            digest(&district::generate(key, overlay).unwrap())
+        );
+        assert_eq!(digest(chunk) != bare, planked);
+        assert!(arch::matches(planked, |p| get(grid, p)));
+        let rise = get(grid, orun::plank_cells()[2]).unwrap().solid_height();
+        let mm = (rise * 1000.).round() as u32;
+        let max_rise = mm.max(1000 - mm);
+        assert_eq!(max_rise, if planked { 545 } else { 1000 });
+        let distance =
+            4000 + (1_000_000 + mm.pow(2)).isqrt() + (1_000_000 + (1000 - mm).pow(2)).isqrt();
+        for height in [2, 3] {
+            for (from, to) in [(lower, upper), (upper, lower)] {
+                assert_eq!(
+                    district::route(from, to, overlay, height, |p| get(grid, p)),
+                    Some(distance)
+                );
+            }
+        }
+        println!("arch fitted={planked} max_rise_mm={max_rise} crossing_mm={distance}");
+    }
+}
+
 fn verify_faults(grid: &mut Grid, ov: Overlay) {
     let raised = water::channel()[80];
     let night = water::native(water::NIGHT_WATER);
@@ -157,6 +192,7 @@ fn main() -> std::io::Result<()> {
         orun::SEED,
         keys.len()
     );
+    verify_arch(&mut grid, initial);
     let blocked = district::crossing(false, |p| get(&grid, p)).expect("orchard detour");
     let mut changed = 0;
     let cleared = Overlay {

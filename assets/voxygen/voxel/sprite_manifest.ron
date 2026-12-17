@@ -37,6 +37,28 @@ Empty: [()],
 
 // Gimmicks and special blocks
 
+OrunTread: [(
+    variations: [(
+        model: "voxygen.voxel.sprite.orun.tread",
+        offset: (-5.5, -5.5, 0.0),
+        lod_axes: (1.0, 1.0, 1.0),
+    )],
+)],
+OrunSocket: [(
+    variations: [(
+        model: "voxygen.voxel.sprite.orun.socket",
+        offset: (-5.5, -5.5, -0.85),
+        lod_axes: (1.0, 1.0, 1.0),
+    )],
+)],
+OrunTrack: [(
+    variations: [(
+        model: "voxygen.voxel.sprite.orun.track",
+        offset: (-5.5, -5.5, -0.85),
+        lod_axes: (1.0, 1.0, 1.0),
+    )],
+)],
+
 OneWayWall: [()],
 
 DungeonWallDecor: [(

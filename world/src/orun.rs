@@ -1,6 +1,7 @@
 //! The Orun reservation is aligned to native chunk edges. Each builder is a
 //! pure function of the profile, its district cell and the committed overlay.
 //! No duplicate collision map is exported to the client.
+pub mod arch;
 pub mod audit;
 pub mod water;
 use common::{
@@ -26,6 +27,7 @@ pub const SHORTCUTS: [(Vec3<i32>, Vec3<i32>); 2] = [(SITES[6].1, FORK), (SITES[3
 #[derive(Default, Clone, Copy, Debug)]
 pub struct Overlay {
     pub felled: bool,
+    pub planked: bool,
     pub stairs: bool,
     pub diverted: bool,
 }
@@ -277,6 +279,7 @@ pub fn generate(key: Vec2<i32>, overlay: Overlay) -> Option<TerrainChunk> {
         stamp(p, floor, &mut put);
     }
     water::stamp(key, &mut chunk, overlay);
+    arch::restore(key, &mut chunk, overlay.planked);
     if !overlay.felled && at_tree(key) {
         tree_voxels(|pos, block| {
             if pos.xy().wpos_to_cpos() == key {
@@ -338,6 +341,7 @@ pub fn at_tree(key: Vec2<i32>) -> bool {
 /// already in flight when a harvest commits.
 pub fn restore(key: Vec2<i32>, chunk: &mut TerrainChunk, overlay: Overlay) {
     water::restore(key, chunk, overlay.diverted);
+    arch::restore(key, chunk, overlay.planked);
     if overlay.felled && at_tree(key) {
         tree_voxels(|p, _| {
             if p.xy().wpos_to_cpos() == key {
@@ -391,13 +395,25 @@ pub fn trace_route(
             if !get(w.with_z(floor - 1))?.is_solid() {
                 return None;
             }
-            for z in floor..floor + height {
+            // Keep support heights in millimetres so the timber tread
+            // changes actual traversal cost instead of blocking the path.
+            let base = get(w.with_z(floor))?;
+            let tread = base.get_sprite() == Some(common::terrain::SpriteKind::OrunTread);
+            let offset = i32::from(tread);
+            for z in floor + offset..floor + height + offset {
                 let b = get(w.with_z(z))?;
                 if b.is_solid() || b.kind().is_liquid() {
                     return None;
                 }
             }
-            Some(floor)
+            Some(
+                1000 * floor
+                    + if tread {
+                        (base.solid_height() * 1000.).round() as i32
+                    } else {
+                        0
+                    },
+            )
         })
     };
     let mut previous = HashMap::new();
@@ -406,7 +422,7 @@ pub fn trace_route(
     }
     let mut best = HashMap::new();
     let mut queue = BinaryHeap::new();
-    if step(start.xy())? != SEA + start.z || step(end.xy())? != SEA + end.z {
+    if step(start.xy())? != (SEA + start.z) * 1000 || step(end.xy())? != (SEA + end.z) * 1000 {
         return None;
     }
     best.insert(start.xy(), 0);
@@ -420,7 +436,7 @@ pub fn trace_route(
             if let Some(path) = steps {
                 let mut cursor = p;
                 loop {
-                    path.push([cursor.x, cursor.y, step(cursor)? - SEA]);
+                    path.push([cursor.x, cursor.y, step(cursor)? / 1000 - SEA]);
                     if cursor == start.xy() {
                         break;
                     }
@@ -439,17 +455,13 @@ pub fn trace_route(
                 let diag = dx != 0 && dy != 0;
                 let next = p + Vec2::new(dx, dy);
                 let Some(h) = step(next) else { continue };
-                if z.abs_diff(h) > 1 {
+                if z.abs_diff(h) > 1000 {
                     continue;
                 }
                 // Measure the three-dimensional step. Projecting onto the map
                 // hides the descent to the pool and the climb back to the cut.
-                let cost = dist
-                    + match (diag, z != h) {
-                        (false, false) => 1000,
-                        (true, true) => 1732,
-                        _ => 1414,
-                    };
+                let horizontal_sq = if diag { 2_000_000 } else { 1_000_000 };
+                let cost = dist + (horizontal_sq + z.abs_diff(h).pow(2)).isqrt();
                 if best.get(&next).is_some_and(|&v| v <= cost) {
                     continue;
                 }
@@ -457,7 +469,7 @@ pub fn trace_route(
                     && [Vec2::new(x + dx, y), Vec2::new(x, y + dy)]
                         .iter()
                         .any(|&side| {
-                            step(side).is_none_or(|v| v.abs_diff(z) > 1 || v.abs_diff(h) > 1)
+                            step(side).is_none_or(|v| v.abs_diff(z) > 1000 || v.abs_diff(h) > 1000)
                         })
                 {
                     continue;

@@ -4,13 +4,14 @@ Wildbound is a cooperative voxel adventure on Orun. This development branch keep
 
 ## Build and verify
 
-Use the pinned Rust toolchain, PostgreSQL, LLD, CMake, a C++ compiler, Linux graphics, audio and input development libraries, Node.js 22 or later and npm.
+Use the pinned Rust toolchain, PostgreSQL, LLD, CMake, a C++ compiler, Python 3, Linux graphics, audio and input development libraries, Node.js 22 or later and npm.
 
 ```sh
 ./wildbound/play build
 ./wildbound/play probe
 ./wildbound/play walk
-cargo test --locked -p wildbound-client --lib joyid::
+python3 wildbound/foundry/arch.py --check
+cargo test --locked -p wildbound-client --lib
 createdb wildbound_test_orun
 ORUN_TEST_DATABASE='host=/var/run/postgresql dbname=wildbound_test_orun' \
   cargo test --locked -p wildbound-server --lib orun:: -- --include-ignored --nocapture
@@ -23,7 +24,7 @@ WILDBOUND_TEST_DB=wildbound_test_signin npm test
 
 The district probe measures three-dimensional steps against native terrain, including the northeast pool exit in both directions. The ledger test uses a new campaign in a disposable database. It exercises competing commands, a lost reply, replay, worker restart and grace expiry without opening a game session. The two-client playtest still requires two JoyID accounts.
 
-The [walking test](wildbound/Orun.md) drives a humanoid through the native character and physics systems. Open `target/orun-evidence/orun/walk.html` for a self-contained replay of the first circuit, the reverse journey after harvest, the stairs and the sluice.
+The [walking test](wildbound/Orun.md) drives a humanoid through the native character and physics systems. Open `target/orun-evidence/orun/walk.html` for a self-contained replay of the first circuit, the reverse journey after harvest, the stairs, the sluice and six crossings at Broken Arch.
 
 ## Sign in and play
 
@@ -34,7 +35,7 @@ Set `WILDBOUND_SIGNIN_ORIGIN` to the same HTTPS origin on the service, the game 
 ```sh
 createdb wildbound_orun
 export ORUN_DATABASE='host=/var/run/postgresql dbname=wildbound_orun'
-export ORUN_CAMPAIGN=terraces02
+export ORUN_CAMPAIGN=terraces03
 export ORUN_HOST_ID='<permanent player UUID>'
 unset ORUN_GUEST_IDS
 ./wildbound/play server
@@ -46,15 +47,19 @@ In the local room, open **Settings → Networking → Invite a visitor** as the 
 
 To include an unnamed player or preconfigure access across restarts, set `ORUN_GUEST_IDS` to a comma-separated list of permanent player IDs before starting the server. These players count toward the same three slots.
 
-Follow the path north from the pump. At the orchard crossing, use Interact (default E) to fell the tree. The shared timber display is separate from the native bag. The host can walk through the arch and past the pool to the split ridge at Spring Cut. Use Interact by the copper board two metres east of the ridge centre. The board turns teal when the lower beds receive water. The old cut drains, opening a shorter walk back to the arch. Activate it again to reverse the diversion. Visitors can still fell the orchard tree.
+Follow the path north from the pump. At the orchard crossing, use Interact (default E) to fell the tree. The shared timber display is separate from the native bag. Either player can harvest the tree.
 
-Build the client and server together. Room protocol 3 adds live room status and keeps version 2 terrain packages and pending actions compatible. A campaign or protocol mismatch stops the connection before the JoyID prompt.
+Follow the path northeast to Broken Arch. On the east side of the arch, look for wet tracks and three copper sockets. Stand clear of the step. The host can use Interact to spend one shared timber and fit a tread across all three sockets. Both players can walk on the new step. To recover the timber, enter sneak mode (default Shift) and use Interact from beside the step. The room checks the approach and player positions when the request arrives.
 
-If the host disconnects, visitors see the remaining time in the 90-second grace period. Harvesting, changing the flow and adding visitors pause. A database interruption also pauses changes. The server reconnects and checks the committed terrain and shared stock before accepting input. A server restart cannot extend the original grace deadline.
+Continue past the pool to the split ridge at Spring Cut. Use Interact by the copper board two metres east of the ridge centre. The board turns teal when the lower beds receive water. The old cut drains, opening a shorter walk back to the arch. Activate it again to reverse the diversion.
+
+Build the client and server together. Room protocol 4 carries the tread state and host permissions. Use a new campaign for terrain version 3. Keep older saves and pending actions with their original build. A campaign or protocol mismatch stops the connection before the JoyID prompt.
+
+If the host disconnects, visitors see the remaining time in the 90-second grace period. Harvests, repairs, gate changes and invitations pause. A database interruption also pauses changes. The server reconnects and checks the committed terrain and shared stock before accepting input. A server restart cannot extend the original grace deadline.
 
 Keep the same player directory when reconnecting. The client saves an outstanding action before sending it. If the reply is lost it checks the same command ID automatically after the new JoyID ticket and room state arrive. A confirmed harvest shows the original credit once. Repeating Interact while waiting cannot replace that action.
 
-The [Orun terrain checks](wildbound/Orun.md) use the same water and clearance rules. Use a fresh campaign for terrain version 2. The server refuses to load a mismatched package and leaves older saves intact. Use normal server shutdown to save the room. Set `ORUN_TRACE=1` and `RUST_LOG=warn,wildbound_server=info` on the test server for timing and position traces. Keep traces, keys and local saves outside Git.
+The [Orun terrain checks](wildbound/Orun.md) use the same water and clearance rules. The server refuses to load a mismatched package and leaves older saves intact. Use normal server shutdown to save the room. Set `ORUN_TRACE=1` and `RUST_LOG=warn,wildbound_server=info` on the test server for timing and position traces. Keep traces, keys and local saves outside Git.
 
 ## Source and attribution
 

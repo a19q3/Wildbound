@@ -99,6 +99,7 @@ struct Leg {
     open: bool,
     stairs: bool,
     felled: bool,
+    planked: bool,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -111,11 +112,11 @@ pub(super) struct Trace {
     legs: Vec<Leg>,
 }
 
-// Check the two external files before generating the district. A replay indexes
+// Check the recorded files before generating the district. A replay indexes
 // one continuous span per run. Gaps between runs are setup ticks.
-pub(super) fn walks(dir: &Path) -> io::Result<[Trace; 2]> {
+pub(super) fn walks(dir: &Path) -> io::Result<[Trace; 3]> {
     let profile = orun::Profile::new("probe".into());
-    let load = |file: &str, shortcuts: bool| -> io::Result<Trace> {
+    let load = |file: &str, itinerary: &[u8]| -> io::Result<Trace> {
         let invalid =
             |why: &str| io::Error::new(io::ErrorKind::InvalidData, format!("{file} {why}"));
         let bytes = fs::read(dir.join(file))
@@ -132,11 +133,9 @@ pub(super) fn walks(dir: &Path) -> io::Result<[Trace; 2]> {
         }
         // The second orchard circuit starts after the tree removal. The
         // shortcut run opens the board at D and closes it on returning to D.
-        let itinerary: &[u8] = if shortcuts {
-            b"AYGYBCDBDCB"
-        } else {
-            b"AYBCDEFGBYAYBGFEDCBYA"
-        };
+        let shortcuts = file == "shortcuts.json";
+        let orchard = file == "orchard.json";
+        let arch = file == "arch.json";
         if trace.legs.len() + 1 != itinerary.len() {
             return Err(invalid("has an incomplete itinerary"));
         }
@@ -145,12 +144,13 @@ pub(super) fn walks(dir: &Path) -> io::Result<[Trace; 2]> {
             if leg.from != char::from(itinerary[index])
                 || leg.to != char::from(itinerary[index + 1])
                 || leg.stairs != shortcuts
-                || leg.felled != (!shortcuts && index >= 10)
+                || leg.felled != (orchard && index >= 10)
+                || leg.planked != (arch && (2..4).contains(&index))
                 || leg.open != (shortcuts && (6..8).contains(&index))
             {
                 return Err(invalid("has an unexpected route or overlay"));
             }
-            let setup = index == 0 || (!shortcuts && index == 10);
+            let setup = index == 0 || (orchard && index == 10);
             if leg.begin < end
                 || (!setup && leg.begin != end)
                 || leg.mm == 0
@@ -159,6 +159,20 @@ pub(super) fn walks(dir: &Path) -> io::Result<[Trace; 2]> {
             {
                 return Err(invalid("has a discontinuous or invalid route"));
             }
+            if arch {
+                let mut crossing = trace.samples[leg.begin..leg.end]
+                    .iter()
+                    .filter(|p| {
+                        p[0].abs_diff(orun::PLANK.x * 1000) < 480
+                            && p[1].abs_diff(orun::PLANK.y * 1000) < 1500
+                    })
+                    .peekable();
+                if crossing.peek().is_none()
+                    || crossing.any(|p| p[2].abs_diff(27_545) < 5) != leg.planked
+                {
+                    return Err(invalid("does not match the arch collision"));
+                }
+            }
             end = leg.end;
         }
         if end != trace.samples.len() {
@@ -166,7 +180,11 @@ pub(super) fn walks(dir: &Path) -> io::Result<[Trace; 2]> {
         }
         Ok(trace)
     };
-    Ok([load("orchard.json", false)?, load("shortcuts.json", true)?])
+    Ok([
+        load("orchard.json", b"AYBCDEFGBYAYBGFEDCBYA")?,
+        load("shortcuts.json", b"AYGYBCDBDCB")?,
+        load("arch.json", b"CBCBCBC")?,
+    ])
 }
 
 pub(super) fn save(
@@ -174,7 +192,7 @@ pub(super) fn save(
     states: Vec<Value>,
     hash: String,
     package: String,
-    traces: Option<[Trace; 2]>,
+    traces: Option<[Trace; 3]>,
 ) -> io::Result<()> {
     let sites = SITES.map(|(name, p)| json!([name, p.x, p.y, p.z]));
     let data = json!({"states":states,"sites":sites,"seed":orun::SEED,"hash":hash,"package":package,

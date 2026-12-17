@@ -3,7 +3,7 @@
 use vek::{Vec2, Vec3};
 
 pub const SEED: u32 = 130626853;
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
 pub const WIDTH: i32 = 512;
 pub const SEA: i32 = 140;
 pub const NORTH_WEST: Vec2<i32> = Vec2::new(1024, 1535);
@@ -35,6 +35,16 @@ use uuid::Uuid;
 
 pub const DISTRICT: &str = "orun";
 pub const PROTOCOL: u32 = 2;
+pub const PLANK_ID: &str = "orun.b.arch.tread.01";
+pub const PLANK: Vec3<i32> = Vec3::new(179, 337, 27);
+
+pub fn plank_cells() -> [Vec3<i32>; 3] {
+    let center = world(PLANK.xy()).with_z(SEA + PLANK.z);
+    [center - Vec3::unit_y(), center, center + Vec3::unit_y()]
+}
+
+pub fn plank_rim() -> Vec3<f32> { feet(PLANK) + Vec3::unit_z() * 1.05 }
+
 pub const SLUICE_ID: &str = "orun.d.spring.01";
 pub const BOARD: Vec3<i32> = Vec3::new(352, 246, 42);
 pub fn board() -> Vec3<f32> { feet(BOARD) + Vec3::unit_z() * 0.5 }
@@ -61,6 +71,10 @@ impl Profile {
             include_bytes!("orun.rs"),
             include_bytes!("../../world/src/orun.rs"),
             include_bytes!("../../world/src/orun/water.rs"),
+            include_bytes!("../../world/src/orun/arch.rs"),
+            include_bytes!("../../assets/voxygen/voxel/sprite/orun/tread.vox"),
+            include_bytes!("../../assets/voxygen/voxel/sprite/orun/socket.vox"),
+            include_bytes!("../../assets/voxygen/voxel/sprite/orun/track.vox"),
         ] {
             hash.update((part.len() as u64).to_le_bytes());
             hash.update(part);
@@ -77,6 +91,7 @@ impl Profile {
 pub enum Intent {
     FellOrchardTree,
     SetSluice { diverted: bool },
+    SetPlank { fitted: bool },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -96,6 +111,11 @@ impl Command {
                 hash.update(b"fell:");
                 hash.update(TREE_ID);
             },
+            Intent::SetPlank { fitted } => {
+                hash.update(b"plank:");
+                hash.update(PLANK_ID);
+                hash.update([u8::from(fitted)]);
+            },
             Intent::SetSluice { diverted } => {
                 hash.update(b"sluice:");
                 hash.update(SLUICE_ID);
@@ -112,6 +132,7 @@ pub struct Snapshot {
     pub revision: i64,
     pub felled: bool,
     pub logs: i64,
+    pub planked: bool,
     pub diverted: bool,
     pub crop_flow: i32,
     pub route_mm: Option<u32>,
@@ -130,6 +151,10 @@ pub enum Outcome {
     Exhausted,
     Unavailable,
     Busy,
+    Fitted,
+    Salvaged,
+    NeedTimber,
+    Occupied,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
@@ -143,6 +168,6 @@ pub struct Receipt {
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 pub struct Update {
     pub state: Snapshot,
-    pub can_divert: bool,
+    pub is_host: bool,
     pub receipt: Option<Receipt>,
 }

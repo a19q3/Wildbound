@@ -230,6 +230,7 @@ mod tests {
         for key in tree_keys
             .into_iter()
             .chain(district::water::keys().iter().copied())
+            .chain([district::arch::key()])
         {
             state.insert_chunk(
                 key,
@@ -263,9 +264,14 @@ mod tests {
             expected: 1,
             intent: Intent::SetSluice { diverted: true },
         };
-        let commands = [(guest, cut), (host, gate)];
-        // Lose both completions after PostgreSQL commits, before the server
-        // thread gets a chance to project either change onto loaded chunks.
+        let fit = Command {
+            id: Uuid::new_v4(),
+            expected: 2,
+            intent: Intent::SetPlank { fitted: true },
+        };
+        let commands = [(guest, cut), (host, gate), (host, fit)];
+        // Lose all completions after PostgreSQL commits, before the server
+        // thread gets a chance to project any change onto loaded chunks.
         for (actor, command) in commands {
             let Some(Completion::Action(_, _, _, ack)) =
                 worker.process(Job::Action(entity, actor, epoch, command, None))
@@ -315,8 +321,11 @@ mod tests {
                 room_state.logs,
                 room_state.crop_flow
             ),
-            (epoch, 2, 1, 2)
+            (epoch, 3, 0, 2)
         );
+        assert!(room_state.planked);
+        assert!(district::arch::matches(false, |p| state.get_block(p)));
+        room.publish(&state, 4);
         assert!(!room.0.as_ref().unwrap().published);
         state.apply_terrain_changes(|_, _| {});
         room.publish(&state, 5);
@@ -336,6 +345,7 @@ mod tests {
         );
         assert_eq!(restored.status(sent + LEASE), OrunStatus::Recovering);
         assert!(restored.channel.matches(&state.terrain(), true));
+        assert!(district::arch::matches(true, |p| state.get_block(p)));
         assert_eq!(restored.state.route_mm, Some(26000));
         assert_eq!(route(true), Some(26000));
         assert!(!room.admitted(guest));
@@ -360,7 +370,7 @@ mod tests {
             assert_eq!(ack.revision, command.expected + 1);
             assert_eq!(
                 (current.revision, current.logs, current.crop_flow),
-                (2, 1, 2)
+                (3, 0, 2)
             );
         }
         worker.store.as_mut().unwrap().fail_writes()?;
@@ -368,7 +378,10 @@ mod tests {
         drop(worker.store.take());
         let (mut last, final_state) = Ledger::open(&worker.dsn, &worker.profile, host)?;
         assert_eq!(last.heartbeat(false, 8)?, (epoch, Phase::Suspended));
-        assert_eq!((final_state.revision, final_state.logs), (2, 1));
+        assert_eq!(
+            (final_state.revision, final_state.logs, final_state.planked),
+            (3, 0, true)
+        );
         Ok(())
     }
 }

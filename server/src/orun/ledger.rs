@@ -1,14 +1,16 @@
 //! Exclusively owned by the room's blocking worker. Each command holds one
 //! campaign row lock until both the settlement credit and receipt are durable.
 use common::{
-    orun::{self, Command, Intent, Outcome, Profile, Receipt, SLUICE_ID, Snapshot, TREE_ID},
+    orun::{
+        self, Command, Intent, Outcome, PLANK_ID, Profile, Receipt, SLUICE_ID, Snapshot, TREE_ID,
+    },
     terrain::CoordinateConversions,
     uuid::Uuid,
 };
 use postgres::{Client, GenericClient, NoTls};
 use std::time::Duration;
 use vek::Vec2;
-use world::orun::water;
+use world::orun::{arch, water};
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 pub struct Ledger {
@@ -31,7 +33,8 @@ fn snapshot(db: &mut impl GenericClient, id: &str) -> Result<Snapshot> {
       EXISTS(SELECT FROM orun_edits WHERE campaign=$1 AND resource=$2),
       COALESCE((SELECT quantity FROM orun_stock WHERE campaign=$1 AND item='log'),0),
       COALESCE((SELECT diverted FROM orun_water WHERE campaign=$1),false),
-      COALESCE((SELECT crops FROM orun_water WHERE campaign=$1),0)
+      COALESCE((SELECT crops FROM orun_water WHERE campaign=$1),0),
+      EXISTS(SELECT FROM orun_plank WHERE campaign=$1)
       FROM orun_rooms WHERE campaign=$1",
         &[&id, &TREE_ID],
     )?;
@@ -42,6 +45,7 @@ fn snapshot(db: &mut impl GenericClient, id: &str) -> Result<Snapshot> {
         logs: row.get(3),
         diverted: row.get(4),
         crop_flow: row.get(5),
+        planked: row.get(6),
         route_mm: None,
     })
 }
@@ -239,10 +243,13 @@ impl Ledger {
                     "opened" => Outcome::Opened,
                     "closed" => Outcome::Closed,
                     "stale" => Outcome::Stale,
+                    "fitted" => Outcome::Fitted,
+                    "salvaged" => Outcome::Salvaged,
+                    "need_timber" => Outcome::NeedTimber,
                     _ => return Err("invalid saved receipt".into()),
                 };
             }
-        } else if matches!(request.intent, Intent::SetSluice { .. }) && actor != owner {
+        } else if request.intent != Intent::FellOrchardTree && actor != owner {
             ack.outcome = Outcome::HostOnly;
         } else if let Some(reason) = denial {
             ack.outcome = reason;
@@ -258,6 +265,18 @@ impl Ledger {
                         Outcome::Closed
                     },
                 )),
+                Intent::SetPlank { fitted: true } if !previous.planked && previous.logs == 0 => {
+                    if request.expected == current {
+                        ack.outcome = Outcome::NeedTimber;
+                    }
+                    None
+                },
+                Intent::SetPlank { fitted: true } if !previous.planked => {
+                    Some((PLANK_ID, Outcome::Fitted))
+                },
+                Intent::SetPlank { fitted: false } if previous.planked => {
+                    Some((PLANK_ID, Outcome::Salvaged))
+                },
                 _ => None,
             };
             if request.expected == current
@@ -277,6 +296,7 @@ impl Ledger {
                 )?;
                 let tree = orun::world(orun::TREE);
                 let tree_chunks = [tree.wpos_to_cpos(), (tree + Vec2::unit_y()).wpos_to_cpos()];
+                let arch_chunks = [arch::key()];
                 let chunks = match request.intent {
                     Intent::FellOrchardTree => {
                         tx.execute(
@@ -285,6 +305,33 @@ impl Ledger {
                             &[id],
                         )?;
                         &tree_chunks[..]
+                    },
+                    Intent::SetPlank { fitted } => {
+                        if fitted {
+                            tx.query_one(
+                                "UPDATE orun_stock SET quantity=quantity-1
+                                 WHERE campaign=$1 AND item='log' AND quantity>=1 RETURNING \
+                                 quantity",
+                                &[id],
+                            )?;
+                            tx.execute(
+                                "INSERT INTO orun_plank(campaign,revision,timber) VALUES($1,$2,1)",
+                                &[id, &ack.revision],
+                            )?;
+                        } else {
+                            let paid: i64 = tx
+                                .query_one(
+                                    "DELETE FROM orun_plank WHERE campaign=$1 RETURNING timber",
+                                    &[id],
+                                )?
+                                .get(0);
+                            tx.query_one(
+                                "UPDATE orun_stock SET quantity=quantity+$2
+                                 WHERE campaign=$1 AND item='log' RETURNING quantity",
+                                &[id, &paid],
+                            )?;
+                        }
+                        &arch_chunks[..]
                     },
                     Intent::SetSluice { diverted } => {
                         // Prototype rates, independent of elapsed time or how
@@ -323,6 +370,9 @@ impl Ledger {
                 Outcome::Opened => "opened",
                 Outcome::Closed => "closed",
                 Outcome::Stale => "stale",
+                Outcome::Fitted => "fitted",
+                Outcome::Salvaged => "salvaged",
+                Outcome::NeedTimber => "need_timber",
                 _ => return Err("invalid durable outcome".into()),
             };
             tx.execute(
@@ -664,6 +714,112 @@ mod tests {
             restored.logs,
             restored.crop_flow
         );
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requires ORUN_TEST_DATABASE for an isolated wildbound_test database"]
+    fn arch_spends_and_returns_the_same_log_once_across_restart() -> Result<()> {
+        let dsn = std::env::var("ORUN_TEST_DATABASE")?;
+        assert!(
+            dsn.parse::<postgres::Config>()?
+                .get_dbname()
+                .is_some_and(|n| n.starts_with("wildbound_test"))
+        );
+        let host = Uuid::new_v4();
+        let guest = Uuid::new_v4();
+        let profile = Profile::new(format!("arch-{host}"));
+        let (mut ledger, _) = Ledger::open(&dsn, &profile, host)?;
+        let (epoch, _) = ledger.heartbeat(true, 1)?;
+        let plank = |expected, fitted| Command {
+            id: Uuid::new_v4(),
+            expected,
+            intent: Intent::SetPlank { fitted },
+        };
+        let empty = plank(0, true);
+        let (before, ack) = ledger.execute(host, epoch, empty, None)?;
+        assert_eq!(
+            (before.revision, before.planked, ack.outcome),
+            (0, false, Outcome::NeedTimber)
+        );
+        let (stock, _) = ledger.execute(
+            guest,
+            epoch,
+            Command {
+                id: Uuid::new_v4(),
+                expected: 0,
+                intent: Intent::FellOrchardTree,
+            },
+            None,
+        )?;
+        assert_eq!((stock.logs, stock.revision), (1, 1));
+        let (_, old) = ledger.execute(host, epoch, empty, None)?;
+        assert_eq!((old.outcome, old.replay), (Outcome::NeedTimber, true));
+        let fit = plank(1, true);
+        let (same, denied) = ledger.execute(guest, epoch, fit, None)?;
+        assert_eq!((same, denied.outcome), (stock, Outcome::HostOnly));
+        let (same, denied) = ledger.execute(host, epoch, fit, Some(Outcome::Occupied))?;
+        assert_eq!((same, denied.outcome), (stock, Outcome::Occupied));
+        let (built, ack) = ledger.execute(host, epoch, fit, None)?;
+        assert_eq!(
+            (built.logs, built.planked, built.revision, ack.outcome),
+            (0, true, 2, Outcome::Fitted)
+        );
+        let (same, stale) = ledger.execute(host, epoch, plank(1, true), None)?;
+        assert_eq!((same, stale.outcome), (built, Outcome::Stale));
+        let (_, conflict) = ledger.execute(
+            host,
+            epoch,
+            Command {
+                intent: Intent::SetPlank { fitted: false },
+                ..fit
+            },
+            None,
+        )?;
+        assert_eq!(conflict.outcome, Outcome::IdConflict);
+        ledger.close(2)?;
+        drop(ledger);
+        let (mut ledger, restored) = Ledger::open(&dsn, &profile, host)?;
+        assert_eq!(restored, built);
+        let (fresh, _) = ledger.heartbeat(true, 3)?;
+        let (same, replay) = ledger.execute(host, fresh, fit, Some(Outcome::OutOfReach))?;
+        assert_eq!(
+            (same.logs, same.planked, replay.outcome, replay.replay),
+            (0, true, Outcome::Fitted, true)
+        );
+        let remove = plank(2, false);
+        let (_, denied) = ledger.execute(guest, fresh, remove, None)?;
+        assert_eq!(denied.outcome, Outcome::HostOnly);
+        let (returned, ack) = ledger.execute(host, fresh, remove, None)?;
+        assert_eq!(
+            (
+                returned.logs,
+                returned.planked,
+                returned.revision,
+                ack.outcome
+            ),
+            (1, false, 3, Outcome::Salvaged)
+        );
+        for (command, outcome) in [(remove, Outcome::Salvaged), (fit, Outcome::Fitted)] {
+            let (same, replay) = ledger.execute(host, fresh, command, None)?;
+            assert_eq!(
+                (same, replay.outcome, replay.replay),
+                (returned, outcome, true)
+            );
+        }
+        let key = arch::key();
+        let revision: i64 = ledger
+            .db
+            .query_one(
+                "SELECT revision FROM orun_chunks WHERE campaign=$1 AND x=$2 AND y=$3",
+                &[&profile.campaign, &key.x, &key.y],
+            )?
+            .get(0);
+        assert_eq!(revision, returned.revision);
+        ledger.close(4)?;
+        drop(ledger);
+        let (_, restored) = Ledger::open(&dsn, &profile, host)?;
+        assert_eq!(restored, returned);
         Ok(())
     }
 }

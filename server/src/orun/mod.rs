@@ -121,6 +121,13 @@ impl Session {
             if snapshot.felled && !self.state.felled {
                 district::tree_voxels(|p, _| state.set_block(p, Block::empty()));
             }
+            if snapshot.planked != self.state.planked
+                && state.terrain().contains_key_real(district::arch::key())
+            {
+                for (pos, block) in district::arch::updates(snapshot.planked) {
+                    state.set_block(pos, block);
+                }
+            }
             if snapshot.diverted != self.state.diverted {
                 let terrain = state.terrain();
                 let mut updated = 0;
@@ -226,7 +233,10 @@ impl Room {
     pub fn profile(&self) -> Option<&Profile> { self.0.as_ref().map(|r| &r.profile) }
 
     pub(crate) fn tracks(&self, key: vek::Vec2<i32>) -> bool {
-        self.0.is_some() && (district::at_tree(key) || district::water::keys().contains(&key))
+        self.0.is_some()
+            && (district::at_tree(key)
+                || district::arch::key() == key
+                || district::water::keys().contains(&key))
     }
 
     pub fn admitted(&self, actor: Uuid) -> bool {
@@ -246,6 +256,7 @@ impl Room {
     pub fn overlay(&self) -> district::Overlay {
         district::Overlay {
             felled: self.0.as_ref().is_some_and(|r| r.state.felled),
+            planked: self.0.as_ref().is_some_and(|r| r.state.planked),
             diverted: self.0.as_ref().is_some_and(|r| r.state.diverted),
             ..Default::default()
         }
@@ -258,6 +269,7 @@ impl Room {
         client: &Client,
         position: Vec3<f32>,
         fit: bool,
+        plank_occupied: bool,
         terrain: &TerrainGrid,
         request: Command,
     ) {
@@ -266,7 +278,7 @@ impl Room {
         let reject = |outcome| {
             client.send_fallible(ServerGeneral::Orun(Update {
                 state: r.state,
-                can_divert: actor == r.host,
+                is_host: actor == r.host,
                 receipt: Some(Receipt {
                     id: request.id,
                     revision: r.state.revision,
@@ -287,8 +299,11 @@ impl Room {
         let eye = position + Vec3::unit_z();
         let target = match request.intent {
             Intent::FellOrchardTree => orun::trunk(),
-            Intent::SetSluice { .. } if actor != r.host => return reject(Outcome::HostOnly),
+            Intent::SetSluice { .. } | Intent::SetPlank { .. } if actor != r.host => {
+                return reject(Outcome::HostOnly);
+            },
             Intent::SetSluice { .. } => orun::board(),
+            Intent::SetPlank { .. } => orun::plank_rim(),
         };
         let delta = target - eye;
         let denial = if !fit {
@@ -297,6 +312,12 @@ impl Room {
             Some(Outcome::OutOfReach)
         } else {
             match request.intent {
+                Intent::SetPlank { .. } if plank_occupied => Some(Outcome::Occupied),
+                Intent::SetPlank { fitted }
+                    if !clear_plank(terrain, eye, r.state.planked, fitted) =>
+                {
+                    Some(Outcome::Obstructed)
+                },
                 Intent::FellOrchardTree if !r.state.felled && !clear_cut(terrain, eye, delta) => {
                     Some(Outcome::Obstructed)
                 },
@@ -468,7 +489,10 @@ impl Room {
         let clients = ecs.read_storage::<Client>();
         r.sent
             .retain(|e, _| clients.contains(*e) && presences.contains(*e));
-        r.published = !r.water_dirty && !(loaded && r.dirty);
+        let arch_ready = !terrain.contains_key_real(district::arch::key())
+            || district::arch::updates(r.state.planked)
+                .all(|(pos, b)| terrain.get(pos).ok() == Some(&b));
+        r.published = arch_ready && !r.water_dirty && !(loaded && r.dirty);
         let status = r.status(Instant::now());
         for (e, c, p, _, pos) in
             (&ecs.entities(), &clients, &players, &presences, &positions).join()
@@ -487,7 +511,7 @@ impl Room {
             if status != OrunStatus::Recovering && last.state != Some(r.state) {
                 c.send_fallible(ServerGeneral::Orun(Update {
                     state: r.state,
-                    can_divert: p.uuid() == r.host,
+                    is_host: p.uuid() == r.host,
                     receipt: None,
                 }));
                 last.state = Some(r.state);
@@ -507,7 +531,7 @@ impl Room {
             {
                 client.send_fallible(ServerGeneral::Orun(Update {
                     state: r.state,
-                    can_divert: actor == r.host,
+                    is_host: actor == r.host,
                     receipt: Some(ack),
                 }));
                 info!(tick,id=%ack.id,"orun acknowledged");
@@ -580,4 +604,30 @@ fn clear_cut(terrain: &TerrainGrid, eye: Vec3<f32>, delta: Vec3<f32>) -> bool {
         }
     }
     false
+}
+
+/// Sample all keepers together before handling this tick's input. Allow
+/// standing on either landing, but not in the three seats or on the deck.
+pub(crate) fn on_plank(pos: Vec3<f32>) -> bool {
+    let d = pos - orun::feet(orun::PLANK);
+    d.x.abs() < 0.95 && d.y.abs() < 1.95 && (-0.15..=0.9).contains(&d.z)
+}
+
+fn clear_plank(terrain: &TerrainGrid, eye: Vec3<f32>, current: bool, fitted: bool) -> bool {
+    use district::arch;
+    let (_, hit) = terrain
+        .ray(eye, orun::plank_rim())
+        .until(Block::is_solid)
+        .cast();
+    let get = |p| terrain.get(p).ok().copied();
+    let seats = orun::plank_cells();
+    matches!(hit, Ok(None))
+        && arch::matches(current, get)
+        && arch::matches(fitted, |p| {
+            if seats.contains(&p) {
+                Some(arch::surface(fitted))
+            } else {
+                get(p)
+            }
+        })
 }

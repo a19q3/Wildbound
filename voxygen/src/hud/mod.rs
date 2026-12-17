@@ -1727,13 +1727,25 @@ impl Hud {
                     ) {
                         None
                     } else if client.at_sluice() {
-                        Some(if !client.orun_can_divert {
+                        Some(if !client.orun_is_host {
                             "orun-sluice-host"
                         } else if stock.diverted {
                             "orun-sluice-close"
                         } else {
                             "orun-sluice-open"
                         })
+                    } else if client.at_plank() {
+                        Some(if !client.orun_is_host {
+                            if stock.planked { "orun-plank-ready" } else { "orun-plank-host" }
+                        } else if stock.planked {
+                            "orun-plank-remove"
+                        } else if stock.logs > 0 {
+                            "orun-plank-fit"
+                        } else {
+                            "orun-need-timber"
+                        })
+                    } else if !stock.planked && client.near_arch() {
+                        Some("orun-arch-hint")
                     } else if !stock.felled && client.at_orchard() {
                         Some("orun-chop")
                     } else {

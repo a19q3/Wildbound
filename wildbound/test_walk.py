@@ -19,7 +19,7 @@ class WalkReport(unittest.TestCase):
             report = directory / "walk.html"
             report.write_bytes(b"last good report")
             env = dict(os.environ, ORUN_WALK_DIR=tmp, ORUN_REPORT_PATH=str(report))
-            files = ("orchard.json", "shortcuts.json")
+            files = ("orchard.json", "shortcuts.json", "arch.json")
             originals = {name: (TRACES / name).read_bytes() for name in files}
 
             def rejected():
@@ -50,11 +50,19 @@ class WalkReport(unittest.TestCase):
                 "overlap": lambda t: t["legs"][1].update(begin=t["legs"][0]["end"] - 1),
                 "wrong order": lambda t: t["legs"].reverse(),
                 "wrong overlay": lambda t: t["legs"][0].update(open=True),
+                "wrong tread": lambda t: t["legs"][0].update(planked=True),
                 "invalid clock": lambda t: t.update(tps=0),
                 "empty route": lambda t: t["legs"].clear(),
                 "missing last leg": incomplete,
             }
+            def flatten_tread(trace):
+                for sample in trace["samples"]:
+                    if abs(sample[2] - 27545) < 5:
+                        sample[2] = 27000
+
             for name in files:
+                if name == "arch.json":
+                    mutations["missing deck contact"] = flatten_tread
                 for path, source in originals.items():
                     (directory / path).write_bytes(source)
                 target = directory / name

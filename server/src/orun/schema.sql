@@ -45,17 +45,17 @@ CREATE TABLE IF NOT EXISTS orun_receipts (
     command_id text NOT NULL,
     digest bytea NOT NULL,
     revision bigint NOT NULL,
-    result text NOT NULL CHECK (result IN ('felled','stale','opened','closed')),
+    result text NOT NULL CHECK (result IN ('felled','stale','opened','closed','fitted','salvaged','need_timber')),
     PRIMARY KEY (campaign, actor, command_id)
 );
 
--- Retain old receipts when the installation already has a v1 campaign.
+-- Retain old receipts when the installation already has a v1 or v2 campaign.
 DO $$ BEGIN
     IF EXISTS (SELECT FROM pg_constraint WHERE conrelid='orun_receipts'::regclass
           AND conname='orun_receipts_result_check'
-          AND position('opened' in pg_get_constraintdef(oid))=0) THEN
+          AND position('fitted' in pg_get_constraintdef(oid))=0) THEN
         ALTER TABLE orun_receipts DROP CONSTRAINT orun_receipts_result_check,
-            ADD CONSTRAINT orun_receipts_result_check CHECK (result IN ('felled','stale','opened','closed'));
+            ADD CONSTRAINT orun_receipts_result_check CHECK (result IN ('felled','stale','opened','closed','fitted','salvaged','need_timber'));
     END IF;
 END $$;
 
@@ -70,5 +70,13 @@ CREATE TABLE IF NOT EXISTS orun_water (
     spill integer NOT NULL CHECK (spill >= 0),
     CHECK (inflow = wash + crops + spill),
     CHECK (diverted OR (crops = 0 AND spill = 0)),
+    FOREIGN KEY (campaign,revision) REFERENCES orun_edits
+);
+
+-- Only a fitted module has recoverable timber. Salvage consumes this row.
+CREATE TABLE IF NOT EXISTS orun_plank (
+    campaign text PRIMARY KEY,
+    revision bigint NOT NULL,
+    timber bigint NOT NULL CHECK (timber = 1),
     FOREIGN KEY (campaign,revision) REFERENCES orun_edits
 );
