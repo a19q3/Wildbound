@@ -1,6 +1,8 @@
 //! The Orun reservation is aligned to native chunk edges. Each builder is a
 //! pure function of the profile, its district cell and the committed overlay.
 //! No duplicate collision map is exported to the client.
+pub mod water;
+pub mod audit;
 use common::{
     comp::Content,
     map::{Marker, MarkerKind},
@@ -54,7 +56,7 @@ fn surface(p: Vec2<i32>, overlay: Overlay) -> (i32, bool) {
         consider(w[0], w[1]);
     }
     for (i, (a, b)) in SHORTCUTS.iter().enumerate() {
-        if [overlay.stairs, overlay.diverted][i] {
+        if i == 1 || overlay.stairs {
             consider(*a, *b);
         }
     }
@@ -75,7 +77,15 @@ fn surface(p: Vec2<i32>, overlay: Overlay) -> (i32, bool) {
         let t = ((r - 6.) / 28.).clamp(0., 1.);
         height + (lowland - height) * t * t * (3. - 2. * t)
     };
-    (SEA + pad.round() as i32, r < 2.4)
+    let pad = if p.x.abs_diff(198) <= 3 && p.y.abs_diff(134) <= 4 {
+        36.
+    } else {
+        water::cut_floor(p, pad)
+    };
+    (
+        SEA + pad.round() as i32 - i32::from(water::in_cut(p)),
+        r < 2.4,
+    )
 }
 
 /// The whole crown is part of the same operation as the trunk. The tree
@@ -145,6 +155,25 @@ fn stamp(p: Vec2<i32>, floor: i32, mut put: impl FnMut(i32, Block)) {
     }
     if (y == 384 || y == 383) && (2..=6).contains(&(x - 112).abs()) {
         for z in 0..4 {
+            put(floor + z, stone);
+        }
+    }
+    // Sightline markers. A pair of ochre fins beyond B and a tall
+    // violet flower at F stand in for the two encounters during greybox play.
+    if y == 331 && (173..=175).contains(&x) {
+        put(floor, wood);
+        if x != 173 {
+            put(floor + 1, copper);
+        }
+    }
+    if x == 197 && y == 130 {
+        for z in 0..8 {
+            put(floor + z, wood);
+        }
+        put(floor + 8, paint(K::Misc, [194, 105, 196]));
+    }
+    if x == 298 && (141..=166).contains(&y) && !(148..=152).contains(&y) {
+        for z in 0..9 {
             put(floor + z, stone);
         }
     }
@@ -224,14 +253,17 @@ pub fn generate(key: Vec2<i32>, overlay: Overlay) -> Option<TerrainChunk> {
         let n = (noise(p.x, p.y) % 21) as u8;
         let (x, y) = (p.x, p.y);
         let pool = (x - 258).abs() <= 7 && (330..=334).contains(&y);
-        let canal = x == 109 && (387..=393).contains(&y);
-        let bed = if pool || canal { floor - 1 } else { floor };
+        let night = x.abs_diff(198) <= 1 && (134..=136).contains(&y);
+        let bed = if pool || night { floor - 1 } else { floor };
+        let intake = x == 109 && (387..=393).contains(&y);
         for z in base..bed - 1 {
             put(z, rock);
         }
         put(
             bed - 1,
-            if path {
+            if intake {
+                paint(K::Misc, [156, 76, 51])
+            } else if path {
                 paint(K::Earth, [175 + n, 127 + n, 80 + n])
             } else if bed <= SEA + 1 {
                 paint(K::Sand, [210 + n, 189 + n, 134 + n])
@@ -244,6 +276,7 @@ pub fn generate(key: Vec2<i32>, overlay: Overlay) -> Option<TerrainChunk> {
         }
         stamp(p, floor, &mut put);
     }
+    water::stamp(key, &mut chunk, overlay);
     if !overlay.felled && at_tree(key) {
         tree_voxels(|pos, block| {
             if pos.xy().wpos_to_cpos() == key {
@@ -304,6 +337,7 @@ pub fn at_tree(key: Vec2<i32>) -> bool {
 /// Called after native terrain persistence, including for generation jobs
 /// already in flight when a harvest commits.
 pub fn restore(key: Vec2<i32>, chunk: &mut TerrainChunk, overlay: Overlay) {
+    water::restore(key, chunk, overlay.diverted);
     if overlay.felled && at_tree(key) {
         tree_voxels(|p, _| {
             if p.xy().wpos_to_cpos() == key {

@@ -3,7 +3,7 @@
 use vek::{Vec2, Vec3};
 
 pub const SEED: u32 = 130626853;
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 pub const WIDTH: i32 = 512;
 pub const SEA: i32 = 140;
 pub const NORTH_WEST: Vec2<i32> = Vec2::new(1024, 1535);
@@ -57,6 +57,7 @@ impl Profile {
             b"779fb670d464ba1344c4f715f8c46d6dc2ebd47c",
             include_bytes!("orun.rs"),
             include_bytes!("../../world/src/orun.rs"),
+            include_bytes!("../../world/src/orun/water.rs"),
         ] {
             hash.update((part.len() as u64).to_le_bytes());
             hash.update(part);
