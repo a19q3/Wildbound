@@ -101,6 +101,25 @@ test('PostgreSQL sign-in, identity races, PKCE and ticket lifecycle',async t=>{
   const again=await login(await begin(a,key2))
   assert.equal(again.player,one.player)
   assert.ok(!again.unnamed)
+  await t.test('solo startup and in-process join consume different tickets for the same player',async()=>{
+    const slot=player=>'orun-solo-'+hash(Buffer.from(player.replaceAll('-',''),'hex')).toString('hex').slice(0,48)
+    assert.equal(slot(one.player),slot(again.player))
+    assert.notEqual(slot(one.player),slot(three.player))
+    const campaign=slot(one.player)
+    const open={server:randomUUID(),campaign}
+    const join={server:randomUUID(),campaign}
+    const start=await api.ticket(open,two.session)
+    assert.equal((await api.admit(open,start.ticket)).player,one.player)
+    await assert.rejects(api.admit(open,start.ticket))
+    const next=await api.ticket(join,two.session)
+    assert.notEqual(start.ticket,next.ticket)
+    await assert.rejects(api.admit(open,next.ticket))
+    assert.equal((await api.admit(join,next.ticket)).player,again.player)
+    const pending=await api.ticket(join,two.session)
+    await api.revoke({},two.session)
+    await assert.rejects(api.admit(join,pending.ticket))
+    await assert.rejects(api.ticket(open,two.session))
+  })
   const scope={server:randomUUID(),campaign:'orchard'}
   const timedOut=await api.ticket(scope,again.session)
   await pool.query("UPDATE wb_ticket SET expires=now()-interval '1s' WHERE digest=$1",[hash(timedOut.ticket)])

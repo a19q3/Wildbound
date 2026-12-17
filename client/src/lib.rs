@@ -382,6 +382,10 @@ impl Client {
 
         init_stage_update(ClientInitStage::ConnectionEstablish);
 
+        if credential_provider.solo_campaign().is_some() && !matches!(addr, ConnectionArgs::Mpsc(_))
+        {
+            return Err(Error::OrunCampaign);
+        }
         let mut participant = match addr {
             ConnectionArgs::Srv {
                 hostname,
@@ -1061,9 +1065,10 @@ impl Client {
             return Err(Error::AuthServerNotTrusted);
         }
 
-        let orun = orun::check_profile(
+        let orun = orun::check_destination(
             server_info.orun.as_ref(),
             &server_info.admission.campaign,
+            credential_provider.solo_campaign(),
             std::env::var("ORUN_CAMPAIGN").ok(),
         )?;
 

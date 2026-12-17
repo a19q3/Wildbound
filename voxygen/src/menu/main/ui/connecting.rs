@@ -91,6 +91,9 @@ impl Screen {
         let frame_id = self.loading_animation.frames[frame_index as usize];
 
         let bottom_bar = {
+            #[cfg(feature = "singleplayer")]
+            let show_tip =
+                show_tip && !matches!(init_stage, DetailedInitializationStage::SoloSignIn);
             let tip = if show_tip {
                 let key = |code| match controls.keybindings.get(&code) {
                     Some(Some(key_mouse)) => key_mouse.display_string(),
@@ -131,6 +134,13 @@ impl Screen {
 
             let stage = {
                 let stage_message = match init_stage {
+                    #[cfg(feature = "singleplayer")]
+                    DetailedInitializationStage::SoloSignIn => {
+                        i18n.get_msg(match connection_state {
+                            ConnectionState::CredentialsPrompt => "orun-solo",
+                            ConnectionState::InProgress => "orun-solo-wait",
+                        })
+                    },
                     #[cfg(feature = "singleplayer")]
                     DetailedInitializationStage::Singleplayer => {
                         i18n.get_msg("hud-init-stage-singleplayer")

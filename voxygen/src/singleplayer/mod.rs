@@ -17,7 +17,7 @@ use std::{
     time::Duration,
 };
 use tokio::runtime::Runtime;
-use tracing::{error, info, trace, warn};
+use tracing::{error, info, trace};
 
 mod singleplayer_world;
 pub use singleplayer_world::{SingleplayerWorld, SingleplayerWorlds};
@@ -30,6 +30,7 @@ pub struct Singleplayer {
     _server_thread: JoinHandle<()>,
     stop_server_s: Sender<()>,
     pub receiver: Receiver<Result<(), ServerError>>,
+    pub solo_campaign: Option<String>,
     pub init_stage_receiver: Receiver<ServerInitStage>,
     // Wether the server is stopped or not
     paused: Arc<AtomicBool>,
@@ -51,11 +52,24 @@ impl Drop for Singleplayer {
     }
 }
 
+pub struct SoloSignIn {
+    task: tokio::task::JoinHandle<()>,
+    result: Receiver<Option<server::SoloCampaign>>,
+}
+
+impl Drop for SoloSignIn {
+    fn drop(&mut self) {
+        // Also drops the loopback callback listener on cancellation.
+        self.task.abort();
+    }
+}
+
 #[derive(Default)]
 pub enum SingleplayerState {
     #[default]
     None,
     Init(SingleplayerWorlds),
+    SigningIn(SoloSignIn),
     Running(Singleplayer),
 }
 
@@ -111,12 +125,6 @@ impl SingleplayerState {
             settings.world_seed = world.seed;
             settings.day_length = world.day_length;
 
-            let (stop_server_s, stop_server_r) = unbounded();
-
-            let (server_stage_tx, server_stage_rx) = unbounded();
-
-            // Create server
-
             // Relative to data_dir
             const PERSISTENCE_DB_DIR: &str = "saves";
 
@@ -129,56 +137,96 @@ impl SingleplayerState {
                                                      * manually */
             };
 
-            let paused = Arc::new(AtomicBool::new(false));
-            let paused1 = Arc::clone(&paused);
-
-            let (result_sender, result_receiver) = bounded(1);
-
-            let builder = thread::Builder::new().name("singleplayer-server-thread".into());
-            let runtime = Arc::clone(runtime);
-            let thread = builder
-                .spawn(move || {
-                    trace!("starting singleplayer server thread");
-
-                    let (server, init_result) = match Server::new(
-                        settings,
-                        editable_settings,
-                        database_settings,
-                        &server_data_dir,
-                        &|init_stage| {
-                            let _ = server_stage_tx.send(init_stage);
-                        },
-                        runtime,
-                    ) {
-                        Ok(server) => (Some(server), Ok(())),
-                        Err(err) => (None, Err(err)),
-                    };
-
-                    match (result_sender.send(init_result), server) {
-                        (Err(e), _) => warn!(
-                            ?e,
-                            "Failed to send singleplayer server initialization result. Most \
-                             likely the channel was closed by cancelling server creation. \
-                             Stopping Server"
-                        ),
-                        (Ok(()), None) => (),
-                        (Ok(()), Some(server)) => run_server(server, stop_server_r, paused1),
-                    }
-
-                    trace!("ending singleplayer server thread");
-                })
-                .unwrap();
-
-            *self = SingleplayerState::Running(Singleplayer {
-                _server_thread: thread,
-                stop_server_s,
-                init_stage_receiver: server_stage_rx,
-                receiver: result_receiver,
-                paused,
+            self.launch(runtime, None, move |runtime, report| {
+                Server::new(
+                    settings,
+                    editable_settings,
+                    database_settings,
+                    &server_data_dir,
+                    report,
+                    runtime,
+                )
             });
         } else {
             error!("SingleplayerState::run was called, but singleplayer is already running!");
         }
+    }
+
+    pub fn sign_in(runtime: &Runtime) -> Self {
+        let (tx, result) = bounded(1);
+        let task = runtime.spawn(async move {
+            let permit = server::SoloCampaign::authorize(client::joyid::prepare_solo).await;
+            let _ = tx.send(permit);
+        });
+        Self::SigningIn(SoloSignIn { task, result })
+    }
+
+    pub fn poll_sign_in(&mut self, runtime: &Arc<Runtime>) -> Result<(), ()> {
+        let Self::SigningIn(pending) = self else {
+            return Ok(());
+        };
+        match pending.result.try_recv() {
+            Ok(Some(permit)) => {
+                let campaign = permit.campaign().to_owned();
+                let root = common_base::userdata_dir();
+                self.launch(runtime, Some(campaign), move |runtime, report| {
+                    permit.start(&root, report, runtime)
+                });
+                Ok(())
+            },
+            Err(TryRecvError::Empty) => Ok(()),
+            Ok(None) | Err(TryRecvError::Disconnected) => {
+                *self = Self::None;
+                Err(())
+            },
+        }
+    }
+
+    fn launch(
+        &mut self,
+        runtime: &Arc<Runtime>,
+        solo_campaign: Option<String>,
+        build: impl FnOnce(
+            Arc<Runtime>,
+            &(dyn Fn(ServerInitStage) + Send + Sync),
+        ) -> Result<Server, ServerError>
+        + Send
+        + 'static,
+    ) {
+        let (stop_server_s, stop_server_r) = unbounded();
+        let (server_stage_tx, server_stage_rx) = unbounded();
+        let paused = Arc::new(AtomicBool::new(false));
+        let paused1 = Arc::clone(&paused);
+        let (result_sender, result_receiver) = bounded(1);
+        let runtime = Arc::clone(runtime);
+        let thread = thread::Builder::new()
+            .name("singleplayer-server-thread".into())
+            .spawn(move || {
+                trace!("starting singleplayer server thread");
+                let server = build(runtime, &|stage| {
+                    let _ = server_stage_tx.send(stage);
+                });
+                match server {
+                    Ok(server) => {
+                        if result_sender.send(Ok(())).is_ok() {
+                            run_server(server, stop_server_r, paused1);
+                        }
+                    },
+                    Err(err) => {
+                        let _ = result_sender.send(Err(err));
+                    },
+                }
+                trace!("ending singleplayer server thread");
+            })
+            .unwrap();
+        *self = Self::Running(Singleplayer {
+            _server_thread: thread,
+            stop_server_s,
+            init_stage_receiver: server_stage_rx,
+            receiver: result_receiver,
+            solo_campaign,
+            paused,
+        });
     }
 
     pub fn as_running(&self) -> Option<&Singleplayer> {

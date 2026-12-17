@@ -17,6 +17,9 @@ pub enum Credentials {
 /// The desktop chooses its own issuer. No remote authentication URL is
 /// accepted.
 pub trait CredentialProvider {
+    /// Only the in-process launcher can select an already authorized solo save.
+    fn solo_campaign(&self) -> Option<&str> { None }
+
     fn get_credentials(&self) -> impl std::future::Future<Output = Result<Credentials, ()>> + Send;
 }
 

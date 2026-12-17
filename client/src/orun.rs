@@ -21,6 +21,24 @@ pub(crate) use terrain::TerrainSync;
 use tracing::{info, warn};
 use vek::Vec3;
 
+pub(crate) fn check_destination(
+    advertised: Option<&Profile>,
+    campaign: &str,
+    solo: Option<&str>,
+    selected: Option<String>,
+) -> Result<Option<Profile>, crate::Error> {
+    if common_net::msg::orun::is_solo(campaign) {
+        if solo != Some(campaign) || advertised.is_none() {
+            return Err(crate::Error::OrunCampaign);
+        }
+        return check_profile(advertised, campaign, None);
+    }
+    if solo.is_some() {
+        return Err(crate::Error::OrunCampaign);
+    }
+    check_profile(advertised, campaign, selected)
+}
+
 /// Check the exact local profile before asking the player to sign in.
 pub(crate) fn check_profile(
     advertised: Option<&Profile>,
@@ -420,6 +438,24 @@ mod tests {
             replay,
             revision: cmd.expected + 1,
         }
+    }
+
+    #[test]
+    fn in_process_destination_is_bound_to_the_selected_owner() {
+        use common_net::msg::orun::solo_campaign;
+        let id = solo_campaign(Uuid::new_v4());
+        let other = solo_campaign(Uuid::new_v4());
+        let profile = orun_profile(id.clone());
+        let check =
+            |expected| check_destination(Some(&profile), &id, expected, Some("multiplayer".into()));
+        assert_eq!(check(Some(&id)).unwrap(), Some(profile.clone()));
+        assert!(check(None).is_err());
+        assert!(check(Some(&other)).is_err());
+        assert!(check_destination(None, &id, Some(&id), None).is_err());
+        assert!(check_destination(None, "sandbox", Some(&id), None).is_err());
+        let mut stale = profile.clone();
+        stale.package[0] ^= 1;
+        assert!(check_destination(Some(&stale), &id, Some(&id), None).is_err());
     }
 
     #[test]

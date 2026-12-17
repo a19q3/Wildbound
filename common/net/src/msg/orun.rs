@@ -145,3 +145,27 @@ pub fn valid_plan(checks: &[Check]) -> bool {
                 .any(|c| c.layer == layer && c.key == pos.wpos_to_cpos())
         })
 }
+
+/// A stable, private save slot for each permanent player. Exclude account
+/// names, device keys and terrain versions so a change cannot silently
+/// create a second save or skip the normal package compatibility check.
+const SOLO_PREFIX: &str = "orun-solo-";
+
+pub fn solo_campaign(player: common::uuid::Uuid) -> String {
+    let digest = Sha256::digest(player.as_bytes());
+    use std::fmt::Write;
+    let mut name = SOLO_PREFIX.to_owned();
+    for byte in &digest[..24] {
+        write!(name, "{byte:02x}").unwrap();
+    }
+    name
+}
+
+pub fn is_solo(campaign: &str) -> bool {
+    campaign.strip_prefix(SOLO_PREFIX).is_some_and(|suffix| {
+        suffix.len() == 48
+            && suffix
+                .bytes()
+                .all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f'))
+    })
+}

@@ -27,6 +27,12 @@ The desktop holds the verifier and listens on an ephemeral IPv4 loopback port. T
 
 The game server advertises a per-process UUID and a campaign identifier. Both are checked on ticket consumption. The issuer hashes codes, naming grants, sessions and tickets before storage. Session expiry is eight hours. Tickets expire after twenty seconds. A session can be revoked through POST /v1/revoke with its bearer token. The issuer checks revocation again when consuming a ticket. Admission never forwards a desktop session to the game server. Do not log request bodies, authorization headers, or callback URLs.
 
+## Private Orun saves
+
+The embedded server creates a startup UUID. After the user selects Continue with JoyID, the desktop requests a ticket for that UUID and a campaign identifier derived from the permanent player ID. The server consumes the ticket and checks the returned owner against that campaign before opening the save. Neither the display name nor the selected sandbox world is used.
+
+The running server advertises a different UUID. Its in-process client requests a fresh ticket for this second scope using the same authenticated session. The normal registration path consumes it. An expired or revoked session requires starting sign-in again. Cancelling during the browser handoff drops the callback listener and leaves the save unopened.
+
 ## Test boundary
 
 Run the PostgreSQL tests against a disposable database whose name begins with wildbound_test. They use generated signing keys, the actual pinned signature verifier and a local membership fixture. The HTTPS service never installs a test registry. No external account, transaction or wallet balance is needed to run the tests. These tests do not establish successful sign-in on a real JoyID device.

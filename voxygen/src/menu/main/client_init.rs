@@ -30,12 +30,20 @@ pub enum InitOutMsg {
 }
 
 struct UiCredentialProvider {
+    solo_campaign: Option<String>,
     request_tx: Sender<InitOutMsg>,
     credentials_response_rx: Mutex<mpsc::Receiver<Result<Credentials, ()>>>,
 }
 
 impl CredentialProvider for UiCredentialProvider {
+    fn solo_campaign(&self) -> Option<&str> { self.solo_campaign.as_deref() }
+
     async fn get_credentials(&self) -> Result<Credentials, ()> {
+        // The player has already pressed Continue with JoyID to open this
+        // private save. The client still requests a new scoped ticket.
+        if self.solo_campaign.is_some() {
+            return Ok(Credentials::JoyId);
+        }
         self.request_tx
             .send(InitOutMsg::RequestCredentials)
             .map_err(|_| ())?;
@@ -64,6 +72,7 @@ impl ClientInit {
         locale: Option<String>,
         config_dir: &Path,
         client_type: ClientType,
+        solo_campaign: Option<String>,
     ) -> Self {
         let (tx, rx) = unbounded();
         let (credentials_tx, credentials_rx) = mpsc::channel(1);
@@ -76,6 +85,7 @@ impl ClientInit {
 
         runtime.spawn(async move {
             let credential_provider = UiCredentialProvider {
+                solo_campaign,
                 request_tx: tx.clone(),
                 credentials_response_rx: Mutex::new(credentials_rx),
             };

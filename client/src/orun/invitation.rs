@@ -69,6 +69,7 @@ impl Invitation {
 impl Client {
     pub fn orun_invitation(&self) -> Option<&Invitation> {
         (self.orun.is_some()
+            && !common_net::msg::orun::is_solo(&self.server_info.admission.campaign)
             && self.orun_status == common_net::msg::OrunStatus::Active
             && self.orun_is_host
             && matches!(self.presence, Some(PresenceKind::Character(_))))

@@ -5,6 +5,7 @@ mod checks;
 mod irrigation;
 mod ledger;
 mod roster;
+pub(crate) mod solo;
 #[cfg(test)] mod streaming;
 mod worker;
 use crate::{Settings, client::Client, settings::Protocol};
@@ -215,6 +216,7 @@ impl Room {
         let campaign = std::env::var("ORUN_CAMPAIGN")
             .map_err(|_| Other("Set ORUN_CAMPAIGN for a fresh local save".into()))?;
         if campaign.is_empty()
+            || common_net::msg::orun::is_solo(&campaign)
             || campaign.len() > 64
             || !campaign
                 .bytes()
@@ -238,6 +240,23 @@ impl Room {
         if guests.len() > 3 || guests.contains(&host) || guests.contains(&Uuid::nil()) {
             return Err(Other("Invalid Orun roster".into()));
         }
+        Self::launch(profile, host, guests, Self::database()?)
+    }
+
+    fn database() -> Result<String, crate::Error> {
+        std::env::var("ORUN_DATABASE")
+            .ok()
+            .filter(|dsn| !dsn.trim().is_empty())
+            .ok_or_else(|| crate::Error::Other("Set ORUN_DATABASE for Orun".into()))
+    }
+
+    fn launch(
+        profile: Profile,
+        host: Uuid,
+        guests: HashSet<Uuid>,
+        dsn: String,
+    ) -> Result<Self, crate::Error> {
+        use crate::error::Error::Other;
         let channel = irrigation::Channel::new().map_err(Other)?;
         let (jobs, rx) = mpsc::sync_channel(32);
         let (tx, done) = mpsc::sync_channel(64);
@@ -245,7 +264,7 @@ impl Room {
         let copy = profile.clone();
         let worker = thread::Builder::new()
             .name("orun-ledger".to_string())
-            .spawn(move || worker::run(copy, host, rx, tx, init))
+            .spawn(move || worker::run(dsn, copy, host, rx, tx, init))
             .map_err(|e| Other(e.to_string()))?;
         let state = ready
             .recv_timeout(Duration::from_secs(10))
@@ -271,15 +290,21 @@ impl Room {
     }
 
     pub fn admitted(&self, actor: Uuid) -> bool {
-        self.0
-            .as_ref()
-            .is_none_or(|r| r.host == actor || (r.live() && r.guests.contains(actor)))
+        self.0.as_ref().is_none_or(|r| {
+            r.host == actor
+                || (!common_net::msg::orun::is_solo(&r.profile.campaign)
+                    && r.live()
+                    && r.guests.contains(actor))
+        })
     }
 
     pub(crate) fn invite(&self, actor: Uuid, request: OrunInvite) -> OrunInviteResult {
         let Some(r) = &self.0 else {
             return OrunInviteResult::Denied;
         };
+        if common_net::msg::orun::is_solo(&r.profile.campaign) {
+            return OrunInviteResult::Denied;
+        }
         r.guests
             .invite(r.host, actor, r.live(), r.state.epoch, request)
     }

@@ -44,6 +44,7 @@ pub use crate::{
     error::Error,
     events::Event,
     input::Input,
+    orun::solo::SoloCampaign,
     settings::{CalendarMode, EditableSettings, Settings},
 };
 
@@ -275,6 +276,26 @@ impl Server {
         // Fence the campaign before opening character saves or generating
         // terrain. An incompatible world package must leave both stores alone.
         let room = orun::Room::open(&settings)?;
+        Self::with_room(
+            settings,
+            editable_settings,
+            database_settings,
+            data_dir,
+            report_stage,
+            runtime,
+            room,
+        )
+    }
+
+    fn with_room(
+        settings: Settings,
+        editable_settings: EditableSettings,
+        database_settings: DatabaseSettings,
+        data_dir: &std::path::Path,
+        report_stage: &(dyn Fn(ServerInitStage) + Send + Sync),
+        runtime: Arc<Runtime>,
+        room: orun::Room,
+    ) -> Result<Self, Error> {
         report_stage(ServerInitStage::DbMigrations);
         // Run pending DB migrations (if any)
         debug!("Running DB migrations...");

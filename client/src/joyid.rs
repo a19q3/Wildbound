@@ -226,28 +226,63 @@ pub async fn account() -> Option<(Uuid, String)> {
     Some((session.profile.player, session.profile.name))
 }
 
+/// Sign in before selecting a save. Only the game server consumes this
+/// startup ticket. A second ticket is minted for its actual MPSC endpoint.
+pub async fn prepare_solo(server: Uuid) -> Option<(String, Ticket)> {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    issue(Destination::OpenSave(server)).await
+}
+
 pub(crate) async fn ticket(scope: &Scope) -> Option<Ticket> {
+    issue(Destination::Join(scope))
+        .await
+        .map(|(_, ticket)| ticket)
+}
+
+enum Destination<'a> {
+    OpenSave(Uuid),
+    Join(&'a Scope),
+}
+
+async fn issue(destination: Destination<'_>) -> Option<(String, Ticket)> {
+    use common_net::msg::orun::{is_solo, solo_campaign};
+
     let service = Service::configured()?;
     let mut session = SESSION.lock().await;
     if session.as_ref().is_none_or(|s| s.issuer != service.origin) {
+        // A running solo server has already chosen its owner. Never switch
+        // identities or trigger another browser prompt halfway through boot.
+        if matches!(destination, Destination::Join(s) if is_solo(&s.campaign)) {
+            return None;
+        }
         *session = Some(
             timeout(Duration::from_secs(220), browser(&service))
                 .await
                 .ok()??,
         );
     }
-    let answer = service
-        .call("ticket", scope, Some(&session.as_ref()?.bearer))
-        .await;
+    let active = session.as_ref()?;
+    let owner = active.profile.player;
+    let scope = match destination {
+        Destination::OpenSave(server) => Scope {
+            server,
+            campaign: solo_campaign(owner),
+        },
+        Destination::Join(s) if is_solo(&s.campaign) && s.campaign != solo_campaign(owner) => {
+            return None;
+        },
+        Destination::Join(s) => s.clone(),
+    };
+    let answer = service.call("ticket", &scope, Some(&active.bearer)).await;
     if answer.is_none() {
         *session = None;
     }
-    Some(Ticket(
-        B64.decode(answer?["ticket"].as_str()?)
-            .ok()?
-            .try_into()
-            .ok()?,
-    ))
+    let bytes = B64
+        .decode(answer?["ticket"].as_str()?)
+        .ok()?
+        .try_into()
+        .ok()?;
+    Some((scope.campaign, Ticket(bytes)))
 }
 
 #[cfg(test)]

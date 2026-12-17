@@ -80,3 +80,7 @@ rusqlite = { workspace = true }
 refinery = { version = "0.9", features = ["rusqlite"] }
 
 schnellru = "0.2.1"
+
+[dev-dependencies]
+# Match the embedded Voxygen host even when testing worldgen on its own.
+tokio = { workspace = true, features = ["rt-multi-thread"] }

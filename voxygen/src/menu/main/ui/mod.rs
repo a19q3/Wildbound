@@ -164,6 +164,8 @@ pub enum Event {
     CancelLoginAttempt,
     ChangeLanguage(LanguageMetadata),
     #[cfg(feature = "singleplayer")]
+    StartOrun,
+    #[cfg(feature = "singleplayer")]
     StartSingleplayer,
     #[cfg(feature = "singleplayer")]
     InitSingleplayer,
@@ -262,6 +264,8 @@ enum Message {
     ShowCredits,
     #[cfg(feature = "singleplayer")]
     Singleplayer,
+    #[cfg(feature = "singleplayer")]
+    OrunSolo,
     #[cfg(feature = "singleplayer")]
     SingleplayerPlay,
     #[cfg(feature = "singleplayer")]
@@ -485,6 +489,14 @@ impl Controls {
                 events.push(Event::InitSingleplayer);
             },
             #[cfg(feature = "singleplayer")]
+            Message::OrunSolo => {
+                self.screen = Screen::Connecting {
+                    screen: connecting::Screen::new(ui),
+                    connection_state: ConnectionState::CredentialsPrompt,
+                    init_stage: DetailedInitializationStage::SoloSignIn,
+                };
+            },
+            #[cfg(feature = "singleplayer")]
             Message::SingleplayerPlay => {
                 self.screen = Screen::Connecting {
                     screen: connecting::Screen::new(ui),
@@ -557,7 +569,7 @@ impl Controls {
                 if let Screen::Connecting {
                     screen,
                     connection_state,
-                    ..
+                    init_stage,
                 } = &mut self.screen
                     && let ConnectionState::CredentialsPrompt = connection_state
                 {
@@ -565,6 +577,13 @@ impl Controls {
 
                     screen.credentials = credentials::Prompt::default();
                     *connection_state = ConnectionState::InProgress;
+                    #[cfg(feature = "singleplayer")]
+                    if matches!(init_stage, DetailedInitializationStage::SoloSignIn) {
+                        events.push(Event::StartOrun);
+                        return;
+                    }
+                    #[cfg(not(feature = "singleplayer"))]
+                    let _ = init_stage;
                     events.push(Event::CredentialsProvided(credentials));
                 } else {
                     tracing::warn!("trying to submit credentials while not in correct screen");

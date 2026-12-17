@@ -293,6 +293,8 @@ impl Settings {
     pub fn singleplayer(path: &Path) -> Self {
         let load = Self::load(path);
         Self {
+            // Custom worlds never inherit a dedicated room from a settings file.
+            orun: false,
             // BUG: theoretically another process can grab the port between here and server
             // creation, however the time window is quite small.
             gameserver_protocols: vec![Protocol::Tcp {

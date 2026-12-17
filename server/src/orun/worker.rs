@@ -150,14 +150,14 @@ impl Worker {
 }
 
 pub(super) fn run(
+    dsn: String,
     profile: Profile,
     host: Uuid,
     jobs: Receiver<Job>,
     done: SyncSender<Completion>,
     init: SyncSender<std::result::Result<Snapshot, String>>,
 ) {
-    let dsn = std::env::var("ORUN_DATABASE").map_err(Into::into);
-    let (mut worker, state) = match dsn.and_then(|dsn| Worker::open(dsn, profile, host)) {
+    let (mut worker, state) = match Worker::open(dsn, profile, host) {
         Ok(pair) => pair,
         Err(err) => {
             let _ = init.send(Err(err.to_string()));

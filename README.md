@@ -31,22 +31,42 @@ The [walking test](wildbound/Orun.md) drives a humanoid through the native chara
 
 Configure the [Wildbound sign-in service](signin/README.md) with a trusted HTTPS origin. Every player, including a solo player and every visitor, signs in with JoyID. Ordinary play requires no deposit, balance, channel or payment. UTXOPlay can launch the game but cannot identify a player. No Morph service is contacted during admission.
 
-Set `WILDBOUND_SIGNIN_ORIGIN` to the same HTTPS origin on the service, the game server and every client. Run `./wildbound/play account` to open the browser and retrieve your permanent player ID. You can skip naming at sign-in and set your public name once in Settings → Networking. Reconnect to refresh the roster. The optional public name never grants access. The desktop only keeps a session in memory. For the dedicated local playtest, use a new campaign and a separate PostgreSQL database. Do not import development credentials or old saves.
+Set `WILDBOUND_SIGNIN_ORIGIN` to the same HTTPS origin on the service, the game server and every client. You can skip naming at sign-in and set your public name once in Settings → Networking. The optional name never grants access. The desktop keeps a session in memory. Use a separate PostgreSQL database for Orun, with local socket access. Keep any database credentials outside the checkout.
+
+### Orun solo
+
+Create the gameplay database once and point the desktop at it. The example uses the local PostgreSQL socket.
 
 ```sh
 createdb wildbound_orun
 export ORUN_DATABASE='host=/var/run/postgresql dbname=wildbound_orun'
+./wildbound/play solo
+```
+
+Choose **Orun · Solo** and **Continue with JoyID**. Complete sign-in in the browser. The embedded server starts at the pump with one private campaign per permanent player ID. Only the in-process client can join. The solo launcher ignores dedicated host, guest and campaign settings. Opening the normal desktop binary with the same environment and user directory finds the same save.
+
+Keep both the local user directory and the Orun database when resuming. The local `orun/<campaign>/` directory contains the characters and simulation data. PostgreSQL holds shared terrain edits, stock, water and command receipts. A second device can recover the account through JoyID. Local character files do not sync between machines.
+
+**Sandbox** opens the custom world selector. Those worlds still require JoyID and remain separate from Orun. No existing world is converted.
+
+### Host a local game
+
+For a dedicated room, use `./wildbound/play account` to retrieve your permanent player ID. Use a fresh campaign name and an Orun database as above.
+
+```sh
 export ORUN_CAMPAIGN=terraces04
 export ORUN_HOST_ID='<permanent player UUID>'
 unset ORUN_GUEST_IDS
 ./wildbound/play server
 ```
 
-Use `./wildbound/play host` and `./wildbound/play visitor` in separate terminals with the same campaign name. These commands select separate settings directories. Neither command confers permissions. Join the host first. For the ordinary solo path, start `target/debug/wildbound` and select Singleplayer. After selecting a world or server, choose **Continue with JoyID**. The server consumes a fresh ticket before it loads a character. Sign-in is unavailable when the issuer is unavailable.
+Use `./wildbound/play host` and `./wildbound/play visitor` in separate terminals with the same campaign name. These commands select separate settings directories. Neither command confers permissions. Join the host first. Choose **Multiplayer** and **Continue with JoyID**. The server consumes a fresh ticket before it loads a character. Sign-in is unavailable when the issuer is unavailable.
 
 In the local room, open **Settings → Networking → Invite a visitor** as the host. Search for the visitor’s full public account name. Check the returned spelling and eight-digit ID against the visitor’s Networking screen, then choose **Allow to join**. This reserves access without sending an external message. The visitor can now join through JoyID. The server accepts up to three visitors. Access granted here lasts through a short host reconnect and ends when the room suspends or the server stops.
 
 To include an unnamed player or preconfigure access across restarts, set `ORUN_GUEST_IDS` to a comma-separated list of permanent player IDs before starting the server. These players count toward the same three slots.
+
+### Play on Orun
 
 Follow the path north from the pump. At the orchard crossing, use Interact (default E) to fell the tree. The shared timber display is separate from the native bag. Either player can harvest the tree.
 

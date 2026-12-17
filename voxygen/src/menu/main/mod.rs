@@ -37,6 +37,8 @@ pub use ui::rand_bg_image_spec;
 #[derive(Debug)]
 pub enum DetailedInitializationStage {
     #[cfg(feature = "singleplayer")]
+    SoloSignIn,
+    #[cfg(feature = "singleplayer")]
     Singleplayer,
     #[cfg(feature = "singleplayer")]
     SingleplayerServer(ServerInitStage),
@@ -113,6 +115,15 @@ impl PlayState for MainMenuState {
         // Poll server creation
         #[cfg(feature = "singleplayer")]
         {
+            if global_state
+                .singleplayer
+                .poll_sign_in(&global_state.tokio_runtime)
+                .is_err()
+            {
+                self.main_menu_ui.cancel_connection();
+                global_state.info_message =
+                    Some(localized_strings.get_msg("orun-solo-retry").into_owned());
+            }
             if let Some(singleplayer) = global_state.singleplayer.as_running() {
                 if let Ok(stage_update) = singleplayer.init_stage_receiver.try_recv() {
                     self.main_menu_ui.update_stage(
@@ -125,6 +136,7 @@ impl PlayState for MainMenuState {
                         // Attempt login after the server is finished initializing
                         attempt_login(
                             ConnectionArgs::Mpsc(14004),
+                            singleplayer.solo_campaign.clone(),
                             &mut self.init,
                             &global_state.tokio_runtime,
                             global_state.settings.language.send_to_server.then_some(
@@ -225,15 +237,16 @@ impl PlayState for MainMenuState {
                         InitState::Pipeline(Box::new(client), hud::PersistedHudState::default());
                 },
                 Some(InitOutMsg::Done(Err(e))) => {
+                    #[cfg(feature = "singleplayer")]
+                    {
+                        global_state.singleplayer = SingleplayerState::None;
+                    }
                     self.init = InitState::None;
                     error!(?e, "Client Init failed raw error");
-                    let room_mismatch = matches!(
-                        &e,
-                        InitError::ClientError {
-                            error: client::Error::OrunCampaign | client::Error::OrunMismatch,
-                            ..
-                        }
-                    );
+                    let room_mismatch = matches!(&e, InitError::ClientError {
+                        error: client::Error::OrunCampaign | client::Error::OrunMismatch,
+                        ..
+                    });
                     let e = get_client_init_msg_error(e, &global_state.i18n);
                     // Log error for possible additional use later or in case that the error
                     // displayed is cut of.
@@ -425,6 +438,7 @@ impl PlayState for MainMenuState {
                     };
                     attempt_login(
                         connection_args,
+                        None,
                         &mut self.init,
                         &global_state.tokio_runtime,
                         global_state
@@ -458,6 +472,19 @@ impl PlayState for MainMenuState {
                         .set_english_fallback(global_state.settings.language.use_english_fallback);
                     self.main_menu_ui
                         .update_language(global_state.i18n, &global_state.settings);
+                },
+                #[cfg(feature = "singleplayer")]
+                MainMenuEvent::StartOrun => {
+                    if std::env::var("ORUN_DATABASE").is_ok_and(|s| !s.trim().is_empty())
+                        && common_net::joyid::Service::configured().is_some()
+                    {
+                        global_state.singleplayer =
+                            SingleplayerState::sign_in(&global_state.tokio_runtime);
+                    } else {
+                        self.main_menu_ui.cancel_connection();
+                        global_state.info_message =
+                            Some(localized_strings.get_msg("orun-solo-setup").into_owned());
+                    }
                 },
                 #[cfg(feature = "singleplayer")]
                 MainMenuEvent::StartSingleplayer => {
@@ -655,6 +682,7 @@ fn get_client_init_msg_error(
 
 fn attempt_login(
     connection_args: ConnectionArgs,
+    solo_campaign: Option<String>,
     init: &mut InitState,
     runtime: &Arc<runtime::Runtime>,
     locale: Option<String>,
@@ -669,6 +697,7 @@ fn attempt_login(
             locale,
             config_dir,
             client_type,
+            solo_campaign,
         ));
     }
 }

@@ -326,6 +326,8 @@ pub struct LoginBanner {
     multiplayer_button: button::State,
     #[cfg(feature = "singleplayer")]
     singleplayer_button: button::State,
+    #[cfg(feature = "singleplayer")]
+    orun_button: button::State,
 
     unlock_server_field_button: button::State,
 }
@@ -386,39 +388,46 @@ impl LoginBanner {
         };
 
         let banner_content = Column::with_children(vec![
-            Column::with_children(vec![
-                BackgroundContainer::new(
-                    Image::new(imgs.input_bg)
-                        .width(Length::Units(INPUT_WIDTH))
-                        .fix_aspect_ratio(),
-                    server_field,
-                )
-                .padding(Padding::new().horizontal(7).vertical(5))
-                .into(),
-            ])
-            .spacing(5)
-            .into(),
-            Space::new(Length::Fill, Length::Units(8)).into(),
+            #[cfg(feature = "singleplayer")]
             Column::with_children(vec![
                 neat_button(
-                    &mut self.multiplayer_button,
-                    i18n.get_msg("common-multiplayer"),
+                    &mut self.orun_button,
+                    i18n.get_msg("orun-solo"),
                     FILL_FRAC_TWO,
                     button_style,
-                    Some(Message::Multiplayer),
+                    Some(Message::OrunSolo),
                 ),
-                #[cfg(feature = "singleplayer")]
                 neat_button(
                     &mut self.singleplayer_button,
-                    i18n.get_msg("common-singleplayer"),
+                    i18n.get_msg("orun-sandbox"),
                     FILL_FRAC_TWO,
                     button_style,
                     Some(Message::Singleplayer),
                 ),
             ])
             .max_width(170)
-            .height(Length::Units(200))
+            .height(Length::Units(92))
             .spacing(8)
+            .into(),
+            Space::new(Length::Fill, Length::Units(18)).into(),
+            BackgroundContainer::new(
+                Image::new(imgs.input_bg)
+                    .width(Length::Units(INPUT_WIDTH))
+                    .fix_aspect_ratio(),
+                server_field,
+            )
+            .padding(Padding::new().horizontal(7).vertical(5))
+            .into(),
+            Space::new(Length::Fill, Length::Units(8)).into(),
+            Container::new(neat_button(
+                &mut self.multiplayer_button,
+                i18n.get_msg("common-multiplayer"),
+                FILL_FRAC_TWO,
+                button_style,
+                Some(Message::Multiplayer),
+            ))
+            .max_width(170)
+            .height(Length::Units(42))
             .into(),
         ])
         .width(Length::Fill)
