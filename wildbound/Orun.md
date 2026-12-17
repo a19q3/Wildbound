@@ -20,6 +20,8 @@ The first circuit leaves the orchard intact and both shortcuts shut. The reverse
 
 The files under `target/orun-evidence/orun/walk/` contain command inputs and positions for each tick, including setup. Each sample stores east, south and height in millimetres followed by the east and north controller axes in millionths. Each leg has an inclusive start index and exclusive end index. The route distance is measured along the voxel path. Actual motion can round corners. Only traces with a matching seed and package are embedded.
 
+Run `python3 wildbound/test_walk.py` on Linux after `./wildbound/play walk` to verify that malformed or mismatched tracks leave the previous report intact. The test mutates only temporary copies.
+
 ## Reading failures
 
 The probe reports world-space voxel coordinates. For horizontal coordinates use east = x − 1024 and south = 1535 − y. Height above the shore is z − 140. The view samples use an eye height of 1.5 blocks. The ring is viewed six metres east of the spawn to clear the orchard crown. A visible sample must hit the intended surface first. The garden sample is hidden from the pump, pool and near side of the bend.

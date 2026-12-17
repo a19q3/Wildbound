@@ -110,7 +110,10 @@ fn verify_faults(grid: &mut Grid, ov: Overlay) {
     }
 }
 
-fn main() {
+fn main() -> std::io::Result<()> {
+    let traces = std::env::var_os("ORUN_WALK_DIR")
+        .map(|dir| report::walks(std::path::Path::new(&dir)))
+        .transpose()?;
     let output = std::env::var_os("ORUN_REPORT_PATH").map(std::path::PathBuf::from);
     let package = orun::Profile::new("probe".into())
         .package
@@ -269,6 +272,7 @@ fn main() {
         }
     }
     if let Some(path) = output {
-        report::save(&path, reports, hash, package);
+        report::save(&path, reports, hash, package, traces)?;
     }
+    Ok(())
 }
