@@ -96,7 +96,8 @@ impl Ledger {
     pub fn heartbeat(&mut self, host_online: bool, tick: i64) -> Result<(i64, bool)> {
         let row = self.db.query_one(
             "UPDATE orun_rooms SET
-          epoch=epoch+CASE WHEN $2 AND state='suspended' THEN 1 ELSE 0 END,
+          epoch=epoch+CASE WHEN $2 AND (state='suspended' OR
+             (state='grace' AND grace_end<=now())) THEN 1 ELSE 0 END,
           state=CASE WHEN $2 THEN 'active' WHEN state='active' THEN 'grace'
              WHEN state='grace' AND grace_end<=now() THEN 'suspended' ELSE state END,
           grace_end=CASE WHEN $2 THEN NULL WHEN state='active' THEN now()+interval '90 s' ELSE \
@@ -113,7 +114,7 @@ impl Ledger {
 
     pub fn close(&mut self, tick: i64) -> Result<()> {
         if self.db.execute(
-            "UPDATE orun_rooms SET state='suspended', suspended_at=now(),
+            "UPDATE orun_rooms SET state='suspended', suspended_at=LEAST(grace_end,now()),
             grace_end=NULL,last_tick=$3 WHERE campaign=$1 AND epoch=$2 AND state<>'suspended'",
             &[&self.id, &self.epoch, &tick],
         )? == 1
@@ -208,5 +209,122 @@ impl Ledger {
         let state = snapshot(&mut tx, id)?;
         tx.commit()?;
         Ok((state, ack))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use common::orun::Intent;
+
+    #[test]
+    #[ignore = "requires ORUN_TEST_DATABASE for an isolated wildbound_test database"]
+    fn competing_cuts_and_lost_ack_survive_reopen() -> Result<()> {
+        let dsn = std::env::var("ORUN_TEST_DATABASE")?;
+        let config = dsn.parse::<postgres::Config>()?;
+        assert!(
+            config
+                .get_dbname()
+                .is_some_and(|name| name.starts_with("wildbound_test"))
+        );
+        let host = Uuid::new_v4();
+        let visitor = Uuid::new_v4();
+        let profile = Profile::new(format!("test-{host}"));
+        let id = &profile.campaign;
+        let (mut ledger, start) = Ledger::open(&dsn, &profile, host)?;
+        assert_eq!((start.revision, start.logs, start.felled), (0, 0, false));
+        assert!(Ledger::open(&dsn, &profile, host).is_err());
+        let (epoch, suspended) = ledger.heartbeat(true, 1)?;
+        assert!(!suspended);
+        let cut = Command {
+            id: Uuid::new_v4(),
+            expected: start.revision,
+            intent: Intent::FellOrchardTree,
+        };
+        let competing = Command {
+            id: Uuid::new_v4(),
+            ..cut
+        };
+        let (before, rejected) =
+            ledger.execute(host, epoch, competing, Some(Outcome::OutOfReach))?;
+        assert_eq!((before.logs, rejected.outcome), (0, Outcome::OutOfReach));
+
+        // The room serializes both submissions. Lose the visitor's first reply.
+        let (committed, receipt) = ledger.execute(visitor, epoch, cut, None)?;
+        assert_eq!(
+            (committed.revision, committed.logs, committed.felled),
+            (1, 1, true)
+        );
+        assert_eq!((receipt.outcome, receipt.replay), (Outcome::Felled, false));
+        let (unchanged, stale) = ledger.execute(host, epoch, competing, None)?;
+        assert_eq!(unchanged, committed);
+        assert_eq!((stale.outcome, stale.replay), (Outcome::Stale, false));
+        let (unchanged, replay) = ledger.execute(visitor, epoch, cut, Some(Outcome::OutOfReach))?;
+        assert_eq!(unchanged, committed);
+        assert_eq!((replay.outcome, replay.replay), (Outcome::Felled, true));
+        let (_, conflict) = ledger.execute(visitor, epoch, Command { expected: 1, ..cut }, None)?;
+        assert_eq!(conflict.outcome, Outcome::IdConflict);
+        assert!(ledger.execute(host, epoch - 1, competing, None).is_err());
+
+        // A crash before a clean shutdown must retain the original grace cutoff.
+        drop(ledger);
+        assert!(Ledger::open(&dsn, &profile, visitor).is_err());
+        let (mut ledger, restored) = Ledger::open(&dsn, &profile, host)?;
+        assert_eq!(restored, committed);
+        assert!(ledger.execute(host, epoch, competing, None).is_err());
+        assert_eq!(ledger.heartbeat(true, 2)?, (epoch, false));
+        assert_eq!(ledger.heartbeat(false, 3)?, (epoch, false));
+        ledger.db.execute(
+            "UPDATE orun_rooms SET grace_end=now()-interval '1 second' WHERE campaign=$1",
+            &[id],
+        )?;
+        let (resumed, suspended) = ledger.heartbeat(true, 4)?;
+        assert_eq!((resumed, suspended), (epoch + 1, false));
+        assert!(ledger.execute(host, epoch, competing, None).is_err());
+        ledger.close(5)?;
+        drop(ledger);
+
+        let (mut ledger, restored) = Ledger::open(&dsn, &profile, host)?;
+        assert_eq!(restored, Snapshot {
+            epoch: resumed,
+            ..committed
+        });
+        let (fresh, _) = ledger.heartbeat(true, 6)?;
+        assert_eq!(fresh, resumed + 1);
+        for (actor, command, outcome) in [
+            (visitor, cut, Outcome::Felled),
+            (host, competing, Outcome::Stale),
+        ] {
+            let (state, receipt) = ledger.execute(actor, fresh, command, None)?;
+            assert_eq!(state, Snapshot {
+                epoch: fresh,
+                ..committed
+            });
+            assert_eq!(
+                (receipt.outcome, receipt.replay, receipt.revision),
+                (outcome, true, 1)
+            );
+        }
+        let rows = ledger.db.query_one(
+            "SELECT (SELECT count(*) FROM orun_edits WHERE campaign=$1),
+             (SELECT count(*) FROM orun_chunks WHERE campaign=$1 AND revision=1),
+             (SELECT count(*) FROM orun_receipts WHERE campaign=$1)",
+            &[id],
+        )?;
+        assert_eq!(
+            (
+                rows.get::<_, i64>(0),
+                rows.get::<_, i64>(1),
+                rows.get::<_, i64>(2)
+            ),
+            (1, 2, 2)
+        );
+        println!(
+            "campaign={id} visitor_command={} host_command={} revision=1 logs=1 chunks=2 \
+             epochs={epoch},{resumed},{fresh}",
+            cut.id, competing.id
+        );
+        ledger.close(7)?;
+        Ok(())
     }
 }

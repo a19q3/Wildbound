@@ -376,12 +376,19 @@ pub fn route(
                 }
                 let diag = dx != 0 && dy != 0;
                 let next = p + Vec2::new(dx, dy);
-                let cost = dist + if diag { 1414 } else { 1000 };
-                if best.get(&next).is_some_and(|&v| v <= cost) {
-                    continue;
-                }
                 let Some(h) = step(next) else { continue };
                 if z.abs_diff(h) > 1 {
+                    continue;
+                }
+                // Measure the three-dimensional step. Projecting onto the map
+                // hides the descent to the pool and the climb back to the cut.
+                let cost = dist
+                    + match (diag, z != h) {
+                        (false, false) => 1000,
+                        (true, true) => 1732,
+                        _ => 1414,
+                    };
+                if best.get(&next).is_some_and(|&v| v <= cost) {
                     continue;
                 }
                 if diag

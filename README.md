@@ -10,12 +10,17 @@ Use the pinned Rust toolchain, PostgreSQL, LLD, CMake, a C++ compiler, Linux gra
 ./wildbound/play build
 ./wildbound/play probe
 cargo test --locked -p wildbound-client --lib joyid::
+createdb wildbound_test_orun
+ORUN_TEST_DATABASE='host=/var/run/postgresql dbname=wildbound_test_orun' \
+  cargo test --locked -p wildbound-server --lib orun::ledger::tests -- --ignored --nocapture
 cd signin
 npm ci
 npm run build
 createdb wildbound_test_signin
 WILDBOUND_TEST_DB=wildbound_test_signin npm test
 ```
+
+The district probe measures three-dimensional steps against native terrain, including the northeast pool exit in both directions. The ledger test uses a new campaign in a disposable database. It exercises competing commands, a lost reply, replay, worker restart and grace expiry without opening a game session. The two-client playtest still requires two JoyID accounts.
 
 ## Sign in and play
 

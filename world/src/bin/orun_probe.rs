@@ -102,6 +102,12 @@ fn main() {
             let mut grid = build(ov);
             for height in [2, 3] {
                 let walk = |a, b| district::route(a, b, ov, height, |p| get(&grid, p));
+                // The original northeast bank caught a walking character at
+                // this corner even though the route finder could go around it.
+                let bank = Vec3::new(269, 315, 23);
+                let exit = Vec3::new(270, 314, 24);
+                assert_eq!(walk(bank, exit), Some(1732), "pool exit {ov:?} h={height}");
+                assert_eq!(walk(exit, bank), Some(1732), "pool entry {ov:?} h={height}");
                 let mut distances = Vec::new();
                 for w in district::PATH.windows(2) {
                     let len = walk(w[0], w[1])
@@ -115,7 +121,12 @@ fn main() {
                     );
                 }
                 if diverted {
-                    assert!(walk(SITES[3].1, SITES[1].1).unwrap() < distances[3] + distances[2]);
+                    let direct = walk(SITES[3].1, SITES[1].1).unwrap();
+                    let via_pool = distances[3] + distances[2];
+                    assert!(
+                        direct < via_pool,
+                        "service cut {direct} mm vs pool {via_pool} mm"
+                    );
                 }
                 println!(
                     "stairs={stairs} diverted={diverted} height={height} \

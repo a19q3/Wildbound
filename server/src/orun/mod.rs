@@ -395,8 +395,18 @@ impl Room {
             let Session {
                 jobs, done, worker, ..
             } = r;
-            let _ = jobs.send(Job::Stop(tick as i64));
-            while done.lock().recv().is_ok() {}
+            // A full completion queue can stall the worker before it frees
+            // space for Stop. Keep draining while the job queue is full.
+            let done = done.into_inner();
+            let mut stop = Job::Stop(tick as i64);
+            while let Err(mpsc::TrySendError::Full(job)) = jobs.try_send(stop) {
+                if done.recv().is_err() {
+                    break;
+                }
+                stop = job;
+            }
+            drop(jobs);
+            while done.recv().is_ok() {}
             if let Some(handle) = worker {
                 let _ = handle.join();
             }
@@ -407,11 +417,13 @@ impl Room {
 /// Sight stops at the first trunk block. Require all affected cells to be
 /// loaded and unchanged, and check the proposed opening against real blocks.
 fn clear_cut(terrain: &TerrainGrid, eye: Vec3<f32>, delta: Vec3<f32>) -> bool {
+    let mut footprint = HashSet::new();
     let mut complete = true;
     district::tree_voxels(|p, b| {
         if terrain.get(p).ok() != Some(&b) {
             complete = false;
         }
+        footprint.insert(p);
     });
     if !complete {
         return false;
@@ -423,9 +435,17 @@ fn clear_cut(terrain: &TerrainGrid, eye: Vec3<f32>, delta: Vec3<f32>) -> bool {
         };
         if block.is_solid() {
             let d = orun::local(p.xy()) - orun::TREE;
-            return d.x.abs() <= 1
+            let trunk = d.x.abs() <= 1
                 && (-1..=0).contains(&d.y)
                 && (0..7).contains(&(p.z - orun::TRUNK_HEIGHT));
+            return trunk
+                && district::crossing(true, |cell| {
+                    if footprint.contains(&cell) {
+                        Some(Block::empty())
+                    } else {
+                        terrain.get(cell).ok().copied()
+                    }
+                }) == Some(26_000);
         }
     }
     false
