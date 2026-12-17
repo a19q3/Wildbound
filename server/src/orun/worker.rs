@@ -22,6 +22,8 @@ use tracing::{error, info, warn};
 
 pub(super) const LEASE: Duration = Duration::from_secs(6);
 
+type Works = Vec<(common::orun::work::Edit, i64)>;
+
 pub(super) enum Job {
     Heartbeat {
         connection: Option<Entity>,
@@ -41,6 +43,7 @@ pub(super) enum Completion {
         phase: Phase,
         sent: Instant,
         restored: Option<Snapshot>,
+        works: Option<Works>,
         pump: Pulse,
     },
     Dew(Snapshot, Dew),
@@ -48,7 +51,7 @@ pub(super) enum Completion {
     Pump(Snapshot, Pulse),
     Builder(Snapshot, Option<Uuid>, Option<Entity>),
     Unavailable,
-    Action(Entity, Uuid, Snapshot, Receipt),
+    Action(Entity, Uuid, Snapshot, Receipt, Option<common::orun::work::Edit>),
 }
 
 struct Worker {
@@ -132,6 +135,7 @@ impl Worker {
                     epoch,
                     phase,
                     sent,
+                    works: restored.is_some().then(|| store.works()).transpose()?,
                     restored,
                     pump: store.pump,
                 }))
@@ -198,7 +202,13 @@ impl Worker {
                     .unwrap()
                     .execute(actor, epoch, command, denial)?;
                 info!(id=%ack.id,expected=command.expected,revision=ack.revision,result=?ack.outcome,replay=ack.replay,logs=state.logs,jug=?state.jug,"orun committed");
-                Ok(Some(Completion::Action(entity, actor, state, ack)))
+                let work = match command.intent {
+                    common::orun::Intent::Work(edit) if !ack.replay && matches!(ack.outcome,
+                        Outcome::Excavated | Outcome::Packed | Outcome::Founded |
+                        Outcome::Decked | Outcome::Reclaimed) => Some(edit),
+                    _ => None,
+                };
+                Ok(Some(Completion::Action(entity, actor, state, ack, work)))
             },
             Job::Stop(tick) => {
                 // A socket can fail after the last pulse. Explicit shutdown
@@ -224,7 +234,7 @@ impl Worker {
                         self.committed.epoch = *epoch;
                     },
                     Some(Completion::Dew(s, _) | Completion::Pump(s, _)
-                        | Completion::Builder(s, _, _) | Completion::Action(_, _, s, _)
+                        | Completion::Builder(s, _, _) | Completion::Action(_, _, s, _, _)
                         | Completion::Talk(_, _, _, Some((s, _)))) => self.committed = *s,
                     _ => {},
                 }
@@ -249,7 +259,7 @@ pub(super) fn run(
     host: Uuid,
     jobs: Receiver<Job>,
     done: SyncSender<Completion>,
-    init: SyncSender<std::result::Result<Snapshot, String>>,
+    init: SyncSender<std::result::Result<(Snapshot, Works), String>>,
 ) {
     let (mut worker, state) = match Worker::open(dsn, profile, host) {
         Ok(pair) => pair,
@@ -258,7 +268,14 @@ pub(super) fn run(
             return;
         },
     };
-    if init.send(Ok(state)).is_err() {
+    let works = match worker.store.as_mut().unwrap().works() {
+        Ok(works) => works,
+        Err(err) => {
+            let _ = init.send(Err(err.to_string()));
+            return;
+        },
+    };
+    if init.send(Ok((state, works))).is_err() {
         return;
     }
     drop(init);
@@ -402,7 +419,7 @@ mod tests {
                     Some(Completion::Builder(s, Some(id), _)) if s.revision == 3 && id == guest
                 ));
             }
-            let Some(Completion::Action(_, _, _, ack)) =
+            let Some(Completion::Action(_, _, _, ack, _)) =
                 worker.process(Job::Action(entity, actor, epoch, command, None))
             else {
                 panic!("missing commit")
@@ -420,7 +437,7 @@ mod tests {
                 expected: revision,
                 intent: Intent::Gallery(orun::gallery::Edit { index, dig: true }),
             };
-            let Some(Completion::Action(_, _, _, ack)) =
+            let Some(Completion::Action(_, _, _, ack, _)) =
                 worker.process(Job::Action(entity, host, epoch, dig, None))
             else {
                 panic!("missing dig")
@@ -468,6 +485,14 @@ mod tests {
             revision = state.revision;
         }
         assert_eq!(revision, 24);
+        // A committed dig was never delivered to the game thread.
+        let cell = orun::world(Vec2::new(124, 383)).with_z(orun::SEA + 23);
+        let edit = orun::work::Edit { pos: cell, tile: orun::work::Tile::Cut };
+        let dig = Command { id: Uuid::new_v4(), expected: revision, intent: Intent::Work(edit) };
+        assert!(matches!(worker.process(Job::Action(entity, host, epoch, dig, None)),
+            Some(Completion::Action(_, _, _, ack, Some(e))) if e == edit
+                && ack.outcome == Outcome::Excavated && !ack.replay));
+        revision += 1;
         worker.store.as_mut().unwrap().fail_writes()?;
         let stale = pulse(true, 2);
         assert!(matches!(
@@ -529,6 +554,8 @@ mod tests {
         room.publish(&state, 5);
         let restored = room.0.as_ref().unwrap();
         assert!(restored.published);
+        assert_eq!(restored.state.fill, 1);
+        assert_eq!(state.get_block(cell), Some(edit.tile.block()));
         assert_eq!(
             state.get_block(face),
             Some(district::gallery::block(19, true))
@@ -572,8 +599,8 @@ mod tests {
                 ..
             })
         ));
-        for (actor, command) in commands {
-            let Some(Completion::Action(_, _, current, ack)) = worker.process(Job::Action(
+        for (actor, command) in commands.into_iter().chain([(host, dig)]) {
+            let Some(Completion::Action(_, _, current, ack, _)) = worker.process(Job::Action(
                 entity,
                 actor,
                 epoch,
@@ -604,6 +631,7 @@ mod tests {
         }
         assert_eq!(final_state.jug, room_state.jug);
         assert_eq!(final_state.gallery, room_state.gallery);
+        assert_eq!(final_state.fill, 1);
         assert_eq!(last.heartbeat(false, 8)?, (epoch, Phase::Suspended));
         assert_eq!(
             (final_state.revision, final_state.logs, final_state.planked),

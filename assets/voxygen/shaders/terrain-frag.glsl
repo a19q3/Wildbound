@@ -316,8 +316,28 @@ void main() {
     }
     #endif
 
-    float f_select = (select_pos.w > 0 && select_pos.xyz == floor(f_pos - f_norm * 0.5)) ? 1.0 : 0.0;
-    surf_color += f_select * (surf_color + 0.1) * vec3(0.5, 0.5, 0.5);
+    // An empty placement cell has no fragments. Outline its working
+    // faces on the adjacent solids, including the top of its support.
+    float side = select_pos.w >= 4 ? 0.5 : -0.5;
+    if (select_pos.w > 0 && select_pos.xyz == floor(f_pos + f_norm * side)) {
+        if (select_pos.w == 1) {
+            surf_color += (surf_color + 0.1) * 0.5;
+        } else {
+            vec3 margin = abs(fract(f_pos) - 0.5) * (vec3(1.0) - abs(f_norm));
+            float outer = max(margin.x, max(margin.y, margin.z));
+            float inner = margin.x + margin.y + margin.z - outer;
+            bool blocked = (select_pos.w & 1) != 0;
+            // A dark keyline works on sunlit grass. The cross also marks
+            // an invalid face when hue alone would be hard to distinguish.
+            float rim = smoothstep(0.40, 0.425, outer);
+            float edge = smoothstep(0.435, 0.455, outer);
+            float cross_mark = blocked ? (1.0 - smoothstep(0.015, 0.045, outer - inner))
+                                       * (1.0 - smoothstep(0.21, 0.25, outer)) : 0.0;
+            vec3 chalk = blocked ? vec3(1.9, 0.24, 0.06) : vec3(0.06, 1.45, 1.27);
+            surf_color = mix(surf_color, vec3(0.025, 0.07, 0.09), rim);
+            surf_color = mix(surf_color, chalk, 0.10 + 0.90 * max(edge, cross_mark));
+        }
+    }
     
     #ifdef EXPERIMENTAL_SHOWCHUNKBORDERS
     float border_scale = 0.0001 * distance(cam_pos.xyz, f_pos);

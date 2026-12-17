@@ -90,9 +90,13 @@ The example saves each dam after the first pulse. It reopens the relief and comp
 
 At D, face the ochre rock west of the sluice and press Interact on individual blocks. Sneak to backfill. The [gallery notes](wildbound/Orun.md#spring-cut-gallery) describe the two levels, the wash pocket and the native walking test. Run `./wildbound/play gallery` for a Voxygen before-and-after comparison.
 
+### Build away from the repair sites
+
+As the host, press **Z** to take out the chalk. Aim at the ground and left-click to dig, right-click to cycle tools, or middle-click to sample a material. The chalk marks the working face and shows the shared supply. Press **Z** again to put it away. See [free construction](wildbound/Orun.md#free-construction) for a short route, controls and a restart test.
+
 ### Room compatibility
 
-Build both ends for room protocol 14. This revision removes the exchange, plugin and site-price messages. It preserves the version 6 terrain and campaign identities. Old keyboard and controller settings discard the retired trade binding. RTSim clears retired jobs when restoring named saves. Group invitations, equipment, crafting, NPC conversations and the campaign ledger remain available. The server CLI accepts a permanent player UUID for admin changes.
+Build both ends for room protocol 15. It adds construction intents, soil stock and verification records for edited chunks. The version 6 terrain, campaign identities and pending action digests carry over from protocol 14. The exchange, plugin and site-price messages remain removed. Old keyboard and controller settings discard the retired trade binding. RTSim clears retired jobs when restoring named saves. Group invitations, equipment, crafting, NPC conversations and the campaign ledger remain available. The server CLI accepts a permanent player UUID for admin changes.
 
 The world profile is chosen before generation. Orun retains the native site index, routes and resource inputs. It skips the economic history that creates orders and deliveries, and loads ordinary NPC equipment without a trader stock generator. Existing background actors and their routes remain in RTSim. The native reference example checks that its own economic simulation still advances.
 

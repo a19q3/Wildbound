@@ -98,6 +98,15 @@ pub struct Shadow {
 pub const TIME_OVERFLOW: f64 = 300000.0;
 
 impl Globals {
+    // select_pos.w in terrain-frag.glsl: 0 none, 1 normal, 2/3 dig,
+    // 4/5 build in adjacent air. Odd work codes mean blocked.
+    pub(crate) fn with_work_mode(mut self, work: Option<(bool, bool)>) -> Self {
+        if let Some((place, allowed)) = work {
+            self.select_pos[3] = 2 + 2 * i32::from(place) + i32::from(!allowed);
+        }
+        self
+    }
+
     /// Create global consts from the provided parameters.
     #[expect(clippy::too_many_arguments)]
     pub fn new(

@@ -107,10 +107,12 @@ impl<'a> System<'a> for Sys {
         const CHUNK_SIZE: usize = 10; // trigger one job per 10 chunks to reduce SlowJob overhead. as we use a channel, there is no disadvantage to this
         let mut chunks_iter = chunks
             .into_iter()
-            .filter_map(|(chunk_key, meta)| {
+            .filter_map(|(chunk_key, mut meta)| {
                 terrain.get_key_arc_real(chunk_key).map(|chunk| {
-                    let source = room
-                        .tracks(chunk_key)
+                    // Even a pristine chunk can receive its first edit
+                    // while its initial serialization is in flight.
+                    meta.lossy_compression &= !room.tracks(chunk_key);
+                    let source = room.profile().is_some()
                         .then(|| ChunkSource::new(chunk_key, chunk));
                     (Arc::clone(chunk), chunk_key, meta, source)
                 })
@@ -122,10 +124,6 @@ impl<'a> System<'a> for Sys {
             let chunk_sender = chunk_sender.clone();
             slow_jobs.spawn("CHUNK_SERIALIZER", move || {
                 for (chunk, chunk_key, mut meta, source) in chunks {
-                    // Protected Orun cells include material-only changes
-                    // (the copper handle and irrigated soil). Quantizing
-                    // their colours would invalidate a correct chunk.
-                    meta.lossy_compression &= source.is_none();
                     let msg = Client::prepare_chunk_update_msg(
                         ServerGeneral::TerrainChunkUpdate {
                             key: chunk_key,

@@ -213,7 +213,7 @@ pub(super) fn targets_under_cursor(
         });
 
     let terrain_target = obstacle_cast.map(|(d, _)| Target {
-        kind: Terrain(place_tgt_pos(d).as_()),
+        kind: Terrain(place_tgt_pos(d).map(|v| v.floor() as i32)),
         position: break_tgt_pos(d),
     });
 

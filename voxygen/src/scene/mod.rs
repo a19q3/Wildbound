@@ -118,6 +118,7 @@ pub struct Scene {
     /// chunk.
     map_bounds: Vec2<f32>,
     select_pos: Option<Vec3<i32>>,
+    work_mode: Option<(bool, bool)>,
     light_data: Vec<Light>,
 
     particle_mgr: ParticleMgr,
@@ -367,6 +368,7 @@ impl Scene {
                 client.world_data().max_chunk_alt(),
             ),
             select_pos: None,
+            work_mode: None,
             light_data: Vec::new(),
             particle_mgr: ParticleMgr::new(renderer),
             trail_mgr: TrailMgr::default(),
@@ -417,7 +419,16 @@ impl Scene {
     pub fn camera_mut(&mut self) -> &mut Camera { &mut self.camera }
 
     /// Set the block position that the player is interacting with
-    pub fn set_select_pos(&mut self, pos: Option<Vec3<i32>>) { self.select_pos = pos; }
+    pub fn set_select_pos(&mut self, pos: Option<Vec3<i32>>) {
+        self.select_pos = pos;
+        self.work_mode = None;
+    }
+
+    pub fn set_work_target(&mut self, target: Option<(common::orun::work::Edit, bool)>) {
+        self.select_pos = target.map(|(edit, _)| edit.pos);
+        self.work_mode = target.map(|(edit, allowed)|
+            (edit.tile != common::orun::work::Tile::Cut, allowed));
+    }
 
     pub fn select_pos(&self) -> Option<Vec3<i32>> { self.select_pos }
 
@@ -1033,7 +1044,7 @@ impl Scene {
             scene_data.sprite_render_distance - 20.0,
             player_mmap_ori,
             self.screen_fade,
-        )]);
+        ).with_work_mode(self.work_mode)]);
         renderer.update_clouds_locals(CloudsLocals::new(proj_mat_inv, view_mat_inv));
         renderer.update_postprocess_locals(PostProcessLocals::new(proj_mat_inv, view_mat_inv));
 

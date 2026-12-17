@@ -60,7 +60,7 @@ CREATE TABLE IF NOT EXISTS orun_receipts (
     command_id text NOT NULL,
     digest bytea NOT NULL,
     revision bigint NOT NULL,
-    result text NOT NULL CHECK (result IN ('felled','stale','opened','closed','fitted','salvaged','need_timber','filled','spilled','watered','dug','backfilled')),
+    result text NOT NULL CHECK (result IN ('felled','stale','opened','closed','fitted','salvaged','need_timber','filled','spilled','watered','dug','backfilled','excavated','packed','founded','decked','reclaimed','need_fill')),
     PRIMARY KEY (campaign, actor, command_id)
 );
 
@@ -68,9 +68,9 @@ CREATE TABLE IF NOT EXISTS orun_receipts (
 DO $$ BEGIN
     IF EXISTS (SELECT FROM pg_constraint WHERE conrelid='orun_receipts'::regclass
           AND conname='orun_receipts_result_check'
-          AND position('backfilled' in pg_get_constraintdef(oid))=0) THEN
+          AND position('excavated' in pg_get_constraintdef(oid))=0) THEN
         ALTER TABLE orun_receipts DROP CONSTRAINT orun_receipts_result_check,
-            ADD CONSTRAINT orun_receipts_result_check CHECK (result IN ('felled','stale','opened','closed','fitted','salvaged','need_timber','filled','spilled','watered','dug','backfilled'));
+            ADD CONSTRAINT orun_receipts_result_check CHECK (result IN ('felled','stale','opened','closed','fitted','salvaged','need_timber','filled','spilled','watered','dug','backfilled','excavated','packed','founded','decked','reclaimed','need_fill'));
     END IF;
 END $$;
 
@@ -125,3 +125,21 @@ CREATE TABLE IF NOT EXISTS orun_gallery_edits (
     PRIMARY KEY (campaign,revision),
     FOREIGN KEY (campaign,revision) REFERENCES orun_edits
 );
+
+-- A cut is durable air even after an installed unit is dismantled.
+-- Keep the original debit/return with each edit so it can be audited.
+CREATE TABLE IF NOT EXISTS orun_work (
+    campaign text NOT NULL,
+    revision bigint NOT NULL,
+    x integer NOT NULL, y integer NOT NULL, z integer NOT NULL,
+    tile smallint NOT NULL CHECK (tile BETWEEN 0 AND 3),
+    fill_delta smallint NOT NULL,
+    log_delta smallint NOT NULL,
+    PRIMARY KEY (campaign,revision),
+    FOREIGN KEY (campaign,revision) REFERENCES orun_edits,
+    CHECK ((tile=0 AND (fill_delta,log_delta) IN ((1,0),(2,0),(0,1))) OR
+           (tile=1 AND fill_delta=-1 AND log_delta=0) OR
+           (tile=2 AND fill_delta=-2 AND log_delta=0) OR
+           (tile=3 AND fill_delta=0 AND log_delta=-1))
+);
+CREATE INDEX IF NOT EXISTS orun_work_cell ON orun_work (campaign,x,y,z,revision DESC);

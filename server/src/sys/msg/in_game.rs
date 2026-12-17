@@ -79,6 +79,7 @@ impl Sys {
         orun: &crate::orun::Room,
         plank_occupied: bool,
         gallery_occupied: bool,
+        keepers: &[Vec3<f32>],
         actor: Option<&Player>,
         stamina: Option<&common::comp::Energy>,
         time_for_vd_changes: Instant,
@@ -207,6 +208,7 @@ impl Sys {
                         fit,
                         plank_occupied,
                         gallery_occupied,
+                        keepers,
                         terrain,
                         request,
                     );
@@ -421,6 +423,11 @@ impl<'a> System<'a> for Sys {
         });
 
         let player_physics_settings = &*player_physics_settings_;
+        let keepers: Vec<_> = if settings.orun {
+            (&players, &positions).join().map(|(_, p)| p.0).collect()
+        } else {
+            Vec::new()
+        };
         let plank_occupied = settings.orun
             && (&players, &positions)
                 .join()
@@ -500,6 +507,7 @@ impl<'a> System<'a> for Sys {
                             &orun,
                             plank_occupied,
                             gallery_occupied,
+                            &keepers,
                             maybe_player,
                             energy.get(entity),
                             time_for_vd_changes,

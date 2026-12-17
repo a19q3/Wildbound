@@ -71,6 +71,8 @@ pub enum GameInput {
     StayFollow,
     #[strum(serialize = "gameinput-togglewalk")]
     ToggleWalk,
+    #[strum(serialize = "gameinput-chalk")]
+    Chalk,
     #[strum(serialize = "gameinput-autowalk")]
     AutoWalk,
     #[strum(serialize = "gameinput-freelook")]

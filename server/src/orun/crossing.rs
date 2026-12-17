@@ -20,7 +20,7 @@ use common_net::msg::{
 use common_state::State;
 use network::{ConnectAddr, ListenAddr, Network, Participant, Pid, Promises, Stream};
 use serde_json::{Value, json};
-use specs::{Builder, Entity, WorldExt};
+use specs::{Builder, Entity, Join, WorldExt};
 use std::{
     cell::RefCell,
     net::{SocketAddr, TcpListener},
@@ -169,6 +169,7 @@ impl Wire {
             )
             .unwrap(),
             checks: vec![],
+            works: vec![],
             snapshot: None,
             status: OrunStatus::Recovering,
             dew: None,
@@ -190,6 +191,7 @@ struct Peer {
     _net: Network,
     view: TerrainGrid,
     checks: Vec<Check>,
+    works: Vec<common_net::msg::orun::work::Patch>,
     snapshot: Option<Snapshot>,
     status: OrunStatus,
     dew: Option<common_net::msg::orun::dew::Dew>,
@@ -214,7 +216,9 @@ impl Peer {
             panic!("unexpected player input");
         };
         let players = ecs.read_storage::<Player>();
-        let pos = ecs.read_storage::<Pos>().get(self.entity).unwrap().0;
+        let positions = ecs.read_storage::<Pos>();
+        let pos = positions.get(self.entity).unwrap().0;
+        let keepers: Vec<_> = (&players, &positions).join().map(|(_, p)| p.0).collect();
         self.events
             .borrow_mut()
             .push(json!({"host":self.host,"input":cmd}));
@@ -226,6 +230,7 @@ impl Peer {
             true,
             false,
             false,
+            &keepers,
             &state.terrain(),
             cmd,
         );
@@ -238,6 +243,12 @@ impl Peer {
             ServerGeneral::OrunChecks(checks) => {
                 assert!(valid_plan(&checks));
                 self.checks = checks;
+                self.works.clear();
+            },
+            ServerGeneral::OrunWork(patch) => {
+                assert!(patch.valid());
+                self.works.retain(|p| (p.key, p.band) != (patch.key, patch.band));
+                self.works.push(patch);
             },
             ServerGeneral::OrunDewReceipt(ack) => self.events.borrow_mut().push(json!({"dew_receipt":ack})),
             ServerGeneral::OrunDew(dew) => self.dew = Some(dew),
@@ -954,7 +965,7 @@ pub(super) fn check_group_invite(server: &mut crate::Server, owner: Uuid) -> Res
     );
 
     let mut wire = Wire::listen()?;
-    let peer = wire.attach(server.state_mut(), owner, true)?;
+    let mut peer = wire.attach(server.state_mut(), owner, true)?;
     let actor = peer.entity;
     let ecs = server.state().ecs();
     let inviter = ecs.write_resource::<IdMaps>().allocate(actor);
@@ -991,5 +1002,292 @@ pub(super) fn check_group_invite(server: &mut crate::Server, owner: Uuid) -> Res
     let groups = server.state().ecs().read_storage::<Group>();
     assert!(groups.contains(actor));
     assert_eq!(groups.get(actor), groups.get(guest.entity));
+    drop(groups);
+    check_raw_edits(server, &mut peer)
+}
+
+// Send both legacy inputs through the real in-game system. Even a keeper
+// with build rights covering these cells must go through the room ledger.
+#[cfg(feature = "worldgen")]
+fn check_raw_edits(server: &mut crate::Server, peer: &mut Peer) -> Result<()> {
+    use common::comp::CanBuild;
+    use common_state::{AreasContainer, BlockChange, BuildArea};
+    use specs::RunNow;
+    let floor = orun::world(Vec2::new(124, 383)).with_z(orun::SEA + 23);
+    let above = floor + Vec3::unit_z();
+    let key = floor.xy().wpos_to_cpos();
+    server.state_mut().insert_chunk(
+        key,
+        Arc::new(district::generate(key, Default::default()).unwrap()),
+    );
+    let ecs = server.state().ecs();
+    let area = ecs.write_resource::<AreasContainer<BuildArea>>().insert(
+        "orun-test".into(),
+        vek::Aabb {
+            min: floor - Vec3::one(),
+            max: above + Vec3::one(),
+        },
+    )?;
+    ecs.write_storage::<CanBuild>()
+        .insert(peer.entity, CanBuild {
+            enabled: true,
+            build_areas: [area].into_iter().collect(),
+        })?;
+    assert!(
+        ecs.read_resource::<TerrainGrid>()
+            .get(floor)
+            .unwrap()
+            .is_solid()
+    );
+    peer.game.send(ClientGeneral::BreakBlock(floor))?;
+    peer.game.send(ClientGeneral::PlaceBlock(
+        above,
+        orun::work::Tile::Deck.block(),
+    ))?;
+    // The exit acknowledgement fences the ordered game stream.
+    peer.game.send(ClientGeneral::ExitInGame)?;
+    let mut job = common_ecs::Job::<crate::sys::msg::in_game::Sys>::default();
+    wait_for("raw build input", || {
+        job.run_now(ecs);
+        matches!(
+            peer.game.try_recv::<ServerGeneral>().unwrap(),
+            Some(ServerGeneral::ExitInGameSuccess)
+        )
+        .then_some(())
+    });
+    let pending = ecs.read_resource::<BlockChange>();
+    assert!(pending.can_set_block(floor) && pending.can_set_block(above));
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires ORUN_TEST_DATABASE for an isolated wildbound_test database"]
+fn free_work_across_native_chunks_reopens_and_salvages_once() -> Result<()> {
+    use common::orun::work::{Edit, Tile::*};
+    let dsn = std::env::var("ORUN_TEST_DATABASE")?;
+    assert!(
+        dsn.parse::<postgres::Config>()?
+            .get_dbname()
+            .is_some_and(|s| s.starts_with("wildbound_test"))
+    );
+    let host = Uuid::new_v4();
+    let guest = Uuid::new_v4();
+    let profile = common_net::msg::orun_profile(format!("work-{}", Uuid::new_v4()));
+    let mut wire = Wire::listen()?;
+    let (mut state, mut room, mut a, mut b) = enter(&mut wire, &profile, &dsn, host, guest)?;
+    let cell = |y, z| orun::world(Vec2::new(124, y)).with_z(orun::SEA + z);
+    let command = |expected, intent| Command {
+        id: Uuid::new_v4(),
+        expected,
+        intent,
+    };
+    let work = |rev, y, z, tile| {
+        command(
+            rev,
+            Intent::Work(Edit {
+                pos: cell(y, z),
+                tile,
+            }),
+        )
+    };
+    let approach = |state: &State, player: &Peer| {
+        state
+            .ecs()
+            .write_storage::<Pos>()
+            .get_mut(player.entity)
+            .unwrap()
+            .0 = orun::feet(Vec3::new(122, 384, 24));
+    };
+    let chalk = RefCell::new(Vec::new());
+    let run = |room: &mut Room,
+               state: &mut State,
+               a: &mut Peer,
+               b: &mut Peer,
+               cmd: Command,
+               result,
+               replay: bool| {
+        a.send(cmd);
+        a.submit(state, room);
+        replies(room, state, 8, cmd.id);
+        let actual = room
+            .0
+            .as_ref()
+            .unwrap()
+            .acknowledgements
+            .iter()
+            .find(|(_, _, ack)| ack.id == cmd.id)
+            .unwrap()
+            .2;
+        assert_eq!((actual.outcome, actual.replay), (result, replay), "{cmd:?}");
+        if !replay
+            && matches!(
+                result,
+                Outcome::Excavated | Outcome::Founded | Outcome::Decked
+            )
+        {
+            room.publish(state, 8);
+            assert!(
+                !room.0.as_ref().unwrap().published,
+                "edit visible before collision"
+            );
+        }
+        state.apply_terrain_changes(|_, _| {});
+        room.publish(state, 10);
+        a.synced(room);
+        b.synced(room);
+        while a.receipts.is_empty() {
+            a.next();
+        }
+        let receipt = a.receipts.remove(0);
+        assert_eq!(
+            (receipt.id, receipt.outcome, receipt.replay),
+            (cmd.id, result, replay),
+            "{cmd:?}"
+        );
+        if let Intent::Work(edit) = cmd.intent
+            && !receipt.replay
+            && matches!(
+                receipt.outcome,
+                Outcome::Excavated
+                    | Outcome::Packed
+                    | Outcome::Founded
+                    | Outcome::Decked
+                    | Outcome::Reclaimed
+                    | Outcome::Bearing
+            )
+        {
+            chalk.borrow_mut().push((edit, receipt.outcome));
+        }
+        assert_eq!(a.snapshot, b.snapshot);
+        for peer in [a, b] {
+            peer.refresh(state);
+            assert!(
+                peer.works
+                    .iter()
+                    .all(|p| p.matches(peer.view.get_key_real(p.key).unwrap()))
+            );
+        }
+    };
+    run(
+        &mut room,
+        &mut state,
+        &mut a,
+        &mut b,
+        command(0, Intent::FellOrchardTree),
+        Outcome::Felled,
+        false,
+    );
+    approach(&state, &a);
+    let first = work(1, 383, 23, Cut);
+    b.send(first);
+    b.submit(&state, &room);
+    while b.receipts.is_empty() {
+        b.next();
+    }
+    assert_eq!(b.receipts.remove(0).outcome, Outcome::HostOnly);
+    let old_pos = state.ecs().read_storage::<Pos>().get(b.entity).unwrap().0;
+    state.ecs().write_storage::<Pos>().get_mut(b.entity).unwrap().0 =
+        orun::feet(Vec3::new(124, 383, 24));
+    run(&mut room, &mut state, &mut a, &mut b, work(1, 383, 23, Cut),
+        Outcome::WorkOccupied, false);
+    state.ecs().write_storage::<Pos>().get_mut(b.entity).unwrap().0 = old_pos;
+    let deck = work(6, 385, 25, Deck);
+    for (cmd, result, replay) in [
+        (work(1, 385, 24, Footing), Outcome::NeedFill, false),
+        (first, Outcome::Excavated, false),
+        (first, Outcome::Excavated, true),
+        (Command { id: first.id, ..work(1, 384, 23, Cut) }, Outcome::IdConflict, false),
+        (work(1, 384, 23, Cut), Outcome::Stale, false),
+        (work(2, 382, 24, Fill), Outcome::Packed, false),
+        (work(3, 382, 24, Cut), Outcome::Reclaimed, false),
+        (work(4, 384, 23, Cut), Outcome::Excavated, false),
+        (work(5, 385, 24, Footing), Outcome::Founded, false),
+        (deck, Outcome::Decked, false),
+        (work(7, 385, 24, Cut), Outcome::Bearing, false),
+    ] {
+        run(&mut room, &mut state, &mut a, &mut b, cmd, result, replay);
+    }
+    let built = a.snapshot.unwrap();
+    assert_eq!((built.revision, built.fill, built.logs), (7, 0, 0));
+    room.stop(11);
+    a.disconnect(&mut state);
+    b.disconnect(&mut state);
+    drop(state);
+    let (mut state, mut room, mut a, mut b) = enter(&mut wire, &profile, &dsn, host, guest)?;
+    for peer in [&a, &b] {
+        assert_eq!(peer.snapshot.unwrap().revision, 7);
+        assert!(
+            seam()
+                .iter()
+                .all(|key| peer.works.iter().any(|p| p.key == *key))
+        );
+        for (p, t) in [
+            (cell(383, 23), Cut),
+            (cell(384, 23), Cut),
+            (cell(382, 24), Cut),
+            (cell(385, 24), Footing),
+            (cell(385, 25), Deck),
+        ] {
+            assert_eq!(peer.view.get(p).ok(), Some(&t.block()));
+        }
+    }
+    // A journal can retry from spawn after reopening.
+    run(
+        &mut room,
+        &mut state,
+        &mut a,
+        &mut b,
+        deck,
+        Outcome::Decked,
+        true,
+    );
+    approach(&state, &a);
+    let remove = work(7, 385, 25, Cut);
+    for (cmd, replay) in [
+        (remove, false),
+        (remove, true),
+        (work(8, 385, 24, Cut), false),
+    ] {
+        run(
+            &mut room,
+            &mut state,
+            &mut a,
+            &mut b,
+            cmd,
+            Outcome::Reclaimed,
+            replay,
+        );
+    }
+    let end = a.snapshot.unwrap();
+    assert_eq!((end.revision, end.fill, end.logs), (9, 2, 1));
+    room.stop(12);
+    let mut db = postgres::Client::connect(&dsn, postgres::NoTls)?;
+    let row = db.query_one(
+        "SELECT count(*), SUM(fill_delta), SUM(log_delta)
+        FROM orun_work WHERE campaign=$1",
+        &[&profile.campaign],
+    )?;
+    let totals: (i64, i64, i64) = (row.get(0), row.get(1), row.get(2));
+    assert_eq!(totals, (8, 2, 0));
+    if let Some(dir) = std::env::var_os("ORUN_CROSSING_DIR") {
+        let path = std::path::PathBuf::from(dir).join(format!("{}.json", profile.campaign));
+        let report = json!({
+            "scope":"post-admission loopback TCP with test players",
+            "campaign":profile.campaign,
+            "room_protocol":profile.protocol,
+            "terrain_version":orun::VERSION,
+            "chunks":seam(),
+            "before_restart":built,
+            "after_salvage":end,
+            "database":{"edits":totals.0,"soil_delta":totals.1,"timber_delta":totals.2},
+            "events": &*wire.events.borrow(),
+        });
+        serde_json::to_writer_pretty(std::fs::File::create_new(&path)?, &report)?;
+        std::fs::write(
+            path.with_file_name("chalk.ron"),
+            ron::to_string(&*chalk.borrow())?,
+        )?;
+        println!("Orun work report {}", path.display());
+    }
     Ok(())
 }

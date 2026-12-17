@@ -78,7 +78,7 @@ type View = (
     Option<common_net::msg::orun::pump::Plate>,
 );
 fn capture(dir: &Path, key: Vec2<i32>, focus: Vec3<f32>, views: &[View]) {
-    study(dir, key, focus, views, &[], &[]);
+    study(dir, key, focus, views, &[], &[], &[]);
 }
 
 use common_net::msg::orun::{
@@ -110,7 +110,7 @@ fn photograph_colony() {
             (name, 0, false, eye, at, Some(pulse.plate))
         })
         .collect::<Vec<_>>();
-    study(dir, world::orun_plate::key(), origin, &views, &[], &samples);
+    study(dir, world::orun_plate::key(), origin, &views, &[], &samples, &[]);
 }
 
 #[test]
@@ -232,6 +232,7 @@ fn photograph_dewgullet() {
         &views,
         &animals,
         &[],
+        &[],
     );
 }
 
@@ -243,6 +244,28 @@ struct StudyFrame {
     hour: f64,
 }
 
+type WorkStep = (common::orun::work::Edit, common::orun::Outcome);
+
+#[test]
+#[ignore = "requires an X11 Vulkan display and a completed Orun work trace"]
+fn photograph_work() {
+    use common::orun::{Outcome, work::Tile};
+    let output = std::env::var_os("ORUN_WORK_DIR").unwrap();
+    let dir = Path::new(&output);
+    let steps: Vec<WorkStep> =
+        ron::from_str(&fs::read_to_string(dir.join("chalk.ron")).unwrap()).unwrap();
+    assert_eq!(steps.len(), 9);
+    assert_eq!(steps[5].0.tile, Tile::Deck);
+    assert_eq!(steps[6].1, Outcome::Bearing);
+    let origin = steps[0].0.pos + Vec3::unit_z();
+    let views = [
+        "01-dig", "02-fill", "03-reclaim", "04-seam", "05-footing",
+        "06-deck", "07-bearing", "08-remove", "09-recover", "10-cleared",
+    ].map(|name| (name, 0, false, Vec3::new(-2.75, -1.85, 3.85),
+        Vec3::new(0.5, -0.36, 0.30), None));
+    study(dir, origin.xy().wpos_to_cpos(), origin.as_(), &views, &[], &[], &steps);
+}
+
 fn study(
     dir: &Path,
     key: Vec2<i32>,
@@ -250,6 +273,7 @@ fn study(
     views: &[View],
     animals: &[StudyFrame],
     colonies: &[Pulse],
+    work: &[WorkStep],
 ) {
     fs::create_dir_all(dir).unwrap();
     let (_events, _runtime, mut renderer, mut data) = studio();
@@ -302,6 +326,7 @@ fn study(
             assert_eq!(colony.visible().count(),6);
         }
         let overlay = frame.map(|f| f.ground).unwrap_or(Overlay {
+            felled: !work.is_empty(),
             gallery: mask,
             diverted,
             ..Overlay::default()
@@ -323,6 +348,15 @@ fn study(
                 grid.insert(k, chunk);
             }
         }
+        // Replay only confirmed work from the two-peer test. The failed
+        // attempt to dislodge a bearing must leave both blocks in place.
+        use common::{orun::{Outcome, work::Tile}, vol::WriteVol};
+        if i > 0 && let Some(&(edit, result)) = work.get(i - 1)
+            && result != Outcome::Bearing
+        {
+            grid.set(edit.pos, edit.tile.block()).unwrap();
+        }
+        let target = work.get(i);
         let mut models = Vec::new();
         for y in -1..=1 {
             for x in -1..=1 {
@@ -369,7 +403,7 @@ fn study(
         }
         let view = Mat4::look_at_rh(eye, look, Vec3::unit_z());
         let proj = perspective_rh_zo_general(
-            68_f32.to_radians(),
+            (if work.is_empty() { 68_f32 } else { 52_f32 }).to_radians(),
             size.x as f32 / size.y as f32,
             1. / FAR_PLANE,
             1. / NEAR_PLANE,
@@ -394,9 +428,9 @@ fn study(
             shadows,
             NUM_DIRECTED_LIGHTS,
             BlockKind::Air,
-            None,
+            target.map(|(edit, _)| edit.pos - focus.as_::<i32>()),
             0.90,
-            if shadows!=0 { -0.50 } else { 0.28 },
+            if !work.is_empty() { -0.24 } else if shadows != 0 { -0.50 } else { 0.28 },
             (Vec3::zero(), -1000.),
             Vec2::zero(),
             0.5,
@@ -404,7 +438,8 @@ fn study(
             0.,
             0.,
             1.,
-        )]);
+        ).with_work_mode(target.map(|(edit, result)|
+            (edit.tile != Tile::Cut, *result != Outcome::Bearing)))]);
         photograph(r, &bindings, &dir.join(format!("{name}.png")), |r| {
             let mut frame = r.start_recording_frame(&bindings).unwrap().unwrap();
             frame.clear_shadows();

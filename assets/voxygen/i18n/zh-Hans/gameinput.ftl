@@ -98,3 +98,5 @@ gamepad-dpad_down = 下方向键
 gamepad-dpad_left = 左方向键
 gamepad-dpad_right = 右方向键
 gamepad-unknown = 未知
+
+gameinput-chalk = 施工粉笔

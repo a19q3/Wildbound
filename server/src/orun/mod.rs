@@ -2,6 +2,7 @@
 //! happen on the game thread. PostgreSQL never runs on a simulation thread.
 mod carry;
 mod checks;
+mod works;
 #[cfg(test)] mod crossing;
 mod irrigation;
 mod ledger;
@@ -68,6 +69,7 @@ struct Session {
     profile: Profile,
     host: Uuid,
     channel: irrigation::Channel,
+    works: HashMap<(vek::Vec2<i32>, i32), common_net::msg::orun::work::Patch>,
     checks: Vec<common_net::msg::orun::Check>,
     water_dirty: bool,
     terrace_dirty: bool,
@@ -114,6 +116,7 @@ impl Session {
             guests: roster::Guests::new(guests),
             profile,
             channel,
+            works: HashMap::new(),
             checks: checks::build(),
             water_dirty: true,
             terrace_dirty: true,
@@ -376,7 +379,7 @@ impl Room {
             .name("orun-ledger".to_string())
             .spawn(move || worker::run(dsn, copy, host, rx, tx, init))
             .map_err(|e| Other(e.to_string()))?;
-        let state = ready
+        let (state, works) = ready
             .recv_timeout(Duration::from_secs(10))
             .map_err(|_| Other("Orun ledger unavailable".into()))?
             .map_err(Other)?;
@@ -388,6 +391,7 @@ impl Room {
             .collect::<String>();
         info!(%package,?state,"orun loaded");
         let mut session = Session::new(profile, host, guests, channel, state, jobs, done);
+        for (edit, rev) in works { session.put_work(edit, rev, None); }
         session.worker = Some(worker);
         Ok(Self(Some(session)))
     }
@@ -397,7 +401,8 @@ impl Room {
     pub(crate) fn tracks(&self, key: vek::Vec2<i32>) -> bool {
         self.0
             .as_ref()
-            .is_some_and(|r| r.checks.iter().any(|c| c.key == key))
+            .is_some_and(|r| r.checks.iter().any(|c| c.key == key)
+                || r.works.keys().any(|(k, _)| *k == key))
     }
 
     pub fn admitted(&self, actor: Uuid) -> bool {
@@ -504,6 +509,7 @@ impl Room {
     }
 
     pub(crate) fn restore_plate(&self, key: vek::Vec2<i32>, chunk: &mut TerrainChunk) {
+        if let Some(r) = &self.0 { r.restore_work(key, chunk); }
         if key == world::orun_cistern::key() && let Some(r) = &self.0 {
             world::orun_cistern::restore(chunk, r.dew.and_then(|d| d.cistern));
         }
@@ -536,6 +542,7 @@ impl Room {
         fit: bool,
         plank_occupied: bool,
         gallery_occupied: bool,
+        keepers: &[Vec3<f32>],
         terrain: &TerrainGrid,
         request: Command,
     ) {
@@ -574,6 +581,7 @@ impl Room {
             _ if actor != r.host => {
                 return reject(Outcome::HostOnly);
             },
+            Intent::Work(edit) => edit.target(),
             Intent::DrawWater => orun::jug::pool(),
             Intent::WaterHerbs if r.crossing.pending() => return reject(Outcome::Busy),
             Intent::WaterHerbs => orun::jug::bed(),
@@ -591,6 +599,8 @@ impl Room {
             Some(Outcome::OutOfReach)
         } else {
             match request.intent {
+                Intent::Work(_) if request.expected != r.state.revision => Some(Outcome::Stale),
+                Intent::Work(edit) => r.work_denial(edit, terrain, position, keepers),
                 Intent::DrawWater | Intent::WaterHerbs
                     if !carry::reachable(
                         terrain,
@@ -705,6 +715,7 @@ impl Room {
                     phase,
                     sent,
                     restored,
+                    works,
                     pump,
                 }) => {
                     r.project_pump(pump, state);
@@ -731,6 +742,10 @@ impl Room {
                             }
                         }
                     }
+                    if let Some(works) = works {
+                        r.works.clear();
+                        for (edit, rev) in works { r.put_work(edit, rev, Some(state)); }
+                    }
                     if let Some(snapshot) = restored {
                         r.project(snapshot, state, tick);
                         r.sent.clear();
@@ -748,12 +763,13 @@ impl Room {
                         r.valid_until = sent + LEASE;
                     }
                 },
-                Ok(Completion::Action(entity, actor, snapshot, ack)) => {
+                Ok(Completion::Action(entity, actor, snapshot, ack, work)) => {
                     // A delayed completion is still a durable edit. The lease
                     // deadline gates new submissions, not committed revisions.
                     if snapshot.epoch != r.state.epoch {
                         continue;
                     }
+                    if let Some(edit) = work { r.put_work(edit, snapshot.revision, Some(state)); }
                     r.project(snapshot, state, tick);
                     if r.drop_guest == VisitorDrop::Armed
                         && actor != r.host
@@ -856,7 +872,9 @@ impl Room {
             r.plate_dirty = terrain.contains_key_real(world::orun_plate::key())
                 && !world::orun_plate::updates(r.pump.plate).chain(Session::tracks(r.pump)).all(|(p,b)| terrain.get(p).ok() == Some(&b));
         }
-        r.published = arch_ready && gallery_ready && !r.terrace_dirty && !r.water_dirty
+        let work_ready = r.works.values().all(|patch|
+            terrain.get_key_real(patch.key).is_none_or(|chunk| patch.matches(chunk)));
+        r.published = work_ready && arch_ready && gallery_ready && !r.terrace_dirty && !r.water_dirty
             && !r.plate_dirty && !(loaded && r.dirty);
         let mut keeper = None;
         let status = r.status(Instant::now());
@@ -915,6 +933,12 @@ impl Room {
             if status != OrunStatus::Recovering && last.state != Some(r.state) {
                 if last.state.is_none()
                     && c.send(ServerGeneral::OrunChecks(r.checks.clone())).is_err()
+                {
+                    continue;
+                }
+                let revision = last.state.map_or(0, |s| s.revision);
+                if r.works.values().filter(|patch| patch.revision > revision)
+                    .any(|patch| c.send(ServerGeneral::OrunWork(patch.clone())).is_err())
                 {
                     continue;
                 }

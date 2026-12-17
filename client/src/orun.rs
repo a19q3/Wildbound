@@ -440,6 +440,31 @@ impl Client {
         }
     }
 
+    pub fn work_preview(&self, edit: orun::work::Edit) -> Result<(), Outcome> {
+        let room = self.orun.ok_or(Outcome::Unavailable)?;
+        if !self.orun_is_host { return Err(Outcome::HostOnly); }
+        if !matches!(self.orun_feedback(), None | Some(Feedback::Result(_))) {
+            return Err(Outcome::Busy);
+        }
+        edit.check(&self.state().terrain(), self.position().ok_or(Outcome::Unavailable)?,
+            room.fill, room.logs - i64::from(self.orun_builder.is_some()),
+            |p| self.orun_sync.tile(p), |p| self.orun_sync.protected(p))?;
+        if self.dewgullet().is_some_and(|dew| orun::work::occupied(edit.pos, dew.pos)) {
+            return Err(Outcome::WorkOccupied);
+        }
+        Ok(())
+    }
+
+    pub fn sample_work(&self, pos: Vec3<i32>) -> orun::work::Tile {
+        self.orun_sync.tile(pos).unwrap_or(orun::work::Tile::Fill)
+    }
+
+    pub fn do_work(&mut self, edit: orun::work::Edit) {
+        if let Some(room) = self.orun && self.work_preview(edit).is_ok() {
+            self.stage_intent(Intent::Work(edit), room.revision);
+        }
+    }
+
     pub fn orun_interact(&mut self, target: Option<orun::gallery::Edit>) -> bool {
         let Some(snapshot) = self.orun else {
             return false;
@@ -532,20 +557,22 @@ impl Client {
         } else {
             return false;
         };
+        self.stage_intent(intent, snapshot.revision);
+        true
+    }
+
+    fn stage_intent(&mut self, intent: Intent, revision: i64) {
         if self.orun_status != OrunStatus::Active
             || !self.orun_ready()
             || self.orun_storage_error.is_some()
         {
-            return true;
+            return;
         }
-        let Some(journal) = &mut self.orun_journal else {
-            return true;
-        };
+        let Some(journal) = &mut self.orun_journal else { return };
         let now = Instant::now();
-        if let Err(err) = journal.stage(intent, snapshot.revision, now) {
+        if let Err(err) = journal.stage(intent, revision, now) {
             self.storage_error(err, now);
         }
-        true
     }
 
     pub(crate) fn receive_orun(&mut self, update: Update) {
@@ -711,6 +738,10 @@ mod tests {
     fn room_protocol_and_ticket_scope_are_checked_before_sign_in() {
         let profile = orun_profile("pool".into());
         let mut old = Profile::new("pool".into());
+        // Campaign and pending action identity from the last protocol 14 build.
+        let original = "d23bfd6311749672bda2fe7b953e82be79c829b4cf954c2798b38492711774bb";
+        assert_eq!(profile.package.map(|b| format!("{b:02x}")).concat(), original);
+        old.protocol = 14;
         assert_eq!(old.package, profile.package);
         assert_ne!(old.protocol, profile.protocol);
         assert!(check_profile(Some(&old), "pool", None).is_err());

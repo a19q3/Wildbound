@@ -648,6 +648,14 @@ impl PlayState for SessionState {
                     self.viewpoint_entity().0,
                 );
 
+            if client.orun.is_none() { self.hud.chalk = None; }
+            let chalk_edit = |tile| terrain_target.map(|target| common::orun::work::Edit {
+                tile,
+                pos: if tile == common::orun::work::Tile::Cut {
+                    target.position_int()
+                } else { target.kind.0 },
+            });
+            self.hud.chalk_target = self.hud.chalk.and_then(chalk_edit);
             self.hud.gallery_target = terrain_target.and_then(|target| {
                 client.gallery_edit(target.position_int(), target.kind.0)
             });
@@ -700,7 +708,11 @@ impl PlayState for SessionState {
             }
 
             // Set break_block_pos based on currently selected block
-            self.inputs.break_block_pos = if let Some(edit) = self.hud.gallery_target {
+            self.inputs.break_block_pos = if self.hud.chalk.is_some() {
+                self.scene.set_work_target(self.hud.chalk_target.map(|edit|
+                    (edit, self.client.borrow().work_preview(edit).is_ok())));
+                None
+            } else if let Some(edit) = self.hud.gallery_target {
                 self.scene.set_select_pos(common::orun::gallery::cell(edit.index));
                 None
             } else if let Some(mt) = mine_target {
@@ -750,6 +762,30 @@ impl PlayState for SessionState {
                             self.inputs_state.remove(&input);
                         }
                         match input {
+                            GameInput::Chalk if state && controlling_char
+                                && self.client.borrow().orun.is_some() => {
+                                self.hud.chalk = self.hud.chalk.is_none()
+                                    .then_some(common::orun::work::Tile::Cut);
+                            },
+                            GameInput::Primary | GameInput::Secondary | GameInput::Roll
+                                | GameInput::Interact if state && controlling_char
+                                    && self.hud.chalk.is_some() => {
+                                let tile = self.hud.chalk.unwrap();
+                                match input {
+                                    GameInput::Secondary => self.hud.chalk = Some(tile.next()),
+                                    GameInput::Roll => {
+                                        if let Some(hit) = terrain_target {
+                                            self.hud.chalk = Some(self.client.borrow()
+                                                .sample_work(hit.position_int()));
+                                        }
+                                    },
+                                    _ => {
+                                        if let Some(edit) = chalk_edit(tile) {
+                                            self.client.borrow_mut().do_work(edit);
+                                        }
+                                    },
+                                }
+                            },
                             GameInput::Primary => {
                                 self.walking_speed = false;
                                 let mut client = self.client.borrow_mut();

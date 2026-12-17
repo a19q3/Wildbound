@@ -16,9 +16,30 @@ The development boundary covers chunk indices 27 through 90 on both axes, 2,048 
 
 The pump remains at local (112, 398), world (1136, 1137), chunk (35, 35). At view distance five, chunk coordinates run from 30 to 40 inclusive on both axes. The exterior consists of 18 west, 18 south and four southwest chunks. The dedicated and embedded startup samples check the complete set.
 
+## Free construction
+
+Start at the pump and walk northeast to the orchard. The host can work on open ground east of the tree at local east 124, south 383–385. The ground crosses a chunk seam here. The in-game coordinates show east, south and height above sea level.
+
+| Default input | Chalk action |
+| --- | --- |
+| Z or right shoulder + north face button | Take out or put away the chalk |
+| Right mouse or left trigger | Cycle through dig, fill, footing and deck |
+| Middle mouse or the roll binding | Pick a palette entry without taking stock |
+| Left mouse, right trigger or Interact | Attempt the displayed operation once |
+
+Dig two exposed earth, sand or rock cells. Aim at the upper face of intact ground and cycle to footing. Setting it costs two loads of soil. Fell the orchard tree for timber and fit a deck on the footing for one unreserved log. Alternatively, pack a load of soil into a supported empty cell at another location. Use dig on the deck before removing the footing. Dismantling credits each original bill once.
+
+A turquoise outline marks a locally valid working face. Orange indicates a failed check. The room also checks other keepers, the carrier, the current lease and nearby walking exits. The exit check compares two-block headroom and one-block steps within twelve cells of the work. The host can work across the district within reach of loaded terrain. Spawn, the orchard approach, the shared tread, gallery and instruments retain their own rules. The existing visitor grant only authorizes the shared tread.
+
+With `ORUN_TEST_DATABASE` pointing at a disposable local database named `wildbound_test...`, run `./wildbound/play work`. Two post-admission TCP peers inspect the same native terrain, reopen the campaign and retry prior commands. The report in `target/orun-evidence/orun/work/` includes operations, receipts, the two chunks and the material balances. The test places the actors directly at the work site and exercises the room independently of login and mouse input.
+
+Run `./wildbound/play chalk` on an X11 Vulkan display to repeat the work test and render ten fixed-camera views from its receipts. Open `target/orun-evidence/orun/work/index.html` to compare each pair. Frame 07 shows the rejected attempt to dig out a loaded footing. Frame 08 should still contain both blocks. These offline views use the native Voxygen mesher and terrain shader. They omit the keeper and HUD.
+
 ## Terrain recovery
 
-Room protocol 14 retains the verification plan introduced in version 13. The server sends it on entry and after ledger recovery. For the version 6 map it covers 59 sets of cells in 19 chunks and takes 9,082 bytes before transport compression. Each settlement snapshot selects the expected SHA-256 digest for each set. These chunks use lossless terrain encoding so the client can check paint as well as collision. All changes still arrive through native block or chunk messages.
+Room protocol 15 retains the verification plan introduced in version 13. The server sends it on entry and after ledger recovery. For the version 6 map it covers 59 sets of cells in 19 chunks and takes 9,082 bytes before transport compression. Each settlement snapshot selects the expected SHA-256 digest for each set. These chunks use lossless terrain encoding so the client can check paint as well as collision. All changes still arrive through native block or chunk messages.
+
+A free edit adds a separate record for a four-cell-high band of its chunk. The latest material at each changed coordinate, including empty air, is checked against the native terrain. The room restores these cells after generation and terrain persistence, and advances visible revisions after loaded collision agrees. The campaign ledger stores signed soil and timber changes with each operation. Opening an older version 6 save starts with zero soil and no free edits.
 
 A mismatch pauses new settlement edits. Normal block updates have 400 ms to catch up. If a nearby loaded chunk is still wrong, the client requests it again. One repair can use one of the two request slots per tick, subject to the usual limit of twelve pending chunks. A failed request can retry after three seconds. Unloaded chunks use normal streaming. At the orchard both sides of the crossing and the route must be available. Operating the spring requires its handle and all nearby loaded reaches to match.
 

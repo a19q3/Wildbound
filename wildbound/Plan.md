@@ -8,23 +8,24 @@ Work on `main` and push each tested increment. Keep the room playable while addi
 | --- | --- | --- |
 | Admission | JoyID and persistent player IDs, embedded and dedicated entry points | Names are optional. Login and payment have separate lifecycles. |
 | Terrain | Seven authored sites and a seeded 2,048 m square district in WorldSim | Independent offspring records, landforms and dam tests run offline. |
-| Room | PostgreSQL room lease, edit receipts, reconnect, limited construction delegation | The host controls terrain and the planting bay. Automated peers enter after admission. |
+| Room | PostgreSQL room lease, edit receipts, reconnect, limited construction delegation | The host can excavate, fill, set footings and lay timber decks on ordinary terrain. Visitors can fit a reserved tread. Automated peers enter after admission. |
 | Companion | On-foot delivery, failed climb, repair, bonding, irrigation, sleep and surplus storage | One tracked carrier. The day-cycle test scripts player actions. |
 | Ecology | RTSim catchment, six wild individuals, overflow migration and delayed return | Food and shelter use a controlled fixture. The wild group is separate from the companion. |
 | Presentation | Voxygen, Foundry voxel parts, pose studies, in-world terrain changes and bilingual guidance | Captures use the renderer offline. The first full journal and scalable art workflow still need work. |
 
 ## Implementation order
 
-1. **Preserve world identity.** The live Orun definition pins the original relief, seeds and seven sites. New studies preserve offspring anatomy and rainfall inputs across changes to parent templates. Extend those definitions with stable seam, catchment and corridor identifiers before sharing them with live ecology.
-2. **Make settlement consequences persistent.** Carry the pump pulse into local wash, irritation and load. Account for each withdrawal once. Connect work and crop timers to grace and bounded suspension. Keep wild movement paused while suspended. A return should explain the change in the journal.
-3. **Finish the night choice.** Add the night population, a visible work and rest trade-off, shared food, a nursery and inheritance. Track both parents and one hatch deadline. Reuse the current carrier and keep storage and manual watering viable. Extend population rules through seasonal reproduction, competition and then predator pressure.
-4. **Broaden cooperation.** Extend delegated work to terrain and channels across chunk boundaries, then companion defence. Replay edits, claim races, reconnects and host changes using scripted clients. Exercise four players and report frame time, traffic and correction separately from rule timings.
-5. **Connect the islands.** Use body-local coordinates, a route forecast and a distant chart. Start with another offline catchment. Introduce a visit, a return and a single durable transfer before allowing settlement on an offspring. Preserve the source on failed handoffs.
-6. **Keep Morph optional.** Exercise the sibling implementation through a separate test harness with disposable balances. Bind a station job to its invoice and confirmed receiver credit. Cover holds, expiry, outbox replay, compensation and independent exit. Keep signing and recovery outside the game server. Free play must work with this service absent.
-7. **Ship the playable route.** Expand the native asset set, journal and accessibility from working game states. Build the distribution asset list from runtime use and data references. Check a clean install, saved return, attribution, source availability and compatibility for both products. Retain upstream history and the original credits as product dependencies are isolated.
+1. **Free construction.** The first increment covers individual cells, shared materials, host permissions, support checks and recovery across a chunk seam. Keep the orchard and gallery as optional lessons. Continue with movable stair runs, support paths and route comparisons.
+2. **Breeding.** Give a second Dewgullet a distinct day and night rhythm. Track both parents, food and one hatch deadline. Persist the offspring's identity, inherited traits and learned skills separately. Compare night irrigation with manual work and daylight storage.
+3. **Companion construction and cooperation.** Delegate bounded terrain work to a visitor, deliver a brace to a chosen footing and drive the carrier from the edited terrain. Race a final unit of stock, revoke a grant during a haul and restore pending work. Exercise capture and defensive behaviour in the same room.
+4. **Persistent settlements.** Carry the pump pulse into local wash, irritation and load. Make the four-unit cistern portable and measure gravity at different elevations. Add official home leases, resident wake rights and one global assignment per companion. Recover work, incubation and possessions after suspension and transfer.
+5. **Travel and inheritance.** Preserve the live definition and seven sites. Extend the offline offspring studies with catchments, seams and corridors. Make a round trip and transfer a companion once, preserving the source on failure.
+6. **Optional settlement.** Keep login, play and the free economy independent of payment. Verify the sibling Morph implementation in isolation. Test official creature provenance and exclusive use before an atomic devnet sale. Keep paid UI disabled while receiver credit, expiry, compensation and exit remain unverified.
+7. **Distribution.** Expand the native asset set, journal and accessibility from working game states. Audit runtime assets, attribution, source availability and compatibility on a clean install and a saved return.
 
 ## Evidence
 
+- Use [`./wildbound/play work`](Orun.md#free-construction) for the two-peer edit, restart and salvage trace.
 - Use `./wildbound/play walk`, `inlet`, `family` and `watershed` for movement, regeneration and offline inheritance.
 - Use `./wildbound/play dew` and `colony` for the two-night replay and the pump intervention. Compare delivered water, actor IDs and ownership using the [database and loopback commands](../README.md#build-and-verify).
 - Use the sign-in tests separately from the room transports. Record simulated duration and observed runtime separately. Keep private specifications, credentials, local saves and large captures out of the repository.

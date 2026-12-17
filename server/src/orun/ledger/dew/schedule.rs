@@ -205,6 +205,7 @@ mod tests {
             epoch: 1,
             revision: 0,
             felled: false,
+            fill: 0,
             logs: 0,
             planked: false,
             gallery: 0,

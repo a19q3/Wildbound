@@ -79,13 +79,23 @@ REPORT
  startup)
     ./wildbound/play build
     exec python3 -B wildbound/startup.py ;;
- crossing)
+ chalk)
+    ./wildbound/play work
+    export ORUN_WORK_DIR="$PWD/target/orun-evidence/orun/work"
+    export WGPU_BACKEND=vulkan
+    cargo test --locked -p wildbound-voxygen --no-default-features --features simd,singleplayer,shaderc-from-source \
+      --lib scene::lod::survey::gallery::photograph_work -- --exact --ignored --nocapture
+    sed 's/data-field="gallery"/data-field="work"/' wildbound/gallery.html >"$ORUN_WORK_DIR/index.html" ;;
+ work|crossing)
     : "${ORUN_TEST_DATABASE:?Use a disposable local database named wildbound_test...}"
     unset ORUN_DATABASE ORUN_HOST_ID ORUN_GUEST_IDS ORUN_TEST_DROP_GUEST
-    export ORUN_CROSSING_DIR="$PWD/target/orun-evidence/orun/crossing"
+    export ORUN_CROSSING_DIR="$PWD/target/orun-evidence/orun/$1"
     mkdir -p "$ORUN_CROSSING_DIR"
-    exec cargo test --locked -p wildbound-server --lib \
-      orun::crossing::two_peers_one_tree_after_lost_ack_unload_and_restart \
+    test_name=two_peers_one_tree_after_lost_ack_unload_and_restart
+    if [[ "$1" == work ]]; then
+      test_name=free_work_across_native_chunks_reopens_and_salvages_once
+    fi
+    exec cargo test --locked -p wildbound-server --lib "orun::crossing::$test_name" \
       -- --exact --ignored --nocapture ;;
  probe|walk)
     if [[ "$1" == walk ]]; then
@@ -128,5 +138,5 @@ RON
       printf '(graphics: (terrain_view_distance: 5, entity_view_distance: 5))\n' >"$cfg"
     fi
     exec "$bin/wildbound" --server 127.0.0.1:24114 ;;
- *) echo 'Usage: wildbound/play {build|probe|walk|relief|inlet|family|gallery|plate|dew|ecology|colony|watershed [seed]|startup|crossing|account|solo|server|host|visitor}' >&2; exit 2 ;;
+ *) echo 'Usage: wildbound/play {build|probe|walk|relief|inlet|family|gallery|plate|dew|ecology|colony|watershed [seed]|startup|crossing|work|chalk|account|solo|server|host|visitor}' >&2; exit 2 ;;
 esac

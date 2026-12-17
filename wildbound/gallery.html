@@ -63,7 +63,21 @@ if(dew){
   document.querySelector('header small').textContent='ORUN　/　001　·　DEWGULLET'
   document.querySelector('footer').textContent='Voxygen 固定机位离线取景。前六项取自服务端一小时加速模拟，其余为泵房外同机位的姿势对照。离线取景不含角色、植物精灵、HUD、音效或水花。'
 }
-const views=dew?[
+const work=document.documentElement.dataset.field==='work'
+if(work){
+  document.title='Wildbound · 果园施工记录'
+  document.querySelector('h1').textContent='果园施工记录'
+  document.querySelector('header small').textContent='ORUN　/　A　·　ORCHARD'
+  document.querySelector('footer').textContent='两端通过本地 TCP 完成施工和读档。Voxygen 按房间回执重放地形，固定机位离线渲染。画面不含玩家和 HUD。'
+}
+const views=work?[
+  ['开挖','01-dig','02-fill','地表','取走一份土料','果园东侧，瞄准地面。按 Z 取出粉笔，左键挖开青色轮廓内的地块。右键切到回填，新的轮廓标出另一处落点。'],
+  ['异地回填','02-fill','03-reclaim','空地','夯土','把挖出的土搬到旁边。回填消耗一份土料，拆掉这块夯土可以取回同样的数量。'],
+  ['跨区块','04-seam','05-footing','单格土坑','两格相连','两个相邻地块分属不同区块。第二次开挖后，库存刚好够在坑边筑一座地基。'],
+  ['铺设地基','05-footing','06-deck','选定位置','地基落成','两份土料夯成一格地基。青色轮廓移到地基顶面，这里能铺一块木平台。'],
+  ['承重保护','07-bearing','08-remove','阻止拆除','选中木平台','平台消耗一份木材。直接挖地基会被拒绝，红色轮廓指出承重点。两张画面中的结构保持一致，右图已改为拆除上方木平台。'],
+  ['拆除回收','09-recover','10-cleared','先拆木平台','再拆地基','重开房间后先回收木材，再拆除地基。重复发送拆除指令后，公共库存仍为两份土料、一份木材。两格土坑保留。']
+]:dew?[
   ['断阶前后','09-bare','10-tread','裸阶 · 剩一格','铺阶 · 剩两格','在同一侧拍摄跨过断阶的瞬间。第一次只剩半囊水，第二次踩上木阶后满囊通过。模拟中玩家在它第一次洒水后修好台阶。'],
   ['草药田','11-dry','12-watered','准备浇水','两排湿土','留意药田边沿和土壤颜色。送水后，它转身朝向泵房，叼起空碗。在游戏中，靠近后按交互键接碗。'],
   ['芦苇池',null,'08-pool','','C · 第一口水','它在芦苇池的北岸俯身取水。这条路线经过断拱，再穿过果园，最后到达泵房旁的草药田。'],

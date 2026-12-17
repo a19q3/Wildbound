@@ -2904,6 +2904,7 @@ impl Client {
                 }
                 self.orun_sync.install(checks)?;
             },
+            ServerGeneral::OrunWork(patch) => self.orun_sync.install_work(patch)?,
             ServerGeneral::Orun(update) => self.receive_orun(update),
             ServerGeneral::OrunDewReceipt(reply) => self.receive_carrier_reply(reply),
             ServerGeneral::OrunDew(dew) => {

@@ -9,13 +9,42 @@ use std::{
     sync::{Arc, Weak},
     time::{Duration, Instant},
 };
-use vek::Vec2;
+use vek::{Vec2, Vec3};
+use common_net::msg::orun::work::Patch;
 
 const GRACE: Duration = Duration::from_millis(400);
 const RETRY: Duration = Duration::from_secs(3);
 
+enum Probe {
+    Fixed(Check),
+    Work(Patch),
+}
+
+impl Probe {
+    fn key(&self) -> Vec2<i32> {
+        match self {
+            Self::Fixed(c) => c.key,
+            Self::Work(p) => p.key,
+        }
+    }
+
+    fn index(&self, state: &Snapshot) -> usize {
+        match self {
+            Self::Fixed(c) => c.layer.index(state),
+            Self::Work(_) => 0,
+        }
+    }
+
+    fn matches(&self, chunk: &TerrainChunk, index: usize) -> bool {
+        match self {
+            Self::Fixed(c) => c.matches(chunk, index),
+            Self::Work(p) => p.matches(chunk),
+        }
+    }
+}
+
 struct Watch {
-    check: Check,
+    check: Probe,
     chunk: Weak<TerrainChunk>,
     variant: usize,
     retry: Option<Retry>,
@@ -28,6 +57,10 @@ struct Retry {
 
 impl Watch {
     fn new(check: Check) -> Self {
+        Self::watch(Probe::Fixed(check))
+    }
+
+    fn watch(check: Probe) -> Self {
         Self {
             check,
             chunk: Weak::new(),
@@ -42,7 +75,7 @@ impl Watch {
             self.retry = None;
             return;
         };
-        let index = self.check.layer.index(state);
+        let index = self.check.index(state);
         // VolGrid2d uses Arc::make_mut. Our weak reference is dissociated
         // even on a write to an otherwise uniquely owned chunk.
         if self.variant == index && self.chunk.as_ptr() == Arc::as_ptr(chunk) {
@@ -63,7 +96,7 @@ impl Watch {
     fn loaded(&self) -> bool { self.chunk.strong_count() > 0 }
 
     fn matches(&self, state: &Snapshot) -> bool {
-        self.loaded() && self.retry.is_none() && self.variant == self.check.layer.index(state)
+        self.loaded() && self.retry.is_none() && self.variant == self.check.index(state)
     }
 }
 
@@ -88,6 +121,41 @@ impl TerrainSync {
         Ok(())
     }
 
+    pub(super) fn protected(&self, pos: Vec3<i32>) -> bool {
+        self.watches.iter().any(|w| matches!(&w.check, Probe::Fixed(c) if c.covers(pos)))
+    }
+
+    pub(super) fn tile(&self, pos: Vec3<i32>) -> Option<orun::work::Tile> {
+        self.watches.iter().find_map(|w| match &w.check {
+            Probe::Work(p) if p.key == pos.xy().wpos_to_cpos()
+                && p.band == pos.z.div_euclid(4) => p.tile(pos),
+            _ => None,
+        })
+    }
+
+    pub(crate) fn install_work(&mut self, patch: Patch) -> Result<(), crate::Error> {
+        if self.watches.is_empty() || !patch.valid()
+            || patch.edits().any(|edit| self.protected(edit.pos))
+        {
+            return Err(crate::Error::OrunMismatch);
+        }
+        for watch in &mut self.watches {
+            if let Probe::Work(old) = &watch.check
+                && (old.key, old.band) == (patch.key, patch.band)
+            {
+                if patch.revision > old.revision {
+                    if old.edits().any(|e| patch.tile(e.pos).is_none()) {
+                        return Err(crate::Error::OrunMismatch);
+                    }
+                    *watch = Watch::watch(Probe::Work(patch));
+                }
+                return Ok(());
+            }
+        }
+        self.watches.push(Watch::watch(Probe::Work(patch)));
+        Ok(())
+    }
+
     /// Leave missing keys to the streamer. Only request a replacement for
     /// a real, nearby chunk that has remained wrong beyond the grace period.
     pub(crate) fn poll(
@@ -102,7 +170,7 @@ impl TerrainSync {
         self.refreshing = false;
         let mut candidate = None;
         for w in &mut self.watches {
-            let key = w.check.key;
+            let key = w.check.key();
             let nearby = key.distance_squared(center) <= (distance as i32).pow(2);
             let chunk = terrain.get_key_arc_real(key).filter(|_| nearby);
             w.observe(chunk, state, now);
@@ -116,7 +184,7 @@ impl TerrainSync {
         }
         let (_, key) = candidate?;
         for w in &mut self.watches {
-            if w.check.key == key
+            if w.check.key() == key
                 && let Some(retry) = &mut w.retry
             {
                 retry.next = now + RETRY;
@@ -138,11 +206,11 @@ impl TerrainSync {
             && self
                 .watches
                 .iter()
-                .filter(|w| w.check.layer == layer)
+                .filter(|w| matches!(&w.check, Probe::Fixed(c) if c.layer == layer))
                 .all(|w| {
                     // The spring reaches across the district. The handle must
                     // be present, while distant reaches need not be streamed.
-                    (layer == Layer::Spring && w.check.key != board && !w.loaded())
+                    (layer == Layer::Spring && w.check.key() != board && !w.loaded())
                         || w.matches(state)
                 })
     }
@@ -167,7 +235,7 @@ mod tests {
     use common::{
         orun::jug::Jug,
         terrain::{Block, MapSizeLg, SpriteKind},
-        vol::WriteVol,
+        vol::{ReadVol, WriteVol},
     };
     use vek::Vec3;
 
@@ -184,6 +252,7 @@ mod tests {
             epoch: 1,
             revision: 0,
             felled: false,
+            fill: 0,
             logs: 0,
             planked: false,
             gallery: 0,
@@ -203,6 +272,54 @@ mod tests {
         Watch::new(Check::build(key, layer, [vec![(p, Block::empty())], vec![
             (p, Block::air(SpriteKind::OrunTrack)),
         ]]))
+    }
+
+    #[test]
+    fn free_work_verifies_native_collision_on_reorder_and_reentry() {
+        use orun::work::{Edit, Tile};
+        let mut grid = grid();
+        let pos = orun::world(Vec2::new(124, 383)).with_z(163);
+        let key = pos.xy().wpos_to_cpos();
+        let mut sync = TerrainSync {
+            watches: vec![watch(key, Layer::Orchard, 1)],
+            ..Default::default()
+        };
+        let mut room = snapshot();
+        let mut now = Instant::now();
+        let poll = |sync: &mut TerrainSync, grid: &TerrainGrid, room: &Snapshot, now| {
+            sync.poll(grid, room, key, 3, now, |_| true)
+        };
+        grid.insert(key, Arc::new(TerrainChunk::water(0)));
+        let fill = Patch::new(Edit { pos, tile: Tile::Fill }, 1);
+        sync.install_work(fill.clone()).unwrap();
+        room.revision = 1;
+        assert_eq!(poll(&mut sync, &grid, &room, now), None);
+        assert!(!sync.settled(&room));
+        now += GRACE;
+        assert_eq!(poll(&mut sync, &grid, &room, now), Some(key));
+        assert_eq!(grid.get_key_real(key).unwrap().get(pos - key.cpos_to_wpos().with_z(0)).ok(),
+            Some(&Block::empty()), "patch is not a block update");
+        grid.set(pos, Tile::Fill.block()).unwrap();
+        assert_eq!(poll(&mut sync, &grid, &room, now), None);
+        assert!(sync.settled(&room));
+        grid.set(pos, Block::empty()).unwrap();
+        poll(&mut sync, &grid, &room, now);
+        assert!(!sync.settled(&room));
+        room.revision = 2;
+        sync.install_work(Patch::new(Edit { pos, tile: Tile::Cut }, 2)).unwrap();
+        sync.install_work(fill).unwrap();
+        poll(&mut sync, &grid, &room, now);
+        assert_eq!(sync.tile(pos), Some(Tile::Cut));
+        assert!(sync.settled(&room));
+        let missing = Patch::new(Edit { pos: pos + Vec3::unit_x(), tile: Tile::Fill }, 3);
+        assert!(sync.install_work(missing).is_err());
+        grid.remove(key);
+        poll(&mut sync, &grid, &room, now);
+        assert!(sync.settled(&room));
+        grid.insert(key, Arc::new(TerrainChunk::water(0)));
+        grid.set(pos, Tile::Fill.block()).unwrap();
+        poll(&mut sync, &grid, &room, now);
+        assert!(!sync.settled(&room));
     }
 
     #[test]

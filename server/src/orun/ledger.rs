@@ -3,6 +3,7 @@
 pub(super) mod dew;
 mod ecology;
 mod pump;
+mod works;
 use common::{
     orun::{
         self, Command, Intent, Outcome, PLANK_ID, Profile, Receipt, SLUICE_ID, Snapshot, TREE_ID,
@@ -48,7 +49,8 @@ fn snapshot(db: &mut impl GenericClient, id: &str) -> Result<Snapshot> {
       COALESCE((SELECT crops FROM orun_water WHERE campaign=$1),0),
       EXISTS(SELECT FROM orun_plank WHERE campaign=$1),
       j.carried, j.watered, j.spilled,
-      COALESCE((SELECT openings FROM orun_gallery WHERE campaign=$1),0)
+      COALESCE((SELECT openings FROM orun_gallery WHERE campaign=$1),0),
+      COALESCE((SELECT quantity FROM orun_stock WHERE campaign=$1 AND item='fill'),0)
       FROM orun_rooms r LEFT JOIN orun_jug j USING (campaign) WHERE campaign=$1",
         &[&id, &TREE_ID],
     )?;
@@ -57,6 +59,7 @@ fn snapshot(db: &mut impl GenericClient, id: &str) -> Result<Snapshot> {
         revision: row.get(1),
         felled: row.get(2),
         logs: row.get(3),
+        fill: row.get(11),
         diverted: row.get(4),
         crop_flow: row.get(5),
         planked: row.get(6),
@@ -401,6 +404,12 @@ impl Ledger {
                     "stale" => Outcome::Stale,
                     "filled" => Outcome::Filled,
                     "watered" => Outcome::Watered,
+                    "excavated" => Outcome::Excavated,
+                    "packed" => Outcome::Packed,
+                    "founded" => Outcome::Founded,
+                    "decked" => Outcome::Decked,
+                    "reclaimed" => Outcome::Reclaimed,
+                    "need_fill" => Outcome::NeedFill,
                     "dug" => Outcome::Dug,
                     "backfilled" => Outcome::Backfilled,
                     "spilled" => Outcome::Spilled,
@@ -426,7 +435,18 @@ impl Ledger {
                 && reserve.watered == 0 && reserve.carried == 0;
             if renew { reserve.spilled = 0; }
             let transfer = reserve.change(request.intent);
+            let mut bill = (0, 0);
             let change = match request.intent {
+                Intent::Work(edit) if request.expected == current => {
+                    let (result, delta) = works::price(&mut tx, id, edit, previous, self.builder.is_some())?;
+                    bill = delta;
+                    if delta == (0, 0) {
+                        ack.outcome = result;
+                        None
+                    } else {
+                        Some(("orun.work.v1", result))
+                    }
+                },
                 Intent::Gallery(edit) => edit.apply(previous.gallery).map(|_| {
                     (
                         orun::gallery::ID,
@@ -474,6 +494,11 @@ impl Ledger {
                 let transfer_chunk;
                 let renewed_chunks;
                 let chunks = match request.intent {
+                    Intent::Work(edit) => {
+                        works::commit(&mut tx, id, edit, ack.revision, bill)?;
+                        transfer_chunk = [edit.pos.xy().wpos_to_cpos()];
+                        &transfer_chunk[..]
+                    },
                     Intent::Gallery(edit) => {
                         let mask = edit.apply(previous.gallery).ok_or("invalid gallery edit")?;
                         tx.execute(
@@ -595,6 +620,12 @@ impl Ledger {
                 Outcome::Filled => "filled",
                 Outcome::Spilled => "spilled",
                 Outcome::Watered => "watered",
+                Outcome::Excavated => "excavated",
+                Outcome::Packed => "packed",
+                Outcome::Founded => "founded",
+                Outcome::Decked => "decked",
+                Outcome::Reclaimed => "reclaimed",
+                Outcome::NeedFill => "need_fill",
                 Outcome::Dug => "dug",
                 Outcome::Backfilled => "backfilled",
                 Outcome::Fitted => "fitted",

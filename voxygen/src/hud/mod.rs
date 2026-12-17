@@ -1282,6 +1282,8 @@ pub struct Hud {
     content_bubbles: Vec<(Vec3<f32>, comp::SpeechBubble)>,
     pub persisted_state: Rc<RefCell<PersistedHudState>>,
     pub show: Show,
+    pub(crate) chalk: Option<common::orun::work::Tile>,
+    pub(crate) chalk_target: Option<common::orun::work::Edit>,
     pub(crate) gallery_target: Option<common::orun::gallery::Edit>,
     to_focus: Option<Option<widget::Id>>,
     force_ungrab: bool,
@@ -1387,6 +1389,8 @@ impl Hud {
             speech_bubbles: HashMap::new(),
             content_bubbles: Vec::new(),
             show: Show::new(),
+            chalk: None,
+            chalk_target: None,
             gallery_target: None,
             to_focus: None,
             force_ungrab: false,
@@ -1559,7 +1563,15 @@ impl Hud {
                     .mid_top_with_margin_on(ui_widgets.window, 2.0)
                     .set(self.ids.version, ui_widgets);
 
-                if (client.at_pump() || client.at_plate()) && !self.show.map && !self.show.bag
+                if let (Some(tile), Some(stock)) = (self.chalk, client.orun)
+                    && !self.show.map && !self.show.bag
+                {
+                    let binding = |input| global_state.settings.controls.get_binding(input)
+                        .map(|key| key.display_string()).unwrap_or_default();
+                    orun::work_card(ui_widgets, &self.ids, &self.fonts, i18n, stock, tile,
+                        self.chalk_target.map(|edit| (edit, client.work_preview(edit))),
+                        client.orun_feedback(), binding);
+                } else if (client.at_pump() || client.at_plate()) && !self.show.map && !self.show.bag
                     && let Some(pulse) = client.orun_pulse()
                     && matches!(client.orun_feedback(), None | Some(client::orun::Feedback::Result(_)))
                 {
@@ -1788,6 +1800,8 @@ impl Hud {
                         })
                     } else if !stock.felled && client.at_orchard() {
                         Some("orun-chop")
+                    } else if client.orun_is_host {
+                        Some("orun-chalk-hint")
                     } else {
                         None
                     };
@@ -1795,7 +1809,9 @@ impl Hud {
                         && let Some(key) = global_state
                             .settings
                             .controls
-                            .get_binding(GameInput::Interact)
+                            .get_binding(if action == "orun-chalk-hint" {
+                                GameInput::Chalk
+                            } else { GameInput::Interact })
                     {
                         let prompt = i18n
                             .get_msg_ctx(action, &i18n::fluent_args! {"key"=>key.display_string()});

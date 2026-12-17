@@ -13,33 +13,49 @@ pub(super) fn label(feedback: Feedback) -> &'static str {
         Feedback::Recovering => "orun-recovering",
         Feedback::Spilled => "orun-spilled",
         Feedback::Storage => "orun-storage",
-        Feedback::Result(r) => match r.outcome {
-            Outcome::Dug | Outcome::Backfilled if r.replay => "orun-gallery-confirmed",
-            Outcome::Dug => "orun-gallery-dug",
-            Outcome::Backfilled => "orun-gallery-filled",
-            Outcome::GalleryOccupied => "orun-gallery-occupied",
-            Outcome::Filled | Outcome::Watered if r.replay => "orun-jug-confirmed",
-            Outcome::Filled => "orun-filled",
-            Outcome::Watered => "orun-watered",
-            Outcome::Spilled => "orun-spilled",
-            Outcome::Felled if r.replay => "orun-timber-confirmed",
-            Outcome::Felled => "orun-timber-added",
-            Outcome::Opened | Outcome::Closed if r.replay => "orun-gate-confirmed",
-            Outcome::Opened => "orun-opened",
-            Outcome::Closed => "orun-closed",
-            Outcome::Stale => "orun-stale",
-            Outcome::IdConflict => "orun-conflict",
-            Outcome::HostOnly => "orun-edit-host",
-            Outcome::Fitted | Outcome::Salvaged if r.replay => "orun-plank-confirmed",
-            Outcome::Fitted => "orun-plank-fitted",
-            Outcome::Salvaged => "orun-plank-salvaged",
-            Outcome::NeedTimber => "orun-need-timber",
-            Outcome::Occupied => "orun-plank-occupied",
-            Outcome::OutOfReach => "orun-too-far",
-            Outcome::Obstructed => "orun-obstructed",
-            Outcome::Exhausted => "orun-exhausted",
-            Outcome::Busy | Outcome::Unavailable => "orun-recovering",
-        },
+        Feedback::Result(r) => outcome(r.outcome, r.replay),
+    }
+}
+
+fn outcome(result: Outcome, replay: bool) -> &'static str {
+    match result {
+        Outcome::Protected => "orun-chalk-protected",
+        Outcome::WorkOccupied => "orun-chalk-occupied",
+        Outcome::Bearing => "orun-chalk-bearing",
+        Outcome::NeedFill => "orun-chalk-need",
+        Outcome::NoExit => "orun-chalk-exit",
+        Outcome::Excavated | Outcome::Packed | Outcome::Founded | Outcome::Decked
+            | Outcome::Reclaimed if replay => "orun-chalk-confirmed",
+        Outcome::Excavated => "orun-chalk-dug",
+        Outcome::Packed => "orun-chalk-packed",
+        Outcome::Founded => "orun-chalk-founded",
+        Outcome::Decked => "orun-chalk-decked",
+        Outcome::Reclaimed => "orun-chalk-return",
+        Outcome::Dug | Outcome::Backfilled if replay => "orun-gallery-confirmed",
+        Outcome::Dug => "orun-gallery-dug",
+        Outcome::Backfilled => "orun-gallery-filled",
+        Outcome::GalleryOccupied => "orun-gallery-occupied",
+        Outcome::Filled | Outcome::Watered if replay => "orun-jug-confirmed",
+        Outcome::Filled => "orun-filled",
+        Outcome::Watered => "orun-watered",
+        Outcome::Spilled => "orun-spilled",
+        Outcome::Felled if replay => "orun-timber-confirmed",
+        Outcome::Felled => "orun-timber-added",
+        Outcome::Opened | Outcome::Closed if replay => "orun-gate-confirmed",
+        Outcome::Opened => "orun-opened",
+        Outcome::Closed => "orun-closed",
+        Outcome::Stale => "orun-stale",
+        Outcome::IdConflict => "orun-conflict",
+        Outcome::HostOnly => "orun-edit-host",
+        Outcome::Fitted | Outcome::Salvaged if replay => "orun-plank-confirmed",
+        Outcome::Fitted => "orun-plank-fitted",
+        Outcome::Salvaged => "orun-plank-salvaged",
+        Outcome::NeedTimber => "orun-need-timber",
+        Outcome::Occupied => "orun-plank-occupied",
+        Outcome::OutOfReach => "orun-too-far",
+        Outcome::Obstructed => "orun-obstructed",
+        Outcome::Exhausted => "orun-exhausted",
+        Outcome::Busy | Outcome::Unavailable => "orun-recovering",
     }
 }
 
@@ -299,5 +315,64 @@ pub(super) fn dew_hint(
         Drink => "orun-dew-drink",
         Haul if !planked => "orun-dew-climb",
         Haul => "orun-dew-haul",
+    }
+}
+
+pub(super) fn work_card(
+    ui: &mut UiCell<'_>, ids: &super::Ids, fonts: &super::Fonts, i18n: &i18n::Localization,
+    room: common::orun::Snapshot, tile: common::orun::work::Tile,
+    preview: Option<(common::orun::work::Edit, Result<(), Outcome>)>,
+    feedback: Option<Feedback>, key: impl Fn(super::GameInput) -> String,
+) {
+    use common::orun::{local, work::Tile};
+    use super::GameInput;
+    let ink = Color::Rgba(0.12, 0.20, 0.22, 1.);
+    let accent = if matches!(preview, Some((_, Ok(())))) {
+        Color::Rgba(0.03, 0.38, 0.33, 1.)
+    } else {
+        Color::Rgba(0.62, 0.21, 0.12, 1.)
+    };
+    let tool = i18n.get_msg(match tile {
+        Tile::Cut => "orun-chalk-cut",
+        Tile::Fill => "orun-chalk-fill",
+        Tile::Footing => "orun-chalk-foot",
+        Tile::Deck => "orun-chalk-deck",
+    });
+    let stock = i18n.get_msg_ctx("orun-chalk-stock", &i18n::fluent_args! {
+        "earth" => room.fill, "logs" => room.logs,
+    });
+    let target = match preview {
+        None => i18n.get_msg("orun-chalk-aim").to_string(),
+        Some((_, Err(reason))) => i18n.get_msg(outcome(reason, false)).to_string(),
+        Some((e, Ok(()))) => {
+            let p = local(e.pos.xy());
+            format!("{}   {} / {} / {:+}", i18n.get_msg("orun-chalk-site"),
+                p.x, p.y, e.pos.z - common::orun::SEA)
+        },
+    };
+    let controls = i18n.get_msg_ctx("orun-chalk-keys", &i18n::fluent_args! {
+        "apply" => key(GameInput::Primary), "cycle" => key(GameInput::Secondary),
+        "pick" => key(GameInput::Roll), "close" => key(GameInput::Chalk),
+    });
+    let reply = feedback.map(|f| match f {
+        Feedback::HostAway(seconds) =>
+            i18n.get_msg_ctx(label(f), &i18n::fluent_args! {"seconds" => seconds}).to_string(),
+        _ => i18n.get_msg(label(f)).to_string(),
+    }).unwrap_or_default();
+    let h = if reply.is_empty() { 104. } else { 126. };
+    Rectangle::fill([390., h]).rgba(0.96, 0.92, 0.81, 0.98)
+        .mid_top_with_margin_on(ui.window, 24.).set(ids.orchard_paper, ui);
+    Rectangle::fill([5., h]).color(accent).top_left_of(ids.orchard_paper)
+        .graphics_for(ids.orchard_paper).set(ids.orchard_tab, ui);
+    for (id, line, y, size, color) in [
+        (ids.orchard_stock, tool.as_ref(), 7., 16, ink),
+        (ids.orchard_route, stock.as_ref(), 31., 14, ink),
+        (ids.orchard_water, &target, 53., 14, accent),
+        (ids.orchard_prompt, controls.as_ref(), 76., 13, ink),
+        (ids.orchard_feedback, &reply, 98., 13, ink),
+    ] {
+        Text::new(line).font_id(fonts.cyri.conrod_id).font_size(fonts.cyri.scale(size))
+            .color(color).top_left_with_margins_on(ids.orchard_paper, y, 16.)
+            .graphics_for(ids.orchard_paper).set(id, ui);
     }
 }

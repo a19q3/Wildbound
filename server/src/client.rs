@@ -201,6 +201,7 @@ impl Client {
                     | ServerGeneral::OrunDew(_)
                     | ServerGeneral::OrunDewReceipt(_)
                     | ServerGeneral::OrunChecks(_)
+                    | ServerGeneral::OrunWork(_)
                     | ServerGeneral::InventoryUpdate(_, _)
                     | ServerGeneral::GroupInventoryUpdate(_, _)
                     | ServerGeneral::Dialogue(_, _)

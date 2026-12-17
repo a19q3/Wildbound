@@ -230,6 +230,7 @@ pub enum ServerGeneral {
     OrunInvite(super::OrunInvite, super::OrunInviteResult),
     OrunStatus(super::OrunStatus),
     OrunChecks(Vec<super::orun::Check>),
+    OrunWork(super::orun::work::Patch),
     OrunBuilder(Option<common::uuid::Uuid>),
     OrunPulse(super::orun::pump::Pulse),
     OrunDew(super::orun::dew::Dew),
@@ -372,6 +373,7 @@ impl ServerMsg {
                         | ServerGeneral::OrunDew(_)
                         | ServerGeneral::OrunDewReceipt(_)
                         | ServerGeneral::OrunChecks(_)
+                        | ServerGeneral::OrunWork(_)
                         | ServerGeneral::InventoryUpdate(_, _)
                         | ServerGeneral::GroupInventoryUpdate(_, _)
                         | ServerGeneral::Dialogue(_, _)

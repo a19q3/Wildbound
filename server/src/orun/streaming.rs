@@ -307,6 +307,7 @@ fn client_checks_cover_regeneration_and_detect_incomplete_native_updates() {
         let state = Snapshot {
             epoch: 1,
             revision: i as i64,
+            fill: 0,
             logs: i64::from(overlay.felled && !overlay.planked),
             felled: overlay.felled,
             diverted: overlay.diverted,

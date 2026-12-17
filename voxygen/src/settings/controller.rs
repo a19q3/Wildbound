@@ -511,7 +511,7 @@ impl ControllerSettings {
             GameInput::MuteMusic => Some(Button::Simple(GilButton::Unknown)),
             GameInput::MuteSfx => Some(Button::Simple(GilButton::Unknown)),
             GameInput::MuteAmbience => Some(Button::Simple(GilButton::Unknown)),
-            GameInput::ToggleWalk => Some(Button::Simple(GilButton::Unknown)),
+            GameInput::Chalk | GameInput::ToggleWalk => Some(Button::Simple(GilButton::Unknown)),
         }
     }
 
@@ -911,6 +911,11 @@ impl ControllerSettings {
             GameInput::MuteAmbience => Some(LayerEntry {
                 button: Button::Simple(GilButton::Unknown),
                 mod1: Button::Simple(GilButton::Unknown),
+                mod2: Button::Simple(GilButton::Unknown),
+            }),
+            GameInput::Chalk => Some(LayerEntry {
+                button: Button::Simple(GilButton::North),
+                mod1: Button::Simple(GilButton::RightTrigger),
                 mod2: Button::Simple(GilButton::Unknown),
             }),
             GameInput::ToggleWalk => Some(LayerEntry {

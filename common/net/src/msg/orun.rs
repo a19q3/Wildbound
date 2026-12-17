@@ -4,6 +4,7 @@
 pub mod dew;
 pub mod pump;
 pub mod species;
+pub mod work;
 use common::{
     orun::{self, Snapshot, gallery, jug},
     terrain::{Block, CoordinateConversions, TerrainChunk},
@@ -93,6 +94,15 @@ impl Check {
         };
         assert!(check.valid());
         check
+    }
+
+    /// Fixed overlays own these cells even in the empty variant.
+    pub fn covers(&self, pos: Vec3<i32>) -> bool {
+        if pos.xy().wpos_to_cpos() != self.key || !(0..=255).contains(&pos.z) {
+            return false;
+        }
+        let local = pos - self.key.cpos_to_wpos().with_z(0);
+        self.cells.binary_search(&local.as_::<u8>().into_array()).is_ok()
     }
 
     pub fn valid(&self) -> bool {
