@@ -88,7 +88,10 @@ pub struct State {
 }
 
 static SORTED_GAMEINPUTS: LazyLock<Vec<GameInput>> = LazyLock::new(|| {
-    let mut bindings_vec: Vec<GameInput> = GameInput::iter().collect();
+    // Keep the serialized key identifier readable in older settings.
+    let mut bindings_vec: Vec<GameInput> = GameInput::iter()
+        .filter(|key| cfg!(debug_assertions) || *key != GameInput::ToggleDebug)
+        .collect();
     bindings_vec.sort();
     bindings_vec
 });

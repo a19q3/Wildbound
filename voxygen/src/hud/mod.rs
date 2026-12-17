@@ -2950,7 +2950,7 @@ impl Hud {
         // Display debug window.
         // TODO:
         // Make it use i18n keys.
-        if let Some(debug_info) = debug_info {
+        if cfg!(debug_assertions) && let Some(debug_info) = debug_info {
             prof_span!("debug info");
 
             const V_PAD: f64 = 5.0;
@@ -5310,6 +5310,7 @@ impl Hud {
                         self.show.settings_tab = SettingsTab::Controls;
                         true
                     },
+                    #[cfg(debug_assertions)]
                     GameInput::ToggleDebug if state => {
                         global_state.settings.interface.toggle_debug =
                             !global_state.settings.interface.toggle_debug;

@@ -9,8 +9,11 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct InterfaceSettings {
+    #[cfg_attr(not(debug_assertions), serde(skip))]
     pub toggle_debug: bool,
+    #[cfg_attr(not(feature = "egui-ui"), serde(skip))]
     pub toggle_egui_debug: bool,
+    #[cfg_attr(not(debug_assertions), serde(skip))]
     pub toggle_hitboxes: bool,
     pub toggle_chat: bool,
     pub slots_use_prefixes: bool,

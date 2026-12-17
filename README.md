@@ -8,6 +8,7 @@ Use the pinned Rust toolchain, PostgreSQL, LLD, CMake, a C++ compiler, Python 3,
 
 ```sh
 ./wildbound/play build
+python3 -B wildbound/features.py
 ./wildbound/play probe
 ./wildbound/play walk
 python3 wildbound/foundry/arch.py --check
@@ -26,6 +27,12 @@ WILDBOUND_TEST_DB=wildbound_test_signin npm test
 The district probe measures three-dimensional steps against native terrain, including the northeast pool exit in both directions. The ledger test uses a new campaign in a disposable database. It exercises competing commands, a lost reply, replay, worker restart and grace expiry without opening a game session. Run [the orchard crossing test](wildbound/Orun.md#two-players-at-the-orchard) to archive a two-peer loopback run with a lost visitor reply. The live Voxygen playtest still requires two JoyID accounts.
 
 The [walking test](wildbound/Orun.md) drives a humanoid through the native character and physics systems. Open `target/orun-evidence/orun/walk.html` for a self-contained replay of the first circuit, the reverse journey after harvest, the stairs, the sluice and six crossings at Broken Arch.
+
+### Check product features
+
+`wildbound/features.py` records the resolved default and publish graphs in `target/orun-evidence/features/`. It checks for the desktop and dedicated binaries, the embedded server, WorldSim and RTSim. Public queries stay disabled in the room configuration. The shared query protocol and metrics types are still linked.
+
+The developer build also produces `keeper_account`. Use `--features bin_img_export` for the Voxygen image exporter, `bin_cmd_doc_gen` for command documentation, and `bin_bot` for the client chat example. Hot reload and egui require their explicit development features. The regular developer build retains F3 diagnostics. The release profile hides debug and hitbox controls.
 
 ### Compare native relief
 

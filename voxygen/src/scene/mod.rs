@@ -1670,7 +1670,7 @@ impl Scene {
             });
         }
         let mut current_entities = hashbrown::HashSet::new();
-        if settings.interface.toggle_hitboxes {
+        if cfg!(debug_assertions) && settings.interface.toggle_hitboxes {
             let positions = ecs.read_component::<comp::Pos>();
             let colliders = ecs.read_component::<comp::Collider>();
             let orientations = ecs.read_component::<comp::Ori>();

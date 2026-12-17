@@ -1663,7 +1663,8 @@ impl PlayState for SessionState {
             // Generate debug info, if needed
             // (it iterates through enough data that we might
             // as well avoid it unless we need it).
-            let debug_info = global_state.settings.interface.toggle_debug.then(|| {
+            let debug_enabled = cfg!(debug_assertions) && global_state.settings.interface.toggle_debug;
+            let debug_info = debug_enabled.then(|| {
                 let client = self.client.borrow();
                 let ecs = client.state().ecs();
                 let client_entity = client.entity();

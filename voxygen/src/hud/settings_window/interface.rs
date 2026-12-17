@@ -240,53 +240,59 @@ impl Widget for Interface<'_> {
             .color(TEXT_COLOR)
             .set(state.ids.load_tips_button_label, ui);
 
-        // Debug
-        let show_debug = ToggleButton::new(
-            self.global_state.settings.interface.toggle_debug,
-            self.imgs.checkbox,
-            self.imgs.checkbox_checked,
-        )
-        .w_h(18.0, 18.0)
-        .down_from(state.ids.load_tips_button, 8.0)
-        .hover_images(self.imgs.checkbox_mo, self.imgs.checkbox_checked_mo)
-        .press_images(self.imgs.checkbox_press, self.imgs.checkbox_checked)
-        .set(state.ids.debug_button, ui);
+        let chat_anchor = if cfg!(debug_assertions) {
+            // Debug
+            let show_debug = ToggleButton::new(
+                self.global_state.settings.interface.toggle_debug,
+                self.imgs.checkbox,
+                self.imgs.checkbox_checked,
+            )
+            .w_h(18.0, 18.0)
+            .down_from(state.ids.load_tips_button, 8.0)
+            .hover_images(self.imgs.checkbox_mo, self.imgs.checkbox_checked_mo)
+            .press_images(self.imgs.checkbox_press, self.imgs.checkbox_checked)
+            .set(state.ids.debug_button, ui);
 
-        if self.global_state.settings.interface.toggle_debug != show_debug {
-            events.push(ToggleDebug(show_debug));
-        }
+            if self.global_state.settings.interface.toggle_debug != show_debug {
+                events.push(ToggleDebug(show_debug));
+            }
 
-        Text::new(&self.localized_strings.get_msg("hud-settings-debug_info"))
-            .right_from(state.ids.debug_button, 10.0)
-            .font_size(self.fonts.cyri.scale(14))
-            .font_id(self.fonts.cyri.conrod_id)
-            .graphics_for(state.ids.debug_button)
-            .color(TEXT_COLOR)
-            .set(state.ids.debug_button_label, ui);
+            Text::new(&self.localized_strings.get_msg("hud-settings-debug_info"))
+                .right_from(state.ids.debug_button, 10.0)
+                .font_size(self.fonts.cyri.scale(14))
+                .font_id(self.fonts.cyri.conrod_id)
+                .graphics_for(state.ids.debug_button)
+                .color(TEXT_COLOR)
+                .set(state.ids.debug_button_label, ui);
 
-        // Hitboxes
-        let show_hitboxes = ToggleButton::new(
-            self.global_state.settings.interface.toggle_hitboxes,
-            self.imgs.checkbox,
-            self.imgs.checkbox_checked,
-        )
-        .w_h(18.0, 18.0)
-        .down_from(state.ids.debug_button, 8.0)
-        .hover_images(self.imgs.checkbox_mo, self.imgs.checkbox_checked_mo)
-        .press_images(self.imgs.checkbox_press, self.imgs.checkbox_checked)
-        .set(state.ids.hitboxes_button, ui);
+            // Hitboxes
+            let show_hitboxes = ToggleButton::new(
+                self.global_state.settings.interface.toggle_hitboxes,
+                self.imgs.checkbox,
+                self.imgs.checkbox_checked,
+            )
+            .w_h(18.0, 18.0)
+            .down_from(state.ids.debug_button, 8.0)
+            .hover_images(self.imgs.checkbox_mo, self.imgs.checkbox_checked_mo)
+            .press_images(self.imgs.checkbox_press, self.imgs.checkbox_checked)
+            .set(state.ids.hitboxes_button, ui);
 
-        if self.global_state.settings.interface.toggle_hitboxes != show_hitboxes {
-            events.push(ToggleHitboxes(show_hitboxes));
-        }
+            if self.global_state.settings.interface.toggle_hitboxes != show_hitboxes {
+                events.push(ToggleHitboxes(show_hitboxes));
+            }
 
-        Text::new(&self.localized_strings.get_msg("hud-settings-show_hitboxes"))
-            .right_from(state.ids.hitboxes_button, 10.0)
-            .font_size(self.fonts.cyri.scale(14))
-            .font_id(self.fonts.cyri.conrod_id)
-            .graphics_for(state.ids.hitboxes_button)
-            .color(TEXT_COLOR)
-            .set(state.ids.hitboxes_button_label, ui);
+            Text::new(&self.localized_strings.get_msg("hud-settings-show_hitboxes"))
+                .right_from(state.ids.hitboxes_button, 10.0)
+                .font_size(self.fonts.cyri.scale(14))
+                .font_id(self.fonts.cyri.conrod_id)
+                .graphics_for(state.ids.hitboxes_button)
+                .color(TEXT_COLOR)
+                .set(state.ids.hitboxes_button_label, ui);
+
+            state.ids.hitboxes_button
+        } else {
+            state.ids.load_tips_button
+        };
 
         // Chat
         let show_chat = ToggleButton::new(
@@ -295,7 +301,7 @@ impl Widget for Interface<'_> {
             self.imgs.checkbox_checked,
         )
         .w_h(18.0, 18.0)
-        .down_from(state.ids.hitboxes_button, 8.0)
+        .down_from(chat_anchor, 8.0)
         .hover_images(self.imgs.checkbox_mo, self.imgs.checkbox_checked_mo)
         .press_images(self.imgs.checkbox_press, self.imgs.checkbox_checked)
         .set(state.ids.chat_button, ui);

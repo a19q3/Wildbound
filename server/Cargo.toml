@@ -16,7 +16,7 @@ hot-reloading = ["common/hot-reloading"]
 hot-agent = ["server-agent/use-dyn-lib"]
 hot-site = ["world/use-dyn-lib"]
 
-default = ["worldgen", "plugins", "persistent_world", "simd"]
+default = ["worldgen", "persistent_world", "simd"]
 
 [dependencies]
 postgres = "0.19.12"
