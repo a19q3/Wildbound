@@ -294,6 +294,8 @@ mod tests {
             let spawn = common::orun::feet(common::orun::SITES[0].1);
             assert!(terrain.contains_key_real(terrain.pos_key(spawn.map(|v| v.floor() as i32))));
             common_base::startup::mark("stream_ready");
+        } else {
+            crate::orun::crossing::check_exchange(&mut server, owner).unwrap();
         }
         drop(server);
         assert!(
@@ -306,5 +308,40 @@ mod tests {
         if sample.is_none() {
             std::fs::remove_dir_all(root).unwrap();
         }
+    }
+
+    #[cfg(feature = "worldgen")]
+    #[test]
+    #[ignore = "opens a private TCP room with ORUN_TEST_DATABASE and a disposable save"]
+    fn private_room_rejects_native_exchange() {
+        let owner = Uuid::new_v4();
+        let root = std::env::temp_dir().join(format!("wildbound-room-{owner}"));
+        std::fs::create_dir_all(&root).unwrap();
+        let profile = orun_profile(format!("room-{owner}"));
+        let settings = Settings {
+            gameserver_protocols: vec![crate::settings::Protocol::Tcp {
+                address: "127.0.0.1:0".parse().unwrap(),
+            }],
+            max_players: 4,
+            ..SoloCampaign::settings()
+        };
+        settings.check_orun().unwrap();
+        let room = Room::launch(profile, owner, Default::default(), database()).unwrap();
+        let mut server = Server::with_room(
+            settings,
+            EditableSettings::singleplayer(&root),
+            DatabaseSettings {
+                db_dir: root.join("saves"),
+                sql_log_mode: SqlLogMode::Disabled,
+            },
+            &root,
+            &|_| {},
+            Arc::new(Runtime::new().unwrap()),
+            room,
+        )
+        .unwrap();
+        crate::orun::crossing::check_exchange(&mut server, owner).unwrap();
+        drop(server);
+        std::fs::remove_dir_all(root).unwrap();
     }
 }

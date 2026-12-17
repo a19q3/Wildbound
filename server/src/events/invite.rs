@@ -74,6 +74,10 @@ impl ServerEvent for InitiateInviteEvent {
         ): Self::SystemData<'_>,
     ) {
         for InitiateInviteEvent(inviter, invitee_uid, kind) in events {
+            if settings.orun && kind == InviteKind::Trade {
+                super::trade::unavailable(clients.get(inviter));
+                continue;
+            }
             let max_group_size = settings.max_player_group_size;
             let invitee = match id_maps.uid_entity(invitee_uid) {
                 Some(t) => t,
@@ -205,7 +209,8 @@ impl ServerEvent for InitiateInviteEvent {
                         kind,
                     });
                 }
-            } else if let Some(agent) = agents.get_mut(invitee) {
+            } else if !settings.orun && let Some(agent) = agents.get_mut(invitee) {
+                // This NPC path always sends a trade, even for a group request.
                 if send_invite()
                     && let Some(inviter) = uids.get(inviter)
                 {
@@ -230,6 +235,7 @@ impl ServerEvent for InitiateInviteEvent {
 #[derive(SystemData)]
 pub struct InviteResponseData<'a> {
     entities: Entities<'a>,
+    settings: Read<'a, Settings>,
     group_manager: Write<'a, GroupManager>,
     trades: Write<'a, Trades>,
     #[cfg(feature = "worldgen")]
@@ -250,6 +256,15 @@ impl ServerEvent for InviteResponseEvent {
 
     fn handle(events: impl ExactSizeIterator<Item = Self>, mut data: Self::SystemData<'_>) {
         for InviteResponseEvent(entity, response) in events {
+            if data.settings.orun
+                && let Some(invite) = data.invites.get(entity)
+                && invite.kind == InviteKind::Trade
+            {
+                super::trade::unavailable(data.clients.get(entity));
+                super::trade::unavailable(data.clients.get(invite.inviter));
+                handle_invite_decline(&mut data, entity);
+                continue;
+            }
             match response {
                 InviteResponse::Accept => handle_invite_accept(&mut data, entity),
                 InviteResponse::Decline => handle_invite_decline(&mut data, entity),

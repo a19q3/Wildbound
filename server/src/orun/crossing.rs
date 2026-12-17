@@ -86,6 +86,10 @@ impl Wire {
 
     fn join(&mut self, state: &mut State, room: &Room, id: Uuid, host: bool) -> Result<Peer> {
         assert!(room.admitted(id));
+        self.attach(state, id, host)
+    }
+
+    fn attach(&mut self, state: &mut State, id: Uuid, host: bool) -> Result<Peer> {
         let net = Network::new(Pid::new(), &self.runtime);
         let addr = ConnectAddr::Tcp(self.addr);
         let connect = async {
@@ -155,7 +159,7 @@ impl Wire {
             host,
             game,
             terrain,
-            _other: streams,
+            other_streams: streams,
             _remote: remote,
             _net: net,
             view: TerrainGrid::new(
@@ -177,7 +181,7 @@ struct Peer {
     host: bool,
     game: Stream,
     terrain: Stream,
-    _other: Vec<Stream>,
+    other_streams: Vec<Stream>,
     _remote: Participant,
     _net: Network,
     view: TerrainGrid,
@@ -581,5 +585,164 @@ fn two_peers_one_tree_after_lost_ack_unload_and_restart() -> Result<()> {
         serde_json::to_writer_pretty(std::fs::File::create_new(&path)?, &report)?;
         println!("Orun report {}", path.display());
     }
+    Ok(())
+}
+
+#[cfg(feature = "worldgen")]
+pub(super) fn check_exchange(server: &mut crate::Server, owner: Uuid) -> Result<()> {
+    use common::{
+        comp::{
+            Content, Group, Inventory, Item,
+            agent::Agent,
+            humanoid,
+            invite::{Invite, InviteKind, InviteResponse, PendingInvites},
+        },
+        event::{InitiateInviteEvent, InviteResponseEvent, ProcessTradeActionEvent},
+        trade::{TradeAction, TradePhase, TradeResult, Trades},
+        uid::{IdMaps, Uid},
+    };
+
+    // Inject post-admission actors directly into the server event dispatcher.
+    // Check the wire replies, including a client with an old review panel open.
+    let mut wire = Wire::listen()?;
+    let mut peer = wire.attach(server.state_mut(), owner, true)?;
+    let actor = peer.entity;
+    let other = server
+        .state_mut()
+        .ecs_mut()
+        .create_entity()
+        .with(Pos(orun::trunk() + Vec3::new(0.65, -3., -1.)))
+        .with(Agent::from_body(&humanoid::Body::random().into()))
+        .build();
+    let [a, b] = [actor, other].map(|entity| {
+        let ecs = server.state().ecs();
+        let uid = ecs.write_resource::<IdMaps>().allocate(entity);
+        ecs.write_storage::<Uid>().insert(entity, uid).unwrap();
+        ecs.write_storage::<Inventory>()
+            .insert(entity, Inventory::with_empty())
+            .unwrap();
+        uid
+    });
+    let mut refused = || {
+        let msg = wait_for("trade reason", || {
+            peer.other_streams[0].try_recv::<ServerGeneral>().unwrap()
+        });
+        assert!(matches!(msg, ServerGeneral::ChatMsg(chat)
+            if chat.content() == &Content::Plain("Trading is unavailable in Orun.".into())));
+        assert!(matches!(
+            wait_for("trade closed", || peer
+                .game
+                .try_recv::<ServerGeneral>()
+                .unwrap()),
+            ServerGeneral::FinishedTrade(TradeResult::Declined)
+        ));
+    };
+    server
+        .state()
+        .ecs()
+        .read_resource::<EventBus<InitiateInviteEvent>>()
+        .emit_now(InitiateInviteEvent(actor, b, InviteKind::Trade));
+    server.handle_events();
+    refused();
+    {
+        let ecs = server.state().ecs();
+        assert!(
+            ecs.read_storage::<Agent>()
+                .get(other)
+                .unwrap()
+                .inbox
+                .is_empty()
+        );
+        assert!(!ecs.read_storage::<Invite>().contains(other));
+        assert!(!ecs.read_storage::<PendingInvites>().contains(actor));
+        ecs.write_storage::<Invite>().insert(actor, Invite {
+            inviter: other,
+            kind: InviteKind::Trade,
+        })?;
+        ecs.write_storage::<PendingInvites>().insert(
+            other,
+            PendingInvites(vec![(
+                actor,
+                InviteKind::Trade,
+                Instant::now() + Duration::from_secs(30),
+            )]),
+        )?;
+        ecs.read_resource::<EventBus<InviteResponseEvent>>()
+            .emit_now(InviteResponseEvent(actor, InviteResponse::Accept));
+    }
+    server.handle_events();
+    refused();
+    {
+        let ecs = server.state().ecs();
+        assert!(!ecs.read_storage::<Invite>().contains(actor));
+        assert!(!ecs.read_storage::<PendingInvites>().contains(other));
+        let mut trades = ecs.write_resource::<Trades>();
+        assert!(trades.trades.is_empty());
+        let mut inventories = ecs.write_storage::<Inventory>();
+        let mut bag = inventories.get_mut(actor).unwrap();
+        bag.push(Item::new_from_asset_expect(
+            "common.items.armor.cloth_purple.foot",
+        ))
+        .unwrap();
+        let slot = bag.slots_with_id().next().unwrap().0;
+        let id = trades.begin_trade(a, b);
+        let pending = trades.trades.get_mut(&id).unwrap();
+        pending.offers[0].insert(slot, 1);
+        pending.phase = TradePhase::Review;
+        pending.accept_flags = [false, true];
+        ecs.read_resource::<EventBus<ProcessTradeActionEvent>>()
+            .emit_now(ProcessTradeActionEvent(
+                actor,
+                id,
+                TradeAction::Accept(TradePhase::Review),
+            ));
+    }
+    server.handle_events();
+    refused();
+    {
+        let ecs = server.state().ecs();
+        let trades = ecs.read_resource::<Trades>();
+        assert!(trades.trades.is_empty() && trades.entity_trades.is_empty());
+        let bags = ecs.read_storage::<Inventory>();
+        assert_eq!(bags.get(actor).unwrap().populated_slots(), 1);
+        assert_eq!(bags.get(other).unwrap().populated_slots(), 0);
+    }
+    // A player group invite uses the same inputs and must still work.
+    let mut guest = wire.attach(server.state_mut(), Uuid::new_v4(), false)?;
+    let uid = {
+        let ecs = server.state().ecs();
+        let uid = ecs.write_resource::<IdMaps>().allocate(guest.entity);
+        ecs.write_storage::<Uid>().insert(guest.entity, uid)?;
+        ecs.read_resource::<EventBus<InitiateInviteEvent>>()
+            .emit_now(InitiateInviteEvent(actor, uid, InviteKind::Trade));
+        uid
+    };
+    server.handle_events();
+    refused();
+    server
+        .state()
+        .ecs()
+        .read_resource::<EventBus<InitiateInviteEvent>>()
+        .emit_now(InitiateInviteEvent(actor, uid, InviteKind::Group));
+    server.handle_events();
+    assert!(matches!(
+        wait_for("group invite", || guest
+            .game
+            .try_recv::<ServerGeneral>()
+            .unwrap()),
+        ServerGeneral::Invite {
+            kind: InviteKind::Group,
+            ..
+        }
+    ));
+    server
+        .state()
+        .ecs()
+        .read_resource::<EventBus<InviteResponseEvent>>()
+        .emit_now(InviteResponseEvent(guest.entity, InviteResponse::Accept));
+    server.handle_events();
+    let groups = server.state().ecs().read_storage::<Group>();
+    assert!(groups.contains(actor));
+    assert_eq!(groups.get(actor), groups.get(guest.entity));
     Ok(())
 }

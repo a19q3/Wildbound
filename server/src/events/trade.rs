@@ -22,6 +22,19 @@ use tracing::{error, trace};
 #[cfg(feature = "worldgen")]
 use world::IndexOwned;
 
+// Keep both messages readable by a client that still has the native menu.
+// Declined closes its window, while the chat message also reaches a client
+// whose invite was refused before it had a pending trade.
+pub(super) fn unavailable(client: Option<&crate::Client>) {
+    if let Some(client) = client {
+        client.send_fallible(ServerGeneral::server_msg(
+            comp::ChatType::Meta,
+            comp::Content::Plain("Trading is unavailable in Orun.".into()),
+        ));
+        client.send_fallible(ServerGeneral::FinishedTrade(TradeResult::Declined));
+    }
+}
+
 pub fn notify_agent_simple(
     agents: &mut specs::WriteStorage<Agent>,
     entity: EcsEntity,
@@ -61,6 +74,13 @@ pub(super) fn handle_process_trade_action(
     server: &mut Server,
     ProcessTradeActionEvent(entity, trade_id, action): ProcessTradeActionEvent,
 ) {
+    if server.settings().orun {
+        unavailable(server.state.ecs().read_storage().get(entity));
+        // Offers are slot references, never escrow. Release only this actor's
+        // reservation via the normal disconnect path, ignoring the supplied ID.
+        cancel_trades_for(&mut server.state, entity);
+        return;
+    }
     if let Some(uid) = server.state.ecs().uid_from_entity(entity) {
         let mut trades = server.state.ecs().write_resource::<Trades>();
         if let TradeAction::Decline = action {
