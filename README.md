@@ -26,7 +26,7 @@ The district probe measures three-dimensional steps against native terrain, incl
 
 Configure the [Wildbound sign-in service](signin/README.md) with a trusted HTTPS origin. Every player, including a solo player and every visitor, signs in with JoyID. Ordinary play requires no deposit, balance, channel or payment. UTXOPlay can launch the game but cannot identify a player. No Morph service is contacted during admission.
 
-Set `WILDBOUND_SIGNIN_ORIGIN` to the same HTTPS origin on the service, the game server and every client. Run `./wildbound/play account` to open the browser and retrieve your permanent player ID. The optional public name never grants access. The desktop only keeps a session in memory. For the dedicated local playtest, use a new campaign and a separate PostgreSQL database. Do not import development credentials or old saves.
+Set `WILDBOUND_SIGNIN_ORIGIN` to the same HTTPS origin on the service, the game server and every client. Run `./wildbound/play account` to open the browser and retrieve your permanent player ID. You can skip naming at sign-in and set your public name once in Settings → Networking. Reconnect to refresh the roster. The optional public name never grants access. The desktop only keeps a session in memory. For the dedicated local playtest, use a new campaign and a separate PostgreSQL database. Do not import development credentials or old saves.
 
 ```sh
 createdb wildbound_orun

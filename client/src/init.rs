@@ -13,39 +13,18 @@ pub enum Credentials {
     JoyId,
 }
 
+/// Frontends can ask for confirmation before opening the system browser.
+/// The desktop chooses its own issuer. No remote authentication URL is
+/// accepted.
 pub trait CredentialProvider {
-    ///provides a quick check to verify if a Auth Server is expected and
-    /// trusted This function is expected to return quickly.
-    fn auth_trusted(&self, auth_provider: &Option<String>) -> bool;
-
-    ///Called by the client once we are connected to the server and the server
-    /// is requiring us to provide Credentials.
-    /// This function is expected to trigger UI to wait for a result. So the
-    /// User might take a minute or so to log in.
-    /// Throw Error in case you want to abort login.
-    fn get_credentials(
-        &self,
-        auth_provider: &Option<String>,
-    ) -> impl std::future::Future<Output = Result<Credentials, ()>> + Send;
+    fn get_credentials(&self) -> impl std::future::Future<Output = Result<Credentials, ()>> + Send;
 }
 
-/// Non-interactive frontends still require JoyID browser authentication.
 #[derive(Default)]
-pub struct StaticCredentialProvider {
-    pub credentials_by_auth: std::collections::HashMap<Option<String>, Credentials>,
-}
+pub struct StaticCredentialProvider;
 
 impl CredentialProvider for StaticCredentialProvider {
-    fn auth_trusted(&self, auth_provider: &Option<String>) -> bool {
-        self.credentials_by_auth.contains_key(auth_provider)
-    }
-
-    async fn get_credentials(&self, auth_provider: &Option<String>) -> Result<Credentials, ()> {
-        self.credentials_by_auth
-            .get(auth_provider)
-            .cloned()
-            .ok_or(())
-    }
+    async fn get_credentials(&self) -> Result<Credentials, ()> { Ok(Credentials::JoyId) }
 }
 
 #[derive(Debug)]

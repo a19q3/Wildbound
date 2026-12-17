@@ -73,8 +73,10 @@ export function service(pool,issuer,network,registry) {
     },
     async choose({name},grant) {
       return atomic(pool,async db=>{
-        const {player}=await one(db,`UPDATE wb_code SET naming_digest=NULL
-          WHERE naming_digest=$1 AND expires>clock_timestamp() RETURNING player`,[hash(token(grant))])
+        const {player}=await one(db,`UPDATE wb_code c SET naming_digest=NULL FROM wb_request r
+          WHERE c.request=r.id AND r.issuer=$2 AND r.network=$3
+          AND c.naming_digest=$1 AND c.expires>clock_timestamp() RETURNING c.player`,
+          [hash(token(grant)),issuer,network])
         return bind(db,player,name)
       })
     },
@@ -119,8 +121,9 @@ export function service(pool,issuer,network,registry) {
       })
     },
     async revoke(_,bearer) {
-      await one(pool,`UPDATE wb_session s SET revoked_at=clock_timestamp() WHERE digest=$1 AND ${sessionValid} RETURNING player`,
-        [hash(token(bearer)),...scope])
+      await one(pool,`UPDATE wb_session s SET revoked_at=clock_timestamp() FROM wb_player p
+        WHERE s.player=p.id AND p.network=$4 AND s.digest=$1 AND ${sessionValid} RETURNING s.player`,
+        [hash(token(bearer)),...scope,network])
       return {revoked:true}
     },
   }

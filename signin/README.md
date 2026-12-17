@@ -23,7 +23,7 @@ For each sign-in, perform a separate current credential lookup using the network
 
 ## Session handling
 
-The desktop holds the verifier and listens on an ephemeral IPv4 loopback port. The browser delivers a single-use code and state to the fixed callback path. The exchange follows [PKCE S256](https://www.rfc-editor.org/rfc/rfc7636) and the [native loopback flow](https://www.rfc-editor.org/rfc/rfc8252). The optional naming grant is separate from the desktop session. Choosing a name can be deferred. Reopen the account tool to bind one later.
+The desktop holds the verifier and listens on an ephemeral IPv4 loopback port. The browser delivers a single-use code and state to the fixed callback path. The exchange follows [PKCE S256](https://www.rfc-editor.org/rfc/rfc7636) and the [native loopback flow](https://www.rfc-editor.org/rfc/rfc8252). The optional naming grant is separate from the desktop session. Choosing a name can be deferred. Use Settings → Networking while signed in to bind a public name later. Reconnect to update the roster. A failed or conflicting name leaves the account playable.
 
 The game server advertises a per-process UUID and a campaign identifier. Both are checked on ticket consumption. The issuer hashes codes, naming grants, sessions and tickets before storage. Session expiry is eight hours. Tickets expire after twenty seconds. A session can be revoked through POST /v1/revoke with its bearer token. The issuer checks revocation again when consuming a ticket. Admission never forwards a desktop session to the game server. Do not log request bodies, authorization headers, or callback URLs.
 

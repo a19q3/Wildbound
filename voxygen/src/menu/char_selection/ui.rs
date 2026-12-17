@@ -2099,14 +2099,10 @@ impl CharSelectionUi {
 
         let fonts = Fonts::load(i18n.fonts(), &mut ui).expect("Impossible to load fonts");
 
-        #[cfg(feature = "singleplayer")]
-        let default_name = match global_state.singleplayer.is_running() {
-            true => String::new(),
-            false => global_state.settings.networking.username.clone(),
-        };
-
-        #[cfg(not(feature = "singleplayer"))]
-        let default_name = global_state.settings.networking.username.clone();
+        let default_name = client::joyid::profile()
+            .filter(|p| p.status == client::joyid::NameStatus::Named)
+            .map(|p| p.name)
+            .unwrap_or_default();
 
         let controls = Controls::new(
             fonts,

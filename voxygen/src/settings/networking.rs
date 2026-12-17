@@ -1,14 +1,11 @@
-use hashbrown::HashSet;
 use serde::{Deserialize, Serialize};
 
 /// `NetworkingSettings` stores server and networking settings.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct NetworkingSettings {
-    pub username: String,
     pub servers: Vec<String>,
     pub default_server: String,
-    pub trusted_auth_servers: HashSet<String>,
     pub use_srv: bool,
     pub use_quic: bool,
     pub validate_tls: bool,
@@ -20,10 +17,8 @@ pub struct NetworkingSettings {
 impl Default for NetworkingSettings {
     fn default() -> Self {
         Self {
-            username: "".to_string(),
             servers: vec!["127.0.0.1:24114".to_string()],
             default_server: "127.0.0.1:24114".to_string(),
-            trusted_auth_servers: HashSet::new(),
             use_srv: false,
             use_quic: false,
             validate_tls: true,

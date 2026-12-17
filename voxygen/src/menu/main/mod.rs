@@ -239,21 +239,8 @@ impl PlayState for MainMenuState {
                             .into_owned(),
                     );
                 },
-                Some(InitOutMsg::IsAuthTrusted(auth_server)) => {
-                    if global_state
-                        .settings
-                        .networking
-                        .trusted_auth_servers
-                        .contains(&auth_server)
-                    {
-                        clientinit.auth_trust(auth_server, true);
-                    } else {
-                        // Show warning that auth server is not trusted and prompt for approval
-                        self.main_menu_ui.auth_trust_prompt(auth_server);
-                    }
-                },
-                Some(InitOutMsg::RequestCredentials(auth_server)) => {
-                    self.main_menu_ui.credentials_prompt(auth_server);
+                Some(InitOutMsg::RequestCredentials) => {
+                    self.main_menu_ui.credentials_prompt();
                 },
                 None => {},
             }
@@ -497,25 +484,10 @@ impl PlayState for MainMenuState {
                 /*MainMenuEvent::DisclaimerAccepted => {
                     global_state.settings.show_disclaimer = false
                 },*/
-                MainMenuEvent::AuthServerTrust(auth_server, trust) => {
-                    if trust {
-                        global_state
-                            .settings
-                            .networking
-                            .trusted_auth_servers
-                            .insert(auth_server.clone());
-                        global_state
-                            .settings
-                            .save_to_file_warn(&global_state.config_dir);
-                    }
+                MainMenuEvent::CredentialsProvided(credentials) => {
                     self.init
                         .client()
-                        .map(|init| init.auth_trust(auth_server, trust));
-                },
-                MainMenuEvent::CredentialsProvided(auth_server, credentials) => {
-                    self.init
-                        .client()
-                        .map(|init| init.provide_credentials(auth_server, credentials));
+                        .map(|init| init.provide_credentials(credentials));
                 },
                 MainMenuEvent::DeleteServer { server_index } => {
                     let net_settings = &mut global_state.settings.networking;

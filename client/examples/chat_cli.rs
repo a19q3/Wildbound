@@ -12,9 +12,7 @@ use std::{
 use tokio::runtime::Runtime;
 use tracing::{error, info};
 use voxygen_i18n_helpers::localize_chat_message;
-use wildbound_client::{
-    Client, ClientType, Credentials, Event, StaticCredentialProvider, addr::ConnectionArgs,
-};
+use wildbound_client::{Client, ClientType, Event, StaticCredentialProvider, addr::ConnectionArgs};
 
 const TPS: u64 = 10; // Low value is okay, just reading messages.
 
@@ -51,9 +49,7 @@ fn main() {
         hostname: server_addr,
     };
 
-    let provider = StaticCredentialProvider {
-        credentials_by_auth: [(None, Credentials::JoyId)].into(),
-    };
+    let provider = StaticCredentialProvider;
 
     // Create a client.
     let mut client = runtime

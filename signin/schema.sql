@@ -8,6 +8,8 @@ CREATE TABLE IF NOT EXISTS wb_player (
     UNIQUE (network,account_lock),
     CHECK ((name_key IS NULL) = (display_name IS NULL))
 );
+-- Unnamed keepers are shown by the first eight hexadecimal digits of their ID.
+CREATE UNIQUE INDEX IF NOT EXISTS wb_player_keeper_label ON wb_player (left(id::text,8));
 CREATE TABLE IF NOT EXISTS wb_request (
     id text PRIMARY KEY,
     issuer text NOT NULL,

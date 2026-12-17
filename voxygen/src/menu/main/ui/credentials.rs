@@ -16,7 +16,6 @@ impl Prompt {
         fonts: &Fonts,
         _: &Imgs,
         _: &LoginInfo,
-        _: &Option<String>,
         i18n: &Localization,
         button_style: style::button::Style,
     ) -> Element<'_, Message> {

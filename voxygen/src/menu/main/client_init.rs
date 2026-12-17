@@ -5,15 +5,11 @@ use client::{
 };
 use common_net::msg::ClientType;
 use crossbeam_channel::{Receiver, Sender, TryRecvError, unbounded};
-use std::{
-    path::Path,
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
-    time::Duration,
+use std::{path::Path, sync::Arc, time::Duration};
+use tokio::{
+    runtime,
+    sync::{Mutex, Notify, mpsc},
 };
-use tokio::runtime;
 use tracing::{trace, warn};
 
 #[derive(Debug)]
@@ -29,48 +25,26 @@ pub enum Error {
 
 #[expect(clippy::large_enum_variant)]
 pub enum InitOutMsg {
-    IsAuthTrusted(String),
-    RequestCredentials(Option<String>),
+    RequestCredentials,
     Done(Result<Client, Error>),
 }
 
-pub struct AuthResponseMsg(String, bool);
-pub struct CredentialsResponseMsg(Option<String>, Result<Credentials, ()>);
-
 struct UiCredentialProvider {
     request_tx: Sender<InitOutMsg>,
-    auth_response_rx: Receiver<AuthResponseMsg>,
-    credentials_response_rx: Receiver<CredentialsResponseMsg>,
+    credentials_response_rx: Mutex<mpsc::Receiver<Result<Credentials, ()>>>,
 }
 
 impl CredentialProvider for UiCredentialProvider {
-    fn auth_trusted(&self, auth_provider: &Option<String>) -> bool {
-        match auth_provider {
-            None => true, //acccept servers without auth
-            Some(auth_provider) => {
-                let _ = self
-                    .request_tx
-                    .send(InitOutMsg::IsAuthTrusted(auth_provider.clone()));
-
-                self.auth_response_rx
-                    .recv()
-                    .map(|AuthResponseMsg(server, trust)| trust && server == *auth_provider)
-                    .unwrap_or(false)
-            },
-        }
-    }
-
-    async fn get_credentials(&self, auth_provider: &Option<String>) -> Result<Credentials, ()> {
-        let _ = self
-            .request_tx
-            .send(InitOutMsg::RequestCredentials(auth_provider.clone()));
-
-        let response = self.credentials_response_rx.recv().map_err(|_| ())?;
-        if &response.0 == auth_provider {
-            response.1
-        } else {
-            Err(())
-        }
+    async fn get_credentials(&self) -> Result<Credentials, ()> {
+        self.request_tx
+            .send(InitOutMsg::RequestCredentials)
+            .map_err(|_| ())?;
+        self.credentials_response_rx
+            .lock()
+            .await
+            .recv()
+            .await
+            .ok_or(())?
     }
 }
 
@@ -80,9 +54,8 @@ impl CredentialProvider for UiCredentialProvider {
 pub struct ClientInit {
     rx: Receiver<InitOutMsg>,
     stage_rx: Receiver<ClientInitStage>,
-    auth_tx: Sender<AuthResponseMsg>,
-    credentials_tx: Sender<CredentialsResponseMsg>,
-    cancel: Arc<AtomicBool>,
+    credentials_tx: mpsc::Sender<Result<Credentials, ()>>,
+    cancel: Arc<Notify>,
 }
 impl ClientInit {
     pub fn new(
@@ -93,10 +66,9 @@ impl ClientInit {
         client_type: ClientType,
     ) -> Self {
         let (tx, rx) = unbounded();
-        let (auth_tx, auth_rx) = unbounded();
-        let (credentials_tx, credentials_rx) = unbounded();
+        let (credentials_tx, credentials_rx) = mpsc::channel(1);
         let (init_stage_tx, init_stage_rx) = unbounded();
-        let cancel = Arc::new(AtomicBool::new(false));
+        let cancel = Arc::new(Notify::new());
         let cancel2 = Arc::clone(&cancel);
 
         let runtime2 = Arc::clone(&runtime);
@@ -105,37 +77,40 @@ impl ClientInit {
         runtime.spawn(async move {
             let credential_provider = UiCredentialProvider {
                 request_tx: tx.clone(),
-                auth_response_rx: auth_rx,
-                credentials_response_rx: credentials_rx,
+                credentials_response_rx: Mutex::new(credentials_rx),
             };
 
             let mut last_err = None;
 
             const FOUR_MINUTES_RETRIES: u64 = 48;
             'tries: for _ in 0..FOUR_MINUTES_RETRIES {
-                if cancel2.load(Ordering::Relaxed) {
-                    break;
-                }
                 let mismatched_server_info: Arc<std::sync::Mutex<Option<ServerInfo>>> =
                     Default::default();
 
-                match Client::new(
+                // Dropping the connection attempt also drops an outstanding
+                // browser callback listener. Pings keep flowing during UI input.
+                let on_stage = |stage: ClientInitStage| {
+                    if let ClientInitStage::ServerVersionArrived(ref info) = stage {
+                        *mismatched_server_info.lock().unwrap() = Some(info.clone());
+                    }
+                    let _ = init_stage_tx.send(stage);
+                };
+                let connect = Client::new(
                     connection_args.clone(),
                     Arc::clone(&runtime2),
                     locale.clone(),
                     &credential_provider,
-                    &|stage| {
-                        if let ClientInitStage::ServerVersionArrived(ref info) = stage {
-                            *mismatched_server_info.lock().unwrap() = Some(info.clone());
-                        }
-                        let _ = init_stage_tx.send(stage);
-                    },
+                    &on_stage,
                     crate::ecs::sys::add_local_systems,
                     config_dir.clone(),
                     client_type,
-                )
-                .await
-                {
+                );
+                let result = tokio::select! {
+                    biased;
+                    _ = cancel2.notified() => break 'tries,
+                    result = connect => result,
+                };
+                match result {
                     Ok(client) => {
                         let _ = tx.send(InitOutMsg::Done(Ok(client)));
                         tokio::task::block_in_place(move || drop(runtime2));
@@ -156,7 +131,10 @@ impl ClientInit {
                         break 'tries;
                     },
                 }
-                tokio::time::sleep(Duration::from_secs(5)).await;
+                tokio::select! {
+                    _ = cancel2.notified() => break 'tries,
+                    _ = tokio::time::sleep(Duration::from_secs(5)) => (),
+                }
             }
 
             // Parsing/host name resolution successful but no connection succeeded
@@ -173,7 +151,6 @@ impl ClientInit {
         ClientInit {
             rx,
             stage_rx: init_stage_rx,
-            auth_tx,
             credentials_tx,
             cancel,
         }
@@ -193,23 +170,11 @@ impl ClientInit {
     /// Poll for connection stage updates from the client
     pub fn stage_update(&self) -> Option<ClientInitStage> { self.stage_rx.try_recv().ok() }
 
-    /// Answer a request, by giving the trust status for a requested auth_server
-    pub fn auth_trust(&self, auth_server: String, trusted: bool) {
-        let _ = self.auth_tx.send(AuthResponseMsg(auth_server, trusted));
+    pub fn provide_credentials(&self, credentials: Result<Credentials, ()>) {
+        let _ = self.credentials_tx.try_send(credentials);
     }
 
-    /// Answer a request, by giving the credentials for a requested auth_server
-    pub fn provide_credentials(
-        &self,
-        auth_server: Option<String>,
-        credentials: Result<Credentials, ()>,
-    ) {
-        let _ = self
-            .credentials_tx
-            .send(CredentialsResponseMsg(auth_server, credentials));
-    }
-
-    pub fn cancel(&mut self) { self.cancel.store(true, Ordering::Relaxed); }
+    pub fn cancel(&mut self) { self.cancel.notify_one(); }
 }
 
 impl Drop for ClientInit {

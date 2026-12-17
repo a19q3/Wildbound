@@ -553,7 +553,6 @@ impl Client {
                 *common::util::DISPLAY_VERSION,
             );
         }
-        debug!("Auth Server: {:?}", server_info.auth_provider);
         init_stage_update(ClientInitStage::ServerVersionArrived(server_info.clone()));
 
         ping_stream.send(PingMsg::Ping)?;
@@ -1048,8 +1047,8 @@ impl Client {
         register_stream: &mut Stream,
         ping_stream: &Stream,
     ) -> Result<(), Error> {
-        // quick sanitation check if auth is trusted
-        if !credential_provider.auth_trusted(&server_info.auth_provider) {
+        // Reject legacy issuer selection before contacting the frontend.
+        if server_info.auth_provider.is_some() {
             return Err(Error::AuthServerNotTrusted);
         }
 
@@ -1058,10 +1057,7 @@ impl Client {
         let ping_timer = tokio::time::interval(Duration::from_secs(2));
         let timeout = tokio::time::sleep(Duration::from_secs(300));
         let credential_future = async {
-            if server_info.auth_provider.is_some() {
-                return Err(());
-            }
-            let Credentials::JoyId = credential_provider.get_credentials(&None).await?;
+            let Credentials::JoyId = credential_provider.get_credentials().await?;
             joyid::ticket(&server_info.admission).await.ok_or(())
         };
         tokio::pin!(ping_timer);
@@ -3598,11 +3594,7 @@ mod tests {
 
         let runtime = Arc::new(Runtime::new().unwrap());
         let runtime2 = Arc::clone(&runtime);
-        let auth_server = "auth.invalid";
-
-        let provider = StaticCredentialProvider {
-            credentials_by_auth: [(Some(auth_server.to_string()), Credentials::JoyId)].into(),
-        };
+        let provider = StaticCredentialProvider;
 
         let wildbound_client: Result<Client, Error> = runtime.block_on(Client::new(
             ConnectionArgs::Tcp {

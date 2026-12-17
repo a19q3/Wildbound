@@ -49,8 +49,6 @@ impl LoadingAnimation {
 /// Connecting screen for the main menu
 pub struct Screen {
     cancel_button: button::State,
-    trust_cancel_button: button::State,
-    add_button: button::State,
     pub credentials: credentials::Prompt,
     tip_number: u16,
     loading_animation: LoadingAnimation,
@@ -65,8 +63,6 @@ impl Screen {
         .into_inner();
         Self {
             cancel_button: Default::default(),
-            trust_cancel_button: Default::default(),
-            add_button: Default::default(),
             credentials: Default::default(),
             tip_number: rand::random(),
             loading_animation: LoadingAnimation::new(
@@ -306,67 +302,9 @@ impl Screen {
 
         let content = match connection_state {
             ConnectionState::InProgress => Space::new(Length::Fill, Length::Fill).into(),
-            ConnectionState::AuthTrustPrompt { auth_server } => {
-                let msg = i18n.get_msg_ctx(
-                    "main-login-trust-auth-server-warning",
-                    &i18n::fluent_args! {
-                        "server" => auth_server
-                    },
-                );
-                let text = Text::new(msg).size(fonts.cyri.scale(25));
-
-                let cancel = neat_button(
-                    &mut self.trust_cancel_button,
-                    i18n.get_msg("common-cancel"),
-                    0.7,
-                    button_style,
-                    Some(Message::TrustPromptCancel),
-                );
-                let add = neat_button(
-                    &mut self.add_button,
-                    i18n.get_msg("common-add"),
-                    0.7,
-                    button_style,
-                    Some(Message::TrustPromptAdd),
-                );
-
-                let content = Column::with_children(vec![
-                    text.into(),
-                    Container::new(
-                        Row::with_children(vec![cancel, add])
-                            .spacing(20)
-                            .height(Length::Units(25)),
-                    )
-                    .align_x(Align::End)
-                    .width(Length::Fill)
-                    .into(),
-                ])
-                .spacing(4)
-                .max_width(520)
-                .width(Length::Fill)
-                .height(Length::Fill);
-
-                let prompt_window = Container::new(content)
-                    .style(
-                        style::container::Style::color_with_double_cornerless_border(
-                            (22, 18, 16, 255).into(),
-                            (11, 11, 11, 255).into(),
-                            (54, 46, 38, 255).into(),
-                        ),
-                    )
-                    .padding(20);
-
-                let container = Container::new(prompt_window)
-                    .width(Length::Fill)
-                    .height(Length::Fill)
-                    .center_x()
-                    .center_y();
-
-                container.into()
-            },
-            ConnectionState::CredentialsPrompt { auth_server } => {
+            ConnectionState::CredentialsPrompt => {
                 self.credentials
-                    .view(fonts, imgs, login_info, auth_server, i18n, button_style)
+                    .view(fonts, imgs, login_info, i18n, button_style)
             },
         };
 

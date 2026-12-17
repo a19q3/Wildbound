@@ -172,8 +172,7 @@ pub enum Event {
     Quit,
     // Note: Keeping in case we re-add the disclaimer
     //DisclaimerAccepted,
-    AuthServerTrust(String, bool),
-    CredentialsProvided(Option<String>, Result<Credentials, ()>),
+    CredentialsProvided(Result<Credentials, ()>),
     DeleteServer {
         server_index: usize,
     },
@@ -185,8 +184,7 @@ pub struct LoginInfo {
 
 enum ConnectionState {
     InProgress,
-    AuthTrustPrompt { auth_server: String },
-    CredentialsPrompt { auth_server: Option<String> },
+    CredentialsPrompt,
 }
 
 enum Screen {
@@ -279,8 +277,6 @@ enum Message {
     Server(String),
     ServerChanged(usize),
     CancelConnect,
-    TrustPromptAdd,
-    TrustPromptCancel,
     CredentialsSubmit,
     CloseError,
     DeleteServer,
@@ -557,33 +553,19 @@ impl Controls {
                 self.exit_connect_screen();
                 events.push(Event::CancelLoginAttempt);
             },
-            msg @ Message::TrustPromptAdd | msg @ Message::TrustPromptCancel => {
-                if let Screen::Connecting {
-                    connection_state, ..
-                } = &mut self.screen
-                    && let ConnectionState::AuthTrustPrompt { auth_server } = connection_state
-                {
-                    let auth_server = std::mem::take(auth_server);
-                    let added = matches!(msg, Message::TrustPromptAdd);
-
-                    *connection_state = ConnectionState::InProgress;
-                    events.push(Event::AuthServerTrust(auth_server, added));
-                }
-            },
             Message::CredentialsSubmit => {
                 if let Screen::Connecting {
                     screen,
                     connection_state,
                     ..
                 } = &mut self.screen
-                    && let ConnectionState::CredentialsPrompt { auth_server, .. } = connection_state
+                    && let ConnectionState::CredentialsPrompt = connection_state
                 {
                     let credentials = Ok(Credentials::JoyId);
-                    let auth_server = auth_server.take();
 
                     screen.credentials = credentials::Prompt::default();
                     *connection_state = ConnectionState::InProgress;
-                    events.push(Event::CredentialsProvided(auth_server, credentials));
+                    events.push(Event::CredentialsProvided(credentials));
                 } else {
                     tracing::warn!("trying to submit credentials while not in correct screen");
                 }
@@ -622,21 +604,12 @@ impl Controls {
         }
     }
 
-    fn auth_trust_prompt(&mut self, auth_server: String) {
+    fn credentials_prompt(&mut self) {
         if let Screen::Connecting {
             connection_state, ..
         } = &mut self.screen
         {
-            *connection_state = ConnectionState::AuthTrustPrompt { auth_server };
-        }
-    }
-
-    fn credentials_prompt(&mut self, auth_server: Option<String>) {
-        if let Screen::Connecting {
-            connection_state, ..
-        } = &mut self.screen
-        {
-            *connection_state = ConnectionState::CredentialsPrompt { auth_server };
+            *connection_state = ConnectionState::CredentialsPrompt;
         }
     }
 
@@ -728,13 +701,7 @@ impl MainMenuUi {
             .position(|f| f.language_identifier == settings.language.selected_language);
     }
 
-    pub fn auth_trust_prompt(&mut self, auth_server: String) {
-        self.controls.auth_trust_prompt(auth_server);
-    }
-
-    pub fn credentials_prompt(&mut self, auth_server: Option<String>) {
-        self.controls.credentials_prompt(auth_server);
-    }
+    pub fn credentials_prompt(&mut self) { self.controls.credentials_prompt(); }
 
     pub fn show_info(&mut self, msg: String) { self.controls.connection_error(msg); }
 

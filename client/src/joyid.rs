@@ -14,14 +14,82 @@ use tokio::{
 };
 use url::Url;
 
-static SESSION: Mutex<Option<(String, String)>> = Mutex::const_new(None);
+static SESSION: Mutex<Option<Session>> = Mutex::const_new(None);
 
-fn random() -> String {
-    let mut bytes = [0; 32];
-    for chunk in bytes.chunks_exact_mut(16) {
-        chunk.copy_from_slice(Uuid::new_v4().as_bytes());
+struct Session {
+    issuer: String,
+    bearer: String,
+    profile: Profile,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum NameStatus {
+    Unnamed,
+    Saving,
+    Retry,
+    Saved,
+    Named,
+}
+
+#[derive(Clone)]
+pub struct Profile {
+    pub player: Uuid,
+    pub name: String,
+    pub status: NameStatus,
+}
+
+/// The renderer only sees display data and never waits for an HTTPS request.
+pub fn profile() -> Option<Profile> { Some(SESSION.try_lock().ok()?.as_ref()?.profile.clone()) }
+
+/// Only the owner can name a keeper. Keep a failed or ambiguous reply
+/// recoverable, including a disconnect immediately after committing a name.
+pub async fn choose_name(player: Uuid, name: String) {
+    let Some(service) = Service::configured() else {
+        return;
+    };
+    let bearer = {
+        let mut session = SESSION.lock().await;
+        let Some(active) = session.as_mut() else {
+            return;
+        };
+        if active.issuer != service.origin
+            || active.profile.player != player
+            || !matches!(
+                active.profile.status,
+                NameStatus::Unnamed | NameStatus::Retry
+            )
+        {
+            return;
+        }
+        active.profile.status = NameStatus::Saving;
+        active.bearer.clone()
+    };
+    let mut reply = service
+        .call("name", &json!({"name":name}), Some(&bearer))
+        .await;
+    if reply.is_none() {
+        reply = service.call("profile", &json!({}), Some(&bearer)).await;
     }
-    B64.encode(bytes)
+    let mut session = SESSION.lock().await;
+    let Some(active) = session.as_mut().filter(|s| s.bearer == bearer) else {
+        return;
+    };
+    if let Some(row) = reply
+        && row["player"].as_str().and_then(|s| s.parse().ok()) == Some(player)
+        && row["unnamed"] == false
+        && let Some(display) = row["name"].as_str()
+    {
+        active.profile.name = display.to_owned();
+        active.profile.status = NameStatus::Saved;
+    } else {
+        active.profile.status = NameStatus::Retry;
+    }
+}
+
+fn random() -> Option<String> {
+    let mut bytes = [0; 32];
+    getrandom::fill(&mut bytes).ok()?;
+    Some(B64.encode(bytes))
 }
 
 fn callback_code(line: &str, callback: &str, state: &str) -> Option<String> {
@@ -49,12 +117,12 @@ fn callback_code(line: &str, callback: &str, state: &str) -> Option<String> {
     if matched { code } else { None }
 }
 
-async fn browser(service: &Service) -> Option<String> {
+async fn browser(service: &Service) -> Option<Session> {
     let listener = TcpListener::bind(("127.0.0.1", 0)).await.ok()?;
     let host = listener.local_addr().ok()?.to_string();
     let callback = format!("http://{host}/joyid/callback");
-    let state = random();
-    let verifier = random();
+    let state = random()?;
+    let verifier = random()?;
     let pkce = B64.encode(Sha256::digest(verifier.as_bytes()));
     let answer = service
         .call(
@@ -101,38 +169,44 @@ async fn browser(service: &Service) -> Option<String> {
             None,
         )
         .await?;
-    Some(result["session"].as_str()?.to_owned())
+    Some(Session {
+        issuer: service.origin.clone(),
+        bearer: result["session"].as_str()?.to_owned(),
+        profile: Profile {
+            player: result["player"].as_str()?.parse().ok()?,
+            name: result["name"].as_str()?.to_owned(),
+            status: if result["unnamed"].as_bool()? {
+                NameStatus::Unnamed
+            } else {
+                NameStatus::Named
+            },
+        },
+    })
 }
 
 pub async fn account() -> Option<(Uuid, String)> {
     let service = Service::configured()?;
-    let bearer = timeout(Duration::from_secs(220), browser(&service))
+    let session = timeout(Duration::from_secs(220), browser(&service))
         .await
         .ok()??;
-    let profile = service.call("profile", &json!({}), Some(&bearer)).await?;
-    service.call("revoke", &json!({}), Some(&bearer)).await?;
-    Some((
-        profile["player"].as_str()?.parse().ok()?,
-        profile["name"].as_str()?.to_string(),
-    ))
+    service
+        .call("revoke", &json!({}), Some(&session.bearer))
+        .await?;
+    Some((session.profile.player, session.profile.name))
 }
 
 pub(crate) async fn ticket(scope: &Scope) -> Option<Ticket> {
     let service = Service::configured()?;
     let mut session = SESSION.lock().await;
-    if session
-        .as_ref()
-        .is_none_or(|(issuer, _)| issuer != &service.origin)
-    {
-        *session = Some((
-            service.origin.clone(),
+    if session.as_ref().is_none_or(|s| s.issuer != service.origin) {
+        *session = Some(
             timeout(Duration::from_secs(220), browser(&service))
                 .await
                 .ok()??,
-        ));
+        );
     }
     let answer = service
-        .call("ticket", scope, Some(&session.as_ref()?.1))
+        .call("ticket", scope, Some(&session.as_ref()?.bearer))
         .await;
     if answer.is_none() {
         *session = None;
@@ -151,8 +225,8 @@ mod tests {
     #[test]
     fn requires_exact_loopback_path_state_and_code() {
         let callback = "http://127.0.0.1:48192/joyid/callback";
-        let code = random();
-        let state = random();
+        let code = random().unwrap();
+        let state = random().unwrap();
         let path = format!("/joyid/callback?code={code}&state={state}");
         let read = |p: &str| callback_code(&format!("GET {p} HTTP/1.1"), callback, &state);
         assert_eq!(read(&path), Some(code));

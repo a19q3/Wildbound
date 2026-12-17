@@ -6,7 +6,7 @@ use crate::{
 };
 use conrod_core::{
     Colorable, Labelable, Positionable, Sizeable, Widget, WidgetCommon, color,
-    widget::{self, DropDownList, Rectangle, Text},
+    widget::{self, Button, DropDownList, Rectangle, Text, TextEdit},
     widget_ids,
 };
 use i18n::Localization;
@@ -15,6 +15,11 @@ widget_ids! {
     struct Ids {
         window,
         window_r,
+        account_title,
+        account_help,
+        name_bg,
+        name_field,
+        name_bind,
         terrain_vd_text,
         terrain_vd_slider,
         terrain_vd_value,
@@ -62,6 +67,7 @@ impl<'a> Networking<'a> {
 
 pub struct State {
     ids: Ids,
+    name: String,
 }
 
 impl Widget for Networking<'_> {
@@ -72,6 +78,7 @@ impl Widget for Networking<'_> {
     fn init_state(&self, id_gen: widget::id::Generator) -> Self::State {
         State {
             ids: Ids::new(id_gen),
+            name: String::new(),
         }
     }
 
@@ -314,6 +321,75 @@ impl Widget for Networking<'_> {
             .set(state.ids.enable_discord_integration_text, ui);
         }
 
+        if let Some(profile) = client::joyid::profile() {
+            use client::joyid::NameStatus;
+            #[cfg(feature = "discord")]
+            let anchor = state.ids.enable_discord_integration_button;
+            #[cfg(not(feature = "discord"))]
+            let anchor = state.ids.player_physics_behavior_list;
+            let title = self.localized_strings.get_msg_ctx(
+                "orun-account",
+                &i18n::fluent_args! { "name" => profile.name.as_str() },
+            );
+            Text::new(&title)
+                .down_from(anchor, 24.0)
+                .font_size(self.fonts.cyri.scale(18))
+                .font_id(self.fonts.cyri.conrod_id)
+                .color(TEXT_COLOR)
+                .set(state.ids.account_title, ui);
+            let help = match profile.status {
+                NameStatus::Named => return events,
+                NameStatus::Saved => "orun-name-saved",
+                NameStatus::Saving => "orun-name-saving",
+                NameStatus::Retry => "orun-name-retry",
+                NameStatus::Unnamed => "orun-name-hint",
+            };
+            Text::new(&self.localized_strings.get_msg(help))
+                .down_from(state.ids.account_title, 8.0)
+                .w(args.rect.w() - 40.0)
+                .font_size(self.fonts.cyri.scale(14))
+                .font_id(self.fonts.cyri.conrod_id)
+                .color(TEXT_COLOR)
+                .set(state.ids.account_help, ui);
+            if matches!(profile.status, NameStatus::Unnamed | NameStatus::Retry) {
+                Rectangle::fill([252.0, 30.0])
+                    .down_from(state.ids.account_help, 10.0)
+                    .color(color::rgba(0.0, 0.0, 0.0, 0.7))
+                    .set(state.ids.name_bg, ui);
+                if let Some(name) = TextEdit::new(&state.name)
+                    .middle_of(state.ids.name_bg)
+                    .w_h(236.0, 20.0)
+                    .font_id(self.fonts.cyri.conrod_id)
+                    .font_size(self.fonts.cyri.scale(14))
+                    .color(TEXT_COLOR)
+                    .set(state.ids.name_field, ui)
+                    && !name.contains(['\n', '\r'])
+                    && name.chars().count() <= 24
+                    && name.len() <= 32
+                {
+                    state.update(|s| s.name = name);
+                }
+                if Button::image(self.imgs.button)
+                    .hover_image(self.imgs.button_hover)
+                    .press_image(self.imgs.button_press)
+                    .w_h(120.0, 30.0)
+                    .right_from(state.ids.name_bg, 8.0)
+                    .label(&self.localized_strings.get_msg("orun-name-bind"))
+                    .label_font_size(self.fonts.cyri.scale(14))
+                    .label_color(TEXT_COLOR)
+                    .label_font_id(self.fonts.cyri.conrod_id)
+                    .set(state.ids.name_bind, ui)
+                    .was_clicked()
+                {
+                    self.global_state
+                        .tokio_runtime
+                        .spawn(client::joyid::choose_name(
+                            profile.player,
+                            state.name.clone(),
+                        ));
+                }
+            }
+        }
         events
     }
 }

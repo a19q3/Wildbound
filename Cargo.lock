@@ -9921,6 +9921,7 @@ dependencies = [
  "base64 0.22.1",
  "byteorder",
  "clap",
+ "getrandom 0.4.3",
  "hashbrown 0.17.1",
  "hickory-resolver",
  "image",

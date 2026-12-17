@@ -62,9 +62,37 @@ fn get_git_tag() -> Option<String> {
     }
 }
 
+// Git changes outside the crate directory do not invalidate Cargo's cache.
+// Resolve paths through Git so linked worktrees use their own HEAD.
+fn watch_revision() {
+    let watch = |name: &str| {
+        if let Ok(out) = Command::new("git")
+            .args(["rev-parse", "--git-path", name])
+            .output()
+            && out.status.success()
+            && let Ok(path) = std::str::from_utf8(&out.stdout)
+            && std::path::Path::new(path.trim()).exists()
+        {
+            println!("cargo::rerun-if-changed={}", path.trim());
+        }
+    };
+    watch("HEAD");
+    watch("packed-refs");
+    watch("refs/tags");
+    if let Ok(out) = Command::new("git")
+        .args(["symbolic-ref", "-q", "HEAD"])
+        .output()
+        && out.status.success()
+        && let Ok(branch) = std::str::from_utf8(&out.stdout)
+    {
+        watch(branch.trim());
+    }
+}
+
 fn main() {
     // If this env var exists, it'll be used instead
     if option_env!("WILDBOUND_GIT_VERSION").is_none() {
+        watch_revision();
         let hash_timestamp = match get_git_hash_timestamp() {
             Ok(hash_timestamp) => hash_timestamp,
             Err(e) => {
@@ -76,10 +104,10 @@ fn main() {
                 );
                 println!(
                     "cargo::error=However, if you wish to proceed building Wildbound anyway, you \
-                     can set the environment variable \"WILDBOUND_GIT_VERSION\" to \"/0/0\" before \
-                     re-running the given cargo command (the specific procedure for this will \
-                     depend on your shell). Note that this will compile the game with git commit \
-                     hash and commit timestamp set to 0, which will cause version mismatch \
+                     can set the environment variable \"WILDBOUND_GIT_VERSION\" to \"/0/0\" \
+                     before re-running the given cargo command (the specific procedure for this \
+                     will depend on your shell). Note that this will compile the game with git \
+                     commit hash and commit timestamp set to 0, which will cause version mismatch \
                      warnings where applicable, whether the version is actually mismatched or not."
                 );
                 return;
