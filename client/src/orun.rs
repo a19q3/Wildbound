@@ -10,6 +10,7 @@ use common::{
     uuid::Uuid,
 };
 use common_net::msg::{ClientGeneral, OrunStatus, orun::Layer, orun_profile};
+pub use common_net::msg::orun::pump;
 pub use invitation::{Invitation, InviteAction};
 use std::{
     fs, io,
@@ -228,6 +229,31 @@ impl Client {
                 .is_some_and(|p| (p + Vec3::unit_z()).distance(target) <= orun::REACH)
     }
 
+    pub fn at_pump(&self) -> bool {
+        self.orun.is_some() && self.position().is_some_and(|p| {
+            (p + Vec3::unit_z()).distance(pump::trough()) <= pump::REACH
+        })
+    }
+
+    /// Interpolate the last authoritative sample for sound and the needles.
+    /// A stalled stream cannot keep playing beats indefinitely.
+    pub fn orun_pulse(&self) -> Option<pump::Pulse> {
+        let (mut pulse, at) = self.orun_pump?;
+        if self.orun.is_none() || self.orun_status != OrunStatus::Active {
+            return None;
+        }
+        pulse.ms = pulse.ms.saturating_add(at.elapsed().as_millis().min(1500) as i64);
+        Some(pulse)
+    }
+
+    /// The upper cell on the eastern face of the low passage rings hollow
+    /// once dug. Backfill restores its original, muffled sound.
+    pub fn orun_seam(&self) -> Option<(Vec3<f32>, bool)> {
+        let room = self.orun?;
+        let seam = orun::gallery::cell(19)?.as_::<f32>() + Vec3::new(1.01, 0.5, 0.5);
+        self.in_reach(seam).then_some((seam, orun::gallery::is_open(room.gallery, 19)))
+    }
+
     pub fn at_pool(&self) -> bool { self.in_reach(jug::pool()) }
 
     pub fn at_bed(&self) -> bool { self.in_reach(jug::bed()) }
@@ -322,6 +348,18 @@ impl Client {
                 return true;
             }
             Intent::Gallery(edit)
+        } else if self.at_pump() {
+            if self.orun_is_host && self.orun_pulse().is_some()
+                && matches!(self.orun_feedback(), None | Some(Feedback::Result(_)))
+            {
+                let restart = self.current::<CharacterState>().is_some_and(|s| s.is_stealthy());
+                let _ = self.send_msg_err(ClientGeneral::OrunPump(pump::Operate {
+                    expected: snapshot.revision,
+                    epoch: snapshot.epoch,
+                    restart,
+                }));
+            }
+            return true;
         } else if self.at_sluice() {
             if !self.orun_is_host {
                 return true;

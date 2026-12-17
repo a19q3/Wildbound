@@ -15,6 +15,13 @@ CREATE TABLE IF NOT EXISTS orun_rooms (
 -- A grace reconnect keeps its epoch. The server incarnation also has to
 -- match so a previous process cannot return after a different server ran.
 ALTER TABLE orun_rooms ADD COLUMN IF NOT EXISTS publisher text;
+-- Retain the last active beat across a host restart. The stage changes
+-- and its matching room event commit in the same transaction.
+ALTER TABLE orun_rooms
+    ADD COLUMN IF NOT EXISTS pulse_ms bigint NOT NULL DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS pump_since bigint NOT NULL DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS pump_stage text NOT NULL DEFAULT 'running',
+    ADD COLUMN IF NOT EXISTS pump_notes integer NOT NULL DEFAULT 0;
 CREATE TABLE IF NOT EXISTS orun_edits (
     campaign text REFERENCES orun_rooms,
     revision bigint NOT NULL,

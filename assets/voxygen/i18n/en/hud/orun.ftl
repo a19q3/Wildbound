@@ -113,3 +113,16 @@ orun-gallery-dug = Rock removed · Kept for backfill
 orun-gallery-filled = Rock returned to the cut
 orun-gallery-confirmed = Last gallery edit confirmed
 orun-gallery-occupied = Clear the lower passage first
+
+orun-pump-title = A   ·   Pump house   /   Wash bowl
+orun-pump-meters = Pump { $pressure }       ·       Shell pulse { $tap } / 3
+orun-pump-notes = Warm returns recorded   { $notes }
+orun-pump-stop = [{ $key }] Stop the wheel
+orun-pump-dip = [{ $key }] Dip the empty bowl
+orun-pump-open = [{ $key }] Open the wash valve for one beat
+orun-pump-close = [{ $key }] Close the valve after one beat
+orun-pump-early = Too soon. [{ $key }] Open the valve again
+orun-pump-late = Too late. [{ $key }] Open the valve again
+orun-pump-wait = The stone is quiet…
+orun-pump-note = Warm water! [{ $key }] Record and restart
+orun-pump-watch = Watch the bowl on the third beat

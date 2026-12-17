@@ -21,6 +21,7 @@ use common::{
     vol::ReadVol,
 };
 use common_net::msg::{OrunInvite, OrunInviteResult, OrunStatus, OrunTread, ServerGeneral};
+use common_net::msg::orun::pump::{self, Operate, Pulse};
 use common_state::State;
 use ledger::Phase;
 use parking_lot::Mutex;
@@ -44,6 +45,7 @@ struct Published {
     state: Option<Snapshot>,
     status: Option<OrunStatus>,
     builder: Option<Option<Uuid>>,
+    pump: Option<Pulse>,
 }
 
 /// The disconnect event is handled after the room publishes this tick.
@@ -73,6 +75,7 @@ struct Session {
     acknowledgements: Vec<(Entity, Uuid, Receipt)>,
     connection: Option<Entity>,
     builder: Option<Uuid>,
+    pump: Pulse,
     phase: Option<Phase>,
     published: bool,
     presence_changed: Instant,
@@ -112,6 +115,7 @@ impl Session {
             acknowledgements: vec![],
             connection: None,
             builder: None,
+            pump: Pulse::default(),
             phase: None,
             published: false,
             presence_changed: now,
@@ -339,6 +343,23 @@ impl Room {
             .invite(r.host, actor, r.live(), r.state.epoch, request)
     }
 
+    pub(crate) fn operate_pump(
+        &self, actor: Uuid, pos: Vec3<f32>, terrain: &TerrainGrid, request: Operate,
+    ) {
+        let Some(r) = &self.0 else { return };
+        let eye = pos + Vec3::unit_z();
+        let target = pump::trough();
+        let range = eye.distance(target);
+        if r.live() && actor == r.host
+            && request.epoch == r.state.epoch && request.expected == r.state.revision
+            && range.is_finite() && range <= pump::REACH
+            && terrain.contains_key_real(target.xy().map(|v| v.floor() as i32).wpos_to_cpos())
+            && matches!(terrain.ray(eye, target).until(Block::is_solid).cast().1, Ok(None))
+        {
+            let _ = r.jobs.try_send(Job::Pump(request, Instant::now()));
+        }
+    }
+
     pub(crate) fn assign_tread(&self, actor: Uuid, request: OrunTread) {
         if let Some(r) = &self.0
             && actor == r.host
@@ -503,6 +524,12 @@ impl Room {
         }
         loop {
             match r.done.get_mut().try_recv() {
+                Ok(Completion::Pump(snapshot, pump)) => {
+                    if snapshot.epoch == r.state.epoch {
+                        r.project(snapshot, state, tick);
+                        r.pump = pump;
+                    }
+                },
                 Ok(Completion::Builder(snapshot, builder, connection)) => {
                     if snapshot.epoch == r.state.epoch {
                         r.project(snapshot, state, tick);
@@ -521,7 +548,9 @@ impl Room {
                     phase,
                     sent,
                     restored,
+                    pump,
                 }) => {
+                    r.pump = pump;
                     if epoch != r.state.epoch
                         || r.phase.as_ref().map(std::mem::discriminant)
                             != Some(std::mem::discriminant(&phase))
@@ -689,6 +718,11 @@ impl Room {
                 );
             }
             let last = r.sent.entry(e).or_default();
+            if status == OrunStatus::Active && last.pump != Some(r.pump)
+                && c.send(ServerGeneral::OrunPulse(r.pump)).is_ok()
+            {
+                last.pump = Some(r.pump);
+            }
             if status != OrunStatus::Recovering && last.state != Some(r.state) {
                 if last.state.is_none()
                     && c.send(ServerGeneral::OrunChecks(r.checks.clone())).is_err()

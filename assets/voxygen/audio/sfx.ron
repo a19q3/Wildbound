@@ -65,6 +65,14 @@
         threshold: 15.0,
         subtitle: "subtitle-bees",
     ),
+    OrunTap: (
+        files: ["voxygen.audio.sfx.ambient.orun_tap"],
+        threshold: 0.3,
+    ),
+    OrunHollow: (
+        files: ["voxygen.audio.sfx.ambient.orun_hollow"],
+        threshold: 0.6,
+    ),
     RunningWaterSlow: (
         files: [
             "voxygen.audio.sfx.ambient.river_sounds.running_water-001",

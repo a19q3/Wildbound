@@ -284,6 +284,7 @@ pub struct Client {
     pub orun: Option<common::orun::Snapshot>,
     pub orun_is_host: bool,
     pub orun_builder: Option<common::uuid::Uuid>,
+    orun_pump: Option<(common_net::msg::orun::pump::Pulse, Instant)>,
     orun_sync: orun::TerrainSync,
     orun_journal: Option<orun::Journal>,
     orun_invitation: orun::Invitation,
@@ -972,6 +973,7 @@ impl Client {
             orun: None,
             orun_is_host: false,
             orun_builder: None,
+            orun_pump: None,
             orun_sync: Default::default(),
             orun_journal: None,
             orun_invitation: orun::Invitation::Idle,
@@ -1167,6 +1169,7 @@ impl Client {
                     | ClientGeneral::Orun(_)
                     | ClientGeneral::OrunInvite(_)
                     | ClientGeneral::OrunTread(_)
+                    | ClientGeneral::OrunPump(_)
                     | ClientGeneral::BreakBlock(_)
                     | ClientGeneral::PlaceBlock(_, _)
                     | ClientGeneral::ExitInGame
@@ -3004,6 +3007,7 @@ impl Client {
                 self.orun_sync.install(checks)?;
             },
             ServerGeneral::Orun(update) => self.receive_orun(update),
+            ServerGeneral::OrunPulse(pump) => self.orun_pump = Some((pump, Instant::now())),
             ServerGeneral::OrunBuilder(builder) => self.orun_builder = builder,
             ServerGeneral::OrunStatus(status) => self.orun_status = status,
             ServerGeneral::OrunInvite(request, result) => {
@@ -3361,6 +3365,7 @@ impl Client {
         self.orun = None;
         self.orun_is_host = false;
         self.orun_builder = None;
+        self.orun_pump = None;
         self.orun_sync = Default::default();
         self.orun_journal = None;
         self.orun_invitation = orun::Invitation::Idle;

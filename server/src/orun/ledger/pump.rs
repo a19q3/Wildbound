@@ -1,0 +1,237 @@
+//! The room observes the two valve gestures. The client supplies no times.
+use super::{Ledger, Result, Snapshot, Uuid, record_edit, snapshot};
+use common_net::msg::orun::pump::{BEAT_MS, Operate, Pulse, Stage, Stage::*};
+use std::time::Instant;
+
+const STAGES: [(&str, Stage); 7] = [
+    ("running", Running),
+    ("still", Still),
+    ("dipped", Dipped),
+    ("open", Open),
+    ("early", Early),
+    ("late", Late),
+    ("echo", Echo),
+];
+
+pub(super) fn load(tx: &mut postgres::Transaction<'_>, id: &str) -> Result<Pulse> {
+    let row = tx.query_one(
+        "SELECT pulse_ms,pump_since,pump_stage,pump_notes FROM orun_rooms WHERE campaign=$1",
+        &[&id],
+    )?;
+    let name = row.get::<_, &str>(2);
+    let stage = STAGES
+        .iter()
+        .find(|(s, _)| *s == name)
+        .ok_or("unknown pump stage")?
+        .1;
+    let pulse = Pulse {
+        ms: row.get(0),
+        since: row.get(1),
+        stage,
+        notes: row.get(3),
+    };
+    if pulse.since < 0 || pulse.ms < pulse.since || pulse.notes < 0 {
+        return Err("invalid pump reading".into());
+    }
+    Ok(pulse)
+}
+
+fn advance(mut pump: Pulse, restart: bool) -> Option<Pulse> {
+    pump.stage = match pump.stage {
+        Running if restart => return None,
+        Echo if pump.warm() => {
+            pump.notes = pump.notes.checked_add(1)?;
+            Running
+        },
+        _ if restart => Running,
+        Running => Still,
+        Still => Dipped,
+        Dipped | Early | Late => Open,
+        Open if pump.elapsed() < BEAT_MS - 350 => Early,
+        Open if pump.elapsed() > BEAT_MS + 350 => Late,
+        Open => Echo,
+        Echo => return None,
+    };
+    pump.since = pump.ms;
+    Some(pump)
+}
+
+impl Ledger {
+    pub(super) fn pump_time(&self, sent: Instant) -> i64 {
+        self.pump.ms.saturating_add(
+            self.active_at
+                .map_or(0, |t| sent.saturating_duration_since(t).as_millis() as i64),
+        )
+    }
+
+    pub(in crate::orun) fn operate(
+        &mut self,
+        host: Uuid,
+        request: Operate,
+        sent: Instant,
+    ) -> Result<Option<(Snapshot, Pulse)>> {
+        if self.active_at.is_none() {
+            return Ok(None);
+        }
+        let Some(next) = advance(
+            Pulse {
+                ms: self.pump_time(sent),
+                ..self.pump
+            },
+            request.restart,
+        ) else {
+            return Ok(None);
+        };
+        let mut tx = self.db.transaction()?;
+        let actor = host.to_string();
+        let id = &self.id;
+        if tx
+            .query_opt(
+                "SELECT 1 FROM orun_rooms WHERE campaign=$1 AND epoch=$2 AND publisher=$3
+             AND host=$4 AND revision=$5 AND state='active'
+             AND heartbeat>now()-interval '8 s' FOR UPDATE",
+                &[
+                    id,
+                    &request.epoch,
+                    &self.publisher.to_string(),
+                    &actor,
+                    &request.expected,
+                ],
+            )?
+            .is_none()
+        {
+            return Ok(None);
+        }
+        let stage = STAGES.iter().find(|(_, s)| *s == next.stage).unwrap().0;
+        let action = if next.notes > self.pump.notes {
+            "record"
+        } else {
+            stage
+        };
+        record_edit(
+            &mut tx,
+            id,
+            &actor,
+            request.epoch,
+            request.expected,
+            &format!("orun.a.pump.{action}"),
+            &Uuid::new_v4().to_string(),
+        )?;
+        tx.execute(
+            "UPDATE orun_rooms SET pulse_ms=$2,pump_since=$2,pump_stage=$3,pump_notes=$4
+             WHERE campaign=$1",
+            &[id, &next.ms, &stage, &next.notes],
+        )?;
+        let state = snapshot(&mut tx, id)?;
+        tx.commit()?;
+        self.pump = next;
+        self.active_at = Some(sent);
+        Ok(Some((state, next)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use common::orun::Profile;
+    use std::time::Duration;
+
+    #[test]
+    fn third_tap_one_beat_and_delayed_response() {
+        let bowl = Pulse {
+            stage: Dipped,
+            ..Pulse::default()
+        };
+        for tap in 1..=9 {
+            let sample = Pulse {
+                ms: (tap - 1) * BEAT_MS,
+                ..bowl
+            };
+            assert_eq!(sample.ripple(), tap % 3 == 0);
+        }
+        let open = advance(bowl, false).unwrap();
+        for (ms, expected) in [
+            (649, Early),
+            (650, Echo),
+            (1000, Echo),
+            (1350, Echo),
+            (1351, Late),
+        ] {
+            let closed = advance(Pulse { ms, ..open }, false).unwrap();
+            assert_eq!(closed.stage, expected);
+            assert_eq!(closed.notes, 0);
+            if expected != Echo {
+                assert_eq!(advance(closed, false).unwrap().stage, Open);
+            } else {
+                assert!(
+                    advance(
+                        Pulse {
+                            ms: ms + 1499,
+                            ..closed
+                        },
+                        false
+                    )
+                    .is_none()
+                );
+                let warm = Pulse {
+                    ms: ms + 1500,
+                    ..closed
+                };
+                assert!(warm.warm());
+                let recorded = advance(warm, false).unwrap();
+                assert_eq!((recorded.stage, recorded.notes), (Running, 1));
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "requires ORUN_TEST_DATABASE for an isolated wildbound_test database"]
+    fn open_valve_keeps_its_active_time_through_grace_and_restart() -> Result<()> {
+        let dsn = std::env::var("ORUN_TEST_DATABASE")?;
+        assert!(
+            dsn.parse::<postgres::Config>()?
+                .get_dbname()
+                .is_some_and(|s| s.starts_with("wildbound_test"))
+        );
+        let host = Uuid::new_v4();
+        let profile = Profile::new(format!("pump-{host}"));
+        let (mut db, _) = Ledger::open(&dsn, &profile, host)?;
+        let t = Instant::now();
+        let at = |ms| t + Duration::from_millis(ms);
+        let (epoch, _) = db.heartbeat_at(true, 1, t)?;
+        let action = |epoch, expected| Operate {
+            epoch,
+            expected,
+            restart: false,
+        };
+        assert!(db.operate(Uuid::new_v4(), action(epoch, 0), t)?.is_none());
+        for (n, stage) in [Still, Dipped, Open].into_iter().enumerate() {
+            let req = action(epoch, n as i64);
+            let (_, sample) = db.operate(host, req, at(n as u64 * 500))?.unwrap();
+            assert_eq!(sample.stage, stage);
+            assert!(db.operate(host, req, at(n as u64 * 500))?.is_none());
+        }
+        db.heartbeat_at(false, 2, at(1400))?;
+        assert!(db.operate(host, action(epoch, 3), at(2000))?.is_none());
+        db.heartbeat_at(true, 3, at(21000))?;
+        assert_eq!(db.pump.elapsed(), 400);
+        db.close(4)?;
+        drop(db);
+        let (mut db, state) = Ledger::open(&dsn, &profile, host)?;
+        assert_eq!(state.revision, 3);
+        assert_eq!((db.pump.stage, db.pump.elapsed()), (Open, 400));
+        let (fresh, _) = db.heartbeat_at(true, 5, at(31000))?;
+        assert!(db.operate(host, action(epoch, 3), at(31600))?.is_none());
+        let (_, echo) = db.operate(host, action(fresh, 3), at(31600))?.unwrap();
+        assert_eq!(echo.stage, Echo);
+        let record = action(fresh, 4);
+        assert!(db.operate(host, record, at(32000))?.is_none());
+        let (after, note) = db.operate(host, record, at(33100))?.unwrap();
+        assert_eq!(
+            (after.revision, after.jug, after.logs, note.notes),
+            (5, state.jug, 0, 1)
+        );
+        assert!(db.operate(host, record, at(33500))?.is_none());
+        Ok(())
+    }
+}

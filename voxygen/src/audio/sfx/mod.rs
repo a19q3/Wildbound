@@ -121,6 +121,8 @@ pub enum SfxEvent {
     Frog,
     Bees,
     RunningWaterSlow,
+    OrunTap,
+    OrunHollow,
     Lavapool,
     Idle,
     Swim,

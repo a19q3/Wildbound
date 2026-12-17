@@ -257,6 +257,14 @@ widget_ids! {
         orchard_tick,
         orchard_feedback,
         orchard_prompt,
+        pump_dials,
+        pump_face,
+        pump_hand,
+        pump_rim,
+        pump_title,
+        pump_reading,
+        pump_action,
+        pump_notes,
         // Crosshair
         crosshair_inner,
         crosshair_outer,
@@ -1638,7 +1646,16 @@ impl Hud {
                     .mid_top_with_margin_on(ui_widgets.window, 2.0)
                     .set(self.ids.version, ui_widgets);
 
-                if let Some(stock) = client.orun
+                if client.at_pump() && !self.show.map && !self.show.bag
+                    && let Some(pulse) = client.orun_pulse()
+                    && matches!(client.orun_feedback(), None | Some(client::orun::Feedback::Result(_)))
+                {
+                    let binding = global_state.settings.controls.get_binding(GameInput::Interact)
+                        .map(|key| key.display_string()).unwrap_or_default();
+                    orun::instrument(ui_widgets, &self.ids, &self.fonts, i18n, pulse,
+                        global_state.settings.graphics.render_mode.flashing_lights_enabled,
+                        client.orun_is_host, &binding);
+                } else if let Some(stock) = client.orun
                     && !self.show.map
                     && !self.show.bag
                 {

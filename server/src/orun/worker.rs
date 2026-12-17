@@ -6,7 +6,10 @@ use common::{
     orun::{Command, Outcome, Profile, Receipt, Snapshot},
     uuid::Uuid,
 };
-use common_net::msg::OrunTread;
+use common_net::msg::{
+    OrunTread,
+    orun::pump::{Operate, Pulse},
+};
 use specs::Entity;
 use std::{
     sync::mpsc::{Receiver, SyncSender},
@@ -24,6 +27,7 @@ pub(super) enum Job {
     },
     Action(Entity, Uuid, i64, Command, Option<Outcome>),
     Assign(OrunTread),
+    Pump(Operate, Instant),
     Stop(i64),
 }
 pub(super) enum Completion {
@@ -32,7 +36,9 @@ pub(super) enum Completion {
         phase: Phase,
         sent: Instant,
         restored: Option<Snapshot>,
+        pump: Pulse,
     },
+    Pump(Snapshot, Pulse),
     Builder(Snapshot, Option<Uuid>, Option<Entity>),
     Unavailable,
     Action(Entity, Uuid, Snapshot, Receipt),
@@ -103,7 +109,7 @@ impl Worker {
                     store.builder = None;
                     self.connection = connection;
                 }
-                let (epoch, phase) = store.heartbeat(connection.is_some(), tick)?;
+                let (epoch, phase) = store.heartbeat_at(connection.is_some(), tick, sent)?;
                 if let Some(state) = &mut restored {
                     state.epoch = epoch;
                     info!(epoch, revision = state.revision, "orun ledger recovered");
@@ -116,7 +122,22 @@ impl Worker {
                     phase,
                     sent,
                     restored,
+                    pump: store.pump,
                 }))
+            },
+            Job::Pump(request, sent) => {
+                if self.active_epoch != Some(request.epoch)
+                    || self.last_pulse.is_none_or(|at| at.elapsed() >= LEASE)
+                    || sent.elapsed() >= LEASE
+                {
+                    return Ok(None);
+                }
+                Ok(self
+                    .store
+                    .as_mut()
+                    .unwrap()
+                    .operate(self.host, request, sent)?
+                    .map(|(state, pump)| Completion::Pump(state, pump)))
             },
             Job::Assign(request) => {
                 if self.active_epoch != Some(request.epoch)
@@ -345,6 +366,48 @@ mod tests {
             assert!(!ack.replay);
             assert_eq!(ack.revision, command.expected + 1);
         }
+        // Finish both rows of the lower passage and answer the pump in
+        // this very campaign. Lose every reply, including the field note.
+        let mut mask = 1 << 19;
+        let mut revision = 7;
+        for index in [7, 18, 6, 17, 5, 16, 4] {
+            let dig = Command {
+                id: Uuid::new_v4(),
+                expected: revision,
+                intent: Intent::Gallery(orun::gallery::Edit { index, dig: true }),
+            };
+            let Some(Completion::Action(_, _, _, ack)) =
+                worker.process(Job::Action(entity, host, epoch, dig, None))
+            else {
+                panic!("missing dig")
+            };
+            assert_eq!(ack.outcome, Outcome::Dug);
+            mask |= 1 << index;
+            revision = ack.revision;
+        }
+        use common_net::msg::orun::pump::Stage;
+        let start = Instant::now();
+        for (ms, stage) in [
+            (0, Stage::Still),
+            (250, Stage::Dipped),
+            (500, Stage::Open),
+            (1500, Stage::Echo),
+            (3100, Stage::Running),
+        ] {
+            let request = Operate {
+                epoch,
+                expected: revision,
+                restart: false,
+            };
+            let Some(Completion::Pump(state, pump)) =
+                worker.process(Job::Pump(request, start + Duration::from_millis(ms)))
+            else {
+                panic!("missing pump action")
+            };
+            assert_eq!(pump.stage, stage);
+            revision = state.revision;
+        }
+        assert_eq!(revision, 19);
         worker.store.as_mut().unwrap().fail_writes()?;
         let stale = pulse(true, 2);
         assert!(matches!(
@@ -385,11 +448,12 @@ mod tests {
                 room_state.logs,
                 room_state.crop_flow
             ),
-            (epoch, 7, 0, 2)
+            (epoch, revision, 0, 2)
         );
         assert!(room_state.planked);
         let face = orun::gallery::cell(19).unwrap();
-        assert_eq!(room_state.gallery, 1 << 19);
+        assert_eq!(room_state.gallery, mask);
+        assert_eq!(room.0.as_ref().unwrap().pump.notes, 1);
         assert_eq!(
             state.get_block(face),
             Some(district::gallery::block(19, false))
@@ -422,6 +486,12 @@ mod tests {
             }
         );
         assert_eq!(restored.status(sent + LEASE), OrunStatus::Recovering);
+        for index in (4..8).chain(16..20) {
+            assert_eq!(
+                state.get_block(orun::gallery::cell(index).unwrap()),
+                Some(district::gallery::block(index, true))
+            );
+        }
         assert!(restored.channel.matches(&state.terrain(), true));
         for key in district::terrace::keys() {
             assert!(district::terrace::matches(key, restored.state.jug, |p| {
@@ -453,19 +523,20 @@ mod tests {
             assert_eq!(ack.revision, command.expected + 1);
             assert_eq!(
                 (current.revision, current.logs, current.crop_flow),
-                (7, 0, 2)
+                (revision, 0, 2)
             );
         }
         worker.store.as_mut().unwrap().fail_writes()?;
         worker.handle(Job::Stop(7))?;
         drop(worker.store.take());
         let (mut last, final_state) = Ledger::open(&worker.dsn, &worker.profile, host)?;
+        assert_eq!(last.pump.notes, 1);
         assert_eq!(final_state.jug, room_state.jug);
         assert_eq!(final_state.gallery, room_state.gallery);
         assert_eq!(last.heartbeat(false, 8)?, (epoch, Phase::Suspended));
         assert_eq!(
             (final_state.revision, final_state.logs, final_state.planked),
-            (7, 0, true)
+            (revision, 0, true)
         );
         Ok(())
     }

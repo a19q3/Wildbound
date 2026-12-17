@@ -113,3 +113,16 @@ orun-gallery-dug = 已挖开 · 原石留作回填
 orun-gallery-filled = 已把原石填回通道
 orun-gallery-confirmed = 上次开挖或回填已保存
 orun-gallery-occupied = 请等所有人离开下层通道
+
+orun-pump-title = A   ·   泵房   /   洗槽水碗
+orun-pump-meters = 泵压 { $pressure }       ·       甲壳脉搏 { $tap } / 3
+orun-pump-notes = 已记录温水回涌   { $notes } 次
+orun-pump-stop = [{ $key }] 停下水轮
+orun-pump-dip = [{ $key }] 将空碗浸入水槽
+orun-pump-open = [{ $key }] 打开旧洗阀，保持一拍
+orun-pump-close = [{ $key }] 一拍后关闭洗阀
+orun-pump-early = 关早了。[{ $key }] 重新开阀
+orun-pump-late = 关晚了。[{ $key }] 重新开阀
+orun-pump-wait = 槽底的石头静了下来……
+orun-pump-note = 温水涌上来了！[{ $key }] 记下并重启
+orun-pump-watch = 留意第三拍时碗里的水纹

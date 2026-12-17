@@ -1,5 +1,6 @@
 //! Exclusively owned by the room's blocking worker. Each command holds one
 //! campaign row lock until both the settlement credit and receipt are durable.
+mod pump;
 use common::{
     orun::{
         self, Command, Intent, Outcome, PLANK_ID, Profile, Receipt, SLUICE_ID, Snapshot, TREE_ID,
@@ -8,7 +9,7 @@ use common::{
     terrain::CoordinateConversions,
     uuid::Uuid,
 };
-use common_net::msg::OrunTread;
+use common_net::msg::{OrunTread, orun::pump::Pulse};
 use postgres::{Client, GenericClient, NoTls};
 use std::time::Duration;
 use vek::Vec2;
@@ -23,6 +24,8 @@ pub struct Ledger {
     // The sole publisher serializes every spend. Keep one log earmarked
     // until fitting. Losing this connection releases it without a refund.
     pub(super) builder: Option<Uuid>,
+    pub(super) pump: Pulse,
+    active_at: Option<std::time::Instant>,
 }
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
@@ -171,6 +174,7 @@ impl Ledger {
             &[&id],
         )?;
         let state = snapshot(&mut tx, &id)?;
+        let pump = pump::load(&mut tx, &id)?;
         tx.commit()?;
         Ok((
             Self {
@@ -178,6 +182,8 @@ impl Ledger {
                 id,
                 epoch: state.epoch,
                 builder: None,
+                pump,
+                active_at: None,
                 publisher,
             },
             state,
@@ -191,10 +197,21 @@ impl Ledger {
         Ok(())
     }
 
+    #[cfg(test)]
     pub fn heartbeat(&mut self, host_online: bool, tick: i64) -> Result<(i64, Phase)> {
+        self.heartbeat_at(host_online, tick, std::time::Instant::now())
+    }
+
+    pub(super) fn heartbeat_at(
+        &mut self,
+        host_online: bool,
+        tick: i64,
+        sent: std::time::Instant,
+    ) -> Result<(i64, Phase)> {
+        let ms = self.pump_time(sent);
         let row = self.db.query_one(
             "UPDATE orun_rooms SET
-          epoch=epoch+CASE WHEN $2 AND (state='suspended' OR
+          pulse_ms=$6, epoch=epoch+CASE WHEN $2 AND (state='suspended' OR
              (state='grace' AND grace_end<=now())) THEN 1 ELSE 0 END,
           state=CASE WHEN $2 THEN 'active' WHEN state='active' THEN 'grace'
              WHEN state='grace' AND grace_end<=now() THEN 'suspended' ELSE state END,
@@ -212,8 +229,11 @@ impl Ledger {
                 &tick,
                 &self.epoch,
                 &self.publisher.to_string(),
+                &ms,
             ],
         )?;
+        self.pump.ms = ms;
+        self.active_at = host_online.then_some(sent);
         if !host_online || self.epoch != row.get::<_, i64>(0) {
             self.builder = None;
         }
@@ -231,11 +251,19 @@ impl Ledger {
 
     pub fn close(&mut self, tick: i64) -> Result<()> {
         self.builder = None;
+        let ms = self.pump_time(std::time::Instant::now());
+        self.active_at = None;
         if self.db.execute(
             "UPDATE orun_rooms SET state='suspended', suspended_at=LEAST(grace_end,now()),
-            grace_end=NULL,last_tick=$3 WHERE campaign=$1 AND epoch=$2 AND publisher=$4
+            grace_end=NULL,last_tick=$3,pulse_ms=$5 WHERE campaign=$1 AND epoch=$2 AND publisher=$4
             AND state<>'suspended'",
-            &[&self.id, &self.epoch, &tick, &self.publisher.to_string()],
+            &[
+                &self.id,
+                &self.epoch,
+                &tick,
+                &self.publisher.to_string(),
+                &ms,
+            ],
         )? == 1
         {
             tracing::info!(epoch = self.epoch, tick, "orun suspended");

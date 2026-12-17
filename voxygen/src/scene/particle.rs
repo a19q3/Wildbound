@@ -43,6 +43,7 @@ pub struct ParticleMgr {
 
     /// keep track of timings
     scheduler: HeartbeatScheduler,
+    last_orun_lift: Option<i64>,
 
     /// GPU Instance Buffer
     instances: Instances<ParticleInstance>,
@@ -56,6 +57,7 @@ impl ParticleMgr {
         Self {
             particles: Vec::new(),
             scheduler: HeartbeatScheduler::new(),
+            last_orun_lift: None,
             instances: default_instances(renderer),
             model_cache: default_cache(renderer),
         }
@@ -736,6 +738,27 @@ impl ParticleMgr {
             // remove dead Particle
             self.particles
                 .retain(|p| p.alive_until > scene_data.state.get_time());
+
+            // The wash bowl only lifts once per observed response. Reopening
+            // the room on an already warm bowl cannot replay the splash.
+            if let Some(pulse) = scene_data.client.orun_pulse()
+                && pulse.warm() && self.last_orun_lift != Some(pulse.since)
+            {
+                self.last_orun_lift = Some(pulse.since);
+                let age = pulse.elapsed() - client::orun::pump::RESPONSE_MS;
+                if age < 250 && scene_data.client.at_pump() && scene_data.flashing_lights_enabled {
+                    let pos = client::orun::pump::trough() - Vec3::unit_z() * 0.9;
+                    let now = scene_data.state.get_time();
+                    for i in 0..24 {
+                        let a = TAU * i as f32 / 24.;
+                        let dir = Vec3::new(a.cos() * 0.52, a.sin() * 0.52, 2.4);
+                        self.push_particle(scene_data.particles_chance, Particle::new_directed(
+                            Duration::from_millis(480), now, ParticleMode::WaterFoam,
+                            pos, pos + dir, scene_data,
+                        ));
+                    }
+                }
+            }
 
             // add new Particle
             self.maintain_equipment_particles(scene_data, figure_mgr);

@@ -170,6 +170,7 @@ impl Wire {
             checks: vec![],
             snapshot: None,
             status: OrunStatus::Recovering,
+            pump: None,
             builder: None,
             receipts: vec![],
         })
@@ -189,6 +190,7 @@ struct Peer {
     checks: Vec<Check>,
     snapshot: Option<Snapshot>,
     status: OrunStatus,
+    pump: Option<common_net::msg::orun::pump::Pulse>,
     builder: Option<Uuid>,
     receipts: Vec<Receipt>,
 }
@@ -234,6 +236,7 @@ impl Peer {
                 assert!(valid_plan(&checks));
                 self.checks = checks;
             },
+            ServerGeneral::OrunPulse(pump) => self.pump = Some(pump),
             ServerGeneral::OrunBuilder(builder) => self.builder = builder,
             ServerGeneral::OrunStatus(status) => {
                 self.events
@@ -392,6 +395,108 @@ fn replies(room: &mut Room, state: &State, tick: u64, id: Uuid) {
             .any(|(_, _, ack)| ack.id == id)
             .then_some(())
     });
+}
+
+#[test]
+#[ignore = "requires ORUN_TEST_DATABASE for an isolated wildbound_test database"]
+fn copper_trough_requires_a_nearby_host_and_agrees_on_both_peers() -> Result<()> {
+    use common_net::msg::orun::pump::{self, Operate, Stage};
+    let dsn = std::env::var("ORUN_TEST_DATABASE")?;
+    assert!(
+        dsn.parse::<postgres::Config>()?
+            .get_dbname()
+            .is_some_and(|s| s.starts_with("wildbound_test"))
+    );
+    let host = Uuid::new_v4();
+    let guest = Uuid::new_v4();
+    let profile = common_net::msg::orun_profile(format!("bowl-{host}"));
+    let mut wire = Wire::listen()?;
+    let (state, mut room, mut a, mut b) = enter(&mut wire, &profile, &dsn, host, guest)?;
+    let epoch = a.snapshot.unwrap().epoch;
+    let beside = orun::feet(Vec3::new(111, 391, 24));
+    let first = Operate {
+        expected: 0,
+        epoch,
+        restart: false,
+    };
+    room.operate_pump(guest, beside, &state.terrain(), first);
+    room.operate_pump(host, orun::feet(orun::SITES[0].1), &state.terrain(), first);
+    let wall = orun::world(Vec2::new(110, 391)).with_z(orun::SEA + 25);
+    state.set_block(
+        wall,
+        Block::new(common::terrain::BlockKind::Rock, vek::Rgb::broadcast(90)),
+    );
+    state.apply_terrain_changes(|_, _| {});
+    room.operate_pump(host, beside, &state.terrain(), first);
+    state.set_block(wall, Block::empty());
+    state.apply_terrain_changes(|_, _| {});
+    // A FIFO barrier distinguishes rejected inputs from delayed commits.
+    let marker = Command {
+        id: Uuid::new_v4(),
+        expected: 0,
+        intent: Intent::FellOrchardTree,
+    };
+    b.send(marker);
+    b.submit(&state, &room);
+    replies(&mut room, &state, 7, marker.id);
+    state.apply_terrain_changes(|_, _| {});
+    room.publish(&state, 8);
+    b.expect_receipt(marker, Outcome::Felled, false);
+    a.synced(&room);
+    assert_eq!(a.pump.unwrap().stage, Stage::Running);
+    state
+        .ecs()
+        .write_storage::<Pos>()
+        .get_mut(a.entity)
+        .unwrap()
+        .0 = beside;
+    for (index, stage) in [
+        Stage::Still,
+        Stage::Dipped,
+        Stage::Open,
+        Stage::Echo,
+        Stage::Running,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        if stage == Stage::Echo {
+            thread::sleep(Duration::from_millis(1000));
+        }
+        if stage == Stage::Running {
+            thread::sleep(Duration::from_millis(1550));
+        }
+        let expected = index as i64 + 1;
+        let request = Operate { expected, ..first };
+        a.game.send(ClientGeneral::OrunPump(request))?;
+        {
+            let mut clients = state.ecs().write_storage::<Client>();
+            let client = clients.get_mut(a.entity).unwrap();
+            let ClientGeneral::OrunPump(received) = wait_for("valve", || client.recv(2).unwrap())
+            else {
+                panic!("unexpected request")
+            };
+            room.operate_pump(host, beside, &state.terrain(), received);
+        }
+        wait_for("pump", || {
+            room.drain(&state, 9 + index as u64);
+            (room.0.as_ref()?.state.revision == expected + 1).then_some(())
+        });
+        room.publish(&state, 9 + index as u64);
+        for peer in [&mut a, &mut b] {
+            peer.synced(&room);
+            assert_eq!(peer.pump.unwrap().stage, stage);
+        }
+    }
+    assert_eq!(a.pump.unwrap().notes, 1);
+    assert_eq!(a.pump, b.pump);
+    assert_eq!(b.snapshot.unwrap().logs, 1);
+    assert_eq!(
+        pump::trough().xy(),
+        orun::feet(Vec3::new(109, 391, 24)).xy()
+    );
+    room.stop(18);
+    Ok(())
 }
 
 #[test]

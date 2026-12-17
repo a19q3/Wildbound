@@ -135,6 +135,7 @@ pub enum ClientGeneral {
     RequestPlugins(Vec<PluginHash>),
     OrunInvite(super::OrunInvite),
     OrunTread(super::OrunTread),
+    OrunPump(super::orun::pump::Operate),
 }
 
 impl ClientMsg {
@@ -170,6 +171,7 @@ impl ClientMsg {
                         | ClientGeneral::Orun(_)
                         | ClientGeneral::OrunInvite(_)
                         | ClientGeneral::OrunTread(_)
+                        | ClientGeneral::OrunPump(_)
                         | ClientGeneral::BreakBlock(_)
                         | ClientGeneral::PlaceBlock(_, _)
                         | ClientGeneral::ExitInGame

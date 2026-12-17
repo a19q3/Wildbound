@@ -18,7 +18,7 @@ The pump remains at local (112, 398), world (1136, 1137), chunk (35, 35). At vie
 
 ## Terrain recovery
 
-Room protocol 8 sends a verification plan on entry and after ledger recovery. For the version 6 map it covers 59 sets of cells in 19 chunks and takes 9,082 bytes before transport compression. Each settlement snapshot selects the expected SHA-256 digest for each set. These chunks use lossless terrain encoding so the client can check paint as well as collision. All changes still arrive through native block or chunk messages.
+Room protocol 9 sends a verification plan on entry and after ledger recovery. For the version 6 map it covers 59 sets of cells in 19 chunks and takes 9,082 bytes before transport compression. Each settlement snapshot selects the expected SHA-256 digest for each set. These chunks use lossless terrain encoding so the client can check paint as well as collision. All changes still arrive through native block or chunk messages.
 
 A mismatch pauses new settlement edits. Normal block updates have 400 ms to catch up. If a nearby loaded chunk is still wrong, the client requests it again. One repair can use one of the two request slots per tick, subject to the usual limit of twelve pending chunks. A failed request can retry after three seconds. Unloaded chunks use normal streaming. At the orchard both sides of the crossing and the route must be available. Operating the spring requires its handle and all nearby loaded reaches to match.
 
@@ -43,6 +43,14 @@ An optional live reproduction uses a fresh campaign and two separate JoyID accou
 
 Walk both characters through the opening. Move far enough away for `orun chunk unloaded` to appear for both keys on the server. Return and check for both `orun chunk restored` events. Shut down normally, reopen the same campaign and repeat the crossing. Both players should see one timber and a 26 m route after each return. Save both clients' traces and the server's `orun tick` and `orun route` records with the screenshots. The loopback exercise does not cover sign-in, walking, streaming distance or rendering.
 
+## A second heartbeat
+
+At A, stand beside the copper channel at east 109, south 391. The shelf on the east side is in reach. Press Interact to stop the wheel, then again to dip the bowl. The left gauge stops. The right advances once a second. On every third beat a ring travels across the bowl. At D, the upper east cell of the lower passage sounds hollow on the same beat when open. Backfill it to hear the muted tap again.
+
+Open the old wash valve with Interact. Wait one beat and press Interact to close it. This prototype accepts 650–1,350 milliseconds between the two inputs at the room. Early or late closes let you reopen immediately. After a good close wait 1.5 seconds for warm water, then press Interact to record the observation and start the wheel again. Sneak and interact to reset an unfinished run. You can repeat the experiment without a timber harvest, a gallery edit or any jug water.
+
+The host handles the controls and visitors see the same result. The room saves elapsed active time, valve position and notes. The client interpolates the instruments between room samples. Turn off flashing lights in Accessibility for the still display. It keeps the pressure reading, beat markers and return colour. The wheel and bowl are instruments on the HUD. Their physical models and animal cues are still pending.
+
 ## Spring Cut gallery
 
 At D, turn west from the stop board. The ochre face between the timbers at east 342–345, south 245–247 can be excavated one block at a time. Aim at the face and press Interact. Work along south 246 from both sides, or advance as the rock clears. Two rows of four blocks open the seven-metre walk between the landings. Clear the third row for three metres of headroom. The high stair runs north–south over the same passage.
@@ -59,7 +67,7 @@ After a harvest, the host can use Network → Invite a visitor to find and admit
 
 The store shows total timber. One reserved log remains in the store until the designated visitor presses Interact beside the three sockets. The reservation covers just this installation. Salvage, hand watering, excavation and the stop board stay with the host. Losing the host connection, recovering the ledger or ending the session releases unused timber. A completed step stays in the save. Retrying an acknowledged job returns the original receipt even after the reservation ends.
 
-The server tests `visitor_fits_reserved_tread_over_two_native_streams` and `one_tread_grant_expires_without_duplicating_the_reserve` exercise the room and ledger with a disposable PostgreSQL campaign. The recovery test also fits the step and excavates a gallery cell in one save.
+The server tests `visitor_fits_reserved_tread_over_two_native_streams` and `one_tread_grant_expires_without_duplicating_the_reserve` exercise the room and ledger with a disposable PostgreSQL campaign. The recovery test also fits the step and excavates the lower passage in one save.
 
 On the pool side of B, the trail rises from 27 to 28 metres. The three seats at east 179, south 336–338 share one room edit. The fitted tread is six voxels high at eleven voxels per metre. It splits a one-metre climb into rises of 545 and 455 millimetres. The probe checks both directions with two and three blocks of clearance. It compares each installation and removal against fresh chunk generation. The walk test samples actual foot heights on six passes. It does not simulate a companion or water loss.
 

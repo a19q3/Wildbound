@@ -239,6 +239,7 @@ pub enum ServerGeneral {
     OrunStatus(super::OrunStatus),
     OrunChecks(Vec<super::orun::Check>),
     OrunBuilder(Option<common::uuid::Uuid>),
+    OrunPulse(super::orun::pump::Pulse),
 }
 
 impl ServerGeneral {
@@ -375,6 +376,7 @@ impl ServerMsg {
                         | ServerGeneral::OrunInvite(_, _)
                         | ServerGeneral::OrunStatus(_)
                         | ServerGeneral::OrunBuilder(_)
+                        | ServerGeneral::OrunPulse(_)
                         | ServerGeneral::OrunChecks(_)
                         | ServerGeneral::InventoryUpdate(_, _)
                         | ServerGeneral::GroupInventoryUpdate(_, _)

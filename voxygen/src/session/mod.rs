@@ -38,7 +38,7 @@ use common_net::{msg::server::InviteAnswer, sync::WorldSyncExt};
 
 use crate::{
     Direction, GlobalState, PlayState, PlayStateResult,
-    audio::sfx::SfxEvent,
+    audio::sfx::{SfxEvent, SfxTag},
     cmd::run_command,
     error::Error,
     game_input::GameInput,
@@ -98,6 +98,7 @@ pub struct PlayerDebugLines {
 
 pub struct SessionState {
     scene: Scene,
+    orun_sound: Option<(i64, bool)>,
     pub(crate) client: Rc<RefCell<Client>>,
     metadata: UpdateCharacterMetadata,
     pub(crate) hud: Hud,
@@ -182,6 +183,7 @@ impl SessionState {
             selected_block: Block::new(BlockKind::Misc, Rgb::broadcast(255)),
             walk_forward_dir,
             walk_right_dir,
+            orun_sound: None,
             free_look: false,
             freecam_pos: Vec3::zero(),
             auto_walk: false,
@@ -1782,6 +1784,38 @@ impl PlayState for SessionState {
 
             let mut has_repaired = false;
             let sfx_triggers = self.scene.sfx_mgr.triggers.read();
+            {
+                use client::orun::pump;
+                let client = self.client.borrow();
+                if let Some(pulse) = client.orun_pulse() {
+                    let bowl = client.at_pump();
+                    let warm = bowl && pulse.warm();
+                    let beat = pulse.beat();
+                    let next = self.orun_sound.is_none_or(|(last, _)| beat > last);
+                    let lifted = warm && self.orun_sound.is_some_and(|(_, old)| !old);
+                    let sound = if lifted {
+                        Some((pump::trough(), SfxEvent::SplashSmall, 0.55))
+                    } else if next && bowl {
+                        let event = if pulse.ripple() { SfxEvent::OrunHollow } else { SfxEvent::OrunTap };
+                        Some((pump::trough(), event, 0.48))
+                    } else if next && beat % 3 == 2 {
+                        client.orun_seam().map(|(pos, open)| {
+                            if open { (pos, SfxEvent::OrunHollow, 0.72) }
+                            else { (pos, SfxEvent::OrunTap, 0.32) }
+                        })
+                    } else { None };
+                    if let Some((pos, event, volume)) = sound {
+                        global_state.audio.emit_sfx(
+                            sfx_triggers.0.get_key_value(&event),
+                            pos, Some(volume), SfxTag::Interaction,
+                        );
+                    }
+                    let last = self.orun_sound.map_or(beat, |(last, _)| last.max(beat));
+                    self.orun_sound = Some((last, pulse.warm()));
+                } else {
+                    self.orun_sound = None;
+                }
+            }
             // Maintain the UI.
             for event in hud_events {
                 match event {
