@@ -272,6 +272,9 @@ impl Server {
             ));
         }
 
+        // Fence the campaign before opening character saves or generating
+        // terrain. An incompatible world package must leave both stores alone.
+        let room = orun::Room::open(&settings)?;
         report_stage(ServerInitStage::DbMigrations);
         // Run pending DB migrations (if any)
         debug!("Running DB migrations...");
@@ -377,7 +380,7 @@ impl Server {
         events::register_event_busses(state.ecs_mut());
         state.ecs_mut().insert(battlemode_buffer);
         state.ecs_mut().insert(RecentClientIPs::default());
-        state.ecs_mut().insert(orun::Room::open(&settings)?);
+        state.ecs_mut().insert(room);
         state.ecs_mut().insert(settings.clone());
         state.ecs_mut().insert(editable_settings);
         state.ecs_mut().insert(DataDir {

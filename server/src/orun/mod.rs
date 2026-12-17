@@ -63,11 +63,12 @@ fn run_worker(
     host: Uuid,
     jobs: Receiver<Job>,
     done: SyncSender<Completion>,
-    init: SyncSender<Snapshot>,
+    init: SyncSender<Result<Snapshot, String>>,
 ) -> ledger::Result<()> {
     let dsn = std::env::var("ORUN_DATABASE")?;
     let (mut store, state) = ledger::Ledger::open(&dsn, &profile, host)?;
-    init.send(state)?;
+    init.send(Ok(state))?;
+    drop(init);
     for job in jobs {
         match job {
             Job::Heartbeat(present, tick) => {
@@ -143,14 +144,17 @@ impl Room {
         let worker = thread::Builder::new()
             .name("orun-ledger".to_string())
             .spawn(move || {
-                if let Err(err) = run_worker(copy, host, rx, tx, init) {
+                if let Err(err) = run_worker(copy, host, rx, tx, init.clone())
+                    && init.try_send(Err(err.to_string())).is_err()
+                {
                     error!(%err,"orun worker stopped, campaign writes disabled");
                 }
             })
             .map_err(|e| Other(e.to_string()))?;
         let state = ready
             .recv_timeout(Duration::from_secs(10))
-            .map_err(|_| Other("Orun ledger unavailable".into()))?;
+            .map_err(|_| Other("Orun ledger unavailable".into()))?
+            .map_err(Other)?;
         let package = profile
             .package
             .iter()

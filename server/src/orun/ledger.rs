@@ -326,6 +326,12 @@ mod tests {
         // A crash before a clean shutdown must retain the original grace cutoff.
         drop(ledger);
         assert!(Ledger::open(&dsn, &profile, visitor).is_err());
+        let mut incompatible = profile.clone();
+        incompatible.package[0] ^= 1;
+        let Err(err) = Ledger::open(&dsn, &incompatible, host) else {
+            panic!("mismatched package admitted");
+        };
+        assert!(err.to_string().contains("migration required"));
         let (mut ledger, restored) = Ledger::open(&dsn, &profile, host)?;
         assert_eq!(restored, committed);
         assert!(ledger.execute(host, epoch, competing, None).is_err());

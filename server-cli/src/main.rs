@@ -209,7 +209,7 @@ fn main() -> io::Result<()> {
         &|_| {},
         Arc::clone(&runtime),
     )
-    .expect("Failed to create server instance!");
+    .map_err(|err| io::Error::other(format!("Could not start Wildbound. {err}")))?;
 
     let registry = Arc::clone(server.metrics_registry());
     let chat = server.chat_cache().clone();
