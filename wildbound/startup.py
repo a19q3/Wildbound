@@ -11,6 +11,10 @@ from time import monotonic_ns
 from uuid import uuid4
 
 
+PHASES = ("ledger_open", "native_saves", "world", "relief", "drainage", "climate",
+          "civilisation", "economy", "spots", "map", "lod", "rtsim")
+
+
 def solo_binary():
     build = subprocess.run(
         ["cargo", "test", "--locked", "-p", "wildbound-server", "--lib",
@@ -27,25 +31,30 @@ def solo_binary():
 
 def sample(args, env):
     start = monotonic_ns()
-    proc = subprocess.run(args, env=env, timeout=180, stdout=subprocess.PIPE,
-                          stderr=subprocess.STDOUT, text=True, check=True)
+    # Keep asynchronous server logs on stdout separate from the trace stream.
+    proc = subprocess.run(args, env=env, timeout=180, stdout=subprocess.DEVNULL,
+                          stderr=subprocess.PIPE, text=True, check=True)
     result = {"process_lifetime_us": (monotonic_ns() - start) // 1000}
     # Never copy arbitrary server logs, identifiers or environment into evidence.
-    for line in proc.stdout.splitlines():
+    for line in proc.stderr.splitlines():
         if not line.startswith("wildbound-startup "):
             continue
         fields = dict(word.split("=", 1) for word in line.split()[1:])
         name = fields["event"]
-        if name in ("world", "native_saves", "ledger_open", "rtsim", "map", "lod"):
+        if name in PHASES:
             result[name + "_us"] = int(fields["duration_us"])
         elif name in ("server_ready", "first_server_chunk", "stream_ready"):
             result[name + "_us"] = int(fields["elapsed_us"])
         elif name == "chunks":
             result.update({k: int(fields[k]) for k in ("district", "fallback")})
-    for k in ("ledger_open", "native_saves", "world", "map", "lod", "rtsim",
-              "server_ready", "first_server_chunk", "stream_ready"):
+        elif name in ("native_cache", "native_fresh", "ancient_cache", "ancient_fresh"):
+            result["cache_loaded"] = int(name.endswith("_cache"))
+            result["body_plan"] = int(name.startswith("ancient_"))
+    for k in (*PHASES, "server_ready", "first_server_chunk", "stream_ready"):
         if k + "_us" not in result:
             raise RuntimeError(f"Missing {k} in startup trace")
+    if "cache_loaded" not in result:
+        raise RuntimeError("Missing world source")
     if "fallback" not in result or not result.get("district"):
         raise RuntimeError("Sample missed the district")
     return result

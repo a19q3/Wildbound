@@ -20,6 +20,10 @@ case "${1:-}" in
     exec cargo build --locked --no-default-features -p wildbound-voxygen -p wildbound-server-cli -p wildbound-client \
       --features wildbound-voxygen/simd,wildbound-voxygen/singleplayer,wildbound-voxygen/shaderc-from-source,wildbound-server-cli/default \
       --bin wildbound-server --bin wildbound --bin keeper_account ;;
+ relief)
+    export ORUN_RELIEF_DIR="$PWD/target/orun-evidence/relief"
+    export WILDBOUND_STARTUP_TRACE=1
+    exec cargo test --locked -p wildbound-world --lib sim::ancient:: -- --nocapture ;;
  startup)
     ./wildbound/play build
     exec python3 -B wildbound/startup.py ;;
@@ -73,5 +77,5 @@ RON
       printf '(graphics: (terrain_view_distance: 5, entity_view_distance: 5))\n' >"$cfg"
     fi
     exec "$bin/wildbound" --server 127.0.0.1:24114 ;;
- *) echo 'Usage: wildbound/play {build|probe|walk|startup|crossing|account|solo|server|host|visitor}' >&2; exit 2 ;;
+ *) echo 'Usage: wildbound/play {build|probe|walk|relief|startup|crossing|account|solo|server|host|visitor}' >&2; exit 2 ;;
 esac

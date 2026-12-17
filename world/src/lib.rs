@@ -150,16 +150,23 @@ impl World {
                 report_stage(WorldGenerateStage::WorldSimGenerate(stage))
             });
 
+            let placement = common_base::startup::phase("civilisation");
             let civs =
                 civ::Civs::generate(seed, &mut sim, &mut index, calendar.as_ref(), &|stage| {
                     report_stage(WorldGenerateStage::WorldCivGenerate(stage))
                 });
 
+            drop(placement);
+
             report_stage(WorldGenerateStage::EconomySimulation);
+            let economy = common_base::startup::phase("economy");
             sim2::simulate(&mut index, &mut sim);
+            drop(economy);
 
             report_stage(WorldGenerateStage::SpotGeneration);
+            let spots = common_base::startup::phase("spots");
             Spot::generate(&mut sim);
+            drop(spots);
 
             (
                 Self {

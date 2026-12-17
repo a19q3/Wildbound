@@ -1,3 +1,4 @@
+pub mod ancient;
 mod diffusion;
 mod erosion;
 mod location;
@@ -762,15 +763,36 @@ impl WorldSim {
         threadpool: &rayon::ThreadPool,
         stage_report: &dyn Fn(WorldSimStage),
     ) -> Self {
+        Self::generate_inner(seed, opts, threadpool, stage_report, None)
+    }
+
+    fn generate_inner(
+        seed: u32,
+        opts: WorldOpts,
+        threadpool: &rayon::ThreadPool,
+        stage_report: &dyn Fn(WorldSimStage),
+        ancient: Option<(&ancient::Plan, Option<ModernMap>)>,
+    ) -> Self {
         prof_span!("WorldSim::generate");
+        let relief = common_base::startup::phase("relief");
         let calendar = opts.calendar; // separate lifetime of elements
         let world_file = opts.world_file;
 
         // Parse out the contents of various map formats into the values we need.
-        let (parsed_world_file, map_size_lg, gen_opts) = world_file.load_content();
+        let (native_map, map_size_lg, gen_opts) = world_file.load_content();
+        let (plan, parsed_world_file) = match ancient {
+            Some((plan, cache)) => (Some(plan), cache),
+            None => (None, native_map),
+        };
         // Currently only used with LoadOrGenerate to know if we need to
         // overwrite world file
         let fresh = parsed_world_file.is_none();
+        common_base::startup::mark(match (plan.is_some(), fresh) {
+            (true, true) => "ancient_fresh",
+            (true, false) => "ancient_cache",
+            (false, true) => "native_fresh",
+            (false, false) => "native_cache",
+        });
 
         let mut rng = ChaChaRng::from_seed(seed_expan::rng_state(seed));
         let continent_scale = gen_opts.scale
@@ -784,7 +806,7 @@ impl WorldSim {
         info!("Starting world generation");
 
         // NOTE: Changing order will significantly change WorldGen, so try not to!
-        let gen_ctx = GenCtx {
+        let mut gen_ctx = GenCtx {
             turb_x_nz: SuperSimplex::new(rng.random()),
             turb_y_nz: SuperSimplex::new(rng.random()),
             chaos_nz: RidgedMulti::new(rng.random()).set_octaves(7).set_frequency(
@@ -840,6 +862,9 @@ impl WorldSim {
                 .set_distance_function(distance_functions::euclidean),
         };
 
+        if let Some(plan) = plan {
+            plan.seed_habitat(&mut gen_ctx);
+        }
         let river_seed = &gen_ctx.river_seed;
         let rock_strength_nz = &gen_ctx.rock_strength_nz;
 
@@ -1075,8 +1100,12 @@ impl WorldSim {
             // ~ [-.3675, .3325] + [-0.445, 0.565] * [0.07, 1.40]
             // = [-.3675, .3325] + ([-0.5785, 0.7345])
             // = [-0.946, 1.067]
+            let natural = alt_base[posi].1 + alt_main.mul((chaos[posi].1 as f64).powf(1.2));
+            let relief = plan.map_or(natural, |plan| {
+                plan.relief(uniform_idx_as_vec2(map_size_lg, posi), natural)
+            });
             Some(
-                ((alt_base[posi].1 + alt_main.mul((chaos[posi].1 as f64).powf(1.2)))
+                (relief
                     .mul(map_edge_factor(map_size_lg, posi) as f64)
                     .add(
                         (CONFIG.sea_level as f64)
@@ -1471,6 +1500,8 @@ impl WorldSim {
             )
         };
 
+        drop(relief);
+        let drainage = common_base::startup::phase("drainage");
         let is_ocean = get_oceans(map_size_lg, |posi| alt[posi]);
         let is_ocean_fn = |posi: usize| is_ocean[posi];
         let mut dh = downhill(map_size_lg, |posi| alt[posi], is_ocean_fn);
@@ -1591,6 +1622,8 @@ impl WorldSim {
             .collect::<Vec<_>>()
             .into_boxed_slice();
 
+        drop(drainage);
+        let climate = common_base::startup::phase("climate");
         let is_underwater = |chunk_idx: usize| match rivers[chunk_idx].river_kind {
             Some(RiverKind::Ocean) | Some(RiverKind::Lake { .. }) => true,
             Some(RiverKind::River { .. }) => false, // TODO: inspect width
@@ -1693,7 +1726,7 @@ impl WorldSim {
 
         let chunks = (0..map_size_lg.chunks_len())
             .into_par_iter()
-            .map(|i| SimChunk::generate(map_size_lg, i, &gen_ctx, &gen_cdf))
+            .map(|i| SimChunk::generate(map_size_lg, i, &gen_ctx, &gen_cdf, plan.is_some()))
             .collect::<Vec<_>>();
 
         let mut this = Self {
@@ -1707,6 +1740,7 @@ impl WorldSim {
             calendar,
         };
 
+        drop(climate);
         this.generate_cliffs();
 
         if opts.seed_elements {
@@ -2545,7 +2579,13 @@ pub struct NearestWaysData<M, F: FnOnce() -> Vec2<f32>> {
 }
 
 impl SimChunk {
-    fn generate(map_size_lg: MapSizeLg, posi: usize, gen_ctx: &GenCtx, gen_cdf: &GenCdf) -> Self {
+    fn generate(
+        map_size_lg: MapSizeLg,
+        posi: usize,
+        gen_ctx: &GenCtx,
+        gen_cdf: &GenCdf,
+        stable_surface: bool,
+    ) -> Self {
         let pos = uniform_idx_as_vec2(map_size_lg, posi);
         let wposf = (pos * TerrainChunkSize::RECT_SIZE.map(|e| e as i32)).map(|e| e as f64);
 
@@ -2696,8 +2736,10 @@ impl SimChunk {
 
         // Add geologically short timescale undulation to the world for various reasons
         let alt =
-            // Don't add undulation to rivers, mainly because this could accidentally result in rivers flowing uphill
-            if river.near_water() {
+            // Native dunes and root mounds depend on climate and tree density.
+            // A body plan keeps those mutable fields out of permanent elevations.
+            // Rivers must also keep their downhill gradient.
+            if stable_surface || river.near_water() {
                 alt
             } else {
                 // Sand dunes (formed over a short period of time, so we don't care about erosion sim)

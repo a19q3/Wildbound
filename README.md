@@ -27,6 +27,12 @@ The district probe measures three-dimensional steps against native terrain, incl
 
 The [walking test](wildbound/Orun.md) drives a humanoid through the native character and physics systems. Open `target/orun-evidence/orun/walk.html` for a self-contained replay of the first circuit, the reverse journey after harvest, the stairs, the sluice and six crossings at Broken Arch.
 
+### Compare native relief
+
+Run `./wildbound/play relief` for a small offline terrain study. It passes three combinations of body shape and terrain seed through WorldSim, including two related samples. Each square contains 64 × 64 native simulation cells at reduced erosion quality. The unlabeled plate at `target/orun-evidence/relief/relief.png` uses a shared elevation scale. The check compares land masks and hashes for surface, basement, drainage, climate and tree density. It also exercises cache rejection and repeat generation.
+
+Run `cargo run --locked -p wildbound-world --example world_generate_time` for the full native reference. The live Orun campaign still uses the version 4 district, the original map asset and its existing saved overlays. The offline experiment has no save migration or player entry point.
+
 ### Measure Orun startup
 
 ```sh
@@ -36,7 +42,7 @@ ORUN_TEST_DATABASE='host=/var/run/postgresql dbname=wildbound_test_orun' \
 
 The developer sampler runs five pairs of processes per mode. Each pair creates an isolated campaign and native save, then opens them again. The PostgreSQL schema and operating system caches stay warm. The JSON in `target/orun-evidence/startup/` records individual samples and the median and range in microseconds. It counts district generation and attempts to fall back to generic terrain while streaming a view distance of five chunks at the Pump House. The embedded fixture starts inside the Rust test harness and the dedicated sample uses the server CLI. Neither signs in a player.
 
-For a desktop run, set `WILDBOUND_STARTUP_TRACE=1` on the game and server and retain stderr lines beginning with `wildbound-startup `. Use one launch per process. Elapsed times start at main entry. Phase durations can overlap. In particular, JoyID includes the browser wait and HTTPS requests. The first control frame requires an unpaused character, captured controls and a resident mesh at the player's position. It measures frame submission, before display scanout. Discard incomplete runs and record aborted attempts separately.
+For a desktop run, set `WILDBOUND_STARTUP_TRACE=1` on the game and server and retain stderr lines beginning with `wildbound-startup `. Use one launch per process. Elapsed times start at main entry. Phase durations can overlap. JoyID includes the browser wait and HTTPS requests. World generation includes relief, drainage, climate, civilisation, economy and spot placement. Map export and RTSim are separate. A new save may still load cached relief. The first control frame requires an unpaused character, captured controls and a resident mesh at the player's position. It measures frame submission, before display scanout. Discard incomplete runs and record aborted attempts separately.
 
 ## Try the water journal
 
