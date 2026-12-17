@@ -2,6 +2,7 @@
 //! happen on the game thread. PostgreSQL never runs on a simulation thread.
 mod irrigation;
 mod ledger;
+#[cfg(test)] mod streaming;
 use crate::{Settings, client::Client, settings::Protocol};
 use common::{
     comp::{self, Player, Pos, Presence},
@@ -186,6 +187,10 @@ impl Room {
     }
 
     pub fn profile(&self) -> Option<&Profile> { self.0.as_ref().map(|r| &r.profile) }
+
+    pub(crate) fn tracks(&self, key: vek::Vec2<i32>) -> bool {
+        self.0.is_some() && (district::at_tree(key) || district::water::keys().contains(&key))
+    }
 
     pub fn admitted(&self, actor: Uuid) -> bool {
         self.0.as_ref().is_none_or(|r| {

@@ -1,5 +1,7 @@
 use crate::client::PreparedMsg;
+use common::terrain::{TerrainChunk, TerrainGrid};
 use specs::Entity;
+use std::sync::{Arc, Weak};
 use vek::Vec2;
 
 /// Sending a chunk to the user works the following way:
@@ -20,7 +22,40 @@ pub struct ChunkSendEntry {
 }
 
 pub struct SerializedChunk {
+    pub(crate) source: Option<ChunkSource>,
     pub(crate) lossy_compression: bool,
     pub(crate) msg: PreparedMsg,
     pub(crate) recipients: Vec<Entity>,
+}
+
+/// A delayed full chunk must never undo a block delta that has already
+/// been sent. TerrainGrid writes through Arc::make_mut, which detaches
+/// weak references even after the encoder has dropped its strong copy.
+pub(crate) struct ChunkSource {
+    key: Vec2<i32>,
+    chunk: Weak<TerrainChunk>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Delivery {
+    Current,
+    Refresh(Vec2<i32>),
+    Unloaded,
+}
+
+impl ChunkSource {
+    pub(crate) fn new(key: Vec2<i32>, chunk: &Arc<TerrainChunk>) -> Self {
+        Self {
+            key,
+            chunk: Arc::downgrade(chunk),
+        }
+    }
+
+    pub(crate) fn delivery(&self, terrain: &TerrainGrid) -> Delivery {
+        match terrain.get_key_arc_real(self.key) {
+            None => Delivery::Unloaded,
+            Some(live) if Arc::as_ptr(live) == self.chunk.as_ptr() => Delivery::Current,
+            Some(_) => Delivery::Refresh(self.key),
+        }
+    }
 }

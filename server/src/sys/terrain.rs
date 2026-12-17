@@ -159,9 +159,7 @@ impl<'a> System<'a> for Sys {
             }
 
             // Arcify the chunk
-            if data.server_settings.orun
-                && (world::orun::at_tree(key) || world::orun::water::keys().contains(&key))
-            {
+            if data.orun.tracks(key) {
                 let overlay = data.orun.overlay();
                 world::orun::restore(key, &mut chunk, overlay);
                 tracing::info!(
@@ -402,10 +400,7 @@ impl<'a> System<'a> for Sys {
                     terrain_persistence.unload_chunk(key);
                 }
 
-                if data.server_settings.orun
-                    && (world::orun::at_tree(key) || world::orun::water::keys().contains(&key))
-                    && data.terrain.contains_key_real(key)
-                {
+                if data.orun.tracks(key) && data.terrain.contains_key_real(key) {
                     tracing::info!(?key, "orun chunk unloading");
                 }
                 data.chunk_generator.cancel_if_pending(key);

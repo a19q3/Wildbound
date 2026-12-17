@@ -1,6 +1,6 @@
 use crate::{
     Tick,
-    chunk_serialize::{ChunkSendEntry, SerializedChunk},
+    chunk_serialize::{ChunkSendEntry, ChunkSource, SerializedChunk},
     client::Client,
     metrics::NetworkRequestMetrics,
 };
@@ -20,6 +20,7 @@ pub struct Sys;
 impl<'a> System<'a> for Sys {
     type SystemData = (
         Read<'a, Tick>,
+        Read<'a, crate::orun::Room>,
         ReadStorage<'a, Client>,
         ReadStorage<'a, Presence>,
         ReadExpect<'a, EventBus<ChunkSendEntry>>,
@@ -37,6 +38,7 @@ impl<'a> System<'a> for Sys {
         _job: &mut Job<Self>,
         (
             tick,
+            room,
             clients,
             presences,
             chunk_send_queues_bus,
@@ -106,9 +108,12 @@ impl<'a> System<'a> for Sys {
         let mut chunks_iter = chunks
             .into_iter()
             .filter_map(|(chunk_key, meta)| {
-                terrain
-                    .get_key_arc_real(chunk_key)
-                    .map(|chunk| (Arc::clone(chunk), chunk_key, meta))
+                terrain.get_key_arc_real(chunk_key).map(|chunk| {
+                    let source = room
+                        .tracks(chunk_key)
+                        .then(|| ChunkSource::new(chunk_key, chunk));
+                    (Arc::clone(chunk), chunk_key, meta, source)
+                })
             })
             .peekable();
 
@@ -116,7 +121,7 @@ impl<'a> System<'a> for Sys {
             let chunks: Vec<_> = chunks_iter.by_ref().take(CHUNK_SIZE).collect();
             let chunk_sender = chunk_sender.clone();
             slow_jobs.spawn("CHUNK_SERIALIZER", move || {
-                for (chunk, chunk_key, mut meta) in chunks {
+                for (chunk, chunk_key, mut meta, source) in chunks {
                     let msg = Client::prepare_chunk_update_msg(
                         ServerGeneral::TerrainChunkUpdate {
                             key: chunk_key,
@@ -130,6 +135,7 @@ impl<'a> System<'a> for Sys {
                     meta.recipients.sort_unstable();
                     meta.recipients.dedup();
                     if let Err(e) = chunk_sender.send(SerializedChunk {
+                        source,
                         lossy_compression: meta.lossy_compression,
                         msg,
                         recipients: meta.recipients,
