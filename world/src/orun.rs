@@ -1,8 +1,8 @@
 //! The Orun reservation is aligned to native chunk edges. Each builder is a
 //! pure function of the profile, its district cell and the committed overlay.
 //! No duplicate collision map is exported to the client.
-pub mod water;
 pub mod audit;
+pub mod water;
 use common::{
     comp::Content,
     map::{Marker, MarkerKind},
@@ -360,6 +360,19 @@ pub fn route(
     height: i32,
     get: impl Fn(Vec3<i32>) -> Option<Block>,
 ) -> Option<u32> {
+    trace_route(start, end, overlay, height, get, None)
+}
+
+/// When recording a walk, return the actual winning path in local metres.
+/// Runtime checks without an output buffer do not build a predecessor map.
+pub fn trace_route(
+    start: Vec3<i32>,
+    end: Vec3<i32>,
+    overlay: Overlay,
+    height: i32,
+    get: impl Fn(Vec3<i32>) -> Option<Block>,
+    mut steps: Option<&mut Vec<[i32; 3]>>,
+) -> Option<u32> {
     use std::{
         cmp::Reverse,
         collections::{BinaryHeap, HashMap},
@@ -387,6 +400,10 @@ pub fn route(
             Some(floor)
         })
     };
+    let mut previous = HashMap::new();
+    if let Some(path) = steps.as_mut() {
+        path.clear();
+    }
     let mut best = HashMap::new();
     let mut queue = BinaryHeap::new();
     if step(start.xy())? != SEA + start.z || step(end.xy())? != SEA + end.z {
@@ -400,6 +417,17 @@ pub fn route(
             continue;
         }
         if p == end.xy() {
+            if let Some(path) = steps {
+                let mut cursor = p;
+                loop {
+                    path.push([cursor.x, cursor.y, step(cursor)? - SEA]);
+                    if cursor == start.xy() {
+                        break;
+                    }
+                    cursor = previous[&cursor];
+                }
+                path.reverse();
+            }
             return Some(dist);
         }
         let z = step(p)?;
@@ -433,6 +461,9 @@ pub fn route(
                         })
                 {
                     continue;
+                }
+                if steps.is_some() {
+                    previous.insert(next, p);
                 }
                 best.insert(next, cost);
                 queue.push(Reverse((cost, next.x, next.y)));

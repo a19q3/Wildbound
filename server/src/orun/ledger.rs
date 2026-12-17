@@ -222,8 +222,7 @@ impl Ledger {
                     Intent::SetSluice { diverted } => {
                         // Prototype rates, independent of elapsed time or how
                         // often a keeper toggles the board.
-                        const INFLOW: i32 = 9;
-                        let flow = water::split(INFLOW as u32, diverted, 2);
+                        let flow = water::spring(diverted);
                         tx.execute(
                             "INSERT INTO \
                              orun_water(campaign,revision,diverted,inflow,wash,crops,spill)
@@ -235,7 +234,7 @@ impl Ledger {
                                 id,
                                 &ack.revision,
                                 &diverted,
-                                &INFLOW,
+                                &(water::INFLOW as i32),
                                 &(flow.wash as i32),
                                 &(flow.crops as i32),
                                 &(flow.spill as i32),

@@ -1,4 +1,5 @@
 //! Native Orun district verifier, using the same blocks as server collision.
+#[path = "orun_probe/report.rs"] mod report;
 use common::{
     orun::{self, SEA, SITES, TREE_ID},
     terrain::{Block, BlockKind, CoordinateConversions, TerrainChunk},
@@ -110,6 +111,13 @@ fn verify_faults(grid: &mut Grid, ov: Overlay) {
 }
 
 fn main() {
+    let output = std::env::var_os("ORUN_REPORT_PATH").map(std::path::PathBuf::from);
+    let package = orun::Profile::new("probe".into())
+        .package
+        .iter()
+        .map(|v| format!("{v:02x}"))
+        .collect::<String>();
+    let mut reports = Vec::new();
     let min = orun::world(Vec2::new(0, orun::WIDTH - 1)).wpos_to_cpos();
     let keys: Vec<_> = (0..16)
         .flat_map(|y| (0..16).map(move |x| min + Vec2::new(x, y)))
@@ -136,14 +144,15 @@ fn main() {
         );
         hash.update(d);
     }
+    let hash = hash
+        .finalize()
+        .iter()
+        .map(|v| format!("{v:02x}"))
+        .collect::<String>();
     println!(
-        "seed={} chunks={} order=forward+reverse sha256={}",
+        "seed={} chunks={} order=forward+reverse sha256={hash} package={package}",
         orun::SEED,
-        keys.len(),
-        hash.finalize()
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect::<String>()
+        keys.len()
     );
     let blocked = district::crossing(false, |p| get(&grid, p)).expect("orchard detour");
     let mut changed = 0;
@@ -201,6 +210,9 @@ fn main() {
                 views.len(),
                 water::keys().len()
             );
+            if output.is_some() {
+                reports.push(report::capture(&grid, ov, &views, wet));
+            }
             for view in views {
                 println!(
                     "view={} eye={} target={} visible={} first={}",
@@ -255,5 +267,8 @@ fn main() {
             }
             verify_faults(&mut grid, ov);
         }
+    }
+    if let Some(path) = output {
+        report::save(&path, reports, hash, package);
     }
 }

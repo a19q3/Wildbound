@@ -35,6 +35,11 @@ pub struct Flow {
     pub spill: u32,
 }
 
+// Rates per round shared by the ledger and the offline district report.
+pub const INFLOW: u32 = 9;
+pub const LOW_BED_DEMAND: u32 = 2;
+pub fn spring(diverted: bool) -> Flow { split(INFLOW, diverted, LOW_BED_DEMAND) }
+
 pub fn split(inflow: u32, diverted: bool, demand: u32) -> Flow {
     let branch = if diverted { inflow / 3 } else { 0 };
     let crops = branch.min(demand);

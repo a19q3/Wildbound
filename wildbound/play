@@ -12,6 +12,7 @@ case "${1:-}" in
       --features wildbound-voxygen/simd,wildbound-voxygen/singleplayer,wildbound-voxygen/shaderc-from-source,wildbound-server-cli/default \
       --bin wildbound-server --bin wildbound --bin keeper_account ;;
  probe)
+    export ORUN_REPORT_PATH="${ORUN_REPORT_PATH:-$PWD/target/orun-evidence/orun/terrain.html}"
     exec cargo run --locked -p wildbound-world --bin orun_probe ;;
  account)
     unset ORUN_DATABASE

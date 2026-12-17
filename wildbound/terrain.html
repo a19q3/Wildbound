@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="zh-Hans">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Wildbound · Orun 水系与通行图</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#173a37;--muted:#596b60;--clay:#a94d2f;--paper:#faf7ec;--rule:#cccdbc;--aqua:#087c83;--mono:ui-monospace,"DejaVu Sans Mono",monospace}
+body{margin:0;background:#eeeddf;color:var(--ink);font:14px/1.5 system-ui,"Noto Sans CJK SC",sans-serif}
+main{max-width:1320px;margin:auto;padding:0 clamp(14px,3vw,46px) 28px}
+header,.row,nav,footer,.legend,.flags{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+header{border-bottom:1px solid var(--ink);padding:17px 0;text-transform:uppercase;letter-spacing:2px;font:12px var(--mono)}
+header strong{font:bold 16px Georgia,serif;letter-spacing:3px;display:flex;align-items:center;gap:11px}
+small,output{font:12px var(--mono);color:var(--muted)}
+h1{margin:0;font:700 clamp(26px,3vw,38px)/1.2 Georgia,"Noto Serif CJK SC",serif;letter-spacing:.02em}
+h1 i{font-weight:normal;color:var(--clay);margin-right:10px}
+nav{padding:22px 0}
+button{border:0;cursor:pointer;font:inherit;color:inherit;background:none}
+button:focus-visible{outline:3px solid #dc8e48;outline-offset:-3px}
+.flags{gap:10px}
+.flags button{display:flex;align-items:center;gap:10px;font-size:13px;padding:8px 12px;background:var(--paper);border:1px solid var(--rule)}
+.flags button:before{content:"";width:22px;height:12px;border:1px solid #839186;border-radius:12px;background:radial-gradient(circle at 6px 50%,#74877e 4px,transparent 4.5px)}
+.flags button[aria-pressed=true]{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.flags button[aria-pressed=true]:before{border-color:#beddcf;background:radial-gradient(circle at 16px 50%,#f9efd8 4px,transparent 4.5px)}
+section{display:grid;grid-template-columns:minmax(0,1.56fr) minmax(350px,1fr);border:1px solid var(--rule);background:var(--paper)}
+figure{position:relative;margin:0;background:#42675d;min-height:580px;overflow:hidden}
+figure>svg{position:absolute;inset:0;width:100%;height:100%}
+.legend{position:absolute;bottom:14px;left:14px;padding:8px 13px;background:#143632f2;color:#fffbe5;font-size:12px}
+.legend span:before{content:"";display:inline-block;width:19px;margin-right:6px;vertical-align:middle;border-top:3px solid var(--c)}
+.legend span:nth-child(3):before{border-top-style:dashed}
+figcaption{position:absolute;top:14px;left:14px;font:11px var(--mono);letter-spacing:1px;color:#fffbe5;background:#143632ed;padding:7px 10px}
+aside{padding:22px clamp(16px,2vw,30px)}
+h2{margin:0;font-size:18px;font-weight:650}
+#wet{color:var(--aqua)}
+#profile{display:block;width:100%;margin:10px 0 4px}
+#rates{font-size:13px;font-variant-numeric:tabular-nums;font-weight:600;color:var(--aqua);letter-spacing:.15px;margin:4px 0}
+#note{min-height:39px;color:var(--muted);font-size:13px;margin:2px 0 16px}
+.tabs{display:flex;gap:24px;border-bottom:1px solid var(--rule)}
+.tabs button{font-weight:650;font-size:15px;padding:7px 0;border-bottom:3px solid transparent}
+.tabs button[aria-pressed=true]{border-bottom-color:var(--clay);color:var(--clay)}
+#list button{text-align:left;width:100%;display:grid;grid-template-columns:62px minmax(0,1fr) auto;gap:6px;align-items:center;padding:8px 7px;border-bottom:1px solid #d9dbcb;font-size:13px}
+#list button:hover,#list button[aria-pressed=true]{background:#efe6cd}
+#list button[aria-pressed=true]{box-shadow:inset 3px 0 var(--clay)}
+#list b{font:12px var(--mono);color:var(--clay)}
+#list em{font:12px var(--mono);color:var(--ink)}
+#details{padding:13px 0 0;min-height:36px;color:var(--muted);font-size:12px}
+footer{margin-top:14px;font-size:12px;color:var(--muted)}
+footer code{white-space:normal;overflow-wrap:anywhere}
+@media(max-width:900px){section{grid-template-columns:1fr}figure{min-height:0;aspect-ratio:1.08}nav{padding:16px 0}.flags{gap:6px}.flags button{padding:7px 9px}.legend{bottom:6px;left:6px;gap:10px;padding:5px 9px;font-size:11px}figcaption{top:6px;left:6px}header{font-size:10px;letter-spacing:1px}header strong{font-size:14px}}
+@media(max-width:520px){.flags button{font-size:12px;padding:6px;gap:4px}figure{aspect-ratio:.98}header strong{letter-spacing:2px}header{gap:4px}header small{display:none}}
+</style>
+<main>
+<header>
+<strong><svg viewBox="0 0 36 30" width="34" height="30" fill="none" stroke="currentColor" stroke-width="2"><path d="m2 5 8 19L18 7l8 17 8-19M5 5h7m12 0h7"/><circle cx="18" cy="22" r="3" fill="#b85532" stroke="none"/></svg>WILDBOUND</strong>
+<span>ORUN / FIELD SURVEY &nbsp; 01</span><small id="seed"></small>
+</header>
+<nav>
+<h1><i>Orun</i> 水系与通行图</h1>
+<div class="flags">
+<button id="valve" aria-pressed="true">引水入田</button>
+<button id="stairs" aria-pressed="false">开放石阶</button>
+<button id="loaded" aria-pressed="true">满载通行</button>
+</div></nav>
+<section>
+<figure>
+<svg id="map" viewBox="28 55 400 400" preserveAspectRatio="xMidYMid slice" role="img" aria-label="七站通行路线、山泉和夜间花园视线图"></svg>
+<figcaption id="caption"></figcaption>
+<div class="legend"><span style="--c:#fceab2">主路</span><span style="--c:#79e5ec">水路</span><span style="--c:#ffa35d">捷径</span></div>
+</figure>
+<aside>
+<div class="row"><h2>山泉至低田</h2><output id="wet"></output></div>
+<svg id="profile" viewBox="0 0 400 114" role="img" aria-label="沿渠道的水头高度"></svg>
+<p id="rates"></p><p id="note"></p>
+<div class="tabs"><button id="walk" aria-pressed="true">实测路径</button><button id="view" aria-pressed="false">地标视线</button></div>
+<div id="list"></div><div id="details" aria-live="polite"></div>
+</aside>
+</section>
+<footer><span>原生体素采样 · 点击列表定位，切换开关对比地形。此图不修改存档。</span><code id="digest"></code></footer>
+</main>
+<script>
+const data=/*DATA*/null
+const el=id=>document.getElementById(id)
+const on=id=>el(id).getAttribute('aria-pressed')==='true'
+const set=(id,b)=>el(id).setAttribute('aria-pressed',String(b))
+const siteNames=['泵房','断拱','芦苇池','山泉','雾鞍','夜花园','环顶']
+const trails=[['A → Y','泵房至果园岔口'],['Y → B','岔口至断拱'],['B → C','断拱至芦苇池'],['C → D','芦苇池至山泉'],['D → E','山泉至雾鞍'],['E → F','雾鞍至夜花园'],['F → G','夜花园至环顶'],['G → B','环顶至断拱'],['G → Y','石阶下行'],['D → B','旧道回程']]
+const views={'arch':'断拱下的双鳍','pump-ring':'泵房东侧看高环','ring-roof':'环顶看红屋顶','pool-ridge':'芦苇池看裂脊','pump-garden':'泵房看夜花园','pool-garden':'芦苇池看夜花园','before-bend':'转弯前看夜花园','after-bend':'转弯后看夜花园'}
+const colors=[[0,45,93,99],[3,140,152,116],[16,99,138,102],[28,71,119,86],[45,126,144,100],[64,181,168,120],[85,219,210,164]]
+const rasters=new Map()
+function relief(state){
+  if(rasters.has(state))return rasters.get(state)
+  const canvas=document.createElement('canvas')
+  canvas.width=canvas.height=256
+  const ctx=canvas.getContext('2d'),pic=ctx.createImageData(256,256)
+  const h=state.heights.match(/../g).map(s=>parseInt(s,16))
+  for(let i=0;i<h.length;i++){
+    const z=h[i],j=Math.max(1,colors.findIndex(c=>c[0]>=z)),a=colors[j-1],b=colors[j],t=(z-a[0])/(b[0]-a[0])
+    const slope=((h[i-1]??z)+(h[i-256]??z)-(h[i+1]??z)-(h[i+256]??z))
+    const shade=Math.min(35,Math.max(-48,slope*4))-(z>0&&Math.floor(z/5)!==Math.floor((h[i-1]??z)/5)?10:0)
+    for(let k=0;k<3;k++)pic.data[4*i+k]=a[k+1]+t*(b[k+1]-a[k+1])+shade
+    pic.data[4*i+3]=255
+  }
+  ctx.putImageData(pic,0,0)
+  const image=canvas.toDataURL()
+  rasters.set(state,image)
+  return image
+}
+const points=path=>path.map(p=>p.slice(0,2).join(',')).join(' ')
+const poly=(path,color,width,dash='')=>'<polyline points="'+points(path)+'" stroke="'+color+'" stroke-width="'+width+'" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="'+dash+'"/>'
+const text=(x,y,name,size=9,anchor='middle')=>'<text x="'+x+'" y="'+y+'" text-anchor="'+anchor+'" fill="#fff8db" font-size="'+size+'" font-weight="650" stroke="#193d36" stroke-width="2.5" paint-order="stroke">'+name+'</text>'
+let focusRow=-1
+function draw(){
+  const state=data.states.find(s=>s.open===on('valve')&&s.stairs===on('stairs'))
+  const routes=state.routes[Number(on('loaded'))],rays=state.rays,survey=on('view')
+  const map=el('map'),size=map.getBoundingClientRect(),unit=Math.min(size.width/383,size.height/389)
+  const w=size.width/unit,h=size.height/unit,x=230-w/2,y=263-h/2
+  map.setAttribute('viewBox',[x,y,w,h].join(' '))
+  let scene='<defs><pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse"><path d="M32 0H0V32" fill="none" stroke="#d9edd1" stroke-opacity=".23" stroke-width=".5"/></pattern></defs>'
+  scene+='<image href="'+relief(state)+'" width="512" height="512"/><rect width="512" height="512" fill="url(#grid)"/>'
+  for(const [a,b] of state.flooded)scene+='<rect x="'+(a-.5)+'" y="'+(b-.5)+'" width="1.3" height="1.3" fill="#48bac6"/>'
+  scene+=poly(state.channel,'#1e4844',3.7)+poly(state.channel,state.open?'#79e5ec':'#e0ab7f',2,state.open?'':'2 3')
+  routes.forEach((r,i)=>{
+    const short=i>=8
+    scene+=poly(r.path,'#254939',short?3.8:3.5)+poly(r.path,short?'#ffa35d':'#fceab2',short?2.3:1.7,short?'4 3':'')
+  })
+  if(survey){
+    const ray=rays[Math.max(0,focusRow)]
+    scene+=poly([ray.eye,ray.target],'#fffbe1',1.4,'3 3')+poly([ray.eye,ray.hit],ray.visible?'#8efff5':'#ff915e',2.5)
+    scene+='<circle cx="'+ray.hit[0]+'" cy="'+ray.hit[1]+'" r="8" fill="none" stroke="white" stroke-width="1.5"/>'
+  }else if(focusRow>=0)scene+=poly(routes[focusRow].path,'#ef753a',4)+poly(routes[focusRow].path,'#fff7ce',1)
+  for(let i=0;i<7;i++){
+    const [,a,b,z]=data.sites[i],left=[0,1,5,6].includes(i),tx=a+(left?-12:12)
+    scene+='<circle cx="'+a+'" cy="'+b+'" r="7.6" stroke="#fff5d9" stroke-width="1.2" fill="'+(i===0||i===3?'#a64d2e':'#163d37')+'"/>'
+    scene+=text(a,b+2.8,'ABCDEFG'[i],7.5)+text(tx,b+3,siteNames[i],9,left?'end':'start')
+  }
+  if(survey){
+    const r=rays[Math.max(0,focusRow)],a=r.hit[0],b=r.hit[1]
+    scene+='<circle cx="'+a+'" cy="'+b+'" r="3.8" fill="'+(r.visible?'#057780':'#bc442a')+'" stroke="#fff" stroke-width="1.2"/>'
+    if(!r.visible)scene+=poly([[a-1.4,b-1.4],[a+1.4,b+1.4]],'#fff',1)+poly([[a-1.4,b+1.4],[a+1.4,b-1.4]],'#fff',1)
+  }
+  scene+=text(104,372,'Y',7)
+  scene+=text(x+w-22,y+20,'N',8)+'<path d="M'+(x+w-22)+' '+(y+24)+'l-5 15 5-4 5 4z" fill="#fff7dd"/>'
+  scene+=poly([[x+w-73,y+h-15],[x+w-23,y+h-15]],'#fff7dd',1.8)+text(x+w-48,y+h-20,'50 m',7.5)
+  map.innerHTML=scene
+  const length=state.channel.length-1, profile=state.channel.map((p,i)=>[15+369*i/length,87-3.1*(p[2]-24)])
+  const tone=state.open?'#077b86':'#a45d36'
+  el('profile').innerHTML='<g font-size="11" font-family="monospace" fill="#435c50"><path d="M15 31H384 M15 87H384" stroke="#afbcab" stroke-dasharray="3 4"/><polygon points="15,87 '+points(profile)+' 384,87" fill="'+tone+'" opacity=".12"/>'+poly(profile,tone,2.3)+'<text x="15" y="20">D · 42 m</text><text x="384" y="74" text-anchor="end">A · 24 m</text><text x="15" y="104">0 m</text><text x="384" y="104" text-anchor="end">'+length+' m</text></g>'
+  el('caption').textContent='ORUN  /  '+(state.open?'DIVERTED':'CLOSED')+'  /  '+(on('loaded')?'3 m':'2 m')
+  el('wet').textContent='渠内含水体素 '+state.wet
+  el('rates').textContent='每轮流入 '+state.inflow+'　冲洗 '+state.wash+'　灌溉 '+state.crops+'　溢流 '+state.spill
+  el('note').textContent=state.open?'山泉分流至低田，旧道排干。芦苇池比农田低 3 米，仍需搬运或抽水。':'低田支渠干涸，旧道积水。可经芦苇池往返断拱与泉口。'
+  const rows=survey?rays.map((r,i)=>['0'+(i+1),views[r.id],r.visible?'可见':'遮挡']):routes.map((r,i)=>{
+    const [tag,title]=trails[i===8&&!state.stairs?9:i]
+    return [tag,title,(r.mm/1000).toFixed(1)+' m']
+  })
+  const list=el('list')
+  if(list.childElementCount!==rows.length)list.replaceChildren(...rows.map((_,i)=>{
+    const b=document.createElement('button')
+    b.onclick=()=>{focusRow=focusRow===i&&!survey?-1:i;draw()}
+    return b
+  }))
+  rows.forEach(([tag,title,value],i)=>{
+    const b=list.children[i]
+    b.setAttribute('aria-pressed',String(i===focusRow))
+    b.innerHTML='<b>'+tag+'</b><span>'+title+'</span><em>'+value+'</em>'
+  })
+  const details=el('details')
+  if(survey){
+    const r=rays[Math.max(0,focusRow)]
+    details.textContent='观察点 ('+r.eye.join(', ')+') · 首次命中 ('+r.hit.join(', ')+')'
+  }else if(focusRow>=0){
+    const path=routes[focusRow].path,alt=path.map(p=>p[2])
+    details.textContent='高度 '+Math.min(...alt)+'–'+Math.max(...alt)+' m · '+(path.length-1)+' 步 · 净高 '+(on('loaded')?3:2)+' m'
+  }else details.textContent='覆盖 '+data.chunks+' 个可变区块 · 渠道总落差 18 m'
+}
+for(const id of ['valve','stairs','loaded'])el(id).onclick=()=>{
+  set(id,!on(id));focusRow=on('view')?0:-1;draw()
+}
+for(const id of ['walk','view'])el(id).onclick=()=>{
+  set('walk',id==='walk');set('view',id==='view');focusRow=id==='view'?0:-1;draw()
+}
+el('seed').textContent='SEED '+data.seed+'  /  V'+data.version
+el('digest').textContent='SHA256 '+data.hash.slice(0,16)+'  ·  PKG '+data.package.slice(0,16)
+el('digest').title=data.hash+' / '+data.package
+new ResizeObserver(draw).observe(el('map'))
+draw()
+</script>
+</html>
