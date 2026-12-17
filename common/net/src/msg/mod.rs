@@ -41,3 +41,22 @@ pub enum OrunInviteResult {
     Full,
     Denied,
 }
+
+/// The room wire version can change independently of the terrain package,
+/// stored receipts and the digest of a pending command.
+pub fn orun_profile(campaign: String) -> common::orun::Profile {
+    common::orun::Profile {
+        protocol: 3,
+        ..common::orun::Profile::new(campaign)
+    }
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum OrunStatus {
+    #[default]
+    Recovering,
+    Active,
+    HostAway {
+        seconds: u8,
+    },
+}

@@ -14,7 +14,7 @@ use common::{
     uuid::Uuid,
     vol::ReadVol,
 };
-use common_net::msg::{OrunInvite, OrunInviteResult, ServerGeneral};
+use common_net::msg::{OrunInvite, OrunInviteResult, OrunStatus, ServerGeneral};
 use common_state::State;
 use ledger::Phase;
 use parking_lot::Mutex;
@@ -30,6 +30,12 @@ use vek::Vec3;
 use worker::{Completion, Job, LEASE};
 use world::orun as district;
 
+#[derive(Default)]
+struct Published {
+    state: Option<Snapshot>,
+    status: Option<OrunStatus>,
+}
+
 struct Session {
     profile: Profile,
     host: Uuid,
@@ -40,7 +46,7 @@ struct Session {
     done: Mutex<Receiver<Completion>>,
     worker: Option<thread::JoinHandle<()>>,
     state: Snapshot,
-    sent: HashMap<Entity, Snapshot>,
+    sent: HashMap<Entity, Published>,
     acknowledgements: Vec<(Entity, Uuid, Receipt)>,
     online: bool,
     phase: Option<Phase>,
@@ -89,12 +95,24 @@ impl Session {
         }
     }
 
-    fn live(&self) -> bool {
-        self.published
-            && self.phase == Some(Phase::Active)
-            && self.online
-            && Instant::now() < self.valid_until
+    fn status(&self, now: Instant) -> OrunStatus {
+        if !self.published || now >= self.valid_until {
+            return OrunStatus::Recovering;
+        }
+        match self.phase {
+            Some(Phase::Active) if self.online => OrunStatus::Active,
+            Some(Phase::Grace(remaining)) if !self.online => {
+                // Start at the observed pulse, never the time it left the queue.
+                let deadline = self.valid_until - LEASE + remaining;
+                let left = deadline.saturating_duration_since(now);
+                let seconds = left.as_millis().div_ceil(1000).min(90) as u8;
+                OrunStatus::HostAway { seconds }
+            },
+            _ => OrunStatus::Recovering,
+        }
     }
+
+    fn live(&self) -> bool { self.status(Instant::now()) == OrunStatus::Active }
 
     /// Ordinary commits and a recovered baseline must change exactly the
     /// same loaded blocks before the next collision/route check.
@@ -165,7 +183,7 @@ impl Room {
         {
             return Err(Other("Invalid campaign name".into()));
         }
-        let profile = Profile::new(campaign);
+        let profile = common_net::msg::orun_profile(campaign);
         let host = std::env::var("ORUN_HOST_ID")
             .ok()
             .and_then(|s| s.parse::<Uuid>().ok())
@@ -257,7 +275,13 @@ impl Room {
                 }),
             }))
         };
-        if !r.live() || !self.admitted(actor) {
+        if !r.live() {
+            // Only publish() can send a new status. Never include a
+            // half-applied snapshot in a rejection. The player journal
+            // keeps the original command until the room is active again.
+            return;
+        }
+        if !self.admitted(actor) {
             return reject(Outcome::Unavailable);
         }
         let eye = position + Vec3::unit_z();
@@ -406,13 +430,10 @@ impl Room {
         let ecs = state.ecs();
         let terrain = state.terrain();
         if r.water_dirty {
-            if !r.channel.matches(&terrain, r.state.diverted) {
-                if tick % 30 == 0 {
-                    error!(tick, "waiting for committed Orun channel blocks");
-                }
-                return;
+            r.water_dirty = !r.channel.matches(&terrain, r.state.diverted);
+            if r.water_dirty && tick % 30 == 0 {
+                error!(tick, "waiting for committed Orun channel blocks");
             }
-            r.water_dirty = false;
         }
         let tree = orun::world(orun::TREE);
         let loaded = [tree, tree + vek::Vec2::unit_y()]
@@ -422,8 +443,7 @@ impl Room {
             r.state.route_mm = None;
             r.dirty = true;
         }
-        if loaded && r.dirty && tick % 5 == 0 || loaded && r.dirty && !r.acknowledgements.is_empty()
-        {
+        if loaded && r.dirty && (tick % 5 == 0 || !r.acknowledgements.is_empty()) {
             let start = Instant::now();
             let mut complete = true;
             district::tree_voxels(|p, b| {
@@ -448,10 +468,8 @@ impl Room {
         let clients = ecs.read_storage::<Client>();
         r.sent
             .retain(|e, _| clients.contains(*e) && presences.contains(*e));
-        if loaded && r.dirty || r.phase.is_none() || Instant::now() >= r.valid_until {
-            return;
-        }
-        r.published = true;
+        r.published = !r.water_dirty && !(loaded && r.dirty);
+        let status = r.status(Instant::now());
         for (e, c, p, _, pos) in
             (&ecs.entities(), &clients, &players, &presences, &positions).join()
         {
@@ -465,14 +483,22 @@ impl Room {
                     "orun position"
                 );
             }
-            if r.sent.get(&e) != Some(&r.state) {
+            let last = r.sent.entry(e).or_default();
+            if status != OrunStatus::Recovering && last.state != Some(r.state) {
                 c.send_fallible(ServerGeneral::Orun(Update {
                     state: r.state,
                     can_divert: p.uuid() == r.host,
                     receipt: None,
                 }));
-                r.sent.insert(e, r.state);
+                last.state = Some(r.state);
             }
+            if last.status != Some(status) {
+                c.send_fallible(ServerGeneral::OrunStatus(status));
+                last.status = Some(status);
+            }
+        }
+        if status == OrunStatus::Recovering {
+            return;
         }
         for (entity, actor, ack) in r.acknowledgements.drain(..) {
             if let Some(client) = clients.get(entity)

@@ -1705,7 +1705,15 @@ impl Hud {
                         .graphics_for(self.ids.orchard_paper)
                         .set(self.ids.orchard_water, ui_widgets);
                     if let Some(status) = feedback {
-                        Text::new(&i18n.get_msg(orun::label(status)))
+                        let key = orun::label(status);
+                        let message = match status {
+                            client::orun::Feedback::HostAway(seconds) => i18n.get_msg_ctx(
+                                key,
+                                &i18n::fluent_args! { "seconds" => i32::from(seconds) },
+                            ),
+                            _ => i18n.get_msg(key),
+                        };
+                        Text::new(&message)
                             .font_id(self.fonts.cyri.conrod_id)
                             .font_size(self.fonts.cyri.scale(13))
                             .color(Color::Rgba(0.55, 0.23, 0.12, 1.))
@@ -1746,6 +1754,17 @@ impl Hud {
                             .down_from(self.ids.orchard_paper, 8.)
                             .set(self.ids.orchard_prompt, ui_widgets);
                     }
+                } else if client.server_info().orun.is_some()
+                    && client.orun.is_none()
+                    && !self.show.map
+                    && !self.show.bag
+                {
+                    Text::new(&i18n.get_msg("orun-syncing"))
+                        .font_id(self.fonts.cyri.conrod_id)
+                        .font_size(self.fonts.cyri.scale(14))
+                        .color(TEXT_COLOR)
+                        .top_left_with_margins_on(ui_widgets.window, 38., 26.)
+                        .set(self.ids.orchard_feedback, ui_widgets);
                 }
 
                 // Death Frame

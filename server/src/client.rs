@@ -119,6 +119,7 @@ impl Client {
                     | ServerGeneral::ExitInGameSuccess
                     | ServerGeneral::Orun(_)
                     | ServerGeneral::OrunInvite(_, _)
+                    | ServerGeneral::OrunStatus(_)
                     | ServerGeneral::InventoryUpdate(_, _)
                     | ServerGeneral::SetViewDistance(_)
                     | ServerGeneral::SiteEconomy(_)
@@ -193,6 +194,7 @@ impl Client {
                     | ServerGeneral::ExitInGameSuccess
                     | ServerGeneral::Orun(_)
                     | ServerGeneral::OrunInvite(_, _)
+                    | ServerGeneral::OrunStatus(_)
                     | ServerGeneral::InventoryUpdate(_, _)
                     | ServerGeneral::GroupInventoryUpdate(_, _)
                     | ServerGeneral::Dialogue(_, _)

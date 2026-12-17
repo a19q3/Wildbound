@@ -322,6 +322,19 @@ mod tests {
         room.publish(&state, 5);
         let restored = room.0.as_ref().unwrap();
         assert!(restored.published);
+        use common_net::msg::OrunStatus;
+        let sent = restored.valid_until - LEASE;
+        let OrunStatus::HostAway { seconds } = restored.status(sent) else {
+            panic!("missing grace countdown")
+        };
+        assert!((1..=90).contains(&seconds));
+        assert_eq!(
+            restored.status(sent + Duration::from_secs(2)),
+            OrunStatus::HostAway {
+                seconds: seconds.saturating_sub(2)
+            }
+        );
+        assert_eq!(restored.status(sent + LEASE), OrunStatus::Recovering);
         assert!(restored.channel.matches(&state.terrain(), true));
         assert_eq!(restored.state.route_mm, Some(26000));
         assert_eq!(route(true), Some(26000));

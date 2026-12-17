@@ -5,6 +5,8 @@ use common::orun::Outcome;
 
 pub(super) fn label(feedback: Feedback) -> &'static str {
     match feedback {
+        Feedback::HostAway(_) => "orun-host-away",
+        Feedback::RoomRecovering => "orun-room-recovering",
         Feedback::Syncing => "orun-syncing",
         Feedback::Sending => "orun-sending",
         Feedback::Recovering => "orun-recovering",

@@ -43,3 +43,7 @@ orun-visitor-allowed = { $name } 现在可以用 JoyID 登录加入了。请告�
 orun-visitor-full = 三个访客名额已用完。
 orun-visitor-retry = 未能确认加入权限，请检查房间状态后重试。
 orun-visitor-again = 重新查找
+orun-host-away = 房主离线 · 房间将在 { $seconds } 秒后关闭
+orun-room-recovering = 正在恢复房间，操作已暂停
+orun-room-mismatch = Orun 版本不兼容。请将客户端和服务器更新到同一版本。
+orun-room-campaign = 你选择的存档与房主不同。请使用房主的 ORUN_CAMPAIGN 设置重新启动游戏。

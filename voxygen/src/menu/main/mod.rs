@@ -227,17 +227,26 @@ impl PlayState for MainMenuState {
                 Some(InitOutMsg::Done(Err(e))) => {
                     self.init = InitState::None;
                     error!(?e, "Client Init failed raw error");
+                    let room_mismatch = matches!(
+                        &e,
+                        InitError::ClientError {
+                            error: client::Error::OrunCampaign | client::Error::OrunMismatch,
+                            ..
+                        }
+                    );
                     let e = get_client_init_msg_error(e, &global_state.i18n);
                     // Log error for possible additional use later or in case that the error
                     // displayed is cut of.
                     error!(?e, "Client Init failed");
-                    global_state.info_message = Some(
+                    global_state.info_message = Some(if room_mismatch {
+                        e
+                    } else {
                         localized_strings
                             .get_msg_ctx("main-login-client_init_failed", &i18n::fluent_args! {
                                 "init_fail_reason" => e
                             })
-                            .into_owned(),
-                    );
+                            .into_owned()
+                    });
                 },
                 Some(InitOutMsg::RequestCredentials) => {
                     self.main_menu_ui.credentials_prompt();
@@ -582,6 +591,8 @@ pub(crate) fn get_client_msg_error(
             .into(),
         Error::ServerTimeout => localization.get_msg("main-login-timeout").into(),
         Error::ServerShutdown => localization.get_msg("main-login-server_shut_down").into(),
+        Error::OrunCampaign => localization.get_msg("orun-room-campaign").into(),
+        Error::OrunMismatch => localization.get_msg("orun-room-mismatch").into(),
         Error::NotOnWhitelist => localization.get_msg("main-login-not_on_whitelist").into(),
         Error::Banned(ban_info) => if let Some(end_time) = ban_info
             .until

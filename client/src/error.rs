@@ -14,6 +14,8 @@ pub enum Error {
     ServerShutdown,
     TooManyPlayers,
     NotOnWhitelist,
+    OrunMismatch,
+    OrunCampaign,
     AuthErr(String),
     AuthServerNotTrusted,
     CredentialsNotProvided,

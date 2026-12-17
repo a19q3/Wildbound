@@ -9,7 +9,7 @@ use common::{
     terrain::{BlockKind, CoordinateConversions},
     uuid::Uuid,
 };
-use common_net::msg::ClientGeneral;
+use common_net::msg::{ClientGeneral, OrunStatus, orun_profile};
 pub use invitation::{Invitation, InviteAction};
 use std::{
     fs, io,
@@ -20,9 +20,30 @@ use tempfile::NamedTempFile;
 use tracing::{info, warn};
 use vek::{Vec2, Vec3};
 
+/// Check the exact local profile before asking the player to sign in.
+pub(crate) fn check_profile(
+    advertised: Option<&Profile>,
+    campaign: &str,
+    selected: Option<String>,
+) -> Result<Option<Profile>, crate::Error> {
+    let Some(remote) = advertised else {
+        return Ok(None);
+    };
+    let local = orun_profile(campaign.to_owned());
+    if &local != remote {
+        return Err(crate::Error::OrunMismatch);
+    }
+    if selected.is_some_and(|name| name != campaign) {
+        return Err(crate::Error::OrunCampaign);
+    }
+    Ok(Some(local))
+}
+
 #[derive(Clone, Copy, Debug)]
 pub enum Feedback {
     Syncing,
+    RoomRecovering,
+    HostAway(u8),
     Sending,
     Recovering,
     Storage,
@@ -46,8 +67,8 @@ impl Pending {
         }
     }
 
-    fn poll(&mut self, now: Instant) -> Option<Command> {
-        if now < self.due {
+    fn poll(&mut self, now: Instant, room: OrunStatus) -> Option<Command> {
+        if room != OrunStatus::Active || now < self.due {
             return None;
         }
         self.recovering |= self.backoff > Duration::from_millis(750);
@@ -213,6 +234,11 @@ impl Client {
     }
 
     pub fn orun_feedback(&self) -> Option<Feedback> {
+        match self.orun_status {
+            OrunStatus::HostAway { seconds } => return Some(Feedback::HostAway(seconds)),
+            OrunStatus::Recovering => return Some(Feedback::RoomRecovering),
+            OrunStatus::Active => {},
+        }
         if self.orun_storage_error.is_some() {
             return Some(Feedback::Storage);
         }
@@ -245,7 +271,10 @@ impl Client {
         } else {
             return false;
         };
-        if !self.orun_ready() || self.orun_storage_error.is_some() {
+        if self.orun_status != OrunStatus::Active
+            || !self.orun_ready()
+            || self.orun_storage_error.is_some()
+        {
             return true;
         }
         let Some(journal) = &mut self.orun_journal else {
@@ -329,7 +358,7 @@ impl Client {
         }
         if let Some(journal) = &mut self.orun_journal
             && let Some(pending) = &mut journal.pending
-            && let Some(command) = pending.poll(now)
+            && let Some(command) = pending.poll(now, self.orun_status)
         {
             if journal.trace {
                 info!(id=%command.id,expected=command.expected,intent=?command.intent,retry=pending.recovering,"orun input");
@@ -354,6 +383,31 @@ mod tests {
     }
 
     #[test]
+    fn room_protocol_and_ticket_scope_are_checked_before_sign_in() {
+        let profile = orun_profile("pool".into());
+        let mut old = Profile::new("pool".into());
+        assert_eq!(old.package, profile.package);
+        assert_ne!(old.protocol, profile.protocol);
+        assert!(check_profile(Some(&old), "pool", None).is_err());
+        old.protocol = profile.protocol;
+        old.package[0] ^= 1;
+        assert!(check_profile(Some(&old), "pool", None).is_err());
+        assert!(matches!(
+            check_profile(Some(&profile), "pool", Some("arch".into())),
+            Err(crate::Error::OrunCampaign)
+        ));
+        assert!(matches!(
+            check_profile(Some(&profile), "arch", Some("pool".into())),
+            Err(crate::Error::OrunMismatch)
+        ));
+        assert_eq!(
+            check_profile(Some(&profile), "pool", None).unwrap(),
+            Some(profile)
+        );
+        assert!(check_profile(None, "sandbox", None).unwrap().is_none());
+    }
+
+    #[test]
     fn reconnect_recovers_only_the_original_players_command() {
         let root = tempfile::tempdir().unwrap();
         let profile = Profile::new("first".into());
@@ -362,7 +416,12 @@ mod tests {
         let open = |profile: &Profile, actor| Journal::open(root.path(), profile, actor, now);
         let mut journal = open(&profile, actor).unwrap();
         journal.stage(Intent::FellOrchardTree, 0, now).unwrap();
-        let original = journal.pending.as_mut().unwrap().poll(now).unwrap();
+        let original = journal
+            .pending
+            .as_mut()
+            .unwrap()
+            .poll(now, OrunStatus::Active)
+            .unwrap();
         drop(journal);
         assert!(open(&profile, other).unwrap().pending.is_none());
         assert!(
@@ -376,7 +435,14 @@ mod tests {
         assert!(open(&mismatch, actor).is_err());
         let mut restored = open(&profile, actor).unwrap();
         assert!(matches!(restored.status(now), Some(Feedback::Recovering)));
-        assert_eq!(restored.pending.as_mut().unwrap().poll(now), Some(original));
+        assert_eq!(
+            restored
+                .pending
+                .as_mut()
+                .unwrap()
+                .poll(now, OrunStatus::Active),
+            Some(original)
+        );
         restored
             .acknowledge(reply(original, Outcome::Felled, true), now)
             .unwrap();
@@ -386,6 +452,25 @@ mod tests {
         ));
         assert!(restored.status(now + Duration::from_secs(5)).is_none());
         assert!(open(&profile, actor).unwrap().pending.is_none());
+    }
+
+    #[test]
+    fn host_absence_and_recovery_pause_even_a_due_retry() {
+        let now = Instant::now();
+        let command = Command {
+            id: Uuid::new_v4(),
+            expected: 8,
+            intent: Intent::FellOrchardTree,
+        };
+        let mut pending = Pending::new(command, now, true);
+        for seconds in (0..=90).rev() {
+            let at = now + Duration::from_secs(90 - u64::from(seconds));
+            assert!(pending.poll(at, OrunStatus::HostAway { seconds }).is_none());
+        }
+        let restored = now + Duration::from_secs(100);
+        assert!(pending.poll(restored, OrunStatus::Recovering).is_none());
+        assert_eq!(pending.poll(restored, OrunStatus::Active), Some(command));
+        assert!(pending.poll(restored, OrunStatus::Active).is_none());
     }
 
     #[test]
@@ -400,7 +485,12 @@ mod tests {
         )
         .unwrap();
         j.stage(Intent::FellOrchardTree, 8, now).unwrap();
-        let first = j.pending.as_mut().unwrap().poll(now).unwrap();
+        let first = j
+            .pending
+            .as_mut()
+            .unwrap()
+            .poll(now, OrunStatus::Active)
+            .unwrap();
         for n in 0..50 {
             j.stage(Intent::SetSluice { diverted: true }, 9, now)
                 .unwrap();
@@ -408,7 +498,7 @@ mod tests {
                 j.pending
                     .as_mut()
                     .unwrap()
-                    .poll(now + Duration::from_millis(n)),
+                    .poll(now + Duration::from_millis(n), OrunStatus::Active),
                 None
             );
         }
@@ -423,14 +513,22 @@ mod tests {
             assert_eq!(j.read().unwrap(), Some(first));
             time += Duration::from_millis(interval);
             let p = j.pending.as_mut().unwrap();
-            assert!(p.poll(time - Duration::from_millis(1)).is_none());
-            assert_eq!(p.poll(time), Some(first));
+            assert!(
+                p.poll(time - Duration::from_millis(1), OrunStatus::Active)
+                    .is_none()
+            );
+            assert_eq!(p.poll(time, OrunStatus::Active), Some(first));
         }
         j.acknowledge(reply(first, Outcome::Stale, false), time)
             .unwrap();
         j.stage(Intent::SetSluice { diverted: true }, 9, time)
             .unwrap();
-        let second = j.pending.as_mut().unwrap().poll(time).unwrap();
+        let second = j
+            .pending
+            .as_mut()
+            .unwrap()
+            .poll(time, OrunStatus::Active)
+            .unwrap();
         assert_ne!(second.id, first.id);
         assert_eq!(second.expected, 9);
         j.acknowledge(reply(first, Outcome::Stale, true), time)

@@ -43,3 +43,7 @@ orun-visitor-allowed = { $name } can now join with JoyID. Tell them the room is 
 orun-visitor-full = All three visitor slots are reserved.
 orun-visitor-retry = Could not confirm access. Check the room and try again.
 orun-visitor-again = New search
+orun-host-away = Host away · Room closes in { $seconds }s
+orun-room-recovering = Restoring the room… Edits paused
+orun-room-mismatch = This room uses an incompatible Orun build. Update the client and server together.
+orun-room-campaign = You selected a different campaign. Restart the game with the host’s ORUN_CAMPAIGN setting.

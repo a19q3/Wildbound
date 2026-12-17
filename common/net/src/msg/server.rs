@@ -236,6 +236,7 @@ pub enum ServerGeneral {
     SetPlayerRole(Option<AdminRole>),
     Gizmos(Vec<Gizmos>),
     OrunInvite(super::OrunInvite, super::OrunInviteResult),
+    OrunStatus(super::OrunStatus),
 }
 
 impl ServerGeneral {
@@ -370,6 +371,7 @@ impl ServerMsg {
                         | ServerGeneral::ExitInGameSuccess
                         | ServerGeneral::Orun(_)
                         | ServerGeneral::OrunInvite(_, _)
+                        | ServerGeneral::OrunStatus(_)
                         | ServerGeneral::InventoryUpdate(_, _)
                         | ServerGeneral::GroupInventoryUpdate(_, _)
                         | ServerGeneral::Dialogue(_, _)
