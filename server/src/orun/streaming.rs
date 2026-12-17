@@ -358,3 +358,38 @@ fn client_checks_cover_regeneration_and_detect_incomplete_native_updates() {
         }
     }
 }
+
+#[test]
+fn orchard_plan_detects_bad_support_and_headroom_beyond_the_crown() {
+    use common_net::msg::orun::Layer;
+    let checks = super::checks::build();
+    for felled in [false, true] {
+        let overlay = Overlay {
+            felled,
+            ..Default::default()
+        };
+        for offset in [-12, 14] {
+            let point =
+                orun::world(orun::TREE + Vec2::unit_y() * offset).with_z(orun::TRUNK_HEIGHT);
+            let key = point.xy().wpos_to_cpos();
+            let check = checks
+                .iter()
+                .find(|c| c.key == key && c.layer == Layer::Orchard)
+                .unwrap();
+            let origin = key.cpos_to_wpos().with_z(0);
+            let mut peer = district::generate(key, overlay).unwrap();
+            let support = point - origin - Vec3::unit_z();
+            let block = *peer.get(support).unwrap();
+            assert!(block.is_solid());
+            let index = usize::from(felled);
+            assert!(check.matches(&peer, index));
+            peer.set(support, Block::empty()).unwrap();
+            assert!(!check.matches(&peer, index), "missing support {point:?}");
+            peer.set(support, block).unwrap();
+            assert!(check.matches(&peer, index));
+            let ceiling = point - origin + Vec3::unit_z() * 2;
+            peer.set(ceiling, block).unwrap();
+            assert!(!check.matches(&peer, index), "blocked headroom {point:?}");
+        }
+    }
+}

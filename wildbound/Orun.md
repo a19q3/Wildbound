@@ -8,11 +8,30 @@ A publication check samples the inside of each channel cell and the faces on eit
 
 ## Terrain recovery
 
-Room protocol 6 sends a verification plan on entry and after ledger recovery. For the version 4 map it covers 22 sets of cells in 18 chunks and takes 4,676 bytes before transport compression. Each settlement snapshot selects the expected SHA-256 digest for each set. These chunks use lossless terrain encoding so the client can check paint as well as collision. All changes still arrive through native block or chunk messages.
+Room protocol 6 sends a verification plan on entry and after ledger recovery. For the version 4 map it covers 22 sets of cells in 18 chunks and takes 5,522 bytes before transport compression. Each settlement snapshot selects the expected SHA-256 digest for each set. These chunks use lossless terrain encoding so the client can check paint as well as collision. All changes still arrive through native block or chunk messages.
 
 A mismatch pauses new settlement edits. Normal block updates have 400 ms to catch up. If a nearby loaded chunk is still wrong, the client requests it again. One repair can use one of the two request slots per tick, subject to the usual limit of twelve pending chunks. A failed request can retry after three seconds. Unloaded chunks use normal streaming. At the orchard both sides of the crossing and the route must be available. Operating the spring requires its handle and all nearby loaded reaches to match.
 
 Enable `ORUN_TRACE=1` with `RUST_LOG=warn,wildbound_client=info` on each Voxygen client. The `orun client orchard` entry records the local tick, role, campaign epoch, revision, tree state, shared timber and server route. The `visible=true` transition means both native chunks match the snapshot and the server has measured the route. It checks local terrain data before rendering. Use the two client windows to confirm the rendered scene. The `visible=false` transition also occurs when the crossing leaves the verification radius. Check the server unload trace separately. The `orun terrain refresh` entry identifies a requested replacement.
+
+## Two players at the orchard
+
+The crossing occupies chunks (35, 35) and (35, 36). Both peers verify the trunk, crown, support blocks, headroom and diagonal corners along the original detour and the shortcut. The room also checks the loaded blocks when a chunk is replaced without an intervening unload. While either half is missing, the room clears the distance. When both halves are loaded but inconsistent, it pauses settlement actions until the correct terrain is present.
+
+Run the following from the checkout with a disposable PostgreSQL database. Use a local connection string for your own installation.
+
+```sh
+ORUN_TEST_DATABASE='host=/var/run/postgresql dbname=wildbound_test_orun' \
+  ./wildbound/play crossing
+```
+
+This test starts at the room boundary after admission. Two test players use separate loopback TCP connections, game streams, terrain streams and local terrain grids. Both submit a final cut at revision zero. The fixture processes the visitor first and includes an in-flight retry. It drops the visitor before acknowledgement, then checks the host's stale result, the visitor's replay, a full unload, regeneration, a damaged replacement and a second room epoch. It queries PostgreSQL for a single edit, one timber, two receipts and two chunk revisions.
+
+Each successful run writes a new JSON file in `target/orun-evidence/orun/crossing/`. The report identifies the build, seed, package, commands in server receive order, peer observations and database totals. `publish_us` measures the room publication that opens the route. Full tick timings come from the dedicated server.
+
+For a live check, use a fresh campaign and two separate JoyID accounts. Start the debug server with `ORUN_TEST_DROP_GUEST=1` and tracing enabled. Both players should see 31.796 m before cutting. Have both players use Interact at the standing tree. The fault fires only if a visitor wins. Look for `orun fault: disconnect visitor before ack`. Keep the host online and reconnect the visitor with the original player directory. Compare the original command ID with the replayed `orun receipt` on the visitor. A server `orun receipt queued` event only confirms that the send was queued.
+
+Walk both characters through the opening. Move far enough away for `orun chunk unloaded` to appear for both keys on the server. Return and check for both `orun chunk restored` events. Shut down normally, reopen the same campaign and repeat the crossing. Both players should see one timber and a 26 m route after each return. Save both clients' traces and the server's `orun tick` and `orun route` records with the screenshots. The loopback exercise does not cover sign-in, walking, streaming distance or rendering.
 
 ## Broken Arch
 

@@ -163,6 +163,7 @@ impl<'a> System<'a> for Sys {
                 world::orun::restore(key, &mut chunk, overlay);
                 tracing::info!(
                     ?key,
+                    tick = data.tick.0,
                     felled = overlay.felled,
                     diverted = overlay.diverted,
                     "orun chunk restored"
@@ -399,9 +400,6 @@ impl<'a> System<'a> for Sys {
                     terrain_persistence.unload_chunk(key);
                 }
 
-                if data.orun.tracks(key) && data.terrain.contains_key_real(key) {
-                    tracing::info!(?key, "orun chunk unloading");
-                }
                 data.chunk_generator.cancel_if_pending(key);
 
                 // If you want to trigger any behaivour on unload, do it in `Server::tick` by
@@ -410,6 +408,9 @@ impl<'a> System<'a> for Sys {
 
                 // TODO: code duplication for chunk insertion between here and state.rs
                 data.terrain.remove(key).inspect(|_| {
+                    if data.orun.tracks(key) {
+                        tracing::info!(?key, tick = data.tick.0, "orun chunk unloaded");
+                    }
                     data.terrain_changes.removed_chunks.insert(key);
                 })
             })

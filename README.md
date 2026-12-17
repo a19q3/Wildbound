@@ -23,7 +23,7 @@ createdb wildbound_test_signin
 WILDBOUND_TEST_DB=wildbound_test_signin npm test
 ```
 
-The district probe measures three-dimensional steps against native terrain, including the northeast pool exit in both directions. The ledger test uses a new campaign in a disposable database. It exercises competing commands, a lost reply, replay, worker restart and grace expiry without opening a game session. The two-client playtest still requires two JoyID accounts.
+The district probe measures three-dimensional steps against native terrain, including the northeast pool exit in both directions. The ledger test uses a new campaign in a disposable database. It exercises competing commands, a lost reply, replay, worker restart and grace expiry without opening a game session. Run [the orchard crossing test](wildbound/Orun.md#two-players-at-the-orchard) to archive a two-peer loopback run with a lost visitor reply. The live Voxygen playtest still requires two JoyID accounts.
 
 The [walking test](wildbound/Orun.md) drives a humanoid through the native character and physics systems. Open `target/orun-evidence/orun/walk.html` for a self-contained replay of the first circuit, the reverse journey after harvest, the stairs, the sluice and six crossings at Broken Arch.
 

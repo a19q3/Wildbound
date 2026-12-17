@@ -20,6 +20,14 @@ case "${1:-}" in
     exec cargo build --locked --no-default-features -p wildbound-voxygen -p wildbound-server-cli -p wildbound-client \
       --features wildbound-voxygen/simd,wildbound-voxygen/singleplayer,wildbound-voxygen/shaderc-from-source,wildbound-server-cli/default \
       --bin wildbound-server --bin wildbound --bin keeper_account ;;
+ crossing)
+    : "${ORUN_TEST_DATABASE:?Use a disposable local database named wildbound_test...}"
+    unset ORUN_DATABASE ORUN_HOST_ID ORUN_GUEST_IDS ORUN_TEST_DROP_GUEST
+    export ORUN_CROSSING_DIR="$PWD/target/orun-evidence/orun/crossing"
+    mkdir -p "$ORUN_CROSSING_DIR"
+    exec cargo test --locked -p wildbound-server --lib \
+      orun::crossing::two_peers_one_tree_after_lost_ack_unload_and_restart \
+      -- --exact --ignored --nocapture ;;
  probe|walk)
     if [[ "$1" == walk ]]; then
       export ORUN_WALK_DIR="$PWD/target/orun-evidence/orun/walk"
@@ -62,5 +70,5 @@ RON
       printf '(graphics: (terrain_view_distance: 5, entity_view_distance: 5))\n' >"$cfg"
     fi
     exec "$bin/wildbound" --server 127.0.0.1:24114 ;;
- *) echo 'Usage: wildbound/play {build|probe|walk|account|solo|server|host|visitor}' >&2; exit 2 ;;
+ *) echo 'Usage: wildbound/play {build|probe|walk|crossing|account|solo|server|host|visitor}' >&2; exit 2 ;;
 esac

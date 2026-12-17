@@ -2,6 +2,7 @@
 //! happen on the game thread. PostgreSQL never runs on a simulation thread.
 mod carry;
 mod checks;
+#[cfg(test)] mod crossing;
 mod irrigation;
 mod ledger;
 mod roster;
@@ -13,7 +14,7 @@ use common::{
     comp::{self, Player, Pos, Presence},
     event::ClientDisconnectEvent,
     orun::{self, Command, Intent, Outcome, Profile, Receipt, Snapshot, Update},
-    terrain::{Block, CoordinateConversions, TerrainGrid},
+    terrain::{Block, CoordinateConversions, TerrainChunk, TerrainGrid},
     uuid::Uuid,
     vol::ReadVol,
 };
@@ -24,7 +25,10 @@ use parking_lot::Mutex;
 use specs::{Entity, Join, WorldExt};
 use std::{
     collections::{HashMap, HashSet},
-    sync::mpsc::{self, Receiver, SyncSender},
+    sync::{
+        Arc, Weak,
+        mpsc::{self, Receiver, SyncSender},
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -37,6 +41,16 @@ use world::orun as district;
 struct Published {
     state: Option<Snapshot>,
     status: Option<OrunStatus>,
+}
+
+/// The disconnect event is handled after the room publishes this tick.
+/// Block the whole old connection, including retries already in the worker.
+/// A returning player has a different ECS generation and can replay normally.
+#[derive(PartialEq)]
+enum VisitorDrop {
+    Off,
+    Armed,
+    Disconnected(Entity),
 }
 
 struct Session {
@@ -61,8 +75,9 @@ struct Session {
     valid_until: Instant,
     pulse: Instant,
     dirty: bool,
+    orchard_chunks: [Weak<TerrainChunk>; 2],
     trace: bool,
-    drop_guest: bool,
+    drop_guest: VisitorDrop,
 }
 
 impl Session {
@@ -98,9 +113,15 @@ impl Session {
             valid_until: now,
             pulse: now,
             dirty: true,
+            orchard_chunks: Default::default(),
             trace: std::env::var_os("ORUN_TRACE").is_some(),
-            drop_guest: cfg!(debug_assertions)
-                && std::env::var_os("ORUN_TEST_DROP_GUEST").is_some(),
+            drop_guest: if cfg!(debug_assertions)
+                && std::env::var_os("ORUN_TEST_DROP_GUEST").is_some()
+            {
+                VisitorDrop::Armed
+            } else {
+                VisitorDrop::Off
+            },
         }
     }
 
@@ -331,6 +352,9 @@ impl Room {
         request: Command,
     ) {
         let Some(r) = &self.0 else { return };
+        if r.drop_guest == VisitorDrop::Disconnected(entity) {
+            return;
+        }
         let actor = player.uuid();
         let reject = |outcome| {
             client.send_fallible(ServerGeneral::Orun(Update {
@@ -494,18 +518,19 @@ impl Room {
                         continue;
                     }
                     r.project(snapshot, state, tick);
-                    if r.drop_guest
+                    if r.drop_guest == VisitorDrop::Armed
                         && actor != r.host
                         && ack.outcome == Outcome::Felled
                         && !ack.replay
                     {
-                        r.drop_guest = false;
+                        r.drop_guest = VisitorDrop::Disconnected(entity);
+                        r.acknowledgements.retain(|(e, _, _)| *e != entity);
                         info!(id=%ack.id,"orun fault: disconnect visitor before ack");
                         state.emit_event_now(ClientDisconnectEvent(
                             entity,
                             comp::DisconnectReason::Kicked,
                         ));
-                    } else {
+                    } else if r.drop_guest != VisitorDrop::Disconnected(entity) {
                         r.acknowledgements.push((entity, actor, ack));
                     }
                 },
@@ -528,24 +553,33 @@ impl Room {
                 error!(tick, "waiting for committed Orun channel blocks");
             }
         }
+        // A replacement can arrive in the very tick an old chunk leaves.
+        // Weak pointers also change on copy-on-write terrain edits without
+        // pinning a chunk outside the players' view distance.
         let tree = orun::world(orun::TREE);
-        let loaded = [tree, tree + vek::Vec2::unit_y()]
-            .into_iter()
-            .all(|p| terrain.contains_key_real(p.wpos_to_cpos()));
-        if !loaded {
+        let chunks =
+            [tree, tree + vek::Vec2::unit_y()].map(|p| terrain.get_key_arc_real(p.wpos_to_cpos()));
+        let loaded = chunks.iter().all(Option::is_some);
+        let replaced = chunks
+            .iter()
+            .zip(&r.orchard_chunks)
+            .any(|(chunk, old)| chunk.is_some_and(|c| Arc::as_ptr(c) != old.as_ptr()));
+        if !loaded || replaced {
+            r.orchard_chunks = chunks.map(|c| c.map(Arc::downgrade).unwrap_or_default());
             r.state.route_mm = None;
             r.dirty = true;
         }
-        if loaded && r.dirty && (tick % 5 == 0 || !r.acknowledgements.is_empty()) {
+        if loaded && r.dirty && (replaced || tick % 5 == 0 || !r.acknowledgements.is_empty()) {
             let start = Instant::now();
-            let mut complete = true;
-            district::tree_voxels(|p, b| {
-                if terrain.get(p).ok().copied()
-                    != Some(if r.state.felled { Block::empty() } else { b })
-                {
-                    complete = false;
-                }
-            });
+            let complete = r
+                .checks
+                .iter()
+                .filter(|c| c.layer == common_net::msg::orun::Layer::Orchard)
+                .all(|c| {
+                    terrain
+                        .get_key_real(c.key)
+                        .is_some_and(|chunk| c.matches(chunk, c.layer.index(&r.state)))
+                });
             if complete {
                 r.state.route_mm =
                     district::crossing(r.state.felled, |p| terrain.get(p).ok().copied());
@@ -553,6 +587,12 @@ impl Room {
                 if !r.dirty {
                     info!(tick,route_mm=?r.state.route_mm,elapsed_us=start.elapsed().as_micros(),revision=r.state.revision,logs=r.state.logs,"orun route");
                 }
+            } else if replaced || tick % 30 == 0 {
+                error!(
+                    tick,
+                    revision = r.state.revision,
+                    "waiting for committed Orun orchard blocks"
+                );
             }
         }
         let players = ecs.read_storage::<Player>();
@@ -578,6 +618,9 @@ impl Room {
         for (e, c, p, _, pos) in
             (&ecs.entities(), &clients, &players, &presences, &positions).join()
         {
+            if r.drop_guest == VisitorDrop::Disconnected(e) {
+                continue;
+            }
             if p.uuid() == r.host {
                 keeper = Some((e, pos.0));
             }
@@ -627,12 +670,16 @@ impl Room {
                 && players.get(entity).is_some_and(|p| p.uuid() == actor)
                 && presences.contains(entity)
             {
-                client.send_fallible(ServerGeneral::Orun(Update {
-                    state: r.state,
-                    is_host: actor == r.host,
-                    receipt: Some(ack),
-                }));
-                info!(tick,id=%ack.id,"orun acknowledged");
+                if client
+                    .send(ServerGeneral::Orun(Update {
+                        state: r.state,
+                        is_host: actor == r.host,
+                        receipt: Some(ack),
+                    }))
+                    .is_ok()
+                {
+                    info!(tick, id=%ack.id, host=actor==r.host, revision=ack.revision, replay=ack.replay, "orun receipt queued");
+                }
             }
         }
     }
