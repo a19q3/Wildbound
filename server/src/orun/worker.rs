@@ -22,6 +22,9 @@ use tracing::{error, info, warn};
 
 pub(super) const LEASE: Duration = Duration::from_secs(6);
 
+#[cfg(test)]
+pub(super) type Sample = (u64, u64, usize, u64, u64);
+
 type Works = Vec<(common::orun::work::Edit, i64)>;
 
 pub(super) enum Job {
@@ -40,6 +43,8 @@ pub(super) enum Job {
     Pump(Operate, Instant),
     #[cfg(test)]
     Flush(SyncSender<()>),
+    #[cfg(test)]
+    Inspect(SyncSender<Sample>),
     #[cfg(test)]
     InterruptSettlement,
     Stop(i64),
@@ -275,6 +280,11 @@ impl Worker {
             #[cfg(test)]
             Job::InterruptSettlement => {
                 self.store.as_mut().unwrap().interrupt_settlement = true;
+                Ok(None)
+            },
+            #[cfg(test)]
+            Job::Inspect(send) => {
+                send.send(self.store.as_ref().ok_or("missing writer")?.schedule_sample())?;
                 Ok(None)
             },
             #[cfg(test)]

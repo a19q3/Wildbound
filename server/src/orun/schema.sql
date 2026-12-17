@@ -46,6 +46,10 @@ CREATE TABLE IF NOT EXISTS orun_edits (
 -- The unique (campaign, actor, command_id) edit is also the carrier
 -- receipt. Its resource and revision are the original accepted outcome.
 ALTER TABLE orun_edits ADD COLUMN IF NOT EXISTS carrier_request text;
+-- An autonomous receipt follows the campaign even if a different
+-- keeper owns the next shift. Existing UUID receipts remain valid.
+CREATE UNIQUE INDEX IF NOT EXISTS orun_carrier_event ON orun_edits(campaign,command_id)
+    WHERE command_id LIKE 'carrier:%';
 CREATE TABLE IF NOT EXISTS orun_chunks (
     campaign text NOT NULL,
     x integer NOT NULL,

@@ -46,6 +46,10 @@ pub(in crate::orun) struct Carrier {
     owner: Option<Uuid>,
     working: bool,
     sequence: i64,
+    // Autonomous events use one durable stream per campaign. It survives
+    // schedule changes, new keepers and replacement of either animal.
+    #[serde(default)]
+    next_event: u64,
     #[serde(default)]
     clock: schedule::Clock,
     #[serde(default)]
@@ -78,6 +82,7 @@ impl Default for Carrier {
             owner: None,
             working: false,
             sequence: 0,
+            next_event: 0,
             clock: Default::default(),
             cistern: None,
         }
@@ -568,7 +573,7 @@ impl Ledger {
             };
             let actor = talk
                 .map(|(actor, _)| actor)
-                .or(next.owner)
+                .or_else(|| next.trip_owner(event))
                 .map(|a| a.to_string())
                 .unwrap_or_else(|| row.get(0));
             if talk.is_some_and(|(_, request)| request.install.is_some())
@@ -576,9 +581,13 @@ impl Ledger {
             {
                 return Ok(None);
             }
-            let key = talk
-                .map(|(_, t)| format!("dew:{}", t.id))
-                .unwrap_or_else(|| Uuid::new_v4().to_string());
+            let key = if let Some((_, t)) = talk {
+                format!("dew:{}", t.id)
+            } else {
+                let id = next.next_event;
+                next.next_event = id.checked_add(1).ok_or("carrier event stream exhausted")?;
+                format!("carrier:{id}")
+            };
             let rev = record_edit(
                 &mut tx,
                 id,

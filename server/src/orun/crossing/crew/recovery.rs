@@ -98,7 +98,10 @@ impl Trial {
         let key = j.target.xy().wpos_to_cpos();
         assert!(self.state.remove_chunk(key));
         self.step();
-        assert_eq!(self.yard().job.unwrap().pause, Some(Pause::Unloaded));
+        // The first tap uses the reconstructed surface, with the very
+        // same reserved load. Reloaded collision governs the next tap.
+        let pending = self.yard().job.unwrap();
+        assert_eq!((pending.pause, pending.taps, pending.id), (None, 1, j.id));
         regenerate(&mut self.state, &self.room);
         self.sync();
 
@@ -123,7 +126,7 @@ impl Trial {
         assert_eq!(paused.pause, Some(Pause::NoExit));
         assert_eq!(
             (paused.carrying, paused.taps, paused.id),
-            (true, j.taps, j.id)
+            (true, pending.taps, j.id)
         );
         assert_eq!(self.state.get_block(j.target), Some(Block::empty()));
         regenerate(&mut self.state, &self.room);
@@ -254,7 +257,7 @@ impl Fixture {
         if obstruct {
             t.obstruct();
         }
-        for _ in 0..TAPS {
+        for _ in t.yard().job.unwrap().taps..TAPS {
             t.step();
         }
         if matches!(cut, Cut::BeforeCommit | Cut::BeforePublish) {

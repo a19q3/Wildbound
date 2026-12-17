@@ -22,7 +22,7 @@ fn target(player: Uuid) -> Result<Home> {
     Ok(b)
 }
 
-fn issue(
+pub(super) fn issue(
     db: &mut Ledger,
     s: Snapshot,
     d: Dew,
@@ -43,7 +43,7 @@ fn issue(
         .ok_or("declined".into())
 }
 
-fn founder(a: &mut Home) -> Result<(Ledger, Snapshot, Dew)> {
+pub(super) fn founder(a: &mut Home) -> Result<(Ledger, Snapshot, Dew)> {
     let (mut db, mut s) = open(a)?;
     for intent in [
         Intent::FellOrchardTree,
@@ -241,6 +241,13 @@ fn family_reservations_survive_sleep_and_a_child_moves_independently() -> Result
         }
     }
     assert_eq!(s.jug.watered, 2);
+    // There is no day keeper in the receiving home. Credit the night
+    // worker's owner on the actual delivery, even across a transfer.
+    let pour = b.db.query_one(
+        "SELECT actor FROM orun_edits WHERE campaign=$1 AND resource='orun.001.pour'",
+        &[&b.profile.campaign],
+    )?;
+    assert_eq!(pour.get::<_, &str>(0), a.guest.to_string());
     let row = a.db.query_one(
         "SELECT purpose FROM wb_assignment WHERE asset=$1::text::uuid",
         &[&job.to_string()],

@@ -143,6 +143,12 @@ impl Carrier {
 }
 
 impl Ledger {
+    #[cfg(test)]
+    pub(in crate::orun) fn schedule_sample(&self) -> crate::orun::worker::Sample {
+        let c = self.dew.clock;
+        (c.tick, c.resolved, c.interest.band as usize, c.authority, self.dew.next_event)
+    }
+
     /// Called only by the same FIFO worker as manual watering and edits.
     /// A schedule transfer does not consume a player-visible edit revision.
     pub(in crate::orun) fn run_carrier(

@@ -120,7 +120,8 @@ fn grant_haul_pause_rejoin_and_race_the_last_log() -> Result<()> {
     let key = dest.xy().wpos_to_cpos();
     assert!(t.state.remove_chunk(key));
     t.step();
-    assert_eq!(t.yard().job.unwrap().pause, Some(Pause::Unloaded));
+    // A player still occupies the target after its chunk unloads.
+    assert_eq!(t.yard().job.unwrap().pause, Some(Pause::Occupied));
     assert_eq!(t.yard().feet, hauling.feet);
     regenerate(&mut t.state, &t.room);
     t.order(true, Order::Adopt);

@@ -46,6 +46,25 @@ root=Path(sys.argv[1])
 (root / "index.html").write_text(Path("wildbound/ecology.html").read_text().replace("__SAMPLES__", (root / "pulse.json").read_text()))
 REPORT
     ;;
+ replay)
+    : "${ORUN_TEST_DATABASE:?Use a disposable local database named wildbound_test...}"
+    unset ORUN_DATABASE ORUN_HOST_ID ORUN_GUEST_IDS ORUN_TEST_DROP_GUEST
+    export ORUN_REPLAY_DIR="$PWD/target/orun-evidence/orun/replay"
+    cargo test --locked -p wildbound-server --lib orun::crossing::home::replay::four_keepers_identical_replay \
+      -- --exact --ignored --nocapture
+    python3 - "$ORUN_REPLAY_DIR/comparison.json" <<'REPORT'
+import json, sys
+from pathlib import Path
+path = Path(sys.argv[1])
+trial = json.loads(path.read_text())
+print("Schedule     Ticks  Resolved  Handoffs  Mean (us)  p95 (us)  p99 (us)")
+for name in ("full", "mixed", "unloaded"):
+    run = trial[name]
+    print(f"{name:10} {run['ticks']:7} {run['resolved']:9} {len(run['transfers']):9}"
+          f" {run['mean_ns']/1000:10.1f} {run['p95_ns']/1000:9.1f} {run['p99_ns']/1000:9.1f}")
+print(f"{len(trial['changes'])} matching state changes. {path}")
+REPORT
+    ;;
  recovery)
     : "${ORUN_TEST_DATABASE:?Use a disposable local database named wildbound_test...}"
     unset ORUN_DATABASE ORUN_HOST_ID ORUN_GUEST_IDS ORUN_TEST_DROP_GUEST
@@ -239,5 +258,5 @@ RON
       printf '(graphics: (terrain_view_distance: 5, entity_view_distance: 5))\n' >"$cfg"
     fi
     exec "$bin/wildbound" --server 127.0.0.1:24114 ;;
- *) echo 'Usage: wildbound/play {build|probe|walk|relief|inlet|family|gallery|plate|dew|nursery|ecology|colony|watershed [seed]|startup|crossing|work|chalk|recovery|routes|tank|wash|crew|account|home|solo|server|serve-home|settle-home|host|visitor}' >&2; exit 2 ;;
+ *) echo 'Usage: wildbound/play {build|probe|walk|relief|inlet|family|gallery|plate|dew|nursery|ecology|colony|watershed [seed]|startup|crossing|work|chalk|recovery|replay|routes|tank|wash|crew|account|home|solo|server|serve-home|settle-home|host|visitor}' >&2; exit 2 ;;
 esac

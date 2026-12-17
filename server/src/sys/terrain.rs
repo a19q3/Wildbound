@@ -130,6 +130,21 @@ impl<'a> System<'a> for Sys {
             )
         });
 
+        let worksite = data.orun.outer_worksite();
+        for &key in &worksite {
+            if !data.terrain.contains_key_real(key) {
+                data.chunk_generator.generate_chunk(
+                    None,
+                    key,
+                    &data.slow_jobs,
+                    Arc::clone(&data.world),
+                    &data.rtsim,
+                    data.index.clone(),
+                    (*data.time_of_day, data.calendar.clone()),
+                );
+            }
+        }
+
         let mut rng = rand::rng();
         // Fetch any generated `TerrainChunk`s and insert them into the terrain.
         // Also, send the chunk data to anybody that is close by.
@@ -366,6 +381,7 @@ impl<'a> System<'a> for Sys {
             // depending on the current number of chunks.  In the worst case, we might want to scan
             // just 1/256 of the chunks each tick, for example.
             .filter(|k| k.x % 4 + (k.y % 4) * 4 == tick)
+            .filter(|key| !worksite.contains(key))
             .filter(|&chunk_key| {
                 // We only have to check players inside the maximum view distance of the server of
                 // our own position.

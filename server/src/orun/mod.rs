@@ -114,7 +114,7 @@ struct Session {
     ground_sent: Option<(i64, i64)>,
     crew_time: Duration,
     crew_pending: bool,
-    nearest_carrier: Option<f32>,
+    crew_chunks: HashMap<vek::Vec2<i32>, Arc<TerrainChunk>>,
     phase: Option<Phase>,
     published: bool,
     retired_tank: Option<orun::tank::Plan>,
@@ -169,7 +169,7 @@ impl Session {
             ground_sent: None,
             crew_time: Duration::ZERO,
             crew_pending: false,
-            nearest_carrier: None,
+            crew_chunks: HashMap::new(),
             phase: None,
             published: false,
             retired_tank: None,
@@ -188,6 +188,34 @@ impl Session {
             } else {
                 VisitorDrop::Off
             },
+        }
+    }
+
+    fn overlay(&self) -> district::Overlay {
+        district::Overlay {
+            felled: self.state.felled,
+            jug: self.state.jug,
+            planked: self.state.planked,
+            gallery: self.state.gallery,
+            diverted: self.state.diverted,
+            ..Default::default()
+        }
+    }
+
+    fn restore_plate(&self, key: vek::Vec2<i32>, chunk: &mut TerrainChunk) {
+        self.restore_work(key, chunk);
+        tank::restore(key, chunk, self.state.tank);
+        let shaded = self.dew.and_then(|d| d.family).is_some_and(|f| f.shaded);
+        world::orun_nursery::restore(key, chunk, shaded);
+        if key == world::orun_cistern::key() {
+            world::orun_cistern::restore(chunk, self.dew.and_then(|d| d.cistern));
+        }
+        if key == world::orun_plate::key() {
+            world::orun_plate::restore(chunk, self.pump.plate);
+            use common::vol::WriteVol;
+            for (p,b) in Self::tracks(self.pump) {
+                chunk.set(p-key.cpos_to_wpos().with_z(0),b).expect("pump path");
+            }
         }
     }
 
@@ -243,6 +271,14 @@ impl Session {
     }
 
     fn project_dew(&mut self, dew: Dew, state: &State) {
+        if self.dew.and_then(|d| d.cistern) != dew.cistern {
+            self.crew_chunks.remove(&world::orun_cistern::key());
+        }
+        if self.dew.and_then(|d| d.family).is_some_and(|f| f.shaded)
+            != dew.family.is_some_and(|f| f.shaded)
+        {
+            self.crew_chunks.remove(&world::orun_nursery::garden_key());
+        }
         if dew.family.is_some_and(|family| family.shaded)
             && self.dew.and_then(|d| d.family).is_none_or(|family| !family.shaded)
             && state.terrain().contains_key_real(world::orun_nursery::garden_key())
@@ -259,6 +295,9 @@ impl Session {
     }
 
     fn project_pump(&mut self, pump: Pulse, state: &State) {
+        if self.pump.plate != pump.plate || self.pump.colony.event != pump.colony.event {
+            self.crew_chunks.remove(&world::orun_plate::key());
+        }
         if self.pump.colony.event != pump.colony.event
             && state.terrain().contains_key_real(world::orun_plate::key())
         {
@@ -281,6 +320,9 @@ impl Session {
     /// Ordinary commits and a recovered baseline must change exactly the
     /// same loaded blocks before the next collision/route check.
     fn project(&mut self, mut snapshot: Snapshot, state: &State, tick: u64) {
+        if snapshot.revision != self.state.revision || snapshot.epoch != self.state.epoch {
+            self.crew_chunks.clear();
+        }
         if snapshot.revision > self.state.revision {
             if let Some(old) = self.state.tank
                 && !snapshot.tank.is_some_and(|t| t.plan == old.plan)
@@ -540,6 +582,12 @@ impl Room {
     }
 
     pub(crate) fn advance_dew(&mut self, dt: Duration, night: bool) {
+        // The hosted replay found no overall saving from distance sampling
+        // once it included transfer checkpoints. Resolve every active tick.
+        self.advance_carriers(dt, night, Some(0.));
+    }
+
+    fn advance_carriers(&mut self, dt: Duration, night: bool, nearest: Option<f32>) {
         let Some(r) = &mut self.0 else { return };
         if !r.live() {
             r.dew_dt = Duration::ZERO;
@@ -555,7 +603,7 @@ impl Room {
         r.dew_dt = (r.dew_dt + dt).min(Duration::from_millis(200));
         // A warm reconnect can retain both the epoch and a distant wake
         // tick, but the new session has no pose to measure distance from.
-        let nearest = if r.dew.is_some() { r.nearest_carrier } else { Some(0.) };
+        let nearest = if r.dew.is_some() { nearest } else { Some(0.) };
         if r.jobs.try_send(Job::Dew(r.state.epoch, r.dew_dt, night, nearest)).is_ok() {
             r.dew_dt = Duration::ZERO;
         }
@@ -639,32 +687,12 @@ impl Room {
 
     pub(crate) fn restore_plate(&self, key: vek::Vec2<i32>, chunk: &mut TerrainChunk) {
         if let Some(r) = &self.0 {
-            r.restore_work(key, chunk);
-            tank::restore(key, chunk, r.state.tank);
-            let shaded = r.dew.and_then(|d| d.family).is_some_and(|f| f.shaded);
-            world::orun_nursery::restore(key, chunk, shaded);
-        }
-        if key == world::orun_cistern::key() && let Some(r) = &self.0 {
-            world::orun_cistern::restore(chunk, r.dew.and_then(|d| d.cistern));
-        }
-        if key == world::orun_plate::key() && let Some(r) = &self.0 {
-            world::orun_plate::restore(chunk, r.pump.plate);
-            use common::vol::WriteVol;
-            for (p,b) in Session::tracks(r.pump) {
-                chunk.set(p-key.cpos_to_wpos().with_z(0),b).expect("pump path");
-            }
+            r.restore_plate(key, chunk);
         }
     }
 
     pub fn overlay(&self) -> district::Overlay {
-        district::Overlay {
-            felled: self.0.as_ref().is_some_and(|r| r.state.felled),
-            jug: self.0.as_ref().map(|r| r.state.jug).unwrap_or_default(),
-            planked: self.0.as_ref().is_some_and(|r| r.state.planked),
-            gallery: self.0.as_ref().map_or(0, |r| r.state.gallery),
-            diverted: self.0.as_ref().is_some_and(|r| r.state.diverted),
-            ..Default::default()
-        }
+        self.0.as_ref().map(Session::overlay).unwrap_or_default()
     }
 
     pub fn submit(
@@ -934,6 +962,7 @@ impl Room {
                         }
                     }
                     if let Some(works) = works {
+                        r.crew_chunks.clear();
                         r.works.clear();
                         for (edit, rev) in works { r.put_work(edit, rev, Some(state)); }
                     }
@@ -1114,17 +1143,6 @@ impl Room {
         }
         let mut keeper = None;
         let status = r.status(Instant::now());
-        r.nearest_carrier = r.dew.and_then(|dew| {
-            (&clients, &presences, &positions, &players)
-                .join()
-                .filter(|(_, _, _, p)| p.uuid() == r.host || r.guests.contains(p.uuid()))
-                .map(|(_, _, pos, _)| {
-                    let distance = pos.0.distance(dew.pos);
-                    dew.family.and_then(|f| f.child)
-                        .map_or(distance, |child| distance.min(pos.0.distance(child.pos)))
-                })
-                .min_by(f32::total_cmp)
-        });
         // RTSim owns one materialization shared by every observer. An
         // unloaded ledge is still advanced by the campaign pulse.
         #[cfg(feature = "worldgen")]

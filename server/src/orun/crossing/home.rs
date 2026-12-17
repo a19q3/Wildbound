@@ -1,6 +1,7 @@
 //! Real ledger sessions and native connections after JoyID admission.
 //! The issuer tests race the authenticated calls that create reservations.
 mod stable;
+mod replay;
 use super::*;
 use crate::orun::ledger::{Ledger, Phase};
 use postgres::{Client as Pg, NoTls};

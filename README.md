@@ -115,6 +115,10 @@ The world profile is chosen before generation. Orun retains the native site inde
 
 The resource pass checks the nearest site at each end of a row and subdivides only where ownership changes. Run `cargo test --locked -p wildbound-world --lib civ::resources:: -- --nocapture` to compare the owner, squared distance and iteration order of every chunk against a full scan. The test also covers ties, coincident sites and very narrow maps.
 
+### Replay a busy settlement
+
+With a disposable `ORUN_TEST_DATABASE`, run `./wildbound/play replay` to compare full and distance-based simulation through a flood and a cold restart. The [four-keeper trial](wildbound/Orun.md#four-keeper-replay) checks the ledger and records timings.
+
 ### Measure Orun startup
 
 ```sh

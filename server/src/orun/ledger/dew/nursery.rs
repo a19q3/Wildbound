@@ -115,6 +115,15 @@ impl Carrier {
         })
     }
 
+    pub(super) fn trip_owner(&self, event: &str) -> Option<Uuid> {
+        if self.night && matches!(event, "feed" | "refill" | "splash" | "pour" | "store")
+            && let Some(y) = self.nest.and_then(|n| n.young)
+        {
+            return Some(y.birth.owner);
+        }
+        self.owner
+    }
+
     pub(super) fn reserved(&self) -> bool { self.nest.is_some_and(|n| n.egg.is_some()) }
 
     pub(super) fn child_leg(&self) -> Option<(Action, bool, f32)> {

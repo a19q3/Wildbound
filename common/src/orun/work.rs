@@ -191,6 +191,8 @@ impl Edit {
     }
 }
 
+pub const EXIT_RADIUS: i32 = 12;
+
 // Compare walkable escapes before and after a change. Limit the search to
 // the work site. Missing chunks, liquids and head-high ledges are not exits.
 pub fn blocks_exit(
@@ -201,8 +203,7 @@ pub fn blocks_exit(
 ) -> bool {
     use std::collections::{HashSet, VecDeque};
     let target = origin.as_::<f32>() + Vec3::broadcast(0.5);
-    const RADIUS: i32 = 12;
-    if !feet.distance(target).is_finite() || feet.distance(target) >= RADIUS as f32 {
+    if !feet.distance(target).is_finite() || feet.distance(target) >= EXIT_RADIUS as f32 {
         return false;
     }
     let start = (feet + Vec3::unit_z() * 0.05).map(|v| v.floor() as i32);
@@ -226,7 +227,7 @@ pub fn blocks_exit(
         let mut seen = HashSet::from([start]);
         while let Some(p) = queue.pop_front() {
             let delta = (p - origin).map(i32::abs);
-            if delta.x.max(delta.y).max(delta.z) >= RADIUS {
+            if delta.x.max(delta.y).max(delta.z) >= EXIT_RADIUS {
                 return true;
             }
             for d in [
