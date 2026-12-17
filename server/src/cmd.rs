@@ -23,7 +23,7 @@ use common::{cmd::SPOT_PARSER, spot::Spot};
 use slotmap::Key as _;
 
 use assets::{AssetExt, Ron};
-use authc::Uuid;
+use common::uuid::Uuid;
 use chrono::{DateTime, NaiveTime, Timelike, Utc};
 use common::{
     CachedSpatialGrid, Damage, DamageKind, Explosion, GroupTarget, LoadoutBuilder, RadiusEffect,

@@ -23,7 +23,6 @@ members = [
     "server-cli",
     "voxygen",
     "voxygen/anim",
-    "voxygen/credentialstore",
     "voxygen/egui",
     "voxygen/i18n-helpers",
     "world",

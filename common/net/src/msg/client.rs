@@ -66,7 +66,7 @@ impl ClientType {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ClientRegister {
     pub orun: Option<common::orun::Profile>,
-    pub token_or_username: String,
+    pub ticket: crate::joyid::Ticket,
     pub locale: Option<String>,
 }
 

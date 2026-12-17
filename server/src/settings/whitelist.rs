@@ -57,7 +57,7 @@ impl EditableSetting for Whitelist {
 
 mod legacy {
     use super::{Final, MIGRATION_UPGRADE_GUARANTEE, v0 as next};
-    use authc::Uuid;
+    use common::uuid::Uuid;
     use core::convert::TryInto;
     use hashbrown::HashSet;
     use serde::{Deserialize, Serialize};
@@ -88,7 +88,7 @@ mod legacy {
 mod v0 {
     use super::{Final, MIGRATION_UPGRADE_GUARANTEE, legacy as prev, v1 as next};
     use crate::settings::editable::{EditableSetting, Version};
-    use authc::Uuid;
+    use common::uuid::Uuid;
     use core::convert::{TryFrom, TryInto};
     use hashbrown::HashSet;
     use serde::{Deserialize, Serialize};
@@ -133,7 +133,7 @@ mod v0 {
 mod v1 {
     use super::{Final, v0 as prev};
     use crate::settings::editable::{EditableSetting, Version};
-    use authc::Uuid;
+    use common::uuid::Uuid;
     use chrono::{Utc, prelude::*};
     use common::comp::AdminRole;
     use core::ops::{Deref, DerefMut};

@@ -57,7 +57,6 @@ fn main() -> io::Result<()> {
 
     let basic = !app.tui || app.command.is_some();
     let noninteractive = app.non_interactive;
-    let no_auth = app.no_auth;
     let sql_log_mode = app.sql_log_mode;
 
     // noninteractive implies basic
@@ -126,11 +125,6 @@ fn main() -> io::Result<()> {
     let mut server_settings = server::Settings::load(&server_data_dir);
     let mut editable_settings = server::EditableSettings::load(&server_data_dir);
 
-    // Apply no_auth modifier to the settings
-    if no_auth {
-        server_settings.auth_server_address = None;
-    }
-
     // Relative to data_dir
     const PERSISTENCE_DB_DIR: &str = "saves";
 
@@ -143,10 +137,7 @@ fn main() -> io::Result<()> {
     if let Some(command) = app.command {
         match command {
             ArgvCommand::Shared(SharedCommand::Admin { command }) => {
-                let login_provider = server::login_provider::LoginProvider::new(
-                    server_settings.auth_server_address,
-                    runtime,
-                );
+                let login_provider = server::login_provider::LoginProvider::new(None, runtime);
 
                 return match command {
                     Admin::Add { username, role } => {

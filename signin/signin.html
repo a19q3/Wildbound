@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en" data-joyid="JOYID_APP">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Wildbound · Sign in</title>
+<link rel="stylesheet" href="/signin.css"><script defer src="/signin.js"></script>
+</head>
+<body>
+<main>
+<header><span>WILDBOUND</span><span>ORUN</span></header>
+<h1>Welcome, Keeper</h1>
+<p id="help">Sign in to play. You won’t need a balance, a channel or a payment.</p>
+<pre id="request" hidden></pre>
+<div id="account" hidden>
+<label for="name">Choose an account name</label>
+<input id="name" maxlength="24" autocomplete="off" spellcheck="false" placeholder="3–24 letters, digits, _ or -">
+<p>Your name is public. You can also choose it later.</p>
+</div>
+<button id="go">Continue with JoyID</button>
+<button id="skip" hidden>Skip for now</button>
+<p role="alert" id="error"></p>
+<footer>Wildbound sign-in · No spending approval</footer>
+</main>
+</body></html>

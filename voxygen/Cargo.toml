@@ -55,7 +55,6 @@ common-state = { package = "wildbound-common-state", path = "../common/state" }
 common-systems = { package = "wildbound-common-systems", path = "../common/systems" }
 
 anim = { package = "wildbound-voxygen-anim", path = "anim" }
-credentialstore = { package = "wildbound-voxygen-credentialstore", path = "credentialstore" }
 i18n = { package = "wildbound-client-i18n", path = "../client/i18n" }
 i18n-helpers = { package = "wildbound-voxygen-i18n-helpers", path = "i18n-helpers" }
 voxygen-egui = { package = "wildbound-voxygen-egui", path = "egui", optional = true }

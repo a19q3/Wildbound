@@ -101,7 +101,7 @@ impl Room {
                 .any(|p| !matches!(p, Protocol::Tcp{address} if address.ip().is_loopback()))
         {
             return Err(Other(
-                "Orun playtests require worldgen, loopback TCP, 1–4 local accounts, no public \
+                "Orun playtests require worldgen, loopback TCP, 1–4 JoyID accounts, no public \
                  query or auth server"
                     .into(),
             ));
@@ -117,15 +117,21 @@ impl Room {
             return Err(Other("Invalid campaign name".into()));
         }
         let profile = Profile::new(campaign);
-        let host = crate::login_provider::derive_uuid(
-            &std::env::var("ORUN_HOST").unwrap_or_else(|_| "OrunHost".into()),
-        );
-        let guests = std::env::var("ORUN_GUESTS")
-            .unwrap_or_else(|_| "OrunGuest".into())
+        let host = std::env::var("ORUN_HOST_ID")
+            .ok()
+            .and_then(|s| s.parse::<Uuid>().ok())
+            .filter(|id| !id.is_nil())
+            .ok_or_else(|| Other("Set ORUN_HOST_ID to the host player ID".into()))?;
+        let guests = std::env::var("ORUN_GUEST_IDS")
+            .unwrap_or_default()
             .split(',')
             .filter(|s| !s.is_empty())
-            .map(crate::login_provider::derive_uuid)
-            .collect();
+            .map(str::parse::<Uuid>)
+            .collect::<Result<HashSet<_>, _>>()
+            .map_err(|_| Other("Invalid guest player ID".into()))?;
+        if guests.len() > 3 || guests.contains(&host) || guests.contains(&Uuid::nil()) {
+            return Err(Other("Invalid Orun roster".into()));
+        }
         let (jobs, rx) = mpsc::sync_channel(32);
         let (tx, done) = mpsc::sync_channel(64);
         let (init, ready) = mpsc::sync_channel(1);

@@ -15,7 +15,6 @@ pub use banlist::{
 pub use server_description::ServerDescriptions;
 pub use whitelist::{Whitelist, WhitelistInfo, WhitelistRecord};
 
-use chrono::Utc;
 use common::{
     calendar::{Calendar, CalendarEvent},
     consts::DAY_LENGTH_DEFAULT,
@@ -401,17 +400,7 @@ impl EditableSettings {
 
         let server_description = ServerDescriptions::default();
 
-        let mut admins = Admins::default();
-        // TODO: Let the player choose if they want to use admin commands or not
-        admins.insert(
-            crate::login_provider::derive_singleplayer_uuid(),
-            AdminRecord {
-                username_when_admined: Some("singleplayer".into()),
-                date: Utc::now(),
-                role: admin::Role::Admin,
-            },
-        );
-
+        let admins = Admins::default();
         Self {
             server_description,
             admins,

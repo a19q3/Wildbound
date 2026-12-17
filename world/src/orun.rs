@@ -68,7 +68,9 @@ fn surface(p: Vec2<i32>, overlay: Overlay) -> (i32, bool) {
     let pad = if p.x.abs_diff(112) < 15 && p.y.abs_diff(394) < 20 {
         24.
     } else if p.x.abs_diff(258) < 12 && p.y.abs_diff(326) < 12 {
-        21.
+        // Blend out the pool bank so the northeast corner has no two-block lip.
+        let edge = p.x.abs_diff(258).max(p.y.abs_diff(326)) as f32;
+        21. + (height - 21.) * ((edge - 8.) / 4.).clamp(0., 1.)
     } else {
         let t = ((r - 6.) / 28.).clamp(0., 1.);
         height + (lowland - height) * t * t * (3. - 2. * t)

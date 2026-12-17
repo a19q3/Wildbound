@@ -4,13 +4,13 @@
 pub mod addr;
 pub mod error;
 mod init;
+pub mod joyid;
 
 // Reexports
 pub use crate::{
     error::Error,
     init::{ClientInitStage, CredentialProvider, Credentials, StaticCredentialProvider},
 };
-pub use authc::AuthClientError;
 pub use common_net::msg::ServerInfo;
 pub use specs::{
     Builder, DispatcherBuilder, Entity as EcsEntity, Join, LendJoin, ReadStorage, World, WorldExt,
@@ -1057,7 +1057,13 @@ impl Client {
         debug!("query frontend for credentials...");
         let ping_timer = tokio::time::interval(Duration::from_secs(2));
         let timeout = tokio::time::sleep(Duration::from_secs(300));
-        let credential_future = credential_provider.get_credentials(&server_info.auth_provider);
+        let credential_future = async {
+            if server_info.auth_provider.is_some() {
+                return Err(());
+            }
+            let Credentials::JoyId = credential_provider.get_credentials(&None).await?;
+            joyid::ticket(&server_info.admission).await.ok_or(())
+        };
         tokio::pin!(ping_timer);
         tokio::pin!(timeout);
         tokio::pin!(credential_future);
@@ -1078,10 +1084,6 @@ impl Client {
             }
         }?;
 
-        debug!("resolving token_or_username...");
-        let token_or_username =
-            init::resolve_token_or_username(credentials, &server_info.auth_provider).await?;
-
         debug!("Registering client...");
         register_stream.send(ClientRegister {
             orun: server_info.orun.as_ref().map(|info| {
@@ -1089,7 +1091,7 @@ impl Client {
                     std::env::var("ORUN_CAMPAIGN").unwrap_or_else(|_| info.campaign.clone());
                 common::orun::Profile::new(campaign)
             }),
-            token_or_username,
+            ticket: credentials,
             locale,
         })?;
 
@@ -3596,16 +3598,10 @@ mod tests {
 
         let runtime = Arc::new(Runtime::new().unwrap());
         let runtime2 = Arc::clone(&runtime);
-        let username = "Foo";
-        let password = "Bar";
         let auth_server = "auth.invalid";
 
         let provider = StaticCredentialProvider {
-            credentials_by_auth: [(
-                Some(auth_server.to_string()),
-                Credentials::UsernamePassword(username.to_string(), password.to_string()),
-            )]
-            .into(),
+            credentials_by_auth: [(Some(auth_server.to_string()), Credentials::JoyId)].into(),
         };
 
         let wildbound_client: Result<Client, Error> = runtime.block_on(Client::new(

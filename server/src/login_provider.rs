@@ -2,15 +2,17 @@ use crate::{
     Client,
     settings::{AdminRecord, Ban, Banlist, WhitelistRecord, banlist::NormalizedIpAddr},
 };
-use authc::{AuthClient, AuthClientError, AuthToken, Uuid};
 use chrono::Utc;
-use common::comp::AdminRole;
-use common_net::msg::RegisterError;
+use common::{comp::AdminRole, uuid::Uuid};
+use common_net::{
+    joyid::{Scope, Service, Ticket},
+    msg::RegisterError,
+};
 use hashbrown::HashMap;
 use specs::Component;
-use std::{str::FromStr, sync::Arc};
+use std::sync::Arc;
 use tokio::{runtime::Runtime, sync::oneshot};
-use tracing::{error, info};
+use tracing::error;
 
 /// Determines whether a user is banned, given a ban record connected to a user,
 /// the `AdminRecord` of that user (if it exists), and the current time.
@@ -29,20 +31,6 @@ pub fn ban_applies(
     };
     !ban.is_expired(now) && !admin.is_some_and(exceeds_ban_role)
 }
-
-pub(crate) fn derive_uuid(username: &str) -> Uuid {
-    let mut state = 144066263297769815596495629667062367629;
-
-    for byte in username.as_bytes() {
-        state ^= *byte as u128;
-        state = state.wrapping_mul(309485009821345068724781371);
-    }
-
-    Uuid::from_u128(state)
-}
-
-/// derive Uuid for "singleplayer" is a pub fn
-pub fn derive_singleplayer_uuid() -> Uuid { derive_uuid("singleplayer") }
 
 pub struct PendingLogin {
     pending_r: oneshot::Receiver<Result<(String, Uuid), RegisterError>>,
@@ -63,52 +51,35 @@ impl Component for PendingLogin {
 
 pub struct LoginProvider {
     runtime: Arc<Runtime>,
-    auth_server: Option<Arc<AuthClient>>,
+    pub scope: Scope,
+    service: Option<Arc<Service>>,
 }
 
 impl LoginProvider {
-    pub fn new(auth_addr: Option<String>, runtime: Arc<Runtime>) -> Self {
-        tracing::trace!(?auth_addr, "Starting LoginProvider");
-
-        let auth_server = auth_addr.map(|addr| {
-            let (scheme, authority) = addr.split_once("://").expect("invalid auth url");
-
-            let scheme = scheme
-                .parse::<authc::Scheme>()
-                .expect("invalid auth url scheme");
-            let authority = authority
-                .parse::<authc::Authority>()
-                .expect("invalid auth url authority");
-
-            Arc::new(AuthClient::new(scheme, authority).expect("insecure auth scheme"))
-        });
-
+    pub fn new(campaign: Option<String>, runtime: Arc<Runtime>) -> Self {
         Self {
             runtime,
-            auth_server,
+            scope: Scope {
+                server: Uuid::new_v4(),
+                campaign: campaign.unwrap_or_else(|| "sandbox".into()),
+            },
+            service: Service::configured().map(Arc::new),
         }
     }
 
-    pub fn verify(&self, username_or_token: &str) -> PendingLogin {
-        let (pending_s, pending_r) = oneshot::channel();
-
-        match &self.auth_server {
-            // Token from auth server expected
-            Some(srv) => {
-                let srv = Arc::clone(srv);
-                let username_or_token = username_or_token.to_string();
-                self.runtime.spawn(async move {
-                    let _ = pending_s.send(Self::query(srv, &username_or_token).await);
-                });
-            },
-            // Username is expected
-            None => {
-                let username = username_or_token;
-                let uuid = derive_uuid(username);
-                let _ = pending_s.send(Ok((username.to_string(), uuid)));
-            },
-        }
-
+    pub fn verify(&self, ticket: Ticket) -> PendingLogin {
+        let (send, pending_r) = oneshot::channel();
+        let service = self.service.clone();
+        let scope = self.scope.clone();
+        self.runtime.spawn(async move {
+            let actor = match service {
+                Some(issuer) => issuer.admit(&scope, ticket).await,
+                None => None,
+            };
+            let _ = send.send(actor.ok_or_else(|| {
+                RegisterError::AuthError("JoyID sign-in required. Please retry.".into())
+            }));
+        });
         PendingLogin { pending_r }
     }
 
@@ -181,49 +152,12 @@ impl LoginProvider {
         }
     }
 
-    async fn query(
-        srv: Arc<AuthClient>,
-        username_or_token: &str,
-    ) -> Result<(String, Uuid), RegisterError> {
-        info!(?username_or_token, "Validating token");
-        // Parse token
-        let token = AuthToken::from_str(username_or_token)
-            .map_err(|e| RegisterError::AuthError(e.to_string()))?;
-        // Validate token
-        match async {
-            let uuid = srv.validate(token).await?;
-            let username = srv.uuid_to_username(uuid).await?;
-            let r: Result<_, AuthClientError> = Ok((username, uuid));
-            r
-        }
-        .await
-        {
-            Err(e) => Err(RegisterError::AuthError(e.to_string())),
-            Ok((username, uuid)) => Ok((username, uuid)),
-        }
+    // Administrative grants require an explicit permanent ID. No name-to-ID hash.
+    pub fn username_to_uuid(&self, value: &str) -> Result<Uuid, common::uuid::Error> {
+        value.parse()
     }
 
-    pub fn username_to_uuid(&self, username: &str) -> Result<Uuid, AuthClientError> {
-        match &self.auth_server {
-            Some(srv) => {
-                //TODO: optimize
-                self.runtime.block_on(srv.username_to_uuid(&username))
-            },
-            None => Ok(derive_uuid(username)),
-        }
-    }
-
-    pub fn uuid_to_username(
-        &self,
-        uuid: Uuid,
-        fallback_alias: &str,
-    ) -> Result<String, AuthClientError> {
-        match &self.auth_server {
-            Some(srv) => {
-                //TODO: optimize
-                self.runtime.block_on(srv.uuid_to_username(uuid))
-            },
-            None => Ok(fallback_alias.into()),
-        }
+    pub fn uuid_to_username(&self, _id: Uuid, fallback_alias: &str) -> Result<String, ()> {
+        Ok(fallback_alias.to_string())
     }
 }

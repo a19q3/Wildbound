@@ -39,7 +39,7 @@ type Latest = ServerPhysicsForceList;
 
 mod v0 {
     use super::Latest;
-    use authc::Uuid;
+    use common::uuid::Uuid;
     use serde::{Deserialize, Serialize};
     use std::{
         collections::HashMap,

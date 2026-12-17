@@ -8,12 +8,16 @@ bin="${CARGO_TARGET_DIR:-$PWD/target}/debug"
 umask 077
 case "${1:-}" in
  build)
-    exec cargo build --locked --no-default-features -p wildbound-voxygen -p wildbound-server-cli \
-      --features wildbound-voxygen/simd,wildbound-voxygen/shaderc-from-source,wildbound-server-cli/default \
-      --bin wildbound-server --bin wildbound ;;
+    exec cargo build --locked --no-default-features -p wildbound-voxygen -p wildbound-server-cli -p wildbound-client \
+      --features wildbound-voxygen/simd,wildbound-voxygen/singleplayer,wildbound-voxygen/shaderc-from-source,wildbound-server-cli/default \
+      --bin wildbound-server --bin wildbound --bin keeper_account ;;
  probe)
     exec cargo run --locked -p wildbound-world --bin orun_probe ;;
+ account)
+    unset ORUN_DATABASE
+    exec "$bin/keeper_account" ;;
  server)
+    : "${ORUN_HOST_ID:?Use wildbound/play account to discover your permanent host ID}"
     : "${ORUN_DATABASE:?Set ORUN_DATABASE for a dedicated local database}"
     export WILDBOUND_USERDATA="$dir/room"
     cfg="$WILDBOUND_USERDATA/server/server_config"
@@ -35,13 +39,11 @@ RON
  host|visitor)
     unset ORUN_DATABASE
     export WILDBOUND_USERDATA="$dir/$1"
-    name=OrunHost
-    if [[ "$1" = visitor ]]; then name=OrunGuest; fi
     mkdir -p "$WILDBOUND_USERDATA/voxygen"
     cfg="$WILDBOUND_USERDATA/voxygen/settings.ron"
     if ! test -e "$cfg"; then
-      printf '(networking: (username: "%s"), graphics: (terrain_view_distance: 5, entity_view_distance: 5))\n' "$name" >"$cfg"
+      printf '(graphics: (terrain_view_distance: 5, entity_view_distance: 5))\n' >"$cfg"
     fi
     exec "$bin/wildbound" --server 127.0.0.1:24114 ;;
- *) echo 'Usage: wildbound/play {build|probe|server|host|visitor}' >&2; exit 2 ;;
+ *) echo 'Usage: wildbound/play {build|probe|account|server|host|visitor}' >&2; exit 2 ;;
 esac

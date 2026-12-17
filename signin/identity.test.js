@@ -1,0 +1,108 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { generateKeyPairSync, randomBytes, randomUUID, sign } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
+import pg from 'pg'
+import { getJoyIDLockScript } from '@joyid/ckb'
+import { scriptToAddress } from '@nervosnetwork/ckb-sdk-utils'
+import { secret, hash, nameKey, lockIdentity, checkProof } from './identity.js'
+import { service } from './service.js'
+
+const issuer='https://signin.example.test'
+const callback='http://127.0.0.1:49363/joyid/callback'
+const makeAccount=()=>scriptToAddress({...getJoyIDLockScript(false),args:'0x0001'+randomBytes(20).toString('hex')},false)
+function device(){
+  const {publicKey,privateKey}=generateKeyPairSync('ec',{namedCurve:'prime256v1'})
+  const pubkey=publicKey.export({format:'der',type:'spki'}).subarray(-64).toString('hex')
+  return {pubkey,proof(challenge){
+    const auth=Buffer.concat([hash('joyid.dev'),Buffer.from([5,0,0,0,1])])
+    const client=Buffer.from(JSON.stringify({type:'webauthn.get',origin:'https://testnet.joyid.dev',
+      challenge:Buffer.from(challenge).toString('base64url')}))
+    return {challenge,alg:-7,keyType:'main_key',pubkey,message:Buffer.concat([auth,client]).toString('base64url'),
+      signature:sign('sha256',Buffer.concat([auth,hash(client)]),privateKey).toString('base64url')}
+  }}
+}
+
+test('names reserve generated labels and fold Unicode independently of display spelling',()=>{
+  assert.equal(nameKey('Straße'),nameKey('ＳＴＲＡＳＳＥ'))
+  for(const name of ['Keeper-001','ＡＤＭＩＮ','a\u200Db','ab\u200B','xy','a b','k\u00ADw','\u3164xx']) {
+    assert.throws(()=>nameKey(name))
+  }
+})
+test('ES256 via JoyID SDK plus independent membership and network checks',async()=>{
+  const key=device(), address=makeAccount(), challenge=secret()
+  const request={network:'testnet',address,challenge}
+  const binding=async(_,a,k)=>a===address && key.pubkey===k
+  const proof=key.proof(challenge)
+  assert.deepEqual(await checkProof(request,proof,binding),lockIdentity(address,'testnet'))
+  await assert.rejects(checkProof(request,device().proof(challenge),binding))
+  await assert.rejects(checkProof(request,{...proof,signature:device().proof(challenge).signature},binding))
+  await assert.rejects(checkProof(request,{...proof,keyType:'main_session_key'},binding))
+  await assert.rejects(checkProof({...request,network:'mainnet'},proof,binding))
+  await assert.rejects(checkProof({...request,challenge:secret()},proof,binding))
+})
+
+test('PostgreSQL sign-in, identity races, PKCE and ticket lifecycle',async t=>{
+  const db=process.env.WILDBOUND_TEST_DB
+  assert.match(db||'',/^wildbound_test[_a-z0-9]*$/,'set WILDBOUND_TEST_DB to a disposable test database')
+  const pool=new pg.Pool({database:db})
+  t.after(()=>pool.end())
+  await pool.query(await readFile(new URL('schema.sql',import.meta.url),'utf8'))
+  const a=makeAccount(), b=makeAccount(), key1=device(), key2=device(), other=device()
+  const membership=new Map([[a,new Set([key1.pubkey,key2.pubkey])],[b,new Set([other.pubkey])]])
+  const api=service(pool,issuer,'testnet',async (network,addr,key)=>network==='testnet' && membership.get(addr)?.has(key))
+  async function begin(address=a,key=key1){
+    const verifier=secret(), state=secret(),pkce=hash(verifier).toString('base64url')
+    const {request}=await api.start({state,callback,pkce})
+    const {challenge}=await api.challenge({address,request})
+    return {request,proof:key.proof(challenge),state,verifier}
+  }
+  async function login(login){
+    const result=await api.verify(login)
+    assert.equal(result.state,login.state)
+    const exchange={code:result.code,callback,verifier:login.verifier}
+    await assert.rejects(api.exchange({...exchange,verifier:secret()}))
+    const player=await api.exchange(exchange)
+    await assert.rejects(api.exchange(exchange))
+    return player
+  }
+  await assert.rejects(api.start({state:secret(),pkce:secret(),callback:'http://127.0.0.1:12345/other'}))
+  const first=await begin(), second=await begin(a,key2)
+  const [one,two]=await Promise.all([login(first),login(second)])
+  assert.equal(one.player,two.player)
+  assert.match(one.name,/^Keeper-/)
+  assert.ok(one.unnamed)
+  await assert.rejects(api.verify(first))
+  const expired=await begin()
+  await pool.query("UPDATE wb_request SET expires=now()-interval '1s' WHERE id=$1",[expired.request])
+  await assert.rejects(api.verify(expired))
+  const three=await login(await begin(b,other))
+  assert.notEqual(one.player,three.player)
+  const name='Yarrow'+randomBytes(5).toString('hex')
+  const names=await Promise.allSettled([api.name({name},one.session),api.name({name:name.toUpperCase()},three.session)])
+  assert.equal(names.filter(r=>r.status==='fulfilled').length,1)
+  const winner=names[0].status==='fulfilled'?one:three
+  const loser=winner===one?three:one
+  assert.equal((await api.search({name},loser.session)).player,winner.player)
+  assert.equal((await api.profile({},loser.session)).unnamed,true)
+  await api.name({name:name+'2'},loser.session)
+  const again=await login(await begin(a,key2))
+  assert.equal(again.player,one.player)
+  assert.ok(!again.unnamed)
+  const scope={server:randomUUID(),campaign:'orchard'}
+  await assert.rejects(api.ticket(scope,'OrunHost'))
+  await assert.rejects(api.admit(scope,'singleplayer'))
+  const {ticket}=await api.ticket(scope,again.session)
+  await assert.rejects(api.admit({...scope,server:randomUUID()},ticket))
+  await assert.rejects(api.admit({...scope,campaign:'other'},ticket))
+  const attempts=await Promise.allSettled([api.admit(scope,ticket),api.admit(scope,ticket)])
+  assert.equal(attempts.filter(r=>r.status==='fulfilled').length,1)
+  assert.equal(attempts.find(r=>r.status==='fulfilled').value.player,one.player)
+  const beforeRevoke=await api.ticket(scope,again.session)
+  await api.revoke({},again.session)
+  await assert.rejects(api.admit(scope,beforeRevoke.ticket))
+  await assert.rejects(api.ticket(scope,again.session))
+  const denied=await begin()
+  membership.get(a).delete(key1.pubkey)
+  await assert.rejects(api.verify(denied))
+})

@@ -63,7 +63,7 @@ use crate::{
     state_ext::StateExt,
     sys::sentinel::DeletedEntities,
 };
-use authc::Uuid;
+use common::uuid::Uuid;
 use censor::Censor;
 #[cfg(not(feature = "worldgen"))]
 use common::grid::Grid;
@@ -266,8 +266,10 @@ impl Server {
     ) -> Result<Self, Error> {
         prof_span!("Server::new");
         info!("Server data dir is: {}", data_dir.display());
-        if settings.auth_server_address.is_none() {
-            info!("Authentication is disabled");
+        if settings.auth_server_address.is_some() {
+            return Err(Error::Other(
+                "Legacy authentication is unsupported. Configure Wildbound JoyID sign-in.".into(),
+            ));
         }
 
         report_stage(ServerInitStage::DbMigrations);
@@ -387,10 +389,14 @@ impl Server {
             .ecs_mut()
             .insert(EventBus::<chunk_serialize::ChunkSendEntry>::default());
         state.ecs_mut().insert(Locations::default());
-        state.ecs_mut().insert(LoginProvider::new(
-            settings.auth_server_address.clone(),
-            Arc::clone(&runtime),
-        ));
+        let campaign = state
+            .ecs()
+            .read_resource::<orun::Room>()
+            .profile()
+            .map(|p| p.campaign.clone());
+        state
+            .ecs_mut()
+            .insert(LoginProvider::new(campaign, Arc::clone(&runtime)));
         state.ecs_mut().insert(HwStats {
             hardware_threads: num_cpus::get() as u32,
             rayon_threads: num_cpus::get() as u32,
@@ -665,8 +671,9 @@ impl Server {
                 });
             let mut query_server =
                 QueryServer::new(addr, query_server_info_rx, QUERY_SERVER_RATELIMIT);
-            let query_server_metrics =
-                Arc::new(Mutex::new(wildbound_query_server::server::Metrics::default()));
+            let query_server_metrics = Arc::new(Mutex::new(
+                wildbound_query_server::server::Metrics::default(),
+            ));
             let query_server_metrics2 = Arc::clone(&query_server_metrics);
             runtime.spawn(async move {
                 let err = query_server.run(query_server_metrics2).await.err();
@@ -727,6 +734,12 @@ impl Server {
         let settings = self.state.ecs().fetch::<Settings>();
 
         ServerInfo {
+            admission: self
+                .state
+                .ecs()
+                .read_resource::<LoginProvider>()
+                .scope
+                .clone(),
             orun: self
                 .state
                 .ecs()

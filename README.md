@@ -1,27 +1,43 @@
 # Wildbound
 
-A co-operative voxel adventure on Orun. This development branch is a direct fork of Veloren. It keeps the native Voxygen renderer, ECS, network streams, world generation and character persistence. The [project history](wildbound/README.md) records the pinned baseline and the separate two-client smoke test.
+Wildbound is a cooperative voxel adventure on Orun. This development branch keeps the native Voxygen renderer, shared Rust simulation, transport, chunk streaming and character persistence. See the [native baseline](wildbound/README.md) for provenance.
 
-## Local playtest
+## Build and verify
 
-Linux development requires the pinned Rust toolchain, PostgreSQL, LLD, CMake, a C++ compiler and the native graphics, audio and input libraries. Use a dedicated database accessible to your local account. The database role must be able to create tables. The local profile uses loopback addresses and isolated names. Do not expose these playtest accounts over a public network.
+Use the pinned Rust toolchain, PostgreSQL, LLD, CMake, a C++ compiler, Linux graphics, audio and input development libraries, Node.js 22 or later and npm.
 
 ```sh
 ./wildbound/play build
 ./wildbound/play probe
+cargo test --locked -p wildbound-client --lib joyid::
+cd signin
+npm ci
+npm run build
+createdb wildbound_test_signin
+WILDBOUND_TEST_DB=wildbound_test_signin npm test
+```
+
+## Sign in and play
+
+Configure the [Wildbound sign-in service](signin/README.md) with a trusted HTTPS origin. Every player, including a solo player and every visitor, signs in with JoyID. Ordinary play requires no deposit, balance, channel or payment. UTXOPlay can launch the game but cannot identify a player. No Morph service is contacted during admission.
+
+Set `WILDBOUND_SIGNIN_ORIGIN` to the same HTTPS origin on the service, the game server and every client. Run `./wildbound/play account` to open the browser and retrieve your permanent player ID. The optional public name never grants access. The desktop only keeps a session in memory. For the dedicated local playtest, use a new campaign and a separate PostgreSQL database. Do not import development credentials or old saves.
+
+```sh
 createdb wildbound_orun
 export ORUN_DATABASE='host=/var/run/postgresql dbname=wildbound_orun'
+export ORUN_CAMPAIGN=orchard
+export ORUN_HOST_ID='<permanent player UUID>'
+export ORUN_GUEST_IDS='<comma-separated invited player UUIDs>'
 ./wildbound/play server
 ```
 
-In separate terminals run `./wildbound/play host` and then `./wildbound/play visitor`. On first launch select Multiplayer, confirm the prefilled local name, create a character and enter the world. Wait until the host joins before starting the visitor. Each seat has its own settings. The server reads the database connection from its environment. Clients have no database access.
+Use `./wildbound/play host` and `./wildbound/play visitor` in separate terminals with the same campaign name. These commands select separate settings directories. Neither command confers permissions. Join the host first. For the ordinary solo path, start `target/debug/wildbound` and select Singleplayer. After selecting a world or server, choose **Continue with JoyID**. The server consumes a fresh ticket before it loads a character. Sign-in is unavailable when the issuer is unavailable.
 
-Follow the path north from the pump. At the orchard crossing, use Interact (default E) to fell the tree. The shared timber display is independent of the native bag. Pressing Interact twice or racing a second player must never grant a second yield. Use the server's normal shutdown to save the room. Restart the same campaign and reconnect the host first.
-
-The default campaign is `orchard`. Set `ORUN_CAMPAIGN` consistently in all three terminals to choose a new campaign. Use a fresh data directory and a new campaign for each incompatible district revision. Do not point these tools at prototype saves. Set `ORUN_TRACE=1` on the test server for timing, route and position traces. Traces and local saves stay outside Git.
+Follow the path north from the pump. At the orchard crossing, use Interact (default E) to fell the tree. The shared timber display is separate from the native bag. Use normal server shutdown to save the room. Set `ORUN_TRACE=1` and `RUST_LOG=warn,wildbound_server=info` on the test server for timing and position traces. Keep traces, keys and local saves outside Git.
 
 ## Source and attribution
 
-Wildbound modifies the [pinned upstream](https://github.com/veloren/veloren/commit/ce3c52083a26a566dd252e30536ed70b21930aee) under [GPL-3.0-or-later](LICENSE). See the [upstream README](docs/upstream/README.md), [change history](docs/upstream/CHANGELOG.md), [asset credits](assets/credits.ron) and [third-party notices](vendor/README.md). The old prototype remains on its own branch. Cargo uses local copies of the original Git dependencies and the locked registry packages. The upstream repositories are needed only to recheck provenance or review a merge.
+Wildbound modifies the [pinned Veloren source](https://github.com/veloren/veloren/commit/ce3c52083a26a566dd252e30536ed70b21930aee) under [GPL-3.0-or-later](LICENSE). See the [upstream README](docs/upstream/README.md), [change history](docs/upstream/CHANGELOG.md), [asset credits](assets/credits.ron) and [third-party notices](vendor/README.md). Cargo uses local copies of the retained Git dependencies and locked registry packages.
 
-This branch is development source. Binary packaging, third-party redistribution review and wider playtesting are pending. The ordinary playtest uses no wallet or payment service.
+This branch contains development source. Live JoyID device testing, the full two-player recovery exercise under JoyID, third-party redistribution review and binary release are pending.

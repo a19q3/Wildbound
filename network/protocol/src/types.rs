@@ -48,7 +48,7 @@ impl Promises {
     pub const fn to_le_bytes(self) -> [u8; 1] { self.bits().to_le_bytes() }
 }
 
-pub(crate) const WILDBOUND_MAGIC_NUMBER: [u8; 7] = *b"WLDBND1";
+pub(crate) const WILDBOUND_MAGIC_NUMBER: [u8; 7] = *b"WLDBND2";
 /// When this semver differs, 2 Networks can't communicate.
 pub const WILDBOUND_NETWORK_VERSION: [u32; 3] = [0, 6, 0];
 pub(crate) const STREAM_ID_OFFSET1: Sid = Sid::new(0);

@@ -1,4 +1,3 @@
-use authc::AuthClientError;
 use common_net::msg::server::BanInfo;
 pub use network::{InitProtocolError, NetworkConnectError, NetworkError};
 use network::{ParticipantError, StreamError};
@@ -16,8 +15,6 @@ pub enum Error {
     TooManyPlayers,
     NotOnWhitelist,
     AuthErr(String),
-    AuthClientError(AuthClientError),
-    AuthServerUrlInvalid(String),
     AuthServerNotTrusted,
     CredentialsNotProvided,
     HostnameLookupFailed(std::io::Error),
@@ -48,8 +45,4 @@ impl From<ParticipantError> for Error {
 
 impl From<StreamError> for Error {
     fn from(err: StreamError) -> Self { Self::StreamErr(err) }
-}
-
-impl From<AuthClientError> for Error {
-    fn from(err: AuthClientError) -> Self { Self::AuthClientError(err) }
 }

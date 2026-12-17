@@ -1,5 +1,5 @@
 use crate::settings::ModerationSettings;
-use authc::Uuid;
+use common::uuid::Uuid;
 use censor::Censor;
 use common::comp::{AdminRole, ChatMsg, ChatType, Group};
 use hashbrown::HashMap;

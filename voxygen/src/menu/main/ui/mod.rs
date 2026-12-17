@@ -21,7 +21,6 @@ use crate::{
     window,
 };
 use client::Credentials;
-use credentialstore::CredentialStatus;
 use i18n::{LanguageMetadata, LocalizationHandle};
 use iced::{Column, Container, HorizontalAlignment, Length, Row, Space, text_input};
 //ImageFrame, Tooltip,
@@ -178,15 +177,10 @@ pub enum Event {
     DeleteServer {
         server_index: usize,
     },
-    UseSecureService(bool),
 }
 
 pub struct LoginInfo {
-    pub username: String,
-    pub password: String,
     pub server: String,
-    pub use_secure_service: bool,
-    pub secure_service_status: CredentialStatus,
 }
 
 enum ConnectionState {
@@ -282,12 +276,8 @@ enum Message {
     UnlockServerField,
     LanguageChanged(usize),
     OpenLanguageMenu,
-    Username(String),
-    Password(String),
-    UseSecureService(bool),
     Server(String),
     ServerChanged(usize),
-    FocusPassword,
     CancelConnect,
     TrustPromptAdd,
     TrustPromptCancel,
@@ -325,11 +315,7 @@ impl Controls {
 
         let server_field_locked = server.is_some();
         let login_info = LoginInfo {
-            username: settings.networking.username.clone(),
-            password: String::new(),
             server: server.unwrap_or_else(|| settings.networking.default_server.clone()),
-            use_secure_service: settings.interface.use_secure_service,
-            secure_service_status: CredentialStatus::Disabled,
         };
         let selected_server_index = settings
             .networking
@@ -556,43 +542,16 @@ impl Controls {
                 });
             },
             Message::UnlockServerField => self.server_field_locked = false,
-            Message::Username(new_value) => {
-                self.login_info.username = new_value;
-                if let Screen::Connecting {
-                    screen,
-                    connection_state: ConnectionState::CredentialsPrompt { .. },
-                    ..
-                } = &mut self.screen
-                {
-                    screen.credentials.error = None;
-                }
-            },
             Message::LanguageChanged(new_value) => {
                 events.push(Event::ChangeLanguage(language_metadatas.remove(new_value)));
             },
             Message::OpenLanguageMenu => self.show.toggle(Showing::Languages),
-            Message::Password(new_value) => self.login_info.password = new_value,
-            Message::UseSecureService(new_value) => {
-                self.login_info.use_secure_service = new_value;
-                events.push(Event::UseSecureService(new_value));
-            },
             Message::Server(new_value) => {
                 self.login_info.server = new_value;
             },
             Message::ServerChanged(new_value) => {
                 self.selected_server_index = Some(new_value);
                 self.login_info.server.clone_from(&servers[new_value]);
-            },
-            Message::FocusPassword => {
-                if let Screen::Connecting {
-                    screen,
-                    connection_state: ConnectionState::CredentialsPrompt { auth_server, .. },
-                    ..
-                } = &mut self.screen
-                    && auth_server.is_some()
-                {
-                    screen.credentials.focus_password();
-                }
             },
             Message::CancelConnect => {
                 self.exit_connect_screen();
@@ -619,23 +578,7 @@ impl Controls {
                 } = &mut self.screen
                     && let ConnectionState::CredentialsPrompt { auth_server, .. } = connection_state
                 {
-                    let credentials = {
-                        let username = self.login_info.username.trim().to_string();
-
-                        if let Err(err) = validate_username(&username, &self.i18n) {
-                            screen.credentials.error = Some(err);
-                            return;
-                        }
-
-                        Ok(if auth_server.is_some() {
-                            Credentials::UsernamePassword(
-                                username,
-                                self.login_info.password.clone(),
-                            )
-                        } else {
-                            Credentials::Username(username)
-                        })
-                    };
+                    let credentials = Ok(Credentials::JoyId);
                     let auth_server = auth_server.take();
 
                     screen.credentials = credentials::Prompt::default();
@@ -690,13 +633,9 @@ impl Controls {
 
     fn credentials_prompt(&mut self, auth_server: Option<String>) {
         if let Screen::Connecting {
-            screen,
-            connection_state,
-            ..
+            connection_state, ..
         } = &mut self.screen
         {
-            screen.credentials.error = None;
-            screen.credentials.focus_username();
             *connection_state = ConnectionState::CredentialsPrompt { auth_server };
         }
     }
@@ -727,13 +666,6 @@ impl Controls {
                 screen.banner.server = text_input::State::focused();
                 screen.banner.server.move_cursor_to_end();
             }
-        } else if let Screen::Connecting {
-            screen,
-            connection_state: ConnectionState::CredentialsPrompt { auth_server, .. },
-            ..
-        } = &mut self.screen
-        {
-            screen.credentials.tab(auth_server.is_some());
         }
     }
 }
@@ -782,16 +714,6 @@ impl MainMenuUi {
     }
 
     pub fn bg_img_spec(&self) -> &'static str { self.bg_img_spec }
-
-    pub fn username(&self) -> String { self.controls.login_info.username.clone() }
-
-    pub fn update_secure_service_status(&mut self, status: CredentialStatus) {
-        self.controls.login_info.secure_service_status = status;
-    }
-
-    pub fn set_password(&mut self, password: String) {
-        self.controls.login_info.password = password;
-    }
 
     pub fn update_language(&mut self, i18n: LocalizationHandle, settings: &Settings) {
         self.controls.i18n = i18n;
@@ -895,22 +817,3 @@ impl MainMenuUi {
 }
 
 pub fn rand_bg_image_spec() -> &'static str { BG_IMGS.choose(&mut rng()).unwrap() }
-
-fn validate_username(username: &str, localized_strings: &LocalizationHandle) -> Result<(), String> {
-    let localization = localized_strings.read();
-
-    if let Err(err) = common::comp::Player::alias_validate(username) {
-        match err {
-            common::comp::AliasError::ForbiddenCharacters => Err(localization
-                .get_msg("main-login-username_bad_characters")
-                .into_owned()),
-            common::comp::AliasError::TooLong => Err(localization
-                .get_msg_ctx("main-login-username_too_long", &i18n::fluent_args! {
-                    "max_len" => common::comp::MAX_ALIAS_LEN
-                })
-                .into_owned()),
-        }
-    } else {
-        Ok(())
-    }
-}

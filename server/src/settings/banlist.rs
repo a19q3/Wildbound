@@ -4,7 +4,7 @@
 
 use super::{BANLIST_FILENAME as FILENAME, MIGRATION_UPGRADE_GUARANTEE};
 use crate::settings::editable::{EditableSetting, Version};
-use authc::Uuid;
+use common::uuid::Uuid;
 use core::convert::{TryFrom, TryInto};
 use serde::{Deserialize, Serialize};
 
@@ -165,7 +165,7 @@ pub enum BanOperationError {
 
 mod legacy {
     use super::{Final, MIGRATION_UPGRADE_GUARANTEE, v0 as next};
-    use authc::Uuid;
+    use common::uuid::Uuid;
     use core::convert::TryInto;
     use hashbrown::HashMap;
     use serde::{Deserialize, Serialize};
@@ -202,7 +202,7 @@ mod legacy {
 mod v0 {
     use super::{Final, MIGRATION_UPGRADE_GUARANTEE, legacy as prev, v1 as next};
     use crate::settings::editable::{EditableSetting, Version};
-    use authc::Uuid;
+    use common::uuid::Uuid;
     use core::convert::{TryFrom, TryInto};
     use hashbrown::HashMap;
     use serde::{Deserialize, Serialize};
@@ -273,7 +273,7 @@ mod v1 {
         BanError, BanErrorKind, BanKind, Final, MIGRATION_UPGRADE_GUARANTEE, v0 as prev, v2 as next,
     };
     use crate::settings::editable::{EditableSetting, Version};
-    use authc::Uuid;
+    use common::uuid::Uuid;
     use chrono::{Utc, prelude::*};
     use common::comp::AdminRole;
     use core::ops::Deref;
@@ -621,7 +621,7 @@ mod v2 {
         BanError, BanErrorKind, BanKind, BanOperation, BanOperationError, Final, v1 as prev,
     };
     use crate::settings::editable::{EditableSetting, Version};
-    use authc::Uuid;
+    use common::uuid::Uuid;
     use chrono::{Utc, prelude::*};
     use common::comp::AdminRole;
     use core::{mem, ops::Deref};

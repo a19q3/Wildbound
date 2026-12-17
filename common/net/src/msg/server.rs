@@ -51,6 +51,7 @@ pub enum ServerMsg {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ServerInfo {
+    pub admission: crate::joyid::Scope,
     pub orun: Option<common::orun::Profile>,
     pub name: String,
     pub git_hash: u32,

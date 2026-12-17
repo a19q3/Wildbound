@@ -11,10 +11,10 @@ use std::{
 };
 use tokio::runtime::Runtime;
 use tracing::{error, info};
+use voxygen_i18n_helpers::localize_chat_message;
 use wildbound_client::{
     Client, ClientType, Credentials, Event, StaticCredentialProvider, addr::ConnectionArgs,
 };
-use voxygen_i18n_helpers::localize_chat_message;
 
 const TPS: u64 = 10; // Low value is okay, just reading messages.
 
@@ -41,14 +41,8 @@ fn main() {
     // Set up an fps clock.
     let mut clock = Clock::new(Duration::from_secs_f64(1.0 / TPS as f64));
 
-    println!("Enter your username");
-    let username = read_input();
-
     println!("Enter the server address");
     let server_addr = read_input();
-
-    println!("Enter your password");
-    let password = read_input();
 
     let runtime = Arc::new(Runtime::new().unwrap());
     let runtime2 = Arc::clone(&runtime);
@@ -58,11 +52,7 @@ fn main() {
     };
 
     let provider = StaticCredentialProvider {
-        credentials_by_auth: [(
-            None,
-            Credentials::UsernamePassword(username.to_string(), password.to_string()),
-        )]
-        .into(),
+        credentials_by_auth: [(None, Credentials::JoyId)].into(),
     };
 
     // Create a client.

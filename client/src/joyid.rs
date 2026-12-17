@@ -1,0 +1,163 @@
+//! Native desktop handoff. Session material only lives in this process.
+//! A connection to a player-hosted server carries one scoped ticket.
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
+use common::uuid::Uuid;
+use common_net::joyid::{Scope, Service, Ticket};
+use serde_json::json;
+use sha2::{Digest, Sha256};
+use std::time::Duration;
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::TcpListener,
+    sync::Mutex,
+    time::timeout,
+};
+use url::Url;
+
+static SESSION: Mutex<Option<(String, String)>> = Mutex::const_new(None);
+
+fn random() -> String {
+    let mut bytes = [0; 32];
+    for chunk in bytes.chunks_exact_mut(16) {
+        chunk.copy_from_slice(Uuid::new_v4().as_bytes());
+    }
+    B64.encode(bytes)
+}
+
+fn callback_code(line: &str, callback: &str, state: &str) -> Option<String> {
+    let path = line.strip_prefix("GET ")?.strip_suffix(" HTTP/1.1")?;
+    let (resource, query) = path.split_once('?')?;
+    if resource != "/joyid/callback" {
+        return None;
+    }
+    let url = Url::parse(&format!("{callback}?{query}")).ok()?;
+    let mut code = None;
+    let mut matched = false;
+    for (key, value) in url.query_pairs() {
+        match key.as_ref() {
+            "state" if !matched && value == state => matched = true,
+            "code"
+                if code.is_none()
+                    && value.len() == 43
+                    && B64.decode(value.as_bytes()).ok()?.len() == 32 =>
+            {
+                code = Some(value.into_owned())
+            },
+            _ => return None,
+        }
+    }
+    if matched { code } else { None }
+}
+
+async fn browser(service: &Service) -> Option<String> {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).await.ok()?;
+    let host = listener.local_addr().ok()?.to_string();
+    let callback = format!("http://{host}/joyid/callback");
+    let state = random();
+    let verifier = random();
+    let pkce = B64.encode(Sha256::digest(verifier.as_bytes()));
+    let answer = service
+        .call(
+            "start",
+            &json!({"callback":callback,"state":state,"pkce":pkce}),
+            None,
+        )
+        .await?;
+    let mut url = Url::parse(&format!("{}/signin", service.origin)).ok()?;
+    url.query_pairs_mut()
+        .append_pair("request", answer["request"].as_str()?);
+    open::that_detached(url.as_str()).ok()?;
+    let code = loop {
+        let (mut socket, peer) = listener.accept().await.ok()?;
+        if !peer.ip().is_loopback() {
+            continue;
+        }
+        let request = timeout(Duration::from_secs(2), async {
+            let mut buf = [0; 4096];
+            for n in 0..buf.len() {
+                buf[n] = socket.read_u8().await.ok()?;
+                if buf[..=n].ends_with(b"\r\n\r\n") {
+                    let mut lines = std::str::from_utf8(&buf[..=n]).ok()?.lines();
+                    let first = lines.next()?;
+                    if !lines.any(|l| l.eq_ignore_ascii_case(&format!("Host: {host}"))) {
+                        return None;
+                    }
+                    return callback_code(first, &callback, &state);
+                }
+            }
+            None
+        })
+        .await;
+        if let Ok(Some(code)) = request {
+            let _=socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\nReturn to Wildbound.").await;
+            break code;
+        }
+    };
+    drop(listener);
+    let result = service
+        .call(
+            "exchange",
+            &json!({"callback":callback,"code":code,"verifier":verifier}),
+            None,
+        )
+        .await?;
+    Some(result["session"].as_str()?.to_owned())
+}
+
+pub async fn account() -> Option<(Uuid, String)> {
+    let service = Service::configured()?;
+    let bearer = timeout(Duration::from_secs(220), browser(&service))
+        .await
+        .ok()??;
+    let profile = service.call("profile", &json!({}), Some(&bearer)).await?;
+    service.call("revoke", &json!({}), Some(&bearer)).await?;
+    Some((
+        profile["player"].as_str()?.parse().ok()?,
+        profile["name"].as_str()?.to_string(),
+    ))
+}
+
+pub(crate) async fn ticket(scope: &Scope) -> Option<Ticket> {
+    let service = Service::configured()?;
+    let mut session = SESSION.lock().await;
+    if session
+        .as_ref()
+        .is_none_or(|(issuer, _)| issuer != &service.origin)
+    {
+        *session = Some((
+            service.origin.clone(),
+            timeout(Duration::from_secs(220), browser(&service))
+                .await
+                .ok()??,
+        ));
+    }
+    let answer = service
+        .call("ticket", scope, Some(&session.as_ref()?.1))
+        .await;
+    if answer.is_none() {
+        *session = None;
+    }
+    Some(Ticket(
+        B64.decode(answer?["ticket"].as_str()?)
+            .ok()?
+            .try_into()
+            .ok()?,
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn requires_exact_loopback_path_state_and_code() {
+        let callback = "http://127.0.0.1:48192/joyid/callback";
+        let code = random();
+        let state = random();
+        let path = format!("/joyid/callback?code={code}&state={state}");
+        let read = |p: &str| callback_code(&format!("GET {p} HTTP/1.1"), callback, &state);
+        assert_eq!(read(&path), Some(code));
+        assert!(read(&path.replace("/joyid/", "/other/")).is_none());
+        assert!(read(&path.replace(&state, "invalid")).is_none());
+        assert!(read(&format!("{path}&state={state}")).is_none());
+    }
+}

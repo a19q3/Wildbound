@@ -6,7 +6,7 @@ use crate::{
     settings::{BanOperation, banlist::NormalizedIpAddr},
     sys::sentinel::TrackedStorages,
 };
-use authc::Uuid;
+use common::uuid::Uuid;
 use common::{
     comp::{self, Admin, Player, Stats},
     event::{ClientDisconnectEvent, EventBus, MakeAdminEvent},
@@ -145,7 +145,7 @@ impl<'a> System<'a> for Sys {
                     ));
                     return Ok(());
                 }
-                let pending = read_data.login_provider.verify(&msg.token_or_username);
+                let pending = read_data.login_provider.verify(msg.ticket);
                 locale = msg.locale;
                 let _ = pending_logins.insert(entity, pending);
                 Ok(())
@@ -180,7 +180,7 @@ impl<'a> System<'a> for Sys {
                 |(client_disconnect_emitter, upgradeable_ban_emitter), (entity, uid, client, _, pending)| {
                     prof_span!("msg::register login");
                     if let Err(e) = || -> Result<(), crate::error::Error> {
-                        let extra_checks = |username: String, uuid: authc::Uuid| {
+                        let extra_checks = |username: String, uuid: common::uuid::Uuid| {
                             // We construct a few things outside the lock to reduce contention.
                             let pending_login = PendingLogin::new_success(username.clone(), uuid);
                             let player = Player::new(username, battle_mode, uuid, None);
