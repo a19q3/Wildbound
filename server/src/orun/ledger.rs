@@ -1,13 +1,14 @@
 //! Exclusively owned by the room's blocking worker. Each command holds one
 //! campaign row lock until both the settlement credit and receipt are durable.
 use common::{
-    orun::{self, Command, Outcome, Profile, Receipt, Snapshot, TREE_ID},
+    orun::{self, Command, Intent, Outcome, Profile, Receipt, SLUICE_ID, Snapshot, TREE_ID},
     terrain::CoordinateConversions,
     uuid::Uuid,
 };
 use postgres::{Client, GenericClient, NoTls};
 use std::time::Duration;
 use vek::Vec2;
+use world::orun::water;
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 pub struct Ledger {
@@ -20,7 +21,9 @@ fn snapshot(db: &mut impl GenericClient, id: &str) -> Result<Snapshot> {
     let row = db.query_one(
         "SELECT epoch,revision,
       EXISTS(SELECT FROM orun_edits WHERE campaign=$1 AND resource=$2),
-      COALESCE((SELECT quantity FROM orun_stock WHERE campaign=$1 AND item='log'),0)
+      COALESCE((SELECT quantity FROM orun_stock WHERE campaign=$1 AND item='log'),0),
+      COALESCE((SELECT diverted FROM orun_water WHERE campaign=$1),false),
+      COALESCE((SELECT crops FROM orun_water WHERE campaign=$1),0)
       FROM orun_rooms WHERE campaign=$1",
         &[&id, &TREE_ID],
     )?;
@@ -29,6 +32,8 @@ fn snapshot(db: &mut impl GenericClient, id: &str) -> Result<Snapshot> {
         revision: row.get(1),
         felled: row.get(2),
         logs: row.get(3),
+        diverted: row.get(4),
+        crop_flow: row.get(5),
         route_mm: None,
     })
 }
@@ -52,6 +57,9 @@ impl Ledger {
             return Err("campaign is already served".into());
         }
         let mut tx = db.transaction()?;
+        tx.batch_execute(
+            "SELECT pg_advisory_xact_lock(hashtextextended('wildbound.orun.schema', 1))",
+        )?;
         tx.batch_execute(include_str!("schema.sql"))?;
         let host = host.to_string();
         let package = profile.package.as_slice();
@@ -134,11 +142,12 @@ impl Ledger {
         let id = &self.id;
         let mut tx = self.db.transaction()?;
         let row = tx.query_one(
-            "SELECT revision FROM orun_rooms WHERE campaign=$1 AND epoch=$2
+            "SELECT revision,host FROM orun_rooms WHERE campaign=$1 AND epoch=$2
             AND state='active' AND heartbeat>now()-interval '8 s' FOR UPDATE",
             &[id, &epoch],
         )?;
         let current: i64 = row.get(0);
+        let owner: &str = row.get(1);
         let actor = actor.to_string();
         let key = request.id.to_string();
         let digest = request.digest();
@@ -160,17 +169,35 @@ impl Ledger {
                 ack.revision = row.get(1);
                 ack.outcome = match row.get::<_, &str>(2) {
                     "felled" => Outcome::Felled,
+                    "opened" => Outcome::Opened,
+                    "closed" => Outcome::Closed,
                     "stale" => Outcome::Stale,
                     _ => return Err("invalid saved receipt".into()),
                 };
             }
+        } else if matches!(request.intent, Intent::SetSluice { .. }) && actor != owner {
+            ack.outcome = Outcome::HostOnly;
         } else if let Some(reason) = denial {
             ack.outcome = reason;
         } else {
             let previous = snapshot(&mut tx, id)?;
-            if request.expected == current && !previous.felled {
+            let change = match request.intent {
+                Intent::FellOrchardTree if !previous.felled => Some((TREE_ID, Outcome::Felled)),
+                Intent::SetSluice { diverted } if previous.diverted != diverted => Some((
+                    SLUICE_ID,
+                    if diverted {
+                        Outcome::Opened
+                    } else {
+                        Outcome::Closed
+                    },
+                )),
+                _ => None,
+            };
+            if request.expected == current
+                && let Some((resource, outcome)) = change
+            {
                 ack.revision = current.checked_add(1).ok_or("revision exhausted")?;
-                ack.outcome = Outcome::Felled;
+                ack.outcome = outcome;
                 tx.query_one(
                     "UPDATE orun_rooms SET revision=$2 WHERE campaign=$1 AND epoch=$3 RETURNING \
                      revision",
@@ -179,26 +206,58 @@ impl Ledger {
                 tx.execute(
                     "INSERT INTO orun_edits(campaign,revision,resource,actor,command_id,epoch)
                     VALUES($1,$2,$3,$4,$5,$6)",
-                    &[id, &ack.revision, &TREE_ID, &actor, &key, &epoch],
+                    &[id, &ack.revision, &resource, &actor, &key, &epoch],
                 )?;
                 let tree = orun::world(orun::TREE);
-                for chunk in [tree.wpos_to_cpos(), (tree + Vec2::unit_y()).wpos_to_cpos()] {
-                    tx.execute(
-                        "INSERT INTO orun_chunks(campaign,x,y,revision) VALUES($1,$2,$3,$4)
-                        ON CONFLICT(campaign,x,y) DO UPDATE SET revision=excluded.revision",
-                        &[id, &chunk.x, &chunk.y, &ack.revision],
-                    )?;
-                }
+                let tree_chunks = [tree.wpos_to_cpos(), (tree + Vec2::unit_y()).wpos_to_cpos()];
+                let chunks = match request.intent {
+                    Intent::FellOrchardTree => {
+                        tx.execute(
+                            "INSERT INTO orun_stock(campaign,item,quantity) VALUES($1,'log',1)
+                            ON CONFLICT(campaign,item) DO UPDATE SET quantity=orun_stock.quantity+1",
+                            &[id],
+                        )?;
+                        &tree_chunks[..]
+                    },
+                    Intent::SetSluice { diverted } => {
+                        // Prototype rates, independent of elapsed time or how
+                        // often a keeper toggles the board.
+                        const INFLOW: i32 = 9;
+                        let flow = water::split(INFLOW as u32, diverted, 2);
+                        tx.execute(
+                            "INSERT INTO \
+                             orun_water(campaign,revision,diverted,inflow,wash,crops,spill)
+                             VALUES($1,$2,$3,$4,$5,$6,$7)
+                             ON CONFLICT(campaign) DO UPDATE SET revision=excluded.revision,
+                             diverted=excluded.diverted,inflow=excluded.inflow,wash=excluded.wash,
+                             crops=excluded.crops,spill=excluded.spill",
+                            &[
+                                id,
+                                &ack.revision,
+                                &diverted,
+                                &INFLOW,
+                                &(flow.wash as i32),
+                                &(flow.crops as i32),
+                                &(flow.spill as i32),
+                            ],
+                        )?;
+                        water::keys()
+                    },
+                };
+                let (xs, ys): (Vec<i32>, Vec<i32>) = chunks.iter().map(|k| (k.x, k.y)).unzip();
                 tx.execute(
-                    "INSERT INTO orun_stock(campaign,item,quantity) VALUES($1,'log',1)
-                    ON CONFLICT(campaign,item) DO UPDATE SET quantity=orun_stock.quantity+1",
-                    &[id],
+                    "INSERT INTO orun_chunks(campaign,x,y,revision)
+                     SELECT $1,x,y,$2 FROM unnest($3::integer[], $4::integer[]) AS keys(x,y)
+                     ON CONFLICT(campaign,x,y) DO UPDATE SET revision=excluded.revision",
+                    &[id, &ack.revision, &xs, &ys],
                 )?;
             }
-            let result = if ack.outcome == Outcome::Felled {
-                "felled"
-            } else {
-                "stale"
+            let result = match ack.outcome {
+                Outcome::Felled => "felled",
+                Outcome::Opened => "opened",
+                Outcome::Closed => "closed",
+                Outcome::Stale => "stale",
+                _ => return Err("invalid durable outcome".into()),
             };
             tx.execute(
                 "INSERT INTO orun_receipts(campaign,actor,command_id,digest,revision,result)
@@ -215,7 +274,6 @@ impl Ledger {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use common::orun::Intent;
 
     #[test]
     #[ignore = "requires ORUN_TEST_DATABASE for an isolated wildbound_test database"]
@@ -325,6 +383,145 @@ mod tests {
             cut.id, competing.id
         );
         ledger.close(7)?;
+        Ok(())
+    }
+    #[test]
+    #[ignore = "requires ORUN_TEST_DATABASE for an isolated wildbound_test database"]
+    fn sluice_is_scoped_idempotent_and_survives_recovery() -> Result<()> {
+        let dsn = std::env::var("ORUN_TEST_DATABASE")?;
+        assert!(
+            dsn.parse::<postgres::Config>()?
+                .get_dbname()
+                .is_some_and(|n| n.starts_with("wildbound_test"))
+        );
+        let host = Uuid::new_v4();
+        let guest = Uuid::new_v4();
+        let profile = Profile::new(format!("water-{host}"));
+        let (mut ledger, initial) = Ledger::open(&dsn, &profile, host)?;
+        let (epoch, _) = ledger.heartbeat(true, 1)?;
+        assert_eq!((initial.diverted, initial.crop_flow), (false, 0));
+        let open = Command {
+            id: Uuid::new_v4(),
+            expected: 0,
+            intent: Intent::SetSluice { diverted: true },
+        };
+        let (state, denied) = ledger.execute(guest, epoch, open, None)?;
+        assert_eq!((state.revision, denied.outcome), (0, Outcome::HostOnly));
+        let (state, denied) = ledger.execute(host, epoch, open, Some(Outcome::Obstructed))?;
+        assert_eq!((state.revision, denied.outcome), (0, Outcome::Obstructed));
+        let (flow, ack) = ledger.execute(host, epoch, open, None)?;
+        assert_eq!(
+            (
+                ack.outcome,
+                flow.revision,
+                flow.diverted,
+                flow.crop_flow,
+                flow.logs
+            ),
+            (Outcome::Opened, 1, true, 2, 0)
+        );
+        let row = ledger.db.query_one(
+            "SELECT inflow,wash,crops,spill,(SELECT count(*) FROM orun_chunks WHERE campaign=$1 \
+             AND revision=1)
+             FROM orun_water WHERE campaign=$1 AND revision=1",
+            &[&profile.campaign],
+        )?;
+        assert_eq!(
+            (
+                row.get::<_, i32>(0),
+                row.get::<_, i32>(1),
+                row.get::<_, i32>(2),
+                row.get::<_, i32>(3)
+            ),
+            (9, 6, 2, 1)
+        );
+        assert_eq!(row.get::<_, i64>(4), water::keys().len() as i64);
+        drop(ledger);
+        let (mut ledger, restored) = Ledger::open(&dsn, &profile, host)?;
+        assert_eq!(restored, flow);
+        assert_eq!(ledger.heartbeat(true, 2)?, (epoch, false));
+        let close = Command {
+            id: Uuid::new_v4(),
+            expected: 1,
+            intent: Intent::SetSluice { diverted: false },
+        };
+        let (same, conflict) = ledger.execute(
+            host,
+            epoch,
+            Command {
+                id: open.id,
+                ..close
+            },
+            None,
+        )?;
+        assert_eq!((same, conflict.outcome), (flow, Outcome::IdConflict));
+        let (same, stale) = ledger.execute(
+            host,
+            epoch,
+            Command {
+                id: Uuid::new_v4(),
+                expected: 0,
+                ..close
+            },
+            None,
+        )?;
+        assert_eq!((same, stale.outcome), (flow, Outcome::Stale));
+        let (dry, ack) = ledger.execute(host, epoch, close, None)?;
+        assert_eq!(
+            (
+                ack.outcome,
+                dry.revision,
+                dry.diverted,
+                dry.crop_flow,
+                dry.logs
+            ),
+            (Outcome::Closed, 2, false, 0, 0)
+        );
+        let (current, old) = ledger.execute(host, epoch, open, None)?;
+        assert_eq!(
+            (current, old.outcome, old.replay, old.revision),
+            (dry, Outcome::Opened, true, 1)
+        );
+        let (felled, ack) = ledger.execute(
+            guest,
+            epoch,
+            Command {
+                id: Uuid::new_v4(),
+                expected: 2,
+                intent: Intent::FellOrchardTree,
+            },
+            None,
+        )?;
+        assert_eq!(
+            (ack.outcome, felled.logs, felled.revision),
+            (Outcome::Felled, 1, 3)
+        );
+        let (wet, ack) = ledger.execute(
+            host,
+            epoch,
+            Command {
+                id: Uuid::new_v4(),
+                expected: 3,
+                ..open
+            },
+            None,
+        )?;
+        assert_eq!(
+            (ack.outcome, wet.logs, wet.crop_flow, wet.felled),
+            (Outcome::Opened, 1, 2, true)
+        );
+        ledger.close(3)?;
+        drop(ledger);
+        let (_, restored) = Ledger::open(&dsn, &profile, host)?;
+        assert_eq!(restored, wet);
+        println!(
+            "sluice campaign={} chunks={} revision={} logs={} crop_flow={}",
+            profile.campaign,
+            water::keys().len(),
+            restored.revision,
+            restored.logs,
+            restored.crop_flow
+        );
         Ok(())
     }
 }

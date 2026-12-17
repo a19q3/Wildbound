@@ -13,7 +13,7 @@ use vek::{Vec2, Vec3};
 type Point = Vec3<i32>;
 type Key = Vec2<i32>;
 
-pub const BOARD: Point = Vec3::new(352, 246, 42);
+pub use common::orun::BOARD;
 pub const NIGHT_WATER: Point = Vec3::new(198, 134, 35);
 const INTAKE: Point = Vec3::new(352, 247, 41);
 const OUTLET: Point = Vec3::new(122, 401, 23);

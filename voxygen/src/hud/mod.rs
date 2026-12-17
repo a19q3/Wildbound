@@ -249,6 +249,7 @@ widget_ids! {
         orchard_tab,
         orchard_stock,
         orchard_route,
+        orchard_water,
         orchard_prompt,
         // Crosshair
         crosshair_inner,
@@ -1657,11 +1658,11 @@ impl Hud {
                         distance,
                         stock.revision
                     );
-                    Rectangle::fill([224., 52.])
+                    Rectangle::fill([238., 74.])
                         .color(paper)
                         .mid_top_with_margin_on(ui_widgets.window, 24.)
                         .set(self.ids.orchard_paper, ui_widgets);
-                    Rectangle::fill([5., 52.])
+                    Rectangle::fill([5., 74.])
                         .rgba(0.72, 0.37, 0.26, 1.)
                         .top_left_of(self.ids.orchard_paper)
                         .graphics_for(self.ids.orchard_paper)
@@ -1680,17 +1681,46 @@ impl Hud {
                         .top_left_with_margins_on(self.ids.orchard_paper, 28., 15.)
                         .graphics_for(self.ids.orchard_paper)
                         .set(self.ids.orchard_route, ui_widgets);
-                    if !stock.felled
-                        && client.at_orchard()
+                    let flow = if stock.diverted {
+                        i18n.get_msg_ctx(
+                            "orun-channel-wet",
+                            &i18n::fluent_args! {"rate"=>stock.crop_flow},
+                        )
+                    } else {
+                        i18n.get_msg("orun-channel-dry")
+                    };
+                    Text::new(&flow)
+                        .font_id(self.fonts.cyri.conrod_id)
+                        .font_size(self.fonts.cyri.scale(13))
+                        .color(if stock.diverted {
+                            Color::Rgba(0.035, 0.35, 0.34, 1.0)
+                        } else {
+                            ink
+                        })
+                        .top_left_with_margins_on(self.ids.orchard_paper, 48., 15.)
+                        .graphics_for(self.ids.orchard_paper)
+                        .set(self.ids.orchard_water, ui_widgets);
+                    let action = if client.at_sluice() {
+                        Some(if !client.orun_can_divert {
+                            "orun-sluice-host"
+                        } else if stock.diverted {
+                            "orun-sluice-close"
+                        } else {
+                            "orun-sluice-open"
+                        })
+                    } else if !stock.felled && client.at_orchard() {
+                        Some("orun-chop")
+                    } else {
+                        None
+                    };
+                    if let Some(action) = action
                         && let Some(key) = global_state
                             .settings
                             .controls
                             .get_binding(GameInput::Interact)
                     {
-                        let prompt = i18n.get_msg_ctx(
-                            "orun-chop",
-                            &i18n::fluent_args! {"key"=>key.display_string()},
-                        );
+                        let prompt = i18n
+                            .get_msg_ctx(action, &i18n::fluent_args! {"key"=>key.display_string()});
                         Text::new(&prompt)
                             .font_id(self.fonts.cyri.conrod_id)
                             .font_size(self.fonts.cyri.scale(19))

@@ -1,12 +1,13 @@
 //! Orun's opt-in, local playtest profile. All ECS reads and terrain changes
 //! happen on the game thread. PostgreSQL never runs on a simulation thread.
+mod irrigation;
 mod ledger;
 use crate::{Settings, client::Client, settings::Protocol};
 use common::{
     comp::{self, Player, Pos, Presence},
     event::ClientDisconnectEvent,
-    orun::{self, Command, Outcome, Profile, Receipt, Snapshot, Update},
-    terrain::{Block, TerrainGrid},
+    orun::{self, Command, Intent, Outcome, Profile, Receipt, Snapshot, Update},
+    terrain::{Block, CoordinateConversions, TerrainGrid},
     uuid::Uuid,
     vol::ReadVol,
 };
@@ -36,6 +37,8 @@ enum Completion {
 struct Session {
     profile: Profile,
     host: Uuid,
+    channel: irrigation::Channel,
+    water_dirty: bool,
     guests: HashSet<Uuid>,
     jobs: SyncSender<Job>,
     done: Mutex<Receiver<Completion>>,
@@ -132,6 +135,7 @@ impl Room {
         if guests.len() > 3 || guests.contains(&host) || guests.contains(&Uuid::nil()) {
             return Err(Other("Invalid Orun roster".into()));
         }
+        let channel = irrigation::Channel::new().map_err(Other)?;
         let (jobs, rx) = mpsc::sync_channel(32);
         let (tx, done) = mpsc::sync_channel(64);
         let (init, ready) = mpsc::sync_channel(1);
@@ -158,6 +162,8 @@ impl Room {
             host,
             guests,
             profile,
+            channel,
+            water_dirty: true,
             jobs,
             done: Mutex::new(done),
             worker: Some(worker),
@@ -190,6 +196,7 @@ impl Room {
     pub fn overlay(&self) -> district::Overlay {
         district::Overlay {
             felled: self.0.as_ref().is_some_and(|r| r.state.felled),
+            diverted: self.0.as_ref().is_some_and(|r| r.state.diverted),
             ..Default::default()
         }
     }
@@ -209,6 +216,7 @@ impl Room {
         let reject = |outcome| {
             client.send_fallible(ServerGeneral::Orun(Update {
                 state: r.state,
+                can_divert: actor == r.host,
                 receipt: Some(Receipt {
                     id: request.id,
                     revision: r.state.revision,
@@ -221,15 +229,28 @@ impl Room {
             return reject(Outcome::Unavailable);
         }
         let eye = position + Vec3::unit_z();
-        let delta = orun::trunk() - eye;
+        let target = match request.intent {
+            Intent::FellOrchardTree => orun::trunk(),
+            Intent::SetSluice { .. } if actor != r.host => return reject(Outcome::HostOnly),
+            Intent::SetSluice { .. } => orun::board(),
+        };
+        let delta = target - eye;
         let denial = if !fit {
             Some(Outcome::Exhausted)
         } else if !delta.magnitude_squared().is_finite() || delta.magnitude() > orun::REACH {
             Some(Outcome::OutOfReach)
-        } else if !r.state.felled && !clear_cut(terrain, eye, delta) {
-            Some(Outcome::Obstructed)
         } else {
-            None
+            match request.intent {
+                Intent::FellOrchardTree if !r.state.felled && !clear_cut(terrain, eye, delta) => {
+                    Some(Outcome::Obstructed)
+                },
+                Intent::SetSluice { .. }
+                    if !r.channel.reachable(terrain, eye, r.state.diverted) =>
+                {
+                    Some(Outcome::Obstructed)
+                },
+                _ => None,
+            }
         };
         let job = Job::Action(entity, actor, r.state.epoch, request, denial);
         if let Err(e) = r.jobs.try_send(job) {
@@ -283,17 +304,46 @@ impl Room {
                     }
                 },
                 Ok(Completion::Action(entity, actor, snapshot, ack)) => {
-                    if snapshot.epoch != r.state.epoch || now >= r.valid_until {
+                    // A delayed completion is still a durable edit. The lease
+                    // deadline gates new submissions, not committed revisions.
+                    if snapshot.epoch != r.state.epoch {
                         continue;
                     }
                     if snapshot.revision > r.state.revision {
                         if snapshot.felled && !r.state.felled {
                             district::tree_voxels(|p, _| state.set_block(p, Block::empty()));
                         }
+                        if snapshot.diverted != r.state.diverted {
+                            let terrain = state.terrain();
+                            let mut updated = 0;
+                            for &key in district::water::keys() {
+                                if terrain.contains_key_real(key) {
+                                    for (pos, block) in
+                                        district::water::updates(key, snapshot.diverted)
+                                    {
+                                        state.set_block(pos, block);
+                                        updated += 1;
+                                    }
+                                }
+                            }
+                            r.water_dirty = true;
+                            info!(
+                                tick,
+                                revision = snapshot.revision,
+                                diverted = snapshot.diverted,
+                                crops = snapshot.crop_flow,
+                                updated,
+                                "orun water changed"
+                            );
+                        }
                         r.state = snapshot;
                         r.dirty = true;
                     }
-                    if r.drop_guest && actor != r.host && snapshot.felled {
+                    if r.drop_guest
+                        && actor != r.host
+                        && ack.outcome == Outcome::Felled
+                        && !ack.replay
+                    {
                         r.drop_guest = false;
                         info!(id=%ack.id,"orun fault: disconnect visitor before ack");
                         state.emit_event_now(ClientDisconnectEvent(
@@ -317,9 +367,19 @@ impl Room {
         let Some(r) = &mut self.0 else { return };
         let ecs = state.ecs();
         let terrain = state.terrain();
-        let loaded = terrain
-            .get(orun::world(orun::TREE).with_z(orun::TRUNK_HEIGHT))
-            .is_ok();
+        if r.water_dirty {
+            if !r.channel.matches(&terrain, r.state.diverted) {
+                if tick % 30 == 0 {
+                    error!(tick, "waiting for committed Orun channel blocks");
+                }
+                return;
+            }
+            r.water_dirty = false;
+        }
+        let tree = orun::world(orun::TREE);
+        let loaded = [tree, tree + vek::Vec2::unit_y()]
+            .into_iter()
+            .all(|p| terrain.contains_key_real(p.wpos_to_cpos()));
         if !loaded {
             r.state.route_mm = None;
             r.dirty = true;
@@ -369,6 +429,7 @@ impl Room {
             if r.sent.get(&e) != Some(&r.state) {
                 c.send_fallible(ServerGeneral::Orun(Update {
                     state: r.state,
+                    can_divert: p.uuid() == r.host,
                     receipt: None,
                 }));
                 r.sent.insert(e, r.state);
@@ -381,6 +442,7 @@ impl Room {
             {
                 client.send_fallible(ServerGeneral::Orun(Update {
                     state: r.state,
+                    can_divert: actor == r.host,
                     receipt: Some(ack),
                 }));
                 info!(tick,id=%ack.id,"orun acknowledged");

@@ -159,10 +159,17 @@ impl<'a> System<'a> for Sys {
             }
 
             // Arcify the chunk
-            if data.server_settings.orun && world::orun::at_tree(key) {
+            if data.server_settings.orun
+                && (world::orun::at_tree(key) || world::orun::water::keys().contains(&key))
+            {
                 let overlay = data.orun.overlay();
                 world::orun::restore(key, &mut chunk, overlay);
-                tracing::info!(?key, felled = overlay.felled, "orun chunk restored");
+                tracing::info!(
+                    ?key,
+                    felled = overlay.felled,
+                    diverted = overlay.diverted,
+                    "orun chunk restored"
+                );
             }
             let chunk = Arc::new(chunk);
 
@@ -396,7 +403,7 @@ impl<'a> System<'a> for Sys {
                 }
 
                 if data.server_settings.orun
-                    && world::orun::at_tree(key)
+                    && (world::orun::at_tree(key) || world::orun::water::keys().contains(&key))
                     && data.terrain.contains_key_real(key)
                 {
                     tracing::info!(?key, "orun chunk unloading");

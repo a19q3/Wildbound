@@ -282,6 +282,7 @@ pub struct Client {
     server_info: ServerInfo,
     pub orun: Option<common::orun::Snapshot>,
     pub orun_receipt: Option<common::orun::Receipt>,
+    pub orun_can_divert: bool,
     orun_pending: Option<common::orun::Command>,
     /// Localized server motd and rules
     server_description: ServerDescription,
@@ -961,6 +962,7 @@ impl Client {
             server_info,
             orun: None,
             orun_receipt: None,
+            orun_can_divert: false,
             orun_pending: None,
             server_description: description,
             world_data: WorldData {
@@ -2185,13 +2187,17 @@ impl Client {
     }
 
     fn restore_pending(&self) -> Option<common::orun::Command> {
-        let text = std::fs::read_to_string(self.pending_path()?).ok()?;
-        let (id, expected) = text.split_once(' ')?;
-        Some(common::orun::Command {
-            id: id.parse().ok()?,
-            expected: expected.parse().ok()?,
-            intent: common::orun::Intent::FellOrchardTree,
-        })
+        let record = std::fs::read(self.pending_path()?).ok()?;
+        let (package, request): ([u8; 32], common::orun::Command) =
+            serde_json::from_slice(&record).ok()?;
+        (package == self.server_info.orun.as_ref()?.package).then_some(request)
+    }
+
+    pub fn at_sluice(&self) -> bool {
+        self.orun.is_some()
+            && self.position().is_some_and(|p| {
+                (p + Vec3::unit_z()).distance(common::orun::board()) <= common::orun::REACH
+            })
     }
 
     pub fn at_orchard(&self) -> bool {
@@ -2206,24 +2212,34 @@ impl Client {
         let Some(snapshot) = self.orun else {
             return false;
         };
-        if !self.at_orchard() || (snapshot.felled && self.orun_pending.is_none()) {
+        let intent = if self.orun_can_divert && self.at_sluice() {
+            Intent::SetSluice {
+                diverted: !snapshot.diverted,
+            }
+        } else if self.at_orchard() && (!snapshot.felled || self.orun_pending.is_some()) {
+            Intent::FellOrchardTree
+        } else {
             return false;
-        }
+        };
         let request = *self.orun_pending.get_or_insert_with(|| Command {
             id: common::uuid::Uuid::new_v4(),
             expected: snapshot.revision,
-            intent: Intent::FellOrchardTree,
+            intent,
         });
-        if let Some(path) = self.pending_path() {
-            let tmp = path.with_extension("pending.tmp");
-            let record = format!("{} {}", request.id, request.expected);
-            if std::fs::write(&tmp, record)
-                .and_then(|_| std::fs::rename(tmp, path))
-                .is_err()
-            {
-                warn!("Cannot persist pending orchard action");
-                return true;
-            }
+        let (Some(path), Some(profile)) = (self.pending_path(), self.server_info.orun.as_ref())
+        else {
+            warn!("Orun player identity not ready");
+            return true;
+        };
+        let tmp = path.with_extension("pending.tmp");
+        let record =
+            serde_json::to_vec(&(profile.package, request)).expect("serializable Orun command");
+        if std::fs::write(&tmp, record)
+            .and_then(|_| std::fs::rename(tmp, path))
+            .is_err()
+        {
+            warn!("Cannot persist pending Orun action");
+            return true;
         }
         self.send_msg(ClientGeneral::Orun(request));
         true
@@ -2991,19 +3007,22 @@ impl Client {
                     (old.epoch, old.revision) <= (update.state.epoch, update.state.revision)
                 }) {
                     self.orun = Some(update.state);
+                    self.orun_can_divert = update.can_divert;
                 }
                 if let Some(ack) = update.receipt {
-                    if self.orun_pending.is_some_and(|req| req.id == ack.id) {
+                    if self.orun_pending.is_some_and(|req| req.id == ack.id)
+                        && !matches!(
+                            ack.outcome,
+                            common::orun::Outcome::Busy | common::orun::Outcome::Unavailable
+                        )
+                    {
                         if let Some(path) = self.pending_path() {
                             let _ = std::fs::remove_file(path);
                         }
                         self.orun_pending = None;
                     }
                     self.orun_receipt = Some(ack);
-                } else if first
-                    && update.state.felled
-                    && let Some(request) = self.orun_pending
-                {
+                } else if first && let Some(request) = self.orun_pending {
                     self.send_msg(ClientGeneral::Orun(request));
                 }
             },

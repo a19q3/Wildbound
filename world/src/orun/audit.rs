@@ -27,8 +27,11 @@ pub enum Failure {
     Exposed(&'static str, Point),
 }
 
-pub fn channel(diverted: bool, get: impl Fn(Point) -> Option<Block>) -> Result<usize, Failure> {
-    let read = |p| get(p).ok_or(Failure::Missing(p));
+pub fn channel(
+    diverted: bool,
+    mut get: impl FnMut(Point) -> Option<Block>,
+) -> Result<usize, Failure> {
+    let mut read = |p| get(p).ok_or(Failure::Missing(p));
     let mut wet = 0;
     let path = water::channel();
     let mut last = path[0];

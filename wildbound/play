@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-export ORUN_CAMPAIGN="${ORUN_CAMPAIGN:-orchard}"
+export ORUN_CAMPAIGN="${ORUN_CAMPAIGN:-terraces02}"
 [[ "$ORUN_CAMPAIGN" =~ ^[a-zA-Z0-9_-]{1,64}$ ]] || { echo 'Invalid campaign' >&2; exit 2; }
 dir="$PWD/target/playtest/$ORUN_CAMPAIGN"
 bin="${CARGO_TARGET_DIR:-$PWD/target}/debug"

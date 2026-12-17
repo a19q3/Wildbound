@@ -34,7 +34,10 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 pub const DISTRICT: &str = "orun";
-pub const PROTOCOL: u32 = 1;
+pub const PROTOCOL: u32 = 2;
+pub const SLUICE_ID: &str = "orun.d.spring.01";
+pub const BOARD: Vec3<i32> = Vec3::new(352, 246, 42);
+pub fn board() -> Vec3<f32> { feet(BOARD) + Vec3::unit_z() * 0.5 }
 pub const TRUNK_HEIGHT: i32 = SEA + 24;
 pub const REACH: f32 = 4.5;
 pub fn trunk() -> Vec3<f32> {
@@ -73,6 +76,7 @@ impl Profile {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Intent {
     FellOrchardTree,
+    SetSluice { diverted: bool },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -92,6 +96,11 @@ impl Command {
                 hash.update(b"fell:");
                 hash.update(TREE_ID);
             },
+            Intent::SetSluice { diverted } => {
+                hash.update(b"sluice:");
+                hash.update(SLUICE_ID);
+                hash.update([u8::from(diverted)]);
+            },
         }
         hash.finalize().into()
     }
@@ -103,12 +112,17 @@ pub struct Snapshot {
     pub revision: i64,
     pub felled: bool,
     pub logs: i64,
+    pub diverted: bool,
+    pub crop_flow: i32,
     pub route_mm: Option<u32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Outcome {
     Felled,
+    Opened,
+    Closed,
+    HostOnly,
     Stale,
     IdConflict,
     OutOfReach,
@@ -129,5 +143,6 @@ pub struct Receipt {
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 pub struct Update {
     pub state: Snapshot,
+    pub can_divert: bool,
     pub receipt: Option<Receipt>,
 }

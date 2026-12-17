@@ -12,7 +12,7 @@ Use the pinned Rust toolchain, PostgreSQL, LLD, CMake, a C++ compiler, Linux gra
 cargo test --locked -p wildbound-client --lib joyid::
 createdb wildbound_test_orun
 ORUN_TEST_DATABASE='host=/var/run/postgresql dbname=wildbound_test_orun' \
-  cargo test --locked -p wildbound-server --lib orun::ledger::tests -- --ignored --nocapture
+  cargo test --locked -p wildbound-server --lib orun:: -- --include-ignored --nocapture
 cd signin
 npm ci
 npm run build
@@ -31,7 +31,7 @@ Set `WILDBOUND_SIGNIN_ORIGIN` to the same HTTPS origin on the service, the game 
 ```sh
 createdb wildbound_orun
 export ORUN_DATABASE='host=/var/run/postgresql dbname=wildbound_orun'
-export ORUN_CAMPAIGN=orchard
+export ORUN_CAMPAIGN=terraces02
 export ORUN_HOST_ID='<permanent player UUID>'
 export ORUN_GUEST_IDS='<comma-separated invited player UUIDs>'
 ./wildbound/play server
@@ -39,7 +39,9 @@ export ORUN_GUEST_IDS='<comma-separated invited player UUIDs>'
 
 Use `./wildbound/play host` and `./wildbound/play visitor` in separate terminals with the same campaign name. These commands select separate settings directories. Neither command confers permissions. Join the host first. For the ordinary solo path, start `target/debug/wildbound` and select Singleplayer. After selecting a world or server, choose **Continue with JoyID**. The server consumes a fresh ticket before it loads a character. Sign-in is unavailable when the issuer is unavailable.
 
-Follow the path north from the pump. At the orchard crossing, use Interact (default E) to fell the tree. The shared timber display is separate from the native bag. Use normal server shutdown to save the room. Set `ORUN_TRACE=1` and `RUST_LOG=warn,wildbound_server=info` on the test server for timing and position traces. Keep traces, keys and local saves outside Git.
+Follow the path north from the pump. At the orchard crossing, use Interact (default E) to fell the tree. The shared timber display is separate from the native bag. The host can walk through the arch and past the pool to the split ridge at Spring Cut. Use Interact by the copper board two metres east of the ridge centre. The board turns teal when the lower beds receive water. The old cut drains, opening a shorter walk back to the arch. Activate it again to reverse the diversion. Visitors can still fell the orchard tree.
+
+The [Orun terrain checks](wildbound/Orun.md) use the same water and clearance rules. Use a fresh campaign for terrain version 2. The server refuses to load a mismatched package and leaves older saves intact. Use normal server shutdown to save the room. Set `ORUN_TRACE=1` and `RUST_LOG=warn,wildbound_server=info` on the test server for timing and position traces. Keep traces, keys and local saves outside Git.
 
 ## Source and attribution
 
