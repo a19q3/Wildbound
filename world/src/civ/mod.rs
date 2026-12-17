@@ -2,6 +2,7 @@
 
 pub mod airship_travel;
 mod econ;
+mod resources;
 
 #[cfg(feature = "airship_maps")]
 pub mod airship_route_map;
@@ -694,18 +695,11 @@ impl Civs {
         // collect natural resources
         prof_span!(guard, "collect natural resources");
         let sites = &mut index.sites;
-        (0..ctx.sim.map_size_lg().chunks_len()).for_each(|posi| {
-            let chpos = uniform_idx_as_vec2(ctx.sim.map_size_lg(), posi);
-            let wpos = chpos.map(|e| e as i64) * TerrainChunkSize::RECT_SIZE.map(|e| e as i64);
-            let closest_site = (*sites)
-                .iter_mut()
-                .filter(|s| !matches!(s.1.kind, Some(crate::site::SiteKind::Myrmidon)))
-                .min_by_key(|(_id, s)| s.origin.map(|e| e as i64).distance_squared(wpos));
-            if let Some((_id, s)) = closest_site
-                && s.do_economic_simulation()
-            {
-                let distance_squared = s.origin.map(|e| e as i64).distance_squared(wpos);
-                s.economy_mut()
+        let recipients = resources::ResourceSites::new(sites);
+        recipients.visit(ctx.sim.map_size_lg(), |id, chpos, distance_squared| {
+            let site = sites.get_mut(id);
+            if site.do_economic_simulation() {
+                site.economy_mut()
                     .add_chunk(ctx.sim.get(chpos).unwrap(), distance_squared);
             }
         });

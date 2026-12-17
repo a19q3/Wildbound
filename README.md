@@ -14,6 +14,7 @@ python3 -B wildbound/features.py
 python3 wildbound/foundry/arch.py --check
 python3 -B wildbound/foundry/terrace.py --check
 cargo test --locked -p wildbound-client --lib
+cargo test --locked -p wildbound-world --lib
 createdb wildbound_test_orun
 ORUN_TEST_DATABASE='host=/var/run/postgresql dbname=wildbound_test_orun' \
   cargo test --locked -p wildbound-server --lib -- orun:: events::trade:: rtsim::tick:: --include-ignored --nocapture
@@ -45,6 +46,8 @@ Run `cargo run --locked -p wildbound-world --example world_generate_time` for th
 Solo and private rooms share the same server rules. A native trade request gets a reason and closes any stale exchange window. Existing offers refer to inventory slots, so declining releases them without moving or minting items. The desktop keeps old binding IDs readable and frees the key or controller button. Group invites, personal equipment, crafting and the separate campaign ledger remain available.
 
 The world profile is chosen before generation. Orun retains the native site index, routes and resource inputs. It skips the economic history that creates orders and deliveries, and loads ordinary NPC equipment without a trader stock generator. Existing background actors and their routes remain in RTSim. The native reference example checks that its own economic simulation still advances.
+
+The resource pass checks the nearest site at each end of a row and subdivides only where ownership changes. Run `cargo test --locked -p wildbound-world --lib civ::resources:: -- --nocapture` to compare the owner, squared distance and iteration order of every chunk against a full scan. The test also covers ties, coincident sites and very narrow maps.
 
 ### Measure Orun startup
 
