@@ -12,6 +12,7 @@ mod hotbar;
 mod loot_scroller;
 mod map;
 mod minimap;
+mod orun;
 mod overhead;
 mod overitem;
 mod popup;
@@ -250,6 +251,7 @@ widget_ids! {
         orchard_stock,
         orchard_route,
         orchard_water,
+        orchard_feedback,
         orchard_prompt,
         // Crosshair
         crosshair_inner,
@@ -1658,11 +1660,13 @@ impl Hud {
                         distance,
                         stock.revision
                     );
-                    Rectangle::fill([238., 74.])
+                    let feedback = client.orun_feedback();
+                    let height = if feedback.is_some() { 98. } else { 74. };
+                    Rectangle::fill([254., height])
                         .color(paper)
                         .mid_top_with_margin_on(ui_widgets.window, 24.)
                         .set(self.ids.orchard_paper, ui_widgets);
-                    Rectangle::fill([5., 74.])
+                    Rectangle::fill([5., height])
                         .rgba(0.72, 0.37, 0.26, 1.)
                         .top_left_of(self.ids.orchard_paper)
                         .graphics_for(self.ids.orchard_paper)
@@ -1700,7 +1704,21 @@ impl Hud {
                         .top_left_with_margins_on(self.ids.orchard_paper, 48., 15.)
                         .graphics_for(self.ids.orchard_paper)
                         .set(self.ids.orchard_water, ui_widgets);
-                    let action = if client.at_sluice() {
+                    if let Some(status) = feedback {
+                        Text::new(&i18n.get_msg(orun::label(status)))
+                            .font_id(self.fonts.cyri.conrod_id)
+                            .font_size(self.fonts.cyri.scale(13))
+                            .color(Color::Rgba(0.55, 0.23, 0.12, 1.))
+                            .top_left_with_margins_on(self.ids.orchard_paper, 72., 15.)
+                            .graphics_for(self.ids.orchard_paper)
+                            .set(self.ids.orchard_feedback, ui_widgets);
+                    }
+                    let action = if !matches!(
+                        feedback,
+                        None | Some(client::orun::Feedback::Result(_))
+                    ) {
+                        None
+                    } else if client.at_sluice() {
                         Some(if !client.orun_can_divert {
                             "orun-sluice-host"
                         } else if stock.diverted {

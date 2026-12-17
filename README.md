@@ -44,6 +44,8 @@ Use `./wildbound/play host` and `./wildbound/play visitor` in separate terminals
 
 Follow the path north from the pump. At the orchard crossing, use Interact (default E) to fell the tree. The shared timber display is separate from the native bag. The host can walk through the arch and past the pool to the split ridge at Spring Cut. Use Interact by the copper board two metres east of the ridge centre. The board turns teal when the lower beds receive water. The old cut drains, opening a shorter walk back to the arch. Activate it again to reverse the diversion. Visitors can still fell the orchard tree.
 
+Keep the same player directory when reconnecting. The client saves an outstanding action before sending it. If the reply is lost it checks the same command ID automatically after the new JoyID ticket and room state arrive. A confirmed harvest shows the original credit once. Repeating Interact while waiting cannot replace that action.
+
 The [Orun terrain checks](wildbound/Orun.md) use the same water and clearance rules. Use a fresh campaign for terrain version 2. The server refuses to load a mismatched package and leaves older saves intact. Use normal server shutdown to save the room. Set `ORUN_TRACE=1` and `RUST_LOG=warn,wildbound_server=info` on the test server for timing and position traces. Keep traces, keys and local saves outside Git.
 
 ## Source and attribution

@@ -1,0 +1,472 @@
+//! Orun has one outstanding settlement edit per local player and campaign.
+//! A reconnect restores the exact command, even if the new character spawns
+//! far from the original target. Only the server can resolve its outcome.
+use crate::{Client, joyid};
+use common::{
+    comp::PresenceKind,
+    orun::{self, Command, Intent, Outcome, Profile, Receipt, Update},
+    terrain::{BlockKind, CoordinateConversions},
+    uuid::Uuid,
+};
+use common_net::msg::ClientGeneral;
+use std::{
+    fs, io,
+    path::{Path, PathBuf},
+    time::{Duration, Instant},
+};
+use tempfile::NamedTempFile;
+use tracing::{info, warn};
+use vek::{Vec2, Vec3};
+
+#[derive(Clone, Copy, Debug)]
+pub enum Feedback {
+    Syncing,
+    Sending,
+    Recovering,
+    Storage,
+    Result(Receipt),
+}
+
+struct Pending {
+    command: Command,
+    due: Instant,
+    backoff: Duration,
+    recovering: bool,
+}
+
+impl Pending {
+    fn new(command: Command, now: Instant, recovering: bool) -> Self {
+        Self {
+            command,
+            due: now,
+            backoff: Duration::from_millis(750),
+            recovering,
+        }
+    }
+
+    fn poll(&mut self, now: Instant) -> Option<Command> {
+        if now < self.due {
+            return None;
+        }
+        self.recovering |= self.backoff > Duration::from_millis(750);
+        self.due = now + self.backoff;
+        self.backoff = (self.backoff * 2).min(Duration::from_secs(4));
+        Some(self.command)
+    }
+}
+
+pub(crate) struct Journal {
+    path: PathBuf,
+    package: [u8; 32],
+    pending: Option<Pending>,
+    confirmed: Option<Command>,
+    feedback: Option<(Instant, Feedback)>,
+    trace: bool,
+}
+
+impl Journal {
+    fn open(root: &Path, profile: &Profile, actor: Uuid, now: Instant) -> io::Result<Self> {
+        let campaign = &profile.campaign;
+        if campaign.is_empty()
+            || campaign.len() > 64
+            || !campaign
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b))
+            || actor.is_nil()
+        {
+            return Err(io::Error::other("Invalid Orun account or campaign"));
+        }
+        let path = root.join(format!("orun-{campaign}-{actor}.pending"));
+        let mut journal = Self {
+            path,
+            package: profile.package,
+            pending: None,
+            confirmed: None,
+            feedback: None,
+            trace: std::env::var_os("ORUN_TRACE").is_some(),
+        };
+        if let Some(command) = journal.read()? {
+            journal.pending = Some(Pending::new(command, now, true));
+        }
+        Ok(journal)
+    }
+
+    fn read(&self) -> io::Result<Option<Command>> {
+        let bytes = match fs::read(&self.path) {
+            Ok(bytes) => bytes,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(e),
+        };
+        let (package, command): ([u8; 32], Command) = serde_json::from_slice(&bytes)?;
+        if package != self.package || command.id.is_nil() || command.expected < 0 {
+            return Err(io::Error::other("Incompatible pending Orun action"));
+        }
+        Ok(Some(command))
+    }
+
+    fn stage(&mut self, intent: Intent, expected: i64, now: Instant) -> io::Result<()> {
+        if self.pending.is_some() || self.confirmed.is_some() {
+            return Ok(());
+        }
+        let command = Command {
+            id: Uuid::new_v4(),
+            expected,
+            intent,
+        };
+        let mut file = NamedTempFile::new_in(self.path.parent().unwrap())?;
+        serde_json::to_writer(&mut file, &(self.package, command))?;
+        file.as_file().sync_data()?;
+        file.persist_noclobber(&self.path).map_err(|e| e.error)?;
+        self.pending = Some(Pending::new(command, now, false));
+        self.feedback = None;
+        Ok(())
+    }
+
+    fn acknowledge(&mut self, receipt: Receipt, now: Instant) -> io::Result<()> {
+        let Some(pending) = self.pending.as_mut().filter(|p| p.command.id == receipt.id) else {
+            return Ok(());
+        };
+        if self.trace {
+            info!(id=%receipt.id,revision=receipt.revision,outcome=?receipt.outcome,replay=receipt.replay,"orun receipt");
+        }
+        if matches!(receipt.outcome, Outcome::Busy | Outcome::Unavailable) {
+            pending.recovering = true;
+            return Ok(());
+        }
+        // Do not replay a confirmed action in this process even if cleanup
+        // failed. A later connection may still retrieve its durable receipt.
+        self.confirmed = Some(pending.command);
+        self.pending = None;
+        self.feedback = Some((now, Feedback::Result(receipt)));
+        self.cleanup()
+    }
+
+    fn cleanup(&mut self) -> io::Result<()> {
+        let Some(command) = self.confirmed else {
+            return Ok(());
+        };
+        if self.read()? == Some(command) {
+            fs::remove_file(&self.path)?;
+        }
+        self.confirmed = None;
+        Ok(())
+    }
+
+    fn status(&self, now: Instant) -> Option<Feedback> {
+        if let Some(pending) = &self.pending {
+            return Some(if pending.recovering {
+                Feedback::Recovering
+            } else {
+                Feedback::Sending
+            });
+        }
+        self.feedback
+            .filter(|(at, _)| now.duration_since(*at) < Duration::from_secs(4))
+            .map(|(_, f)| f)
+    }
+}
+
+impl Client {
+    pub fn at_sluice(&self) -> bool {
+        self.orun.is_some()
+            && self
+                .position()
+                .is_some_and(|p| (p + Vec3::unit_z()).distance(orun::board()) <= orun::REACH)
+    }
+
+    pub fn at_orchard(&self) -> bool {
+        self.orun.is_some()
+            && self
+                .position()
+                .is_some_and(|p| (p + Vec3::unit_z()).distance(orun::trunk()) <= orun::REACH)
+    }
+
+    // Terrain and settlement updates travel on different ordered streams.
+    // Wait for both sides of the seam before offering a hit on the trunk.
+    fn orun_ready(&self) -> bool {
+        let Some(state) = self.orun else { return false };
+        if self.at_orchard() {
+            let tree = orun::world(orun::TREE);
+            state.route_mm.is_some()
+                && [tree, tree + Vec2::unit_y()].into_iter().all(|p| {
+                    self.state.terrain().contains_key_real(p.wpos_to_cpos())
+                        && self
+                            .state
+                            .get_block(p.with_z(orun::TRUNK_HEIGHT + 1))
+                            .is_some_and(|b| {
+                                if state.felled {
+                                    !b.is_solid()
+                                } else {
+                                    b.kind() == BlockKind::Wood
+                                }
+                            })
+                })
+        } else if self.at_sluice() {
+            self.state
+                .get_block(orun::board().map(|v| v.floor() as i32))
+                .is_some_and(|b| b.kind() == BlockKind::Misc)
+        } else {
+            true
+        }
+    }
+
+    pub fn orun_feedback(&self) -> Option<Feedback> {
+        if self.orun_storage_error.is_some() {
+            return Some(Feedback::Storage);
+        }
+        if self.orun_journal.is_none() || !self.orun_ready() {
+            return Some(Feedback::Syncing);
+        }
+        self.orun_journal.as_ref()?.status(Instant::now())
+    }
+
+    fn storage_error(&mut self, err: io::Error, now: Instant) {
+        if self.orun_storage_error.is_none() {
+            warn!(kind=?err.kind(),"Could not read or save pending Orun action");
+        }
+        self.orun_storage_error = Some(now);
+    }
+
+    pub fn orun_interact(&mut self) -> bool {
+        let Some(snapshot) = self.orun else {
+            return false;
+        };
+        let intent = if self.at_sluice() {
+            if !self.orun_can_divert {
+                return true;
+            }
+            Intent::SetSluice {
+                diverted: !snapshot.diverted,
+            }
+        } else if self.at_orchard() && !snapshot.felled {
+            Intent::FellOrchardTree
+        } else {
+            return false;
+        };
+        if !self.orun_ready() || self.orun_storage_error.is_some() {
+            return true;
+        }
+        let Some(journal) = &mut self.orun_journal else {
+            return true;
+        };
+        let now = Instant::now();
+        if let Err(err) = journal.stage(intent, snapshot.revision, now) {
+            self.storage_error(err, now);
+        }
+        true
+    }
+
+    pub(crate) fn receive_orun(&mut self, update: Update) {
+        if self.server_info.orun.is_none() {
+            return;
+        }
+        if self.orun.is_none_or(|old| {
+            (old.epoch, old.revision) <= (update.state.epoch, update.state.revision)
+        }) {
+            self.orun = Some(update.state);
+            self.orun_can_divert = update.can_divert;
+        }
+        if let Some(receipt) = update.receipt
+            && let Some(journal) = &mut self.orun_journal
+        {
+            let now = Instant::now();
+            if let Err(err) = journal.acknowledge(receipt, now) {
+                self.storage_error(err, now);
+            }
+        }
+    }
+
+    pub(crate) fn tick_orun(&mut self) -> Result<(), crate::Error> {
+        if self.orun.is_none() || !matches!(self.presence, Some(PresenceKind::Character(_))) {
+            return Ok(());
+        }
+        let now = Instant::now();
+        if let Some(at) = self.orun_storage_error {
+            if now.duration_since(at) < Duration::from_secs(4) {
+                return Ok(());
+            }
+            if let Some(journal) = &mut self.orun_journal {
+                if let Err(err) = journal.cleanup() {
+                    self.storage_error(err, now);
+                    return Ok(());
+                }
+                self.orun_storage_error = None;
+            }
+        }
+        if self.orun_journal.is_none() {
+            // The roster may arrive a frame later than the settlement snapshot.
+            let Some(identity) = joyid::profile() else {
+                return Ok(());
+            };
+            let Some(profile) = self.server_info.orun.as_ref() else {
+                return Ok(());
+            };
+            if profile.campaign != self.server_info.admission.campaign
+                || self
+                    .uid()
+                    .and_then(|uid| self.player_list.get(&uid))
+                    .map(|p| p.uuid)
+                    != Some(identity.player)
+            {
+                return Ok(());
+            }
+            match Journal::open(&common_base::userdata_dir(), profile, identity.player, now) {
+                Ok(journal) => {
+                    self.orun_journal = Some(journal);
+                    self.orun_storage_error = None;
+                },
+                Err(err) => {
+                    self.storage_error(err, now);
+                    return Ok(());
+                },
+            }
+        }
+        if let Some(journal) = &mut self.orun_journal
+            && let Some(pending) = &mut journal.pending
+            && let Some(command) = pending.poll(now)
+        {
+            if journal.trace {
+                info!(id=%command.id,expected=command.expected,intent=?command.intent,retry=pending.recovering,"orun input");
+            }
+            self.send_msg_err(ClientGeneral::Orun(command))?;
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn reply(cmd: Command, outcome: Outcome, replay: bool) -> Receipt {
+        Receipt {
+            id: cmd.id,
+            outcome,
+            replay,
+            revision: cmd.expected + 1,
+        }
+    }
+
+    #[test]
+    fn reconnect_recovers_only_the_original_players_command() {
+        let root = tempfile::tempdir().unwrap();
+        let profile = Profile::new("first".into());
+        let (actor, other) = (Uuid::new_v4(), Uuid::new_v4());
+        let now = Instant::now();
+        let open = |profile: &Profile, actor| Journal::open(root.path(), profile, actor, now);
+        let mut journal = open(&profile, actor).unwrap();
+        journal.stage(Intent::FellOrchardTree, 0, now).unwrap();
+        let original = journal.pending.as_mut().unwrap().poll(now).unwrap();
+        drop(journal);
+        assert!(open(&profile, other).unwrap().pending.is_none());
+        assert!(
+            open(&Profile::new("second".into()), actor)
+                .unwrap()
+                .pending
+                .is_none()
+        );
+        let mut mismatch = profile.clone();
+        mismatch.package[0] ^= 1;
+        assert!(open(&mismatch, actor).is_err());
+        let mut restored = open(&profile, actor).unwrap();
+        assert!(matches!(restored.status(now), Some(Feedback::Recovering)));
+        assert_eq!(restored.pending.as_mut().unwrap().poll(now), Some(original));
+        restored
+            .acknowledge(reply(original, Outcome::Felled, true), now)
+            .unwrap();
+        assert!(matches!(
+            restored.status(now),
+            Some(Feedback::Result(Receipt { replay: true, .. }))
+        ));
+        assert!(restored.status(now + Duration::from_secs(5)).is_none());
+        assert!(open(&profile, actor).unwrap().pending.is_none());
+    }
+
+    #[test]
+    fn input_spam_and_transient_rejections_preserve_one_id_and_back_off() {
+        let root = tempfile::tempdir().unwrap();
+        let now = Instant::now();
+        let mut j = Journal::open(
+            root.path(),
+            &Profile::new("race".into()),
+            Uuid::new_v4(),
+            now,
+        )
+        .unwrap();
+        j.stage(Intent::FellOrchardTree, 8, now).unwrap();
+        let first = j.pending.as_mut().unwrap().poll(now).unwrap();
+        for n in 0..50 {
+            j.stage(Intent::SetSluice { diverted: true }, 9, now)
+                .unwrap();
+            assert_eq!(
+                j.pending
+                    .as_mut()
+                    .unwrap()
+                    .poll(now + Duration::from_millis(n)),
+                None
+            );
+        }
+        let mut time = now;
+        for interval in [750, 1500, 3000, 4000, 4000] {
+            let transient = if interval == 750 {
+                Outcome::Busy
+            } else {
+                Outcome::Unavailable
+            };
+            j.acknowledge(reply(first, transient, false), time).unwrap();
+            assert_eq!(j.read().unwrap(), Some(first));
+            time += Duration::from_millis(interval);
+            let p = j.pending.as_mut().unwrap();
+            assert!(p.poll(time - Duration::from_millis(1)).is_none());
+            assert_eq!(p.poll(time), Some(first));
+        }
+        j.acknowledge(reply(first, Outcome::Stale, false), time)
+            .unwrap();
+        j.stage(Intent::SetSluice { diverted: true }, 9, time)
+            .unwrap();
+        let second = j.pending.as_mut().unwrap().poll(time).unwrap();
+        assert_ne!(second.id, first.id);
+        assert_eq!(second.expected, 9);
+        j.acknowledge(reply(first, Outcome::Stale, true), time)
+            .unwrap();
+        assert_eq!(j.read().unwrap(), Some(second));
+        j.acknowledge(reply(second, Outcome::Opened, false), time)
+            .unwrap();
+        assert!(j.read().unwrap().is_none());
+    }
+
+    #[test]
+    fn failed_or_conflicting_writes_never_send_or_replace_an_action() {
+        let root = tempfile::tempdir().unwrap();
+        let now = Instant::now();
+        let actor = Uuid::new_v4();
+        let profile = Profile::new("storage".into());
+        let mut j = Journal::open(root.path(), &profile, actor, now).unwrap();
+        let mut second = Journal::open(root.path(), &profile, actor, now).unwrap();
+        j.stage(Intent::FellOrchardTree, 2, now).unwrap();
+        let cmd = j.read().unwrap().unwrap();
+        assert!(
+            second
+                .stage(Intent::SetSluice { diverted: true }, 3, now)
+                .is_err()
+        );
+        assert!(second.pending.is_none());
+        assert_eq!(j.read().unwrap().unwrap(), cmd);
+        fs::write(&j.path, b"{").unwrap();
+        assert!(
+            j.acknowledge(reply(cmd, Outcome::Felled, false), now)
+                .is_err()
+        );
+        assert!(j.pending.is_none());
+        assert!(j.cleanup().is_err());
+        assert!(Journal::open(root.path(), &profile, actor, now).is_err());
+        assert_eq!(fs::read(&j.path).unwrap(), b"{");
+        fs::write(
+            &j.path,
+            serde_json::to_vec(&(profile.package, cmd)).unwrap(),
+        )
+        .unwrap();
+        j.cleanup().unwrap();
+        assert!(j.read().unwrap().is_none());
+    }
+}

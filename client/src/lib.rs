@@ -5,6 +5,7 @@ pub mod addr;
 pub mod error;
 mod init;
 pub mod joyid;
+pub mod orun;
 
 // Reexports
 pub use crate::{
@@ -281,9 +282,9 @@ pub struct Client {
     runtime: Arc<Runtime>,
     server_info: ServerInfo,
     pub orun: Option<common::orun::Snapshot>,
-    pub orun_receipt: Option<common::orun::Receipt>,
     pub orun_can_divert: bool,
-    orun_pending: Option<common::orun::Command>,
+    orun_journal: Option<orun::Journal>,
+    orun_storage_error: Option<Instant>,
     /// Localized server motd and rules
     server_description: ServerDescription,
     world_data: WorldData,
@@ -961,9 +962,9 @@ impl Client {
             runtime,
             server_info,
             orun: None,
-            orun_receipt: None,
             orun_can_divert: false,
-            orun_pending: None,
+            orun_journal: None,
+            orun_storage_error: None,
             server_description: description,
             world_data: WorldData {
                 lod_base,
@@ -2172,79 +2173,6 @@ impl Client {
         self.send_msg(ClientGeneral::PlaceBlock(pos, block));
     }
 
-    fn pending_path(&self) -> Option<std::path::PathBuf> {
-        let actor = self.player_list().get(&self.uid()?)?.uuid;
-        let profile = self.server_info.orun.as_ref()?;
-        if profile.campaign.len() > 64
-            || !profile
-                .campaign
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b))
-        {
-            return None;
-        }
-        Some(common_base::userdata_dir().join(format!("orun-{}-{actor}.pending", profile.campaign)))
-    }
-
-    fn restore_pending(&self) -> Option<common::orun::Command> {
-        let record = std::fs::read(self.pending_path()?).ok()?;
-        let (package, request): ([u8; 32], common::orun::Command) =
-            serde_json::from_slice(&record).ok()?;
-        (package == self.server_info.orun.as_ref()?.package).then_some(request)
-    }
-
-    pub fn at_sluice(&self) -> bool {
-        self.orun.is_some()
-            && self.position().is_some_and(|p| {
-                (p + Vec3::unit_z()).distance(common::orun::board()) <= common::orun::REACH
-            })
-    }
-
-    pub fn at_orchard(&self) -> bool {
-        self.orun.is_some()
-            && self.position().is_some_and(|p| {
-                (p + Vec3::unit_z()).distance(common::orun::trunk()) <= common::orun::REACH
-            })
-    }
-
-    pub fn orun_interact(&mut self) -> bool {
-        use common::orun::{Command, Intent};
-        let Some(snapshot) = self.orun else {
-            return false;
-        };
-        let intent = if self.orun_can_divert && self.at_sluice() {
-            Intent::SetSluice {
-                diverted: !snapshot.diverted,
-            }
-        } else if self.at_orchard() && (!snapshot.felled || self.orun_pending.is_some()) {
-            Intent::FellOrchardTree
-        } else {
-            return false;
-        };
-        let request = *self.orun_pending.get_or_insert_with(|| Command {
-            id: common::uuid::Uuid::new_v4(),
-            expected: snapshot.revision,
-            intent,
-        });
-        let (Some(path), Some(profile)) = (self.pending_path(), self.server_info.orun.as_ref())
-        else {
-            warn!("Orun player identity not ready");
-            return true;
-        };
-        let tmp = path.with_extension("pending.tmp");
-        let record =
-            serde_json::to_vec(&(profile.package, request)).expect("serializable Orun command");
-        if std::fs::write(&tmp, record)
-            .and_then(|_| std::fs::rename(tmp, path))
-            .is_err()
-        {
-            warn!("Cannot persist pending Orun action");
-            return true;
-        }
-        self.send_msg(ClientGeneral::Orun(request));
-        true
-    }
-
     pub fn remove_block(&mut self, pos: Vec3<i32>) {
         self.send_msg(ClientGeneral::BreakBlock(pos));
     }
@@ -2459,6 +2387,7 @@ impl Client {
 
         // 5) Terrain
         self.tick_terrain()?;
+        self.tick_orun()?;
 
         // Send a ping to the server once every second
         if self.state.get_program_time() - self.last_server_ping > 1. {
@@ -2998,34 +2927,7 @@ impl Client {
                 self.presence = None;
                 self.clean_state();
             },
-            ServerGeneral::Orun(update) => {
-                let first = self.orun.is_none();
-                if first && self.orun_pending.is_none() {
-                    self.orun_pending = self.restore_pending();
-                }
-                if self.orun.is_none_or(|old| {
-                    (old.epoch, old.revision) <= (update.state.epoch, update.state.revision)
-                }) {
-                    self.orun = Some(update.state);
-                    self.orun_can_divert = update.can_divert;
-                }
-                if let Some(ack) = update.receipt {
-                    if self.orun_pending.is_some_and(|req| req.id == ack.id)
-                        && !matches!(
-                            ack.outcome,
-                            common::orun::Outcome::Busy | common::orun::Outcome::Unavailable
-                        )
-                    {
-                        if let Some(path) = self.pending_path() {
-                            let _ = std::fs::remove_file(path);
-                        }
-                        self.orun_pending = None;
-                    }
-                    self.orun_receipt = Some(ack);
-                } else if first && let Some(request) = self.orun_pending {
-                    self.send_msg(ClientGeneral::Orun(request));
-                }
-            },
+            ServerGeneral::Orun(update) => self.receive_orun(update),
             ServerGeneral::InventoryUpdate(inventory, events) => {
                 let mut update_inventory = false;
                 for event in events.iter() {
@@ -3372,6 +3274,10 @@ impl Client {
 
     /// Clean client ECS state
     fn clean_state(&mut self) {
+        self.orun = None;
+        self.orun_can_divert = false;
+        self.orun_journal = None;
+        self.orun_storage_error = None;
         // Clear pending trade
         self.pending_trade = None;
 
