@@ -87,15 +87,14 @@ impl SoloCampaign {
         runtime: Arc<Runtime>,
         dsn: String,
     ) -> Result<Server, Error> {
-        if !cfg!(feature = "worldgen") {
-            return Err(Error::Other("Orun requires worldgen".into()));
-        }
+        let settings = Self::settings();
+        settings.check_orun()?;
         let dir = root.join("orun").join(self.campaign());
         // Acquire the same lease and check the same package as a hosted
         // campaign before accessing local character and simulation data.
         let room = self.open(dsn)?;
         Server::with_room(
-            Self::settings(),
+            settings,
             EditableSettings::singleplayer(&dir),
             DatabaseSettings {
                 db_dir: dir.join("saves"),
@@ -162,6 +161,28 @@ mod tests {
         assert!(settings.gameserver_protocols.is_empty());
         assert!(settings.auth_server_address.is_none() && settings.query_address.is_none());
         assert!(settings.orun && settings.map_file.is_none());
+    }
+
+    #[test]
+    #[cfg(feature = "worldgen")]
+    fn legacy_worlds_and_map_overrides_stop_before_the_ledger() {
+        let mut settings = SoloCampaign::settings();
+        assert!(settings.check_orun().is_ok());
+        let unavailable = |settings: &Settings| {
+            assert!(matches!(
+                Room::open(settings),
+                Err(Error::Other(reason)) if reason.contains("Custom worlds are unavailable")
+            ));
+        };
+        unavailable(&Settings::default());
+        settings.world_seed ^= 1;
+        unavailable(&settings);
+        settings.world_seed = common::orun::SEED;
+        settings.map_file = Some(crate::FileOpts::LoadAsset("legacy".into()));
+        unavailable(&settings);
+        settings.map_file = None;
+        settings.query_address = Some("127.0.0.1:0".parse().unwrap());
+        assert!(settings.check_orun().is_err());
     }
 
     fn database() -> String {

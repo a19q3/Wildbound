@@ -138,8 +138,10 @@ impl<'a> System<'a> for Sys {
             let mut locale = None;
 
             let _ = super::try_recv_all(client, 0, |client, msg: ClientRegister| {
-                if msg.orun.as_ref()!=read_data.orun.profile() {
-                    client.send(Err(RegisterError::NotOnWhitelist))?;
+                if msg.orun.is_none() || msg.orun.as_ref() != read_data.orun.profile() {
+                    client.send(Err(RegisterError::AuthError(
+                        "This world is unavailable. Join with the matching Orun build.".into(),
+                    )))?;
                     read_data.client_disconnect_events.emitter().emit(ClientDisconnectEvent(
                         entity, common::comp::DisconnectReason::InvalidClientType,
                     ));

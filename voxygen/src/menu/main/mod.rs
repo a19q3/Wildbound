@@ -39,8 +39,6 @@ pub enum DetailedInitializationStage {
     #[cfg(feature = "singleplayer")]
     SoloSignIn,
     #[cfg(feature = "singleplayer")]
-    Singleplayer,
-    #[cfg(feature = "singleplayer")]
     SingleplayerServer(ServerInitStage),
     StartingMultiplayer,
     Client(ClientInitStage),
@@ -138,7 +136,7 @@ impl PlayState for MainMenuState {
                         // Attempt login after the server is finished initializing
                         attempt_login(
                             ConnectionArgs::Mpsc(14004),
-                            singleplayer.solo_campaign.clone(),
+                            Some(singleplayer.solo_campaign.clone()),
                             &mut self.init,
                             &global_state.tokio_runtime,
                             global_state.settings.language.send_to_server.then_some(
@@ -490,35 +488,6 @@ impl PlayState for MainMenuState {
                         self.main_menu_ui.cancel_connection();
                         global_state.info_message =
                             Some(localized_strings.get_msg("orun-solo-setup").into_owned());
-                    }
-                },
-                #[cfg(feature = "singleplayer")]
-                MainMenuEvent::StartSingleplayer => {
-                    global_state.singleplayer.run(
-                        &global_state.tokio_runtime,
-                        &global_state.settings.language.selected_language,
-                        &global_state.i18n,
-                    );
-                },
-                #[cfg(feature = "singleplayer")]
-                MainMenuEvent::InitSingleplayer => {
-                    global_state.singleplayer = SingleplayerState::init();
-                },
-                #[cfg(feature = "singleplayer")]
-                MainMenuEvent::SinglePlayerChange(change) => {
-                    if let SingleplayerState::Init(ref mut init) = global_state.singleplayer {
-                        match change {
-                            ui::WorldsChange::SetActive(world) => init.current = world,
-                            ui::WorldsChange::Delete(world) => init.remove(world),
-                            ui::WorldsChange::Regenerate(world) => init.delete_map_file(world),
-                            ui::WorldsChange::AddNew => init.new_world(),
-                            ui::WorldsChange::CurrentWorldChange(change) => {
-                                if let Some(world) = init.current.map(|i| &mut init.worlds[i]) {
-                                    change.apply(world);
-                                    init.save_current_meta();
-                                }
-                            },
-                        }
                     }
                 },
                 MainMenuEvent::Quit => return PlayStateResult::Shutdown,

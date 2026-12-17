@@ -40,7 +40,7 @@ For a desktop run, set `WILDBOUND_STARTUP_TRACE=1` on the game and server and re
 
 ## Try the water journal
 
-From the title screen choose **Water journal**, press **F6**, or use the controller’s north face button. Draw water, cross Broken Arch and water the two herb beds. Try the same trip with the step repaired. The journal uses three sample vials in a temporary inventory. Closing the book discards the exercise. It opens no world and uses no account or campaign supplies.
+From the title screen choose **Water practice**, press **F6**, or use the controller’s north face button. Draw water, cross Broken Arch and water the two herb beds. Try the same trip with the step repaired. The journal uses three sample vials in a temporary inventory. Closing the book discards the exercise. It opens no world and uses no account or campaign supplies.
 
 Use the arrow keys or D-pad to select, Enter, Space or the south button to activate, and Esc or the east button to close. Button motion can be switched off on the left page. See the [journal checks](wildbound/Orun.md#water-journal) for controls and assets.
 
@@ -64,7 +64,7 @@ Choose **Orun · Solo** and **Continue with JoyID**. Complete sign-in in the bro
 
 Keep both the local user directory and the Orun database when resuming. The local `orun/<campaign>/` directory contains the characters and simulation data. PostgreSQL holds shared terrain edits, stock, water and command receipts. A second device can recover the account through JoyID. Local character files do not sync between machines.
 
-**Sandbox** opens the custom world selector. Those worlds still require JoyID and remain separate from Orun. No existing world is converted.
+Wildbound opens Orun saves only. Earlier custom worlds stay in their original directories. Use a compatible earlier build with a copy of the save to revisit one.
 
 ### Host a local game
 

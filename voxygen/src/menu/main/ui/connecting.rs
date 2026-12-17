@@ -142,10 +142,6 @@ impl Screen {
                         })
                     },
                     #[cfg(feature = "singleplayer")]
-                    DetailedInitializationStage::Singleplayer => {
-                        i18n.get_msg("hud-init-stage-singleplayer")
-                    },
-                    #[cfg(feature = "singleplayer")]
                     DetailedInitializationStage::SingleplayerServer(server_stage) => {
                         match server_stage {
                             ServerInitStage::DbMigrations => {

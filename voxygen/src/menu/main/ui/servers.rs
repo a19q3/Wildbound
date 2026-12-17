@@ -34,7 +34,7 @@ impl Screen {
         i18n: &Localization,
         button_style: style::button::Style,
     ) -> Element<'_, Message> {
-        let title = Text::new(i18n.get_msg("main-servers-select_server"))
+        let title = Text::new(i18n.get_msg("orun-rooms"))
             .size(fonts.cyri.scale(35))
             .width(Length::Fill)
             .horizontal_alignment(iced::HorizontalAlignment::Center);
@@ -55,7 +55,7 @@ impl Screen {
         let delete_button = Container::new(
             Container::new(neat_button(
                 &mut self.delete_button,
-                i18n.get_msg("common-delete_server"),
+                i18n.get_msg("orun-forget-room"),
                 FILL_FRAC_ONE,
                 button_style,
                 Some(Message::DeleteServer),

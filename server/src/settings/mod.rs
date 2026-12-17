@@ -22,7 +22,6 @@ use common::{
     rtsim::WorldSettings,
 };
 use core::time::Duration;
-use portpicker::pick_unused_port;
 use serde::{Deserialize, Serialize};
 use std::{
     fmt::Display,
@@ -289,33 +288,32 @@ impl Settings {
         fs::write(path, ron.as_bytes())
     }
 
-    /// path: Directory that contains the server config directory
-    pub fn singleplayer(path: &Path) -> Self {
-        let load = Self::load(path);
-        Self {
-            // Custom worlds never inherit a dedicated room from a settings file.
-            orun: false,
-            // BUG: theoretically another process can grab the port between here and server
-            // creation, however the time window is quite small.
-            gameserver_protocols: vec![Protocol::Tcp {
-                address: SocketAddr::from((
-                    Ipv4Addr::LOCALHOST,
-                    pick_unused_port().expect("Failed to find unused port!"),
-                )),
-            }],
-            auth_server_address: None,
-            // If loading the default map file, make sure the seed is also default.
-            world_seed: if load.map_file.is_some() {
-                load.world_seed
-            } else {
-                DEFAULT_WORLD_SEED
-            },
-            server_name: SINGLEPLAYER_SERVER_NAME.to_owned(),
-            max_players: 4,
-            max_view_distance: None,
-            client_timeout: Duration::from_secs(180),
-            ..load // Fill in remaining fields from server_settings.ron.
+    /// Validate before loading editable room metadata, leasing a campaign
+    /// or touching a character save. Missing legacy profile fields fail closed.
+    pub fn check_orun(&self) -> Result<(), crate::Error> {
+        use crate::Error::Other;
+
+        if !self.orun || self.map_file.is_some() || self.world_seed != common::orun::SEED {
+            return Err(Other(
+                "Custom worlds are unavailable. Open an Orun room with its original seed and map."
+                    .into(),
+            ));
         }
+        if !cfg!(feature = "worldgen")
+            || self.auth_server_address.is_some()
+            || self.query_address.is_some()
+            || !(1..=4).contains(&self.max_players)
+            || self.gameserver_protocols.iter().any(
+                |p| !matches!(p, Protocol::Tcp { address } if address.ip().is_loopback()),
+            )
+        {
+            return Err(Other(
+                "Orun requires worldgen, loopback TCP, 1–4 JoyID accounts, no public query or \
+                 auth server"
+                    .into(),
+            ));
+        }
+        Ok(())
     }
 
     fn get_settings_path(path: &Path) -> PathBuf {

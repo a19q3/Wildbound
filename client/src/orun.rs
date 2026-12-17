@@ -26,7 +26,7 @@ pub(crate) fn check_destination(
     campaign: &str,
     solo: Option<&str>,
     selected: Option<String>,
-) -> Result<Option<Profile>, crate::Error> {
+) -> Result<Profile, crate::Error> {
     if common_net::msg::orun::is_solo(campaign) {
         if solo != Some(campaign) || advertised.is_none() {
             return Err(crate::Error::OrunCampaign);
@@ -44,10 +44,8 @@ pub(crate) fn check_profile(
     advertised: Option<&Profile>,
     campaign: &str,
     selected: Option<String>,
-) -> Result<Option<Profile>, crate::Error> {
-    let Some(remote) = advertised else {
-        return Ok(None);
-    };
+) -> Result<Profile, crate::Error> {
+    let remote = advertised.ok_or(crate::Error::OrunMismatch)?;
     let local = orun_profile(campaign.to_owned());
     if &local != remote {
         return Err(crate::Error::OrunMismatch);
@@ -55,7 +53,7 @@ pub(crate) fn check_profile(
     if selected.is_some_and(|name| name != campaign) {
         return Err(crate::Error::OrunCampaign);
     }
-    Ok(Some(local))
+    Ok(local)
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -448,7 +446,7 @@ mod tests {
         let profile = orun_profile(id.clone());
         let check =
             |expected| check_destination(Some(&profile), &id, expected, Some("multiplayer".into()));
-        assert_eq!(check(Some(&id)).unwrap(), Some(profile.clone()));
+        assert_eq!(check(Some(&id)).unwrap(), profile);
         assert!(check(None).is_err());
         assert!(check(Some(&other)).is_err());
         assert!(check_destination(None, &id, Some(&id), None).is_err());
@@ -478,11 +476,11 @@ mod tests {
             check_profile(Some(&profile), "arch", Some("pool".into())),
             Err(crate::Error::OrunMismatch)
         ));
-        assert_eq!(
-            check_profile(Some(&profile), "pool", None).unwrap(),
-            Some(profile)
-        );
-        assert!(check_profile(None, "sandbox", None).unwrap().is_none());
+        assert_eq!(check_profile(Some(&profile), "pool", None).unwrap(), profile);
+        assert!(matches!(
+            check_destination(None, "sandbox", None, None),
+            Err(crate::Error::OrunMismatch)
+        ));
     }
 
     #[test]

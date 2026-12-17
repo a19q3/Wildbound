@@ -72,12 +72,15 @@ orun-return = 把水带回泵房东侧的高田
 orun-fill = [{ $key }]  从芦苇池取水
 orun-spill-risk = 满壶上坎会洒水 · 铺板或绕行
 orun-solo = Orun · 单人
-orun-sandbox = 沙盒世界
+orun-join = 加入房间
+orun-rooms = 已存房间
+orun-forget-room = 移除地址
+orun-address = 房间地址
 orun-solo-wait = 正在等待浏览器完成 JoyID 登录…
 orun-solo-retry = 未能完成 JoyID 验证。请重新选择「Orun · 单人」。
 orun-solo-setup = 启动 Orun 前，请设置 WILDBOUND_SIGNIN_ORIGIN 和 ORUN_DATABASE。
 
-orun-kit = 取水手账
+orun-kit = 取水手账 · 练习
 orun-kit-series = 奥伦野外笔记   /   01    铜箍水壶
 orun-kit-pool = 芦苇池
 orun-kit-flask = 壶中

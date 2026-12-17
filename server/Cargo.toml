@@ -70,7 +70,6 @@ parking_lot = { version = "0.12" }
 rayon = { workspace = true }
 crossbeam-channel = { workspace = true }
 prometheus = { workspace = true }
-portpicker = { path = "../vendor/portpicker-rs" }
 enum-map = { workspace = true }
 noise = { workspace = true }
 censor = "0.3"

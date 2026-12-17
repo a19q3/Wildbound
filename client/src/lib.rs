@@ -1102,7 +1102,7 @@ impl Client {
 
         debug!("Registering client...");
         register_stream.send(ClientRegister {
-            orun,
+            orun: Some(orun),
             ticket: credentials,
             locale,
         })?;

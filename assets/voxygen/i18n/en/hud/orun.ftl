@@ -72,12 +72,15 @@ orun-return = Return east of the pump house
 orun-fill = [{ $key }]  Fill jug at Reed Pool
 orun-spill-risk = Full jug · Fit a step or go around
 orun-solo = Orun · Solo
-orun-sandbox = Sandbox
+orun-join = Join room
+orun-rooms = Saved rooms
+orun-forget-room = Forget room
+orun-address = Room address
 orun-solo-wait = Waiting for JoyID in your browser…
 orun-solo-retry = Could not verify JoyID. Choose Orun · Solo to try again.
 orun-solo-setup = Set WILDBOUND_SIGNIN_ORIGIN and ORUN_DATABASE before playing Orun.
 
-orun-kit = Water journal
+orun-kit = Water practice
 orun-kit-series = ORUN   /   01     WATER JUG
 orun-kit-pool = Reed Pool
 orun-kit-flask = Jug

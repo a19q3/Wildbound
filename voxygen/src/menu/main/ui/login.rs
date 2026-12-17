@@ -58,7 +58,7 @@ impl Screen {
         if !server_field_locked {
             buttons.push(neat_button(
                 &mut self.servers_button,
-                i18n.get_msg("common-servers"),
+                i18n.get_msg("orun-rooms"),
                 FILL_FRAC_ONE,
                 button_style,
                 Some(Message::ShowServers),
@@ -333,8 +333,6 @@ pub struct LoginBanner {
 
     multiplayer_button: button::State,
     #[cfg(feature = "singleplayer")]
-    singleplayer_button: button::State,
-    #[cfg(feature = "singleplayer")]
     orun_button: button::State,
 
     unlock_server_field_button: button::State,
@@ -386,7 +384,7 @@ impl LoginBanner {
         } else {
             TextInput::new(
                 &mut self.server,
-                &i18n.get_msg("main-server"),
+                &i18n.get_msg("orun-address"),
                 server_address,
                 Message::Server,
             )
@@ -397,25 +395,15 @@ impl LoginBanner {
 
         let banner_content = Column::with_children(vec![
             #[cfg(feature = "singleplayer")]
-            Column::with_children(vec![
-                neat_button(
-                    &mut self.orun_button,
-                    i18n.get_msg("orun-solo"),
-                    FILL_FRAC_TWO,
-                    button_style,
-                    Some(Message::OrunSolo),
-                ),
-                neat_button(
-                    &mut self.singleplayer_button,
-                    i18n.get_msg("orun-sandbox"),
-                    FILL_FRAC_TWO,
-                    button_style,
-                    Some(Message::Singleplayer),
-                ),
-            ])
+            Container::new(neat_button(
+                &mut self.orun_button,
+                i18n.get_msg("orun-solo"),
+                FILL_FRAC_TWO,
+                button_style,
+                Some(Message::OrunSolo),
+            ))
             .max_width(170)
-            .height(Length::Units(92))
-            .spacing(8)
+            .height(Length::Units(42))
             .into(),
             Space::new(Length::Fill, Length::Units(18)).into(),
             BackgroundContainer::new(
@@ -429,7 +417,7 @@ impl LoginBanner {
             Space::new(Length::Fill, Length::Units(8)).into(),
             Container::new(neat_button(
                 &mut self.multiplayer_button,
-                i18n.get_msg("common-multiplayer"),
+                i18n.get_msg("orun-join"),
                 FILL_FRAC_TWO,
                 button_style,
                 Some(Message::Multiplayer),

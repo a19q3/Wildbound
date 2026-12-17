@@ -1,4 +1,4 @@
-//! Orun's opt-in, local playtest profile. All ECS reads and terrain changes
+//! Orun's local playtest profile. All ECS reads and terrain changes
 //! happen on the game thread. PostgreSQL never runs on a simulation thread.
 mod carry;
 mod checks;
@@ -9,7 +9,7 @@ mod roster;
 pub(crate) mod solo;
 #[cfg(test)] mod streaming;
 mod worker;
-use crate::{Settings, client::Client, settings::Protocol};
+use crate::{Settings, client::Client};
 use common::{
     comp::{self, Player, Pos, Presence},
     event::ClientDisconnectEvent,
@@ -216,24 +216,7 @@ pub struct Room(Option<Session>);
 impl Room {
     pub fn open(settings: &Settings) -> Result<Self, crate::error::Error> {
         use crate::error::Error::Other;
-        if !settings.orun {
-            return Ok(Self::default());
-        }
-        if !cfg!(feature = "worldgen")
-            || settings.auth_server_address.is_some()
-            || settings.query_address.is_some()
-            || settings.max_players > 4
-            || settings
-                .gameserver_protocols
-                .iter()
-                .any(|p| !matches!(p, Protocol::Tcp{address} if address.ip().is_loopback()))
-        {
-            return Err(Other(
-                "Orun playtests require worldgen, loopback TCP, 1–4 JoyID accounts, no public \
-                 query or auth server"
-                    .into(),
-            ));
-        }
+        settings.check_orun()?;
         let campaign = std::env::var("ORUN_CAMPAIGN")
             .map_err(|_| Other("Set ORUN_CAMPAIGN for a fresh local save".into()))?;
         if campaign.is_empty()

@@ -1,13 +1,6 @@
 use common::{clock::Clock, match_some};
 use crossbeam_channel::{Receiver, Sender, TryRecvError, bounded, unbounded};
-use i18n::LocalizationHandle;
-use rand::seq::IteratorRandom;
-use server::{
-    Error as ServerError, Event, Input, Server, ServerInitStage,
-    persistence::{DatabaseSettings, SqlLogMode},
-    settings::server_description::ServerDescription,
-};
-
+use server::{Error as ServerError, Event, Input, Server, ServerInitStage};
 use std::{
     sync::{
         Arc,
@@ -17,10 +10,7 @@ use std::{
     time::Duration,
 };
 use tokio::runtime::Runtime;
-use tracing::{error, info, trace};
-
-mod singleplayer_world;
-pub use singleplayer_world::{SingleplayerWorld, SingleplayerWorlds};
+use tracing::{info, trace};
 
 const TPS: u64 = 30;
 
@@ -30,7 +20,7 @@ pub struct Singleplayer {
     _server_thread: JoinHandle<()>,
     stop_server_s: Sender<()>,
     pub receiver: Receiver<Result<(), ServerError>>,
-    pub solo_campaign: Option<String>,
+    pub solo_campaign: String,
     pub init_stage_receiver: Receiver<ServerInitStage>,
     // Wether the server is stopped or not
     paused: Arc<AtomicBool>,
@@ -68,90 +58,11 @@ impl Drop for SoloSignIn {
 pub enum SingleplayerState {
     #[default]
     None,
-    Init(SingleplayerWorlds),
     SigningIn(SoloSignIn),
     Running(Singleplayer),
 }
 
 impl SingleplayerState {
-    pub fn init() -> Self {
-        let dir = common_base::userdata_dir();
-
-        Self::Init(SingleplayerWorlds::load(&dir))
-    }
-
-    pub fn run(
-        &mut self,
-        runtime: &Arc<Runtime>,
-        selected_language: &String,
-        i18n: &LocalizationHandle,
-    ) {
-        if let Self::Init(worlds) = self {
-            let Some(world) = worlds.current() else {
-                error!("Failed to get the current world.");
-                return;
-            };
-            let server_data_dir = world.path.clone();
-
-            let mut settings = server::Settings::singleplayer(&server_data_dir);
-            let mut editable_settings = server::EditableSettings::singleplayer(&server_data_dir);
-
-            let i18n = i18n.read();
-            let motd = ["hud-chat-singleplayer-motd1", "hud-chat-singleplayer-motd2"]
-                .iter()
-                .choose(&mut rand::rng())
-                .expect("Message of the day don't wanna play.");
-
-            editable_settings.server_description.descriptions.insert(
-                selected_language.to_string(),
-                ServerDescription {
-                    motd: i18n.get_msg(motd).to_string(),
-                    rules: None,
-                },
-            );
-
-            let file_opts = if let Some(gen_opts) = &world.gen_opts
-                && !world.is_generated
-            {
-                server::FileOpts::Save(world.map_path.clone(), gen_opts.clone())
-            } else {
-                if !world.is_generated && world.gen_opts.is_none() {
-                    world.copy_default_world();
-                }
-                server::FileOpts::Load(world.map_path.clone())
-            };
-
-            settings.map_file = Some(file_opts);
-            settings.world_seed = world.seed;
-            settings.day_length = world.day_length;
-
-            // Relative to data_dir
-            const PERSISTENCE_DB_DIR: &str = "saves";
-
-            let database_settings = DatabaseSettings {
-                db_dir: server_data_dir.join(PERSISTENCE_DB_DIR),
-                sql_log_mode: SqlLogMode::Disabled, /* Voxygen doesn't take in command-line
-                                                     * arguments
-                                                     * so SQL logging can't be enabled for
-                                                     * singleplayer without changing this line
-                                                     * manually */
-            };
-
-            self.launch(runtime, None, move |runtime, report| {
-                Server::new(
-                    settings,
-                    editable_settings,
-                    database_settings,
-                    &server_data_dir,
-                    report,
-                    runtime,
-                )
-            });
-        } else {
-            error!("SingleplayerState::run was called, but singleplayer is already running!");
-        }
-    }
-
     pub fn sign_in(runtime: &Runtime) -> Self {
         let (tx, result) = bounded(1);
         let task = runtime.spawn(async move {
@@ -167,11 +78,7 @@ impl SingleplayerState {
         };
         match pending.result.try_recv() {
             Ok(Some(permit)) => {
-                let campaign = permit.campaign().to_owned();
-                let root = common_base::userdata_dir();
-                self.launch(runtime, Some(campaign), move |runtime, report| {
-                    permit.start(&root, report, runtime)
-                });
+                self.launch(runtime, permit);
                 Ok(())
             },
             Err(TryRecvError::Empty) => Ok(()),
@@ -182,17 +89,9 @@ impl SingleplayerState {
         }
     }
 
-    fn launch(
-        &mut self,
-        runtime: &Arc<Runtime>,
-        solo_campaign: Option<String>,
-        build: impl FnOnce(
-            Arc<Runtime>,
-            &(dyn Fn(ServerInitStage) + Send + Sync),
-        ) -> Result<Server, ServerError>
-        + Send
-        + 'static,
-    ) {
+    fn launch(&mut self, runtime: &Arc<Runtime>, permit: server::SoloCampaign) {
+        let solo_campaign = permit.campaign().to_owned();
+        let root = common_base::userdata_dir();
         let (stop_server_s, stop_server_r) = unbounded();
         let (server_stage_tx, server_stage_rx) = unbounded();
         let paused = Arc::new(AtomicBool::new(false));
@@ -203,9 +102,13 @@ impl SingleplayerState {
             .name("singleplayer-server-thread".into())
             .spawn(move || {
                 trace!("starting singleplayer server thread");
-                let server = build(runtime, &|stage| {
-                    let _ = server_stage_tx.send(stage);
-                });
+                let server = permit.start(
+                    &root,
+                    &|stage| {
+                        let _ = server_stage_tx.send(stage);
+                    },
+                    runtime,
+                );
                 match server {
                     Ok(server) => {
                         if result_sender.send(Ok(())).is_ok() {
@@ -231,10 +134,6 @@ impl SingleplayerState {
 
     pub fn as_running(&self) -> Option<&Singleplayer> {
         match_some!(self, SingleplayerState::Running(s) => s)
-    }
-
-    pub fn as_init(&self) -> Option<&SingleplayerWorlds> {
-        match_some!(self, SingleplayerState::Init(s) => s)
     }
 
     pub fn is_running(&self) -> bool { matches!(self, SingleplayerState::Running(_)) }

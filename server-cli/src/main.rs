@@ -124,6 +124,11 @@ fn main() -> io::Result<()> {
 
     // Load server settings
     let mut server_settings = server::Settings::load(&server_data_dir);
+    if !matches!(app.command.as_ref(), Some(ArgvCommand::Shared(_))) {
+        server_settings
+            .check_orun()
+            .map_err(|err| io::Error::other(format!("Could not start Wildbound. {err}")))?;
+    }
     let mut editable_settings = server::EditableSettings::load(&server_data_dir);
 
     // Relative to data_dir

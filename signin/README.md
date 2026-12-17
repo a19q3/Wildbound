@@ -29,7 +29,7 @@ The game server advertises a per-process UUID and a campaign identifier. Both ar
 
 ## Private Orun saves
 
-The embedded server creates a startup UUID. After the user selects Continue with JoyID, the desktop requests a ticket for that UUID and a campaign identifier derived from the permanent player ID. The server consumes the ticket and checks the returned owner against that campaign before opening the save. Neither the display name nor the selected sandbox world is used.
+The embedded server creates a startup UUID. After the user selects Continue with JoyID, the desktop requests a ticket for that UUID and a campaign identifier derived from the permanent player ID. The server consumes the ticket and checks the returned owner against that campaign before opening the save. The display name plays no part in selecting a save.
 
 The running server advertises a different UUID. Its in-process client requests a fresh ticket for this second scope using the same authenticated session. The normal registration path consumes it. An expired or revoked session requires starting sign-in again. Cancelling during the browser handoff drops the callback listener and leaves the save unopened.
 
