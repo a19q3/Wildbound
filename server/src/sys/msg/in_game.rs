@@ -168,7 +168,7 @@ impl Sys {
                     && healths.get(entity).is_some_and(|h| !h.is_dead)
                     && let (Some(actor), Some(pos)) = (actor, position)
                 {
-                    orun.talk(entity, actor.uuid(), pos.0, terrain, request);
+                    orun.talk(entity, actor.uuid(), pos.0, terrain, request, keepers);
                 }
             },
             ClientGeneral::OrunPump(request) => {

@@ -2,6 +2,7 @@
 //! once per join. Only native terrain messages can install blocks. A later
 //! snapshot selects the expected digest independently for each layer.
 pub mod dew;
+pub mod nursery;
 pub mod pump;
 pub mod species;
 pub mod work;

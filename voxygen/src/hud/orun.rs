@@ -12,6 +12,7 @@ pub(super) fn label(feedback: Feedback) -> &'static str {
         Feedback::Sending => "orun-sending",
         Feedback::Recovering => "orun-recovering",
         Feedback::Spilled => "orun-spilled",
+        Feedback::Declined => "orun-nest-declined",
         Feedback::Storage => "orun-storage",
         Feedback::Result(r) => outcome(r.outcome, r.replay),
     }
@@ -286,6 +287,20 @@ pub(super) fn dew_hint(
     use client::orun::DewAction::*;
     let planked = stock.planked;
     let gravity = stock.diverted && stock.crop_flow >= 2;
+    if let Some(f) = d.family && d.owner.is_some() && !near {
+        if f.egg.is_some() { return "orun-nest-timer"; }
+        if let Some(y) = f.child {
+            if !y.taught { return "orun-nest-born"; }
+            if y.assigned && f.night {
+                return if f.pods == 0 && y.action == Home { "orun-nest-hungry" }
+                    else { "orun-nest-shift" };
+            }
+        } else if f.keeper.is_some() || f.pods < 2 {
+            return "orun-nest-back";
+        } else {
+            return "orun-nest-find";
+        }
+    }
     match d.action {
         _ if d.sleeping && d.owner.is_some() && stock.jug.watered == common::orun::jug::ROWS => "orun-cistern-wet",
         _ if d.sleeping && d.owner.is_some() && gravity => "orun-dew-gravity",
@@ -374,5 +389,118 @@ pub(super) fn work_card(
         Text::new(line).font_id(fonts.cyri.conrod_id).font_size(fonts.cyri.scale(size))
             .color(color).top_left_with_margins_on(ids.orchard_paper, y, 16.)
             .graphics_for(ids.orchard_paper).set(id, ui);
+    }
+}
+
+pub(super) fn nest_card(
+    ui: &mut UiCell<'_>, ids: &super::Ids, fonts: &super::Fonts, i18n: &i18n::Localization,
+    card: client::orun::NurseryCard, slide: [f64; 2], pulse: f64, feedback: Option<Feedback>,
+    key: impl Fn(super::GameInput) -> String,
+) {
+    use super::GameInput;
+    use client::orun::nursery::{DURATION, MEAL, PANTRY};
+    let f = card.family;
+    let args = i18n::fluent_args! {
+        "key" => key(GameInput::Interact), "pick" => key(GameInput::Primary),
+        "mist" => key(GameInput::Secondary), "sneak" => key(GameInput::Sneak),
+        "pods" => i32::from(f.pods), "max" => i32::from(PANTRY), "cost" => i32::from(MEAL),
+        "time" => DURATION as i32, "hatch" => i32::from(f.seconds),
+        "haul" => i32::from(f.child.map_or(0, |y| y.pouch)),
+        "trips" => f.child.map_or(0, |y| y.deliveries) as i32
+    };
+    let text = |name| i18n.get_msg_ctx(name, &args).to_string();
+    let title = text(if card.garden { "orun-nest-garden" } else { "orun-nest-title" });
+    let line = text(if card.garden { "orun-nest-habitat" }
+        else if f.egg.is_some() { "orun-nest-timer" }
+        else if f.child.is_some() { "orun-nest-genome" }
+        else { "orun-nest-forecast" });
+    let status = text(if card.trays { "orun-nest-keys" }
+        else if f.child.is_some() && !card.garden { "orun-nest-stats" }
+        else { "orun-nest-parents" });
+    let prompt = text(match feedback {
+        Some(f) if !matches!(f, Feedback::Result(_)) => label(f),
+        _ => card.hint,
+    });
+    let notes = text(if card.harvest { "orun-nest-reap" }
+        else if card.garden { "orun-nest-map" }
+        else if f.pods >= PANTRY - 2 { "orun-nest-full" }
+        else { "orun-nest-grow" });
+    let ink = Color::Rgba(0.12, 0.20, 0.22, 1.);
+    let jade = Color::Rgba(0.05, 0.43, 0.38, 1.);
+    let clay = Color::Rgba(0.60, 0.27, 0.12, 1.);
+    let anchor = ids.orchard_paper;
+    Rectangle::fill([426., 202.]).rgba(0.96, 0.92, 0.81, 0.98)
+        .mid_top_with_margin_on(ui.window, 24.).set(anchor, ui);
+    let Some(rect) = ui.rect_of(anchor) else { return };
+    let [x, y] = rect.xy();
+    let mut rims = Shapes::new();
+    let mut faces = Shapes::new();
+    let mut day = Shapes::new();
+    let mut night = Shapes::new();
+    let mut etching = Shapes::new();
+    let mut enamel = Shapes::new();
+    let locked = f.egg.is_some() || f.child.is_some();
+    for (i, dx) in [-121., 0., 121.].into_iter().enumerate() {
+        let p = [x + dx, y + 43.];
+        disc(&mut rims, p, 21.);
+        disc(&mut faces, p, 18.);
+        if i == 1 && f.egg.is_some() {
+            disc(&mut day, p, 14.);
+            needle(&mut etching, p, 14., TAU * (0.25 + f.seconds as f64 / DURATION as f64));
+        } else if i == 1 && f.child.is_none() {
+            // Preview both inherited coats, never the server's roll.
+            if card.trays {
+                for j in 0..6 {
+                    let h = y + 33. + 4. * j as f64;
+                    let w = 12. - (h - p[1]).abs() * 0.6;
+                    let dye = if j < 3 { &mut day } else { &mut night };
+                    dye.push(Triangle([[x - w, h], [x + w, h], [x - w, h + 2.]]));
+                }
+            }
+        } else {
+            let t = if locked || card.garden { 1. } else { slide[i / 2] };
+            let shift = (1. - t).powi(2);
+            let a = p[0] + dx.signum() * 28. * shift;
+            let b = p[1] + (1. - shift) * 1.5;
+            let purple = i == 2 || (i == 1 && f.child.is_some_and(|c| c.birth.look.palette == 2));
+            let dye = if purple { &mut night } else { &mut day };
+            disc(dye, [a, b], 10.);
+            for side in [-1., 1.] {
+                dye.push(Triangle([[a + side * 4., b + 5.], [a + side * 15., b + 11.],
+                    [a + side * 10., b - 2.]]));
+                disc(&mut etching, [a + side * 4., b + 1.], 1.75);
+            }
+            disc(&mut enamel, [a, b - 6.], 4.5);
+            if card.trays && i != 1 && t == 1. {
+                for j in 0..7 {
+                    let phase = (pulse * 0.52 + j as f64 / 7.).fract();
+                    disc(dye, [x + dx.signum() * (94. - phase * 68.), p[1]], 2. - phase);
+                }
+            }
+        }
+    }
+    for (id, color, shapes) in [
+        (ids.pump_dials, clay, rims),
+        (ids.pump_face, Color::Rgba(1., 0.98, 0.90, 1.), faces),
+        (ids.pump_rim, jade, day),
+        (ids.pump_hand, Color::Rgba(0.39, 0.27, 0.61, 1.), night),
+        (ids.orchard_fill, ink, etching),
+        (ids.orchard_tick, Color::Rgba(0.99, 0.80, 0.42, 1.), enamel),
+    ] {
+        if !shapes.is_empty() {
+            Triangles::single_color(color, shapes).with_bounding_rect(rect)
+                .graphics_for(anchor).set(id, ui);
+        }
+    }
+    for (id, s, y, size, colour) in [
+        (ids.orchard_stock, title, 9., 16, ink),
+        (ids.orchard_route, status, 84., 14, ink),
+        (ids.orchard_water, line, 111., 14, ink),
+        (ids.orchard_prompt, prompt, 138., 15, if card.action.is_some() { jade } else { clay }),
+        (ids.orchard_feedback, notes, 171., 13, ink),
+    ] {
+        Text::new(&s).font_id(fonts.cyri.conrod_id).font_size(fonts.cyri.scale(size))
+            .color(colour).mid_top_with_margin_on(anchor, y)
+            .graphics_for(anchor).set(id, ui);
     }
 }

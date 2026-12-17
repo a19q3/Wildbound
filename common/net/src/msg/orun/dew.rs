@@ -33,6 +33,8 @@ pub struct Dew {
     /// One kit at the herb beds. None means it is still packed.
     #[serde(default)]
     pub cistern: Option<u8>,
+    #[serde(default)]
+    pub family: Option<super::nursery::Family>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -51,6 +53,12 @@ pub enum Decision {
     Declined,
     Installed,
     Packed,
+    Shaded,
+    Veilmist,
+    Harvested,
+    Incubating,
+    NightShift,
+    OffDuty,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -62,6 +70,8 @@ pub struct Talk {
     /// An explicit desired state prevents two retries from toggling the kit.
     #[serde(default)]
     pub install: Option<bool>,
+    #[serde(default)]
+    pub care: Option<super::nursery::Care>,
 }
 
 pub const CAPACITY: u8 = 4;
@@ -72,7 +82,7 @@ pub fn by_tap(pos: Vec3<f32>) -> bool { pos.distance(tap()) <= 2.45 }
 
 impl Dew {
     pub fn can_handle(self, actor: Uuid) -> bool {
-        !self.sleeping
+        self.family.is_none_or(|f| f.egg.is_none()) && !self.sleeping
             && (self.owner == Some(actor) || (self.owner.is_none() && self.action == Action::Offer))
     }
 

@@ -9,15 +9,16 @@ Work on `main` and push each tested increment. Keep the room playable while addi
 | Admission | JoyID and persistent player IDs, embedded and dedicated entry points | Names are optional. Login and payment have separate lifecycles. |
 | Terrain | Seven authored sites and a seeded 2,048 m square district in WorldSim | Independent offspring records, landforms and dam tests run offline. |
 | Room | PostgreSQL room lease, edit receipts, reconnect, limited construction delegation | The host can excavate, fill, set footings and lay timber decks on ordinary terrain. Visitors can fit a reserved tread. Automated peers enter after admission. |
-| Companion | On-foot delivery, failed climb, repair, bonding, irrigation, sleep and surplus storage | One tracked carrier. The day-cycle test scripts player actions. |
+| Companion | On-foot delivery, failed climb, repair, bonding, irrigation, sleep and surplus storage | The day-cycle test scripts player actions. |
+| Nursery | One day parent, one night parent, a timed cross and a teachable night worker | One child per local campaign. Identity and assignment are local to the room. |
 | Ecology | RTSim catchment, six wild individuals, overflow migration and delayed return | Food and shelter use a controlled fixture. The wild group is separate from the companion. |
 | Presentation | Voxygen, Foundry voxel parts, pose studies, in-world terrain changes and bilingual guidance | Captures use the renderer offline. The first full journal and scalable art workflow still need work. |
 
 ## Implementation order
 
 1. **Free construction.** The first increment covers individual cells, shared materials, host permissions, support checks and recovery across a chunk seam. Keep the orchard and gallery as optional lessons. Continue with movable stair runs, support paths and route comparisons.
-2. **Breeding.** Give a second Dewgullet a distinct day and night rhythm. Track both parents, food and one hatch deadline. Persist the offspring's identity, inherited traits and learned skills separately. Compare night irrigation with manual work and daylight storage.
-3. **Companion construction and cooperation.** Delegate bounded terrain work to a visitor, deliver a brace to a chosen footing and drive the carrier from the edited terrain. Race a final unit of stock, revoke a grant during a haul and restore pending work. Exercise capture and defensive behaviour in the same room.
+2. **Breeding.** The first cross runs at A and F. Both live and suspended incubation produce one recorded child, with night activity inherited and irrigation learned separately. More families, additional species and portable ownership remain open.
+3. **Companion construction and cooperation (next).** Delegate bounded terrain work to a visitor, deliver a brace to a chosen footing and drive the carrier from the edited terrain. Race a final unit of stock, revoke a grant during a haul and restore pending work. Exercise capture and defensive behaviour in the same room.
 4. **Persistent settlements.** Carry the pump pulse into local wash, irritation and load. Make the four-unit cistern portable and measure gravity at different elevations. Add official home leases, resident wake rights and one global assignment per companion. Recover work, incubation and possessions after suspension and transfer.
 5. **Travel and inheritance.** Preserve the live definition and seven sites. Extend the offline offspring studies with catchments, seams and corridors. Make a round trip and transfer a companion once, preserving the source on failure.
 6. **Optional settlement.** Keep login, play and the free economy independent of payment. Verify the sibling Morph implementation in isolation. Test official creature provenance and exclusive use before an atomic devnet sale. Keep paid UI disabled while receiver credit, expiry, compensation and exit remain unverified.
@@ -26,6 +27,7 @@ Work on `main` and push each tested increment. Keep the room playable while addi
 ## Evidence
 
 - Use [`./wildbound/play work`](Orun.md#free-construction) for the two-peer edit, restart and salvage trace.
+- Use [`./wildbound/play nursery`](Orun.md#night-nursery) to check a timed hatch, a blocked route, interrupted travel and night irrigation.
 - Use `./wildbound/play walk`, `inlet`, `family` and `watershed` for movement, regeneration and offline inheritance.
 - Use `./wildbound/play dew` and `colony` for the two-night replay and the pump intervention. Compare delivered water, actor IDs and ownership using the [database and loopback commands](../README.md#build-and-verify).
 - Use the sign-in tests separately from the room transports. Record simulated duration and observed runtime separately. Keep private specifications, credentials, local saves and large captures out of the repository.

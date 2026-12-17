@@ -70,7 +70,19 @@ if(work){
   document.querySelector('header small').textContent='ORUN　/　A　·　ORCHARD'
   document.querySelector('footer').textContent='两端通过本地 TCP 完成施工和读档。Voxygen 按房间回执重放地形，固定机位离线渲染。画面不含玩家和 HUD。'
 }
-const views=work?[
+const nursery=document.documentElement.dataset.field==='nursery'
+if(nursery){
+  document.title='Wildbound · 夜班育幼记录'
+  document.querySelector('h1').textContent='夜班育幼记录'
+  document.querySelector('header small').textContent='ORUN　/　A・F　·　NURSERY'
+  document.querySelector('footer').textContent='姿势来自 PostgreSQL 孵化和运水记录。Voxygen 在固定光照下离线重放，未加载玩家、HUD 和植物精灵。'
+}
+const views=nursery?[
+  ['夜花园',null,'01-mist','','F · 雾夜种','在东 199、南 130 的花柱旁，用一份土固定遮阴帘。入夜后，用一枚豆荚和雾夜种结伴。'],
+  ['幼体出生','02-parents','03-hatch','孵化中','幼体出生','同一位饲主在 A 选定双亲，消耗两枚豆荚。关房期间 90 秒的计时继续走。重开时，幼体已在日班伙伴身边，雾夜种仍留在 F。'],
+  ['第一次夜班',null,'04-drink','','C · 满囊启程','夜行习性来自双亲，运水需要单独教。幼体出发前吃掉最后一枚豆荚，在芦苇池装满两份水。这里再次重开房间。'],
+  ['送水前后','03-hatch','05-irrigate','幼体刚出生','两排田已浇湿','比较田埂颜色。幼体完成了一趟灌溉。粮仓已空，下一次田地变干时它留在家里。趁两排草药湿润，在育幼台潜行并交互，采收三枚豆荚。']
+]:work?[
   ['开挖','01-dig','02-fill','地表','取走一份土料','果园东侧，瞄准地面。按 Z 取出粉笔，左键挖开青色轮廓内的地块。右键切到回填，新的轮廓标出另一处落点。'],
   ['异地回填','02-fill','03-reclaim','空地','夯土','把挖出的土搬到旁边。回填消耗一份土料，拆掉这块夯土可以取回同样的数量。'],
   ['跨区块','04-seam','05-footing','单格土坑','两格相连','两个相邻地块分属不同区块。第二次开挖后，库存刚好够在坑边筑一座地基。'],

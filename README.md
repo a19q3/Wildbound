@@ -35,6 +35,8 @@ The [walking test](wildbound/Orun.md) drives a humanoid through the native chara
 
 Watch the first carrier attempt the bare step at B. Fit the timber, accept the bowl at A, then ask it to irrigate. At the copper fitting south of the beds, install a cistern for the second night. Try the spring diversion at D to stretch the stored water. The pump-house ledges have a separate wild population. Fill the unsupported tank, watch the east door and brace the tank to bring the group back. See [Orun](wildbound/Orun.md) for controls and repeatable checks.
 
+For a night shift, take one load of soil to F, feed the Veilmist after dusk, then choose both parents at A. [The nursery guide](wildbound/Orun.md#night-nursery) covers food, hatching, and teaching the young carrier. Use `./wildbound/play nursery` with a disposable test database, X11 and Vulkan to replay this route.
+
 Run `./wildbound/play ecology` for the interactive pulse record. With X11 and Vulkan, `./wildbound/play colony` adds four Voxygen views to that record, and `./wildbound/play dew` captures the first delivery and both nights. Both reports are under `target/orun-evidence/orun/`.
 
 ### Check product features
@@ -96,7 +98,7 @@ As the host, press **Z** to take out the chalk. Aim at the ground and left-click
 
 ### Room compatibility
 
-Build both ends for room protocol 15. It adds construction intents, soil stock and verification records for edited chunks. The version 6 terrain, campaign identities and pending action digests carry over from protocol 14. The exchange, plugin and site-price messages remain removed. Old keyboard and controller settings discard the retired trade binding. RTSim clears retired jobs when restoring named saves. Group invitations, equipment, crafting, NPC conversations and the campaign ledger remain available. The server CLI accepts a permanent player UUID for admin changes.
+Build both ends for room protocol 16. It adds the nursery, family poses and care receipts to the construction protocol. Existing version 6 campaigns keep their terrain, soil, animals and pending actions. On first open the room records the garden encounter and one starter pod. The exchange, plugin and site-price messages remain removed. Old keyboard and controller settings discard the retired trade binding. RTSim clears retired jobs when restoring named saves. Group invitations, equipment, crafting, NPC conversations and the campaign ledger remain available. The server CLI accepts a permanent player UUID for admin changes.
 
 The world profile is chosen before generation. Orun retains the native site index, routes and resource inputs. It skips the economic history that creates orders and deliveries, and loads ordinary NPC equipment without a trader stock generator. Existing background actors and their routes remain in RTSim. The native reference example checks that its own economic simulation still advances.
 

@@ -17,6 +17,7 @@ use common::{
 };
 use common_net::msg::orun::{
     dew::{Action::*, Dew},
+    nursery::{self, Family, Look},
     species,
 };
 use vek::*;
@@ -44,12 +45,20 @@ pub struct Carrier {
 
 impl Carrier {
     pub fn new(renderer: &mut Renderer, definition: &species::Definition) -> Self {
+        Self::painted(renderer, definition, Look::resolve(0))
+    }
+
+    fn painted(renderer: &mut Renderer, definition: &species::Definition, look: Look) -> Self {
         let grid = definition.grid;
         let asset = DotVox::load_expect(&definition.model);
         let vox = asset.read();
         assert_eq!(vox.0.models.len(), 15);
         let parts = (0..15)
-            .map(|i| Segment::from_vox_model_index(&vox.0, i, None))
+            .map(|i| {
+                let segment = Segment::from_vox_model_index(&vox.0, i, None);
+                if look.palette == 0 { segment }
+                else { segment.map_rgb(|rgb| coat(look.palette, rgb)) }
+            })
             .collect::<Vec<_>>();
         let mut greedy = FigureModel::make_greedy();
         let mut mesh = Mesh::<TerrainVertex>::new();
@@ -336,5 +345,83 @@ impl Colony {
             .enumerate()
             .filter(|(i, _)| self.mask & (1 << *i) != 0)
             .filter_map(|(_, m)| m.as_ref())
+    }
+}
+
+// Only dye the mantle and dorsal plates. Keep the eyes, bowl, water line
+// and underside legible in the same light as the day carrier.
+fn coat(palette: u8, rgb: Rgb<u8>) -> Rgb<u8> {
+    const DYES: [[[u8; 3]; 8]; 3] = [
+        [[43,38,80],[68,52,110],[113,89,161],[195,161,217],
+         [35,98,122],[52,155,161],[112,209,183],[207,248,206]],
+        [[53,45,88],[72,63,122],[125,109,172],[190,180,218],
+         [173,75,46],[215,107,54],[237,145,66],[255,189,88]],
+        [[33,70,89],[39,105,108],[64,148,137],[144,214,186],
+         [93,50,120],[140,75,156],[198,130,199],[249,186,222]],
+    ];
+    let i = match rgb.into_array() {
+        [33,70,89] => 0, [39,105,108] => 1, [64,148,137] => 2, [144,214,186] => 3,
+        [173,75,46] => 4, [215,107,54] => 5, [237,145,66] => 6, [255,189,88] => 7,
+        _ => return rgb,
+    };
+    DYES[usize::from(palette - 1)][i].into()
+}
+
+// Cool reflected light from nocturnal ear fans makes the two animals
+// readable under the blind and on the night route.
+pub fn family_lights(f: Family) -> impl Iterator<Item = crate::render::Light> {
+    let mist = (nursery::garden(), 1.64, 1.0);
+    let young = f.child.map(|y| (y.pos, y.yaw, 0.76));
+    std::iter::once(mist).chain(young).filter(move |_| f.night).map(|(p, yaw, size)| {
+        let centre = p + Vec3::new(-yaw.sin(), yaw.cos(), 1.65) * size;
+        crate::render::Light::new(centre, Rgb::new(0.50, 0.86, 1.), 1.35 * size)
+    })
+}
+
+pub fn family_shadows(f: Family) -> impl Iterator<Item = (Vec3<f32>, f32)> {
+    std::iter::once((nursery::garden(), 1.38)).chain(f.child.map(|y| (y.pos, 1.05)))
+}
+
+#[derive(Default)]
+pub struct FamilyFigures {
+    slots: [Option<(Look, Carrier)>; 2],
+    mask: u8,
+}
+
+impl FamilyFigures {
+    pub fn update(&mut self, renderer: &mut Renderer, family: Option<Family>, time: f32,
+        visible: impl Fn(Vec3<f32>) -> bool) {
+        self.mask = 0;
+        let Some(f) = family else { return };
+        let adult = Pose {
+            pos: nursery::garden(), yaw: 1.64 + 0.25 * (time * 0.72).sin(),
+            action: Home, pouch: 0, sleeping: !f.night, size: 0.96, moving: false,
+        };
+        let young = f.child.map(|y| (y.birth.look, Pose {
+            pos: y.pos, yaw: y.yaw, action: y.action, pouch: y.pouch,
+            sleeping: !f.night, size: 0.76, moving: y.assigned,
+        }));
+        for (i, entry) in [Some((Look::resolve(1), adult)), young].into_iter().enumerate() {
+            let Some((look, pose)) = entry else { continue };
+            if !visible(pose.pos) { continue; }
+            let slot = &mut self.slots[i];
+            if slot.as_ref().is_none_or(|(id, _)| *id != look) {
+                let definition = species::registry().and_then(|r| r.get(species::DEWGULLET))
+                    .expect("validated family");
+                let paint = if look.supported() { look } else {
+                    tracing::warn!(?look, "Unknown coat, using the base rig");
+                    Look::resolve(0)
+                };
+                *slot = Some((look, Carrier::painted(renderer, definition, paint)));
+            }
+            slot.as_mut().unwrap().1.pose(renderer, pose, time + 1.27, false);
+            self.mask |= 1 << i;
+        }
+    }
+
+    pub fn visible(&self) -> impl Iterator<Item = &Carrier> {
+        self.slots.iter().enumerate().filter_map(|(i, slot)| {
+            if self.mask & (1 << i) != 0 { slot.as_ref().map(|(_, c)| c) } else { None }
+        })
     }
 }

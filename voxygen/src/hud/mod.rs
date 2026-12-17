@@ -1282,6 +1282,8 @@ pub struct Hud {
     content_bubbles: Vec<(Vec3<f32>, comp::SpeechBubble)>,
     pub persisted_state: Rc<RefCell<PersistedHudState>>,
     pub show: Show,
+    pub(crate) trays: u8,
+    tray_slide: [f64; 2],
     pub(crate) chalk: Option<common::orun::work::Tile>,
     pub(crate) chalk_target: Option<common::orun::work::Edit>,
     pub(crate) gallery_target: Option<common::orun::gallery::Edit>,
@@ -1389,6 +1391,8 @@ impl Hud {
             speech_bubbles: HashMap::new(),
             content_bubbles: Vec::new(),
             show: Show::new(),
+            trays: 0,
+            tray_slide: [0.; 2],
             chalk: None,
             chalk_target: None,
             gallery_target: None,
@@ -1571,6 +1575,21 @@ impl Hud {
                     orun::work_card(ui_widgets, &self.ids, &self.fonts, i18n, stock, tile,
                         self.chalk_target.map(|edit| (edit, client.work_preview(edit))),
                         client.orun_feedback(), binding);
+                } else if !self.show.map && !self.show.bag
+                    && let Some(card) = client.nursery_card(self.trays)
+                {
+                    let binding = |input| global_state.settings.controls.get_binding(input)
+                        .map(|key| key.display_string()).unwrap_or_default();
+                    let motion = global_state.settings.graphics.render_mode.flashing_lights_enabled;
+                    for (index, slide) in self.tray_slide.iter_mut().enumerate() {
+                        let target = f64::from(u8::from(self.trays & (1 << index) != 0));
+                        let travel = dt.as_secs_f64() * 5.;
+                        *slide = if motion { *slide + (target - *slide).clamp(-travel, travel) }
+                            else { target };
+                    }
+                    orun::nest_card(ui_widgets, &self.ids, &self.fonts, i18n, card,
+                        self.tray_slide, if motion { f64::from(self.pulse) } else { 0. },
+                        client.orun_feedback(), binding);
                 } else if (client.at_pump() || client.at_plate()) && !self.show.map && !self.show.bag
                     && let Some(pulse) = client.orun_pulse()
                     && matches!(client.orun_feedback(), None | Some(client::orun::Feedback::Result(_)))
@@ -1724,6 +1743,9 @@ impl Hud {
                             orun::dew_hint(d, close, stock)
                         };
                         let args = i18n::fluent_args! {
+                            "hatch" => i32::from(d.family.map_or(0, |f| f.seconds)),
+                            "pods" => i32::from(d.family.map_or(0, |f| f.pods)),
+                            "haul" => i32::from(d.family.and_then(|f| f.child).map_or(0, |y| y.pouch)),
                             "distance" => distance, "water" => i32::from(d.pouch),
                             "trips" => d.deliveries as i32, "tank" => i32::from(d.cistern.unwrap_or(0)),
                             "east" => there.x - here.x, "south" => there.y - here.y,

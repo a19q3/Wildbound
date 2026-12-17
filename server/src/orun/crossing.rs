@@ -674,13 +674,14 @@ fn visitor_fits_reserved_tread_over_two_native_streams() -> Result<()> {
     }
     let d = b.dew.unwrap();
     let talk = Talk {
+        care: None,
         install: None,
         id: Uuid::new_v4(),
         individual: d.individual,
         epoch,
         sequence: d.sequence,
     };
-    room.talk(a.entity, host, orun::plank_rim(), &state.terrain(), talk);
+    room.talk(a.entity, host, orun::plank_rim(), &state.terrain(), talk, &[]);
     let keeper = d.pos + Vec3::unit_y();
     for peer in [&b, &a] {
         peer.game.send(ClientGeneral::OrunDew(talk))?;
@@ -696,6 +697,7 @@ fn visitor_fits_reserved_tread_over_two_native_streams() -> Result<()> {
             keeper,
             &state.terrain(),
             request,
+            &[],
         );
     }
     wait_for("one owner", || {
@@ -725,7 +727,7 @@ fn visitor_fits_reserved_tread_over_two_native_streams() -> Result<()> {
             else { panic!("wrong kit action") };
             request
         };
-        room.talk(a.entity, host, tap, &state.terrain(), request);
+        room.talk(a.entity, host, tap, &state.terrain(), request, &[]);
         wait_for("change planting bay", || {
             room.drain(&state, tick);
             (room.0.as_ref()?.dew?.cistern == desired).then_some(())
@@ -741,7 +743,113 @@ fn visitor_fits_reserved_tread_over_two_native_streams() -> Result<()> {
         }
         desired = None;
     }
-    room.stop(18);
+    // The visiting keeper can feed their family with the shared crop.
+    // The host sees the same debit and pantry through the regular channel.
+    use common_net::msg::orun::nursery::{Care, bench};
+    let pick = Talk {
+        care: Some(Care::Harvest),
+        id: Uuid::new_v4(),
+        sequence: b.dew.unwrap().sequence,
+        ..talk
+    };
+    b.game.send(ClientGeneral::OrunDew(pick))?;
+    let mut clients = state.ecs().write_storage::<Client>();
+    let client = clients.get_mut(b.entity).unwrap();
+    let ClientGeneral::OrunDew(received) = wait_for("pick food", || client.recv(2).unwrap())
+    else { panic!("wrong nursery action") };
+    drop(clients);
+    room.talk(b.entity, guest, bench() - Vec3::unit_x(), &state.terrain(), received, &[]);
+    wait_for("nursery harvest", || {
+        room.drain(&state, 18);
+        (room.0.as_ref()?.dew?.family?.pods == 4).then_some(())
+    });
+    state.apply_terrain_changes(|_, _| {});
+    room.publish(&state, 18);
+    assert!(room.0.as_ref().unwrap().published);
+    for peer in [&mut a, &mut b] {
+        peer.synced(&room);
+        assert_eq!(peer.snapshot.unwrap().jug.watered, 1);
+        assert_eq!(peer.dew.unwrap().family.unwrap().pods, 4);
+    }
+    assert_eq!(a.dew, b.dew);
+    // Load the actual garden, then exercise the same sight lines and
+    // inventory used by a visit to F and return to A.
+    use common::orun::work::{Edit, Tile};
+    let key = world::orun_nursery::garden_key();
+    let mut chunk = district::generate(key, room.overlay()).unwrap();
+    room.restore_plate(key, &mut chunk);
+    state.insert_chunk(key, Arc::new(chunk));
+    let soil = Command {
+        id: Uuid::new_v4(),
+        expected: a.snapshot.unwrap().revision,
+        intent: Intent::Work(Edit {
+            pos: orun::world(Vec2::new(124, 383)).with_z(orun::SEA + 23),
+            tile: Tile::Cut,
+        }),
+    };
+    state.ecs().write_storage::<Pos>().get_mut(a.entity).unwrap().0 =
+        orun::feet(Vec3::new(122, 384, 24));
+    a.send(soil);
+    a.submit(&state, &room);
+    replies(&mut room, &state, 19, soil.id);
+    state.apply_terrain_changes(|_, _| {});
+    room.publish(&state, 20);
+    a.synced(&room);
+    b.synced(&room);
+    assert_eq!(a.snapshot.unwrap().fill, 1);
+    let mist = b.dew.unwrap().family.unwrap().veilmist;
+    for (tick, care, individual, pods) in [
+        (21, Care::Shade, mist, 4),
+        (22, Care::Bond, mist, 3),
+        (23, Care::Pair([d.individual, mist]), d.individual, 1),
+    ] {
+        if care == Care::Bond {
+            wait_for("night falls", || {
+                room.advance_dew(Duration::from_millis(200), true);
+                room.drain(&state, tick);
+                room.0.as_ref()?.dew.filter(|d| d.sleeping)
+            });
+            // Dusk dries the herb rows. Allow the terrain and both peers
+            // to observe that revision before attempting the bond.
+            state.apply_terrain_changes(|_, _| {});
+            room.publish(&state, tick);
+            a.synced(&room);
+            b.synced(&room);
+        }
+        let pos = care.target() - Vec3::unit_x();
+        state.ecs().write_storage::<Pos>().get_mut(b.entity).unwrap().0 = pos;
+        let request = Talk {
+            care: Some(care), individual, id: Uuid::new_v4(),
+            sequence: room.0.as_ref().unwrap().dew.unwrap().sequence,
+            ..talk
+        };
+        b.game.send(ClientGeneral::OrunDew(request))?;
+        let mut clients = state.ecs().write_storage::<Client>();
+        let client = clients.get_mut(b.entity).unwrap();
+        let ClientGeneral::OrunDew(received) = wait_for("care", || client.recv(2).unwrap())
+        else { panic!("wrong garden action") };
+        drop(clients);
+        room.talk(b.entity, guest, pos, &state.terrain(), received, &[pos]);
+        wait_for(care.event(), || {
+            room.drain(&state, tick);
+            let family = room.0.as_ref()?.dew?.family?;
+            (family.shaded && family.pods == pods).then_some(())
+        });
+        state.apply_terrain_changes(|_, _| {});
+        room.publish(&state, tick);
+        a.synced(&room);
+        b.synced(&room);
+        assert_eq!(a.dew, b.dew);
+        assert_eq!(b.dew.unwrap().family.unwrap().pods, pods);
+        assert_eq!(a.snapshot.unwrap().fill, 0);
+        for (p, block) in world::orun_nursery::blind() {
+            assert_eq!(state.get_block(p), Some(block));
+        }
+    }
+    let family = b.dew.unwrap().family.unwrap();
+    assert_eq!(family.keeper, Some(guest));
+    assert_eq!(family.egg.unwrap().parents, [d.individual, mist]);
+    room.stop(24);
     Ok(())
 }
 

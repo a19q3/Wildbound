@@ -197,6 +197,12 @@ impl Session {
     }
 
     fn project_dew(&mut self, dew: Dew, state: &State) {
+        if dew.family.is_some_and(|family| family.shaded)
+            && self.dew.and_then(|d| d.family).is_none_or(|family| !family.shaded)
+            && state.terrain().contains_key_real(world::orun_nursery::garden_key())
+        {
+            for (p, b) in world::orun_nursery::blind() { state.set_block(p, b); }
+        }
         if self.dew.map(|old| old.cistern) != Some(dew.cistern)
             && state.terrain().contains_key_real(world::orun_cistern::key()) {
             for (pos, block) in world::orun_cistern::cells(dew.cistern) {
@@ -402,6 +408,8 @@ impl Room {
         self.0
             .as_ref()
             .is_some_and(|r| r.checks.iter().any(|c| c.key == key)
+                || key == world::orun_nursery::garden_key()
+                || key == world::orun_nursery::bench_key()
                 || r.works.keys().any(|(k, _)| *k == key))
     }
 
@@ -447,6 +455,7 @@ impl Room {
         pos: Vec3<f32>,
         terrain: &TerrainGrid,
         request: Talk,
+        keepers: &[Vec3<f32>],
     ) {
         let Some(r) = &self.0 else { return };
         if !r.live() || !self.admitted(actor) {
@@ -455,13 +464,20 @@ impl Room {
         let Some(dew) = r.dew else {
             return;
         };
-        let (near, target) = if request.install.is_some() {
+        let (near, target) = if let Some(care) = request.care {
+            let point = care.target();
+            (common_net::msg::orun::nursery::near(point, pos), point + Vec3::unit_z() * 1.25)
+        } else if request.install.is_some() {
             use common_net::msg::orun::dew::{by_tap, tap};
             (r.host == actor && dew.owner.is_some() && by_tap(pos), tap())
         } else {
             (dew.can_handle(actor) && dew.nearby(pos), dew.pos + Vec3::unit_z() * 0.8)
         };
-        let eligible = request.epoch == r.state.epoch
+        let blocked = request.care == Some(common_net::msg::orun::nursery::Care::Shade)
+            && world::orun_nursery::blind().any(|(p, _)|
+                keepers.iter().any(|feet| common::orun::work::occupied(p, *feet)));
+        let eligible = !blocked
+            && request.epoch == r.state.epoch
             && request.sequence == dew.sequence
             && near
             && terrain.contains_key_real(target.xy().map(|v| v.floor() as i32).wpos_to_cpos())
@@ -509,7 +525,11 @@ impl Room {
     }
 
     pub(crate) fn restore_plate(&self, key: vek::Vec2<i32>, chunk: &mut TerrainChunk) {
-        if let Some(r) = &self.0 { r.restore_work(key, chunk); }
+        if let Some(r) = &self.0 {
+            r.restore_work(key, chunk);
+            let shaded = r.dew.and_then(|d| d.family).is_some_and(|f| f.shaded);
+            world::orun_nursery::restore(key, chunk, shaded);
+        }
         if key == world::orun_cistern::key() && let Some(r) = &self.0 {
             world::orun_cistern::restore(chunk, r.dew.and_then(|d| d.cistern));
         }
@@ -715,6 +735,7 @@ impl Room {
                     phase,
                     sent,
                     restored,
+                    nursery,
                     works,
                     pump,
                 }) => {
@@ -757,6 +778,10 @@ impl Room {
                     if epoch != r.state.epoch {
                         r.published = false;
                         r.state.epoch = epoch;
+                    }
+                    if let Some((snapshot, dew)) = nursery {
+                        r.project(snapshot, state, tick);
+                        r.project_dew(dew, state);
                     }
                     if sent >= r.presence_changed {
                         r.phase = Some(phase);
@@ -874,7 +899,10 @@ impl Room {
         }
         let work_ready = r.works.values().all(|patch|
             terrain.get_key_real(patch.key).is_none_or(|chunk| patch.matches(chunk)));
-        r.published = work_ready && arch_ready && gallery_ready && !r.terrace_dirty && !r.water_dirty
+        let shade_ready = r.dew.and_then(|d| d.family).is_none_or(|f| !f.shaded)
+            || !terrain.contains_key_real(world::orun_nursery::garden_key())
+            || world::orun_nursery::blind().all(|(p,b)| terrain.get(p).ok() == Some(&b));
+        r.published = shade_ready && work_ready && arch_ready && gallery_ready && !r.terrace_dirty && !r.water_dirty
             && !r.plate_dirty && !(loaded && r.dirty);
         let mut keeper = None;
         let status = r.status(Instant::now());
@@ -882,7 +910,11 @@ impl Room {
             (&clients, &presences, &positions, &players)
                 .join()
                 .filter(|(_, _, _, p)| p.uuid() == r.host || r.guests.contains(p.uuid()))
-                .map(|(_, _, pos, _)| pos.0.distance(dew.pos))
+                .map(|(_, _, pos, _)| {
+                    let distance = pos.0.distance(dew.pos);
+                    dew.family.and_then(|f| f.child)
+                        .map_or(distance, |child| distance.min(pos.0.distance(child.pos)))
+                })
                 .min_by(f32::total_cmp)
         });
         // RTSim owns one materialization shared by every observer. An

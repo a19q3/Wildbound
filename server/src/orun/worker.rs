@@ -43,6 +43,7 @@ pub(super) enum Completion {
         phase: Phase,
         sent: Instant,
         restored: Option<Snapshot>,
+        nursery: Option<(Snapshot, Dew)>,
         works: Option<Works>,
         pump: Pulse,
     },
@@ -135,6 +136,7 @@ impl Worker {
                     epoch,
                     phase,
                     sent,
+                    nursery: store.nursery_pulse()?,
                     works: restored.is_some().then(|| store.works()).transpose()?,
                     restored,
                     pump: store.pump,
@@ -146,7 +148,9 @@ impl Worker {
                     return Ok(None);
                 }
                 let store = self.store.as_mut().unwrap();
-                let eligible = eligible && if request.install.is_some() {
+                let eligible = eligible && if let Some(care) = request.care {
+                    common_net::msg::orun::nursery::near(care.target(), pos)
+                } else if request.install.is_some() {
                     actor == self.host && common_net::msg::orun::dew::by_tap(pos)
                 } else {
                     store.still_near(self.committed, pos)?
@@ -229,8 +233,8 @@ impl Worker {
         match self.handle(job) {
             Ok(result) => {
                 match &result {
-                    Some(Completion::Lease { epoch, restored, .. }) => {
-                        self.committed = restored.unwrap_or(self.committed);
+                    Some(Completion::Lease { epoch, restored, nursery, .. }) => {
+                        self.committed = nursery.map(|(s, _)| s).or(*restored).unwrap_or(self.committed);
                         self.committed.epoch = *epoch;
                     },
                     Some(Completion::Dew(s, _) | Completion::Pump(s, _)

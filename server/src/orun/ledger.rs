@@ -164,7 +164,7 @@ impl Ledger {
             "SELECT dew,carrier_manifest,habitat FROM orun_rooms WHERE campaign=$1",
             &[&id],
         )?;
-        let dew: dew::Carrier = match (
+        let mut dew: dew::Carrier = match (
             saved.get::<_, Option<&str>>(0),
             saved.get::<_, Option<&[u8]>>(1),
         ) {
@@ -201,7 +201,10 @@ impl Ledger {
             WHERE campaign=$1 AND state='grace' AND grace_end<=clock_timestamp()",
             &[&id],
         )?;
-        let state = snapshot(&mut tx, &id)?;
+        let mut state = snapshot(&mut tx, &id)?;
+        if dew.reconcile(&mut tx, &id, state)? {
+            state = snapshot(&mut tx, &id)?;
+        }
         let mut pump = pump::load(&mut tx, &id)?;
         let colony = ecology::read(saved.get(2), pump.ms)?;
         pump.colony = ecology::view(colony);

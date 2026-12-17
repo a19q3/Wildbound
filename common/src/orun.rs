@@ -136,6 +136,7 @@ pub struct Snapshot {
     pub revision: i64,
     pub felled: bool,
     pub logs: i64,
+    #[serde(default)]
     pub fill: i64,
     pub planked: bool,
     pub gallery: u64,

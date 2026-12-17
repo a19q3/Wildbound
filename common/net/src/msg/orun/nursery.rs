@@ -1,0 +1,167 @@
+//! Free nursery contract. The public egg has no random seed or rolled
+//! phenotype. Appearance IDs address compatible parts of the 48-cell Dewgullet
+//! rig.
+use super::dew::{Action, Decision};
+use common::{orun, uuid::Uuid};
+use serde::{Deserialize, Serialize};
+use vek::Vec3;
+
+pub const RULES: u16 = 1;
+pub const DURATION: i64 = 90;
+pub const MEAL: u8 = 2;
+pub const PANTRY: u8 = 6;
+
+pub fn garden() -> Vec3<f32> { orun::feet(Vec3::new(199, 130, 36)) }
+pub fn bench() -> Vec3<f32> { orun::feet(Vec3::new(119, 396, 24)) }
+pub fn near(point: Vec3<f32>, feet: Vec3<f32>) -> bool { point.distance(feet) <= 2.7 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Care {
+    Shade,
+    Bond,
+    Harvest,
+    Pair([Uuid; 2]),
+    Teach,
+    Rest,
+}
+
+impl Care {
+    pub fn target(self) -> Vec3<f32> {
+        match self {
+            Self::Shade | Self::Bond => garden(),
+            _ => bench(),
+        }
+    }
+
+    pub fn result(self) -> Decision {
+        match self {
+            Self::Shade => Decision::Shaded,
+            Self::Bond => Decision::Veilmist,
+            Self::Harvest => Decision::Harvested,
+            Self::Pair(_) => Decision::Incubating,
+            Self::Teach => Decision::NightShift,
+            Self::Rest => Decision::OffDuty,
+        }
+    }
+
+    pub fn event(self) -> &'static str {
+        match self {
+            Self::Shade => "shade",
+            Self::Bond => "mist",
+            Self::Harvest => "harvest",
+            Self::Pair(_) => "pair",
+            Self::Teach => "teach",
+            Self::Rest => "off_duty",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Look {
+    pub resolver: u16,
+    pub body: u8,
+    pub ears: [u8; 2],
+    pub tail: u8,
+    pub pouch: [u8; 3],
+    pub palette: u8,
+}
+
+impl Look {
+    pub const fn resolve(palette: u8) -> Self {
+        Self {
+            resolver: 1,
+            body: 0,
+            ears: [3, 4],
+            tail: 8,
+            pouch: [5, 6, 7],
+            palette,
+        }
+    }
+
+    pub fn supported(self) -> bool { self.palette <= 3 && self == Self::resolve(self.palette) }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Egg {
+    pub job: Uuid,
+    pub parents: [Uuid; 2],
+    pub revisions: [i64; 2],
+    pub rhythms: [[u8; 2]; 2],
+    pub rules: u16,
+    pub finish_ms: i64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Birth {
+    pub egg: Egg,
+    pub id: Uuid,
+    pub owner: Uuid,
+    pub rhythm: [u8; 2],
+    pub markings: [u8; 2],
+    pub look: Look,
+}
+
+impl Birth {
+    pub fn nocturnal(self) -> bool { self.rhythm.contains(&1) }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Young {
+    pub birth: Birth,
+    pub taught: bool,
+    pub assigned: bool,
+    pub pos: Vec3<f32>,
+    pub yaw: f32,
+    pub action: Action,
+    pub pouch: u8,
+    pub deliveries: u32,
+    pub spills: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Family {
+    pub veilmist: Uuid,
+    pub keeper: Option<Uuid>,
+    pub shaded: bool,
+    pub pods: u8,
+    pub night: bool,
+    pub egg: Option<Egg>,
+    pub seconds: u16,
+    pub child: Option<Young>,
+}
+
+impl Family {
+    pub fn valid_for(self, dew: &super::dew::Dew) -> bool {
+        let valid_egg = |egg: Egg| {
+            self.keeper.is_some()
+                && !egg.job.is_nil()
+                && egg.rules == RULES
+                && egg.parents == [dew.individual, self.veilmist]
+                && egg.rhythms == [[0, 0], [1, 1]]
+                && egg.finish_ms > 0
+                && egg.revisions.iter().all(|r| *r >= 0)
+        };
+        !self.veilmist.is_nil()
+            && self.veilmist != dew.individual
+            && self.pods <= PANTRY
+            && self
+                .keeper
+                .is_none_or(|id| Some(id) == dew.owner && self.shaded)
+            && self
+                .egg
+                .is_none_or(|egg| self.child.is_none() && valid_egg(egg))
+            && self.child.is_none_or(|y| {
+                let b = y.birth;
+                valid_egg(b.egg)
+                    && Some(b.owner) == self.keeper
+                    && !b.id.is_nil()
+                    && !b.egg.parents.contains(&b.id)
+                    && b.rhythm == [0, 1]
+                    && b.markings.iter().all(|m| *m <= 1)
+                    && (!y.assigned || y.taught)
+                    && y.pouch <= 2
+                    && y.pos.into_array().iter().all(|v| v.is_finite())
+                    && y.yaw.is_finite()
+            })
+    }
+}

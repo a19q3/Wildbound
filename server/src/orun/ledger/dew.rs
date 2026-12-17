@@ -1,5 +1,6 @@
-//! One carrier, one pouch, one garden. The route is sampled from the
+//! Day and night carriers share the garden. The route is sampled from the
 //! district even when one end is outside every player's streaming radius.
+mod nursery;
 mod schedule;
 use super::{Ledger, Result, Snapshot, Uuid, record_edit, snapshot};
 use common::{
@@ -25,7 +26,9 @@ pub(in crate::orun) struct Carrier {
     individual: Uuid,
     species: species::Id,
     appearance: u16,
-    // Founder. No inheritance or birth rules run in this slice.
+    #[serde(default)]
+    nest: Option<nursery::Nest>,
+    // The first daytime animal is the founder.
     parents: Option<[Uuid; 2]>,
     genome: [u8; 2],
     symbiosis: u8,
@@ -57,6 +60,7 @@ impl Default for Carrier {
             individual: Uuid::new_v4(),
             species: species::DEWGULLET.parse().unwrap(),
             appearance: 1,
+            nest: None,
             parents: None,
             genome: [0, 0],
             symbiosis: 0,
@@ -257,11 +261,12 @@ impl Carrier {
             sequence: self.sequence,
             dry_in: self.wet.ceil() as u16,
             cistern: self.cistern,
+            family: self.family(s),
         })
     }
 
     fn talk(&mut self, actor: Uuid, request: Talk, s: Snapshot) -> Option<&'static str> {
-        if request.id.is_nil()
+        if request.care.is_some() || request.id.is_nil()
             || request.individual != self.individual
             || request.epoch != s.epoch
             || request.sequence != self.sequence
@@ -350,8 +355,13 @@ impl Carrier {
             self.wet = MOISTURE;
         }
         if night {
-            return self.night_water(s);
+            return self.night_water(s).or_else(|| self.night_trip(s, dt));
         }
+        if self.reserved() { return None; }
+        self.travel(s, dt)
+    }
+
+    fn travel(&mut self, s: &mut Snapshot, dt: f32) -> Option<&'static str> {
         if self.clock.blocked || (self.owner.is_some() && !self.working) {
             return None;
         }
@@ -476,6 +486,9 @@ impl Ledger {
                     "orun.001.rest" => Decision::Rest,
                     "orun.001.install" => Decision::Installed,
                     "orun.001.pack" => Decision::Packed,
+                    event if request.care.is_some_and(|care|
+                        event.strip_prefix("orun.001.") == Some(care.event())) =>
+                        request.care.unwrap().result(),
                     _ => return Err("invalid carrier receipt".into()),
                 };
             }
@@ -488,7 +501,9 @@ impl Ledger {
         let changed = self.dew_tick(state, 0., false, Some((actor, request)))?;
         if let Some((next, animal)) = changed {
             reply.revision = next.revision;
-            reply.result = if let Some(install) = request.install {
+            reply.result = if let Some(care) = request.care {
+                care.result()
+            } else if let Some(install) = request.install {
                 if install {
                     Decision::Installed
                 } else {
@@ -520,7 +535,12 @@ impl Ledger {
             } else {
                 next.promote()?;
             }
-            let Some(event) = next.talk(actor, request, state) else {
+            let result = if let Some(care) = request.care {
+                next.care(actor, request, &mut state, care)
+            } else {
+                next.talk(actor, request, state)
+            };
+            let Some(event) = result else {
                 return Ok(None);
             };
             Some(event)
@@ -534,7 +554,7 @@ impl Ledger {
         &mut self,
         mut state: Snapshot,
         before: jug::Jug,
-        next: Carrier,
+        mut next: Carrier,
         event: Option<&str>,
         talk: Option<(Uuid, Talk)>,
     ) -> Result<Option<(Snapshot, Dew)>> {
@@ -577,6 +597,7 @@ impl Ledger {
                 &key,
             )?;
             if let Some((_, request)) = talk {
+                if let Some(care) = request.care { next.reserve(&mut tx, id, rev, care)?; }
                 tx.execute(
                     "UPDATE orun_edits SET carrier_request=$3 WHERE campaign=$1 AND revision=$2",
                     &[id, &rev, &serde_json::to_string(&request)?],
@@ -725,6 +746,7 @@ mod tests {
                 handovers += 1;
                 for _ in 0..2 {
                     let claim = Talk {
+                        care: None,
                         install: None,
                         id: Uuid::new_v4(),
                         individual: c.individual,
@@ -753,6 +775,7 @@ mod tests {
                 wake += 1;
                 if wake == 1 {
                     let kit = Talk {
+                        care: None,
                         install: Some(true),
                         id: Uuid::new_v4(),
                         individual: c.individual,
@@ -842,6 +865,7 @@ mod tests {
             (2, 1, 0)
         );
         let claim = Talk {
+            care: None,
             install: None,
             id: Uuid::new_v4(),
             individual: trusted.individual,
@@ -921,6 +945,7 @@ mod tests {
         let (s, sleep) = db.dew_tick(s, 0.1, true, None)?.unwrap();
         assert_eq!((s.jug.watered, sleep.deliveries), (1, 2));
         let kit = Talk {
+            care: None,
             install: Some(true),
             id: Uuid::new_v4(),
             individual: sleep.individual,

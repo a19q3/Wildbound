@@ -2,6 +2,8 @@
 //! A reconnect restores the exact command, even if the new character spawns
 //! far from the original target. Only the server can resolve its outcome.
 mod invitation;
+mod care;
+pub use care::NurseryCard;
 mod terrain;
 use crate::{Client, joyid};
 use common::{
@@ -11,12 +13,13 @@ use common::{
 };
 pub use common_net::msg::orun::{
     dew::{Action as DewAction, Dew, Reply, Talk},
-    pump,
+    nursery, pump,
 };
 use common_net::msg::{ClientGeneral, OrunStatus, orun::Layer, orun_profile};
 
 pub(crate) struct Carrier {
     previous: Vec3<f32>,
+    previous_young: Option<Vec3<f32>>,
     blend_seconds: f32,
     current: Dew,
     received: Instant,
@@ -77,6 +80,7 @@ pub enum Feedback {
     Recovering,
     Storage,
     Spilled,
+    Declined,
     Result(Receipt),
 }
 
@@ -185,6 +189,9 @@ impl Journal {
                 fs::remove_file(self.path.with_extension("dew.pending"))?;
             }
             self.carrier = None;
+            if talk.care.is_some() && reply.result == common_net::msg::orun::dew::Decision::Declined {
+                self.feedback = Some((Instant::now(), Feedback::Declined));
+            }
             if self.trace {
                 info!(id=%reply.id,revision=reply.revision,result=?reply.result,replay=reply.replay,"carrier reply");
             }
@@ -254,6 +261,9 @@ impl Journal {
     }
 
     fn status(&self, now: Instant) -> Option<Feedback> {
+        if self.carrier.is_some() {
+            return Some(Feedback::Sending);
+        }
         if let Some(pending) = &self.pending {
             return Some(if pending.recovering {
                 Feedback::Recovering
@@ -294,7 +304,14 @@ impl Client {
             .filter(|d| d.individual == current.individual && !current.sleeping
                 && d.action == current.action && d.pos.distance(current.pos) <= 0.5 + 6. * blend_seconds)
             .map_or(current.pos, |d| d.pos);
+        let previous_young = current.family.and_then(|f| {
+            let y = f.child?;
+            self.dewgullet()?.family?.child.filter(|old| f.night && old.birth.id == y.birth.id
+                && old.action == y.action && old.pos.distance(y.pos) <= 0.5 + 6. * blend_seconds)
+                .map(|old| old.pos)
+        });
         self.orun_dew = Some(Carrier {
+            previous_young,
             previous,
             blend_seconds,
             current,
@@ -310,6 +327,11 @@ impl Client {
         let mut d = track.current;
         let t = (track.received.elapsed().as_secs_f32() / track.blend_seconds).min(1.);
         d.pos = track.previous + (d.pos - track.previous) * t;
+        if let Some(old) = track.previous_young
+            && let Some(y) = d.family.as_mut().and_then(|f| f.child.as_mut())
+        {
+            y.pos = old + (y.pos - old) * t;
+        }
         Some(d)
     }
 
@@ -449,7 +471,8 @@ impl Client {
         edit.check(&self.state().terrain(), self.position().ok_or(Outcome::Unavailable)?,
             room.fill, room.logs - i64::from(self.orun_builder.is_some()),
             |p| self.orun_sync.tile(p), |p| self.orun_sync.protected(p))?;
-        if self.dewgullet().is_some_and(|dew| orun::work::occupied(edit.pos, dew.pos)) {
+        if self.dewgullet().is_some_and(|dew| orun::work::occupied(edit.pos, dew.pos)
+            || dew.family.and_then(|f| f.child).is_some_and(|y| orun::work::occupied(edit.pos, y.pos))) {
             return Err(Outcome::WorkOccupied);
         }
         Ok(())
@@ -483,6 +506,7 @@ impl Client {
                 }
             } else { None };
             let talk = Talk {
+                care: None,
                 install,
                 id: common::uuid::Uuid::new_v4(),
                 individual: dew.individual,
@@ -695,6 +719,7 @@ mod tests {
         let now = Instant::now();
         let open = || Journal::open(root.path(), &profile, actor, now).unwrap();
         let talk = Talk {
+            care: None,
             install: None,
             id: Uuid::new_v4(),
             individual: Uuid::new_v4(),
@@ -713,6 +738,30 @@ mod tests {
         assert_eq!(open().carrier.unwrap().0, talk);
         reply.id = talk.id;
         journal.carrier_reply(reply).unwrap();
+        assert!(open().carrier.is_none());
+    }
+
+    #[test]
+    fn reconnect_replays_exactly_the_selected_parents() {
+        let root = tempfile::tempdir().unwrap();
+        let actor = Uuid::new_v4();
+        let room = orun_profile("garden".into());
+        let now = Instant::now();
+        let open = || Journal::open(root.path(), &room, actor, now).unwrap();
+        let individual = Uuid::new_v4();
+        let pair = Talk {
+            care: Some(nursery::Care::Pair([individual, Uuid::new_v4()])),
+            install: None, individual, id: Uuid::new_v4(), epoch: 3, sequence: 12,
+        };
+        open().stage_carrier(pair, now).unwrap();
+        let mut journal = open();
+        assert!(matches!(journal.status(now), Some(Feedback::Sending)));
+        journal.stage_carrier(Talk { id: Uuid::new_v4(), ..pair }, now).unwrap();
+        assert_eq!(open().carrier.unwrap().0, pair);
+        journal.carrier_reply(Reply {
+            id: pair.id, revision: 12, replay: true,
+            result: common_net::msg::orun::dew::Decision::Incubating,
+        }).unwrap();
         assert!(open().carrier.is_none());
     }
 

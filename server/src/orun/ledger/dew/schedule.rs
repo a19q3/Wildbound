@@ -15,6 +15,8 @@ const MAX_SLEEP: u64 = 210 * HZ;
 pub(super) struct Clock {
     interest: Interest,
     pub(super) blocked: bool,
+    #[serde(default)]
+    works_blocked: [bool; 2],
     authority: u64,
     tick: u64,
     fraction: u64,
@@ -48,9 +50,9 @@ impl Carrier {
             Band::Distant => HZ,
             Band::Scheduled => MAX_SLEEP,
         };
-        let action = self.action;
+        let action = (self.action, self.second_action());
         for n in 1..cap {
-            if self.step(&mut state, DT, night).is_some() || self.action != action {
+            if self.step(&mut state, DT, night).is_some() || (self.action, self.second_action()) != action {
                 return n;
             }
         }
@@ -60,9 +62,9 @@ impl Carrier {
     pub(super) fn settle(&mut self) -> Result<()> {
         if self.clock.tick != self.clock.resolved {
             let mut old = self.clock.input.ok_or("missing carrier clock input")?;
-            let action = self.action;
+            let action = (self.action, self.second_action());
             for _ in self.clock.resolved..self.clock.tick {
-                if self.step(&mut old, DT, self.night).is_some() || self.action != action {
+                if self.step(&mut old, DT, self.night).is_some() || (self.action, self.second_action()) != action {
                     return Err("carrier prefix crossed an unscheduled event".into());
                 }
             }
@@ -90,7 +92,9 @@ impl Carrier {
         night: bool,
         nearest: Option<f32>,
     ) -> Result<Option<&'static str>> {
-        let motion = !self.night && matches!(self.action, Haul | Return);
+        let motion = if self.night {
+            matches!(self.second_action(), Some(Haul | Return))
+        } else { matches!(self.action, Haul | Return) };
         let nearest = if self.clock.blocked {
             Some(0.)
         } else {
@@ -110,7 +114,9 @@ impl Carrier {
             self.settle()?;
             self.clock.authority += u64::from(transfer);
             self.clock.input = Some(*state);
-            self.clock.blocked = !super::Road::get(self.cleared).is_some_and(|r| r.clear(*state));
+            let route = self.route(*state, night);
+            self.clock.blocked = self.clock.works_blocked[usize::from(route)]
+                || !super::Road::get(route).is_some_and(|r| r.clear(*state));
         }
         self.clock.interest = interest;
         if self.clock.wake == 0 {
@@ -128,9 +134,9 @@ impl Carrier {
         self.settle()?;
         self.clock.tick += 1;
         self.clock.resolved = self.clock.tick;
-        let cleared = self.cleared;
+        let route = self.route(*state, night);
         let event = self.step(state, DT, night);
-        if cleared != self.cleared {
+        if route != self.route(*state, night) {
             self.clock.input = None;
         }
         Ok(event)
@@ -147,6 +153,15 @@ impl Ledger {
         night: bool,
         nearest: Option<f32>,
     ) -> Result<Option<(Snapshot, Dew)>> {
+        // Free construction survives chunk unload. Resolve the old prefix
+        // before applying changed support and headroom to either animal.
+        if self.dew.clock.input.is_none_or(|input| input.revision != state.revision) {
+            self.dew.settle()?;
+            let edits = self.works()?.into_iter()
+                .map(|(e, _)| (e.pos, e.tile.block())).collect();
+            self.dew.clock.works_blocked = [false, true].map(|cleared|
+                !super::Road::get(cleared).is_some_and(|r| r.passable(&edits)));
+        }
         let nanos =
             self.dew.clock.fraction + dt.min(Duration::from_millis(200)).as_nanos() as u64 * HZ;
         self.dew.clock.fraction = nanos % 1_000_000_000;

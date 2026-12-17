@@ -143,3 +143,38 @@ CREATE TABLE IF NOT EXISTS orun_work (
            (tile=3 AND fill_delta=0 AND log_delta=-1))
 );
 CREATE INDEX IF NOT EXISTS orun_work_cell ON orun_work (campaign,x,y,z,revision DESC);
+
+-- The ordinary pump-house nursery has one cup. Keep the original seed
+-- and recipe private even after the keeper has taken the hatchling home.
+CREATE TABLE IF NOT EXISTS orun_incubations (
+    campaign text NOT NULL REFERENCES orun_rooms,
+    job text NOT NULL UNIQUE,
+    owner_id text NOT NULL,
+    seed text NOT NULL,
+    egg text NOT NULL,
+    rules smallint NOT NULL CHECK (rules > 0),
+    start_ms bigint NOT NULL,
+    finish_ms bigint NOT NULL CHECK (finish_ms > start_ms),
+    pods smallint NOT NULL CHECK (pods > 0),
+    revision bigint NOT NULL,
+    PRIMARY KEY (campaign,job),
+    FOREIGN KEY (campaign,revision) REFERENCES orun_edits
+);
+CREATE TABLE IF NOT EXISTS orun_nursery_parents (
+    campaign text NOT NULL,
+    job text NOT NULL,
+    individual text NOT NULL,
+    state_revision bigint NOT NULL CHECK (state_revision >= 0),
+    PRIMARY KEY (campaign,individual),
+    FOREIGN KEY (campaign,job) REFERENCES orun_incubations
+);
+CREATE TABLE IF NOT EXISTS orun_births (
+    campaign text NOT NULL,
+    job text NOT NULL,
+    individual text NOT NULL UNIQUE,
+    revision bigint NOT NULL,
+    birth text NOT NULL,
+    PRIMARY KEY (campaign,job),
+    FOREIGN KEY (campaign,job) REFERENCES orun_incubations,
+    FOREIGN KEY (campaign,revision) REFERENCES orun_edits
+);

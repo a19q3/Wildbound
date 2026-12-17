@@ -59,7 +59,9 @@ impl Session {
         ) {
             return Some(reason);
         }
-        for actor in keepers.iter().copied().chain(self.dew.map(|d| d.pos)) {
+        for actor in keepers.iter().copied().chain(self.dew.map(|d| d.pos))
+            .chain(self.dew.and_then(|d| d.family?.child).map(|y| y.pos))
+        {
             if work::occupied(edit.pos, actor) {
                 return Some(Outcome::WorkOccupied);
             }

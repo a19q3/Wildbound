@@ -158,6 +158,7 @@ fn photograph_dewgullet() {
                 sequence: 0,
                 dry_in: 0,
                 cistern: None,
+                family: None,
             };
             StudyFrame {
                 animal,
@@ -266,6 +267,43 @@ fn photograph_work() {
     study(dir, origin.xy().wpos_to_cpos(), origin.as_(), &views, &[], &[], &steps);
 }
 
+#[test]
+#[ignore = "requires Vulkan and a completed PostgreSQL incubation"]
+fn photograph_nursery() {
+    use common_net::msg::orun::nursery::garden;
+    let output = std::env::var_os("ORUN_NURSERY_DIR").unwrap();
+    let dir = Path::new(&output);
+    let family: Vec<Dew> =
+        ron::from_str(&fs::read_to_string(dir.join("family.ron")).unwrap()).unwrap();
+    assert_eq!(family.len(), 4);
+    for d in &family { assert!(d.family.unwrap().valid_for(d)); }
+    let full = family[2].family.unwrap().child.unwrap();
+    assert_eq!(full.pouch, 2);
+    let anchor = family[0].pos + Vec3::new(-0.35, -0.65, 0.);
+    let mut views = vec![];
+    let mut frames = vec![];
+    let home = Vec3::new(-2.75, -0.80, 1.60);
+    // Aim from the front quarter even when a resumed step has already
+    // rounded the first bend towards the arch.
+    let front = Vec3::new(-full.yaw.sin(), full.yaw.cos(), 0.);
+    let pool = front * 1.65 + front.cross(Vec3::unit_z()) * 1.35 + Vec3::unit_z() * 0.99;
+    for (name, i, pos, eye) in [
+        ("01-mist", 0, garden(), Vec3::new(-1.30, -2.05, 1.21)),
+        ("02-parents", 0, anchor, home),
+        ("03-hatch", 1, anchor, home),
+        ("04-drink", 2, full.pos, pool),
+        ("05-irrigate", 3, anchor, home),
+    ] {
+        let focus = pos.map(f32::floor);
+        let center = pos - focus;
+        views.push((name, 0, false, center + eye, center + Vec3::unit_z() * 0.56, None));
+        let mut ground = Overlay { felled: true, planked: true, ..Default::default() };
+        if i == 3 { ground.jug.watered = 2; }
+        frames.push(StudyFrame { animal: family[i], focus, ground, hour: 5.99 * 3600. });
+    }
+    study(dir, world::orun_nursery::bench_key(), anchor, &views, &frames, &[], &[]);
+}
+
 fn study(
     dir: &Path,
     key: Vec2<i32>,
@@ -291,6 +329,7 @@ fn study(
     let registry =
         (!animals.is_empty()).then(|| common_net::msg::orun::species::comparison().unwrap());
     let mut loaded = None;
+    let mut family = crate::scene::dewgullet::FamilyFigures::default();
     for (i, &(name, mask, diverted, eye, look, plate)) in views.iter().enumerate() {
         let frame = animals.get(i);
         let (key, focus) = frame
@@ -316,6 +355,19 @@ fn study(
         });
         let mut colony=crate::scene::dewgullet::Colony::default();
         let mut shadows=usize::from(animal.is_some());
+        let mut lights = 0;
+        let relatives = frame.and_then(|f| f.animal.family);
+        family.update(r, relatives, 1.85, |p| p.distance(focus) < 65.);
+        if let Some(f) = relatives {
+            let glow = crate::scene::dewgullet::family_lights(f).collect::<Vec<_>>();
+            lights = glow.len();
+            if lights > 0 { r.update_consts(&mut data.lights, &glow); }
+            let mut marks = vec![Shadow::new(frame.unwrap().animal.pos, 1.42)];
+            marks.extend(crate::scene::dewgullet::family_shadows(f)
+                .map(|(p, size)| Shadow::new(p, size)));
+            shadows = marks.len();
+            r.update_consts(&mut data.shadows, &marks);
+        }
         if let Some(&pulse)=colonies.get(i) {
             use common_net::msg::orun::species;
             let base=crate::scene::dewgullet::Carrier::new(r,species::registry().unwrap().get(species::DEWGULLET).unwrap());
@@ -337,6 +389,9 @@ fn study(
                 let k = key + Vec2::new(x, y);
                 let mut chunk = grid.remove(k).unwrap();
                 district::restore(k, Arc::make_mut(&mut chunk), overlay);
+                if let Some(f) = relatives {
+                    world::orun_nursery::restore(k, Arc::make_mut(&mut chunk), f.shaded);
+                }
                 if let Some(f) = frame && k == world::orun_cistern::key() {
                     world::orun_cistern::restore(Arc::make_mut(&mut chunk), f.animal.cistern);
                 }
@@ -424,7 +479,7 @@ fn study(
             size.as_(),
             r.internal_resolution().as_(),
             Vec2::new(SHADOW_NEAR, SHADOW_FAR),
-            0,
+            lights,
             shadows,
             NUM_DIRECTED_LIGHTS,
             BlockKind::Air,
@@ -454,7 +509,7 @@ fn study(
                 if let Some(animal) = &animal {
                     animal.draw(&mut pass.draw_figures());
                 }
-                for member in colony.visible(){
+                for member in colony.visible().chain(family.visible()) {
                     member.draw(&mut pass.draw_figures());
                 }
                 pass.draw_skybox(&sky);

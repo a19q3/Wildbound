@@ -649,6 +649,9 @@ impl PlayState for SessionState {
                 );
 
             if client.orun.is_none() { self.hud.chalk = None; }
+            if self.hud.chalk.is_some() || !client.nursery_card(0).is_some_and(|c| c.trays) {
+                self.hud.trays = 0;
+            }
             let chalk_edit = |tile| terrain_target.map(|target| common::orun::work::Edit {
                 tile,
                 pos: if tile == common::orun::work::Tile::Cut {
@@ -785,6 +788,10 @@ impl PlayState for SessionState {
                                         }
                                     },
                                 }
+                            },
+                            GameInput::Primary | GameInput::Secondary if state && controlling_char
+                                && self.client.borrow().nursery_card(0).is_some_and(|c| c.trays) => {
+                                self.hud.trays ^= if input == GameInput::Primary { 1 } else { 2 };
                             },
                             GameInput::Primary => {
                                 self.walking_speed = false;
@@ -1064,7 +1071,9 @@ impl PlayState for SessionState {
                             GameInput::Interact => {
                                 if state {
                                     let mut client = self.client.borrow_mut();
-                                    if client.orun_interact(self.hud.gallery_target) {
+                                    if client.tend_nursery(self.hud.trays)
+                                        || client.orun_interact(self.hud.gallery_target)
+                                    {
                                         // The settlement ledger owns this interaction.
                                     } else if let Some((_, interactable)) =
                                         self.interactables.input_map.get(&GameInput::Interact)

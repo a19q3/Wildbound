@@ -2910,6 +2910,9 @@ impl Client {
             ServerGeneral::OrunDew(dew) => {
                 let registry = common_net::msg::orun::species::registry().map_err(|_| Error::OrunMismatch)?;
                 registry.get(&dew.species).map_err(|_| Error::OrunMismatch)?;
+                if dew.family.is_some_and(|family| !family.valid_for(&dew)) {
+                    return Err(Error::OrunMismatch);
+                }
                 self.receive_dew(dew);
             },
             ServerGeneral::OrunPulse(pump) => self.orun_pump = Some((pump, Instant::now())),
