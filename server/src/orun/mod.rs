@@ -4,6 +4,7 @@ mod irrigation;
 mod ledger;
 mod roster;
 #[cfg(test)] mod streaming;
+mod worker;
 use crate::{Settings, client::Client, settings::Protocol};
 use common::{
     comp::{self, Player, Pos, Presence},
@@ -15,6 +16,7 @@ use common::{
 };
 use common_net::msg::{OrunInvite, OrunInviteResult, ServerGeneral};
 use common_state::State;
+use ledger::Phase;
 use parking_lot::Mutex;
 use specs::{Entity, Join, WorldExt};
 use std::{
@@ -25,17 +27,9 @@ use std::{
 };
 use tracing::{error, info};
 use vek::Vec3;
+use worker::{Completion, Job, LEASE};
 use world::orun as district;
 
-enum Job {
-    Heartbeat(bool, i64),
-    Action(Entity, Uuid, i64, Command, Option<Outcome>),
-    Stop(i64),
-}
-enum Completion {
-    Lease(i64, bool, bool),
-    Action(Entity, Uuid, Snapshot, Receipt),
-}
 struct Session {
     profile: Profile,
     host: Uuid,
@@ -49,7 +43,9 @@ struct Session {
     sent: HashMap<Entity, Snapshot>,
     acknowledgements: Vec<(Entity, Uuid, Receipt)>,
     online: bool,
-    active: bool,
+    phase: Option<Phase>,
+    published: bool,
+    presence_changed: Instant,
     valid_until: Instant,
     pulse: Instant,
     dirty: bool,
@@ -58,42 +54,85 @@ struct Session {
 }
 
 impl Session {
-    fn live(&self) -> bool { self.active && self.online && Instant::now() < self.valid_until }
+    fn new(
+        profile: Profile,
+        host: Uuid,
+        guests: HashSet<Uuid>,
+        channel: irrigation::Channel,
+        state: Snapshot,
+        jobs: SyncSender<Job>,
+        done: Receiver<Completion>,
+    ) -> Self {
+        let now = Instant::now();
+        Self {
+            host,
+            guests: roster::Guests::new(guests),
+            profile,
+            channel,
+            water_dirty: true,
+            jobs,
+            done: Mutex::new(done),
+            worker: None,
+            state,
+            sent: HashMap::new(),
+            acknowledgements: vec![],
+            online: false,
+            phase: None,
+            published: false,
+            presence_changed: now,
+            valid_until: now,
+            pulse: now,
+            dirty: true,
+            trace: std::env::var_os("ORUN_TRACE").is_some(),
+            drop_guest: cfg!(debug_assertions)
+                && std::env::var_os("ORUN_TEST_DROP_GUEST").is_some(),
+        }
+    }
+
+    fn live(&self) -> bool {
+        self.published
+            && self.phase == Some(Phase::Active)
+            && self.online
+            && Instant::now() < self.valid_until
+    }
+
+    /// Ordinary commits and a recovered baseline must change exactly the
+    /// same loaded blocks before the next collision/route check.
+    fn project(&mut self, snapshot: Snapshot, state: &State, tick: u64) {
+        if snapshot.revision > self.state.revision {
+            if snapshot.felled && !self.state.felled {
+                district::tree_voxels(|p, _| state.set_block(p, Block::empty()));
+            }
+            if snapshot.diverted != self.state.diverted {
+                let terrain = state.terrain();
+                let mut updated = 0;
+                for &key in district::water::keys() {
+                    if terrain.contains_key_real(key) {
+                        for (pos, block) in district::water::updates(key, snapshot.diverted) {
+                            state.set_block(pos, block);
+                            updated += 1;
+                        }
+                    }
+                }
+                self.water_dirty = true;
+                info!(
+                    tick,
+                    revision = snapshot.revision,
+                    diverted = snapshot.diverted,
+                    crops = snapshot.crop_flow,
+                    updated,
+                    "orun water changed"
+                );
+            }
+            self.state = snapshot;
+            self.published = false;
+            self.dirty = true;
+        }
+    }
 }
 
 #[derive(Default)]
 pub struct Room(Option<Session>);
-
-fn run_worker(
-    profile: Profile,
-    host: Uuid,
-    jobs: Receiver<Job>,
-    done: SyncSender<Completion>,
-    init: SyncSender<Result<Snapshot, String>>,
-) -> ledger::Result<()> {
-    let dsn = std::env::var("ORUN_DATABASE")?;
-    let (mut store, state) = ledger::Ledger::open(&dsn, &profile, host)?;
-    init.send(Ok(state))?;
-    drop(init);
-    for job in jobs {
-        match job {
-            Job::Heartbeat(present, tick) => {
-                let (epoch, suspended) = store.heartbeat(present, tick)?;
-                done.send(Completion::Lease(epoch, present, suspended))?;
-            },
-            Job::Action(entity, actor, epoch, command, denial) => {
-                let (state, ack) = store.execute(actor, epoch, command, denial)?;
-                info!(id=%ack.id,expected=command.expected,revision=ack.revision,result=?ack.outcome,replay=ack.replay,logs=state.logs,"orun committed");
-                done.send(Completion::Action(entity, actor, state, ack))?;
-            },
-            Job::Stop(tick) => {
-                store.close(tick)?;
-                break;
-            },
-        }
-    }
-    Ok(())
-}
 
 impl Room {
     pub fn open(settings: &Settings) -> Result<Self, crate::error::Error> {
@@ -149,13 +188,7 @@ impl Room {
         let copy = profile.clone();
         let worker = thread::Builder::new()
             .name("orun-ledger".to_string())
-            .spawn(move || {
-                if let Err(err) = run_worker(copy, host, rx, tx, init.clone())
-                    && init.try_send(Err(err.to_string())).is_err()
-                {
-                    error!(%err,"orun worker stopped, campaign writes disabled");
-                }
-            })
+            .spawn(move || worker::run(copy, host, rx, tx, init))
             .map_err(|e| Other(e.to_string()))?;
         let state = ready
             .recv_timeout(Duration::from_secs(10))
@@ -167,28 +200,9 @@ impl Room {
             .map(|b| format!("{b:02x}"))
             .collect::<String>();
         info!(%package,?state,"orun loaded");
-        let now = Instant::now();
-        Ok(Self(Some(Session {
-            host,
-            guests: roster::Guests::new(guests),
-            profile,
-            channel,
-            water_dirty: true,
-            jobs,
-            done: Mutex::new(done),
-            worker: Some(worker),
-            state,
-            sent: HashMap::new(),
-            acknowledgements: vec![],
-            online: false,
-            active: false,
-            valid_until: now,
-            pulse: now,
-            dirty: true,
-            trace: std::env::var_os("ORUN_TRACE").is_some(),
-            drop_guest: cfg!(debug_assertions)
-                && std::env::var_os("ORUN_TEST_DROP_GUEST").is_some(),
-        })))
+        let mut session = Session::new(profile, host, guests, channel, state, jobs, done);
+        session.worker = Some(worker);
+        Ok(Self(Some(session)))
     }
 
     pub fn profile(&self) -> Option<&Profile> { self.0.as_ref().map(|r| &r.profile) }
@@ -289,30 +303,46 @@ impl Room {
         let clients = ecs.read_storage::<Client>();
         let online = (&players, &clients).join().any(|(p, _)| p.uuid() == r.host);
         let now = Instant::now();
-        if online != r.online || r.pulse.elapsed() >= Duration::from_secs(1) {
-            if r.jobs.try_send(Job::Heartbeat(online, tick as i64)).is_ok() {
-                r.online = online;
+        if online != r.online {
+            r.online = online;
+            r.phase = None;
+            r.presence_changed = now;
+        }
+        if r.pulse < r.presence_changed || r.pulse.elapsed() >= Duration::from_secs(1) {
+            if r.jobs
+                .try_send(Job::Heartbeat {
+                    online,
+                    tick: tick as i64,
+                    sent: now,
+                })
+                .is_ok()
+            {
                 r.pulse = now;
-                if !online {
-                    r.active = false;
-                }
             } else {
-                r.active = false;
+                r.phase = None;
             }
         }
-        let rx = r.done.lock();
         loop {
-            match rx.try_recv() {
-                Ok(Completion::Lease(epoch, present, suspended)) => {
-                    if epoch != r.state.epoch || present != r.active {
-                        info!(epoch, present, suspended, "orun lease");
+            match r.done.get_mut().try_recv() {
+                Ok(Completion::Unavailable) => {
+                    r.phase = None;
+                    r.published = false;
+                },
+                Ok(Completion::Lease {
+                    epoch,
+                    phase,
+                    sent,
+                    restored,
+                }) => {
+                    if epoch != r.state.epoch
+                        || r.phase.as_ref().map(std::mem::discriminant)
+                            != Some(std::mem::discriminant(&phase))
+                    {
+                        info!(epoch, ?phase, "orun lease");
                     }
                     // The host can return just after the grace deadline but
                     // before the next heartbeat reports suspension.
-                    let expired = suspended || epoch != r.state.epoch;
-                    r.state.epoch = epoch;
-                    r.active = present && r.online && !suspended;
-                    r.valid_until = now + Duration::from_secs(6);
+                    let expired = phase == Phase::Suspended || epoch != r.state.epoch;
                     if expired {
                         r.guests.clear_session();
                         for (entity, _, p) in (&ecs.entities(), &clients, &players).join() {
@@ -324,6 +354,21 @@ impl Room {
                             }
                         }
                     }
+                    if let Some(snapshot) = restored {
+                        r.project(snapshot, state, tick);
+                        r.sent.clear();
+                        r.water_dirty = true;
+                        r.dirty = true;
+                        r.published = false;
+                    }
+                    if epoch != r.state.epoch {
+                        r.published = false;
+                        r.state.epoch = epoch;
+                    }
+                    if sent >= r.presence_changed {
+                        r.phase = Some(phase);
+                        r.valid_until = sent + LEASE;
+                    }
                 },
                 Ok(Completion::Action(entity, actor, snapshot, ack)) => {
                     // A delayed completion is still a durable edit. The lease
@@ -331,36 +376,7 @@ impl Room {
                     if snapshot.epoch != r.state.epoch {
                         continue;
                     }
-                    if snapshot.revision > r.state.revision {
-                        if snapshot.felled && !r.state.felled {
-                            district::tree_voxels(|p, _| state.set_block(p, Block::empty()));
-                        }
-                        if snapshot.diverted != r.state.diverted {
-                            let terrain = state.terrain();
-                            let mut updated = 0;
-                            for &key in district::water::keys() {
-                                if terrain.contains_key_real(key) {
-                                    for (pos, block) in
-                                        district::water::updates(key, snapshot.diverted)
-                                    {
-                                        state.set_block(pos, block);
-                                        updated += 1;
-                                    }
-                                }
-                            }
-                            r.water_dirty = true;
-                            info!(
-                                tick,
-                                revision = snapshot.revision,
-                                diverted = snapshot.diverted,
-                                crops = snapshot.crop_flow,
-                                updated,
-                                "orun water changed"
-                            );
-                        }
-                        r.state = snapshot;
-                        r.dirty = true;
-                    }
+                    r.project(snapshot, state, tick);
                     if r.drop_guest
                         && actor != r.host
                         && ack.outcome == Outcome::Felled
@@ -378,7 +394,7 @@ impl Room {
                 },
                 Err(mpsc::TryRecvError::Empty) => break,
                 Err(mpsc::TryRecvError::Disconnected) => {
-                    r.active = false;
+                    r.phase = None;
                     break;
                 },
             }
@@ -432,9 +448,10 @@ impl Room {
         let clients = ecs.read_storage::<Client>();
         r.sent
             .retain(|e, _| clients.contains(*e) && presences.contains(*e));
-        if loaded && r.dirty {
+        if loaded && r.dirty || r.phase.is_none() || Instant::now() >= r.valid_until {
             return;
         }
+        r.published = true;
         for (e, c, p, _, pos) in
             (&ecs.entities(), &clients, &players, &presences, &positions).join()
         {
@@ -484,7 +501,11 @@ impl Room {
             let done = done.into_inner();
             let mut stop = Job::Stop(tick as i64);
             while let Err(mpsc::TrySendError::Full(job)) = jobs.try_send(stop) {
-                if done.recv().is_err() {
+                // An expired job may be discarded without a completion.
+                if matches!(
+                    done.recv_timeout(Duration::from_millis(20)),
+                    Err(mpsc::RecvTimeoutError::Disconnected)
+                ) {
                     break;
                 }
                 stop = job;

@@ -15,6 +15,14 @@ pub struct Ledger {
     db: Client,
     id: String,
     epoch: i64,
+    pub(super) publisher: Uuid,
+}
+
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub(super) enum Phase {
+    Active,
+    Grace(Duration),
+    Suspended,
 }
 
 fn snapshot(db: &mut impl GenericClient, id: &str) -> Result<Snapshot> {
@@ -40,6 +48,27 @@ fn snapshot(db: &mut impl GenericClient, id: &str) -> Result<Snapshot> {
 
 impl Ledger {
     pub fn open(dsn: &str, profile: &Profile, host: Uuid) -> Result<(Self, Snapshot)> {
+        Self::acquire(dsn, profile, host, None)
+    }
+
+    /// Recovery cannot initialise a missing campaign, migrate a save or take
+    /// ownership back from another publisher, even during the same grace
+    /// period.
+    pub(super) fn recover(
+        dsn: &str,
+        profile: &Profile,
+        host: Uuid,
+        publisher: Uuid,
+    ) -> Result<(Self, Snapshot)> {
+        Self::acquire(dsn, profile, host, Some(publisher))
+    }
+
+    fn acquire(
+        dsn: &str,
+        profile: &Profile,
+        host: Uuid,
+        previous: Option<Uuid>,
+    ) -> Result<(Self, Snapshot)> {
         let mut db = dsn
             .parse::<postgres::Config>()?
             .connect_timeout(Duration::from_secs(3))
@@ -57,19 +86,22 @@ impl Ledger {
             return Err("campaign is already served".into());
         }
         let mut tx = db.transaction()?;
-        tx.batch_execute(
-            "SELECT pg_advisory_xact_lock(hashtextextended('wildbound.orun.schema', 1))",
-        )?;
-        tx.batch_execute(include_str!("schema.sql"))?;
         let host = host.to_string();
         let package = profile.package.as_slice();
-        tx.execute(
-            "INSERT INTO orun_rooms(campaign,district,package,host)
-            VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING",
-            &[&id, &orun::DISTRICT, &package, &host],
-        )?;
+        let publisher = previous.unwrap_or_else(Uuid::new_v4);
+        if previous.is_none() {
+            tx.batch_execute(
+                "SELECT pg_advisory_xact_lock(hashtextextended('wildbound.orun.schema', 1))",
+            )?;
+            tx.batch_execute(include_str!("schema.sql"))?;
+            tx.execute(
+                "INSERT INTO orun_rooms(campaign,district,package,host)
+                VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING",
+                &[&id, &orun::DISTRICT, &package, &host],
+            )?;
+        }
         let row = tx.query_one(
-            "SELECT district,package,host FROM orun_rooms WHERE campaign=$1 FOR UPDATE",
+            "SELECT district,package,host,publisher FROM orun_rooms WHERE campaign=$1 FOR UPDATE",
             &[&id],
         )?;
         if row.get::<_, String>(0) != orun::DISTRICT
@@ -77,6 +109,16 @@ impl Ledger {
             || row.get::<_, String>(2) != host
         {
             return Err("saved package or host mismatch, migration required".into());
+        }
+        let writer = publisher.to_string();
+        if previous.is_some() {
+            if row.get::<_, Option<&str>>(3) != Some(writer.as_str()) {
+                return Err("campaign publisher changed".into());
+            }
+        } else {
+            tx.execute("UPDATE orun_rooms SET publisher=$2 WHERE campaign=$1", &[
+                &id, &writer,
+            ])?;
         }
         // Crashing without a persisted disconnect never extends the cutoff.
         tx.execute(
@@ -96,12 +138,20 @@ impl Ledger {
                 db,
                 id,
                 epoch: state.epoch,
+                publisher,
             },
             state,
         ))
     }
 
-    pub fn heartbeat(&mut self, host_online: bool, tick: i64) -> Result<(i64, bool)> {
+    #[cfg(test)]
+    pub(super) fn fail_writes(&mut self) -> Result<()> {
+        self.db
+            .batch_execute("SET default_transaction_read_only = on")?;
+        Ok(())
+    }
+
+    pub fn heartbeat(&mut self, host_online: bool, tick: i64) -> Result<(i64, Phase)> {
         let row = self.db.query_one(
             "UPDATE orun_rooms SET
           epoch=epoch+CASE WHEN $2 AND (state='suspended' OR
@@ -112,19 +162,36 @@ impl Ledger {
              grace_end END,
           suspended_at=CASE WHEN $2 THEN NULL WHEN state='grace' AND grace_end<=now() THEN \
              grace_end ELSE suspended_at END,
-          heartbeat=now(),last_tick=$3
-          WHERE campaign=$1 AND epoch=$4 RETURNING epoch,state='suspended'",
-            &[&self.id, &host_online, &tick, &self.epoch],
+          heartbeat=CASE WHEN state='suspended' AND NOT $2 THEN heartbeat ELSE now() END,
+          last_tick=CASE WHEN state='suspended' AND NOT $2 THEN last_tick ELSE $3 END
+          WHERE campaign=$1 AND epoch=$4 AND publisher=$5
+          RETURNING epoch,state,ceil(extract(epoch FROM grace_end-now())*1000)::bigint",
+            &[
+                &self.id,
+                &host_online,
+                &tick,
+                &self.epoch,
+                &self.publisher.to_string(),
+            ],
         )?;
         self.epoch = row.get(0);
-        Ok((self.epoch, row.get(1)))
+        let phase = match row.get::<_, &str>(1) {
+            "active" => Phase::Active,
+            "grace" => Phase::Grace(Duration::from_millis(
+                row.get::<_, i64>(2).clamp(0, 90_000) as u64
+            )),
+            "suspended" => Phase::Suspended,
+            _ => return Err("invalid Orun room state".into()),
+        };
+        Ok((self.epoch, phase))
     }
 
     pub fn close(&mut self, tick: i64) -> Result<()> {
         if self.db.execute(
             "UPDATE orun_rooms SET state='suspended', suspended_at=LEAST(grace_end,now()),
-            grace_end=NULL,last_tick=$3 WHERE campaign=$1 AND epoch=$2 AND state<>'suspended'",
-            &[&self.id, &self.epoch, &tick],
+            grace_end=NULL,last_tick=$3 WHERE campaign=$1 AND epoch=$2 AND publisher=$4
+            AND state<>'suspended'",
+            &[&self.id, &self.epoch, &tick, &self.publisher.to_string()],
         )? == 1
         {
             tracing::info!(epoch = self.epoch, tick, "orun suspended");
@@ -143,8 +210,8 @@ impl Ledger {
         let mut tx = self.db.transaction()?;
         let row = tx.query_one(
             "SELECT revision,host FROM orun_rooms WHERE campaign=$1 AND epoch=$2
-            AND state='active' AND heartbeat>now()-interval '8 s' FOR UPDATE",
-            &[id, &epoch],
+            AND state='active' AND heartbeat>now()-interval '8 s' AND publisher=$3 FOR UPDATE",
+            &[id, &epoch, &self.publisher.to_string()],
         )?;
         let current: i64 = row.get(0);
         let owner: &str = row.get(1);
@@ -276,6 +343,73 @@ mod tests {
 
     #[test]
     #[ignore = "requires ORUN_TEST_DATABASE for an isolated wildbound_test database"]
+    fn failed_publisher_cannot_take_back_a_campaign_or_renew_grace() -> Result<()> {
+        let dsn = std::env::var("ORUN_TEST_DATABASE")?;
+        assert!(
+            dsn.parse::<postgres::Config>()?
+                .get_dbname()
+                .is_some_and(|s| s.starts_with("wildbound_test"))
+        );
+        let host = Uuid::new_v4();
+        let profile = Profile::new(format!("grace-{host}"));
+        let id = &profile.campaign;
+        let (mut first, _) = Ledger::open(&dsn, &profile, host)?;
+        let (epoch, _) = first.heartbeat(true, 100)?;
+        let publisher = first.publisher;
+        // Lose the connection while active. Base the cutoff on the last
+        // durable heartbeat, not on the time at which a new server starts.
+        first.db.execute(
+            "UPDATE orun_rooms SET heartbeat=now()-interval '54 s' WHERE campaign=$1",
+            &[id],
+        )?;
+        drop(first);
+        let (mut recovered, _) = Ledger::recover(&dsn, &profile, host, publisher)?;
+        let cutoff = |store: &mut Ledger| -> Result<String> {
+            Ok(store
+                .db
+                .query_one(
+                    "SELECT grace_end::text FROM orun_rooms WHERE campaign=$1",
+                    &[id],
+                )?
+                .get(0))
+        };
+        let deadline = cutoff(&mut recovered)?;
+        let (still, Phase::Grace(remaining)) = recovered.heartbeat(false, 101)? else {
+            panic!("not in grace")
+        };
+        assert_eq!(still, epoch);
+        assert!(remaining > Duration::ZERO && remaining <= Duration::from_secs(36));
+        assert_eq!(cutoff(&mut recovered)?, deadline);
+        drop(recovered);
+        let (mut next, _) = Ledger::open(&dsn, &profile, host)?;
+        assert_eq!(cutoff(&mut next)?, deadline);
+        let current = next.publisher;
+        assert_ne!(publisher, current);
+        drop(next);
+        assert!(Ledger::recover(&dsn, &profile, host, publisher).is_err());
+        let (mut next, _) = Ledger::recover(&dsn, &profile, host, current)?;
+        assert_eq!(cutoff(&mut next)?, deadline);
+        next.db.execute(
+            "UPDATE orun_rooms SET grace_end=now()-interval '4 s' WHERE campaign=$1",
+            &[id],
+        )?;
+        let expired = cutoff(&mut next)?;
+        drop(next);
+        let (mut reopened, _) = Ledger::recover(&dsn, &profile, host, current)?;
+        assert_eq!(reopened.heartbeat(false, 102)?, (epoch, Phase::Suspended));
+        let row = reopened.db.query_one(
+            "SELECT suspended_at::text,last_tick FROM orun_rooms WHERE campaign=$1",
+            &[id],
+        )?;
+        assert_eq!(row.get::<_, String>(0), expired);
+        assert_eq!(row.get::<_, i64>(1), 101);
+        assert_eq!(reopened.heartbeat(true, 103)?, (epoch + 1, Phase::Active));
+        reopened.close(104)?;
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requires ORUN_TEST_DATABASE for an isolated wildbound_test database"]
     fn competing_cuts_and_lost_ack_survive_reopen() -> Result<()> {
         let dsn = std::env::var("ORUN_TEST_DATABASE")?;
         let config = dsn.parse::<postgres::Config>()?;
@@ -291,8 +425,8 @@ mod tests {
         let (mut ledger, start) = Ledger::open(&dsn, &profile, host)?;
         assert_eq!((start.revision, start.logs, start.felled), (0, 0, false));
         assert!(Ledger::open(&dsn, &profile, host).is_err());
-        let (epoch, suspended) = ledger.heartbeat(true, 1)?;
-        assert!(!suspended);
+        let (epoch, phase) = ledger.heartbeat(true, 1)?;
+        assert_eq!(phase, Phase::Active);
         let cut = Command {
             id: Uuid::new_v4(),
             expected: start.revision,
@@ -335,14 +469,17 @@ mod tests {
         let (mut ledger, restored) = Ledger::open(&dsn, &profile, host)?;
         assert_eq!(restored, committed);
         assert!(ledger.execute(host, epoch, competing, None).is_err());
-        assert_eq!(ledger.heartbeat(true, 2)?, (epoch, false));
-        assert_eq!(ledger.heartbeat(false, 3)?, (epoch, false));
+        assert_eq!(ledger.heartbeat(true, 2)?, (epoch, Phase::Active));
+        assert_eq!(
+            ledger.heartbeat(false, 3)?,
+            (epoch, Phase::Grace(Duration::from_secs(90)))
+        );
         ledger.db.execute(
             "UPDATE orun_rooms SET grace_end=now()-interval '1 second' WHERE campaign=$1",
             &[id],
         )?;
-        let (resumed, suspended) = ledger.heartbeat(true, 4)?;
-        assert_eq!((resumed, suspended), (epoch + 1, false));
+        let (resumed, phase) = ledger.heartbeat(true, 4)?;
+        assert_eq!((resumed, phase), (epoch + 1, Phase::Active));
         assert!(ledger.execute(host, epoch, competing, None).is_err());
         ledger.close(5)?;
         drop(ledger);
@@ -444,7 +581,7 @@ mod tests {
         drop(ledger);
         let (mut ledger, restored) = Ledger::open(&dsn, &profile, host)?;
         assert_eq!(restored, flow);
-        assert_eq!(ledger.heartbeat(true, 2)?, (epoch, false));
+        assert_eq!(ledger.heartbeat(true, 2)?, (epoch, Phase::Active));
         let close = Command {
             id: Uuid::new_v4(),
             expected: 1,

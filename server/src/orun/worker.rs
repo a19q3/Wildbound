@@ -1,0 +1,361 @@
+//! Keep the simulation running across a lost database connection. A command
+//! with an uncertain outcome is never resubmitted by this worker. The player's
+//! journal retries it after the room has recovered its durable projection.
+use super::ledger::{Ledger, Phase, Result};
+use common::{
+    orun::{Command, Outcome, Profile, Receipt, Snapshot},
+    uuid::Uuid,
+};
+use specs::Entity;
+use std::{
+    sync::mpsc::{Receiver, SyncSender},
+    time::{Duration, Instant},
+};
+use tracing::{error, info, warn};
+
+pub(super) const LEASE: Duration = Duration::from_secs(6);
+
+pub(super) enum Job {
+    Heartbeat {
+        online: bool,
+        tick: i64,
+        sent: Instant,
+    },
+    Action(Entity, Uuid, i64, Command, Option<Outcome>),
+    Stop(i64),
+}
+pub(super) enum Completion {
+    Lease {
+        epoch: i64,
+        phase: Phase,
+        sent: Instant,
+        restored: Option<Snapshot>,
+    },
+    Unavailable,
+    Action(Entity, Uuid, Snapshot, Receipt),
+}
+
+struct Worker {
+    dsn: String,
+    profile: Profile,
+    host: Uuid,
+    publisher: Uuid,
+    store: Option<Ledger>,
+    last_pulse: Option<Instant>,
+    active_epoch: Option<i64>,
+    failed_at: Option<Instant>,
+}
+
+impl Worker {
+    fn open(dsn: String, profile: Profile, host: Uuid) -> Result<(Self, Snapshot)> {
+        let (store, snapshot) = Ledger::open(&dsn, &profile, host)?;
+        Ok((
+            Self {
+                dsn,
+                profile,
+                host,
+                publisher: store.publisher,
+                store: Some(store),
+                last_pulse: None,
+                active_epoch: None,
+                failed_at: None,
+            },
+            snapshot,
+        ))
+    }
+
+    fn reconnect(&mut self) -> Result<Snapshot> {
+        let (store, state) = Ledger::recover(&self.dsn, &self.profile, self.host, self.publisher)?;
+        self.store = Some(store);
+        Ok(state)
+    }
+
+    fn handle(&mut self, job: Job) -> Result<Option<Completion>> {
+        match job {
+            Job::Heartbeat { online, tick, sent } => {
+                // Heartbeats already in the queue when the connection died
+                // cannot reopen a session on behalf of a departed host.
+                if self.failed_at.is_some_and(|at| sent <= at) || sent.elapsed() >= LEASE {
+                    return Ok(None);
+                }
+                if self.last_pulse.is_some_and(|at| at.elapsed() >= LEASE) {
+                    self.store = None;
+                }
+                let mut restored = if self.store.is_none() {
+                    Some(self.reconnect()?)
+                } else {
+                    None
+                };
+                if sent.elapsed() >= LEASE {
+                    return Err("stale recovery heartbeat".into());
+                }
+                let (epoch, phase) = self.store.as_mut().unwrap().heartbeat(online, tick)?;
+                if let Some(state) = &mut restored {
+                    state.epoch = epoch;
+                    info!(epoch, revision = state.revision, "orun ledger recovered");
+                }
+                self.failed_at = None;
+                self.last_pulse = Some(sent);
+                self.active_epoch = (phase == Phase::Active).then_some(epoch);
+                Ok(Some(Completion::Lease {
+                    epoch,
+                    phase,
+                    sent,
+                    restored,
+                }))
+            },
+            Job::Action(entity, actor, epoch, command, denial) => {
+                if self.active_epoch != Some(epoch)
+                    || self.last_pulse.is_none_or(|at| at.elapsed() >= LEASE)
+                {
+                    return Ok(None);
+                }
+                let (state, ack) = self
+                    .store
+                    .as_mut()
+                    .unwrap()
+                    .execute(actor, epoch, command, denial)?;
+                info!(id=%ack.id,expected=command.expected,revision=ack.revision,result=?ack.outcome,replay=ack.replay,logs=state.logs,"orun committed");
+                Ok(Some(Completion::Action(entity, actor, state, ack)))
+            },
+            Job::Stop(tick) => {
+                // A socket can fail after the last pulse. Explicit shutdown
+                // should still skip grace if a fresh connection is available.
+                if let Some(mut store) = self.store.take()
+                    && store.close(tick).is_ok()
+                {
+                    return Ok(None);
+                }
+                self.reconnect()?;
+                self.store.as_mut().unwrap().close(tick)?;
+                Ok(None)
+            },
+        }
+    }
+
+    fn process(&mut self, job: Job) -> Option<Completion> {
+        match self.handle(job) {
+            Ok(result) => result,
+            Err(err) => {
+                if self.failed_at.is_none() {
+                    warn!(%err, "orun ledger unavailable, waiting for a fresh heartbeat");
+                }
+                self.store = None;
+                self.active_epoch = None;
+                self.failed_at = Some(Instant::now());
+                Some(Completion::Unavailable)
+            },
+        }
+    }
+}
+
+pub(super) fn run(
+    profile: Profile,
+    host: Uuid,
+    jobs: Receiver<Job>,
+    done: SyncSender<Completion>,
+    init: SyncSender<std::result::Result<Snapshot, String>>,
+) {
+    let dsn = std::env::var("ORUN_DATABASE").map_err(Into::into);
+    let (mut worker, state) = match dsn.and_then(|dsn| Worker::open(dsn, profile, host)) {
+        Ok(pair) => pair,
+        Err(err) => {
+            let _ = init.send(Err(err.to_string()));
+            return;
+        },
+    };
+    if init.send(Ok(state)).is_err() {
+        return;
+    }
+    drop(init);
+    for job in jobs {
+        if matches!(job, Job::Stop(_)) {
+            if let Err(err) = worker.handle(job) {
+                error!(%err, "could not close Orun, retaining the last durable heartbeat");
+            }
+            break;
+        }
+        if let Some(result) = worker.process(job)
+            && done.send(result).is_err()
+        {
+            break;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        client::Client,
+        orun::{Room, Session, district, irrigation::Channel},
+    };
+    use common::{
+        orun::{self, Intent},
+        resources::GameMode,
+        terrain::{CoordinateConversions, MapSizeLg, TerrainChunk},
+        vol::ReadVol,
+    };
+    use common_state::State;
+    use specs::{Builder, WorldExt};
+    use std::sync::{Arc, mpsc};
+    use vek::Vec2;
+
+    #[test]
+    #[ignore = "requires ORUN_TEST_DATABASE for an isolated wildbound_test database"]
+    fn missed_commits_restore_live_collision_and_replay_without_a_second_yield() -> Result<()> {
+        let dsn = std::env::var("ORUN_TEST_DATABASE")?;
+        assert!(
+            dsn.parse::<postgres::Config>()?
+                .get_dbname()
+                .is_some_and(|s| s.starts_with("wildbound_test"))
+        );
+        let host = Uuid::new_v4();
+        let guest = Uuid::new_v4();
+        let profile = Profile::new(format!("recover-{host}"));
+        let mut state = State::server(
+            State::pools(GameMode::Server),
+            MapSizeLg::new(Vec2::new(7, 7)).unwrap(),
+            Arc::new(TerrainChunk::water(0)),
+            |_| {},
+            #[cfg(feature = "plugins")]
+            Default::default(),
+        );
+        state.ecs_mut().register::<Client>();
+        state.ecs_mut().register::<common::comp::Presence>();
+        crate::events::register_event_busses(state.ecs_mut());
+        let entity = state.ecs_mut().create_entity().build();
+        let tree = orun::world(orun::TREE);
+        let tree_keys = [tree, tree + Vec2::unit_y()].map(|p| p.wpos_to_cpos());
+        for key in tree_keys
+            .into_iter()
+            .chain(district::water::keys().iter().copied())
+        {
+            state.insert_chunk(
+                key,
+                Arc::new(district::generate(key, Default::default()).unwrap()),
+            );
+        }
+        let route =
+            |felled| district::crossing(felled, |pos| state.terrain().get(pos).ok().copied());
+        assert_eq!(route(false), Some(31796));
+        let (mut worker, baseline) = Worker::open(dsn, profile.clone(), host)?;
+        let pulse = |online, tick| Job::Heartbeat {
+            online,
+            tick,
+            sent: Instant::now(),
+        };
+        let Some(Completion::Lease {
+            epoch,
+            phase: Phase::Active,
+            ..
+        }) = worker.process(pulse(true, 1))
+        else {
+            panic!("host lease")
+        };
+        let cut = Command {
+            id: Uuid::new_v4(),
+            expected: 0,
+            intent: Intent::FellOrchardTree,
+        };
+        let gate = Command {
+            id: Uuid::new_v4(),
+            expected: 1,
+            intent: Intent::SetSluice { diverted: true },
+        };
+        let commands = [(guest, cut), (host, gate)];
+        // Lose both completions after PostgreSQL commits, before the server
+        // thread gets a chance to project either change onto loaded chunks.
+        for (actor, command) in commands {
+            let Some(Completion::Action(_, _, _, ack)) =
+                worker.process(Job::Action(entity, actor, epoch, command, None))
+            else {
+                panic!("missing commit")
+            };
+            assert!(!ack.replay);
+            assert_eq!(ack.revision, command.expected + 1);
+        }
+        worker.store.as_mut().unwrap().fail_writes()?;
+        let stale = pulse(true, 2);
+        assert!(matches!(
+            worker.process(pulse(true, 2)),
+            Some(Completion::Unavailable)
+        ));
+        assert!(worker.process(stale).is_none());
+        assert!(
+            worker
+                .process(Job::Action(entity, guest, epoch, cut, None))
+                .is_none()
+        );
+        let (jobs, _rx) = mpsc::sync_channel(2);
+        let (tx, done) = mpsc::sync_channel(2);
+        let mut room = Room(Some(Session::new(
+            profile,
+            host,
+            [guest].into_iter().collect(),
+            Channel::new()?,
+            baseline,
+            jobs,
+            done,
+        )));
+        let recovery = worker.process(pulse(false, 3)).expect("reconnect");
+        assert!(matches!(recovery, Completion::Lease {
+            phase: Phase::Grace(_),
+            restored: Some(_),
+            ..
+        }));
+        tx.send(recovery)?;
+        room.drain(&state, 3);
+        assert!(!room.admitted(guest));
+        let room_state = room.0.as_ref().unwrap().state;
+        assert_eq!(
+            (
+                room_state.epoch,
+                room_state.revision,
+                room_state.logs,
+                room_state.crop_flow
+            ),
+            (epoch, 2, 1, 2)
+        );
+        assert!(!room.0.as_ref().unwrap().published);
+        state.apply_terrain_changes(|_, _| {});
+        room.publish(&state, 5);
+        let restored = room.0.as_ref().unwrap();
+        assert!(restored.published);
+        assert!(restored.channel.matches(&state.terrain(), true));
+        assert_eq!(restored.state.route_mm, Some(26000));
+        assert_eq!(route(true), Some(26000));
+        assert!(!room.admitted(guest));
+        assert!(matches!(
+            worker.process(pulse(true, 6)),
+            Some(Completion::Lease {
+                phase: Phase::Active,
+                ..
+            })
+        ));
+        for (actor, command) in commands {
+            let Some(Completion::Action(_, _, current, ack)) = worker.process(Job::Action(
+                entity,
+                actor,
+                epoch,
+                command,
+                Some(Outcome::OutOfReach),
+            )) else {
+                panic!("missing replay")
+            };
+            assert!(ack.replay);
+            assert_eq!(ack.revision, command.expected + 1);
+            assert_eq!(
+                (current.revision, current.logs, current.crop_flow),
+                (2, 1, 2)
+            );
+        }
+        worker.store.as_mut().unwrap().fail_writes()?;
+        worker.handle(Job::Stop(7))?;
+        drop(worker.store.take());
+        let (mut last, final_state) = Ledger::open(&worker.dsn, &worker.profile, host)?;
+        assert_eq!(last.heartbeat(false, 8)?, (epoch, Phase::Suspended));
+        assert_eq!((final_state.revision, final_state.logs), (2, 1));
+        Ok(())
+    }
+}

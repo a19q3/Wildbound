@@ -12,6 +12,9 @@ CREATE TABLE IF NOT EXISTS orun_rooms (
     grace_end timestamptz,
     suspended_at timestamptz
 );
+-- A grace reconnect keeps its epoch. The server incarnation also has to
+-- match so a previous process cannot return after a different server ran.
+ALTER TABLE orun_rooms ADD COLUMN IF NOT EXISTS publisher text;
 CREATE TABLE IF NOT EXISTS orun_edits (
     campaign text REFERENCES orun_rooms,
     revision bigint NOT NULL,
