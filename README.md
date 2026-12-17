@@ -1,6 +1,6 @@
 # Wildbound
 
-Wildbound is a cooperative voxel adventure on Orun. Development takes place on `main` and uses the native Voxygen renderer, shared Rust simulation, transport, chunk streaming and character persistence. See the [native baseline](wildbound/README.md) for provenance.
+Wildbound is a cooperative voxel adventure on Orun. Development takes place on `main` and uses the native Voxygen renderer, shared Rust simulation, transport, chunk streaming and character persistence. See the [implementation plan](wildbound/Plan.md) and the [native baseline](wildbound/README.md).
 
 ## Build and verify
 
