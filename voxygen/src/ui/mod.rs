@@ -6,6 +6,7 @@ mod widgets;
 #[macro_use]
 pub mod img_ids;
 #[macro_use]
+pub(crate) mod field_kit;
 pub mod fonts;
 #[cfg(feature = "egui-ui")] pub mod egui;
 pub mod ice;

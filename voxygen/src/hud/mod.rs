@@ -252,6 +252,9 @@ widget_ids! {
         orchard_route,
         orchard_water,
         orchard_jug,
+        orchard_gauge,
+        orchard_fill,
+        orchard_tick,
         orchard_feedback,
         orchard_prompt,
         // Crosshair
@@ -1640,8 +1643,12 @@ impl Hud {
                     && !self.show.map
                     && !self.show.bag
                 {
-                    let ink = Color::Rgba(0.125, 0.204, 0.224, 1.0);
-                    let paper = Color::Rgba(0.953, 0.914, 0.808, 0.97);
+                    use crate::ui::field_kit::{FLOW, INK, LiquidGauge, PAPER};
+                    let tint = |[r, g, b]: [u8; 3], a| {
+                        Color::Rgba(r as f32 / 255., g as f32 / 255., b as f32 / 255., a)
+                    };
+                    let ink = tint(INK, 1.);
+                    let paper = tint(PAPER, 0.97);
                     let status = if stock.felled {
                         "orun-cleared"
                     } else {
@@ -1662,7 +1669,7 @@ impl Hud {
                         stock.revision
                     );
                     let feedback = client.orun_feedback();
-                    let height = if feedback.is_some() { 118. } else { 94. };
+                    let height = if feedback.is_some() { 130. } else { 106. };
                     Rectangle::fill([254., height])
                         .color(paper)
                         .mid_top_with_margin_on(ui_widgets.window, 24.)
@@ -1706,8 +1713,9 @@ impl Hud {
                         .graphics_for(self.ids.orchard_paper)
                         .set(self.ids.orchard_water, ui_widgets);
                     let jug = stock.jug;
+                    let level = LiquidGauge::new(jug.carried, common::orun::jug::ROWS);
                     let gauge = i18n.get_msg_ctx("orun-jug", &i18n::fluent_args! {
-                        "carried" => i32::from(jug.carried),
+                        "carried" => i32::from(level.value),
                         "watered" => i32::from(jug.watered),
                         "remaining" => i32::from(jug.remaining())
                     });
@@ -1718,6 +1726,23 @@ impl Hud {
                         .top_left_with_margins_on(self.ids.orchard_paper, 68., 15.)
                         .graphics_for(self.ids.orchard_paper)
                         .set(self.ids.orchard_jug, ui_widgets);
+                    Rectangle::fill([224., 9.])
+                        .color(ink)
+                        .top_left_with_margins_on(self.ids.orchard_paper, 88., 15.)
+                        .graphics_for(self.ids.orchard_paper)
+                        .set(self.ids.orchard_gauge, ui_widgets);
+                    if level.value > 0 {
+                        Rectangle::fill([220. * f64::from(level.fraction()), 5.])
+                            .color(tint(FLOW, 1.))
+                            .top_left_with_margins_on(self.ids.orchard_gauge, 2., 2.)
+                            .graphics_for(self.ids.orchard_paper)
+                            .set(self.ids.orchard_fill, ui_widgets);
+                    }
+                    Rectangle::fill([2., 9.])
+                        .color(paper)
+                        .middle_of(self.ids.orchard_gauge)
+                        .graphics_for(self.ids.orchard_paper)
+                        .set(self.ids.orchard_tick, ui_widgets);
                     if let Some(status) = feedback {
                         let key = orun::label(status);
                         let message = match status {
@@ -1731,7 +1756,7 @@ impl Hud {
                             .font_id(self.fonts.cyri.conrod_id)
                             .font_size(self.fonts.cyri.scale(13))
                             .color(Color::Rgba(0.55, 0.23, 0.12, 1.))
-                            .top_left_with_margins_on(self.ids.orchard_paper, 92., 15.)
+                            .top_left_with_margins_on(self.ids.orchard_paper, 104., 15.)
                             .graphics_for(self.ids.orchard_paper)
                             .set(self.ids.orchard_feedback, ui_widgets);
                     }

@@ -27,6 +27,12 @@ The district probe measures three-dimensional steps against native terrain, incl
 
 The [walking test](wildbound/Orun.md) drives a humanoid through the native character and physics systems. Open `target/orun-evidence/orun/walk.html` for a self-contained replay of the first circuit, the reverse journey after harvest, the stairs, the sluice and six crossings at Broken Arch.
 
+## Try the water journal
+
+From the title screen choose **Water journal**, press **F6**, or use the controller’s north face button. Draw water, cross Broken Arch and water the two herb beds. Try the same trip with the step repaired. The journal uses three sample vials in a temporary inventory. Closing the book discards the exercise. It opens no world and uses no account or campaign supplies.
+
+Use the arrow keys or D-pad to select, Enter, Space or the south button to activate, and Esc or the east button to close. Button motion can be switched off on the left page. See the [journal checks](wildbound/Orun.md#water-journal) for controls and assets.
+
 ## Sign in and play
 
 Configure the [Wildbound sign-in service](signin/README.md) with a trusted HTTPS origin. Every player, including a solo player and every visitor, signs in with JoyID. Ordinary play requires no deposit, balance, channel or payment. UTXOPlay can launch the game but cannot identify a player. No Morph service is contacted during admission.

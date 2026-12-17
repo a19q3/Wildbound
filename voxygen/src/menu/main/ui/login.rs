@@ -29,6 +29,7 @@ pub struct Screen {
     // settings_button: button::State,
     servers_button: button::State,
     credits_button: button::State,
+    kit_button: button::State,
     language_select_button: button::State,
 
     error_okay_button: button::State,
@@ -71,6 +72,13 @@ impl Screen {
             //     button_style,
             //     None,
             // ),
+            neat_button(
+                &mut self.kit_button,
+                i18n.get_msg("orun-kit"),
+                FILL_FRAC_ONE,
+                button_style,
+                Some(Message::FieldKit),
+            ),
             neat_button(
                 &mut self.language_select_button,
                 i18n.get_msg("common-languages"),

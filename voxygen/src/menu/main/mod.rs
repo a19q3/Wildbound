@@ -84,6 +84,8 @@ impl MainMenuState {
 
 impl PlayState for MainMenuState {
     fn enter(&mut self, global_state: &mut GlobalState, _: Direction) {
+        // Route controller buttons through the same menu bindings as the HUD.
+        global_state.window.menu_open = true;
         // Kick off title music
         if global_state.settings.audio.output.is_enabled() && global_state.audio.music_enabled() {
             global_state.audio.play_title_music();
@@ -356,6 +358,7 @@ impl PlayState for MainMenuState {
                     core::mem::replace(&mut self.init, InitState::None)
                 {
                     self.main_menu_ui.connected();
+                    global_state.window.menu_open = false;
 
                     // If the client cannot enter the game but spectate, skip from the character
                     // menu directly to spectating.

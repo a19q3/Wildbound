@@ -9,6 +9,7 @@ pub use cache::{Font, FontId, RawFont, load_font};
 pub use graphic::{Id, Rotation};
 pub use iced::Event;
 pub use renderer::{IcedRenderer, style};
+pub(crate) use renderer::{Defaults, Primitive};
 pub use winit::{Clipboard, window_event};
 
 use super::{

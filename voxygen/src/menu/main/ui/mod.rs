@@ -3,6 +3,7 @@ mod connecting;
 //mod disclaimer;
 mod credentials;
 mod credits;
+mod field_kit;
 mod login;
 mod servers;
 #[cfg(feature = "singleplayer")]
@@ -45,6 +46,9 @@ image_ids_ice! {
     struct Imgs {
         <ImageGraphic>
         bg: "voxygen.background.bg_main",
+        paper: "voxygen.element.ui.orun.paper",
+        journal: "voxygen.element.ui.orun.journal",
+        ceramic: "voxygen.element.ui.orun.ceramic",
         banner_top: "voxygen.element.ui.generic.frames.banner_top",
         banner_gradient_bottom: "voxygen.element.ui.generic.frames.banner_gradient_bottom",
         button: "voxygen.element.ui.generic.buttons.button",
@@ -190,6 +194,7 @@ enum ConnectionState {
 }
 
 enum Screen {
+    FieldKit(Box<field_kit::Page>),
     // Note: Keeping in case we re-add the disclaimer
     /*Disclaimer {
         screen: disclaimer::Screen,
@@ -258,6 +263,7 @@ pub struct Controls {
 
 #[derive(Clone)]
 enum Message {
+    FieldKit,
     Quit,
     Back,
     ShowServers,
@@ -390,6 +396,7 @@ impl Controls {
         let content = match &mut self.screen {
             // Note: Keeping in case we re-add the disclaimer
             //Screen::Disclaimer { screen } => screen.view(&self.fonts, &self.i18n, button_style),
+            Screen::FieldKit(page) => return page.view(&self.imgs, &self.fonts, self.i18n.read()),
             Screen::Credits { screen } => {
                 screen.view(&self.fonts, &self.i18n.read(), &self.credits, button_style)
             },
@@ -460,6 +467,7 @@ impl Controls {
         let mut language_metadatas = i18n::list_localizations();
 
         match message {
+            Message::FieldKit => self.open_kit(),
             Message::Quit => events.push(Event::Quit),
             Message::Back => {
                 self.screen = Screen::Login {
@@ -651,6 +659,14 @@ impl Controls {
         }
     }
 
+    fn open_kit(&mut self) {
+        if matches!(self.screen, Screen::Login { error: None, .. })
+            && matches!(self.show, Showing::Login)
+        {
+            self.screen = Screen::FieldKit(Box::default());
+        }
+    }
+
     fn tab(&mut self) {
         if let Screen::Login { screen, .. } = &mut self.screen {
             // TODO: add select all function in iced
@@ -735,6 +751,16 @@ impl MainMenuUi {
 
     pub fn handle_event(&mut self, event: window::Event) -> bool {
         match event {
+            window::Event::MenuInput(window::MenuInput::LocalFocus, true) => {
+                self.controls.open_kit();
+                true
+            },
+            window::Event::MenuInput(input, down)
+                if let Screen::FieldKit(page) = &mut self.controls.screen =>
+            {
+                page.input(input, down);
+                true
+            },
             // Pass events to ui.
             window::Event::IcedUi(event) => {
                 self.handle_ui_event(event);
@@ -749,6 +775,14 @@ impl MainMenuUi {
     }
 
     pub fn handle_ui_event(&mut self, event: ui::ice::Event) {
+        if let iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
+            key_code: iced::keyboard::KeyCode::F6,
+            ..
+        }) = event
+        {
+            self.controls.open_kit();
+            return;
+        }
         // Tab for input fields
         use iced::keyboard;
         if matches!(
@@ -791,6 +825,14 @@ impl MainMenuUi {
             &mut global_state.clipboard,
         );
 
+        if matches!(&self.controls.screen, Screen::FieldKit(page) if page.close) {
+            self.controls.update(
+                Message::Back,
+                &mut events,
+                &global_state.settings,
+                &mut self.ui,
+            );
+        }
         messages.into_iter().for_each(|message| {
             self.controls
                 .update(message, &mut events, &global_state.settings, &mut self.ui)

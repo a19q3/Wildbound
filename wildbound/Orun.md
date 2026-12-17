@@ -30,6 +30,21 @@ The `hand_water_from_reed_pool_through_the_open_orchard` physics test starts eac
 
 Edit the dry and flowering slices in `wildbound/foundry/terrace.py`, then regenerate with `python3 -B wildbound/foundry/terrace.py`. Add `--check` to check the packaged files.
 
+## Water journal
+
+The journal moves sample vials between the pool, jug, beds and spill slots with native inventory swaps. Each step follows the campaign jug rules. In a real room the HUD reads the replicated jug. The journal cannot change that value.
+
+From the checkout run the following test with the client build features.
+
+```sh
+cargo test --locked -p wildbound-voxygen --no-default-features \
+  --features simd,singleplayer,shaderc-from-source --lib field_kit
+```
+
+Test the title screen at 100% and 150% UI scale. Open the journal with F6, the menu button or the default north face button. Repeat the primary action 50 times without changing the route. The broken step takes five actions per round including the reset. The tenth reset should leave three samples at the pool, none elsewhere. The repaired step takes three actions per round. Turn off button motion and repeat. To inspect each move, set `ORUN_TRACE=1` and `RUST_LOG=warn,wildbound_voxygen::menu::main::ui::field_kit=info` before starting the client. The sequence restarts each time the book opens.
+
+The SVG sources live in `wildbound/foundry/field_kit/`. Run `wildbound/foundry/field_kit/bake` with librsvg after editing them. Only the PNGs in `assets/voxygen/element/ui/orun/` are loaded at runtime. The button tiles are 128 pixels square with a 32-pixel rim. The book uses a 1080 × 600 layout with a 2× texture. Labels, focus marks and the water level are drawn by Voxygen.
+
 ## Interactive report
 
 A successful run writes `target/orun-evidence/orun/terrain.html`. Open it locally to compare stairs, spring diversion and two clearance profiles. Set `ORUN_REPORT_PATH` to save another run separately. The map shows two-metre relief samples, the exact search paths at one-block resolution and the first solid voxel hit by each camera ray. Route lengths are checked against the recorded steps. The diverter and the report use the same prototype rate function. Each open round splits nine units into six for wash, two for crops and one for spill. Gate changes update rates only. Elapsed crop growth is a separate milestone.

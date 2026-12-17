@@ -1,0 +1,9 @@
+#!/bin/sh
+# The client ships with PNGs. Only source art changes require librsvg.
+set -eu
+cd "$(dirname "$0")"
+out=../../../assets/voxygen/element/ui/orun
+mkdir -p "$out"
+for asset in journal ceramic paper; do
+    rsvg-convert -o "$out/$asset.png" "$asset.svg"
+done
