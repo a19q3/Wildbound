@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.a19q3.Wildbound</id>
+  <name>Wildbound</name>
+  <summary>Explore Orun and restore the orchard waterworks</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <description><p>A cooperative voxel adventure on a living island. This development build uses isolated local playtest accounts.</p></description>
+  <launchable type="desktop-id">io.github.a19q3.Wildbound.desktop</launchable>
+  <url type="homepage">https://github.com/a19q3/Wildbound</url>
+</component>

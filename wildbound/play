@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export ORUN_CAMPAIGN="${ORUN_CAMPAIGN:-orchard}"
+[[ "$ORUN_CAMPAIGN" =~ ^[a-zA-Z0-9_-]{1,64}$ ]] || { echo 'Invalid campaign' >&2; exit 2; }
+dir="$PWD/target/playtest/$ORUN_CAMPAIGN"
+bin="${CARGO_TARGET_DIR:-$PWD/target}/debug"
+umask 077
+case "${1:-}" in
+ build)
+    exec cargo build --locked --no-default-features -p wildbound-voxygen -p wildbound-server-cli \
+      --features wildbound-voxygen/simd,wildbound-voxygen/shaderc-from-source,wildbound-server-cli/default \
+      --bin wildbound-server --bin wildbound ;;
+ probe)
+    exec cargo run --locked -p wildbound-world --bin orun_probe ;;
+ server)
+    : "${ORUN_DATABASE:?Set ORUN_DATABASE for a dedicated local database}"
+    export WILDBOUND_USERDATA="$dir/room"
+    cfg="$WILDBOUND_USERDATA/server/server_config"
+    mkdir -p "$cfg" "$WILDBOUND_USERDATA/server-cli"
+    if ! test -e "$cfg/settings.ron"; then
+      cat >"$cfg/settings.ron" <<'RON'
+(
+    orun: true, server_name: "Wildbound | Orun",
+    gameserver_protocols: [Tcp(address:"127.0.0.1:24114")],
+    query_address: None, auth_server_address: None,
+    max_players: 4, max_view_distance: Some(8),
+)
+RON
+    fi
+    if ! test -e "$WILDBOUND_USERDATA/server-cli/settings.ron"; then
+      echo '(update_shutdown_grace_period_secs: 1, web_address: "127.0.0.1:24115")' > "$WILDBOUND_USERDATA/server-cli/settings.ron"
+    fi
+    exec "$bin/wildbound-server" --non-interactive ;;
+ host|visitor)
+    unset ORUN_DATABASE
+    export WILDBOUND_USERDATA="$dir/$1"
+    name=OrunHost
+    if [[ "$1" = visitor ]]; then name=OrunGuest; fi
+    mkdir -p "$WILDBOUND_USERDATA/voxygen"
+    cfg="$WILDBOUND_USERDATA/voxygen/settings.ron"
+    if ! test -e "$cfg"; then
+      printf '(networking: (username: "%s"), graphics: (terrain_view_distance: 5, entity_view_distance: 5))\n' "$name" >"$cfg"
+    fi
+    exec "$bin/wildbound" --server 127.0.0.1:24114 ;;
+ *) echo 'Usage: wildbound/play {build|probe|server|host|visitor}' >&2; exit 2 ;;
+esac

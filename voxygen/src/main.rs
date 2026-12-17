@@ -18,8 +18,8 @@ static GLOBAL: common_base::tracy_client::ProfiledAllocator<std::alloc::System> 
 
 use i18n::{self, LocalizationHandle};
 #[cfg(feature = "singleplayer")]
-use veloren_voxygen::singleplayer::SingleplayerState;
-use veloren_voxygen::{
+use wildbound_voxygen::singleplayer::SingleplayerState;
+use wildbound_voxygen::{
     GlobalState,
     audio::AudioFrontend,
     cli, panic_handler,
@@ -35,7 +35,7 @@ use common::clock::Clock;
 use std::{panic, path::PathBuf};
 use tracing::{info, warn};
 #[cfg(feature = "egui-ui")]
-use veloren_voxygen::ui::egui::EguiState;
+use wildbound_voxygen::ui::egui::EguiState;
 use wgpu::{Backends, Instance};
 
 fn main() {
@@ -76,9 +76,9 @@ fn main() {
 
     // Determine where Voxygen's logs should go
     // Choose a path to store the logs by the following order:
-    //  - The VOXYGEN_LOGS environment variable
+    //  - The WILDBOUND_LOGS environment variable
     //  - The <userdata>/voxygen/logs
-    let logs_dir = std::env::var_os("VOXYGEN_LOGS")
+    let logs_dir = std::env::var_os("WILDBOUND_LOGS")
         .map(PathBuf::from)
         .unwrap_or_else(|| userdata_dir.join("voxygen").join("logs"));
 
@@ -92,15 +92,15 @@ fn main() {
 
     info!("Using userdata dir at: {}", userdata_dir.display());
 
-    // Determine Voxygen's config directory either by env var or placed in veloren's
+    // Determine Voxygen's config directory either by env var or placed in wildbound's
     // userdata folder
-    let config_dir = std::env::var_os("VOXYGEN_CONFIG")
+    let config_dir = std::env::var_os("WILDBOUND_CONFIG")
         .map(PathBuf::from)
         .and_then(|path| {
             if path.exists() {
                 Some(path)
             } else {
-                warn!(?path, "VOXYGEN_CONFIG points to invalid path.");
+                warn!(?path, "WILDBOUND_CONFIG points to invalid path.");
                 None
             }
         })
@@ -186,7 +186,7 @@ fn main() {
     i18n.set_english_fallback(settings.language.use_english_fallback);
 
     // Create window
-    use veloren_voxygen::{error::Error, render::RenderError};
+    use wildbound_voxygen::{error::Error, render::RenderError};
     let (mut window, event_loop) = match Window::new(&settings, &tokio_runtime) {
         Ok(ok) => ok,
         // Custom panic message when a graphics backend could not be found
@@ -211,7 +211,7 @@ fn main() {
         Err(error) => panic!("Failed to create window!: {:?}", error),
     };
 
-    let clipboard = veloren_voxygen::ui::ice::Clipboard::connect(window.window());
+    let clipboard = wildbound_voxygen::ui::ice::Clipboard::connect(window.window());
 
     let lazy_init = SpriteRenderContext::new(window.renderer_mut());
 
@@ -220,9 +220,9 @@ fn main() {
 
     #[cfg(feature = "discord")]
     let discord = if settings.networking.enable_discord_integration {
-        veloren_voxygen::discord::Discord::start(&tokio_runtime)
+        wildbound_voxygen::discord::Discord::start(&tokio_runtime)
     } else {
-        veloren_voxygen::discord::Discord::Inactive
+        wildbound_voxygen::discord::Discord::Inactive
     };
 
     let global_state = GlobalState {

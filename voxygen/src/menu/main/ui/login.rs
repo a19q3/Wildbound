@@ -184,15 +184,15 @@ impl Screen {
             .center_x()
             .center_y();
 
-        let v_logo = Container::new(Image::new(imgs.v_logo).fix_aspect_ratio())
+        let wordmark = Container::new(Text::new("WILDBOUND").size(fonts.cyri.scale(30)))
             .padding(3)
             .width(Length::Units(230));
 
         let version_stage =
-            Text::new(common::util::VELOREN_VERSION_STAGE).size(fonts.cyri.scale(22));
+            Text::new(common::util::WILDBOUND_VERSION_STAGE).size(fonts.cyri.scale(22));
 
         let right_column = Container::new(
-            Column::with_children(vec![v_logo.into(), version_stage.into()])
+            Column::with_children(vec![wordmark.into(), version_stage.into()])
                 .align_items(Align::Center),
         )
         .width(Length::Fill)

@@ -12,11 +12,11 @@ common-abilities-sword-heavy_fortitude = Отвага
     .desc =
         Увеличение сопротивлению ошеломлению, атаки по вам увеличивают ваш наносимый урон.
         Необходима стойка Берсерка.
-veloren-core-pseudo_abilities-sword-defensive_stance = Защитная стойка
+wildbound-core-pseudo_abilities-sword-defensive_stance = Защитная стойка
     .desc = Атаки в этой стойке могут действовать как слабый блок или парирование.
 common-abilities-sword-agile_double_slash = Ускоренный двойной удар
     .desc = Быстрая комбинация из двух атак с более слабыми ударами.
-veloren-core-pseudo_abilities-sword-double_slash = Двойной удар
+wildbound-core-pseudo_abilities-sword-double_slash = Двойной удар
     .desc = Комбинация из двух ударов.
 # Sword abilities
 common-abilities-sword-crippling_double_slash = Калечащий Двойной Удар
@@ -25,7 +25,7 @@ common-abilities-sword-crippling_double_slash = Калечащий Двойно�
 common-abilities-sword-cleaving_double_slash = Рассекающий Двойной Удар
     .desc = Двойной удар, способный рассечь несколько врагов.
 # Sword abilities
-veloren-core-pseudo_abilities-sword-secondary_ability = Вспомогательная Способность Меча
+wildbound-core-pseudo_abilities-sword-secondary_ability = Вспомогательная Способность Меча
     .desc = Способность, назначенная на клавишу вспомогательной атаки.
 # Sword abilities
 common-abilities-sword-basic_thrust = Базовый Выпад
@@ -49,7 +49,7 @@ common-abilities-sword-cleaving_spiral_slash = Спиральный Взмах
 common-abilities-sword-defensive_double_slash = Защитный Двойной Разрез
     .desc = Двойной удар, который уменьшает урон от вражеских ударов.
 # Sword abilities
-veloren-core-pseudo_abilities-sword-cleaving_stance = Рассекающая Стойка
+wildbound-core-pseudo_abilities-sword-cleaving_stance = Рассекающая Стойка
     .desc = Атаки в этой стойке могут поражать нескольких врагов.
 # Debug abilities
 common-abilities-debug-evolve = Эволюция
@@ -58,13 +58,13 @@ common-abilities-debug-evolve = Эволюция
 common-abilities-debug-glide_speeder = Вруум
     .desc = Дает вам силу, позволяющую дотянуться до всего, куда бы вы ни посмотрели
 # Sword abilities
-veloren-core-pseudo_abilities-sword-heavy_stance = Тяжелая Стойка
+wildbound-core-pseudo_abilities-sword-heavy_stance = Тяжелая Стойка
     .desc = Атаки в этой стойке могут оглушать врагов и наносят больше урона оглушенным врагам, но они медленнее.
 # Sword abilities
-veloren-core-pseudo_abilities-sword-agile_stance = Подвижная Стойка
+wildbound-core-pseudo_abilities-sword-agile_stance = Подвижная Стойка
     .desc = Атаки в этой стойке быстрые, но слабые.
 # Sword abilities
-veloren-core-pseudo_abilities-sword-crippling_stance = Калечащая Стойка
+wildbound-core-pseudo_abilities-sword-crippling_stance = Калечащая Стойка
     .desc = Атаки в этой стойке наносят или усугубляют кровоточащие раны.
 # Sword abilities
 common-abilities-sword-basic_double_slash = Базовый Двойной Удар
@@ -76,7 +76,7 @@ common-abilities-sword-heavy_double_slash = Тяжёлый Двойной Раз
 common-abilities-sword-cleaving_dual_spiral_slash = Спиральный Взмах
     .desc = Взмахните клинками вокруг, чтобы поразить всех рядом.
 # Sword abilities
-veloren-core-pseudo_abilities-sword-crescent_slash = Серповидный Удар
+wildbound-core-pseudo_abilities-sword-crescent_slash = Серповидный Удар
     .desc =
         Удар, идущий по диагонали
         Изменяется в зависимости от вашей стойки.
@@ -99,7 +99,7 @@ common-abilities-sword-crippling_crescent_slash = Калечащий Серпо�
 common-abilities-sword-cleaving_crescent_slash = Рассекающий Серповидный Удар
     .desc = Удар по диагонали, может нанести урон по нескольким противникам.
 # Sword abilities
-veloren-core-pseudo_abilities-sword-fell_strike = Удар С Выпадом
+wildbound-core-pseudo_abilities-sword-fell_strike = Удар С Выпадом
     .desc =
         Быстрый и сильный удар.
         Изменяется в зависимости от вашей стойки.
@@ -122,12 +122,12 @@ common-abilities-sword-crippling_fell_strike = Калечащий Удар С В
 common-abilities-sword-cleaving_fell_strike = Рассекающий Удар С Выпадом
     .desc = Быстрый и сильный удар, может нанести урон по нескольким противникам.
 # Sword abilities
-veloren-core-pseudo_abilities-sword-finisher = Добивание
+wildbound-core-pseudo_abilities-sword-finisher = Добивание
     .desc =
         Использует накопленное комбо, чтобы завершить бой.
         Изменяется в зависимости от вашей стойки.
 # Sword abilities
-veloren-core-pseudo_abilities-sword-skewer = Шпажка
+wildbound-core-pseudo_abilities-sword-skewer = Шпажка
     .desc =
         Колющий выпад
         Модифицируется в зависимости от вашей стойки.
@@ -165,7 +165,7 @@ common-abilities-sword-defensive_vital_jab = Контратакующий Дже
     .desc = Быстро заряженный джеб, наносит больше урона противникам, удар которых вы парировали.
 common-abilities-hammer-leap = Тёмный Разгром.
     .desc = Атака по площади с откидыванием. Прыгает на позицию курсора.
-veloren-core-pseudo_abilities-sword-cascade = Каскад Ударов
+wildbound-core-pseudo_abilities-sword-cascade = Каскад Ударов
     .desc =
         Ударьте с высока
         Навык может видоизменяться в зависимости от вашей принятой позиции.
@@ -179,7 +179,7 @@ common-abilities-sword-heavy_cascade = Тяжелый Выпад
     .desc = Мощный удар свысока, что может сбить врага с ног.
 common-abilities-sword-agile_cascade = Быстрый Выпад
     .desc = Быстрый, резкий удар.
-veloren-core-pseudo_abilities-sword-cross_cut = Перекрёстный Разрез
+wildbound-core-pseudo_abilities-sword-cross_cut = Перекрёстный Разрез
     .desc =
         Удар крест-на-крест
         Эта способность может меняться в зависимости от активной стойки.

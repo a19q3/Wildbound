@@ -20,7 +20,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 use vek::*;
-use veloren_world::{
+use wildbound_world::{
     World,
     sim::{DEFAULT_WORLD_MAP, DEFAULT_WORLD_SEED, FileOpts, WorldOpts},
 };
@@ -251,7 +251,7 @@ fn palette(conn: Connection) -> Result<(), Box<dyn Error>> {
 fn main() -> Result<(), Box<dyn Error>> {
     let mut app = Command::new("world_block_statistics")
         .version(common::util::DISPLAY_VERSION.as_str())
-        .author("The veloren devs <https://gitlab.com/veloren/veloren>")
+        .author("Wildbound contributors <https://github.com/a19q3/Wildbound>")
         .about("Compute and process block statistics on generated chunks")
         .subcommand(
             Command::new("generate")

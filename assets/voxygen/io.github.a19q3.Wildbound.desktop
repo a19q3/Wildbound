@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Wildbound
+Comment=Explore Orun and restore the orchard waterworks
+Comment[zh_CN]=探索 Orun，修复果园水利设施
+Exec=wildbound
+Categories=Game;Simulation;
+Keywords=Wildbound;Orun;cooperative;voxel;
+Icon=io.github.a19q3.Wildbound
+Terminal=false

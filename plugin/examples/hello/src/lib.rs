@@ -1,14 +1,14 @@
 mod bindings {
     wit_bindgen::generate!({
-        path: "../../wit/veloren.wit",
+        path: "../../wit/wildbound.wit",
         world: "server-plugin",
         pub_export_macro: true,
     });
 }
 
 use bindings::{
-    exports::veloren::plugin::events::Guest,
-    veloren::plugin::{
+    exports::wildbound::plugin::events::Guest,
+    wildbound::plugin::{
         actions,
         information::Entity,
         types::{self, GameMode, Health, JoinResult, PlayerId, Uid},
@@ -32,7 +32,7 @@ impl Guest for Component {
     }
 }
 
-impl bindings::exports::veloren::plugin::server_events::Guest for Component {
+impl bindings::exports::wildbound::plugin::server_events::Guest for Component {
     fn join(player_name: String, player_id: PlayerId) -> JoinResult {
         if COUNTER.fetch_not(Ordering::SeqCst) {
             JoinResult::Kick(format!("Rejected user {player_name}, id {player_id:?}"))

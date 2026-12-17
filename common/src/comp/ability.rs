@@ -3681,21 +3681,21 @@ pub enum Stance {
 impl Stance {
     pub fn pseudo_ability_id(&self) -> &str {
         match self {
-            Stance::Sword(SwordStance::Heavy) => "veloren.core.pseudo_abilities.sword.heavy_stance",
-            Stance::Sword(SwordStance::Agile) => "veloren.core.pseudo_abilities.sword.agile_stance",
+            Stance::Sword(SwordStance::Heavy) => "wildbound.core.pseudo_abilities.sword.heavy_stance",
+            Stance::Sword(SwordStance::Agile) => "wildbound.core.pseudo_abilities.sword.agile_stance",
             Stance::Sword(SwordStance::Defensive) => {
-                "veloren.core.pseudo_abilities.sword.defensive_stance"
+                "wildbound.core.pseudo_abilities.sword.defensive_stance"
             },
             Stance::Sword(SwordStance::Crippling) => {
-                "veloren.core.pseudo_abilities.sword.crippling_stance"
+                "wildbound.core.pseudo_abilities.sword.crippling_stance"
             },
             Stance::Sword(SwordStance::Cleaving) => {
-                "veloren.core.pseudo_abilities.sword.cleaving_stance"
+                "wildbound.core.pseudo_abilities.sword.cleaving_stance"
             },
             Stance::Bow(BowStance::Barrage) => "common.abilities.bow.barrage",
             Stance::Bow(BowStance::Hawkstrike) => "common.abilities.bow.hawkstrike",
             Stance::Bow(BowStance::Heartseeker) => "common.abilities.bow.heartseeker",
-            Stance::None => "veloren.core.pseudo_abilities.no_stance",
+            Stance::None => "wildbound.core.pseudo_abilities.no_stance",
         }
     }
 }

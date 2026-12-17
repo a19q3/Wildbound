@@ -1,6 +1,6 @@
 [package]
-name = "veloren-common-assets"
-description = "Crate for game loading assets for veloren."
+name = "wildbound-common-assets"
+description = "Crate for game loading assets for wildbound."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

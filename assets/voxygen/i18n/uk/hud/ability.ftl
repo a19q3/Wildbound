@@ -5,17 +5,17 @@ common-abilities-staff-fireshockwave = Кільце вогню
 common-abilities-sceptre-wardingaura = Захисна Аура
     .desc = Укріплює тебе і твоїх союзників силами природи на деякий час.
 # Sword abilities
-veloren-core-pseudo_abilities-sword-heavy_stance = Важка Cтійка
+wildbound-core-pseudo_abilities-sword-heavy_stance = Важка Cтійка
     .desc = Атаки у цій стійці можуть збити ворогів з рівноваги і завдати більше пошкоджень ворогам, які знаходяться в стані рівноваги, але вони повільніші.
-veloren-core-pseudo_abilities-sword-agile_stance = Спритна Стійка
+wildbound-core-pseudo_abilities-sword-agile_stance = Спритна Стійка
     .desc = Атаки в цій стійці швидші, але слабші.
-veloren-core-pseudo_abilities-sword-defensive_stance = Захисна Стійка
+wildbound-core-pseudo_abilities-sword-defensive_stance = Захисна Стійка
     .desc = Атаки в цій стійці можуть виконувати роль слабкого блокування або парирування.
-veloren-core-pseudo_abilities-sword-crippling_stance = Руйнівна Стійка
+wildbound-core-pseudo_abilities-sword-crippling_stance = Руйнівна Стійка
     .desc = Атаки в цій стійці створюють або погіршують тривалі пошкодження.
-veloren-core-pseudo_abilities-sword-cleaving_stance = Розсікаюча Стійка
+wildbound-core-pseudo_abilities-sword-cleaving_stance = Розсікаюча Стійка
     .desc = Атаки в цій стійці можуть вразити кількох ворогів.
-veloren-core-pseudo_abilities-sword-double_slash = Подвійний Розріз
+wildbound-core-pseudo_abilities-sword-double_slash = Подвійний Розріз
     .desc = Комбо з двох ударів
 common-abilities-sword-basic_double_slash = Основний Подвійний Розріз
     .desc = Основне комбо з двох ударів.
@@ -29,7 +29,7 @@ common-abilities-sword-crippling_double_slash = Руйнівний Подвій�
     .desc = Комбо з двох ударів, яке може подовжити кровотечу ворога.
 common-abilities-sword-cleaving_double_slash = Розсікаючий Подвійний Розріз
     .desc = Комбо з двох ударів, яке може пробити кількох ворогів.
-veloren-core-pseudo_abilities-sword-secondary_ability = Додаткова Здатність Меча
+wildbound-core-pseudo_abilities-sword-secondary_ability = Додаткова Здатність Меча
     .desc = Здатність, що прив’язана до додаткової атаки.
 common-abilities-sword-basic_thrust = Основний Випад
     .desc = Зарядка випаду зробить його сильнішим
@@ -47,7 +47,7 @@ common-abilities-sword-cleaving_spiral_slash = Спіральний Розріз
     .desc = Махніть своїм лезом повністю навколо себе, щоб вразити будь-кого поруч
 common-abilities-sword-cleaving_dual_spiral_slash = Спіральний Розріз
     .desc = Махніть обома лезами повністю навколо себе, щоб вразити будь-кого поруч
-veloren-core-pseudo_abilities-sword-crescent_slash = Півмісячний Розріз
+wildbound-core-pseudo_abilities-sword-crescent_slash = Півмісячний Розріз
     .desc =
         Діагональний розріз вгору
         Модифікується залежно від вашої стійки
@@ -63,7 +63,7 @@ common-abilities-sword-crippling_crescent_slash = Руйнівний Півмі�
     .desc = Діагональний розріз вгору, який може викликати кровотечу
 common-abilities-sword-cleaving_crescent_slash = Розсікаючий Півмісячний Розріз
     .desc = Діагональний розріз вгору, який може пробити ворогів
-veloren-core-pseudo_abilities-sword-fell_strike = Лютий Удар
+wildbound-core-pseudo_abilities-sword-fell_strike = Лютий Удар
     .desc =
         Швидкий і сильний розріз
         Модифікується залежно від вашої стійки
@@ -79,7 +79,7 @@ common-abilities-sword-crippling_fell_strike = Руйнівний Лютий У�
     .desc = Швидкий і сильний розріз, який може викликати кровотечу
 common-abilities-sword-cleaving_fell_strike = Розсікаючий Лютий Удар
     .desc = Швидкий і сильний розріз, який може пробити ворогів
-veloren-core-pseudo_abilities-sword-skewer = Шпажка
+wildbound-core-pseudo_abilities-sword-skewer = Шпажка
     .desc =
         Колючий випад
         Модифікується залежно від вашої стійки
@@ -95,7 +95,7 @@ common-abilities-sword-crippling_skewer = Руйнівна Шпажка
     .desc = Колючий випад, який може викликати кровотечу
 common-abilities-sword-cleaving_skewer = Розсікаюча Шпажка
     .desc = Колючий випад, який може пробити ворогів
-veloren-core-pseudo_abilities-sword-cascade = Лавина
+wildbound-core-pseudo_abilities-sword-cascade = Лавина
     .desc =
         Розріз зверху
         Модифікується залежно від вашої стійки
@@ -111,7 +111,7 @@ common-abilities-sword-crippling_cascade = Руйнівна Лавина
     .desc = Розріз зверху, який може викликати кровотечу
 common-abilities-sword-cleaving_cascade = Розсікаюча Лавина
     .desc = Розріз зверху, який може пробити ворогів
-veloren-core-pseudo_abilities-sword-cross_cut = Поперечний Розріз
+wildbound-core-pseudo_abilities-sword-cross_cut = Поперечний Розріз
     .desc =
         Правий і лівий розріз
         Модифікується залежно від вашої стійки
@@ -139,7 +139,7 @@ common-abilities-sword-crippling_dual_cross_cut = Руйнівний Попер�
     .desc = Правий і лівий розріз одночасно, який може викликати кровотечу
 common-abilities-sword-cleaving_dual_cross_cut = Розсікаючий Поперечний Розріз
     .desc = Правий і лівий розріз одночасно, який може пробити ворогів
-veloren-core-pseudo_abilities-sword-finisher = Смертельний Удар
+wildbound-core-pseudo_abilities-sword-finisher = Смертельний Удар
     .desc =
         Здатність, що споживає комбо та призначена для завершення бою
         Смертельний удар буде різним, залежно від вашої стійки

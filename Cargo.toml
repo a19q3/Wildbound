@@ -1,5 +1,6 @@
 [workspace]
 resolver = "2"
+exclude = ["vendor"]
 members = [
     "client",
     "client/i18n",
@@ -47,7 +48,7 @@ rust.edition_2024_expr_fragment_specifier = { level = "allow", priority = 1 }
 rust.keyword_idents_2024 = { level = "allow", priority = 1 }
 
 [workspace.lints.clippy]
-# This lint is widely considered an annoyance by Veloren developers and doesn't pay its way.
+# This lint is widely considered an annoyance by Wildbound developers and doesn't pay its way.
 unnecessary_map_or = "allow"
 # This suggests turning if statements into if guards in the match. This is
 # often not ideal because this can make the match arms inconsistent and make
@@ -71,9 +72,9 @@ incremental = true
 [profile.dev.package."*"]
 # TODO: seems like opt-level=2 should be sufficient here....
 opt-level = 3
-[profile.dev.package."veloren-network-protocol"]
+[profile.dev.package."wildbound-network-protocol"]
 opt-level = 3
-[profile.dev.package."veloren-voxygen"]
+[profile.dev.package."wildbound-voxygen"]
 debug = "line-tables-only"
 
 # this profile is used by developers if dev doesn't has enough debug information,
@@ -93,9 +94,9 @@ inherits = 'dev'
 overflow-checks = false
 debug-assertions = false
 
-[profile.no_overflow.package."veloren-world"]
+[profile.no_overflow.package."wildbound-world"]
 opt-level = 3
-[profile.no_overflow.package."veloren-voxygen-anim"]
+[profile.no_overflow.package."wildbound-voxygen-anim"]
 opt-level = 3
 
 # this profile is for profiling with using the no_overflow profile, since release can take signifcant times to build.
@@ -103,7 +104,7 @@ opt-level = 3
 inherits = 'no_overflow'
 debug = 1
 
-# this profile is used for veloren releases, compile time doesn't matter
+# this profile is used for wildbound releases, compile time doesn't matter
 # we need stacktraces, light debug information, as much checks as possible
 # I would like to put it in a seperate `official_release` target, but that doesnt share caches with `cargo test` and `cargo bench`
 [profile.release]
@@ -114,23 +115,23 @@ lto = true
 debug = false
 panic = "abort"          # don't need unwinding so we can skip including the landing pads for that
 # line tables so we can have useful backtraces for in-house crates
-[profile.release.package."veloren-network"]
+[profile.release.package."wildbound-network"]
 debug = "line-tables-only"
-[profile.release.package."veloren-network-protocol"]
+[profile.release.package."wildbound-network-protocol"]
 debug = "line-tables-only"
-[profile.release.package."veloren-common"]
+[profile.release.package."wildbound-common"]
 debug = "line-tables-only"
-[profile.release.package."veloren-common-systems"]
+[profile.release.package."wildbound-common-systems"]
 debug = "line-tables-only"
-[profile.release.package."veloren-client"]
+[profile.release.package."wildbound-client"]
 debug = "line-tables-only"
-[profile.release.package."veloren-server"]
+[profile.release.package."wildbound-server"]
 debug = "line-tables-only"
-[profile.release.package."veloren-server-cli"]
+[profile.release.package."wildbound-server-cli"]
 debug = "line-tables-only"
-[profile.release.package."veloren-voxygen"]
+[profile.release.package."wildbound-voxygen"]
 debug = "line-tables-only"
-[profile.release.package."veloren-world"]
+[profile.release.package."wildbound-world"]
 debug = "line-tables-only"
 
 [profile.release-thinlto]
@@ -153,8 +154,8 @@ debug = 1
 systems = ["x86_64-linux"]
 
 [workspace.metadata.nix.cachix]
-name = "veloren-nix"
-key = "veloren-nix.cachix.org-1:zokfKJqVsNV6kI/oJdLF6TYBdNPYGSb+diMVQPn/5Rc="
+name = "wildbound-nix"
+key = "wildbound-nix.cachix.org-1:zokfKJqVsNV6kI/oJdLF6TYBdNPYGSb+diMVQPn/5Rc="
 
 ### DEPENDENCIES ###
 
@@ -238,7 +239,7 @@ quinn = { version = "0.11" }
 
 [patch.crates-io]
 # until next specs release
-specs = { git = "https://github.com/amethyst/specs.git", rev = "4e2da1df29ee840baa9b936593c45592b7c9ae27" }
+specs = { path = "vendor/specs" }
 
 # # Uncomment this to use a local fork of winit (for testing purposes)
 # winit = { path = "../winit" }

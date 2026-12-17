@@ -72,9 +72,9 @@ impl ServerBattleMode {
     }
 }
 
-impl From<ServerBattleMode> for veloren_query_server::proto::ServerBattleMode {
+impl From<ServerBattleMode> for wildbound_query_server::proto::ServerBattleMode {
     fn from(value: ServerBattleMode) -> Self {
-        use veloren_query_server::proto::ServerBattleMode as QueryBattleMode;
+        use wildbound_query_server::proto::ServerBattleMode as QueryBattleMode;
 
         match value {
             ServerBattleMode::Global(mode) => match mode {
@@ -216,17 +216,17 @@ impl Default for Settings {
             orun: false,
             gameserver_protocols: vec![
                 Protocol::Tcp {
-                    address: SocketAddr::from((Ipv6Addr::UNSPECIFIED, 14004)),
+                    address: SocketAddr::from((Ipv6Addr::LOCALHOST, 24114)),
                 },
                 Protocol::Tcp {
-                    address: SocketAddr::from((Ipv4Addr::UNSPECIFIED, 14004)),
+                    address: SocketAddr::from((Ipv4Addr::LOCALHOST, 24114)),
                 },
             ],
-            auth_server_address: Some("https://auth.veloren.net".into()),
-            query_address: Some(SocketAddr::from((Ipv4Addr::UNSPECIFIED, 14006))),
+            auth_server_address: None,
+            query_address: None,
             world_seed: DEFAULT_WORLD_SEED,
-            server_name: "Veloren Server".into(),
-            max_players: 100,
+            server_name: "Wildbound Server".into(),
+            max_players: 4,
             day_length: DAY_LENGTH_DEFAULT,
             map_file: None,
             max_view_distance: Some(65),
@@ -310,7 +310,7 @@ impl Settings {
                 DEFAULT_WORLD_SEED
             },
             server_name: SINGLEPLAYER_SERVER_NAME.to_owned(),
-            max_players: 100,
+            max_players: 4,
             max_view_distance: None,
             client_timeout: Duration::from_secs(180),
             ..load // Fill in remaining fields from server_settings.ron.

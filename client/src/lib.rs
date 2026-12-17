@@ -403,9 +403,9 @@ impl Client {
                         "Could not get a Hickory DNS resolver, maybe you are missing some tls libs",
                     );
 
-                let quic_service_host = format!("_veloren._udp.{hostname}");
+                let quic_service_host = format!("_wildbound._udp.{hostname}");
                 let quic_lookup_future = resolver.srv_lookup(quic_service_host);
-                let tcp_service_host = format!("_veloren._tcp.{hostname}");
+                let tcp_service_host = format!("_wildbound._tcp.{hostname}");
                 let tcp_lookup_future = resolver.srv_lookup(tcp_service_host);
                 let (quic_rr, tcp_rr) = tokio::join!(quic_lookup_future, tcp_lookup_future);
 
@@ -2172,6 +2172,30 @@ impl Client {
         self.send_msg(ClientGeneral::PlaceBlock(pos, block));
     }
 
+    fn pending_path(&self) -> Option<std::path::PathBuf> {
+        let actor = self.player_list().get(&self.uid()?)?.uuid;
+        let profile = self.server_info.orun.as_ref()?;
+        if profile.campaign.len() > 64
+            || !profile
+                .campaign
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b))
+        {
+            return None;
+        }
+        Some(common_base::userdata_dir().join(format!("orun-{}-{actor}.pending", profile.campaign)))
+    }
+
+    fn restore_pending(&self) -> Option<common::orun::Command> {
+        let text = std::fs::read_to_string(self.pending_path()?).ok()?;
+        let (id, expected) = text.split_once(' ')?;
+        Some(common::orun::Command {
+            id: id.parse().ok()?,
+            expected: expected.parse().ok()?,
+            intent: common::orun::Intent::FellOrchardTree,
+        })
+    }
+
     pub fn at_orchard(&self) -> bool {
         self.orun.is_some()
             && self.position().is_some_and(|p| {
@@ -2192,6 +2216,17 @@ impl Client {
             expected: snapshot.revision,
             intent: Intent::FellOrchardTree,
         });
+        if let Some(path) = self.pending_path() {
+            let tmp = path.with_extension("pending.tmp");
+            let record = format!("{} {}", request.id, request.expected);
+            if std::fs::write(&tmp, record)
+                .and_then(|_| std::fs::rename(tmp, path))
+                .is_err()
+            {
+                warn!("Cannot persist pending orchard action");
+                return true;
+            }
+        }
         self.send_msg(ClientGeneral::Orun(request));
         true
     }
@@ -2286,7 +2321,7 @@ impl Client {
     /// the given duration.
     pub fn tick(&mut self, inputs: ControllerInputs, dt: Duration) -> Result<Vec<Event>, Error> {
         span!(_guard, "tick", "Client::tick");
-        // This tick function is the centre of the Veloren universe. Most client-side
+        // This tick function is the centre of the Wildbound universe. Most client-side
         // things are managed from here, and as such it's important that it
         // stays organised. Please consult the core developers before making
         // significant changes to this code. Here is the approximate order of
@@ -2950,6 +2985,10 @@ impl Client {
                 self.clean_state();
             },
             ServerGeneral::Orun(update) => {
+                let first = self.orun.is_none();
+                if first && self.orun_pending.is_none() {
+                    self.orun_pending = self.restore_pending();
+                }
                 if self.orun.is_none_or(|old| {
                     (old.epoch, old.revision) <= (update.state.epoch, update.state.revision)
                 }) {
@@ -2957,9 +2996,17 @@ impl Client {
                 }
                 if let Some(ack) = update.receipt {
                     if self.orun_pending.is_some_and(|req| req.id == ack.id) {
+                        if let Some(path) = self.pending_path() {
+                            let _ = std::fs::remove_file(path);
+                        }
                         self.orun_pending = None;
                     }
                     self.orun_receipt = Some(ack);
+                } else if first
+                    && update.state.felled
+                    && let Some(request) = self.orun_pending
+                {
+                    self.send_msg(ClientGeneral::Orun(request));
                 }
             },
             ServerGeneral::InventoryUpdate(inventory, events) => {
@@ -3551,7 +3598,7 @@ mod tests {
         let runtime2 = Arc::clone(&runtime);
         let username = "Foo";
         let password = "Bar";
-        let auth_server = "auth.veloren.net";
+        let auth_server = "auth.invalid";
 
         let provider = StaticCredentialProvider {
             credentials_by_auth: [(
@@ -3561,7 +3608,7 @@ mod tests {
             .into(),
         };
 
-        let veloren_client: Result<Client, Error> = runtime.block_on(Client::new(
+        let wildbound_client: Result<Client, Error> = runtime.block_on(Client::new(
             ConnectionArgs::Tcp {
                 hostname: "127.0.0.1:9000".to_owned(),
                 prefer_ipv6: false,
@@ -3576,7 +3623,7 @@ mod tests {
         ));
         let localisation = LocalizationHandle::load_expect("en");
 
-        let _ = veloren_client.map(|mut client| {
+        let _ = wildbound_client.map(|mut client| {
             //clock
             let mut clock = Clock::new(Duration::from_secs_f64(SPT));
 

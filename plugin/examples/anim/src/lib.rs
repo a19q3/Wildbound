@@ -1,17 +1,17 @@
 mod bindings {
     wit_bindgen::generate!({
-        path: "../../wit/veloren.wit",
+        path: "../../wit/wildbound.wit",
         world: "animation-plugin",
         pub_export_macro: true,
     });
 }
 
 use bindings::{
-    exports::veloren::plugin::{
+    exports::wildbound::plugin::{
         animation::{self, GuestBody},
         events::Guest,
     },
-    veloren::plugin::{
+    wildbound::plugin::{
         actions,
         types::{self, Dependency, GameMode, Quaternion, Skeleton, Transform, Vec3},
     },

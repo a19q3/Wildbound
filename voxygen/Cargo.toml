@@ -1,9 +1,9 @@
 [package]
-name = "veloren-voxygen"
+name = "wildbound-voxygen"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-default-run = "veloren-voxygen"
+default-run = "wildbound"
 # Cargo thinks it should build the voxygen binary even when a specific bench is specified for building
 # Uncomment below and comment out default-run if you want to avoid this
 # autobins = false
@@ -14,12 +14,9 @@ workspace = true
 [package.metadata.nix]
 build = true
 app = true
-desktopFile = "./assets/voxygen/net.veloren.veloren.desktop"
+desktopFile = "./assets/voxygen/io.github.a19q3.Wildbound.desktop"
 longDescription = """
-Veloren is a multiplayer voxel RPG written in Rust.
-It is inspired by games such as Cube World, Legend of Zelda: Breath of the Wild, Dwarf Fortress and Minecraft.
-
-This package includes the official client, Voxygen.
+Wildbound co-operative voxel adventure. Desktop client.
 """
 
 [features]
@@ -42,27 +39,26 @@ default-publish = [
     "singleplayer",
     "native-dialog",
     "plugins",
-    "discord",
     "simd",
 ]
 default = ["default-publish", "hot-reloading", "shaderc-from-source", "egui-ui"]
 
 [dependencies]
-client = { package = "veloren-client", path = "../client" }
-common = { package = "veloren-common", path = "../common" }
-common-base = { package = "veloren-common-base", path = "../common/base" }
-common-ecs = { package = "veloren-common-ecs", path = "../common/ecs" }
-common-frontend = { package = "veloren-common-frontend", path = "../common/frontend" }
-common-i18n = { package = "veloren-common-i18n", path = "../common/i18n" }
-common-net = { package = "veloren-common-net", path = "../common/net" }
-common-state = { package = "veloren-common-state", path = "../common/state" }
-common-systems = { package = "veloren-common-systems", path = "../common/systems" }
+client = { package = "wildbound-client", path = "../client" }
+common = { package = "wildbound-common", path = "../common" }
+common-base = { package = "wildbound-common-base", path = "../common/base" }
+common-ecs = { package = "wildbound-common-ecs", path = "../common/ecs" }
+common-frontend = { package = "wildbound-common-frontend", path = "../common/frontend" }
+common-i18n = { package = "wildbound-common-i18n", path = "../common/i18n" }
+common-net = { package = "wildbound-common-net", path = "../common/net" }
+common-state = { package = "wildbound-common-state", path = "../common/state" }
+common-systems = { package = "wildbound-common-systems", path = "../common/systems" }
 
-anim = { package = "veloren-voxygen-anim", path = "anim" }
-credentialstore = { package = "veloren-voxygen-credentialstore", path = "credentialstore" }
-i18n = { package = "veloren-client-i18n", path = "../client/i18n" }
-i18n-helpers = { package = "veloren-voxygen-i18n-helpers", path = "i18n-helpers" }
-voxygen-egui = { package = "veloren-voxygen-egui", path = "egui", optional = true }
+anim = { package = "wildbound-voxygen-anim", path = "anim" }
+credentialstore = { package = "wildbound-voxygen-credentialstore", path = "credentialstore" }
+i18n = { package = "wildbound-client-i18n", path = "../client/i18n" }
+i18n-helpers = { package = "wildbound-voxygen-i18n-helpers", path = "i18n-helpers" }
+voxygen-egui = { package = "wildbound-voxygen-egui", path = "egui", optional = true }
 
 # Graphics
 winit = { version = "0.30.12", features = ["serde"] }
@@ -72,11 +68,11 @@ bytemuck = { version = "1.7", features = ["derive"] }
 shaderc = "0.10"
 
 # Ui
-conrod_core = { git = "https://gitlab.com/veloren/conrod.git", branch = "copypasta_0.7" }
+conrod_core = { path = "../vendor/conrod/conrod_core" }
 euc = "0.5.3"
 # We should probably migrate to a more recent version at some point, but this is significant amount of work.
 # Note: this does not depend on the version of `winit` anymore, all dependent code was moved into Voxygen
-iced = { package = "iced_native", git = "https://github.com/Imberflur/iced", tag = "veloren-winit-0.28" }
+iced = { package = "iced_native", path = "../vendor/iced/native" }
 window_clipboard = "0.5"
 glyph_brush = "0.7.0"
 # EGUI
@@ -95,7 +91,7 @@ levenshtein = "1.0.5"
 gilrs = { version = "0.11.0", features = ["serde-serialize"] }
 
 # Singleplayer
-server = { package = "veloren-server", path = "../server", optional = true, default-features = false, features = [
+server = { package = "wildbound-server", path = "../server", optional = true, default-features = false, features = [
     "worldgen",
 ] }
 
@@ -162,7 +158,7 @@ mumble-link = "0.2.0"
 
 [dev-dependencies]
 criterion = { workspace = true }
-world = { package = "veloren-world", path = "../world" }
+world = { package = "wildbound-world", path = "../world" }
 rayon = { workspace = true }
 
 [[bench]]
@@ -176,3 +172,7 @@ required-features = []
 [[bin]]
 name = "cmd_doc_gen"
 required-features = ["bin_cmd_doc_gen"]
+
+[[bin]]
+name = "wildbound"
+path = "src/main.rs"

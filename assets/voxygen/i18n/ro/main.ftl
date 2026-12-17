@@ -5,30 +5,6 @@ main-connecting = Conectare
 main-creating_world = Creare lume
 main-tip = Sfat:
 main-unbound_key_tip = nelegat
-main-notice =
-    Bine ai venit la versiunea alfa a jocului Veloren!
-
-    Înainte de a începe distracția, te rugam să ții în minte unele lucruri:
-
-    - Este o versiune alfa foarte instabilă. Așteaptă-te la erori, gameplay incomplet, mecanici care nu sunt gata de lansare, și lucruri care lipsesc.
-
-    - Dacă ai feedback constructiv sau vrei să raportezi erori, ne poți contacta prin repozitoriul nostru de GitLab și pe serverele noastre de Discord sau Matrix.
-
-    - Codul Veloren este deschis și disponibil tuturor. Ești liber să te joci, sa modifici, și să re-distribui jocul conform versiunii 3 a licenței GNU General Public
-
-    - Veloren este un proiect non-profit al comunității, și toată lumea care lucrează este un voluntar.
-    Dacă îți place ce vezi, ești binevenit să te alături oricăruia dintre grupurile noastre de lucru!
-
-    Mulțumim pentru timpul acordat citirii acest anunț, sperăm că te vei bucura de joc!
-
-    ~ Echipa de dezvoltare
-main-login_process =
-    Informații privind modul multiplayer:
-
-    Ține minte că îți trebuie un cont pentru a juca pe servere cu autentificarea activată.
-
-    Poți să-ți faci un cont pe:
-    https://veloren.net/account/
 main-login-server_not_found = Serverul nu a fost găsit
 main-login-authentication_error = Eroare de autentificare pe server
 main-login-internal_error = Eroare internă pe client (cel mai probabil, personajul jucătorului a fost șters)
@@ -81,8 +57,7 @@ loading-tips =
     .a11 = Jucând cu alții e distractiv! Apasă '{ $gameinput-social }' ca să vezi cine e conectat.
     .a12 = Apasă '{ $gameinput-dance }' pentru a dansa. Petrecere!
     .a13 = Apasă '{ $gameinput-glide }' ca să-ți deschizi Planorul și să cucerești cerurile.
-    .a14 = Veloren e înca în Pre-Alpha. Ne străduim să-l îmbunătățim în ficare zi!
-    .a15 = Dacă vrei să te alături echipei de dezvoltare sau dacă doar vrei să vorbești cu noi, intră pe serverul nostru de Discord.
+    .a14 = Wildbound e înca în Pre-Alpha. Ne străduim să-l îmbunătățim în ficare zi!
     .a16 = Puți comuta afișarea nivelului de sănătate pe bara de sănătate din setări
     .a17 = Așeazăte lângă un foc de tabară (cu tasta '{ $gameinput-sit }') ca să-ți vindeci rănile încetișor.
     .a18 = Ai nevoie de mai multe rucsacuri sau de armură mai bună ca să-ți continui aventura? Apasă '{ $gameinput-crafting }' pentru a deschide meniul de meșteșuguri!

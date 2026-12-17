@@ -11,7 +11,7 @@ use std::{
 };
 use tokio::runtime::Runtime;
 use tracing::{error, info};
-use veloren_client::{
+use wildbound_client::{
     Client, ClientType, Credentials, Event, StaticCredentialProvider, addr::ConnectionArgs,
 };
 use voxygen_i18n_helpers::localize_chat_message;
@@ -59,7 +59,7 @@ fn main() {
 
     let provider = StaticCredentialProvider {
         credentials_by_auth: [(
-            Some("https://auth.veloren.net".to_string()),
+            None,
             Credentials::UsernamePassword(username.to_string(), password.to_string()),
         )]
         .into(),

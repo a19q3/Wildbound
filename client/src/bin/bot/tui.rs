@@ -46,10 +46,10 @@ impl Tui {
 
     #[expect(clippy::needless_pass_by_ref_mut)]
     pub fn process_command(cmd: &str, command_s: &mut async_channel::Sender<Cmd>) -> bool {
-        let matches = Command::new("veloren-botclient")
+        let matches = Command::new("wildbound-botclient")
             .version(common::util::DISPLAY_VERSION.as_str())
-            .author("The veloren devs <https://gitlab.com/veloren/veloren>")
-            .about("The veloren bot client allows logging in as a horde of bots for load-testing")
+            .author("Wildbound contributors <https://github.com/a19q3/Wildbound>")
+            .about("The wildbound bot client allows logging in as a horde of bots for load-testing")
             .no_binary_name(true)
             .subcommand(
                 Command::new("register")

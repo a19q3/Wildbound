@@ -7,7 +7,7 @@ use common::{
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use vek::{Rgb, Vec2, Vec3};
-use veloren_world::orun::{self as district, Overlay};
+use wildbound_world::orun::{self as district, Overlay};
 
 type Grid = HashMap<Vec2<i32>, TerrainChunk>;
 fn get(grid: &Grid, p: Vec3<i32>) -> Option<Block> {

@@ -4,34 +4,6 @@ main-password = Jelszó
 main-connecting = Csatlakozás
 main-creating_world = Világ létrehozása
 main-tip = Tipp:
-main-notice =
-    Üdvözlünk a Veloren alfa verziójában!
-
-    Mielőtt fejest ugrasz a játékba szeretnénk felhívhi a figyelmedet pár dologra:
-
-    - Ez egy nagyon korai alfa verzió, vagyis akadnak még benne hibák, a játékmenet és a különféle játékmechanikák még csiszolásra szorulnak, bizonyos elemek pedig még nem kerültek implementálásra.
-
-    - Ha van valamilyen építő jellegű visszajelzésed, vagy hibát szeretnél bejelenteni, nyugodtan keress fel minket Redditen, GitLab-en, vagy a közösségi Discord-szerverünkön.
-
-    - A Veloren a GPL 3 nyílt forráskódú licenc alatt van kiadva. Ezt azt jelenti, hogy megkötések nélül játhatsz vele, továbbá saját igényeid szerint módosíthatod és terjesztheted (már amennyiben az új produktum is GPL 3-as licensszel rendelkezik).
-
-    - A Veloren egy nonprofit, közösségi projekt, a fejlesztésben részt vevő emberek pedig egytől-egyik önkéntesek.
-    Ha tetszik amit látsz, örömmel várunk akár a fejlesztői, akár a művészeti csapatban!
-
-    Köszönjük, hogy szakítottál időt ezen kis értesítő elolvasására. Jó játékot kívánunk!
-
-    ~ A Veloren fejlesztői
-main-login_process =
-    Információ a bejelentkezési folyamatról:
-
-    Ahhoz, hogy játszani tudj hitelesített
-    szervereken előbb létre kell hoznod
-    egy felhasználói fiókot.
-
-    Ezt a fiókot a következő weboldalon
-    tudod létrehozni:
-
-    https://veloren.net/account/.
 main-login-server_not_found = Szerver nem található
 main-login-authentication_error = Hitelesítési hiba a szerveren
 main-login-internal_error = Klienshiba (minden bizonnyal törölve lett a karakter)
@@ -68,8 +40,7 @@ loading-tips =
     .a11 = Másokkal játszani bizony jó muri! Hogy lásd, épp ki van fönn a hálózaton nyomd meg az '{ $gameinput-social }' gombot!
     .a12 = A táncoláshoz nyomd meg a '{ $gameinput-dance }' gombot. Bulira föl!
     .a13 = Nyomd meg a '{ $gameinput-glide }'-t és hódítsd meg sárkányrepülőddel az eget!
-    .a14 = A Veloren még mindig előzetes alfában van. Igyekszünk mindent megtenni annak érdekében, hogy napról-napra jobb és jobb legyen!
-    .a15 = Szeretnél a feljesztői csapat tagja lenni, vagy netán csak csevegnél velünk? Csatlakozz a Discord szerverünkhöz!
+    .a14 = A Wildbound még mindig előzetes alfában van. Igyekszünk mindent megtenni annak érdekében, hogy napról-napra jobb és jobb legyen!
     .a16 = A beállításokban azt is eldöntheted, hogy megjelenjen-e az életerőd mennyisége az életerő sávban, vagy sem.
     .a17 = Ha lehuppansz (a '{ $gameinput-sit }' gombbal) egy tábortűz mellé szép lassan be fognak gyógyulni a sebeid.
     .a18 = Több holmitartóra vagy jobb páncélzatra van szükséged? Nyomd meg a '{ $gameinput-crafting }' gombot, és nézz szét a tárgykészítési menüben!

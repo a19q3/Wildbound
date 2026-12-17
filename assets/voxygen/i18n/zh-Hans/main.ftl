@@ -5,30 +5,8 @@ main-connecting = 连接中
 main-creating_world = 创建世界中
 main-tip = 小提示:
 main-unbound_key_tip = 自由
-main-notice =
-    欢迎来到 Veloren Alpha 版本！
-
-    在你开始享受游戏之前，请注意以下几点：
-
-    - 这是非常前期的 alpha 版本，你会遇到不少bug、未完成的玩法、未完善的游戏机制以及缺失的功能。
-
-    - 如果你有建设性的意见反馈或是bug汇报，可以通过 Reddit、GitLab 或者我们的 Discord 服务器联系我们。
-
-    - Veloren是开源的。你可以基于GPL3协议免费游玩、修改和重新发布游戏。
-
-    - Veloren 是一个非营利的社区项目， 参与该项目的都是志愿者。
-    如果想在项目中看到你的身影，欢迎加入我们的开发团队！
-
-    感谢你抽出宝贵的时间阅读此通知，希望你喜欢这款游戏！
-
-    ~ 开发团队
-main-login_process =
-    关于多人模式：
-
-    请注意，您需要一个账号才能在启用了身份验证的服务器上游玩。
-
-    您可以在以下网址创建账号：
-    https://veloren.net/account/
+main-notice = 欢迎来到 Wildbound。果园上方的水泵停了。沿陶渠走，就能找到路口。
+main-login_process = 本地测试请使用受邀的名字，密码留空。房主先进入世界。
 main-singleplayer-new = 新建
 main-singleplayer-delete = 删除
 main-singleplayer-regenerate = 重新生成
@@ -100,8 +78,7 @@ loading-tips =
     .a11 = 和其他人一起游玩时! 按下 '{ $gameinput-social }' 查看在线玩家.
     .a12 = 按下 '{ $gameinput-dance }' 跳舞!
     .a13 = 按下 '{ $gameinput-glide }' 可以打开滑翔翼并立刻起飞
-    .a14 = Veloren 处于Pre-Alpha阶段. 我们每天都在努力改善它!
-    .a15 = 如果您想加入开发团队或与我们聊天,请加入我们的Discord服务器.
+    .a14 = Wildbound 处于Pre-Alpha阶段. 我们每天都在努力改善它!
     .a16 = 你可以在设置中的生命栏中切换显示你的生命状态.
     .a17 = 坐在篝火旁(同时按下 '{ $gameinput-sit }' 键),会缓慢恢复血量.
     .a18 = 需要更大的背包或更好的护甲来继续你的旅程吗? 按下 '{ $gameinput-crafting }' 打开制作菜单!

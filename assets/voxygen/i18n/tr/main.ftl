@@ -4,35 +4,6 @@ main-password = Şifre
 main-connecting = Bağlanılıyor
 main-creating_world = Dünya oluşturuluyor
 main-tip = İpucu:
-main-notice =
-    Veloren Alfa sürümüne hoşgeldin!
-
-    Eğlenmeye başlamadan önce, lütfen bir kaç şeyi aklında tut:
-
-    - Bu alfa sürümü daha çok yeni. Hatalar, bitmemiş oynanış, elden geçirilmemiş mekanikler ve eksik özellikler bulunuyor.
-
-    - Yapıcı geri bildirim veya hata raporların varsa bize Reddit, GitLab veya Discord kullanarak ulaşabilirsin.
-
-    - Veloren GPL 3 açık kaynak lisansı ile lisanslıdır. Bunun anlamı, oyunu istediğin gibi oynayabilir, değiştirebilir ve dağıtabilirsin
-    (türetilmiş çalışmalarda GPL 3 ile lisanslanmış olduğu sürece)
-
-    - Veloren kar gütmeyen bir topluluk projesidir ve üzerinde çalışan herkes birer gönüllüdür.
-    Gördüklerini beğendiysen, geliştirme veya sanat takımlarına katılabilirsin!
-
-    Bu bildiriyi okumaya zaman ayırdığın için teşekkür ederiz, umarız ki oyundan memnun kalırsın!
-
-    ~ Veloren Geliştiricileri
-main-login_process =
-    Giriş işlemi hakkında bilgi:
-
-    Eğer giriş yaparken sorunlarla karşılaşıyorsan:
-
-    Lütfen kimlik doğrulaması gerektiren sunucularda
-    oynamak için bir hesaba ihtiyacın olduğunu hatırla.
-
-    https://veloren.net/account/ adresinden
-
-    bir hesap oluşturabilirsin.
 main-login-server_not_found = Sunucu bulunamadı
 main-login-authentication_error = Sunucuda kimlik doğrulama hatası
 main-login-internal_error = İç istemci hatası (büyük ihtimalle oyuncu karakteri silindi.)
@@ -69,8 +40,7 @@ loading-tips =
     .a11 = Can barının yanında kurukafa olan bir NPC senden hayli bir güçlüdür.
     .a12 = '{ $gameinput-dance }'ye basarak dans et. Parti!
     .a13 = '{ $gameinput-glide }'e basarak Planörünü aç ve gökyüzünü fethet.
-    .a14 = Veloren hala Pre-Alpha'da. Onu geliştirmek için her gün elimizden geleni yapıyoruz!
-    .a15 = Geliştirme Takımına katılmak istiyorsan veya sadece sohbet etmek istiyorsan Discord sunucumuza katıl.
+    .a14 = Wildbound hala Pre-Alpha'da. Onu geliştirmek için her gün elimizden geleni yapıyoruz!
     .a16 = Can barında canı sayı olarak görmek istiyorsan, bunu ayarlardan aktifleştirebilirsin.
     .a17 = Niteliklerini görmek için envanterindeki 'Nitelikler' düğmesine tıklayabilirsin.
 main-singleplayer-new = Yeni

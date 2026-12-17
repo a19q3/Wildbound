@@ -6,30 +6,8 @@ main-connecting = Connecting
 main-creating_world = Creating world
 main-tip = Tip:
 main-unbound_key_tip = unbound
-main-notice =
-    Welcome to the alpha version of Veloren!
-
-    Before you dive into the fun, please keep a few things in mind:
-
-    - This is a very early alpha. Expect bugs, extremely unfinished gameplay, unpolished mechanics, and missing features.
-
-    - If you have constructive feedback or bug reports, you can contact us on our GitLab repository and on our Discord or Matrix server.
-
-    - Veloren is open source. You are free to play, modify, and redistribute the game in accordance to version 3 of the GNU General Public license.
-
-    - Veloren is a non-profit community project, and everybody working on it is a volunteer.
-    If you like what you see, you are welcome to join any of our working groups!
-
-    Thanks for taking the time to read this notice, we hope you enjoy the game!
-
-    ~ The development team
-main-login_process =
-    About multiplayer mode:
-
-    Please note that you need an account to play on servers with authentication enabled.
-
-    You can create an account at:
-    https://veloren.net/account/
+main-notice = Welcome to Wildbound. The pump above the orchard has fallen quiet. Follow the clay channel to the crossing.
+main-login_process = For this local playtest, use your invited name and leave the password empty. The host enters first.
 main-singleplayer-new = New
 main-singleplayer-delete = Delete
 main-singleplayer-regenerate = Regenerate
@@ -112,8 +90,7 @@ loading-tips =
     .a11 = Playing with others is fun! Press '{ $gameinput-social }' to see who is online.
     .a12 = Press '{ $gameinput-dance }' to dance. Party!
     .a13 = Press '{ $gameinput-glide }' to open your Glider and conquer the skies.
-    .a14 = Veloren is still in Pre-Alpha. We do our best to improve it every day!
-    .a15 = If you want to join the dev team or just have a chat with us, join our Discord server.
+    .a14 = Wildbound is still in Pre-Alpha. We do our best to improve it every day!
     .a16 = You can toggle showing your amount of health on the health bar in the settings.
     .a17 = Sit near a campfire (with the '{ $gameinput-sit }' key) to slowly recover from your injuries.
     .a18 = Need more bags or better armor to continue your journey? Press '{ $gameinput-crafting }' to open the crafting menu!

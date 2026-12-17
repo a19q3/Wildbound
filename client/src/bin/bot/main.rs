@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use std::{sync::Arc, time::Duration};
 use tokio::runtime::Runtime;
 use tracing::{info, trace, warn};
-use veloren_client::{
+use wildbound_client::{
     Client, ClientInitStage, ClientType, Credentials, StaticCredentialProvider,
     addr::ConnectionArgs,
 };
@@ -70,7 +70,7 @@ pub fn make_client(
 
     let provider = StaticCredentialProvider {
         credentials_by_auth: [(
-            Some("https://auth.veloren.net".to_string()),
+            None,
             Credentials::UsernamePassword(username.to_string(), password.to_string()),
         )]
         .into(),
@@ -120,7 +120,7 @@ impl BotClient {
         self.clock.tick();
         for (username, client) in self.bot_clients.iter_mut() {
             trace!(?username, "tick");
-            let _msgs: Result<Vec<veloren_client::Event>, veloren_client::Error> =
+            let _msgs: Result<Vec<wildbound_client::Event>, wildbound_client::Error> =
                 client.tick(comp::ControllerInputs::default(), self.clock.game_dt());
         }
     }

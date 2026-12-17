@@ -96,10 +96,10 @@ pub enum MessageReturn {
 
 #[derive(Parser)]
 #[command(
-    name = "Veloren server TUI",
+    name = "Wildbound server TUI",
     version = common::util::DISPLAY_VERSION.as_str(),
-    about = "The veloren server tui allows sending commands directly to the running server.",
-    author = "The veloren devs <https://gitlab.com/veloren/veloren>",
+    about = "The wildbound server tui allows sending commands directly to the running server.",
+    author = "Wildbound contributors <https://github.com/a19q3/Wildbound>",
 )]
 #[clap(no_binary_name = true)]
 pub struct TuiApp {
@@ -128,10 +128,10 @@ pub enum ArgvCommand {
 
 #[derive(Parser)]
 #[command(
-    name = "Veloren server CLI",
+    name = "Wildbound server CLI",
     version = common::util::DISPLAY_VERSION.as_str(),
-    about = "The veloren server cli provides an easy to use interface to start a veloren server.",
-    author = "The veloren devs <https://gitlab.com/veloren/veloren>",
+    about = "The wildbound server cli provides an easy to use interface to start a wildbound server.",
+    author = "Wildbound contributors <https://github.com/a19q3/Wildbound>",
 )]
 pub struct ArgvApp {
     #[arg(long, short)]

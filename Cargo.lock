@@ -516,7 +516,6 @@ dependencies = [
 [[package]]
 name = "auth-common"
 version = "0.1.0"
-source = "git+https://gitlab.com/veloren/auth.git?rev=ae0e16783a9f9041951296885f082308e155db79#ae0e16783a9f9041951296885f082308e155db79"
 dependencies = [
  "rand 0.8.8",
  "serde",
@@ -526,7 +525,6 @@ dependencies = [
 [[package]]
 name = "authc"
 version = "1.0.0"
-source = "git+https://gitlab.com/veloren/auth.git?rev=ae0e16783a9f9041951296885f082308e155db79#ae0e16783a9f9041951296885f082308e155db79"
 dependencies = [
  "auth-common",
  "bytes",
@@ -1227,7 +1225,6 @@ dependencies = [
 [[package]]
 name = "conrod_core"
 version = "0.63.0"
-source = "git+https://gitlab.com/veloren/conrod.git?branch=copypasta_0.7#c74446362371dc837b8b4b6d6ddcd7693b48d9b6"
 dependencies = [
  "conrod_derive",
  "copypasta",
@@ -1242,7 +1239,6 @@ dependencies = [
 [[package]]
 name = "conrod_derive"
 version = "0.63.0"
-source = "git+https://gitlab.com/veloren/conrod.git?branch=copypasta_0.7#c74446362371dc837b8b4b6d6ddcd7693b48d9b6"
 dependencies = [
  "proc-macro2 0.4.30",
  "quote 0.6.13",
@@ -3590,12 +3586,10 @@ dependencies = [
 [[package]]
 name = "iced_core"
 version = "0.4.0"
-source = "git+https://github.com/Imberflur/iced?tag=veloren-winit-0.28#47243c257c8b8dd6c506b060804cb00b618aa0aa"
 
 [[package]]
 name = "iced_futures"
 version = "0.3.0"
-source = "git+https://github.com/Imberflur/iced?tag=veloren-winit-0.28#47243c257c8b8dd6c506b060804cb00b618aa0aa"
 dependencies = [
  "futures",
  "log",
@@ -3605,7 +3599,6 @@ dependencies = [
 [[package]]
 name = "iced_native"
 version = "0.4.0"
-source = "git+https://github.com/Imberflur/iced?tag=veloren-winit-0.28#47243c257c8b8dd6c506b060804cb00b618aa0aa"
 dependencies = [
  "iced_core",
  "iced_futures",
@@ -6042,7 +6035,6 @@ dependencies = [
 [[package]]
 name = "portpicker"
 version = "0.1.0"
-source = "git+https://github.com/xMAC94x/portpicker-rs?rev=e04e3a61d6c1645c865b36c57877f1f8e48e0cb7#e04e3a61d6c1645c865b36c57877f1f8e48e0cb7"
 dependencies = [
  "rand 0.8.8",
 ]
@@ -7773,7 +7765,6 @@ checksum = "238653bedf881fede50103cb7838b029e2b73d3d3d8e70d36f0a96be32a65c7b"
 [[package]]
 name = "specs"
 version = "0.20.0"
-source = "git+https://github.com/amethyst/specs.git?rev=4e2da1df29ee840baa9b936593c45592b7c9ae27#4e2da1df29ee840baa9b936593c45592b7c9ae27"
 dependencies = [
  "ahash 0.8.12",
  "crossbeam-queue",
@@ -7791,7 +7782,6 @@ dependencies = [
 [[package]]
 name = "specs-derive"
 version = "0.4.1"
-source = "git+https://github.com/amethyst/specs.git?rev=4e2da1df29ee840baa9b936593c45592b7c9ae27#4e2da1df29ee840baa9b936593c45592b7c9ae27"
 dependencies = [
  "proc-macro2 1.0.107",
  "quote 1.0.47",
@@ -8994,613 +8984,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "veloren-client"
-version = "0.18.0"
-dependencies = [
- "async-channel",
- "authc",
- "byteorder",
- "clap",
- "hashbrown 0.17.1",
- "hickory-resolver",
- "image",
- "num 0.4.3",
- "quinn",
- "rayon",
- "ron",
- "rustls",
- "rustyline",
- "serde",
- "specs",
- "tokio",
- "tracing",
- "vek 0.17.2",
- "veloren-client-i18n",
- "veloren-common",
- "veloren-common-base",
- "veloren-common-frontend",
- "veloren-common-i18n",
- "veloren-common-net",
- "veloren-common-state",
- "veloren-common-systems",
- "veloren-network",
- "veloren-voxygen-i18n-helpers",
-]
-
-[[package]]
-name = "veloren-client-i18n"
-version = "0.18.0"
-dependencies = [
- "clap",
- "fluent",
- "fluent-bundle",
- "fluent-syntax",
- "hashbrown 0.17.1",
- "intl-memoizer",
- "serde",
- "tracing",
- "unic-langid",
- "veloren-common-assets",
- "veloren-common-i18n",
-]
-
-[[package]]
-name = "veloren-common"
-version = "0.18.0"
-dependencies = [
- "ahash 0.8.12",
- "approx 0.5.1",
- "bitflags 2.13.2",
- "chrono",
- "chrono-tz",
- "clap",
- "criterion",
- "crossbeam-utils 0.8.23",
- "csv",
- "dot_vox",
- "enum-map",
- "enumset",
- "fxhash",
- "hashbrown 0.17.1",
- "indexmap 2.14.2",
- "inline_tweak",
- "itertools 0.14.0",
- "kiddo",
- "lazy_static",
- "num-derive",
- "num-traits",
- "ordered-float 5.5.0",
- "petgraph 0.8.3",
- "rand 0.10.3",
- "rand_chacha 0.10.0",
- "rayon",
- "regex",
- "ron",
- "roots",
- "serde",
- "serde_json",
- "serde_repr",
- "sha2 0.11.0",
- "slab",
- "slotmap",
- "specs",
- "spin_sleep",
- "strum",
- "thread-priority",
- "tracing",
- "tracing-subscriber",
- "uuid",
- "vek 0.17.2",
- "veloren-common-assets",
- "veloren-common-base",
- "veloren-common-i18n",
-]
-
-[[package]]
-name = "veloren-common-assets"
-version = "0.18.0"
-dependencies = [
- "assets_manager",
- "dot_vox",
- "hashbrown 0.17.1",
- "image",
- "lazy_static",
- "ron",
- "serde",
- "tempfile",
- "tracing",
- "walkdir",
- "wavefront",
-]
-
-[[package]]
-name = "veloren-common-base"
-version = "0.18.0"
-dependencies = [
- "directories-next",
- "profiling",
- "tracing",
-]
-
-[[package]]
-name = "veloren-common-dynlib"
-version = "0.18.0"
-dependencies = [
- "find_folder",
- "libloading 0.9.0",
- "notify 9.0.0",
- "tracing",
-]
-
-[[package]]
-name = "veloren-common-ecs"
-version = "0.18.0"
-dependencies = [
- "float-cmp",
- "specs",
- "tracing",
- "veloren-common-base",
-]
-
-[[package]]
-name = "veloren-common-frontend"
-version = "0.18.0"
-dependencies = [
- "termcolor",
- "tracing",
- "tracing-appender",
- "tracing-subscriber",
- "tracing-tracy",
- "veloren-common-base",
-]
-
-[[package]]
-name = "veloren-common-i18n"
-version = "0.18.0"
-dependencies = [
- "hashbrown 0.17.1",
- "rand 0.10.3",
- "serde",
-]
-
-[[package]]
-name = "veloren-common-net"
-version = "0.18.0"
-dependencies = [
- "bincode",
- "flate2",
- "hashbrown 0.17.1",
- "image",
- "num-traits",
- "serde",
- "specs",
- "sum_type",
- "tracing",
- "vek 0.17.2",
- "veloren-common",
-]
-
-[[package]]
-name = "veloren-common-state"
-version = "0.18.0"
-dependencies = [
- "async-trait",
- "atomic_refcell",
- "bincode",
- "futures",
- "hashbrown 0.17.1",
- "hex",
- "num_cpus",
- "rayon",
- "scopeguard",
- "serde",
- "sha2 0.11.0",
- "specs",
- "tar",
- "thread-priority",
- "timer-queue",
- "tokio",
- "toml 1.1.8+spec-1.1.0",
- "tracing",
- "vek 0.17.2",
- "veloren-common",
- "veloren-common-assets",
- "veloren-common-base",
- "veloren-common-ecs",
- "veloren-common-net",
- "wasmtime",
- "wasmtime-wasi",
-]
-
-[[package]]
-name = "veloren-common-systems"
-version = "0.18.0"
-dependencies = [
- "itertools 0.14.0",
- "ordered-float 5.5.0",
- "rand 0.10.3",
- "rayon",
- "specs",
- "tracing",
- "vek 0.17.2",
- "veloren-common",
- "veloren-common-base",
- "veloren-common-ecs",
- "veloren-common-net",
- "veloren-common-state",
-]
-
-[[package]]
-name = "veloren-network"
-version = "0.3.0"
-dependencies = [
- "async-channel",
- "async-trait",
- "bincode",
- "bytes",
- "clap",
- "criterion",
- "crossbeam-channel",
- "futures-util",
- "hashbrown 0.17.1",
- "lazy_static",
- "lz-fear",
- "prometheus",
- "prometheus-hyper",
- "quinn",
- "rand 0.10.3",
- "rcgen",
- "rustls",
- "serde",
- "shellexpand",
- "socket2",
- "tokio",
- "tokio-stream",
- "tracing",
- "tracing-subscriber",
- "veloren-network-protocol",
-]
-
-[[package]]
-name = "veloren-network-protocol"
-version = "0.6.1"
-dependencies = [
- "async-channel",
- "async-trait",
- "bitflags 2.13.2",
- "bytes",
- "criterion",
- "hashbrown 0.17.1",
- "prometheus",
- "rand 0.10.3",
- "tokio",
- "tracing",
-]
-
-[[package]]
-name = "veloren-query-server"
-version = "0.1.2"
-dependencies = [
- "clap",
- "protocol",
- "rand 0.10.3",
- "tokio",
- "tracing",
- "tracing-subscriber",
-]
-
-[[package]]
-name = "veloren-rtsim"
-version = "0.18.0"
-dependencies = [
- "anymap2",
- "atomic_refcell",
- "enum-map",
- "fxhash",
- "hashbrown 0.17.1",
- "itertools 0.14.0",
- "num-traits",
- "once_cell",
- "rand 0.10.3",
- "rand_chacha 0.10.0",
- "rayon",
- "rmp-serde",
- "serde",
- "slotmap",
- "specs",
- "take-once",
- "tracing",
- "vek 0.17.2",
- "veloren-common",
- "veloren-world",
-]
-
-[[package]]
-name = "veloren-server"
-version = "0.18.0"
-dependencies = [
- "atomicwrites",
- "authc",
- "bincode",
- "censor",
- "chrono",
- "chrono-tz",
- "crossbeam-channel",
- "drop_guard",
- "enum-map",
- "futures-util",
- "hashbrown 0.17.1",
- "humantime",
- "itertools 0.14.0",
- "lazy_static",
- "noise",
- "num_cpus",
- "parking_lot",
- "portpicker",
- "postgres",
- "prometheus",
- "quinn",
- "rand 0.10.3",
- "rayon",
- "refinery",
- "ron",
- "rusqlite",
- "rustls",
- "rustls-pemfile",
- "schnellru",
- "serde",
- "serde_json",
- "sha2 0.11.0",
- "slotmap",
- "specs",
- "strum",
- "tokio",
- "tracing",
- "vek 0.17.2",
- "veloren-common",
- "veloren-common-base",
- "veloren-common-ecs",
- "veloren-common-net",
- "veloren-common-state",
- "veloren-common-systems",
- "veloren-network",
- "veloren-query-server",
- "veloren-rtsim",
- "veloren-server-agent",
- "veloren-world",
-]
-
-[[package]]
-name = "veloren-server-agent"
-version = "0.18.0"
-dependencies = [
- "itertools 0.14.0",
- "lazy_static",
- "rand 0.10.3",
- "specs",
- "tracing",
- "vek 0.17.2",
- "veloren-common",
- "veloren-common-base",
- "veloren-common-dynlib",
- "veloren-rtsim",
- "veloren-world",
-]
-
-[[package]]
-name = "veloren-server-cli"
-version = "0.18.0"
-dependencies = [
- "axum",
- "cansi",
- "chrono",
- "clap",
- "crossterm",
- "http-body-util",
- "hyper",
- "lazy_static",
- "mimalloc",
- "num_cpus",
- "prometheus",
- "rand 0.10.3",
- "ratatui",
- "ron",
- "serde",
- "shell-words",
- "signal-hook 0.4.5",
- "specs",
- "tokio",
- "tracing",
- "veloren-common",
- "veloren-common-base",
- "veloren-common-frontend",
- "veloren-common-net",
- "veloren-server",
- "veloren-server-agent",
- "veloren-world",
-]
-
-[[package]]
-name = "veloren-voxygen"
-version = "0.18.0"
-dependencies = [
- "backtrace",
- "bitflags 2.13.2",
- "bytemuck",
- "chrono",
- "chumsky",
- "clap",
- "conrod_core",
- "cpal",
- "criterion",
- "crossbeam-channel",
- "crossbeam-utils 0.8.23",
- "directories-next",
- "discord-sdk",
- "dispatch",
- "dot_vox",
- "egui",
- "egui-wgpu",
- "egui-winit",
- "enum-map",
- "euc",
- "gilrs",
- "glyph_brush",
- "guillotiere",
- "hashbrown 0.17.1",
- "iced_native",
- "image",
- "inline_tweak",
- "itertools 0.14.0",
- "kira",
- "lazy_static",
- "levenshtein",
- "mimalloc",
- "mumble-link",
- "native-dialog",
- "num 0.4.3",
- "num_cpus",
- "open",
- "ordered-float 5.5.0",
- "rand 0.10.3",
- "rand_chacha 0.10.0",
- "rayon",
- "regex",
- "ron",
- "serde",
- "serde_with",
- "sha2 0.11.0",
- "shaderc",
- "slab",
- "specs",
- "strum",
- "tokio",
- "tracing",
- "treeculler",
- "vek 0.17.2",
- "veloren-client",
- "veloren-client-i18n",
- "veloren-common",
- "veloren-common-base",
- "veloren-common-ecs",
- "veloren-common-frontend",
- "veloren-common-i18n",
- "veloren-common-net",
- "veloren-common-state",
- "veloren-common-systems",
- "veloren-server",
- "veloren-voxygen-anim",
- "veloren-voxygen-credentialstore",
- "veloren-voxygen-egui",
- "veloren-voxygen-i18n-helpers",
- "veloren-world",
- "wgpu",
- "wgpu-profiler",
- "window_clipboard",
- "winit",
- "winres",
-]
-
-[[package]]
-name = "veloren-voxygen-anim"
-version = "0.18.0"
-dependencies = [
- "bytemuck",
- "inline_tweak",
- "lazy_static",
- "vek 0.17.2",
- "veloren-common",
- "veloren-common-dynlib",
- "veloren-common-state",
-]
-
-[[package]]
-name = "veloren-voxygen-credentialstore"
-version = "0.18.0"
-dependencies = [
- "secret-service",
- "thiserror 2.0.21",
- "tokio",
-]
-
-[[package]]
-name = "veloren-voxygen-egui"
-version = "0.18.0"
-dependencies = [
- "egui",
- "egui-winit",
- "egui_plot",
- "lazy_static",
- "veloren-client",
- "veloren-common",
- "veloren-common-dynlib",
- "winit",
-]
-
-[[package]]
-name = "veloren-voxygen-i18n-helpers"
-version = "0.18.0"
-dependencies = [
- "rand 0.10.3",
- "tracing",
- "vek 0.17.2",
- "veloren-client-i18n",
- "veloren-common",
- "veloren-common-net",
-]
-
-[[package]]
-name = "veloren-world"
-version = "0.18.0"
-dependencies = [
- "arr_macro",
- "bincode",
- "bitvec",
- "clap",
- "criterion",
- "csv",
- "deflate",
- "delaunator",
- "enum-map",
- "enumset",
- "fallible-iterator 0.3.0",
- "flate2",
- "fxhash",
- "hashbrown 0.17.1",
- "image",
- "indicatif",
- "itertools 0.14.0",
- "kiddo",
- "lazy_static",
- "lz-fear",
- "minifb",
- "noise",
- "num 0.4.3",
- "num-traits",
- "ordered-float 5.5.0",
- "rand 0.10.3",
- "rand_chacha 0.10.0",
- "rayon",
- "ron",
- "rstar",
- "rusqlite",
- "serde",
- "sha2 0.11.0",
- "signal-hook 0.4.5",
- "strum",
- "svg_fmt",
- "tiny-skia 0.12.0",
- "tracing",
- "tracing-subscriber",
- "vek 0.17.2",
- "veloren-common",
- "veloren-common-base",
- "veloren-common-dynlib",
- "veloren-common-frontend",
- "veloren-common-net",
-]
-
-[[package]]
 name = "version-compare"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -10701,6 +10084,613 @@ dependencies = [
  "quote 1.0.47",
  "syn 3.0.6",
  "wiggle-generate",
+]
+
+[[package]]
+name = "wildbound-client"
+version = "0.18.0"
+dependencies = [
+ "async-channel",
+ "authc",
+ "byteorder",
+ "clap",
+ "hashbrown 0.17.1",
+ "hickory-resolver",
+ "image",
+ "num 0.4.3",
+ "quinn",
+ "rayon",
+ "ron",
+ "rustls",
+ "rustyline",
+ "serde",
+ "specs",
+ "tokio",
+ "tracing",
+ "vek 0.17.2",
+ "wildbound-client-i18n",
+ "wildbound-common",
+ "wildbound-common-base",
+ "wildbound-common-frontend",
+ "wildbound-common-i18n",
+ "wildbound-common-net",
+ "wildbound-common-state",
+ "wildbound-common-systems",
+ "wildbound-network",
+ "wildbound-voxygen-i18n-helpers",
+]
+
+[[package]]
+name = "wildbound-client-i18n"
+version = "0.18.0"
+dependencies = [
+ "clap",
+ "fluent",
+ "fluent-bundle",
+ "fluent-syntax",
+ "hashbrown 0.17.1",
+ "intl-memoizer",
+ "serde",
+ "tracing",
+ "unic-langid",
+ "wildbound-common-assets",
+ "wildbound-common-i18n",
+]
+
+[[package]]
+name = "wildbound-common"
+version = "0.18.0"
+dependencies = [
+ "ahash 0.8.12",
+ "approx 0.5.1",
+ "bitflags 2.13.2",
+ "chrono",
+ "chrono-tz",
+ "clap",
+ "criterion",
+ "crossbeam-utils 0.8.23",
+ "csv",
+ "dot_vox",
+ "enum-map",
+ "enumset",
+ "fxhash",
+ "hashbrown 0.17.1",
+ "indexmap 2.14.2",
+ "inline_tweak",
+ "itertools 0.14.0",
+ "kiddo",
+ "lazy_static",
+ "num-derive",
+ "num-traits",
+ "ordered-float 5.5.0",
+ "petgraph 0.8.3",
+ "rand 0.10.3",
+ "rand_chacha 0.10.0",
+ "rayon",
+ "regex",
+ "ron",
+ "roots",
+ "serde",
+ "serde_json",
+ "serde_repr",
+ "sha2 0.11.0",
+ "slab",
+ "slotmap",
+ "specs",
+ "spin_sleep",
+ "strum",
+ "thread-priority",
+ "tracing",
+ "tracing-subscriber",
+ "uuid",
+ "vek 0.17.2",
+ "wildbound-common-assets",
+ "wildbound-common-base",
+ "wildbound-common-i18n",
+]
+
+[[package]]
+name = "wildbound-common-assets"
+version = "0.18.0"
+dependencies = [
+ "assets_manager",
+ "dot_vox",
+ "hashbrown 0.17.1",
+ "image",
+ "lazy_static",
+ "ron",
+ "serde",
+ "tempfile",
+ "tracing",
+ "walkdir",
+ "wavefront",
+]
+
+[[package]]
+name = "wildbound-common-base"
+version = "0.18.0"
+dependencies = [
+ "directories-next",
+ "profiling",
+ "tracing",
+]
+
+[[package]]
+name = "wildbound-common-dynlib"
+version = "0.18.0"
+dependencies = [
+ "find_folder",
+ "libloading 0.9.0",
+ "notify 9.0.0",
+ "tracing",
+]
+
+[[package]]
+name = "wildbound-common-ecs"
+version = "0.18.0"
+dependencies = [
+ "float-cmp",
+ "specs",
+ "tracing",
+ "wildbound-common-base",
+]
+
+[[package]]
+name = "wildbound-common-frontend"
+version = "0.18.0"
+dependencies = [
+ "termcolor",
+ "tracing",
+ "tracing-appender",
+ "tracing-subscriber",
+ "tracing-tracy",
+ "wildbound-common-base",
+]
+
+[[package]]
+name = "wildbound-common-i18n"
+version = "0.18.0"
+dependencies = [
+ "hashbrown 0.17.1",
+ "rand 0.10.3",
+ "serde",
+]
+
+[[package]]
+name = "wildbound-common-net"
+version = "0.18.0"
+dependencies = [
+ "bincode",
+ "flate2",
+ "hashbrown 0.17.1",
+ "image",
+ "num-traits",
+ "serde",
+ "specs",
+ "sum_type",
+ "tracing",
+ "vek 0.17.2",
+ "wildbound-common",
+]
+
+[[package]]
+name = "wildbound-common-state"
+version = "0.18.0"
+dependencies = [
+ "async-trait",
+ "atomic_refcell",
+ "bincode",
+ "futures",
+ "hashbrown 0.17.1",
+ "hex",
+ "num_cpus",
+ "rayon",
+ "scopeguard",
+ "serde",
+ "sha2 0.11.0",
+ "specs",
+ "tar",
+ "thread-priority",
+ "timer-queue",
+ "tokio",
+ "toml 1.1.8+spec-1.1.0",
+ "tracing",
+ "vek 0.17.2",
+ "wasmtime",
+ "wasmtime-wasi",
+ "wildbound-common",
+ "wildbound-common-assets",
+ "wildbound-common-base",
+ "wildbound-common-ecs",
+ "wildbound-common-net",
+]
+
+[[package]]
+name = "wildbound-common-systems"
+version = "0.18.0"
+dependencies = [
+ "itertools 0.14.0",
+ "ordered-float 5.5.0",
+ "rand 0.10.3",
+ "rayon",
+ "specs",
+ "tracing",
+ "vek 0.17.2",
+ "wildbound-common",
+ "wildbound-common-base",
+ "wildbound-common-ecs",
+ "wildbound-common-net",
+ "wildbound-common-state",
+]
+
+[[package]]
+name = "wildbound-network"
+version = "0.3.0"
+dependencies = [
+ "async-channel",
+ "async-trait",
+ "bincode",
+ "bytes",
+ "clap",
+ "criterion",
+ "crossbeam-channel",
+ "futures-util",
+ "hashbrown 0.17.1",
+ "lazy_static",
+ "lz-fear",
+ "prometheus",
+ "prometheus-hyper",
+ "quinn",
+ "rand 0.10.3",
+ "rcgen",
+ "rustls",
+ "serde",
+ "shellexpand",
+ "socket2",
+ "tokio",
+ "tokio-stream",
+ "tracing",
+ "tracing-subscriber",
+ "wildbound-network-protocol",
+]
+
+[[package]]
+name = "wildbound-network-protocol"
+version = "0.6.1"
+dependencies = [
+ "async-channel",
+ "async-trait",
+ "bitflags 2.13.2",
+ "bytes",
+ "criterion",
+ "hashbrown 0.17.1",
+ "prometheus",
+ "rand 0.10.3",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "wildbound-query-server"
+version = "0.1.2"
+dependencies = [
+ "clap",
+ "protocol",
+ "rand 0.10.3",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "wildbound-rtsim"
+version = "0.18.0"
+dependencies = [
+ "anymap2",
+ "atomic_refcell",
+ "enum-map",
+ "fxhash",
+ "hashbrown 0.17.1",
+ "itertools 0.14.0",
+ "num-traits",
+ "once_cell",
+ "rand 0.10.3",
+ "rand_chacha 0.10.0",
+ "rayon",
+ "rmp-serde",
+ "serde",
+ "slotmap",
+ "specs",
+ "take-once",
+ "tracing",
+ "vek 0.17.2",
+ "wildbound-common",
+ "wildbound-world",
+]
+
+[[package]]
+name = "wildbound-server"
+version = "0.18.0"
+dependencies = [
+ "atomicwrites",
+ "authc",
+ "bincode",
+ "censor",
+ "chrono",
+ "chrono-tz",
+ "crossbeam-channel",
+ "drop_guard",
+ "enum-map",
+ "futures-util",
+ "hashbrown 0.17.1",
+ "humantime",
+ "itertools 0.14.0",
+ "lazy_static",
+ "noise",
+ "num_cpus",
+ "parking_lot",
+ "portpicker",
+ "postgres",
+ "prometheus",
+ "quinn",
+ "rand 0.10.3",
+ "rayon",
+ "refinery",
+ "ron",
+ "rusqlite",
+ "rustls",
+ "rustls-pemfile",
+ "schnellru",
+ "serde",
+ "serde_json",
+ "sha2 0.11.0",
+ "slotmap",
+ "specs",
+ "strum",
+ "tokio",
+ "tracing",
+ "vek 0.17.2",
+ "wildbound-common",
+ "wildbound-common-base",
+ "wildbound-common-ecs",
+ "wildbound-common-net",
+ "wildbound-common-state",
+ "wildbound-common-systems",
+ "wildbound-network",
+ "wildbound-query-server",
+ "wildbound-rtsim",
+ "wildbound-server-agent",
+ "wildbound-world",
+]
+
+[[package]]
+name = "wildbound-server-agent"
+version = "0.18.0"
+dependencies = [
+ "itertools 0.14.0",
+ "lazy_static",
+ "rand 0.10.3",
+ "specs",
+ "tracing",
+ "vek 0.17.2",
+ "wildbound-common",
+ "wildbound-common-base",
+ "wildbound-common-dynlib",
+ "wildbound-rtsim",
+ "wildbound-world",
+]
+
+[[package]]
+name = "wildbound-server-cli"
+version = "0.18.0"
+dependencies = [
+ "axum",
+ "cansi",
+ "chrono",
+ "clap",
+ "crossterm",
+ "http-body-util",
+ "hyper",
+ "lazy_static",
+ "mimalloc",
+ "num_cpus",
+ "prometheus",
+ "rand 0.10.3",
+ "ratatui",
+ "ron",
+ "serde",
+ "shell-words",
+ "signal-hook 0.4.5",
+ "specs",
+ "tokio",
+ "tracing",
+ "wildbound-common",
+ "wildbound-common-base",
+ "wildbound-common-frontend",
+ "wildbound-common-net",
+ "wildbound-server",
+ "wildbound-server-agent",
+ "wildbound-world",
+]
+
+[[package]]
+name = "wildbound-voxygen"
+version = "0.18.0"
+dependencies = [
+ "backtrace",
+ "bitflags 2.13.2",
+ "bytemuck",
+ "chrono",
+ "chumsky",
+ "clap",
+ "conrod_core",
+ "cpal",
+ "criterion",
+ "crossbeam-channel",
+ "crossbeam-utils 0.8.23",
+ "directories-next",
+ "discord-sdk",
+ "dispatch",
+ "dot_vox",
+ "egui",
+ "egui-wgpu",
+ "egui-winit",
+ "enum-map",
+ "euc",
+ "gilrs",
+ "glyph_brush",
+ "guillotiere",
+ "hashbrown 0.17.1",
+ "iced_native",
+ "image",
+ "inline_tweak",
+ "itertools 0.14.0",
+ "kira",
+ "lazy_static",
+ "levenshtein",
+ "mimalloc",
+ "mumble-link",
+ "native-dialog",
+ "num 0.4.3",
+ "num_cpus",
+ "open",
+ "ordered-float 5.5.0",
+ "rand 0.10.3",
+ "rand_chacha 0.10.0",
+ "rayon",
+ "regex",
+ "ron",
+ "serde",
+ "serde_with",
+ "sha2 0.11.0",
+ "shaderc",
+ "slab",
+ "specs",
+ "strum",
+ "tokio",
+ "tracing",
+ "treeculler",
+ "vek 0.17.2",
+ "wgpu",
+ "wgpu-profiler",
+ "wildbound-client",
+ "wildbound-client-i18n",
+ "wildbound-common",
+ "wildbound-common-base",
+ "wildbound-common-ecs",
+ "wildbound-common-frontend",
+ "wildbound-common-i18n",
+ "wildbound-common-net",
+ "wildbound-common-state",
+ "wildbound-common-systems",
+ "wildbound-server",
+ "wildbound-voxygen-anim",
+ "wildbound-voxygen-credentialstore",
+ "wildbound-voxygen-egui",
+ "wildbound-voxygen-i18n-helpers",
+ "wildbound-world",
+ "window_clipboard",
+ "winit",
+ "winres",
+]
+
+[[package]]
+name = "wildbound-voxygen-anim"
+version = "0.18.0"
+dependencies = [
+ "bytemuck",
+ "inline_tweak",
+ "lazy_static",
+ "vek 0.17.2",
+ "wildbound-common",
+ "wildbound-common-dynlib",
+ "wildbound-common-state",
+]
+
+[[package]]
+name = "wildbound-voxygen-credentialstore"
+version = "0.18.0"
+dependencies = [
+ "secret-service",
+ "thiserror 2.0.21",
+ "tokio",
+]
+
+[[package]]
+name = "wildbound-voxygen-egui"
+version = "0.18.0"
+dependencies = [
+ "egui",
+ "egui-winit",
+ "egui_plot",
+ "lazy_static",
+ "wildbound-client",
+ "wildbound-common",
+ "wildbound-common-dynlib",
+ "winit",
+]
+
+[[package]]
+name = "wildbound-voxygen-i18n-helpers"
+version = "0.18.0"
+dependencies = [
+ "rand 0.10.3",
+ "tracing",
+ "vek 0.17.2",
+ "wildbound-client-i18n",
+ "wildbound-common",
+ "wildbound-common-net",
+]
+
+[[package]]
+name = "wildbound-world"
+version = "0.18.0"
+dependencies = [
+ "arr_macro",
+ "bincode",
+ "bitvec",
+ "clap",
+ "criterion",
+ "csv",
+ "deflate",
+ "delaunator",
+ "enum-map",
+ "enumset",
+ "fallible-iterator 0.3.0",
+ "flate2",
+ "fxhash",
+ "hashbrown 0.17.1",
+ "image",
+ "indicatif",
+ "itertools 0.14.0",
+ "kiddo",
+ "lazy_static",
+ "lz-fear",
+ "minifb",
+ "noise",
+ "num 0.4.3",
+ "num-traits",
+ "ordered-float 5.5.0",
+ "rand 0.10.3",
+ "rand_chacha 0.10.0",
+ "rayon",
+ "ron",
+ "rstar",
+ "rusqlite",
+ "serde",
+ "sha2 0.11.0",
+ "signal-hook 0.4.5",
+ "strum",
+ "svg_fmt",
+ "tiny-skia 0.12.0",
+ "tracing",
+ "tracing-subscriber",
+ "vek 0.17.2",
+ "wildbound-common",
+ "wildbound-common-base",
+ "wildbound-common-dynlib",
+ "wildbound-common-frontend",
+ "wildbound-common-net",
 ]
 
 [[package]]

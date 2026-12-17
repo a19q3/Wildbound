@@ -15,3 +15,6 @@ assets/world/map/*.bin filter=lfs diff=lfs merge=lfs -text
 *.ron gitlab-language=rust
 /CHANGELOG.md merge=union
 * !text !filter !merge !diff
+
+# Preserve the exact whitespace of pinned third-party sources.
+vendor/** -whitespace linguist-vendored

@@ -245,6 +245,11 @@ pub fn default_water_color() -> Rgba<f32> { srgba_to_linear(Rgba::new(0.0, 0.18,
 
 widget_ids! {
     struct Ids {
+        orchard_paper,
+        orchard_tab,
+        orchard_stock,
+        orchard_route,
+        orchard_prompt,
         // Crosshair
         crosshair_inner,
         crosshair_outer,
@@ -1524,7 +1529,7 @@ impl Hud {
         self.pulse += dt.as_secs_f32();
         // FPS
         let fps = global_state.clock.stats().average_tps;
-        let version = format!("Veloren {}", *common::util::DISPLAY_VERSION);
+        let version = format!("Wildbound {}", *common::util::DISPLAY_VERSION);
         let i18n = &global_state.i18n.read();
 
         if self.show.ingame {
@@ -1626,6 +1631,74 @@ impl Hud {
                     .color(TEXT_COLOR)
                     .mid_top_with_margin_on(ui_widgets.window, 2.0)
                     .set(self.ids.version, ui_widgets);
+
+                if let Some(stock) = client.orun
+                    && !self.show.map
+                    && !self.show.bag
+                {
+                    let ink = Color::Rgba(0.125, 0.204, 0.224, 1.0);
+                    let paper = Color::Rgba(0.953, 0.914, 0.808, 0.97);
+                    let status = if stock.felled {
+                        "orun-cleared"
+                    } else {
+                        "orun-standing"
+                    };
+                    let title = i18n.get_msg_ctx(
+                        "orun-store",
+                        &i18n::fluent_args! {"logs"=>stock.logs as i32},
+                    );
+                    let distance = stock
+                        .route_mm
+                        .map(|mm| format!("  /  {:.1} m", mm as f32 / 1000.))
+                        .unwrap_or_default();
+                    let line = format!(
+                        "{}{}  ·  r{}",
+                        i18n.get_msg(status),
+                        distance,
+                        stock.revision
+                    );
+                    Rectangle::fill([224., 52.])
+                        .color(paper)
+                        .mid_top_with_margin_on(ui_widgets.window, 24.)
+                        .set(self.ids.orchard_paper, ui_widgets);
+                    Rectangle::fill([5., 52.])
+                        .rgba(0.72, 0.37, 0.26, 1.)
+                        .top_left_of(self.ids.orchard_paper)
+                        .graphics_for(self.ids.orchard_paper)
+                        .set(self.ids.orchard_tab, ui_widgets);
+                    Text::new(&title)
+                        .font_id(self.fonts.cyri.conrod_id)
+                        .font_size(self.fonts.cyri.scale(15))
+                        .color(ink)
+                        .top_left_with_margins_on(self.ids.orchard_paper, 6., 15.)
+                        .graphics_for(self.ids.orchard_paper)
+                        .set(self.ids.orchard_stock, ui_widgets);
+                    Text::new(&line)
+                        .font_id(self.fonts.cyri.conrod_id)
+                        .font_size(self.fonts.cyri.scale(13))
+                        .color(ink)
+                        .top_left_with_margins_on(self.ids.orchard_paper, 28., 15.)
+                        .graphics_for(self.ids.orchard_paper)
+                        .set(self.ids.orchard_route, ui_widgets);
+                    if !stock.felled
+                        && client.at_orchard()
+                        && let Some(key) = global_state
+                            .settings
+                            .controls
+                            .get_binding(GameInput::Interact)
+                    {
+                        let prompt = i18n.get_msg_ctx(
+                            "orun-chop",
+                            &i18n::fluent_args! {"key"=>key.display_string()},
+                        );
+                        Text::new(&prompt)
+                            .font_id(self.fonts.cyri.conrod_id)
+                            .font_size(self.fonts.cyri.scale(19))
+                            .color(paper)
+                            .down_from(self.ids.orchard_paper, 8.)
+                            .set(self.ids.orchard_prompt, ui_widgets);
+                    }
+                }
 
                 // Death Frame
                 if health.is_dead {
@@ -5747,7 +5820,7 @@ fn air_velocity(fluid: Option<comp::Fluid>) -> String {
 ///
 /// # Examples
 /// ```
-/// use veloren_voxygen::hud::multiplier_to_percentage;
+/// use wildbound_voxygen::hud::multiplier_to_percentage;
 ///
 /// let positive = multiplier_to_percentage(1.05);
 /// assert!((positive - 5.0).abs() < 0.0001);

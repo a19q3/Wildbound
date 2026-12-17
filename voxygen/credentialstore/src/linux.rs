@@ -3,7 +3,7 @@ use secret_service::{EncryptionType, SecretService as Provider};
 use std::{collections::HashMap, sync::Arc};
 use tokio::sync::{Mutex, MutexGuard};
 
-const TITLE: &str = "Veloren";
+const TITLE: &str = "Wildbound";
 const APPLICATION: &str = "application";
 const AUTH_SERVER: &str = "auth_server";
 const USERNAME: &str = "username";

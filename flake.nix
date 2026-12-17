@@ -1,5 +1,5 @@
 {
-  description = "Flake providing Veloren, a multiplayer voxel RPG written in Rust.";
+  description = "Flake providing Wildbound, a multiplayer voxel RPG written in Rust.";
 
   inputs = {
     nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";
@@ -55,7 +55,7 @@
         lib.all (n: ! (lib.hasPrefix n _path)) pathsToIgnore;
     in
       builtins.path {
-        name = "veloren-source";
+        name = "wildbound-source";
         path = toString ./.;
         # filter out unnecessary paths
         filter = ignorePaths;
@@ -89,7 +89,7 @@
             false
           fi
         '';
-        assets = pkgs.runCommand "veloren-assets" {} ''
+        assets = pkgs.runCommand "wildbound-assets" {} ''
           mkdir $out
           ln -sf ${./assets} $out/assets
           ${checkIfLfsIsSetup "$out/assets/voxygen/background/bg_main.jpg"}
@@ -109,45 +109,45 @@
           ''
             cp -rs --no-preserve=mode,ownership ${old} $out
             wrapProgram $out/bin/* \
-              --set VELOREN_ASSETS ${assets} \
-              --set VELOREN_GIT_VERSION "${git.version}" \
+              --set WILDBOUND_ASSETS ${assets} \
+              --set WILDBOUND_GIT_VERSION "${git.version}" \
           '';
-        veloren-common-env = {
+        wildbound-common-env = {
           # We don't add in any information here because otherwise anything
           # that depends on common will be recompiled. We will set these in
           # our wrapper instead.
-          VELOREN_GIT_VERSION = "/0/0";
-          VELOREN_USERDATA_STRATEGY = "system";
+          WILDBOUND_GIT_VERSION = "/0/0";
+          WILDBOUND_USERDATA_STRATEGY = "system";
         };
-        voxygenOut = config.nci.outputs."veloren-voxygen";
-        serverCliOut = config.nci.outputs."veloren-server-cli";
+        voxygenOut = config.nci.outputs."wildbound-voxygen";
+        serverCliOut = config.nci.outputs."wildbound-server-cli";
       in {
-        packages.veloren-voxygen = wrapWithAssets voxygenOut.packages.release;
-        packages.veloren-voxygen-dev = wrapWithAssets voxygenOut.packages.dev;
-        packages.veloren-voxygen-tlto = wrapWithAssets voxygenOut.packages.release-thinlto;
-        packages.veloren-server-cli = wrapWithAssets serverCliOut.packages.release;
-        packages.veloren-server-cli-dev = wrapWithAssets serverCliOut.packages.dev;
-        packages.veloren-server-cli-tlto = wrapWithAssets serverCliOut.packages.release-thinlto;
-        packages.default = config.packages."veloren-voxygen";
+        packages.wildbound-voxygen = wrapWithAssets voxygenOut.packages.release;
+        packages.wildbound-voxygen-dev = wrapWithAssets voxygenOut.packages.dev;
+        packages.wildbound-voxygen-tlto = wrapWithAssets voxygenOut.packages.release-thinlto;
+        packages.wildbound-server-cli = wrapWithAssets serverCliOut.packages.release;
+        packages.wildbound-server-cli-dev = wrapWithAssets serverCliOut.packages.dev;
+        packages.wildbound-server-cli-tlto = wrapWithAssets serverCliOut.packages.release-thinlto;
+        packages.default = config.packages."wildbound-voxygen";
 
-        devShells.default = config.nci.outputs."veloren".devShell.overrideAttrs (old: {
-          VELOREN_ASSETS = "";
+        devShells.default = config.nci.outputs."wildbound".devShell.overrideAttrs (old: {
+          WILDBOUND_ASSETS = "";
           shellHook = ''
             ${checkIfLfsIsSetup "$PWD/assets/voxygen/background/bg_main.jpg"}
             if [ $? -ne 0 ]; then
               exit 1
             fi
-            export VELOREN_ASSETS="$PWD/assets"
-            export VELOREN_GIT_VERSION="${git.version}"
+            export WILDBOUND_ASSETS="$PWD/assets"
+            export WILDBOUND_GIT_VERSION="${git.version}"
           '';
         });
         nci.toolchains.mkShell = pkgs: (config.nci.toolchains.mkBuild pkgs).override {extensions = ["rust-src"];};
 
-        nci.projects."veloren" = {
+        nci.projects."wildbound" = {
           export = false;
           path = filteredSource;
         };
-        nci.crates."veloren-server-cli" = rec {
+        nci.crates."wildbound-server-cli" = rec {
           profiles = {
             release.features = ["default-publish"];
             release.runTests = false;
@@ -159,10 +159,10 @@
           depsDrvConfig.mkDerivation.nativeBuildInputs = [pkgs.mold];
           drvConfig = {
             mkDerivation = depsDrvConfig.mkDerivation;
-            env = veloren-common-env;
+            env = wildbound-common-env;
           };
         };
-        nci.crates."veloren-voxygen" = rec {
+        nci.crates."wildbound-voxygen" = rec {
           profiles = {
             release.features = ["default-publish"];
             release.runTests = false;
@@ -189,7 +189,7 @@
           ];
           depsDrvConfig = {
             env =
-              veloren-common-env
+              wildbound-common-env
               // {
                 SHADERC_LIB_DIR = "${pkgs.shaderc.lib}/lib";
               };
@@ -226,7 +226,7 @@
                   voxygen/src/audio/soundcache.rs
                 '';
               };
-            rust-crane.buildFlags = ["--bin=veloren-voxygen"];
+            rust-crane.buildFlags = ["--bin=wildbound"];
           };
         };
 

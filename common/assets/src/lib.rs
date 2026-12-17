@@ -49,7 +49,7 @@ pub trait AssetExt: Sized + Send + Sync + 'static {
     /// Function used to load assets from the filesystem or the cache.
     /// Example usage:
     /// ```no_run
-    /// use veloren_common_assets::{AssetExt, Image};
+    /// use wildbound_common_assets::{AssetExt, Image};
     ///
     /// let my_image = Image::load("core.ui.backgrounds.city").unwrap();
     /// ```
@@ -74,7 +74,7 @@ pub trait AssetExt: Sized + Send + Sync + 'static {
     /// Function used to load essential assets from the filesystem or the cache.
     /// It will panic if the asset is not found. Example usage:
     /// ```no_run
-    /// use veloren_common_assets::{AssetExt, Image};
+    /// use wildbound_common_assets::{AssetExt, Image};
     ///
     /// let my_image = Image::load_expect("core.ui.backgrounds.city");
     /// ```
@@ -342,8 +342,8 @@ lazy_static! {
 
         // Note: Ordering matters here!
 
-        // 1. VELOREN_ASSETS environment variable
-        if let Ok(var) = std::env::var("VELOREN_ASSETS") {
+        // 1. WILDBOUND_ASSETS environment variable
+        if let Ok(var) = std::env::var("WILDBOUND_ASSETS") {
             paths.push(var.into());
         }
 
@@ -362,18 +362,18 @@ lazy_static! {
         #[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))]
         {
             if let Ok(result) = std::env::var("XDG_DATA_HOME") {
-                paths.push(format!("{}/veloren/", result).into());
+                paths.push(format!("{}/wildbound/", result).into());
             } else if let Ok(result) = std::env::var("HOME") {
-                paths.push(format!("{}/.local/share/veloren/", result).into());
+                paths.push(format!("{}/.local/share/wildbound/", result).into());
             }
 
             if let Ok(result) = std::env::var("XDG_DATA_DIRS") {
-                result.split(':').for_each(|x| paths.push(format!("{}/veloren/", x).into()));
+                result.split(':').for_each(|x| paths.push(format!("{}/wildbound/", x).into()));
             } else {
                 // Fallback
                 let fallback_paths = vec!["/usr/local/share", "/usr/share"];
                 for fallback_path in fallback_paths {
-                    paths.push(format!("{}/veloren/", fallback_path).into());
+                    paths.push(format!("{}/wildbound/", fallback_path).into());
                 }
             }
         }

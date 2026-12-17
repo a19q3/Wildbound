@@ -216,7 +216,7 @@ impl assets::Asset for Language {
 
         // NOTE:
         // Basically a hack, but conrod can't use isolation marks yet.
-        // Veloren Issue 1649
+        // Wildbound Issue 1649
         bundle.set_use_isolating(false);
 
         // Add a universal fallback-ish font, that's supposed to cover all
@@ -238,7 +238,7 @@ impl assets::Asset for Language {
     }
 }
 
-/// The central data structure to handle localization in Veloren
+/// The central data structure to handle localization in Wildbound
 // inherit Copy + Clone from AssetHandle (what?)
 #[derive(Copy, Clone)]
 pub struct LocalizationHandle {
@@ -249,7 +249,7 @@ pub struct LocalizationHandle {
 }
 
 /// Read [`LocalizationGuard`]
-// arbitrary choice to minimize changing all of veloren
+// arbitrary choice to minimize changing all of wildbound
 pub type Localization = LocalizationGuard;
 
 /// RAII guard returned from [`LocalizationHandle::read()`], resembles
