@@ -41,6 +41,14 @@ Run `./wildbound/play relief` for a small offline terrain study. It passes three
 
 Run `cargo run --locked -p wildbound-world --example world_generate_time` for the full native reference. Orun terrain version 5 uses a seeded Ancient in the native 1,024 × 1,024 simulation grid. The seven-site district meets its first rib at the inlet. The native reference and the small offline studies remain separate. Run [the perimeter test](wildbound/Orun.md#the-orun-inlet) to compare a new campaign with its relief cache.
 
+### Compare Orun, Iria and their hypothetical offspring
+
+Run `./wildbound/play family` on Linux with an X11 display and Vulkan. Open `target/orun-evidence/family/index.html` to switch all three panels between Voxygen, elevation, drainage and habitats. Select a panel to enlarge it. The directory also contains the individual images, metrics, native cell CSVs and north-up 16-bit heightmaps. Decode a height sample as `(value - 32768) / 10` metres above sea level.
+
+The studies hold the terrain, climate and ecology seeds fixed. Each uses 256 × 256 cells at 32 m, 15 erosion steps and a shared deformation field. The juvenile takes the spine and first rib from Orun and the shell, plate spacing and thermal potential from Iria. The generator applies shell stiffness to uplift after native height ranking. Joint heat influences temperature and humidity before biome selection. The study adds local folds and omits the district stamp. The live campaign retains its approved surface. The family profiles have no playable breeding or room entry point.
+
+The offline camera draws the native LOD mesh with the simulation's colour, altitude and horizon textures. All views use the same lens, position, time of day and Voxygen postprocessing. The distant voxel effect is off. The capture does not load local chunks, characters or sites. For a CPU-only check, run `cargo test --locked -p wildbound-world --lib sim::ancient::family:: -- --nocapture`. It compares 115 ridge cross sections after erosion, tests slope and moisture, and checks all three cache round trips and cross-profile rejection.
+
 ### Orun exchange rules
 
 Solo and private rooms share the same server rules. A native trade request gets a reason and closes any stale exchange window. Existing offers refer to inventory slots, so declining releases them without moving or minting items. The desktop keeps old binding IDs readable and frees the key or controller button. Group invites, personal equipment, crafting and the separate campaign ledger remain available.

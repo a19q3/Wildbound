@@ -24,6 +24,13 @@ case "${1:-}" in
     export ORUN_RELIEF_DIR="$PWD/target/orun-evidence/relief"
     export WILDBOUND_STARTUP_TRACE=1
     exec cargo test --locked -p wildbound-world --lib sim::ancient:: -- --nocapture ;;
+ family)
+    export ORUN_SURVEY_DIR="$PWD/target/orun-evidence/family"
+    export WGPU_BACKEND=vulkan
+    cargo test --locked -p wildbound-world --lib sim::ancient::family:: -- --nocapture
+    cargo test --locked -p wildbound-voxygen --no-default-features --features simd,singleplayer,shaderc-from-source \
+      --lib scene::lod::survey::photograph_family -- --exact --ignored --nocapture
+    exec python3 -B wildbound/survey.py "$ORUN_SURVEY_DIR" ;;
  startup)
     ./wildbound/play build
     exec python3 -B wildbound/startup.py ;;
@@ -77,5 +84,5 @@ RON
       printf '(graphics: (terrain_view_distance: 5, entity_view_distance: 5))\n' >"$cfg"
     fi
     exec "$bin/wildbound" --server 127.0.0.1:24114 ;;
- *) echo 'Usage: wildbound/play {build|probe|walk|relief|startup|crossing|account|solo|server|host|visitor}' >&2; exit 2 ;;
+ *) echo 'Usage: wildbound/play {build|probe|walk|relief|family|startup|crossing|account|solo|server|host|visitor}' >&2; exit 2 ;;
 esac

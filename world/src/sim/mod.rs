@@ -1357,7 +1357,12 @@ impl WorldSim {
             // u = 2e-4: low (low example in Yuan; known that lagoons etc. may have u ~
             // 0.05). u = 0: low (plateau [fan, altitude = 0.0])
 
-            height.mul(max_erosion_per_delta_t)
+            let uplift = height.mul(max_erosion_per_delta_t);
+            match plan.map(|plan| plan.shape) {
+                Some(ancient::Shape::Study(specimen)) =>
+                    uplift * specimen.uplift(uniform_idx_as_vec2(map_size_lg, posi)),
+                _ => uplift,
+            }
         };
         let alt_func = |posi| {
             if is_ocean_fn(posi) {
@@ -1738,7 +1743,7 @@ impl WorldSim {
 
         let chunks = (0..map_size_lg.chunks_len())
             .into_par_iter()
-            .map(|i| SimChunk::generate(map_size_lg, i, &gen_ctx, &gen_cdf, plan.is_some()))
+            .map(|i| SimChunk::generate(map_size_lg, i, &gen_ctx, &gen_cdf, plan))
             .collect::<Vec<_>>();
 
         let mut this = Self {
@@ -2597,7 +2602,7 @@ impl SimChunk {
         posi: usize,
         gen_ctx: &GenCtx,
         gen_cdf: &GenCdf,
-        stable_surface: bool,
+        plan: Option<&ancient::Plan>,
     ) -> Self {
         let pos = uniform_idx_as_vec2(map_size_lg, posi);
         let wposf = (pos * TerrainChunkSize::RECT_SIZE.map(|e| e as i32)).map(|e| e as f64);
@@ -2653,6 +2658,11 @@ impl SimChunk {
                     .max(0.0)
                     .div(1.0 - CONFIG.tropical_temp))
             .max(0.0);
+
+        let (temp, humidity) = match plan.map(|plan| plan.shape) {
+            Some(ancient::Shape::Study(specimen)) => specimen.climate(pos, temp, humidity),
+            _ => (temp, humidity),
+        };
 
         let mut alt = CONFIG.sea_level.add(alt_pre);
         let basement = CONFIG.sea_level.add(basement_pre);
@@ -2752,7 +2762,7 @@ impl SimChunk {
             // Native dunes and root mounds depend on climate and tree density.
             // A body plan keeps those mutable fields out of permanent elevations.
             // Rivers must also keep their downhill gradient.
-            if stable_surface || river.near_water() {
+            if plan.is_some() || river.near_water() {
                 alt
             } else {
                 // Sand dunes (formed over a short period of time, so we don't care about erosion sim)

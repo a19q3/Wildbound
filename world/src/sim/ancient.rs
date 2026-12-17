@@ -1,4 +1,5 @@
 //! Seeded native WorldSim relief for Orun and its offline sibling fixtures.
+pub mod family;
 use super::{FileOpts, GenCtx, GenOpts, ModernMap, WorldFile, WorldOpts, WorldSim};
 use noise::Seedable;
 use rayon::ThreadPool;
@@ -16,6 +17,7 @@ pub enum Shape {
     Long,
     Broad,
     Orun,
+    Study(family::Specimen),
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -40,41 +42,7 @@ impl Plan {
     // centreline. Permeable joints run between them. Native local variation
     // feeds the same ocean, uplift, erosion and drainage passes as before.
     pub(super) fn relief(&self, key: Vec2<i32>, natural: f64) -> f64 {
-        let side = if self.is_orun() { 1024 } else { SIDE };
-        let p = (key.map(f64::from) + 0.5) * (2.0 / side as f64) - 1.0;
-        let (width, length, ribs, bend) = match self.shape {
-            Shape::Long => (0.51, 0.82, 8., 0.08),
-            Shape::Orun => (0.67, 0.88, 17., 0.07),
-            Shape::Broad => (0.75, 0.71, 5., -0.05),
-        };
-        let along = p.y / length;
-        let x = p.x - bend * (along * 3.).sin();
-        let flank = (x / width).abs();
-        let shell = 1.0 - along * along - flank * flank;
-        // Local detail tapers over the outer shelf. The coastline is a
-        // zero crossing of the body field, independent of the map edges.
-        let shelf = ((shell + 0.28) / 0.32).clamp(0., 1.);
-        let spine = (-12.0 * flank * flank).exp();
-        let joint = ((along - 0.15 * flank * flank + 0.11 * x) * ribs * 0.5 + 0.5).rem_euclid(1.);
-        let rib = (std::f64::consts::PI * joint).sin().powi(4);
-        let seam = (-150.0 * joint.min(1.0 - joint).powi(2)).exp();
-        let core = 0.29 * shell.clamp(-1., 1.)
-            + shell.clamp(0., 1.) * (0.23 * spine + 0.12 * rib - 0.10 * seam)
-            + shelf * 0.27 * natural;
-        if !self.is_orun() {
-            return core;
-        }
-
-        // The first rib reaches the inlet at chunk (40, 40). Its watershed
-        // widens inland and joins the spine, with noise before erosion.
-        let along = (key.x + key.y - 80) as f64;
-        let cross = (key.x - key.y) as f64;
-        let width = 18. + along.max(0.) * 0.24;
-        let bank = 1. - (cross / width).powi(2);
-        let height = (along * 0.0016).clamp(-0.12, 0.26);
-        let rib =
-            height - (1. - bank) * (0.06 + height.max(0.)) + 0.12 * bank.clamp(0., 1.) * natural;
-        core.max(rib - ((along - 825.).max(0.) / 260.).powi(2))
+        family::relief(self.shape, key, natural)
     }
 
     pub(super) fn seed_habitat(&self, context: &mut GenCtx) {
@@ -89,6 +57,9 @@ impl Plan {
     }
 
     fn options(&self) -> GenOpts {
+        if let Shape::Study(_) = self.shape {
+            return family::Specimen::options();
+        }
         if self.is_orun() {
             return GenOpts {
                 erosion_quality: 0.05,
@@ -111,6 +82,9 @@ impl Plan {
             Shape::Long => 1,
             Shape::Broad => 2,
             Shape::Orun => 3,
+            Shape::Study(family::Specimen::Orun) => 4,
+            Shape::Study(family::Specimen::Iria) => 5,
+            Shape::Study(family::Specimen::Juvenile) => 6,
         };
         Sha256::new()
             .chain_update(b"wildbound/relief")

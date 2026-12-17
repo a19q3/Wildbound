@@ -1,3 +1,6 @@
+#[cfg(all(test, target_os = "linux"))]
+mod survey;
+
 use crate::{
     render::{
         CullingMode, FirstPassDrawer, Instances, LodObjectInstance, LodObjectVertex,
