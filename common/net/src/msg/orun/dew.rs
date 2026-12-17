@@ -30,6 +30,9 @@ pub struct Dew {
     pub spills: u32,
     pub sequence: i64,
     pub dry_in: u16,
+    /// One kit at the herb beds. None means it is still packed.
+    #[serde(default)]
+    pub cistern: Option<u8>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -46,6 +49,8 @@ pub enum Decision {
     Irrigate,
     Rest,
     Declined,
+    Installed,
+    Packed,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -54,7 +59,16 @@ pub struct Talk {
     pub individual: Uuid,
     pub epoch: i64,
     pub sequence: i64,
+    /// An explicit desired state prevents two retries from toggling the kit.
+    #[serde(default)]
+    pub install: Option<bool>,
 }
+
+pub const CAPACITY: u8 = 4;
+
+pub fn tap() -> Vec3<f32> { common::orun::feet(Vec3::new(117, 402, 24)) + Vec3::unit_z() * 0.3 }
+
+pub fn by_tap(pos: Vec3<f32>) -> bool { pos.distance(tap()) <= 2.45 }
 
 impl Dew {
     pub fn can_handle(self, actor: Uuid) -> bool {

@@ -157,6 +157,7 @@ fn photograph_dewgullet() {
                 spills: 0,
                 sequence: 0,
                 dry_in: 0,
+                cistern: None,
             };
             StudyFrame {
                 animal,
@@ -180,6 +181,9 @@ fn photograph_dewgullet() {
         ("11-dry", garden),
         ("12-watered", garden),
         ("13-dusk", Vec3::new(-1.65, -2.25, 1.35)),
+        ("14-empty", Vec3::new(4., -6., 7.)),
+        ("15-full", Vec3::new(4., -6., 7.)),
+        ("16-release", Vec3::new(4., -6., 7.)),
     ];
     assert_eq!(records.len(), cameras.len());
     for ((name, eye), (tick, hour, animal, state)) in cameras.into_iter().zip(records) {
@@ -187,6 +191,7 @@ fn photograph_dewgullet() {
         let anchor = match name {
             "09-bare" | "10-tread" => common::orun::feet(common::orun::PLANK) + Vec3::new(-0.5,0.,0.86),
             "11-dry" | "12-watered" => common::orun::feet(Vec3::new(115, 398, 24)),
+            "14-empty" | "15-full" | "16-release" => common::orun::feet(Vec3::new(117, 401, 24)),
             _ => animal.pos,
         };
         let focus = anchor.map(f32::floor);
@@ -307,6 +312,9 @@ fn study(
                 let k = key + Vec2::new(x, y);
                 let mut chunk = grid.remove(k).unwrap();
                 district::restore(k, Arc::make_mut(&mut chunk), overlay);
+                if let Some(f) = frame && k == world::orun_cistern::key() {
+                    world::orun_cistern::restore(Arc::make_mut(&mut chunk), f.animal.cistern);
+                }
                 if let Some(plate) = plate
                     && k == world::orun_plate::key()
                 {

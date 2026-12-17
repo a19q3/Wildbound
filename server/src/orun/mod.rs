@@ -193,6 +193,16 @@ impl Session {
         })
     }
 
+    fn project_dew(&mut self, dew: Dew, state: &State) {
+        if self.dew.map(|old| old.cistern) != Some(dew.cistern)
+            && state.terrain().contains_key_real(world::orun_cistern::key()) {
+            for (pos, block) in world::orun_cistern::cells(dew.cistern) {
+                state.set_block(pos, block);
+            }
+        }
+        self.dew = Some(dew);
+    }
+
     fn project_pump(&mut self, pump: Pulse, state: &State) {
         if self.pump.colony.event != pump.colony.event
             && state.terrain().contains_key_real(world::orun_plate::key())
@@ -417,7 +427,10 @@ impl Room {
             return;
         }
         r.dew_dt = (r.dew_dt + dt).min(Duration::from_millis(200));
-        if r.jobs.try_send(Job::Dew(r.state.epoch, r.dew_dt, night, r.nearest_carrier)).is_ok() {
+        // A warm reconnect can retain both the epoch and a distant wake
+        // tick, but the new session has no pose to measure distance from.
+        let nearest = if r.dew.is_some() { r.nearest_carrier } else { Some(0.) };
+        if r.jobs.try_send(Job::Dew(r.state.epoch, r.dew_dt, night, nearest)).is_ok() {
             r.dew_dt = Duration::ZERO;
         }
     }
@@ -437,14 +450,19 @@ impl Room {
         let Some(dew) = r.dew else {
             return;
         };
+        let (near, target) = if request.install.is_some() {
+            use common_net::msg::orun::dew::{by_tap, tap};
+            (r.host == actor && dew.owner.is_some() && by_tap(pos), tap())
+        } else {
+            (dew.can_handle(actor) && dew.nearby(pos), dew.pos + Vec3::unit_z() * 0.8)
+        };
         let eligible = request.epoch == r.state.epoch
             && request.sequence == dew.sequence
-            && dew.can_handle(actor)
-            && dew.nearby(pos)
-            && terrain.contains_key_real(dew.pos.xy().map(|v| v.floor() as i32).wpos_to_cpos())
+            && near
+            && terrain.contains_key_real(target.xy().map(|v| v.floor() as i32).wpos_to_cpos())
             && matches!(
                 terrain
-                    .ray(pos + Vec3::unit_z(), dew.pos + Vec3::unit_z() * 0.8)
+                    .ray(pos + Vec3::unit_z(), target)
                     .until(Block::is_solid)
                     .cast()
                     .1,
@@ -486,6 +504,9 @@ impl Room {
     }
 
     pub(crate) fn restore_plate(&self, key: vek::Vec2<i32>, chunk: &mut TerrainChunk) {
+        if key == world::orun_cistern::key() && let Some(r) = &self.0 {
+            world::orun_cistern::restore(chunk, r.dew.and_then(|d| d.cistern));
+        }
         if key == world::orun_plate::key() && let Some(r) = &self.0 {
             world::orun_plate::restore(chunk, r.pump.plate);
             use common::vol::WriteVol;
@@ -649,14 +670,14 @@ impl Room {
                 Ok(Completion::Talk(entity,actor,reply,changed)) => {
                     if let Some((snapshot,dew)) = changed && snapshot.epoch == r.state.epoch {
                         r.project(snapshot,state,tick);
-                        r.dew = Some(dew);
+                        r.project_dew(dew, state);
                     }
                     r.carrier_replies.push((entity,actor,reply));
                 },
                 Ok(Completion::Dew(snapshot, dew)) => {
                     if snapshot.epoch == r.state.epoch {
                         r.project(snapshot, state, tick);
-                        r.dew = Some(dew);
+                        r.project_dew(dew, state);
                     }
                 },
                 Ok(Completion::Pump(snapshot, pump)) => {

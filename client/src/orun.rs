@@ -338,6 +338,10 @@ impl Client {
         })
     }
 
+    pub fn at_cistern(&self) -> bool {
+        self.orun.is_some() && self.position().is_some_and(common_net::msg::orun::dew::by_tap)
+    }
+
     pub fn at_plate(&self) -> bool {
         self.orun.is_some() && self.position().is_some_and(|p| {
             (p + Vec3::unit_z()).distance(pump::plate()) <= pump::REACH
@@ -452,14 +456,21 @@ impl Client {
         let Some(snapshot) = self.orun else {
             return false;
         };
+        let sneak = self.current::<CharacterState>().is_some_and(|s| s.is_stealthy());
+        let at_tap = self.at_cistern();
         if let Some(dew) = self.dewgullet()
-            && self.handle_dew(dew)
-            && (!dew.working
-                || self
-                    .current::<CharacterState>()
-                    .is_some_and(|s| s.is_stealthy()))
+            && (at_tap || (self.handle_dew(dew) && (!dew.working || sneak)))
         {
+            let install = if at_tap {
+                if !self.orun_is_host || dew.owner.is_none() { return true; }
+                match (dew.cistern, sneak) {
+                    (None, false) => Some(true),
+                    (Some(0), true) => Some(false),
+                    _ => return true,
+                }
+            } else { None };
             let talk = Talk {
+                install,
                 id: common::uuid::Uuid::new_v4(),
                 individual: dew.individual,
                 epoch: snapshot.epoch,
@@ -669,6 +680,7 @@ mod tests {
         let now = Instant::now();
         let open = || Journal::open(root.path(), &profile, actor, now).unwrap();
         let talk = Talk {
+            install: None,
             id: Uuid::new_v4(),
             individual: Uuid::new_v4(),
             epoch: 7,

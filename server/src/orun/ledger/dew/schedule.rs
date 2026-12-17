@@ -57,7 +57,7 @@ impl Carrier {
         cap
     }
 
-    fn settle(&mut self) -> Result<()> {
+    pub(super) fn settle(&mut self) -> Result<()> {
         if self.clock.tick != self.clock.resolved {
             let mut old = self.clock.input.ok_or("missing carrier clock input")?;
             let action = self.action;
@@ -216,6 +216,44 @@ mod tests {
     }
 
     #[test]
+    fn every_night_withdrawal_respects_the_jug_and_measured_reserve() {
+        for carried in 0..=2 {
+            for stored in 0..=4 {
+                for diverted in [false, true] {
+                    let mut s = trial();
+                    s.jug.carried = carried;
+                    s.diverted = diverted;
+                    s.crop_flow = if diverted { 2 } else { 0 };
+                    let mut c = Carrier {
+                        owner: Some(Uuid::new_v4()),
+                        action: Home,
+                        cistern: Some(stored),
+                        ..Default::default()
+                    };
+                    let lower = i16::from(diverted && carried < 2);
+                    c.step(&mut s, DT, true);
+                    let expected = (i16::from(stored) + lower).min(2 - carried);
+                    assert_eq!((s.jug.carried, s.jug.watered), (carried, expected));
+                    let remaining = c.cistern.unwrap();
+                    assert_eq!(i16::from(stored - remaining) + lower, expected);
+                    assert!(c.step(&mut s, DT, true).is_none());
+                    assert_eq!(c.cistern, Some(remaining));
+                    let mut chunk =
+                        world::orun::generate(world::orun_cistern::key(), Default::default())
+                            .unwrap();
+                    world::orun_cistern::restore(&mut chunk, c.cistern);
+                    use common::{terrain::CoordinateConversions, vol::ReadVol};
+                    let origin = world::orun_cistern::key().cpos_to_wpos().with_z(0);
+                    let n = world::orun_cistern::cells(c.cistern)
+                        .filter(|(p, _)| chunk.get(*p - origin).unwrap().kind().is_liquid())
+                        .count();
+                    assert_eq!(n, usize::from(remaining));
+                }
+            }
+        }
+    }
+
+    #[test]
     fn compare_live_unloaded_and_two_alternating_observers() -> Result<()> {
         let founder = Carrier::default();
         let owner = Uuid::new_v4();
@@ -304,8 +342,8 @@ mod tests {
             }
             timings.sort_unstable();
             println!(
-                "carrier mode={mode} poses={updates}/21600 bands={bands:?} transfers={} deliveries={} spills={} \
-                 p95_ns={} p99_ns={} max_ns={}",
+                "carrier mode={mode} poses={updates}/21600 bands={bands:?} transfers={} \
+                 deliveries={} spills={} p95_ns={} p99_ns={} max_ns={}",
                 timed.clock.authority,
                 timed.deliveries,
                 timed.spills,

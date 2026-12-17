@@ -1786,20 +1786,32 @@ impl Hud {
                     let mut handling = false;
                     if let Some(d) = client.dewgullet() && let Some(pos) = client.position() {
                         let close = client.handle_dew(d);
-                        handling = close && !d.working;
+                        handling = client.at_cistern() || (close && !d.working);
                         let binding = global_state.settings.controls.get_binding(GameInput::Interact)
                             .map(|b| b.display_string()).unwrap_or_default();
                         let distance = pos.distance(d.pos).round() as i32;
                         let here = common::orun::local(pos.xy().as_::<i32>());
                         let there = common::orun::local(d.pos.xy().as_::<i32>());
-                        let hint = orun::dew_hint(d, close, stock);
+                        let hint = if client.at_cistern() {
+                            match d.cistern {
+                                _ if d.owner.is_none() => "orun-cistern-bond",
+                                _ if !client.orun_is_host => "orun-cistern-guest",
+                                None => "orun-cistern-place",
+                                Some(0) => "orun-cistern-pack",
+                                Some(_) => "orun-cistern-hold",
+                            }
+                        } else {
+                            orun::dew_hint(d, close, stock)
+                        };
                         let args = i18n::fluent_args! {
                             "distance" => distance, "water" => i32::from(d.pouch),
-                            "trips" => d.deliveries as i32,
+                            "trips" => d.deliveries as i32, "tank" => i32::from(d.cistern.unwrap_or(0)),
                             "east" => there.x - here.x, "south" => there.y - here.y,
                             "seconds" => i32::from(d.dry_in), "key" => binding.as_str()
                         };
-                        let title = i18n.get_msg_ctx("orun-dew-title", &args);
+                        let title = i18n.get_msg_ctx(if d.cistern.is_some() {
+                            "orun-cistern-title"
+                        } else { "orun-dew-title" }, &args);
                         let guide = i18n.get_msg_ctx(hint, &args);
                         Rectangle::fill([354., 64.])
                             .rgba(0.06,0.17,0.18,0.91)

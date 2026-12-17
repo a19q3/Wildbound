@@ -271,6 +271,7 @@ pub(super) fn dew_hint(
     let planked = stock.planked;
     let gravity = stock.diverted && stock.crop_flow >= 2;
     match d.action {
+        _ if d.sleeping && d.owner.is_some() && stock.jug.watered == common::orun::jug::ROWS => "orun-cistern-wet",
         _ if d.sleeping && d.owner.is_some() && gravity => "orun-dew-gravity",
         _ if d.sleeping && d.owner.is_some() => "orun-dew-night",
         _ if d.sleeping => "orun-dew-sleep",
@@ -278,6 +279,8 @@ pub(super) fn dew_hint(
         Offer => "orun-dew-trust",
         _ if near && !d.working => "orun-dew-assign",
         _ if d.owner.is_some() && !d.working && d.action != Home => "orun-dew-stopped",
+        Pour if d.cistern.is_some_and(|n| n < common_net::msg::orun::dew::CAPACITY)
+            && stock.jug.carried + stock.jug.watered == common::orun::jug::ROWS => "orun-cistern-fill",
         Pour if stock.jug.carried + stock.jug.watered == common::orun::jug::ROWS => {
             if stock.jug.carried > 0 {
                 "orun-dew-wait-jug"
@@ -286,6 +289,7 @@ pub(super) fn dew_hint(
             }
         },
         _ if near && d.working => "orun-dew-pause",
+        Home if d.working && d.cistern.is_none() => "orun-cistern-guide",
         Home if d.working => "orun-dew-duty",
         Home => "orun-dew-idle",
         Sulk => "orun-dew-spill",

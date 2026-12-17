@@ -142,7 +142,11 @@ impl Worker {
                     return Ok(None);
                 }
                 let store = self.store.as_mut().unwrap();
-                let eligible = eligible && store.still_near(self.committed, pos)?;
+                let eligible = eligible && if request.install.is_some() {
+                    actor == self.host && common_net::msg::orun::dew::by_tap(pos)
+                } else {
+                    store.still_near(self.committed, pos)?
+                };
                 let (ack, changed) = store.handle_carrier(self.committed, actor, request, eligible)?;
                 Ok(Some(Completion::Talk(entity,actor,ack,changed)))
             },

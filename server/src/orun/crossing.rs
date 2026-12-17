@@ -665,6 +665,7 @@ fn visitor_fits_reserved_tread_over_two_native_streams() -> Result<()> {
     }
     let d = b.dew.unwrap();
     let talk = Talk {
+        install: None,
         id: Uuid::new_v4(),
         individual: d.individual,
         epoch,
@@ -697,7 +698,41 @@ fn visitor_fits_reserved_tread_over_two_native_streams() -> Result<()> {
         peer.synced(&room);
         assert_eq!(peer.dew.unwrap().owner, Some(guest));
     }
-    room.stop(16);
+    // The guest has bonded. The host alone can convert the planting bay.
+    let tap = common_net::msg::orun::dew::tap() + Vec3::unit_y();
+    let mut desired = Some(0);
+    for tick in 16..=17 {
+        let kit = Talk {
+            install: Some(desired.is_some()),
+            id: Uuid::new_v4(),
+            sequence: a.dew.unwrap().sequence,
+            ..talk
+        };
+        a.game.send(ClientGeneral::OrunDew(kit))?;
+        let request = {
+            let mut clients = state.ecs().write_storage::<Client>();
+            let client = clients.get_mut(a.entity).unwrap();
+            let ClientGeneral::OrunDew(request) = wait_for("bay", || client.recv(2).unwrap())
+            else { panic!("wrong kit action") };
+            request
+        };
+        room.talk(a.entity, host, tap, &state.terrain(), request);
+        wait_for("change planting bay", || {
+            room.drain(&state, tick);
+            (room.0.as_ref()?.dew?.cistern == desired).then_some(())
+        });
+        state.apply_terrain_changes(|_, _| {});
+        for (p, block) in world::orun_cistern::cells(desired) {
+            assert_eq!(state.get_block(p), Some(block));
+        }
+        room.publish(&state, tick);
+        for peer in [&mut a, &mut b] {
+            peer.synced(&room);
+            assert_eq!(peer.dew.unwrap().cistern, desired);
+        }
+        desired = None;
+    }
+    room.stop(18);
     Ok(())
 }
 

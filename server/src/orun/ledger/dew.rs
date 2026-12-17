@@ -8,7 +8,7 @@ use common::{
     vol::ReadVol,
 };
 use common_net::msg::orun::{
-    dew::{Action, Action::*, Decision, Dew, Reply, Talk},
+    dew::{Action, Action::*, CAPACITY, Decision, Dew, Reply, Talk},
     species,
 };
 use serde::{Deserialize, Serialize};
@@ -45,6 +45,8 @@ pub(in crate::orun) struct Carrier {
     sequence: i64,
     #[serde(default)]
     clock: schedule::Clock,
+    #[serde(default)]
+    cistern: Option<u8>,
 }
 
 impl Default for Carrier {
@@ -72,6 +74,7 @@ impl Default for Carrier {
             working: false,
             sequence: 0,
             clock: Default::default(),
+            cistern: None,
         }
     }
 }
@@ -209,6 +212,9 @@ impl Carrier {
             || definition.appearance != self.appearance
             || self.pouch > 2
             || self.sequence < 0
+            || self
+                .cistern
+                .is_some_and(|n| n > CAPACITY || self.owner.is_none())
             || !self.clock.valid()
             || self.cursor < 0.
             || self.elapsed < 0.
@@ -250,6 +256,7 @@ impl Carrier {
             spills: self.spills,
             sequence: self.sequence,
             dry_in: self.wet.ceil() as u16,
+            cistern: self.cistern,
         })
     }
 
@@ -258,9 +265,26 @@ impl Carrier {
             || request.individual != self.individual
             || request.epoch != s.epoch
             || request.sequence != self.sequence
-            || !self.view(s)?.can_handle(actor)
+            || (request.install.is_none() && !self.view(s)?.can_handle(actor))
         {
             return None;
+        }
+        if let Some(install) = request.install {
+            // Host authority is checked under the room row lock.
+            self.owner?;
+            let result = match (install, self.cistern) {
+                (true, None) => {
+                    self.cistern = Some(0);
+                    "install"
+                },
+                (false, Some(0)) => {
+                    self.cistern = None;
+                    "pack"
+                },
+                _ => return None,
+            };
+            self.sequence += 1;
+            return Some(result);
         }
         if self.owner.is_none() {
             self.owner = Some(actor);
@@ -272,6 +296,34 @@ impl Carrier {
             self.learned_irrigation = true;
             self.sequence += 1;
             Some(if self.working { "irrigate" } else { "rest" })
+        }
+    }
+
+    fn demand(&self, s: &Snapshot) -> bool {
+        s.jug.watered + s.jug.carried < jug::ROWS || self.cistern.is_some_and(|n| n < CAPACITY)
+    }
+
+    // The sluice reaches only the low bed. Both automated sources leave
+    // room for every unit already reserved in the keeper's hand jug.
+    fn night_water(&mut self, s: &mut Snapshot) -> Option<&'static str> {
+        self.owner?;
+        let limit = jug::ROWS - s.jug.carried;
+        let lower = s.jug.watered == 0 && limit > 0 && s.diverted && s.crop_flow >= 2;
+        s.jug.watered += i16::from(lower);
+        let stored = self
+            .cistern
+            .unwrap_or(0)
+            .min((limit - s.jug.watered).max(0) as u8);
+        if stored > 0 {
+            self.cistern = Some(self.cistern? - stored);
+            s.jug.watered += i16::from(stored);
+            self.wet = MOISTURE;
+            Some("release")
+        } else if lower {
+            self.wet = MOISTURE;
+            Some("gravity")
+        } else {
+            None
         }
     }
 
@@ -287,27 +339,18 @@ impl Carrier {
             if dusk || self.wet == 0. {
                 self.wet = MOISTURE;
                 s.jug.spilled = 0;
-                s.jug.watered = if night && s.diverted && s.crop_flow >= 2 {
-                    jug::ROWS - s.jug.carried
+                s.jug.watered = 0;
+                return Some(if night {
+                    self.night_water(s).unwrap_or("dry")
                 } else {
-                    0
-                };
-                return Some(if s.jug.watered > 0 { "gravity" } else { "dry" });
+                    "dry"
+                });
             }
         } else if s.jug.watered == 0 {
             self.wet = MOISTURE;
         }
         if night {
-            if self.owner.is_some()
-                && s.diverted
-                && s.crop_flow >= 2
-                && s.jug.watered + s.jug.carried < jug::ROWS
-            {
-                s.jug.watered = jug::ROWS - s.jug.carried;
-                self.wet = MOISTURE;
-                return Some("gravity");
-            }
-            return None;
+            return self.night_water(s);
         }
         if self.clock.blocked || (self.owner.is_some() && !self.working) {
             return None;
@@ -362,18 +405,25 @@ impl Carrier {
                 }
             },
             Sulk if self.elapsed >= 3.5 => self.start(Return),
-            Pour if self.elapsed >= 2. && s.jug.watered + s.jug.carried < jug::ROWS => {
+            Pour if self.elapsed >= 2. && self.demand(s) => {
+                let rows = (jug::ROWS - s.jug.watered - s.jug.carried).min(i16::from(self.pouch));
+                if rows > 0 {
+                    s.jug.watered += rows;
+                    self.wet = MOISTURE;
+                }
+                // A deposit alone never resets the beds' drying clock.
+                if let Some(n) = &mut self.cistern {
+                    *n += (self.pouch - rows as u8).min(CAPACITY - *n);
+                }
                 if self.owner.is_none() {
                     self.symbiosis = 1;
                 }
                 self.deliveries = self.deliveries.saturating_add(1);
-                self.wet = MOISTURE;
                 self.pouch = 0;
-                s.jug.watered = jug::ROWS - s.jug.carried;
                 self.start(if self.owner.is_none() { Offer } else { Home });
-                return Some("pour");
+                return Some(if rows > 0 { "pour" } else { "store" });
             },
-            Home if self.working && s.jug.watered + s.jug.carried < jug::ROWS => {
+            Home if self.working && self.demand(s) => {
                 self.cleared = s.felled;
                 self.cursor = (Road::get(self.cleared)?.0.len() - 1) as f32;
                 self.start(Return);
@@ -412,13 +462,20 @@ impl Ledger {
             &[&self.id, &actor.to_string(), &format!("dew:{}", request.id)],
         )?;
         if let Some(row) = previous {
-            if row.get::<_, Option<&str>>(2) == Some(serde_json::to_string(&request)?.as_str()) {
+            if row
+                .get::<_, Option<&str>>(2)
+                .map(serde_json::from_str::<Talk>)
+                .transpose()?
+                == Some(request)
+            {
                 reply.revision = row.get(0);
                 reply.replay = true;
                 reply.result = match row.get::<_, &str>(1) {
                     "orun.001.befriend" => Decision::Befriend,
                     "orun.001.irrigate" => Decision::Irrigate,
                     "orun.001.rest" => Decision::Rest,
+                    "orun.001.install" => Decision::Installed,
+                    "orun.001.pack" => Decision::Packed,
                     _ => return Err("invalid carrier receipt".into()),
                 };
             }
@@ -431,7 +488,13 @@ impl Ledger {
         let changed = self.dew_tick(state, 0., false, Some((actor, request)))?;
         if let Some((next, animal)) = changed {
             reply.revision = next.revision;
-            reply.result = if unowned {
+            reply.result = if let Some(install) = request.install {
+                if install {
+                    Decision::Installed
+                } else {
+                    Decision::Packed
+                }
+            } else if unowned {
                 Decision::Befriend
             } else if animal.working {
                 Decision::Irrigate
@@ -452,7 +515,11 @@ impl Ledger {
         let mut next = self.dew;
         let before = state.jug;
         let event = if let Some((actor, request)) = talk {
-            next.promote()?;
+            if request.install.is_some() {
+                next.settle()?;
+            } else {
+                next.promote()?;
+            }
             let Some(event) = next.talk(actor, request, state) else {
                 return Ok(None);
             };
@@ -492,6 +559,11 @@ impl Ledger {
                 .or(next.owner)
                 .map(|a| a.to_string())
                 .unwrap_or_else(|| row.get(0));
+            if talk.is_some_and(|(_, request)| request.install.is_some())
+                && actor != row.get::<_, &str>(0)
+            {
+                return Ok(None);
+            }
             let key = talk
                 .map(|(_, t)| format!("dew:{}", t.id))
                 .unwrap_or_else(|| Uuid::new_v4().to_string());
@@ -514,6 +586,14 @@ impl Ledger {
                 id,
                 &serde_json::to_string(&next)?,
             ])?;
+            if self.dew.cistern != next.cistern {
+                let k = world::orun_cistern::key();
+                tx.execute(
+                    "INSERT INTO orun_chunks(campaign,x,y,revision) VALUES($1,$2,$3,$4)
+                     ON CONFLICT(campaign,x,y) DO UPDATE SET revision=excluded.revision",
+                    &[id, &k.x, &k.y, &rev],
+                )?;
+            }
             if before != state.jug {
                 let j = state.jug;
                 tx.execute(
@@ -627,6 +707,9 @@ mod tests {
                 3 => c.action == Pour,
                 4 => c.action == Offer,
                 5 => night,
+                6 => c.cistern == Some(0),
+                7 => c.cistern == Some(CAPACITY),
+                8 => night,
                 _ => false,
             };
             if capture {
@@ -640,6 +723,7 @@ mod tests {
                 handovers += 1;
                 for _ in 0..2 {
                     let claim = Talk {
+                        install: None,
                         id: Uuid::new_v4(),
                         individual: c.individual,
                         epoch: s.epoch,
@@ -653,23 +737,37 @@ mod tests {
                 assert_eq!((c.cursor, c.deliveries), (before.cursor, before.deliveries));
                 if !before.night {
                     dusk += 1;
-                    assert_eq!(s.jug.watered, 0);
-                    if dusk == 2 {
+                    if dusk == 1 {
+                        assert_eq!(s.jug.watered, 0);
+                    } else {
+                        assert_eq!((s.jug.watered, c.cistern), (2, Some(2)));
                         s.diverted = true;
                         s.crop_flow = 2;
                     }
                 } else if dusk == 2 {
-                    assert_eq!(s.jug.watered, 2);
+                    assert!(s.jug.watered >= 1);
                 }
             } else if before.night {
                 wake += 1;
+                if wake == 1 {
+                    let kit = Talk {
+                        install: Some(true),
+                        id: Uuid::new_v4(),
+                        individual: c.individual,
+                        epoch: s.epoch,
+                        sequence: c.sequence,
+                    };
+                    assert_eq!(c.talk(owner, kit, s), Some("install"));
+                } else {
+                    assert_eq!((s.jug.watered, c.cistern), (1, Some(0)));
+                }
                 s.diverted = false;
                 s.crop_flow = 0;
             }
             assert!((0..=3).contains(&s.jug.remaining()));
             assert!(c.pouch <= 2);
         }
-        assert_eq!(frames.len(), 6);
+        assert_eq!(frames.len(), 9);
         assert_eq!((frames[1].2.pouch, frames[2].2.pouch), (1, 2));
         assert_eq!((frames[3].3.jug.watered, frames[4].3.jug.watered), (0, 2));
         assert!(frames[5].2.sleeping);
@@ -742,6 +840,7 @@ mod tests {
             (2, 1, 0)
         );
         let claim = Talk {
+            install: None,
             id: Uuid::new_v4(),
             individual: trusted.individual,
             epoch: s.epoch,
@@ -818,7 +917,59 @@ mod tests {
             )?
             .0;
         let (s, sleep) = db.dew_tick(s, 0.1, true, None)?.unwrap();
-        assert_eq!((s.jug.watered, sleep.deliveries), (2, 2));
+        assert_eq!((s.jug.watered, sleep.deliveries), (1, 2));
+        let kit = Talk {
+            install: Some(true),
+            id: Uuid::new_v4(),
+            individual: sleep.individual,
+            epoch: s.epoch,
+            sequence: sleep.sequence,
+        };
+        // Owning the animal does not confer the host's construction grant.
+        assert_eq!(
+            db.handle_carrier(s, player, kit, true)?.0.result,
+            Decision::Declined
+        );
+        let (installed, change) = db.handle_carrier(s, host, kit, true)?;
+        let (mut s, animal) = change.unwrap();
+        assert_eq!(
+            (installed.result, animal.cistern),
+            (Decision::Installed, Some(0))
+        );
+        for _ in 0..1300 {
+            if let Some((next, _)) =
+                db.run_carrier(s, std::time::Duration::from_millis(200), false, None)?
+            {
+                s = next;
+            }
+            if db.dew.cistern.is_some_and(|n| n >= 2) {
+                break;
+            }
+        }
+        let stored = db.dew.cistern.unwrap();
+        assert!(stored >= 2);
+        let pack = Talk {
+            id: Uuid::new_v4(),
+            sequence: db.dew.sequence,
+            install: Some(false),
+            ..kit
+        };
+        assert_eq!(
+            db.handle_carrier(s, host, pack, true)?.0.result,
+            Decision::Declined
+        );
+        db.close(4)?;
+        drop(db);
+        let (mut db, mut s) = Ledger::open(&dsn, &profile, host)?;
+        s.epoch = db.heartbeat(true, 5)?.0;
+        let (receipt, change) = db.handle_carrier(s, host, kit, false)?;
+        assert!(receipt.replay && change.is_none());
+        assert_eq!(db.dew.cistern, Some(stored));
+        let (s, asleep) = db
+            .run_carrier(s, std::time::Duration::from_millis(100), true, None)?
+            .unwrap();
+        assert_eq!((s.jug.watered, asleep.cistern), (2, Some(stored - 1)));
+        db.close(6)?;
         Ok(())
     }
 

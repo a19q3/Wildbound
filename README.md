@@ -33,9 +33,9 @@ The [walking test](wildbound/Orun.md) drives a humanoid through the native chara
 
 ### Follow Dewgullet on Orun
 
-Watch the first carrier attempt the bare step at B. Fit the timber, accept the bowl at A, then ask it to irrigate. At night, try the spring diversion. The pump-house ledges have a separate wild population. Fill the unsupported tank, watch the east door and brace the tank to bring the group back. See [Orun](wildbound/Orun.md) for controls and repeatable checks.
+Watch the first carrier attempt the bare step at B. Fit the timber, accept the bowl at A, then ask it to irrigate. At the copper fitting south of the beds, install a cistern for the second night. Try the spring diversion at D to stretch the stored water. The pump-house ledges have a separate wild population. Fill the unsupported tank, watch the east door and brace the tank to bring the group back. See [Orun](wildbound/Orun.md) for controls and repeatable checks.
 
-Run `./wildbound/play ecology` for the interactive pulse record. With X11 and Vulkan, `./wildbound/play colony` adds four Voxygen views to that record, and `./wildbound/play dew` captures the first delivery. Both reports are under `target/orun-evidence/orun/`.
+Run `./wildbound/play ecology` for the interactive pulse record. With X11 and Vulkan, `./wildbound/play colony` adds four Voxygen views to that record, and `./wildbound/play dew` captures the first delivery and both nights. Both reports are under `target/orun-evidence/orun/`.
 
 ### Check product features
 
