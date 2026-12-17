@@ -44,11 +44,27 @@ impl ServerEvent for RequestSiteInfoEvent {
 
 #[cfg(feature = "worldgen")]
 impl ServerEvent for RequestSiteInfoEvent {
-    type SystemData<'a> = (ReadExpect<'a, IndexOwned>, ReadStorage<'a, Client>);
+    type SystemData<'a> = (
+        ReadExpect<'a, IndexOwned>,
+        ReadStorage<'a, Client>,
+        specs::Read<'a, crate::Settings>,
+    );
 
-    fn handle(events: impl ExactSizeIterator<Item = Self>, (index, clients): Self::SystemData<'_>) {
+    fn handle(
+        events: impl ExactSizeIterator<Item = Self>,
+        (index, clients, settings): Self::SystemData<'_>,
+    ) {
         for ev in events {
             if let Some(client) = clients.get(ev.entity) {
+                // The site marker is part of the map. This separate request is
+                // exclusively for native market prices and stock.
+                if settings.orun {
+                    client.send_fallible(ServerGeneral::server_msg(
+                        common::comp::ChatType::Meta,
+                        common::comp::Content::Plain("Markets are unavailable in Orun.".into()),
+                    ));
+                    continue;
+                }
                 let site_id = index.sites.recreate_id(ev.id);
                 let info = if let Some(site_id) = site_id
                     && let Some(economy) = index.sites.get(site_id).economy.as_ref()

@@ -273,7 +273,7 @@ mod tests {
         assert_ne!(startup.server, info.admission.server);
         assert_eq!(info.admission.campaign, startup.campaign);
         assert_eq!(info.orun, Some(orun_profile(startup.campaign.clone())));
-        assert!(server.world().orun);
+        assert_eq!(server.world().profile(), world::WorldProfile::Orun);
         assert_eq!(server.number_of_players(), 0);
         server
             .tick(crate::Input::default(), Duration::from_secs_f64(1.0 / 30.0))

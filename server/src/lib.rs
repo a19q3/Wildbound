@@ -333,7 +333,12 @@ impl Server {
         let generation = common_base::startup::phase("world");
         debug!("Generating world, seed: {}", settings.world_seed);
         #[cfg(feature = "worldgen")]
-        let (mut world, index) = World::generate(
+        let (world, index) = World::generate_with_profile(
+            if settings.orun {
+                world::WorldProfile::Orun
+            } else {
+                world::WorldProfile::Native
+            },
             settings.world_seed,
             WorldOpts {
                 seed_elements: true,
@@ -358,9 +363,8 @@ impl Server {
 
         #[cfg(feature = "worldgen")]
         let map = {
-            world.orun = settings.orun;
             let mut map = world.get_map_data(index.as_index_ref(), &pools);
-            if world.orun {
+            if world.profile() == world::WorldProfile::Orun {
                 world::orun::map(&mut map);
             }
             map
@@ -537,7 +541,7 @@ impl Server {
         state.ecs_mut().insert(map);
 
         #[cfg(feature = "worldgen")]
-        let spawn_point = if world.orun {
+        let spawn_point = if world.profile() == world::WorldProfile::Orun {
             SpawnPoint(common::orun::feet(common::orun::SITES[0].1))
         } else {
             let index = index.as_index_ref();
@@ -1640,7 +1644,7 @@ impl Server {
     #[cfg(feature = "worldgen")]
     pub fn create_centered_persister(&mut self, view_distance: u32) {
         // A view-distance sample must stream the same chunks as a new keeper.
-        let pos = if self.world.orun {
+        let pos = if self.world.profile() == world::WorldProfile::Orun {
             comp::Pos(self.state.ecs().read_resource::<SpawnPoint>().0)
         } else {
             let dims = TerrainChunkSize::blocks(self.world.sim().get_size());

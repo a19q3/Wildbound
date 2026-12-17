@@ -19,6 +19,12 @@ fn main() {
         &threadpool,
         &|_| {},
     );
+    assert_eq!(world.profile(), wildbound_world::WorldProfile::Native);
+    assert!(
+        index.time > 0.0,
+        "reference world skipped its economic history"
+    );
+    assert!(index.sites.values().any(|site| site.economy.is_some()));
     core::hint::black_box((world, index));
     println!("{} ms", start.elapsed().as_nanos() / 1_000_000);
 }

@@ -597,10 +597,22 @@ pub(super) fn check_exchange(server: &mut crate::Server, owner: Uuid) -> Result<
             humanoid,
             invite::{Invite, InviteKind, InviteResponse, PendingInvites},
         },
-        event::{InitiateInviteEvent, InviteResponseEvent, ProcessTradeActionEvent},
+        event::{
+            InitiateInviteEvent, InviteResponseEvent, ProcessTradeActionEvent, RequestSiteInfoEvent,
+        },
         trade::{TradeAction, TradePhase, TradeResult, Trades},
         uid::{IdMaps, Uid},
     };
+
+    assert_eq!(server.world().profile(), world::WorldProfile::Orun);
+    assert_eq!(server.index.time, 0.0, "unexpected economic history");
+    assert!(
+        server
+            .index
+            .sites
+            .values()
+            .any(|site| site.economy.is_some())
+    );
 
     // Inject post-admission actors directly into the server event dispatcher.
     // Check the wire replies, including a client with an old review panel open.
@@ -623,6 +635,20 @@ pub(super) fn check_exchange(server: &mut crate::Server, owner: Uuid) -> Result<
             .unwrap();
         uid
     });
+    server
+        .state()
+        .ecs()
+        .read_resource::<EventBus<RequestSiteInfoEvent>>()
+        .emit_now(RequestSiteInfoEvent {
+            entity: actor,
+            id: 0,
+        });
+    server.handle_events();
+    let msg = wait_for("market status", || {
+        peer.other_streams[0].try_recv::<ServerGeneral>().unwrap()
+    });
+    assert!(matches!(msg, ServerGeneral::ChatMsg(chat)
+        if chat.content() == &Content::Plain("Markets are unavailable in Orun.".into())));
     let mut refused = || {
         let msg = wait_for("trade reason", || {
             peer.other_streams[0].try_recv::<ServerGeneral>().unwrap()

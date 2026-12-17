@@ -12,7 +12,8 @@ from uuid import uuid4
 
 
 PHASES = ("ledger_open", "native_saves", "world", "relief", "drainage", "climate",
-          "civilisation", "economy", "spots", "map", "lod", "rtsim")
+          "civilisation", "civ_naming", "civ_founding", "civ_locations", "civ_structures",
+          "civ_connections", "civ_resources", "spots", "map", "lod", "rtsim")
 
 
 def solo_binary():
@@ -43,6 +44,10 @@ def sample(args, env):
         name = fields["event"]
         if name in PHASES:
             result[name + "_us"] = int(fields["duration_us"])
+        elif name == "economy_disabled":
+            result["economy_disabled"] = True
+        elif name == "economy":
+            raise RuntimeError("Native economic history ran in Orun")
         elif name in ("server_ready", "first_server_chunk", "stream_ready"):
             result[name + "_us"] = int(fields["elapsed_us"])
         elif name == "chunks":
@@ -53,6 +58,8 @@ def sample(args, env):
     for k in (*PHASES, "server_ready", "first_server_chunk", "stream_ready"):
         if k + "_us" not in result:
             raise RuntimeError(f"Missing {k} in startup trace")
+    if not result.get("economy_disabled"):
+        raise RuntimeError("Missing Orun economy decision")
     if "cache_loaded" not in result:
         raise RuntimeError("Missing world source")
     if "fallback" not in result or not result.get("district"):
@@ -89,6 +96,9 @@ def collect(mode, args, base):
     for cache, rows in trials.items():
         summary[cache] = {}
         for key in rows[0]:
+            if key == "economy_disabled":
+                summary[cache][key] = all(row[key] for row in rows)
+                continue
             values = [row[key] for row in rows]
             summary[cache][key] = dict(min=min(values), median=median(values), max=max(values))
     return dict(samples=trials, summary=summary)

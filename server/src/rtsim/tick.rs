@@ -361,23 +361,18 @@ fn profession_agent_mark(profession: Option<&Profession>) -> Option<comp::agent:
 fn get_actor_entity_info(
     actor: &Actor,
     sites: &Sites,
-    index: IndexRef,
+    market: Option<IndexRef>,
     time: Option<&(TimeOfDay, Calendar)>,
 ) -> EntityInfo {
     let pos = comp::Pos(actor.wpos);
 
     let mut rng = actor.rng(Actor::PERM_ENTITY_CONFIG);
     if let Some(profession) = actor.profession() {
-        let economy = actor.home.and_then(|home| {
-            let site = sites.get(home)?.world_site?;
-            index.sites.get(site).trade_information(site)
-        });
-
         let config_asset = humanoid_config(&profession);
 
         let entity_config = EntityConfig::from_asset_expect_owned(config_asset)
             .with_body(BodyBuilder::Exact(actor.body));
-        EntityInfo::at(pos.0)
+        let info = EntityInfo::at(pos.0)
             .with_entity_config(entity_config, Some(config_asset), &mut rng, time)
             .with_alignment(
                 if matches!(profession, Profession::Cultist | Profession::Pirate(_)) {
@@ -386,10 +381,20 @@ fn get_actor_entity_info(
                     comp::Alignment::Npc
                 },
             )
-            .with_economy(economy.as_ref())
+            .with_alias(actor.get_name());
+        let mark = profession_agent_mark(Some(&profession));
+        // A trader loadout invents fallback stock even with no site data.
+        // Keep the ordinary asset equipment and non-trading roles intact.
+        let Some(index) = market else {
+            return info.with_agent_mark(mark.filter(|m| *m != comp::agent::Mark::Merchant));
+        };
+        let economy = actor.home.and_then(|home| {
+            let site = sites.get(home)?.world_site?;
+            index.sites.get(site).trade_information(site)
+        });
+        info.with_economy(economy.as_ref())
             .with_lazy_loadout(profession_extra_loadout(Some(&profession)))
-            .with_alias(actor.get_name())
-            .with_agent_mark(profession_agent_mark(Some(&profession)))
+            .with_agent_mark(mark)
     } else {
         let config_asset = match actor.body {
             Body::BirdLarge(body) => match body.species {
@@ -564,7 +569,8 @@ impl<'a> System<'a> for Sys {
                     let entity_info = get_actor_entity_info(
                         actor,
                         &data.sites,
-                        index.as_index_ref(),
+                        (world.profile() == world::WorldProfile::Native)
+                            .then(|| index.as_index_ref()),
                         Some(&calendar_data),
                     );
 
@@ -614,7 +620,8 @@ impl<'a> System<'a> for Sys {
                         let entity_info = get_actor_entity_info(
                             actor,
                             &data.sites,
-                            index.as_index_ref(),
+                            (world.profile() == world::WorldProfile::Native)
+                                .then(|| index.as_index_ref()),
                             Some(&calendar_data),
                         );
 
@@ -721,6 +728,40 @@ impl<'a> System<'a> for Sys {
                     },
                 }
             }
+        }
+    }
+}
+
+#[test]
+fn orun_professions_keep_their_roles_without_synthesizing_trade_stock() {
+    use common::{comp::agent::Mark, rtsim::Role};
+    use Profession::*;
+
+    let (_, index) = World::empty();
+    let sites = Sites::default();
+    for job in [Merchant, Farmer, Herbalist, Chef, Blacksmith, Hunter, Alchemist, Guard] {
+        let actor = Actor::new_npc(
+            123,
+            Vec3::zero(),
+            comp::humanoid::Body::random().into(),
+            Role::Civilised(Some(job)),
+        );
+        let native = get_actor_entity_info(&actor, &sites, Some(index.as_index_ref()), None);
+        let orun = get_actor_entity_info(&actor, &sites, None, None);
+        assert!(native.make_loadout.is_some());
+        assert!(orun.make_loadout.is_none() && orun.trading_information.is_none());
+        assert_eq!(native.body, orun.body);
+        let before = comp::Inventory::with_loadout(native.loadout.build(), native.body);
+        let after = comp::Inventory::with_loadout(orun.loadout.build(), orun.body);
+        assert!(before.equipped_items_with_slot()
+            .map(|(slot, item)| (slot, item.item_definition_id()))
+            .eq(after.equipped_items_with_slot()
+                .map(|(slot, item)| (slot, item.item_definition_id()))));
+        if matches!(job, Guard) {
+            assert_eq!(orun.agent_mark, Some(Mark::Guard));
+        } else {
+            assert_eq!(native.agent_mark, Some(Mark::Merchant));
+            assert_eq!(orun.agent_mark, None);
         }
     }
 }

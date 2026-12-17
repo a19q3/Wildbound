@@ -16,7 +16,7 @@ python3 -B wildbound/foundry/terrace.py --check
 cargo test --locked -p wildbound-client --lib
 createdb wildbound_test_orun
 ORUN_TEST_DATABASE='host=/var/run/postgresql dbname=wildbound_test_orun' \
-  cargo test --locked -p wildbound-server --lib orun:: -- --include-ignored --nocapture
+  cargo test --locked -p wildbound-server --lib -- orun:: events::trade:: rtsim::tick:: --include-ignored --nocapture
 cd signin
 npm ci
 npm run build
@@ -40,6 +40,12 @@ Run `./wildbound/play relief` for a small offline terrain study. It passes three
 
 Run `cargo run --locked -p wildbound-world --example world_generate_time` for the full native reference. The live Orun campaign still uses the version 4 district, the original map asset and its existing saved overlays. The offline experiment has no save migration or player entry point.
 
+### Orun exchange rules
+
+Solo and private rooms share the same server rules. A native trade request gets a reason and closes any stale exchange window. Existing offers refer to inventory slots, so declining releases them without moving or minting items. The desktop keeps old binding IDs readable and frees the key or controller button. Group invites, personal equipment, crafting and the separate campaign ledger remain available.
+
+The world profile is chosen before generation. Orun retains the native site index, routes and resource inputs. It skips the economic history that creates orders and deliveries, and loads ordinary NPC equipment without a trader stock generator. Existing background actors and their routes remain in RTSim. The native reference example checks that its own economic simulation still advances.
+
 ### Measure Orun startup
 
 ```sh
@@ -49,7 +55,7 @@ ORUN_TEST_DATABASE='host=/var/run/postgresql dbname=wildbound_test_orun' \
 
 The developer sampler runs five pairs of processes per mode. Each pair creates an isolated campaign and native save, then opens them again. The PostgreSQL schema and operating system caches stay warm. The JSON in `target/orun-evidence/startup/` records individual samples and the median and range in microseconds. It counts district generation and attempts to fall back to generic terrain while streaming a view distance of five chunks at the Pump House. The embedded fixture starts inside the Rust test harness and the dedicated sample uses the server CLI. Neither signs in a player.
 
-For a desktop run, set `WILDBOUND_STARTUP_TRACE=1` on the game and server and retain stderr lines beginning with `wildbound-startup `. Use one launch per process. Elapsed times start at main entry. Phase durations can overlap. JoyID includes the browser wait and HTTPS requests. World generation includes relief, drainage, climate, civilisation, economy and spot placement. Map export and RTSim are separate. A new save may still load cached relief. The first control frame requires an unpaused character, captured controls and a resident mesh at the player's position. It measures frame submission, before display scanout. Discard incomplete runs and record aborted attempts separately.
+For a desktop run, set `WILDBOUND_STARTUP_TRACE=1` on the game and server and retain stderr lines beginning with `wildbound-startup `. Use one launch per process. Elapsed times start at main entry. Phase durations can overlap. JoyID includes the browser wait and HTTPS requests. World generation includes relief, drainage, climate, civilisation and spot placement. The six `civ_*` phases break down civilisation time. The sampler requires an explicit `economy_disabled` event and fails if the native economy runs. Map export and RTSim are separate. A new save may still load cached relief. The first control frame requires an unpaused character, captured controls and a resident mesh at the player's position. It measures frame submission, before display scanout. Discard incomplete runs and record aborted attempts separately.
 
 ## Try the water journal
 

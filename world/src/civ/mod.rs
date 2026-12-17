@@ -237,6 +237,7 @@ impl Civs {
         prof_span!("Civs::generate");
         let mut this = Self::default();
         let rng = ChaChaRng::from_seed(seed_expan::rng_state(seed));
+        let naming = common_base::startup::phase("civ_naming");
         let name_rng = rng.clone();
         let mut name_ctx = GenCtx { sim, rng: name_rng };
         if index.features().peak_naming {
@@ -248,6 +249,8 @@ impl Civs {
             this.name_biomes(&mut name_ctx);
         }
 
+        drop(naming);
+        let founding = common_base::startup::phase("civ_founding");
         let initial_civ_count = initial_civ_count(sim.map_size_lg());
         let mut ctx = GenCtx { sim, rng };
 
@@ -267,6 +270,8 @@ impl Civs {
         drop(guard);
         info!(?initial_civ_count, "all civilisations created");
 
+        drop(founding);
+        let locations = common_base::startup::phase("civ_locations");
         report_stage(WorldCivStage::SiteGeneration);
         prof_span!(guard, "find locations and establish sites");
         let world_dims = ctx.sim.get_aabr();
@@ -465,8 +470,8 @@ impl Civs {
         }
         drop(guard);
 
-        // Tick
-        //=== old economy is gone
+        drop(locations);
+        let structures = common_base::startup::phase("civ_structures");
 
         // Place sites in world
         prof_span!(guard, "Place sites in world");
@@ -652,7 +657,8 @@ impl Civs {
         info!(?cnt, "all sites placed");
         gen_meta.log();
 
-        //this.display_info();
+        drop(structures);
+        let connections = common_base::startup::phase("civ_connections");
 
         // remember neighbor information in economy
         for (s1, val) in this.track_map.iter() {
@@ -682,7 +688,8 @@ impl Civs {
         this.airships.generate_airship_routes(ctx.sim, index);
         drop(guard);
 
-        // TODO: this looks optimizable
+        drop(connections);
+        let _resources = common_base::startup::phase("civ_resources");
 
         // collect natural resources
         prof_span!(guard, "collect natural resources");

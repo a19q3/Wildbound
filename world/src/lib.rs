@@ -100,8 +100,16 @@ pub enum WorldGenerateStage {
     SpotGeneration,
 }
 
+/// Chosen once before generation. The native tools retain the full reference
+/// simulation, including historical trade between sites.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WorldProfile {
+    Native,
+    Orun,
+}
+
 pub struct World {
-    pub orun: bool,
+    profile: WorldProfile,
     sim: sim::WorldSim,
     civs: civ::Civs,
 }
@@ -125,7 +133,7 @@ impl World {
         let index = Index::new(0);
         (
             Self {
-                orun: false,
+                profile: WorldProfile::Native,
                 sim: sim::WorldSim::empty(),
                 civs: civ::Civs::default(),
             },
@@ -134,6 +142,16 @@ impl World {
     }
 
     pub fn generate(
+        seed: u32,
+        opts: sim::WorldOpts,
+        threadpool: &rayon::ThreadPool,
+        report_stage: &(dyn Fn(WorldGenerateStage) + Send + Sync),
+    ) -> (Self, IndexOwned) {
+        Self::generate_with_profile(WorldProfile::Native, seed, opts, threadpool, report_stage)
+    }
+
+    pub fn generate_with_profile(
+        profile: WorldProfile,
         seed: u32,
         opts: sim::WorldOpts,
         threadpool: &rayon::ThreadPool,
@@ -158,10 +176,16 @@ impl World {
 
             drop(placement);
 
-            report_stage(WorldGenerateStage::EconomySimulation);
-            let economy = common_base::startup::phase("economy");
-            sim2::simulate(&mut index, &mut sim);
-            drop(economy);
+            // Keep site IDs, neighbours and natural resource inputs from Civs.
+            // Only the native history pass places orders and moves deliveries.
+            match profile {
+                WorldProfile::Native => {
+                    report_stage(WorldGenerateStage::EconomySimulation);
+                    let _economy = common_base::startup::phase("economy");
+                    sim2::simulate(&mut index, &mut sim);
+                },
+                WorldProfile::Orun => common_base::startup::mark("economy_disabled"),
+            }
 
             report_stage(WorldGenerateStage::SpotGeneration);
             let spots = common_base::startup::phase("spots");
@@ -169,15 +193,13 @@ impl World {
             drop(spots);
 
             (
-                Self {
-                    sim,
-                    civs,
-                    orun: false,
-                },
+                Self { sim, civs, profile },
                 IndexOwned::new(index),
             )
         })
     }
+
+    pub fn profile(&self) -> WorldProfile { self.profile }
 
     pub fn sim(&self) -> &sim::WorldSim { &self.sim }
 
@@ -362,13 +384,13 @@ impl World {
         mut should_continue: impl FnMut() -> bool,
         time: Option<(TimeOfDay, Calendar)>,
     ) -> Result<(TerrainChunk, ChunkSupplement), ()> {
-        if self.orun
+        if self.profile == WorldProfile::Orun
             && let Some(chunk) = orun::generate(chunk_pos, orun::Overlay::default())
         {
             common_base::startup::generated(true);
             return Ok((chunk, ChunkSupplement::default()));
         }
-        if self.orun {
+        if self.profile == WorldProfile::Orun {
             common_base::startup::generated(false);
         }
         let calendar = time.as_ref().map(|(_, cal)| cal);
