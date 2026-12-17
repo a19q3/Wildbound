@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Wildbound · 分水岭调查</title>
+<style>
+:root{--paper:#f7f5ee;--ink:#1a302e;--rust:#a83b1b;--line:#c6cbc0;--muted:#50645e;--blue:#146193;--teal:#006d58}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.6 system-ui,sans-serif}
+main{width:min(1480px,94%);margin:auto;padding-bottom:40px}
+header,.bar,.row,footer,.tools,.legend,.label,.readings{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,footer,.bar,.label,.readings{justify-content:space-between}
+header{border-bottom:2px solid;padding:19px 0 14px}
+.brand{display:inline-flex;align-items:center;gap:10px;letter-spacing:.16em;font:bold 18px Georgia,serif}
+small,footer,.notes,.legend,.readings{color:var(--muted);font-size:13px}
+.mono,.readings,big{font-family:ui-monospace,monospace;font-variant-numeric:tabular-nums}
+h1,h2,p,figure{margin:0}
+h1,h2{font-family:Georgia,"Noto Serif CJK SC",serif}
+h1{font-size:clamp(28px,3vw,45px);line-height:1.3;letter-spacing:.045em}
+h2{font-size:23px}
+.intro{margin:22px 0 18px}
+.intro p{color:var(--muted);margin-top:6px}
+button,input{font:inherit;color:inherit;background:transparent;min-height:38px;border:1px solid #98aaa3;border-radius:4px}
+button{padding:6px 14px;cursor:pointer;transition:border-color .12s}
+button:hover{background:#e1e7dc}
+button[aria-pressed=true],.primary{background:var(--ink);border-color:var(--ink);color:#fff}
+.primary:hover{background:#305551}
+button:focus-visible,input:focus-visible,canvas:focus-visible{outline:3px solid #d57d47;outline-offset:2px}
+button:disabled{opacity:.4;cursor:default}
+.tools{gap:6px}
+.tools span{margin-right:6px}
+.legend{gap:16px}
+.legend span{white-space:nowrap}
+.ramp{display:inline-block;vertical-align:middle;width:62px;margin:0 6px;height:9px;background:linear-gradient(90deg,#838383,#fcfcfc);border:1px solid #bbb}
+.maps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1.25vw}
+.label{margin:0 0 7px;min-height:29px}
+.label b{font:italic bold 26px Georgia,serif}
+.label small{letter-spacing:.03em}
+canvas{display:block;width:100%;height:auto;cursor:crosshair;border:1px solid #a7b0a9;touch-action:pan-y}
+.trace canvas{touch-action:none}
+.readings{min-height:32px;font-size:12px;gap:4px}
+.readings span:last-child{color:var(--rust)}
+.section{padding:17px 0;border-top:1px solid var(--line);margin-top:10px}
+input{padding:8px 10px;min-width:160px;flex:1}
+#pick button{font-family:ui-monospace,monospace;min-width:64px}
+.notes{margin-top:9px}
+#answer{border-top:2px solid;margin-top:12px;padding:18px 0}
+#result{color:var(--rust)}
+#water{margin-top:18px;padding:18px 20px;background:#e7ede4;border-left:3px solid var(--teal)}
+#water h2{margin-right:12px}
+#budget{display:grid;grid-template-columns:repeat(5,1fr);border-block:1px solid #b6c4b7;margin:15px 0 12px;gap:8px;padding:13px 0}
+big{display:block;font-size:clamp(17px,1.8vw,25px)}
+#chart{display:flex;align-items:center;gap:15px;margin-top:13px}
+meter{width:min(300px,40%);height:20px;accent-color:var(--teal)}
+footer{padding:16px 0;border-top:1px solid var(--line)}
+@media(max-width:830px){
+  .maps{grid-template-columns:1fr;gap:18px}
+  main{width:min(92%,560px)}
+  .intro{margin:17px 0 13px}
+  .legend{gap:9px}
+  header{gap:4px}
+  .tools{gap:4px}
+  button{padding:6px 10px;font-size:14px}
+  .row{gap:9px}
+  #pick{width:100%}
+  #pick span{flex:1}
+  #pick button{min-width:50px}
+  #water{padding:14px}
+  #budget{grid-template-columns:repeat(2,1fr)}
+  .legend,.notes,.readings{font-size:12px}
+  #reason{width:100%}
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <span class="brand"><svg width="39" height="24" viewBox="0 0 39 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m1 19 9-12 8 12h-8L21 2l13 17h-9l7-10 6 9M5 23h30"/></svg>WILDBOUND</span>
+  <small id="folio" class="mono"></small>
+</header>
+<section class="intro bar">
+  <div><h1>哪两座大陆是同胞？</h1><p>沿高地描出分水岭，在山谷标一处可能出水的泉眼。观察脊线和海岸，共同的形状藏在哪里？</p></div>
+  <div id="tools" class="tools" role="group" aria-label="图上标记">
+    <button aria-pressed="true" id="pin">＋ 标泉点</button><button aria-pressed="false" id="draw">⌁ 描脊线</button>
+    <button id="undo" disabled>撤销</button>
+  </div>
+</section>
+<div class="maps" id="maps"></div>
+<div class="bar">
+  <div class="legend"><span>低 <i class="ramp"></i> 高</span><span>同一高程标尺 · 等高距 25 m</span><span style="color:var(--rust)">✛ 推测泉点　〰 手绘脊线</span></div>
+  <small id="hint" aria-live="polite">点击陆地标记。键盘可用方向键移动，空格键落笔。</small>
+</div>
+<section class="section row" id="vote">
+  <div class="tools" id="pick" role="group" aria-label="同胞组合"><span>我的判断</span></div>
+  <input id="reason" aria-label="亲缘特征" placeholder="记下相似之处（选填）" maxlength="240">
+  <button id="reveal" class="primary">揭晓亲缘与水系 ↗</button>
+</section>
+<section id="answer" hidden>
+  <div class="bar">
+    <h2 tabindex="-1" id="result"></h2>
+    <div class="legend"><span style="color:var(--blue)">━ 河湖</span><span style="color:var(--teal)">● 候选泉点</span><span style="color:#78356a">◆ 水闸及入海路径</span></div>
+  </div>
+  <p id="comparison"></p>
+  <p class="notes">候选泉点按裂隙渗透、湿度、汇流和地热筛选。距离取最近候选点，只供选址参考。模型没有在此新增水量。</p>
+  <section id="water">
+    <div class="bar">
+      <div class="row"><h2>开闸之后</h2><div class="tools" id="choose" role="group" aria-label="选择大陆"></div></div>
+      <div class="tools" id="steps" role="group" aria-label="降雨轮次"></div>
+    </div>
+    <p class="notes" id="gate"></p>
+    <div id="chart"><meter min="0" id="reservoir" aria-label="蓄水量"></meter><span id="fill"></span></div>
+    <div id="budget" aria-live="polite"></div>
+    <p id="balance"></p><p id="transfer" class="notes"></p>
+  </section>
+</section>
+<footer>
+  <span>每格 32 m · 图幅 8.192 × 8.192 km · 本地调查，标记仅在当前页面保留</span>
+  <button id="save">导出调查记录 ↓</button>
+</footer>
+</main>
+<script type="application/json" id="study">__WATERSHED_DATA__</script>
+<script>
+'use strict'
+const $=id=>document.getElementById(id), data=JSON.parse($('study').textContent)
+const names=['A','B','C'], pairs=['A + B','A + C','B + C'], N=256, scale=3, W=N*scale
+const fmt=n=>n.toLocaleString('zh-CN'), peak=data.samples.reduce((m,d)=>d.height.reduce((a,b)=>Math.max(a,b),m),1)
+const ink='#a83b1b', marks=data.samples.map(()=>({pin:null,paths:[]})), undo=[], views=[]
+let mode='pin',choice=-1,revealed=false,body=0,step=0
+$('folio').textContent='FIELD NOTES　/　分水岭调查　·　'+String(data.seed).padStart(3,'0')
+const pos=([x,y])=>[(x+.5)*scale,(N-y-.5)*scale]
+function relief(d){
+  const map=document.createElement('canvas')
+  map.width=map.height=W
+  const g=map.getContext('2d'), pixels=g.createImageData(W,W), a=pixels.data
+  const z=(x,y)=>d.height[Math.min(N-1,Math.max(0,y))*N+Math.min(N-1,Math.max(0,x))]
+  // Bilinear height and its local derivatives, with the sun in the northwest.
+  for(let j=0;j<W;j++)for(let i=0;i<W;i++){
+    const u=(i+.5)/scale-.5,v=N-.5-(j+.5)/scale,x=Math.floor(u),y=Math.floor(v),s=u-x,t=v-y
+    const h00=z(x,y),h10=z(x+1,y),h01=z(x,y+1),h11=z(x+1,y+1)
+    const south=h00+(h10-h00)*s,north=h01+(h11-h01)*s,h=south+(north-south)*t
+    const dx=((h10-h00)*(1-t)+(h11-h01)*t)/110,dy=(north-south)/110
+    const light=(.59*dx-.5*dy+.63)/Math.hypot(1,dx,dy)
+    const sea=z(Math.round(u),Math.round(v))<0
+    const coast=!sea&&Math.min(h00,h10,h01,h11)<0
+    const contour=h>125&&Math.abs(h-250*Math.round(h/250))<12*Math.hypot(dx,dy)
+    const value=sea ? 222 : coast ? 86 : Math.min(253,Math.max(30,108+70*Math.sqrt(Math.max(0,h)/peak)+84*light-(contour?36:0)))
+    const k=4*(j*W+i)
+    a[k]=a[k+1]=a[k+2]=value
+    a[k+3]=255
+  }
+  g.putImageData(pixels,0,0)
+  g.strokeStyle='#26353b20'; g.lineWidth=1
+  for(let i=0;i<=W;i+=W/8){g.beginPath();g.moveTo(i+.5,0);g.lineTo(i+.5,W);g.moveTo(0,i+.5);g.lineTo(W,i+.5);g.stroke()}
+  g.fillStyle='#172523';g.font='bold 20px monospace';g.textAlign='center';g.fillText('N',W-39,40)
+  g.beginPath();g.moveTo(W-39,46);g.lineTo(W-29,77);g.lineTo(W-39,70);g.lineTo(W-49,77);g.fill()
+  g.fillRect(30,62,1000*scale/32,5);g.textAlign='left';g.fillText('1 km',30,51)
+  return map
+}
+function render(i){
+  const {canvas,base,caption,note,focus,cursor}=views[i], g=canvas.getContext('2d')
+  const d=data.samples[i], mark=marks[i]
+  g.drawImage(base,0,0)
+  g.lineJoin=g.lineCap='round'
+  function stroke(line,width,color){
+    g.beginPath()
+    line.forEach((p,n)=>n?g.lineTo(...pos(p)):g.moveTo(...pos(p)))
+    g.strokeStyle=color;g.lineWidth=width;g.stroke()
+  }
+  if(revealed){
+    g.fillStyle='#146193'
+    for(const k of d.water)g.fillRect((k%N)*scale,(N-1-Math.floor(k/N))*scale,scale,scale)
+    g.strokeStyle='#fff';g.lineWidth=2;g.fillStyle='#006d58'
+    for(const [p] of d.springs){
+      g.beginPath();g.arc(...pos(p),7,0,Math.PI*2);g.fill();g.stroke()
+    }
+    stroke(d.route,9,'white');stroke(d.route,5,'#78356a')
+    const [x,y]=pos(d.gate.from)
+    g.save();g.translate(x,y);g.rotate(Math.PI/4);g.fillStyle='#78356a'
+    g.fillRect(-9,-9,18,18);g.strokeStyle='white';g.lineWidth=2;g.strokeRect(-9,-9,18,18);g.restore()
+    caption.textContent=pairs[data.pair].includes(names[i])?'Orun × Iria · 同胞':'无亲缘对照'
+  }
+  for(const line of mark.paths){stroke(line,8,'#fff');stroke(line,4,ink)}
+  if(mark.pin){
+    const [x,y]=pos(mark.pin)
+    g.strokeStyle='white';g.lineWidth=9;g.beginPath();g.moveTo(x-14,y);g.lineTo(x+14,y);g.moveTo(x,y-14);g.lineTo(x,y+14);g.stroke()
+    g.strokeStyle=ink;g.lineWidth=5;g.stroke()
+    const distance=Math.min(...d.springs.map(([[u,v]])=>Math.hypot(u-mark.pin[0],v-mark.pin[1])))
+    note.textContent=revealed?'最近候选点 '+Math.round(distance*32)+' m':'泉点 '+mark.pin.join(', ')
+  }else note.textContent=mark.paths.length?'脊线 × '+mark.paths.length:''
+  if(focus){
+    g.strokeStyle='#152e2c';g.lineWidth=3;g.beginPath();g.arc(...pos(cursor),12,0,2*Math.PI);g.stroke()
+  }
+}
+function locate(i,p){
+  const [x,y]=p,h=data.samples[i].height[y*N+x]
+  views[i].readout.textContent=x+', '+y+'　'+(h<0?'海面':(h/10).toFixed(1)+' m')
+  views[i].cursor=p
+  return h>=0
+}
+function begin(i,p){
+  const v=views[i],land=locate(i,p),m=marks[i]
+  if(mode==='pin'&&!land)return
+  undo.push({i,pin:m.pin,paths:m.paths.slice()})
+  $('undo').disabled=false
+  if(mode==='pin')m.pin=p
+  else {m.paths.push([p]);v.drawing=true}
+  render(i)
+}
+function follow(i,p){
+  const v=views[i],path=marks[i].paths.at(-1)
+  if(v.drawing&&path&&(path.at(-1)[0]!==p[0]||path.at(-1)[1]!==p[1]))path.push(p)
+  locate(i,p)
+  if(v.focus||v.drawing)render(i)
+}
+function panel(d,i){
+  const figure=document.createElement('figure')
+  figure.innerHTML='<figcaption class="label"><b>'+names[i]+'</b><small>地形样本</small></figcaption>'+
+    '<canvas width="768" height="768" tabindex="0" aria-label="样本 '+names[i]+' 地形，方向键移动，空格标记"></canvas>'+
+    '<div class="readings"><span>坐标 · 海拔</span><span></span></div>'
+  $('maps').append(figure)
+  const canvas=figure.querySelector('canvas'), v={canvas,base:relief(d),caption:figure.querySelector('small'),
+    readout:figure.querySelector('span'),note:figure.querySelector('span:last-child'),cursor:[128,128]}
+  views.push(v)
+  function point(e){
+    const r=canvas.getBoundingClientRect(),cell=(n,size)=>Math.min(N-1,Math.max(0,Math.floor(n*N/size)))
+    return [cell(e.clientX-r.left,r.width),N-1-cell(e.clientY-r.top,r.height)]
+  }
+  canvas.onpointerdown=e=>{
+    if(!e.isPrimary||e.button!==0)return
+    v.focus=false
+    if(mode==='draw'){canvas.setPointerCapture(e.pointerId);begin(i,point(e))}
+    else v.tap=[e.clientX,e.clientY]
+  }
+  canvas.onpointermove=e=>{if(e.isPrimary)follow(i,point(e))}
+  canvas.onpointerup=e=>{
+    if(!e.isPrimary)return
+    if(mode==='pin'&&v.tap&&Math.hypot(e.clientX-v.tap[0],e.clientY-v.tap[1])<9)begin(i,point(e))
+    v.tap=null;v.drawing=false
+  }
+  canvas.onpointercancel=()=>{v.tap=null;v.drawing=false}
+  canvas.onblur=()=>{v.focus=v.drawing=false;render(i)}
+  canvas.onkeydown=e=>{
+    const move={ArrowUp:[0,1],ArrowDown:[0,-1],ArrowRight:[1,0],ArrowLeft:[-1,0]}[e.key]
+    if(!move&&![' ','Enter'].includes(e.key))return
+    e.preventDefault();v.focus=true
+    if(move)follow(i,v.cursor.map((n,j)=>Math.min(255,Math.max(0,n+move[j]*(e.shiftKey?8:1)))))
+    else if(!e.repeat){if(v.drawing)v.drawing=false;else begin(i,v.cursor)}
+    render(i)
+  }
+  render(i)
+}
+data.samples.forEach(panel)
+for(const key of ['pin','draw'])$(key).onclick=()=>{
+  mode=key
+  for(const v of views)v.drawing=false
+  for(const k of ['pin','draw'])$(k).setAttribute('aria-pressed',String(k===mode))
+  $('maps').classList.toggle('trace',key==='draw')
+  $('hint').textContent=key==='draw'?'按住拖动描线，或用空格键开始和结束，方向键移动。':'点击陆地标记。键盘可用方向键移动，空格键落笔。'
+}
+$('undo').onclick=()=>{
+  const {i,pin,paths}=undo.pop()
+  marks[i]={pin,paths};views[i].drawing=false;render(i)
+  $('undo').disabled=!undo.length
+}
+function group(id,labels,selected,onchange){
+  const buttons=labels.map((text,i)=>{
+    const b=document.createElement('button')
+    b.textContent=text;b.setAttribute('aria-pressed',String(selected===i))
+    b.onclick=()=>{buttons.forEach((el,j)=>el.setAttribute('aria-pressed',String(j===i)));onchange(i)}
+    $(id).append(b)
+    return b
+  })
+}
+group('pick',pairs,choice,i=>choice=i)
+group('choose',names,body,i=>{body=i;water()})
+group('steps',['① 关闸','② 溢流','③ 开闸','④ 稳流'],step,i=>{step=i;water()})
+function water(){
+  const d=data.samples[body],g=d.gate,p=d.pulses[step],capacity=Math.floor(g.units*1.5)
+  const fields=[['原有蓄水',p.before],['本轮入库',p.input],['放流',p.release],['溢流',p.spill],['剩余蓄水',p.after]]
+  $('gate').textContent=names[body]+' 图　跨区出口 #'+g.id+'　'+g.from.join(', ')+' → '+g.to.join(', ')+
+    '　落差 '+((g.source_cm-g.receiving_cm)/100).toFixed(2)+' m　·　每轮施加同一场降雨，数值为模拟水量单位。'
+  $('reservoir').max=capacity;$('reservoir').value=p.after
+  $('fill').textContent='蓄水 '+(p.after*100/capacity).toFixed(1)+'%　/　库容 '+fmt(capacity)
+  $('budget').replaceChildren(...fields.map(([label,n])=>{
+    const item=document.createElement('div'),val=document.createElement('big')
+    item.textContent=label;val.textContent=fmt(n);item.append(val);return item
+  }))
+  $('balance').textContent='全岛降雨 '+fmt(p.rain)+' ＋ 原有蓄水 '+fmt(p.before)+' ＝ 入海 '+fmt(p.sea)+
+    ' ＋ 剩余蓄水 '+fmt(p.after)+'　·　差额 '+fmt(p.rain+p.before-p.sea-p.after)
+  $('transfer').textContent='与无坝时相比，'+fmt(d.outlets)+' 个跨区出口中有 '+p.changes.length+' 个流量改变。'+
+    (p.changes.length?' 沿程流量 '+p.changes.map(o=>'#'+o.id+' · '+fmt(o.units)).join(' → ')+'。 ':' ')+
+    (step===0?'此轮结束时保存水坝。':'从首轮存档重载后，出流与连续推演一致。')
+}
+let record
+function response(){
+  return {seed:data.seed,revision:data.revision,pair:pairs[choice]||null,reason:$('reason').value,marks:structuredClone(marks)}
+}
+$('reveal').onclick=()=>{
+  record=response();revealed=true
+  $('answer').hidden=false;$('vote').hidden=true
+  $('result').textContent=pairs[data.pair]+' 是同胞'+(choice<0?'':choice===data.pair?'　·　判断一致':'　·　你的选择为 '+pairs[choice])
+  $('comparison').textContent='逐格比较海陆归属，'+pairs.map((pair,i)=>pair+' 相差 '+fmt(data.distances[i])+' 格').join('，')+'。'
+  views.forEach((_,i)=>render(i));water()
+  $('result').focus({preventScroll:true})
+  $('answer').scrollIntoView({block:'nearest'})
+}
+$('save').onclick=()=>{
+  const a=document.createElement('a')
+  const file={...(record||response()),revealed}
+  if(revealed)file.afterReveal=response().marks
+  a.href=URL.createObjectURL(new Blob([JSON.stringify(file,null,2)],{type:'application/json'}))
+  a.download='watershed-'+data.seed+'.json'
+  a.click()
+  setTimeout(()=>URL.revokeObjectURL(a.href),1000)
+}
+</script>
+</body>
+</html>

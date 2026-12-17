@@ -51,6 +51,14 @@ The offline camera draws the native LOD mesh with the simulation's colour, altit
 
 For independently seeded offspring, `Specimen::cross` takes the spine donor, shell donor and a birth number. Replay that ordered triple to reproduce the same identity. Each offspring receives independent terrain, climate, ecology and settlement seeds. The settlement seed is reserved for later use. The juvenile study places no inherited buildings. The linked trait weights are prototype tuning values. The original matched-seed survey remains available as a control.
 
+### Trace a watershed
+
+Run `./wildbound/play watershed 0` and open `target/orun-evidence/watershed/v1-0/index.html`. Change the number to generate a different group. Each offline page compares two independent births from Orun and Iria with an unrelated control. Trace ridges, mark prospective springs and record a guess before revealing the identities. The page can export observations as JSON. Nothing is uploaded. The stored answer is hidden in the interface only.
+
+Each map uses the same elevation scale and 256 × 256 native simulation cells. The spring shortlist ranks humid, permeable seams with downhill flow. These sites are hypotheses. A separate integer runoff model routes one humidity-based rain pulse along the native drainage graph. A single source cell owns each crossing of a 16 × 16 chunk district boundary. Select a body and compare retention, overflow, release and normal flow at its selected gate.
+
+The example saves each dam after the first pulse. It reopens the relief and compares the remaining pulses with uninterrupted operation. Running the same seed again checks the stored body, relief, outlet records, dam and page. To keep old studies while changing the generator or page template, choose another directory with `ORUN_WATERSHED_DIR`. This experiment does not change the playable Orun water supply or any progression saves.
+
 ### Orun exchange rules
 
 Solo and private rooms share the same server rules. A native trade request gets a reason and closes any stale exchange window. Existing offers refer to inventory slots, so declining releases them without moving or minting items. The desktop keeps old binding IDs readable and frees the key or controller button. Group invites, personal equipment, crafting and the separate campaign ledger remain available.

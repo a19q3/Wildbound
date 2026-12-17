@@ -1,4 +1,5 @@
 //! Seeded native WorldSim relief for Orun and its offline sibling fixtures.
+pub mod drainage;
 pub mod family;
 use super::{FileOpts, GenCtx, GenOpts, ModernMap, WorldFile, WorldOpts, WorldSim};
 use noise::Seedable;

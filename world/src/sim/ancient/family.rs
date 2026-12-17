@@ -154,6 +154,15 @@ impl Specimen {
         shell.strength + (1. - shell.strength) * backbone * (spine.uplift / ORUN.spine.uplift)
     }
 
+    /// Fracture response on the same warped plate boundaries used by relief.
+    /// This is a siting clue, never a source of free water.
+    pub fn permeability(self, key: Vec2<i32>) -> f32 {
+        let body = self.body();
+        let (_, _, joint) = body.section(folded(key, self.seeds().terrain));
+        let seam = (-150. * joint.min(1. - joint).powi(2)).exp();
+        (seam * body.shell.fracture / ORUN.shell.fracture) as f32
+    }
+
     // Geothermal potential along shell joints. The hotspots influence
     // temperature, evaporative loss and forest cover before biome selection.
     pub fn geothermal(self, key: Vec2<i32>) -> f32 { self.heat(key, self.seeds().terrain) }
