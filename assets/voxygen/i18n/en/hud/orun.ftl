@@ -234,6 +234,9 @@ orun-nest-hungry = Night worker needs pods at A
 orun-nest-shift = Night duty · { $haul } water · { $pods } pods left
 orun-nest-declined = Check the station is clear, then try again
 
+orun-crew-full = Soil store full · use some soil first
+orun-crew-held = Cancelled · make room for 2 soil
+orun-crew-return = [{ $order }] Retry returning 2 soil
 orun-crew-done = Work order recorded
 orun-crew-limits = Work within 8 cells of the pile, up or down 3
 orun-crew-reserved = Move the pile or release the job first

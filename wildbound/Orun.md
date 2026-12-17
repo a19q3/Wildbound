@@ -48,9 +48,19 @@ One work site and one Wedgeknuckle are available per room. The worker keeps its 
 
 With the disposable test database above and an X11 Vulkan display, run `./wildbound/play crew`. Open `target/orun-evidence/orun/crew/index.html` for six offline Voxygen frames. The test uses two TCP peers after admission, positions them at the site and advances the worker clock. It checks withdrawal, refund and retry, revocation during transport, restart, occupied and unloaded terrain, host takeover, a race for the last log and recovery of both clients' collision grids. The gallery reads the saved poses and edits from that run. It omits players and HUD.
 
+## Construction recovery
+
+Wedgeknuckle needs a way out after placing a footing. If the new block would close the last exit for a player, carrier or builder, clear another path. The worker keeps its cargo and waits. The next tap checks the site again.
+
+A cancelled order cannot resume construction. The ordinary shared store has no gameplay limit. A room with a finite soil store uses the optional `fill_limit` on its `orun_stock` soil row. If fewer than two spaces remain, the flag keeps one pending return with the original worker and unit ID. Soil stays reserved before pickup or on the worker after pickup. The target is released. Use the hand tool to spend soil, then press **E** with the chalk out to retry the return as host or authorised issuer. Replaying an earlier request returns the original decision.
+
+Run `./wildbound/play recovery` with the disposable database. Two local peers enter after admission. The test copies one reservation to independent campaigns so the original order, worker, job and stock are identical. It drops the room writer without a shutdown checkpoint after pickup or arrival. For the final action it rolls back after SQL writes or discards the committed result before the game thread can publish it. The original clients disconnect and two new connections check the recovered room.
+
+The installation runs include a second series with an unloaded chunk and a temporary low doorway around the worker. Cancellation runs fill a two-load store by digging, retry with one free space, then make room for both loads. Compare the decisions, command hashes, cell edits, inventory and worker IDs in `target/orun-evidence/orun/recovery/trials.json`. The test runs the game writer and PostgreSQL locally. It simulates the failure boundaries without restarting the database.
+
 ## Terrain recovery
 
-Room protocol 18 retains the verification plan introduced in version 13. The server sends it on entry and after ledger recovery. For the version 6 map it covers 59 sets of cells in 19 chunks and takes 9,082 bytes before transport compression. Each settlement snapshot selects the expected SHA-256 digest for each set. These chunks use lossless terrain encoding so the client can check paint as well as collision. All changes still arrive through native block or chunk messages.
+Room protocol 19 retains the verification plan introduced in version 13. The server sends it on entry and after ledger recovery. For the version 6 map it covers 59 sets of cells in 19 chunks and takes 9,082 bytes before transport compression. Each settlement snapshot selects the expected SHA-256 digest for each set. These chunks use lossless terrain encoding so the client can check paint as well as collision. All changes still arrive through native block or chunk messages.
 
 A free edit adds a separate record for a four-cell-high band of its chunk. The latest material at each changed coordinate, including empty air, is checked against the native terrain. The room restores these cells after generation and terrain persistence, and advances visible revisions after loaded collision agrees. The campaign ledger stores signed soil and timber changes with each operation. Opening an older version 6 save starts with zero soil and no free edits.
 

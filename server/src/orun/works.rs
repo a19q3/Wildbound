@@ -67,7 +67,11 @@ impl Session {
         ) {
             return Some(reason);
         }
-        for actor in keepers.iter().copied().chain(self.dew.map(|d| d.pos))
+        // The builder also needs an exit after its final tap. The player
+        // list only covers keepers, including when placing by hand.
+        for actor in keepers.iter().copied()
+            .chain(self.state.yard.map(|y| common::orun::crew::centre(y.feet)))
+            .chain(self.dew.map(|d| d.pos))
             .chain(self.dew.and_then(|d| d.family?.child).map(|y| y.pos))
         {
             if work::occupied(edit.pos, actor) {

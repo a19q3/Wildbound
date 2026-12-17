@@ -50,6 +50,18 @@ fn installed(tx: &mut Transaction<'_>, id: &str, p: Vec3<i32>) -> Result<Option<
     .transpose()
 }
 
+// Called under the campaign lock. Subtract first so even the unlimited
+// store cannot overflow its bigint balance on salvage.
+pub(super) fn accepts_soil(tx: &mut Transaction<'_>, id: &str, loads: i64) -> Result<bool> {
+    Ok(tx
+        .query_opt(
+            "SELECT COALESCE(fill_limit, 9223372036854775807) - quantity >= $2
+         FROM orun_stock WHERE campaign=$1 AND item='fill' FOR UPDATE",
+            &[&id, &loads],
+        )?
+        .is_none_or(|row| row.get(0)))
+}
+
 pub(super) fn price(
     tx: &mut Transaction<'_>,
     id: &str,
@@ -66,11 +78,16 @@ pub(super) fn price(
         if installed(tx, id, e.pos + Vec3::unit_z())?.is_some_and(|t| t != Tile::Cut) {
             return Ok(stale);
         }
-        return Ok(match old {
+        let quote = match old {
             None => (Outcome::Excavated, (1, 0)),
             Some(Tile::Cut) => stale,
             Some(t) => (Outcome::Reclaimed, t.cost()),
-        });
+        };
+        let (soil, _) = quote.1;
+        if soil > 0 && !accepts_soil(tx, id, soil)? {
+            return Ok((Outcome::StoreFull, (0, 0)));
+        }
+        return Ok(quote);
     }
     if old.is_some_and(|t| t != Tile::Cut) {
         return Ok(stale);
@@ -125,7 +142,11 @@ pub(super) fn commit(
 }
 
 pub(super) fn record(
-    tx: &mut Transaction<'_>, id: &str, edit: Edit, revision: i64, delta: (i64, i64),
+    tx: &mut Transaction<'_>,
+    id: &str,
+    edit: Edit,
+    revision: i64,
+    delta: (i64, i64),
 ) -> Result<()> {
     let p = edit.pos;
     tx.execute(

@@ -46,6 +46,14 @@ root=Path(sys.argv[1])
 (root / "index.html").write_text(Path("wildbound/ecology.html").read_text().replace("__SAMPLES__", (root / "pulse.json").read_text()))
 REPORT
     ;;
+ recovery)
+    : "${ORUN_TEST_DATABASE:?Use a disposable local database named wildbound_test...}"
+    unset ORUN_DATABASE ORUN_HOST_ID ORUN_GUEST_IDS ORUN_TEST_DROP_GUEST
+    export ORUN_RECOVERY_DIR="$PWD/target/orun-evidence/orun/recovery"
+    cargo test --locked -p wildbound-server --lib orun::crossing::crew::recovery::interrupted_construction \
+      -- --exact --ignored --nocapture
+    echo "$ORUN_RECOVERY_DIR/trials.json"
+    ;;
  routes)
     : "${ORUN_TEST_DATABASE:?Use a disposable local database named wildbound_test...}"
     unset ORUN_DATABASE ORUN_HOST_ID ORUN_GUEST_IDS ORUN_TEST_DROP_GUEST
@@ -177,5 +185,5 @@ RON
       printf '(graphics: (terrain_view_distance: 5, entity_view_distance: 5))\n' >"$cfg"
     fi
     exec "$bin/wildbound" --server 127.0.0.1:24114 ;;
- *) echo 'Usage: wildbound/play {build|probe|walk|relief|inlet|family|gallery|plate|dew|nursery|ecology|colony|watershed [seed]|startup|crossing|work|chalk|routes|crew|account|solo|server|host|visitor}' >&2; exit 2 ;;
+ *) echo 'Usage: wildbound/play {build|probe|walk|relief|inlet|family|gallery|plate|dew|nursery|ecology|colony|watershed [seed]|startup|crossing|work|chalk|recovery|routes|crew|account|solo|server|host|visitor}' >&2; exit 2 ;;
 esac

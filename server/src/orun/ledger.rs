@@ -24,6 +24,7 @@ pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + S
 // refusals such as an occupied target may be retried after moving.
 const RECEIPTS: &[(&str, Outcome)] = &[
     ("ordered", Outcome::Ordered),
+    ("store_full", Outcome::StoreFull),
     ("felled", Outcome::Felled),
     ("opened", Outcome::Opened),
     ("closed", Outcome::Closed),
@@ -55,6 +56,8 @@ pub struct Ledger {
     pub(super) pump: Pulse,
     dew: dew::Carrier,
     pub(super) route_dirty: bool,
+    #[cfg(test)]
+    pub(super) interrupt_settlement: bool,
     colony: rtsim::rule::orun::Colony,
     active_at: Option<std::time::Instant>,
 }
@@ -247,6 +250,8 @@ impl Ledger {
                 pump,
                 dew,
                 route_dirty: true,
+                #[cfg(test)]
+                interrupt_settlement: false,
                 colony,
                 active_at: None,
                 publisher,
@@ -656,6 +661,14 @@ impl Ledger {
             )?;
         }
         let state = snapshot(&mut tx, id)?;
+        #[cfg(test)]
+        if matches!(request.intent, Intent::Crew { order: orun::crew::Order::Cancel, .. })
+            && !ack.replay && ack.outcome == Outcome::Ordered
+            && state.yard.is_some_and(|y| y.job.is_none())
+            && std::mem::take(&mut self.interrupt_settlement)
+        {
+            return Err("test interrupted refund before commit".into());
+        }
         tx.commit()?;
         if !ack.replay && matches!(ack.outcome,
             Outcome::Excavated | Outcome::Packed | Outcome::Founded | Outcome::Decked | Outcome::Reclaimed |

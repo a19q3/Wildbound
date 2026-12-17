@@ -192,6 +192,7 @@ pub enum Outcome {
     OutsideYard,
     Reserved,
     NoApproach,
+    StoreFull,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]

@@ -234,6 +234,9 @@ orun-nest-hungry = 夜班幼体在等食物，去 A 采收豆荚
 orun-nest-shift = 夜班运水 { $haul } 份 · 还剩 { $pods } 枚豆荚
 orun-nest-declined = 请确认操作位置没有遮挡，稍后重试
 
+orun-crew-full = 土料仓空间不足，请先用掉一些土料
+orun-crew-held = 已取消施工 · 留出两份土料的空间
+orun-crew-return = [{ $order }] 重新入库两份土料
 orun-crew-done = 施工指令已记录
 orun-crew-limits = 工地超出范围 · 距料堆横向 8 格，上下 3 格
 orun-crew-reserved = 该格已占用，需先撤销工程或收起料堆

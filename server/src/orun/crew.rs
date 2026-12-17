@@ -190,7 +190,8 @@ impl Session {
             };
             return match self.footing_denial(edit, ground.grid, centre(y.feet), ground.actors, 2) {
                 None => Step::Tap,
-                Some(Outcome::WorkOccupied | Outcome::NoExit) => Step::Wait(Pause::Occupied),
+                Some(Outcome::WorkOccupied) => Step::Wait(Pause::Occupied),
+                Some(Outcome::NoExit) => Step::Wait(Pause::NoExit),
                 _ => Step::Wait(Pause::Bearing),
             };
         }
@@ -217,6 +218,9 @@ impl Session {
     ) {
         let Some(y) = self.state.yard else { return };
         let Some(j) = y.job else { return };
+        if j.pause == Some(Pause::StoreFull) {
+            return;
+        }
         if self.crew_pending || self.crew_time < Duration::from_millis(STEP_MS) || !self.live() {
             return;
         }

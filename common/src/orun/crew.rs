@@ -58,6 +58,9 @@ pub enum Pause {
     Obstacle,
     Occupied,
     Bearing,
+    NoExit,
+    /// The order was cancelled. The named unit can only be returned.
+    StoreFull,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -108,7 +111,8 @@ impl Yard {
             || work::occupied(p, centre(self.source))
             || self
                 .job
-                .is_some_and(|j| p == j.target || p == j.target - Vec3::unit_z())
+                .is_some_and(|j| j.pause != Some(Pause::StoreFull)
+                    && (p == j.target || p == j.target - Vec3::unit_z()))
     }
 
     pub fn valid(self) -> bool {

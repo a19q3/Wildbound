@@ -142,6 +142,7 @@ pub(super) fn order(
             });
             if let Some(j) = &mut y.job
                 && j.actor != actor
+                && j.pause != Some(Pause::StoreFull)
             {
                 if guest == Some(j.actor) {
                     y.grant.as_mut().unwrap().footing = false;
@@ -193,14 +194,29 @@ pub(super) fn order(
             if !host && (actor != j.actor || y.grant.is_none_or(|g| g.builder != actor)) {
                 return Ok(Outcome::HostOnly);
             }
-            refund = Some((*y, j));
-            "return"
+            if works::accepts_soil(tx, id, 2)? {
+                refund = Some((*y, j));
+                "return"
+            } else {
+                if j.pause == Some(Pause::StoreFull) {
+                    return Ok(Outcome::StoreFull);
+                }
+                // Keep the same reservation/cargo and release the target.
+                // No later grant or restart may resume installation.
+                y.job = Some(Haul {
+                    pause: Some(Pause::StoreFull),
+                    ..j
+                });
+                "hold"
+            }
         },
         (Order::Adopt, Some(y)) if y.job.is_some_and(|j| j.actor != actor) => {
             let j = y.job.as_mut().unwrap();
             j.actor = actor;
             j.epoch = epoch;
-            j.pause = None;
+            if j.pause != Some(Pause::StoreFull) {
+                j.pause = None;
+            }
             "handoff"
         },
         _ => return Ok(Outcome::Stale),
@@ -258,6 +274,7 @@ impl Ledger {
         }
         if let Some(j) = &mut y.job
             && j.actor != host
+            && j.pause != Some(Pause::StoreFull)
         {
             j.pause = Some(Pause::Permission);
         }
@@ -301,6 +318,9 @@ impl Ledger {
             return Ok(None);
         };
         let Some(mut j) = y.job else { return Ok(None) };
+        if j.pause == Some(Pause::StoreFull) {
+            return Ok(None);
+        }
         if j.actor.to_string() != row.get::<_, &str>(0)
             && y.grant.is_none_or(|g| g.builder != j.actor)
         {
@@ -367,6 +387,10 @@ impl Ledger {
         y.job = installed.is_none().then_some(j);
         save(&mut tx, id, Some(y))?;
         let after = snapshot(&mut tx, id)?;
+        #[cfg(test)]
+        if installed.is_some() && std::mem::take(&mut self.interrupt_settlement) {
+            return Err("test interrupted placement before commit".into());
+        }
         tx.commit()?;
         self.route_dirty |= installed.is_some();
         Ok(Some((after, installed)))

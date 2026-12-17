@@ -56,13 +56,17 @@ CREATE TABLE IF NOT EXISTS orun_stock (
     quantity bigint NOT NULL CHECK (quantity >= 0),
     PRIMARY KEY (campaign, item)
 );
+-- Unbounded community stores retain their existing behaviour. A finite
+-- soil store must fit an entire bill before a return can settle.
+ALTER TABLE orun_stock ADD COLUMN IF NOT EXISTS fill_limit bigint
+    CHECK (fill_limit IS NULL OR (item='fill' AND quantity<=fill_limit));
 CREATE TABLE IF NOT EXISTS orun_receipts (
     campaign text REFERENCES orun_rooms,
     actor text NOT NULL,
     command_id text NOT NULL,
     digest bytea NOT NULL,
     revision bigint NOT NULL,
-    result text NOT NULL CHECK (result IN ('felled','stale','opened','closed','fitted','salvaged','need_timber','filled','spilled','watered','dug','backfilled','excavated','packed','founded','decked','reclaimed','need_fill','ordered')),
+    result text NOT NULL CHECK (result IN ('felled','stale','opened','closed','fitted','salvaged','need_timber','filled','spilled','watered','dug','backfilled','excavated','packed','founded','decked','reclaimed','need_fill','ordered','store_full')),
     PRIMARY KEY (campaign, actor, command_id)
 );
 
@@ -70,9 +74,9 @@ CREATE TABLE IF NOT EXISTS orun_receipts (
 DO $$ BEGIN
     IF EXISTS (SELECT FROM pg_constraint WHERE conrelid='orun_receipts'::regclass
           AND conname='orun_receipts_result_check'
-          AND position('ordered' in pg_get_constraintdef(oid))=0) THEN
+          AND position('store_full' in pg_get_constraintdef(oid))=0) THEN
         ALTER TABLE orun_receipts DROP CONSTRAINT orun_receipts_result_check,
-            ADD CONSTRAINT orun_receipts_result_check CHECK (result IN ('felled','stale','opened','closed','fitted','salvaged','need_timber','filled','spilled','watered','dug','backfilled','excavated','packed','founded','decked','reclaimed','need_fill','ordered'));
+            ADD CONSTRAINT orun_receipts_result_check CHECK (result IN ('felled','stale','opened','closed','fitted','salvaged','need_timber','filled','spilled','watered','dug','backfilled','excavated','packed','founded','decked','reclaimed','need_fill','ordered','store_full'));
     END IF;
 END $$;
 

@@ -58,6 +58,9 @@ impl Client {
         }
         if let Some(j) = y.job {
             let mine = Some(j.actor) == self.crew_player();
+            if j.pause == Some(common::orun::crew::Pause::StoreFull) && (host || mine) {
+                return ("orun-crew-return", Some(Order::Cancel));
+            }
             if sneak && (host || mine) {
                 return ("orun-crew-cancel", Some(Order::Cancel));
             }

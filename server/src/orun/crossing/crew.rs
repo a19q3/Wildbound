@@ -1,3 +1,4 @@
+mod recovery;
 use super::*;
 use common::orun::{
     crew::{Order, Pause, Yard},
@@ -20,13 +21,17 @@ impl Trial {
         )
     }
 
-    fn step(&mut self) {
+    fn queue_step(&mut self) {
         // Accelerate only the simulation clock. Geometry, writer, lease,
         // network and collision still use the normal two-peer path.
         for _ in 0..2 {
             self.room.advance_dew(Duration::from_millis(180), false);
         }
         self.room.publish(&self.state, 10);
+    }
+
+    fn step(&mut self) {
+        self.queue_step();
         wait_for("crew step", || {
             self.room.drain(&self.state, 10);
             (!self.room.0.as_ref()?.crew_pending).then_some(())

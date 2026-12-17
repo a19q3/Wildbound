@@ -101,9 +101,11 @@ As the host, press **Z** to take out the chalk. Aim at the ground and left-click
 
 With the chalk out, the host can press **E** on open ground in dig mode to call Wedgeknuckle. Switch to footing and press **E** at the destination to send it with two loads of soil. Left-click still builds by hand. The host can share a small work site with one invited visitor. See [Building together](wildbound/Orun.md#building-together) for permissions, cancellation and the two-client replay.
 
+Run [the construction recovery test](wildbound/Orun.md#construction-recovery) with `./wildbound/play recovery` and a disposable test database. It compares repeated deliveries and cancellations with an uninterrupted run of the same order.
+
 ### Room compatibility
 
-Build both ends for room protocol 18. The carrier now reports a blocked route to both players. Existing version 6 campaigns keep their terrain, soil, animals and pending actions. On first open the room records the garden encounter and one starter pod. The exchange, plugin and site-price messages remain removed. Old keyboard and controller settings discard the retired trade binding. RTSim clears retired jobs when restoring named saves. Group invitations, equipment, crafting, NPC conversations and the campaign ledger remain available. The server CLI accepts a permanent player UUID for admin changes.
+Build both ends for room protocol 19. Clients display a blocked exit and materials awaiting return, alongside the carrier route status. Existing version 6 campaigns keep their terrain, soil, animals and pending actions. On first open the room records the garden encounter and one starter pod. The exchange, plugin and site-price messages remain removed. Old keyboard and controller settings discard the retired trade binding. RTSim clears retired jobs when restoring named saves. Group invitations, equipment, crafting, NPC conversations and the campaign ledger remain available. The server CLI accepts a permanent player UUID for admin changes.
 
 The world profile is chosen before generation. Orun retains the native site index, routes and resource inputs. It skips the economic history that creates orders and deliveries, and loads ordinary NPC equipment without a trader stock generator. Existing background actors and their routes remain in RTSim. The native reference example checks that its own economic simulation still advances.
 

@@ -39,6 +39,8 @@ pub(super) enum Job {
     Pump(Operate, Instant),
     #[cfg(test)]
     Flush(SyncSender<()>),
+    #[cfg(test)]
+    InterruptSettlement,
     Stop(i64),
 }
 pub(super) enum Completion {
@@ -243,6 +245,11 @@ impl Worker {
                     _ => None,
                 };
                 Ok(Some(Completion::Action(entity, actor, state, ack, work)))
+            },
+            #[cfg(test)]
+            Job::InterruptSettlement => {
+                self.store.as_mut().unwrap().interrupt_settlement = true;
+                Ok(None)
             },
             #[cfg(test)]
             Job::Flush(done) => {
