@@ -20,8 +20,13 @@ use common::{
     uuid::Uuid,
     vol::ReadVol,
 };
-use common_net::msg::{OrunInvite, OrunInviteResult, OrunStatus, OrunTread, ServerGeneral};
-use common_net::msg::orun::pump::{self, Operate, Pulse};
+use common_net::msg::{
+    OrunInvite, OrunInviteResult, OrunStatus, OrunTread, ServerGeneral,
+    orun::{
+        dew::{Dew, Reply, Talk},
+        pump::{self, Operate, Pulse},
+    },
+};
 use common_state::State;
 use ledger::Phase;
 use parking_lot::Mutex;
@@ -46,6 +51,7 @@ struct Published {
     status: Option<OrunStatus>,
     builder: Option<Option<Uuid>>,
     pump: Option<Pulse>,
+    dew: Option<Dew>,
 }
 
 /// The disconnect event is handled after the room publishes this tick.
@@ -73,10 +79,13 @@ struct Session {
     worker: Option<thread::JoinHandle<()>>,
     state: Snapshot,
     sent: HashMap<Entity, Published>,
+    carrier_replies: Vec<(Entity, Uuid, Reply)>,
     acknowledgements: Vec<(Entity, Uuid, Receipt)>,
     connection: Option<Entity>,
     builder: Option<Uuid>,
     pump: Pulse,
+    dew: Option<Dew>,
+    dew_dt: f32,
     phase: Option<Phase>,
     published: bool,
     presence_changed: Instant,
@@ -114,10 +123,13 @@ impl Session {
             worker: None,
             state,
             sent: HashMap::new(),
+            carrier_replies: vec![],
             acknowledgements: vec![],
             connection: None,
             builder: None,
             pump: Pulse::default(),
+            dew: None,
+            dew_dt: 0.,
             phase: None,
             published: false,
             presence_changed: now,
@@ -177,6 +189,13 @@ impl Session {
                 let before = self.state.jug;
                 let after = snapshot.jug;
                 let terrain = state.terrain();
+                if before.spilled > 0 && after.spilled == 0
+                    && terrain.contains_key_real(district::arch::key())
+                {
+                    for (p, _) in terrace::updates(district::arch::key(), before) {
+                        state.set_block(p, Block::empty());
+                    }
+                }
                 for (key, changed) in [
                     (terrace::pool_key(), before.remaining() != after.remaining()),
                     (terrace::bed_key(), before.watered != after.watered),
@@ -353,6 +372,50 @@ impl Room {
         }
         r.guests
             .invite(r.host, actor, r.live(), r.state.epoch, request)
+    }
+
+    pub(crate) fn advance_dew(&mut self, dt: Duration, night: bool) {
+        let Some(r) = &mut self.0 else { return };
+        if !r.live() {
+            return;
+        }
+        r.dew_dt = (r.dew_dt + dt.as_secs_f32()).min(0.2);
+        if r.dew_dt >= 0.1 && r.jobs.try_send(Job::Dew(r.state, r.dew_dt, night)).is_ok() {
+            r.dew_dt = 0.;
+        }
+    }
+
+    pub(crate) fn talk(
+        &self,
+        entity: Entity,
+        actor: Uuid,
+        pos: Vec3<f32>,
+        terrain: &TerrainGrid,
+        request: Talk,
+    ) {
+        let Some(r) = &self.0 else { return };
+        if !r.live() || !self.admitted(actor) {
+            return;
+        }
+        let Some(dew) = r.dew else {
+            return;
+        };
+        let eligible = request.epoch == r.state.epoch
+            && request.sequence == dew.sequence
+            && dew.can_handle(actor)
+            && dew.nearby(pos)
+            && terrain.contains_key_real(dew.pos.xy().map(|v| v.floor() as i32).wpos_to_cpos())
+            && matches!(
+                terrain
+                    .ray(pos + Vec3::unit_z(), dew.pos + Vec3::unit_z() * 0.8)
+                    .until(Block::is_solid)
+                    .cast()
+                    .1,
+                Ok(None)
+            );
+        let _ = r
+            .jobs
+            .try_send(Job::Talk(r.state, entity, actor, request, eligible));
     }
 
     pub(crate) fn operate_pump(
@@ -542,6 +605,19 @@ impl Room {
         }
         loop {
             match r.done.get_mut().try_recv() {
+                Ok(Completion::Talk(entity,actor,reply,changed)) => {
+                    if let Some((snapshot,dew)) = changed && snapshot.epoch == r.state.epoch {
+                        r.project(snapshot,state,tick);
+                        r.dew = Some(dew);
+                    }
+                    r.carrier_replies.push((entity,actor,reply));
+                },
+                Ok(Completion::Dew(snapshot, dew)) => {
+                    if snapshot.epoch == r.state.epoch {
+                        r.project(snapshot, state, tick);
+                        r.dew = Some(dew);
+                    }
+                },
                 Ok(Completion::Pump(snapshot, pump)) => {
                     if snapshot.epoch == r.state.epoch {
                         r.project(snapshot, state, tick);
@@ -557,6 +633,7 @@ impl Room {
                     }
                 },
                 Ok(Completion::Unavailable) => {
+                    r.dew = None;
                     r.builder = None;
                     r.phase = None;
                     r.published = false;
@@ -741,6 +818,11 @@ impl Room {
                 );
             }
             let last = r.sent.entry(e).or_default();
+            if status == OrunStatus::Active && let Some(dew) = r.dew
+                && last.dew != Some(dew) && c.send(ServerGeneral::OrunDew(dew)).is_ok()
+            {
+                last.dew = Some(dew);
+            }
             if status == OrunStatus::Active && last.pump != Some(r.pump)
                 && c.send(ServerGeneral::OrunPulse(r.pump)).is_ok()
             {
@@ -779,6 +861,14 @@ impl Room {
         }
         if status == OrunStatus::Recovering {
             return;
+        }
+        for (entity, actor, ack) in r.carrier_replies.drain(..) {
+            if let Some(client) = clients.get(entity)
+                && players.get(entity).is_some_and(|p| p.uuid() == actor)
+                && presences.contains(entity)
+            {
+                let _ = client.send(ServerGeneral::OrunDewReceipt(ack));
+            }
         }
         for (entity, actor, ack) in r.acknowledgements.drain(..) {
             if let Some(client) = clients.get(entity)

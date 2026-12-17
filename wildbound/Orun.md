@@ -18,7 +18,7 @@ The pump remains at local (112, 398), world (1136, 1137), chunk (35, 35). At vie
 
 ## Terrain recovery
 
-Room protocol 10 sends a verification plan on entry and after ledger recovery. For the version 6 map it covers 59 sets of cells in 19 chunks and takes 9,082 bytes before transport compression. Each settlement snapshot selects the expected SHA-256 digest for each set. These chunks use lossless terrain encoding so the client can check paint as well as collision. All changes still arrive through native block or chunk messages.
+Room protocol 11 sends a verification plan on entry and after ledger recovery. For the version 6 map it covers 59 sets of cells in 19 chunks and takes 9,082 bytes before transport compression. Each settlement snapshot selects the expected SHA-256 digest for each set. These chunks use lossless terrain encoding so the client can check paint as well as collision. All changes still arrive through native block or chunk messages.
 
 A mismatch pauses new settlement edits. Normal block updates have 400 ms to catch up. If a nearby loaded chunk is still wrong, the client requests it again. One repair can use one of the two request slots per tick, subject to the usual limit of twelve pending chunks. A failed request can retry after three seconds. Unloaded chunks use normal streaming. At the orchard both sides of the crossing and the route must be available. Operating the spring requires its handle and all nearby loaded reaches to match.
 
@@ -57,7 +57,7 @@ Enter the east door of the pump house and stand beside the copper rim at east 10
 
 The empty assembly weighs two units. A full tank loads a single rib to six, above its local limit of five. The plate tips and the three units in the indoor buffer move to the south groove. A second rib brings the load down to three per rib, so the buffer refills even with the tank full. Draining also restores the plate. All four configurations keep seven units in the circuit. The apparatus is a closed hydraulic test with prototype weights. It has no connection to the spring, crop flow or portable jug.
 
-Room protocol 10 installs this apparatus over the existing version 6 pump floor. The room saves tank and support positions with the chunk revision. On recovery or streaming it reconstructs the same cells without migrating district terrain or prior receipts. Run `./wildbound/play plate` with X11 and Vulkan for six fixed views at `target/orun-evidence/orun/plate/index.html`.
+Room protocol 10 introduced this apparatus over the existing version 6 pump floor. The room saves tank and support positions with the chunk revision. On recovery or streaming it reconstructs the same cells without migrating district terrain or prior receipts. Run `./wildbound/play plate` with X11 and Vulkan for six fixed views at `target/orun-evidence/orun/plate/index.html`.
 
 ## Spring Cut gallery
 
@@ -80,6 +80,20 @@ The server tests `visitor_fits_reserved_tread_over_two_native_streams` and `one_
 On the pool side of B, the trail rises from 27 to 28 metres. The three seats at east 179, south 336–338 share one room edit. The fitted tread is six voxels high at eleven voxels per metre. It splits a one-metre climb into rises of 545 and 455 millimetres. The probe checks both directions with two and three blocks of clearance. It compares each installation and removal against fresh chunk generation. The walk test samples actual foot heights on six passes. It does not simulate a companion or water loss.
 
 To edit the slices, change `wildbound/foundry/arch.py`, regenerate with `python3 wildbound/foundry/arch.py` and run the same command with `--check`. The three VOX files are part of the terrain package hash. Run the native sprite checks with `cargo test --locked -p wildbound-voxygen --no-default-features --features simd,singleplayer,shaderc-from-source --lib scene::terrain::sprite::test::`.
+
+## Dewgullet at Reed Pool
+
+Start in daylight. From the pump house at A, follow the carrier readout to the low side of B. Dewgullet takes two mouthfuls at C, tries the direct climb, spills one unit on the bare step and folds its ears. The wet mark at the lip survives a reload. Watch it run back to refill. A full jug in the keeper’s hands keeps priority for the shared splash cell.
+
+Fell the orchard tree at A and fit the timber at B before the next climb. A visitor assigned the log can fit it too. Follow Dewgullet to the upper beds at east 116, south 398. It waits if every row is already wet or reserved by the hand jug. Once it waters a row, approach the empty bowl and press **Interact** to bond. The first eligible player to accept becomes its keeper. Press **Interact** again to assign irrigation. **Sneak + Interact** pauses a working carrier. Resume with **Interact**.
+
+After bonding, the beds need water again after 210 seconds of active simulation. At dusk Dewgullet sleeps in place with its current load. Unfed rows dry out. Water by hand or divert the outlet at D so gravity covers both rows overnight. The carrier walks again at dawn. The spring supplies the carrier at the permanent intake. The three marked cells track the current garden round, including manual reservations, wet rows and the splash. A fresh draw replaces an unclaimed carrier splash. A completed round renews the reserve without discarding water held by the keeper. This room has one diurnal carrier and no offline production.
+
+The room saves individual identity, owner, progress and the route cursor in PostgreSQL. A heartbeat checkpoints movement. Each spill, pour, bond and work order commits along with its room edit. A reconnect retries the exact player request from its separate local journal. Replaying a successful order returns the original receipt. The client checks the species and model digest before sign-in. An unsupported saved carrier or content digest aborts the room transaction. Terrain version 6 and the character database stay unchanged.
+
+Run `./wildbound/play dew` under X11 and Vulkan for the six simulation snapshots and seven fixed-pose Voxygen views in `target/orun-evidence/orun/dew/index.html`. The first six use recorded room positions, daylight and mutable terrain from the accelerated test. The pose studies share a pump-house backdrop. The 32-cell comparison is a data-only fixture. Gameplay uses 48 cells and the native small quadruped gait. Edit `wildbound/foundry/dewgullet.py` for the rigid parts and `assets/common/orun/carriers.ron` for the carrier definition. Run the generator with `--check` to verify both models.
+
+Run `cargo test --locked -p wildbound-server --lib -- orun::ledger::dew` for the accelerated day cycle and full-jug test. With a disposable `ORUN_TEST_DATABASE` named `wildbound_test_*`, add `--include-ignored` and use the broader filter `orun::` for persistence and two loopback game streams. The simulation advances the clock and scripts the repair, bond and work order. It measures the watering cycle. Human play duration remains unmeasured.
 
 ## Emergency watering
 

@@ -1,5 +1,6 @@
 pub mod camera;
 pub mod debug;
+mod dewgullet;
 pub mod figure;
 pub mod lod;
 pub mod math;
@@ -122,6 +123,8 @@ pub struct Scene {
     particle_mgr: ParticleMgr,
     trail_mgr: TrailMgr,
     figure_mgr: FigureMgr,
+    dew: Option<dewgullet::Carrier>,
+    dew_visible: bool,
     tether_mgr: TetherMgr,
     pub sfx_mgr: SfxMgr,
     pub music_mgr: MusicMgr,
@@ -367,6 +370,8 @@ impl Scene {
             particle_mgr: ParticleMgr::new(renderer),
             trail_mgr: TrailMgr::default(),
             figure_mgr: FigureMgr::new(renderer),
+            dew: None,
+            dew_visible: false,
             tether_mgr: TetherMgr::new(renderer),
             sfx_mgr: SfxMgr::default(),
             music_mgr: MusicMgr::new(&calendar),
@@ -916,6 +921,11 @@ impl Scene {
                 )
             })
             .collect::<Vec<_>>();
+        if let Some(dew) = scene_data.client.dewgullet()
+            && dew.pos.distance(viewpoint_pos) < SHADOW_MAX_DIST
+        {
+            shadows.push(Shadow::new(dew.pos, 1.42));
+        }
         shadows.sort_by_key(|shadow| shadow.get_pos().distance_squared(viewpoint_pos) as i32);
         shadows.truncate(MAX_SHADOW_COUNT);
         renderer.update_consts(&mut self.data.shadows, &shadows);
@@ -1041,6 +1051,32 @@ impl Scene {
         );
 
         // Maintain the figures.
+        self.dew_visible = false;
+        if let Some(animal) = scene_data.client.dewgullet()
+            && animal.pos.distance(self.camera.get_focus_pos()) <= 125.
+            && scene_data
+                .state
+                .get_block((animal.pos - Vec3::unit_z() * 0.2).map(|v| v.floor() as i32))
+                .is_some()
+        {
+            if self
+                .dew
+                .as_ref()
+                .is_none_or(|old| old.species != animal.species)
+            {
+                let definition = common_net::msg::orun::species::registry()
+                    .and_then(|registry| registry.get(&animal.species))
+                    .expect("carrier validated on receipt");
+                self.dew = Some(dewgullet::Carrier::new(renderer, definition));
+            }
+            let carrier = self.dew.as_mut().unwrap();
+            let cue = scene_data
+                .client
+                .orun_pulse()
+                .is_some_and(|pulse| pulse.beat() % 3 == 1 && pulse.ms % 1000 > 720);
+            carrier.update(renderer, animal, scene_data.state.get_time() as f32, cue);
+            self.dew_visible = true;
+        }
         let _figure_bounds = self.figure_mgr.maintain(
             renderer,
             &mut self.trail_mgr,
@@ -1506,6 +1542,9 @@ impl Scene {
                         culling_mode,
                     );
 
+                    if self.dew_visible && let Some(dew) = &self.dew {
+                        dew.shadow(&mut shadow_pass.draw_figure_shadows());
+                    }
                     // Render figure directed shadows.
                     self.figure_mgr.render_shadows(
                         &mut shadow_pass.draw_figure_shadows(),
@@ -1556,6 +1595,9 @@ impl Scene {
             self.terrain
                 .render(&mut first_pass, focus_pos, culling_mode);
 
+            if self.dew_visible && let Some(dew) = &self.dew {
+                dew.draw(&mut first_pass.draw_figures());
+            }
             self.figure_mgr.render(
                 &mut first_pass.draw_figures(),
                 state,

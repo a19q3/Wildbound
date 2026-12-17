@@ -257,6 +257,9 @@ widget_ids! {
         orchard_tick,
         orchard_feedback,
         orchard_prompt,
+        dew_back,
+        dew_line,
+        dew_guide,
         pump_dials,
         pump_face,
         pump_hand,
@@ -1778,7 +1781,39 @@ impl Hud {
                             .graphics_for(self.ids.orchard_paper)
                             .set(self.ids.orchard_feedback, ui_widgets);
                     }
-                    let action = if !matches!(
+                    let mut handling = false;
+                    if let Some(d) = client.dewgullet() && let Some(pos) = client.position() {
+                        let close = client.handle_dew(d);
+                        handling = close && !d.working;
+                        let binding = global_state.settings.controls.get_binding(GameInput::Interact)
+                            .map(|b| b.display_string()).unwrap_or_default();
+                        let distance = pos.distance(d.pos).round() as i32;
+                        let here = common::orun::local(pos.xy().as_::<i32>());
+                        let there = common::orun::local(d.pos.xy().as_::<i32>());
+                        let hint = orun::dew_hint(d, close, stock);
+                        let args = i18n::fluent_args! {
+                            "distance" => distance, "water" => i32::from(d.pouch),
+                            "trips" => d.deliveries as i32,
+                            "east" => there.x - here.x, "south" => there.y - here.y,
+                            "seconds" => i32::from(d.dry_in), "key" => binding.as_str()
+                        };
+                        let title = i18n.get_msg_ctx("orun-dew-title", &args);
+                        let guide = i18n.get_msg_ctx(hint, &args);
+                        Rectangle::fill([354., 64.])
+                            .rgba(0.06,0.17,0.18,0.91)
+                            .top_left_with_margins_on(ui_widgets.window, 30., 18.)
+                            .set(self.ids.dew_back, ui_widgets);
+                        for (id, line, size, colour, y) in [
+                            (self.ids.dew_line, title, 14, tint(FLOW, 1.), 9.),
+                            (self.ids.dew_guide, guide, 14, paper, 34.)
+                        ] {
+                            Text::new(&line).font_id(self.fonts.cyri.conrod_id)
+                                .font_size(self.fonts.cyri.scale(size)).color(colour)
+                                .top_left_with_margins_on(self.ids.dew_back, y, 12.)
+                                .graphics_for(self.ids.dew_back).set(id, ui_widgets);
+                        }
+                    }
+                    let action = if handling || !matches!(
                         feedback,
                         None | Some(client::orun::Feedback::Result(_))
                     ) {

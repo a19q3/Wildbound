@@ -284,6 +284,7 @@ pub struct Client {
     pub orun: Option<common::orun::Snapshot>,
     pub orun_is_host: bool,
     pub orun_builder: Option<common::uuid::Uuid>,
+    orun_dew: Option<orun::Carrier>,
     orun_pump: Option<(common_net::msg::orun::pump::Pulse, Instant)>,
     orun_sync: orun::TerrainSync,
     orun_journal: Option<orun::Journal>,
@@ -974,6 +975,7 @@ impl Client {
             orun_is_host: false,
             orun_builder: None,
             orun_pump: None,
+            orun_dew: None,
             orun_sync: Default::default(),
             orun_journal: None,
             orun_invitation: orun::Invitation::Idle,
@@ -1069,6 +1071,11 @@ impl Client {
             return Err(Error::AuthServerNotTrusted);
         }
 
+        let carriers =
+            common_net::msg::orun::species::registry().map_err(|_| Error::OrunMismatch)?;
+        if server_info.carrier_manifest != carriers.digest {
+            return Err(Error::OrunMismatch);
+        }
         let orun = orun::check_destination(
             server_info.orun.as_ref(),
             &server_info.admission.campaign,
@@ -1170,6 +1177,7 @@ impl Client {
                     | ClientGeneral::OrunInvite(_)
                     | ClientGeneral::OrunTread(_)
                     | ClientGeneral::OrunPump(_)
+                    | ClientGeneral::OrunDew(_)
                     | ClientGeneral::BreakBlock(_)
                     | ClientGeneral::PlaceBlock(_, _)
                     | ClientGeneral::ExitInGame
@@ -3007,6 +3015,12 @@ impl Client {
                 self.orun_sync.install(checks)?;
             },
             ServerGeneral::Orun(update) => self.receive_orun(update),
+            ServerGeneral::OrunDewReceipt(reply) => self.receive_carrier_reply(reply),
+            ServerGeneral::OrunDew(dew) => {
+                let registry = common_net::msg::orun::species::registry().map_err(|_| Error::OrunMismatch)?;
+                registry.get(&dew.species).map_err(|_| Error::OrunMismatch)?;
+                self.receive_dew(dew);
+            },
             ServerGeneral::OrunPulse(pump) => self.orun_pump = Some((pump, Instant::now())),
             ServerGeneral::OrunBuilder(builder) => self.orun_builder = builder,
             ServerGeneral::OrunStatus(status) => self.orun_status = status,
@@ -3366,6 +3380,7 @@ impl Client {
         self.orun_is_host = false;
         self.orun_builder = None;
         self.orun_pump = None;
+        self.orun_dew = None;
         self.orun_sync = Default::default();
         self.orun_journal = None;
         self.orun_invitation = orun::Invitation::Idle;

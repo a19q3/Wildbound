@@ -53,6 +53,7 @@ pub enum ServerMsg {
 pub struct ServerInfo {
     pub admission: crate::joyid::Scope,
     pub orun: Option<common::orun::Profile>,
+    pub carrier_manifest: [u8; 32],
     pub name: String,
     pub git_hash: u32,
     pub git_timestamp: i64,
@@ -240,6 +241,8 @@ pub enum ServerGeneral {
     OrunChecks(Vec<super::orun::Check>),
     OrunBuilder(Option<common::uuid::Uuid>),
     OrunPulse(super::orun::pump::Pulse),
+    OrunDew(super::orun::dew::Dew),
+    OrunDewReceipt(super::orun::dew::Reply),
 }
 
 impl ServerGeneral {
@@ -377,6 +380,8 @@ impl ServerMsg {
                         | ServerGeneral::OrunStatus(_)
                         | ServerGeneral::OrunBuilder(_)
                         | ServerGeneral::OrunPulse(_)
+                        | ServerGeneral::OrunDew(_)
+                        | ServerGeneral::OrunDewReceipt(_)
                         | ServerGeneral::OrunChecks(_)
                         | ServerGeneral::InventoryUpdate(_, _)
                         | ServerGeneral::GroupInventoryUpdate(_, _)

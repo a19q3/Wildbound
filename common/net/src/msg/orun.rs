@@ -1,7 +1,9 @@
 //! A room sends the coordinates and reference digests of its mutable cells
 //! once per join. Only native terrain messages can install blocks. A later
 //! snapshot selects the expected digest independently for each layer.
+pub mod dew;
 pub mod pump;
+pub mod species;
 use common::{
     orun::{self, Snapshot, gallery, jug},
     terrain::{Block, CoordinateConversions, TerrainChunk},

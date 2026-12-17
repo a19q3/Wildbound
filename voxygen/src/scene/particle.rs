@@ -44,6 +44,7 @@ pub struct ParticleMgr {
     /// keep track of timings
     scheduler: HeartbeatScheduler,
     last_orun_lift: Option<i64>,
+    dew_spill: Option<i64>,
 
     /// GPU Instance Buffer
     instances: Instances<ParticleInstance>,
@@ -58,6 +59,7 @@ impl ParticleMgr {
             particles: Vec::new(),
             scheduler: HeartbeatScheduler::new(),
             last_orun_lift: None,
+            dew_spill: None,
             instances: default_instances(renderer),
             model_cache: default_cache(renderer),
         }
@@ -739,6 +741,39 @@ impl ParticleMgr {
             self.particles
                 .retain(|p| p.alive_until > scene_data.state.get_time());
 
+            if let Some(d) = scene_data.client.dewgullet()
+                && !d.sleeping
+                && scene_data.client.position().is_some_and(|p| p.distance(d.pos) < 42.)
+            {
+                use client::orun::DewAction::*;
+                let now = scene_data.state.get_time();
+                let dir = Vec3::new(-d.yaw.sin(), d.yaw.cos(), 0.);
+                let mut rng = rand::rng();
+                if d.action == Sulk && self.dew_spill != Some(d.sequence) {
+                    self.dew_spill = Some(d.sequence);
+                    let origin = d.pos + dir * 0.57 + Vec3::unit_z() * 0.63;
+                    self.add_particles(scene_data.particles_chance, 26, || {
+                        let a = rng.random_range(0.0..TAU);
+                        let drop = Vec3::new(a.cos(), a.sin(), rng.random_range(0.4..1.8));
+                        Particle::new_directed(Duration::from_millis(420), now,
+                            ParticleMode::WaterFoam, origin, origin+drop, scene_data)
+                    });
+                } else if d.action == Drink || (d.action == Pour && scene_data.client.orun.is_some_and(|s|
+                    s.jug.watered + s.jug.carried < common::orun::jug::ROWS)) {
+                    let origin = d.pos + dir * 0.8 + Vec3::unit_z() * 0.4;
+                    let target = if d.action == Pour { common::orun::jug::bed() }
+                        else { common::orun::jug::pool() };
+                    let rate = self.scheduler.heartbeats(Duration::from_millis(26));
+                    self.add_particles(scene_data.particles_chance, usize::from(rate), || {
+                        let stream = target + Vec3::new(0., rng.random_range(-0.36..0.36), 0.85);
+                        let (from,to) = if d.action == Pour { (origin, stream) } else {
+                            (target, origin + Vec3::unit_z()*0.78)
+                        };
+                        Particle::new_directed(Duration::from_millis(300), now,
+                            ParticleMode::WaterFoam, from, to, scene_data)
+                    });
+                }
+            }
             // The wash bowl only lifts once per observed response. Reopening
             // the room on an already warm bowl cannot replay the splash.
             if let Some(pulse) = scene_data.client.orun_pulse()

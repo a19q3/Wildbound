@@ -28,6 +28,14 @@ case "${1:-}" in
  inlet)
     export ORUN_INLET_DIR="$PWD/target/orun-evidence/orun"
     exec cargo test --locked -p wildbound-world --lib campaign_reproduces -- --nocapture ;;
+ dew)
+    export ORUN_DEW_DIR="$PWD/target/orun-evidence/orun/dew"
+    export WGPU_BACKEND=vulkan
+    python3 -B wildbound/foundry/dewgullet.py --check
+    cargo test --locked -p wildbound-server --lib orun::ledger::dew::tests::sixty_minutes_on_the_native_day_cycle -- --exact --nocapture
+    cargo test --locked -p wildbound-voxygen --no-default-features --features simd,singleplayer,shaderc-from-source \
+      --lib scene::lod::survey::gallery::photograph_dewgullet -- --exact --ignored --nocapture
+    sed 's/data-field="gallery"/data-field="dew"/' wildbound/gallery.html >"$ORUN_DEW_DIR/index.html" ;;
  plate)
     export ORUN_PLATE_DIR="$PWD/target/orun-evidence/orun/plate"
     export WGPU_BACKEND=vulkan
@@ -103,5 +111,5 @@ RON
       printf '(graphics: (terrain_view_distance: 5, entity_view_distance: 5))\n' >"$cfg"
     fi
     exec "$bin/wildbound" --server 127.0.0.1:24114 ;;
- *) echo 'Usage: wildbound/play {build|probe|walk|relief|inlet|family|gallery|plate|watershed [seed]|startup|crossing|account|solo|server|host|visitor}' >&2; exit 2 ;;
+ *) echo 'Usage: wildbound/play {build|probe|walk|relief|inlet|family|gallery|plate|dew|watershed [seed]|startup|crossing|account|solo|server|host|visitor}' >&2; exit 2 ;;
 esac

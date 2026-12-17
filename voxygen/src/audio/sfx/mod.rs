@@ -123,6 +123,8 @@ pub enum SfxEvent {
     RunningWaterSlow,
     OrunTap,
     OrunHollow,
+    DewHuff,
+    DewCall,
     Lavapool,
     Idle,
     Swim,

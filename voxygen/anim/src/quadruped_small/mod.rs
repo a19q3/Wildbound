@@ -84,6 +84,20 @@ pub struct SkeletonAttr {
     feed: f32,
     lateral: f32,
 }
+impl SkeletonAttr {
+    /// The carrier adapter supplies its own rest offsets in voxel space.
+    pub fn carrier() -> Self {
+        Self {
+            tempo: 1.,
+            minimize: 1.,
+            maximize: 0.65,
+            spring: 0.5,
+            scaler: 1.,
+            ..Self::default()
+        }
+    }
+}
+
 impl<'a> TryFrom<&'a comp::Body> for SkeletonAttr {
     type Error = ();
 

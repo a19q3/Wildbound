@@ -753,6 +753,7 @@ impl Server {
         let settings = self.state.ecs().fetch::<Settings>();
 
         ServerInfo {
+            carrier_manifest: common_net::msg::orun::species::registry().expect("validated at room load").digest,
             admission: self
                 .state
                 .ecs()
@@ -955,6 +956,8 @@ impl Server {
         // `ServerEvent` mediated effects
         if self.state.ecs().read_resource::<orun::Room>().profile().is_some() {
             orun::constrain_keepers(self.state.ecs());
+            let night = self.state.ecs().read_resource::<TimeOfDay>().day_period().is_dark();
+            self.state.ecs().write_resource::<orun::Room>().advance_dew(dt, night);
         }
         self.update_region_map();
         // NOTE: apply_terrain_changes sends the *new* value since it is not being

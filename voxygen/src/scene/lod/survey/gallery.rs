@@ -78,6 +78,130 @@ type View = (
     Option<common_net::msg::orun::pump::Plate>,
 );
 fn capture(dir: &Path, key: Vec2<i32>, focus: Vec3<f32>, views: &[View]) {
+    study(dir, key, focus, views, &[]);
+}
+
+use common_net::msg::orun::dew::{Action, Dew};
+
+#[test]
+#[ignore = "requires an X11 Vulkan display and ORUN_DEW_DIR"]
+fn photograph_dewgullet() {
+    use Action::*;
+    let output = std::env::var_os("ORUN_DEW_DIR").unwrap();
+    let focus = common::orun::world(Vec2::new(113, 398))
+        .as_::<f32>()
+        .with_z((common::orun::SEA + 24) as f32);
+    let eye = Vec3::new(1.8, 2.05, 1.28);
+    let centre = Vec3::new(0.5, 0.5, 0.72);
+    let poses = [
+        ("01-study32", 32, Haul, 2, false),
+        ("02-study48", 48, Haul, 2, false),
+        ("03-spill", 48, Sulk, 1, false),
+        ("04-offer", 48, Offer, 0, false),
+        ("05-drink", 48, Drink, 0, false),
+        ("06-sleep", 48, Home, 0, true),
+        ("07-pour", 48, Pour, 2, false),
+    ];
+    let mut views = poses
+        .map(|(name, ..)| (name, 0, false, eye, centre, None))
+        .to_vec();
+    let mut animals = poses
+        .map(|(_, grid, action, pouch, sleeping)| {
+            let animal = Dew {
+                individual: common::uuid::Uuid::nil(),
+                species: if grid == 32 {
+                    "fixture:reed"
+                } else {
+                    common_net::msg::orun::species::DEWGULLET
+                }
+                .parse()
+                .unwrap(),
+                pos: focus + Vec3::new(0.5, 0.5, 0.),
+                yaw: 0.,
+                action,
+                pouch,
+                sleeping,
+                owner: None,
+                working: false,
+                deliveries: 0,
+                spills: 0,
+                sequence: 0,
+                dry_in: 0,
+            };
+            StudyFrame {
+                animal,
+                focus,
+                ground: Overlay::default(),
+                hour: 11. * 3600.,
+            }
+        })
+        .to_vec();
+
+    let output = Path::new(&output);
+    let path = output.join("journey.ron");
+    let records: Vec<(i32, f64, Dew, common::orun::Snapshot)> =
+        ron::from_str(&fs::read_to_string(path).expect("run ./wildbound/play dew")).unwrap();
+    let arch = Vec3::new(-0.82, -2.35, 1.29);
+    let garden = Vec3::new(-1.35, -3.20, 2.9);
+    let cameras = [
+        ("08-pool", Vec3::new(2., -2.4, 1.8)),
+        ("09-bare", arch),
+        ("10-tread", arch),
+        ("11-dry", garden),
+        ("12-watered", garden),
+        ("13-dusk", Vec3::new(-1.65, -2.25, 1.35)),
+    ];
+    assert_eq!(records.len(), cameras.len());
+    for ((name, eye), (tick, hour, animal, state)) in cameras.into_iter().zip(records) {
+        // Keep the two B and two A cameras registered to the ground.
+        let anchor = match name {
+            "09-bare" | "10-tread" => common::orun::feet(common::orun::PLANK) + Vec3::new(-0.5,0.,0.86),
+            "11-dry" | "12-watered" => common::orun::feet(Vec3::new(115, 398, 24)),
+            _ => animal.pos,
+        };
+        let focus = anchor.map(f32::floor);
+        let center = anchor - focus;
+        let ground = Overlay {
+            felled: state.felled,
+            planked: state.planked,
+            jug: state.jug,
+            diverted: state.diverted,
+            ..Default::default()
+        };
+        println!(
+            "{name} t={}s {:?} pouch={} rows={}",
+            tick as f32 * 0.1,
+            animal.action,
+            animal.pouch,
+            state.jug.watered
+        );
+        views.push((
+            name,
+            0,
+            state.diverted,
+            center + eye,
+            center + Vec3::unit_z() * 0.85,
+            None,
+        ));
+        animals.push(StudyFrame {
+            animal,
+            focus,
+            ground,
+            hour,
+        });
+    }
+    study(output, world::orun_plate::key(), focus, &views, &animals);
+}
+
+#[derive(Clone)]
+struct StudyFrame {
+    animal: Dew,
+    focus: Vec3<f32>,
+    ground: Overlay,
+    hour: f64,
+}
+
+fn study(dir: &Path, key: Vec2<i32>, focus: Vec3<f32>, views: &[View], animals: &[StudyFrame]) {
     fs::create_dir_all(dir).unwrap();
     let (_events, _runtime, mut renderer, mut data) = studio();
     let r = &mut renderer;
@@ -91,19 +215,37 @@ fn capture(dir: &Path, key: Vec2<i32>, focus: Vec3<f32>, views: &[View]) {
         Arc::new(TerrainChunk::water(0)),
     )
     .unwrap();
-    for y in -2..=2 {
-        for x in -2..=2 {
-            let k = key + Vec2::new(x, y);
-            let chunk = district::generate(k, Overlay::default()).unwrap();
-            grid.insert(k, Arc::new(chunk));
+    let registry =
+        (!animals.is_empty()).then(|| common_net::msg::orun::species::comparison().unwrap());
+    let mut loaded = None;
+    for (i, &(name, mask, diverted, eye, look, plate)) in views.iter().enumerate() {
+        let frame = animals.get(i);
+        let (key, focus) = frame
+            .map(|f| (f.focus.xy().as_::<i32>().wpos_to_cpos(), f.focus))
+            .unwrap_or((key, focus));
+        if loaded != Some(key) {
+            for y in -2..=2 {
+                for x in -2..=2 {
+                    let k = key + Vec2::new(x, y);
+                    let chunk = district::generate(k, Overlay::default()).unwrap();
+                    grid.insert(k, Arc::new(chunk));
+                }
+            }
+            loaded = Some(key);
         }
-    }
-    for &(name, mask, diverted, eye, look, plate) in views {
-        let overlay = Overlay {
+        let animal = frame.map(|frame| {
+            let d = frame.animal;
+            let definition = registry.as_ref().unwrap().get(&d.species).unwrap();
+            let mut model = crate::scene::dewgullet::Carrier::new(r, definition);
+            r.update_consts(&mut data.shadows, &[Shadow::new(d.pos, 1.42)]);
+            model.update(r, d, 1.85, false);
+            model
+        });
+        let overlay = frame.map(|f| f.ground).unwrap_or(Overlay {
             gallery: mask,
             diverted,
             ..Overlay::default()
-        };
+        });
         // Apply each state to the preceding terrain, including backfill.
         for y in -2..=2 {
             for x in -2..=2 {
@@ -179,19 +321,19 @@ fn capture(dir: &Path, key: Vec2<i32>, focus: Vec3<f32>, views: &[View]) {
             80.,
             1.,
             Vec2::new(100., 230.),
-            11.0 * 3600.,
+            frame.map_or(11.0 * 3600., |f| f.hour),
             15.,
             15.,
             size.as_(),
             r.internal_resolution().as_(),
             Vec2::new(SHADOW_NEAR, SHADOW_FAR),
             0,
-            0,
+            usize::from(animal.is_some()),
             NUM_DIRECTED_LIGHTS,
             BlockKind::Air,
             None,
             0.90,
-            0.28,
+            if animal.is_some() { -0.50 } else { 0.28 },
             (Vec3::zero(), -1000.),
             Vec2::zero(),
             0.5,
@@ -210,6 +352,9 @@ fn capture(dir: &Path, key: Vec2<i32>, focus: Vec3<f32>, views: &[View]) {
                     for (model, _, textures, locals, indices) in &models {
                         terrain.draw(model, textures, locals, indices, CullingMode::None);
                     }
+                }
+                if let Some(animal) = &animal {
+                    animal.draw(&mut pass.draw_figures());
                 }
                 pass.draw_skybox(&sky);
                 let mut fluid = pass.draw_fluid();

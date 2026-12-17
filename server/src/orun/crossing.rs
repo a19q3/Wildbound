@@ -171,6 +171,7 @@ impl Wire {
             checks: vec![],
             snapshot: None,
             status: OrunStatus::Recovering,
+            dew: None,
             pump: None,
             builder: None,
             receipts: vec![],
@@ -191,6 +192,7 @@ struct Peer {
     checks: Vec<Check>,
     snapshot: Option<Snapshot>,
     status: OrunStatus,
+    dew: Option<common_net::msg::orun::dew::Dew>,
     pump: Option<common_net::msg::orun::pump::Pulse>,
     builder: Option<Uuid>,
     receipts: Vec<Receipt>,
@@ -237,6 +239,8 @@ impl Peer {
                 assert!(valid_plan(&checks));
                 self.checks = checks;
             },
+            ServerGeneral::OrunDewReceipt(ack) => self.events.borrow_mut().push(json!({"dew_receipt":ack})),
+            ServerGeneral::OrunDew(dew) => self.dew = Some(dew),
             ServerGeneral::OrunPulse(pump) => self.pump = Some(pump),
             ServerGeneral::OrunBuilder(builder) => self.builder = builder,
             ServerGeneral::OrunStatus(status) => {
@@ -626,7 +630,74 @@ fn visitor_fits_reserved_tread_over_two_native_streams() -> Result<()> {
     replies(&mut room, &state, 12, fit.id);
     room.publish(&state, 12);
     b.expect_receipt(fit, Outcome::Fitted, true);
-    room.stop(13);
+    use common_net::msg::orun::dew::{Action, Talk};
+    // Fast-forward only the room's simulation clock, never the lease.
+    let carried = wait_for("full pouch leaves Reed Pool", || {
+        room.advance_dew(Duration::from_millis(200), false);
+        room.drain(&state, 13);
+        room.0.as_ref()?.dew.filter(|d| d.action == Action::Haul)
+    });
+    room.publish(&state, 13);
+    for peer in [&mut a, &mut b] {
+        while peer.dew != Some(carried) {
+            peer.next();
+        }
+        assert_eq!(peer.dew.unwrap().pouch, 2);
+    }
+    b.disconnect(&mut state);
+    let mut b = wire.join(&mut state, &room, guest, false)?;
+    room.publish(&state, 13);
+    b.synced(&room);
+    assert_eq!(a.dew, b.dew);
+    assert_eq!(b.dew.unwrap().individual, carried.individual);
+    wait_for("animal brings the empty bowl", || {
+        room.advance_dew(Duration::from_millis(200), false);
+        room.drain(&state, 13);
+        room.0.as_ref()?.dew.filter(|d| d.action == Action::Offer)
+    });
+    state.apply_terrain_changes(|_, _| {});
+    room.publish(&state, 14);
+    for peer in [&mut a, &mut b] {
+        peer.synced(&room);
+        assert_eq!(peer.dew.unwrap().action, Action::Offer);
+        assert_eq!(peer.snapshot.unwrap().jug.watered, 2);
+        assert_eq!(peer.dew.unwrap().individual, carried.individual);
+    }
+    let d = b.dew.unwrap();
+    let talk = Talk {
+        id: Uuid::new_v4(),
+        individual: d.individual,
+        epoch,
+        sequence: d.sequence,
+    };
+    room.talk(a.entity, host, orun::plank_rim(), &state.terrain(), talk);
+    let keeper = d.pos + Vec3::unit_y();
+    for peer in [&b, &a] {
+        peer.game.send(ClientGeneral::OrunDew(talk))?;
+        let mut clients = state.ecs().write_storage::<Client>();
+        let client = clients.get_mut(peer.entity).unwrap();
+        let ClientGeneral::OrunDew(request) = wait_for("accept bowl", || client.recv(2).unwrap())
+        else {
+            panic!("wrong interaction")
+        };
+        room.talk(
+            peer.entity,
+            if peer.host { host } else { guest },
+            keeper,
+            &state.terrain(),
+            request,
+        );
+    }
+    wait_for("one owner", || {
+        room.drain(&state, 15);
+        room.0.as_ref()?.dew?.owner
+    });
+    room.publish(&state, 15);
+    for peer in [&mut a, &mut b] {
+        peer.synced(&room);
+        assert_eq!(peer.dew.unwrap().owner, Some(guest));
+    }
+    room.stop(16);
     Ok(())
 }
 

@@ -8,7 +8,10 @@ use common::{
 };
 use common_net::msg::{
     OrunTread,
-    orun::pump::{Operate, Pulse},
+    orun::{
+        dew::{Dew, Reply, Talk},
+        pump::{Operate, Pulse},
+    },
 };
 use specs::Entity;
 use std::{
@@ -26,6 +29,8 @@ pub(super) enum Job {
         sent: Instant,
     },
     Action(Entity, Uuid, i64, Command, Option<Outcome>),
+    Dew(Snapshot, f32, bool),
+    Talk(Snapshot, Entity, Uuid, Talk, bool),
     Assign(OrunTread),
     Pump(Operate, Instant),
     Stop(i64),
@@ -38,6 +43,8 @@ pub(super) enum Completion {
         restored: Option<Snapshot>,
         pump: Pulse,
     },
+    Dew(Snapshot, Dew),
+    Talk(Entity, Uuid, Reply, Option<(Snapshot, Dew)>),
     Pump(Snapshot, Pulse),
     Builder(Snapshot, Option<Uuid>, Option<Entity>),
     Unavailable,
@@ -124,6 +131,23 @@ impl Worker {
                     restored,
                     pump: store.pump,
                 }))
+            },
+            Job::Talk(state, entity, actor, request, eligible) => {
+                if self.active_epoch != Some(state.epoch)
+                    || self.last_pulse.is_none_or(|at| at.elapsed() >= LEASE) {
+                    return Ok(None);
+                }
+                let (ack, changed) = self.store.as_mut().unwrap().handle_carrier(state, actor, request, eligible)?;
+                Ok(Some(Completion::Talk(entity,actor,ack,changed)))
+            },
+            Job::Dew(state, dt, night) => {
+                if self.active_epoch != Some(state.epoch)
+                    || self.last_pulse.is_none_or(|at| at.elapsed() >= LEASE)
+                {
+                    return Ok(None);
+                }
+                Ok(self.store.as_mut().unwrap().dew_tick(state, dt, night, None)?
+                    .map(|(state, dew)| Completion::Dew(state, dew)))
             },
             Job::Pump(request, sent) => {
                 if self.active_epoch != Some(request.epoch)

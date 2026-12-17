@@ -99,6 +99,7 @@ pub struct PlayerDebugLines {
 pub struct SessionState {
     scene: Scene,
     orun_sound: Option<(i64, bool)>,
+    dew_voice: Option<i64>,
     pub(crate) client: Rc<RefCell<Client>>,
     metadata: UpdateCharacterMetadata,
     pub(crate) hud: Hud,
@@ -184,6 +185,7 @@ impl SessionState {
             walk_forward_dir,
             walk_right_dir,
             orun_sound: None,
+            dew_voice: None,
             free_look: false,
             freecam_pos: Vec3::zero(),
             auto_walk: false,
@@ -1787,6 +1789,22 @@ impl PlayState for SessionState {
             {
                 use client::orun::pump;
                 let client = self.client.borrow();
+                if let Some(d) = client.dewgullet()
+                    && !d.sleeping && self.dew_voice != Some(d.sequence)
+                {
+                    use client::orun::DewAction::*;
+                    self.dew_voice = Some(d.sequence);
+                    let event = match d.action {
+                        Drink | Pour => Some(SfxEvent::SplashSmall),
+                        Sulk => Some(SfxEvent::DewHuff),
+                        Offer => Some(SfxEvent::DewCall),
+                        _ => None,
+                    };
+                    if let Some(event) = event {
+                        global_state.audio.emit_sfx(sfx_triggers.0.get_key_value(&event),
+                            d.pos, Some(0.85), SfxTag::Interaction);
+                    }
+                }
                 if let Some(pulse) = client.orun_pulse() {
                     let bowl = client.at_pump();
                     let warm = bowl && pulse.warm();

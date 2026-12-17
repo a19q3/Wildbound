@@ -18,6 +18,8 @@ ALTER TABLE orun_rooms ADD COLUMN IF NOT EXISTS publisher text;
 -- Retain the last active beat across a host restart. The stage changes
 -- and its matching room event commit in the same transaction.
 ALTER TABLE orun_rooms
+    ADD COLUMN IF NOT EXISTS dew text,
+    ADD COLUMN IF NOT EXISTS carrier_manifest bytea,
     ADD COLUMN IF NOT EXISTS pulse_ms bigint NOT NULL DEFAULT 0,
     ADD COLUMN IF NOT EXISTS pump_since bigint NOT NULL DEFAULT 0,
     ADD COLUMN IF NOT EXISTS pump_stage text NOT NULL DEFAULT 'running',
@@ -34,6 +36,9 @@ CREATE TABLE IF NOT EXISTS orun_edits (
     PRIMARY KEY (campaign, revision),
     UNIQUE (campaign, actor, command_id)
 );
+-- The unique (campaign, actor, command_id) edit is also the carrier
+-- receipt. Its resource and revision are the original accepted outcome.
+ALTER TABLE orun_edits ADD COLUMN IF NOT EXISTS carrier_request text;
 CREATE TABLE IF NOT EXISTS orun_chunks (
     campaign text NOT NULL,
     x integer NOT NULL,

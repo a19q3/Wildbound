@@ -163,6 +163,14 @@ impl Sys {
                     *player_physics = Some((pos, vel, ori));
                 }
             },
+            ClientGeneral::OrunDew(request) => {
+                if presence.kind.controlling_char()
+                    && healths.get(entity).is_some_and(|h| !h.is_dead)
+                    && let (Some(actor), Some(pos)) = (actor, position)
+                {
+                    orun.talk(entity, actor.uuid(), pos.0, terrain, request);
+                }
+            },
             ClientGeneral::OrunPump(request) => {
                 if presence.kind.controlling_char()
                     && healths.get(entity).is_some_and(|h| !h.is_dead)

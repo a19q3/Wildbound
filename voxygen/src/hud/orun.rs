@@ -237,3 +237,39 @@ pub(super) fn instrument(
             .set(id, ui);
     }
 }
+
+pub(super) fn dew_hint(
+    d: client::orun::Dew,
+    near: bool,
+    stock: common::orun::Snapshot,
+) -> &'static str {
+    use client::orun::DewAction::*;
+    let planked = stock.planked;
+    let gravity = stock.diverted && stock.crop_flow >= 2;
+    match d.action {
+        _ if d.sleeping && d.owner.is_some() && gravity => "orun-dew-gravity",
+        _ if d.sleeping && d.owner.is_some() => "orun-dew-night",
+        _ if d.sleeping => "orun-dew-sleep",
+        Offer if near => "orun-dew-tame",
+        Offer => "orun-dew-trust",
+        _ if near && !d.working => "orun-dew-assign",
+        _ if d.owner.is_some() && !d.working && d.action != Home => "orun-dew-stopped",
+        Pour if stock.jug.carried + stock.jug.watered == common::orun::jug::ROWS => {
+            if stock.jug.carried > 0 {
+                "orun-dew-wait-jug"
+            } else {
+                "orun-dew-wait-bed"
+            }
+        },
+        _ if near && d.working => "orun-dew-pause",
+        Home if d.working => "orun-dew-duty",
+        Home => "orun-dew-idle",
+        Sulk => "orun-dew-spill",
+        Pour => "orun-dew-pour",
+        Return if d.pouch > 0 && !planked => "orun-dew-mend",
+        Return => "orun-dew-return",
+        Drink => "orun-dew-drink",
+        Haul if !planked => "orun-dew-climb",
+        Haul => "orun-dew-haul",
+    }
+}

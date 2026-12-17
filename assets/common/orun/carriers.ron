@@ -1,0 +1,13 @@
+(
+  version: 1,
+  species: [
+    (
+      id: "wildbound:dewgullet", appearance: 1, skeleton: QuadrupedSmall,
+      model: "voxygen.voxel.orun.dewgullet48", grid: 48,
+      joints: ["chest", "head", "bill", "fan_l", "fan_r", "empty", "half", "full",
+               "tail", "leg_fl", "leg_fr", "leg_bl", "leg_br", "lids", "bowl"],
+      traits: [Diurnal], work: [Irrigation],
+      actions: [Drink, Haul, Sulk, Return, Pour, Offer, Home],
+    ),
+  ],
+)

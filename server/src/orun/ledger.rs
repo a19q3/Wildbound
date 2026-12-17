@@ -1,5 +1,6 @@
 //! Exclusively owned by the room's blocking worker. Each command holds one
 //! campaign row lock until both the settlement credit and receipt are durable.
+pub(super) mod dew;
 mod pump;
 use common::{
     orun::{
@@ -25,6 +26,7 @@ pub struct Ledger {
     // until fitting. Losing this connection releases it without a refund.
     pub(super) builder: Option<Uuid>,
     pub(super) pump: Pulse,
+    dew: dew::Carrier,
     active_at: Option<std::time::Instant>,
 }
 
@@ -111,6 +113,7 @@ impl Ledger {
         host: Uuid,
         previous: Option<Uuid>,
     ) -> Result<(Self, Snapshot)> {
+        let registry = common_net::msg::orun::species::registry()?;
         let mut db = dsn
             .parse::<postgres::Config>()?
             .connect_timeout(Duration::from_secs(3))
@@ -152,6 +155,26 @@ impl Ledger {
         {
             return Err("saved package or host mismatch, migration required".into());
         }
+        let saved = tx.query_one(
+            "SELECT dew,carrier_manifest FROM orun_rooms WHERE campaign=$1",
+            &[&id],
+        )?;
+        let dew: dew::Carrier = match (
+            saved.get::<_, Option<&str>>(0),
+            saved.get::<_, Option<&[u8]>>(1),
+        ) {
+            (None, None) if previous.is_none() => {
+                let first = dew::Carrier::default();
+                tx.execute(
+                    "UPDATE orun_rooms SET dew=$2,carrier_manifest=$3 WHERE campaign=$1",
+                    &[&id, &serde_json::to_string(&first)?, &&registry.digest[..]],
+                )?;
+                first
+            },
+            (Some(raw), Some(digest)) if digest == registry.digest => serde_json::from_str(raw)?,
+            _ => return Err("incompatible carrier manifest, migration required".into()),
+        };
+        dew.validate(registry)?;
         let writer = publisher.to_string();
         if previous.is_some() {
             if row.get::<_, Option<&str>>(3) != Some(writer.as_str()) {
@@ -183,6 +206,7 @@ impl Ledger {
                 epoch: state.epoch,
                 builder: None,
                 pump,
+                dew,
                 active_at: None,
                 publisher,
             },
@@ -211,7 +235,7 @@ impl Ledger {
         let ms = self.pump_time(sent);
         let row = self.db.query_one(
             "UPDATE orun_rooms SET
-          pulse_ms=$6, epoch=epoch+CASE WHEN $2 AND (state='suspended' OR
+          dew=$7, pulse_ms=$6, epoch=epoch+CASE WHEN $2 AND (state='suspended' OR
              (state='grace' AND grace_end<=now())) THEN 1 ELSE 0 END,
           state=CASE WHEN $2 THEN 'active' WHEN state='active' THEN 'grace'
              WHEN state='grace' AND grace_end<=now() THEN 'suspended' ELSE state END,
@@ -230,6 +254,7 @@ impl Ledger {
                 &self.epoch,
                 &self.publisher.to_string(),
                 &ms,
+                &serde_json::to_string(&self.dew)?,
             ],
         )?;
         self.pump.ms = ms;
@@ -255,7 +280,7 @@ impl Ledger {
         self.active_at = None;
         if self.db.execute(
             "UPDATE orun_rooms SET state='suspended', suspended_at=LEAST(grace_end,now()),
-            grace_end=NULL,last_tick=$3,pulse_ms=$5 WHERE campaign=$1 AND epoch=$2 AND publisher=$4
+            grace_end=NULL,last_tick=$3,pulse_ms=$5,dew=$6 WHERE campaign=$1 AND epoch=$2 AND publisher=$4
             AND state<>'suspended'",
             &[
                 &self.id,
@@ -263,6 +288,7 @@ impl Ledger {
                 &tick,
                 &self.publisher.to_string(),
                 &ms,
+                &serde_json::to_string(&self.dew)?,
             ],
         )? == 1
         {
@@ -379,7 +405,14 @@ impl Ledger {
             ack.outcome = reason;
         } else {
             let previous = snapshot(&mut tx, id)?;
-            let transfer = previous.jug.change(request.intent);
+            // A carrier can leave a wet track before anyone takes the jug.
+            // Restore that splash on a new draw, otherwise the full hand
+            // jug could never register its own spill on the same step.
+            let mut reserve = previous.jug;
+            let renew = request.intent == Intent::DrawWater && reserve.spilled > 0
+                && reserve.watered == 0 && reserve.carried == 0;
+            if renew { reserve.spilled = 0; }
+            let transfer = reserve.change(request.intent);
             let change = match request.intent {
                 Intent::Gallery(edit) => edit.apply(previous.gallery).map(|_| {
                     (
@@ -426,6 +459,7 @@ impl Ledger {
                 let tree_chunks = [tree.wpos_to_cpos(), (tree + Vec2::unit_y()).wpos_to_cpos()];
                 let arch_chunks = [arch::key()];
                 let transfer_chunk;
+                let renewed_chunks;
                 let chunks = match request.intent {
                     Intent::Gallery(edit) => {
                         let mask = edit.apply(previous.gallery).ok_or("invalid gallery edit")?;
@@ -461,12 +495,17 @@ impl Ledger {
                                 &next.spilled,
                             ],
                         )?;
-                        transfer_chunk = [match request.intent {
-                            Intent::DrawWater => terrace::pool_key(),
-                            Intent::WaterHerbs => terrace::bed_key(),
-                            _ => arch::key(),
-                        }];
-                        &transfer_chunk[..]
+                        if renew {
+                            renewed_chunks = [terrace::pool_key(),arch::key()];
+                            &renewed_chunks[..]
+                        } else {
+                            transfer_chunk = [match request.intent {
+                                Intent::DrawWater => terrace::pool_key(),
+                                Intent::WaterHerbs => terrace::bed_key(),
+                                _ => arch::key(),
+                            }];
+                            &transfer_chunk[..]
+                        }
                     },
                     Intent::FellOrchardTree => {
                         tx.execute(

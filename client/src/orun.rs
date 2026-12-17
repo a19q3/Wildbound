@@ -9,8 +9,17 @@ use common::{
     orun::{self, Command, Intent, Outcome, Profile, Receipt, Update, jug},
     uuid::Uuid,
 };
+pub use common_net::msg::orun::{
+    dew::{Action as DewAction, Dew, Reply, Talk},
+    pump,
+};
 use common_net::msg::{ClientGeneral, OrunStatus, orun::Layer, orun_profile};
-pub use common_net::msg::orun::pump;
+
+pub(crate) struct Carrier {
+    previous: Vec3<f32>,
+    current: Dew,
+    received: Instant,
+}
 pub use invitation::{Invitation, InviteAction};
 use std::{
     fs, io,
@@ -114,6 +123,7 @@ pub(crate) struct Journal {
     path: PathBuf,
     package: [u8; 32],
     pending: Option<Pending>,
+    carrier: Option<(Talk,Instant)>,
     confirmed: Option<Command>,
     feedback: Option<(Instant, Feedback)>,
     trace: bool,
@@ -136,6 +146,7 @@ impl Journal {
             path,
             package: profile.package,
             pending: None,
+            carrier: None,
             confirmed: None,
             feedback: None,
             trace: std::env::var_os("ORUN_TRACE").is_some(),
@@ -143,7 +154,53 @@ impl Journal {
         if let Some(command) = journal.read()? {
             journal.pending = Some(Pending::new(command, now, true));
         }
+        journal.carrier = journal.read_carrier()?.map(|talk| (talk, now));
         Ok(journal)
+    }
+
+    fn read_carrier(&self) -> io::Result<Option<Talk>> {
+        let bytes = match fs::read(self.path.with_extension("dew.pending")) {
+            Ok(bytes) => bytes,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(e),
+        };
+        let (package, talk): ([u8; 32], Talk) = serde_json::from_slice(&bytes)?;
+        if package != self.package
+            || talk.id.is_nil()
+            || talk.individual.is_nil()
+            || talk.sequence < 0
+        {
+            return Err(io::Error::other("Incompatible carrier interaction"));
+        }
+        Ok(Some(talk))
+    }
+
+    fn stage_carrier(&mut self, talk: Talk, now: Instant) -> io::Result<()> {
+        if self.carrier.is_some() {
+            return Ok(());
+        }
+        let mut file = NamedTempFile::new_in(self.path.parent().unwrap())?;
+        serde_json::to_writer(&mut file, &(self.package, talk))?;
+        file.as_file().sync_data()?;
+        file.persist_noclobber(self.path.with_extension("dew.pending"))
+            .map_err(|e| e.error)?;
+        self.carrier = Some((talk, now));
+        Ok(())
+    }
+
+    fn carrier_reply(&mut self, reply: Reply) -> io::Result<()> {
+        if let Some((talk, _)) = self.carrier
+            && talk.id == reply.id
+        {
+            if self.read_carrier()? == Some(talk) {
+                fs::remove_file(self.path.with_extension("dew.pending"))?;
+            }
+            self.carrier = None;
+            if self.trace {
+                info!(id=%reply.id,revision=reply.revision,result=?reply.result,replay=reply.replay,"carrier reply");
+            }
+        }
+        Ok(())
     }
 
     fn read(&self) -> io::Result<Option<Command>> {
@@ -227,6 +284,45 @@ impl Client {
             && self
                 .position()
                 .is_some_and(|p| (p + Vec3::unit_z()).distance(target) <= orun::REACH)
+    }
+
+    pub(crate) fn receive_carrier_reply(&mut self, reply: Reply) {
+        if let Some(journal) = &mut self.orun_journal
+            && let Err(err) = journal.carrier_reply(reply)
+        {
+            self.storage_error(err, Instant::now());
+        }
+    }
+
+    pub(crate) fn receive_dew(&mut self, current: Dew) {
+        let previous = self
+            .dewgullet()
+            .map(|d| d.pos)
+            .filter(|pos| pos.distance(current.pos) < 2.)
+            .unwrap_or(current.pos);
+        self.orun_dew = Some(Carrier {
+            previous,
+            current,
+            received: Instant::now(),
+        });
+    }
+
+    pub fn dewgullet(&self) -> Option<Dew> {
+        let track = self.orun_dew.as_ref()?;
+        if self.orun.is_none() || self.orun_status != OrunStatus::Active {
+            return None;
+        }
+        let mut d = track.current;
+        let t = (track.received.elapsed().as_secs_f32() * 9.).min(1.);
+        d.pos = track.previous + (d.pos - track.previous) * t;
+        Some(d)
+    }
+
+    pub fn handle_dew(&self, animal: Dew) -> bool {
+        self.uid()
+            .and_then(|uid| self.player_list.get(&uid))
+            .is_some_and(|p| animal.can_handle(p.uuid))
+            && self.position().is_some_and(|p| animal.nearby(p))
     }
 
     pub fn at_pump(&self) -> bool {
@@ -349,6 +445,27 @@ impl Client {
         let Some(snapshot) = self.orun else {
             return false;
         };
+        if let Some(dew) = self.dewgullet()
+            && self.handle_dew(dew)
+            && (!dew.working
+                || self
+                    .current::<CharacterState>()
+                    .is_some_and(|s| s.is_stealthy()))
+        {
+            let talk = Talk {
+                id: common::uuid::Uuid::new_v4(),
+                individual: dew.individual,
+                epoch: snapshot.epoch,
+                sequence: dew.sequence,
+            };
+            let now = Instant::now();
+            if let Some(journal) = &mut self.orun_journal
+                && let Err(err) = journal.stage_carrier(talk, now)
+            {
+                self.storage_error(err, now);
+            }
+            return true;
+        }
         let intent = if let Some(edit) = target {
             if !self.orun_is_host || !self.orun_sync.ready(Layer::Gallery(edit.index), &snapshot) {
                 return true;
@@ -437,7 +554,7 @@ impl Client {
             }
             if self
                 .orun
-                .is_some_and(|old| update.state.jug.spilled > old.jug.spilled)
+                .is_some_and(|old| update.state.jug.spilled > old.jug.spilled && update.state.jug.carried < old.jug.carried)
                 && let Some(journal) = self.orun_journal.as_mut()
             {
                 journal.feedback = Some((Instant::now(), Feedback::Spilled));
@@ -501,6 +618,16 @@ impl Client {
                 },
             }
         }
+        if self.orun_status == OrunStatus::Active
+            && self.orun_dew.is_some()
+            && let Some(journal) = &mut self.orun_journal
+            && let Some((talk, due)) = &mut journal.carrier
+            && *due <= now
+        {
+            *due = now + Duration::from_secs(1);
+            let message = ClientGeneral::OrunDew(*talk);
+            self.send_msg_err(message)?;
+        }
         if let Some(journal) = &mut self.orun_journal
             && let Some(pending) = &mut journal.pending
             && let Some(command) = pending.poll(now, self.orun_status)
@@ -525,6 +652,34 @@ mod tests {
             replay,
             revision: cmd.expected + 1,
         }
+    }
+
+    #[test]
+    fn lost_bowl_reply_keeps_the_original_command_across_restart() {
+        let root = tempfile::tempdir().unwrap();
+        let profile = orun_profile("carrier".into());
+        let actor = Uuid::new_v4();
+        let now = Instant::now();
+        let open = || Journal::open(root.path(), &profile, actor, now).unwrap();
+        let talk = Talk {
+            id: Uuid::new_v4(),
+            individual: Uuid::new_v4(),
+            epoch: 7,
+            sequence: 18,
+        };
+        open().stage_carrier(talk, now).unwrap();
+        let mut journal = open();
+        let mut reply = Reply {
+            id: Uuid::new_v4(),
+            revision: 2,
+            replay: true,
+            result: common_net::msg::orun::dew::Decision::Befriend,
+        };
+        journal.carrier_reply(reply).unwrap();
+        assert_eq!(open().carrier.unwrap().0, talk);
+        reply.id = talk.id;
+        journal.carrier_reply(reply).unwrap();
+        assert!(open().carrier.is_none());
     }
 
     #[test]

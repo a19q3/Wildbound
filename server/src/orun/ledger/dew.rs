@@ -1,0 +1,833 @@
+//! One carrier, one pouch, one garden. The route is sampled from the
+//! district even when one end is outside every player's streaming radius.
+use super::{Ledger, Result, Snapshot, Uuid, record_edit, snapshot};
+use common::{
+    orun::{self, SITES, jug},
+    terrain::CoordinateConversions,
+    vol::ReadVol,
+};
+use common_net::msg::orun::{
+    dew::{Action, Action::*, Decision, Dew, Reply, Talk},
+    species,
+};
+use serde::{Deserialize, Serialize};
+use std::{collections::HashMap, sync::OnceLock};
+use vek::Vec3;
+use world::orun::{self as district, Overlay, terrace};
+
+const MOISTURE: f32 = 210.;
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub(in crate::orun) struct Carrier {
+    schema: u16,
+    simulation: u16,
+    individual: Uuid,
+    species: species::Id,
+    appearance: u16,
+    // Founder. No inheritance or birth rules run in this slice.
+    parents: Option<[Uuid; 2]>,
+    genome: [u8; 2],
+    symbiosis: u8,
+    learned_irrigation: bool,
+    action: Action,
+    // Fractional waypoint along C -> B -> A, retained while sleeping.
+    cursor: f32,
+    cleared: bool,
+    elapsed: f32,
+    wet: f32,
+    night: bool,
+    pouch: u8,
+    spills: u32,
+    deliveries: u32,
+    owner: Option<Uuid>,
+    working: bool,
+    sequence: i64,
+}
+
+impl Default for Carrier {
+    fn default() -> Self {
+        Self {
+            schema: 1,
+            simulation: 1,
+            individual: Uuid::new_v4(),
+            species: species::DEWGULLET.parse().unwrap(),
+            appearance: 1,
+            parents: None,
+            genome: [0, 0],
+            symbiosis: 0,
+            learned_irrigation: false,
+            action: Drink,
+            cursor: 0.,
+            cleared: false,
+            elapsed: 0.,
+            wet: MOISTURE,
+            night: false,
+            pouch: 0,
+            spills: 0,
+            deliveries: 0,
+            owner: None,
+            working: false,
+            sequence: 0,
+        }
+    }
+}
+
+struct Road(Vec<Vec3<f32>>);
+
+impl Road {
+    fn build(felled: bool) -> Option<Self> {
+        let overlay = Overlay {
+            felled,
+            ..Default::default()
+        };
+        let chunks = std::cell::RefCell::new(HashMap::new());
+        let mut nodes = Vec::new();
+        let mut points = Vec::new();
+        // Make the uphill face an explicit waypoint. The carrier always
+        // tries the direct climb, even when a keeper would detour.
+        for pair in [
+            Vec3::new(258, 329, 21),
+            SITES[2].1,
+            Vec3::new(180, 337, 27),
+            orun::PLANK,
+            Vec3::new(178, 337, 28),
+            SITES[1].1,
+            district::FORK,
+            SITES[0].1,
+            Vec3::new(114, 398, 24),
+        ]
+        .windows(2)
+        {
+            district::trace_route(
+                pair[0],
+                pair[1],
+                overlay,
+                2,
+                |p| {
+                    let key = p.xy().wpos_to_cpos();
+                    let mut chunks = chunks.borrow_mut();
+                    let chunk = chunks
+                        .entry(key)
+                        .or_insert_with(|| district::generate(key, overlay));
+                    chunk
+                        .as_ref()?
+                        .get(p - key.cpos_to_wpos().with_z(0))
+                        .ok()
+                        .copied()
+                },
+                Some(&mut nodes),
+            )?;
+            for &node in &nodes {
+                let p = orun::feet(node.into());
+                if points.last() != Some(&p) {
+                    points.push(p);
+                }
+            }
+        }
+        Some(Self(points))
+    }
+
+    fn get(felled: bool) -> Option<&'static Self> {
+        static PATHS: [OnceLock<Option<Road>>; 2] = [OnceLock::new(), OnceLock::new()];
+        PATHS[usize::from(felled)]
+            .get_or_init(|| Self::build(felled))
+            .as_ref()
+    }
+
+    fn point(&self, index: usize, fitted: bool) -> Vec3<f32> {
+        let mut p = self.0[index];
+        if fitted && p == orun::feet(orun::PLANK) {
+            p.z += 6. / 11.;
+        }
+        p
+    }
+
+    fn pose(&self, cursor: f32, fitted: bool) -> (Vec3<f32>, Vec3<f32>) {
+        let i = (cursor as usize).min(self.0.len() - 2);
+        let p = self.point(i, fitted);
+        let delta = self.point(i + 1, fitted) - p;
+        let t = (cursor - i as f32).clamp(0., 1.);
+        let mut pos = p + delta * t;
+        // Clear the vertical face before crossing into the higher voxel.
+        let climb = if delta.z >= 0. { (2. * t).min(1.) } else { (2. * t - 1.).max(0.) };
+        pos.z = p.z + delta.z * climb;
+        (pos, delta)
+    }
+}
+
+impl Carrier {
+    pub(super) fn validate(&self, registry: &species::Registry) -> Result<()> {
+        let definition = registry.get(&self.species)?;
+        if self.schema != 1
+            || self.simulation != 1
+            || self.individual.is_nil()
+            || definition.appearance != self.appearance
+            || self.pouch > 2
+            || self.sequence < 0
+            || self.cursor < 0.
+            || self.elapsed < 0.
+            || !(0.0..=MOISTURE).contains(&self.wet)
+            || (self.working && (!self.learned_irrigation || self.owner.is_none()))
+            || self.owner.is_some_and(|id| id.is_nil())
+        {
+            return Err("incompatible carrier save".into());
+        }
+        Ok(())
+    }
+
+    fn start(&mut self, action: Action) {
+        self.elapsed = 0.;
+        self.action = action;
+        self.sequence += 1;
+    }
+
+    fn view(self, s: Snapshot) -> Option<Dew> {
+        let (pos, mut dir) = Road::get(self.cleared)?.pose(self.cursor, s.planked);
+        dir = match self.action {
+            Return => -dir,
+            Drink => jug::pool() - pos,
+            Pour => jug::bed() - pos,
+            Offer | Home => orun::feet(SITES[0].1) - pos,
+            _ => dir,
+        };
+        Some(Dew {
+            individual: self.individual,
+            species: self.species,
+            pos,
+            yaw: (-dir.x).atan2(dir.y),
+            action: self.action,
+            pouch: self.pouch,
+            sleeping: self.night,
+            owner: self.owner,
+            working: self.working,
+            deliveries: self.deliveries,
+            spills: self.spills,
+            sequence: self.sequence,
+            dry_in: self.wet.ceil() as u16,
+        })
+    }
+
+    fn talk(&mut self, actor: Uuid, request: Talk, s: Snapshot) -> Option<&'static str> {
+        if request.id.is_nil()
+            || request.individual != self.individual
+            || request.epoch != s.epoch
+            || request.sequence != self.sequence
+            || !self.view(s)?.can_handle(actor)
+        {
+            return None;
+        }
+        if self.owner.is_none() {
+            self.owner = Some(actor);
+            self.symbiosis = 2;
+            self.start(Home);
+            Some("befriend")
+        } else {
+            self.working = !self.working;
+            self.learned_irrigation = true;
+            self.sequence += 1;
+            Some(if self.working { "irrigate" } else { "rest" })
+        }
+    }
+
+    // The spring replenishes the shallows between rounds. The keeper's
+    // carried water is reserved even if this animal arrives first.
+    fn step(&mut self, s: &mut Snapshot, dt: f32, night: bool) -> Option<&'static str> {
+        let dusk = night && !self.night;
+        self.night = night;
+        // A previously watered save must still have a first delivery.
+        // Let a full garden dry before an unbonded carrier pours.
+        if (self.owner.is_some() || self.action == Pour) && s.jug.watered > 0 {
+            self.wet = (self.wet - dt).max(0.);
+            if dusk || self.wet == 0. {
+                self.wet = MOISTURE;
+                s.jug.spilled = 0;
+                s.jug.watered = if night && s.diverted && s.crop_flow >= 2 {
+                    jug::ROWS - s.jug.carried
+                } else {
+                    0
+                };
+                return Some(if s.jug.watered > 0 { "gravity" } else { "dry" });
+            }
+        } else if s.jug.watered == 0 {
+            self.wet = MOISTURE;
+        }
+        if night {
+            if self.owner.is_some()
+                && s.diverted
+                && s.crop_flow >= 2
+                && s.jug.watered + s.jug.carried < jug::ROWS
+            {
+                s.jug.watered = jug::ROWS - s.jug.carried;
+                self.wet = MOISTURE;
+                return Some("gravity");
+            }
+            return None;
+        }
+        if self.owner.is_some() && !self.working {
+            return None;
+        }
+        let road = Road::get(self.cleared)?;
+        self.elapsed += dt;
+        match self.action {
+            Drink if self.elapsed >= 2.5 => {
+                self.cleared = s.felled;
+                self.pouch = 2;
+                self.start(Haul);
+                if s.jug.spilled > 0 && s.jug.carried == 0 && s.jug.watered == 0 {
+                    s.jug.spilled = 0;
+                    return Some("refill");
+                }
+            },
+            Haul | Return => {
+                let back = self.action == Return;
+                let (pos, _) = road.pose(self.cursor, s.planked);
+                let edge = if back {
+                    (self.cursor.ceil() as usize).saturating_sub(1)
+                } else {
+                    self.cursor as usize
+                }
+                .min(road.0.len() - 2);
+                let delta = road.point(edge + 1, s.planked) - road.point(edge, s.planked);
+                let speed = if back {
+                    -5.2
+                } else if delta.z > 0.1 {
+                    2.1
+                } else {
+                    3.55
+                };
+                let end = (road.0.len() - 1) as f32;
+                self.cursor = (self.cursor + dt * speed / delta.magnitude()).clamp(0., end);
+                let (to, _) = road.pose(self.cursor, s.planked);
+                if back && self.cursor <= 0. {
+                    self.pouch = 0;
+                    self.start(Drink);
+                } else if !back && !s.planked && jug::crossed_lip(pos, to) {
+                    self.pouch = 1;
+                    self.spills = self.spills.saturating_add(1);
+                    self.start(Sulk);
+                    // A single marked splash cell, shared with the hand route.
+                    // Never mask the penalty for a keeper carrying a full jug.
+                    if s.jug.carried < jug::ROWS {
+                        s.jug.spilled = 1;
+                    }
+                    return Some("splash");
+                } else if !back && self.cursor >= end {
+                    self.start(Pour);
+                }
+            },
+            Sulk if self.elapsed >= 3.5 => self.start(Return),
+            Pour if self.elapsed >= 2. && s.jug.watered + s.jug.carried < jug::ROWS => {
+                if self.owner.is_none() {
+                    self.symbiosis = 1;
+                }
+                self.deliveries = self.deliveries.saturating_add(1);
+                self.wet = MOISTURE;
+                self.pouch = 0;
+                s.jug.watered = jug::ROWS - s.jug.carried;
+                self.start(if self.owner.is_none() { Offer } else { Home });
+                return Some("pour");
+            },
+            Home if self.working && s.jug.watered + s.jug.carried < jug::ROWS => {
+                self.cleared = s.felled;
+                self.cursor = (Road::get(self.cleared)?.0.len() - 1) as f32;
+                self.start(Return);
+            },
+            _ => {},
+        }
+        None
+    }
+}
+
+impl Ledger {
+    /// Resolve a lost response by account and exact request before checking
+    /// present-day reach. A replay cannot run the interaction again.
+    pub(in crate::orun) fn handle_carrier(
+        &mut self,
+        state: Snapshot,
+        actor: Uuid,
+        request: Talk,
+        eligible: bool,
+    ) -> Result<(Reply, Option<(Snapshot, Dew)>)> {
+        let mut reply = Reply {
+            id: request.id,
+            revision: state.revision,
+            result: Decision::Declined,
+            replay: false,
+        };
+        let previous = self.db.query_opt(
+            "SELECT revision,resource,carrier_request FROM orun_edits
+              WHERE campaign=$1 AND actor=$2 AND command_id=$3",
+            &[&self.id, &actor.to_string(), &format!("dew:{}", request.id)],
+        )?;
+        if let Some(row) = previous {
+            if row.get::<_, Option<&str>>(2) == Some(serde_json::to_string(&request)?.as_str()) {
+                reply.revision = row.get(0);
+                reply.replay = true;
+                reply.result = match row.get::<_, &str>(1) {
+                    "orun.001.befriend" => Decision::Befriend,
+                    "orun.001.irrigate" => Decision::Irrigate,
+                    "orun.001.rest" => Decision::Rest,
+                    _ => return Err("invalid carrier receipt".into()),
+                };
+            }
+            return Ok((reply, None));
+        }
+        if !eligible {
+            return Ok((reply, None));
+        }
+        let unowned = self.dew.owner.is_none();
+        let changed = self.dew_tick(state, 0., false, Some((actor, request)))?;
+        if let Some((next, animal)) = changed {
+            reply.revision = next.revision;
+            reply.result = if unowned {
+                Decision::Befriend
+            } else if animal.working {
+                Decision::Irrigate
+            } else {
+                Decision::Rest
+            };
+        }
+        Ok((reply, changed))
+    }
+
+    pub(in crate::orun) fn dew_tick(
+        &mut self,
+        mut state: Snapshot,
+        dt: f32,
+        night: bool,
+        talk: Option<(Uuid, Talk)>,
+    ) -> Result<Option<(Snapshot, Dew)>> {
+        let mut next = self.dew;
+        let before = state.jug;
+        let event = if let Some((actor, request)) = talk {
+            let Some(event) = next.talk(actor, request, state) else {
+                return Ok(None);
+            };
+            Some(event)
+        } else {
+            next.step(&mut state, dt, night)
+        };
+        if let Some(event) = event {
+            let mut tx = self.db.transaction()?;
+            let id = &self.id;
+            let Some(row) = tx.query_opt(
+                "SELECT host FROM orun_rooms WHERE campaign=$1 AND epoch=$2 AND publisher=$3
+                 AND revision=$4 AND state='active' AND heartbeat>now()-interval '8 s' FOR UPDATE",
+                &[
+                    id,
+                    &state.epoch,
+                    &self.publisher.to_string(),
+                    &state.revision,
+                ],
+            )?
+            else {
+                return Ok(None);
+            };
+            let actor = talk
+                .map(|(actor, _)| actor)
+                .or(next.owner)
+                .map(|a| a.to_string())
+                .unwrap_or_else(|| row.get(0));
+            let key = talk
+                .map(|(_, t)| format!("dew:{}", t.id))
+                .unwrap_or_else(|| Uuid::new_v4().to_string());
+            let rev = record_edit(
+                &mut tx,
+                id,
+                &actor,
+                state.epoch,
+                state.revision,
+                &format!("orun.001.{event}"),
+                &key,
+            )?;
+            if let Some((_, request)) = talk {
+                tx.execute(
+                    "UPDATE orun_edits SET carrier_request=$3 WHERE campaign=$1 AND revision=$2",
+                    &[id, &rev, &serde_json::to_string(&request)?],
+                )?;
+            }
+            tx.execute("UPDATE orun_rooms SET dew=$2 WHERE campaign=$1", &[
+                id,
+                &serde_json::to_string(&next)?,
+            ])?;
+            if before != state.jug {
+                let j = state.jug;
+                tx.execute(
+                    "INSERT INTO orun_jug(campaign,revision,remaining,carried,watered,spilled)
+                    VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(campaign) DO UPDATE SET
+                    \
+                     revision=excluded.revision,remaining=excluded.remaining,carried=excluded.\
+                     carried,
+                    watered=excluded.watered,spilled=excluded.spilled",
+                    &[id, &rev, &j.remaining(), &j.carried, &j.watered, &j.spilled],
+                )?;
+                for k in [
+                    terrace::pool_key(),
+                    terrace::bed_key(),
+                    district::arch::key(),
+                ] {
+                    tx.execute(
+                        "INSERT INTO orun_chunks(campaign,x,y,revision) VALUES($1,$2,$3,$4)
+                        ON CONFLICT(campaign,x,y) DO UPDATE SET revision=excluded.revision",
+                        &[id, &k.x, &k.y, &rev],
+                    )?;
+                }
+            }
+            state = snapshot(&mut tx, id)?;
+            tx.commit()?;
+        }
+        self.dew = next;
+        Ok(next.view(state).map(|v| (state, v)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use common::orun::{Command, Intent, Profile};
+    #[test]
+    fn a_full_jug_cannot_be_spent_by_the_carrier() {
+        let mut s = Snapshot {
+            epoch: 1,
+            revision: 0,
+            felled: true,
+            logs: 0,
+            planked: true,
+            diverted: false,
+            crop_flow: 0,
+            route_mm: None,
+            jug: jug::Jug {
+                carried: 2,
+                ..Default::default()
+            },
+            gallery: 0,
+        };
+        let mut c = Carrier {
+            action: Pour,
+            pouch: 2,
+            ..Default::default()
+        };
+        for _ in 0..60 {
+            c.step(&mut s, 0.1, false);
+        }
+        assert_eq!((s.jug.carried, c.deliveries, c.pouch), (2, 0, 2));
+        s.jug = s.jug.change(Intent::WaterHerbs).unwrap().0;
+        for _ in 0..1000 {
+            c.step(&mut s, 0.1, false);
+        }
+        assert_eq!((s.jug.watered, c.deliveries, c.pouch), (2, 0, 2));
+        for _ in 0..1200 {
+            c.step(&mut s, 0.1, false);
+        }
+        assert_eq!((s.jug.watered, c.deliveries, c.action), (2, 1, Offer));
+    }
+
+    #[test]
+    fn sixty_minutes_on_the_native_day_cycle() {
+        use common::{consts::DAY_LENGTH_DEFAULT, resources::TimeOfDay};
+        let owner = Uuid::new_v4();
+        let mut s = Snapshot {
+            epoch: 1,
+            revision: 0,
+            felled: false,
+            logs: 0,
+            planked: false,
+            diverted: false,
+            crop_flow: 0,
+            route_mm: None,
+            jug: Default::default(),
+            gallery: 0,
+        };
+        let mut c = Carrier::default();
+        let mut dusk = 0;
+        let mut wake = 0;
+        let mut sleeping_for = 0;
+        let mut handovers = 0;
+        let mut frames = Vec::new();
+        for tick in 0..36000 {
+            let hour = TimeOfDay(8. * 3600. + tick as f64 * 0.1 * 1440. / DAY_LENGTH_DEFAULT);
+            let night = hour.day_period().is_dark();
+            let before = c;
+            c.step(&mut s, 0.1, night);
+            // Sample the very same simulation before the scripted player reacts.
+            let animal = c.view(s).unwrap();
+            let capture = match frames.len() {
+                0 => c.action == Drink,
+                1 => c.action == Sulk,
+                2 => {
+                    s.planked && c.action == Haul && animal.pos.x < orun::feet(orun::PLANK).x - 0.5
+                },
+                3 => c.action == Pour,
+                4 => c.action == Offer,
+                5 => night,
+                _ => false,
+            };
+            if capture {
+                frames.push((tick, hour.0 % 86400., animal, s));
+            }
+            if c.action == Sulk && c.elapsed > 2. {
+                s.felled = true;
+                s.planked = true;
+            }
+            if c.action == Offer {
+                handovers += 1;
+                for _ in 0..2 {
+                    let claim = Talk {
+                        id: Uuid::new_v4(),
+                        individual: c.individual,
+                        epoch: s.epoch,
+                        sequence: c.sequence,
+                    };
+                    c.talk(owner, claim, s).unwrap();
+                }
+            }
+            if night {
+                sleeping_for += 1;
+                assert_eq!((c.cursor, c.deliveries), (before.cursor, before.deliveries));
+                if !before.night {
+                    dusk += 1;
+                    assert_eq!(s.jug.watered, 0);
+                    if dusk == 2 {
+                        s.diverted = true;
+                        s.crop_flow = 2;
+                    }
+                } else if dusk == 2 {
+                    assert_eq!(s.jug.watered, 2);
+                }
+            } else if before.night {
+                wake += 1;
+                s.diverted = false;
+                s.crop_flow = 0;
+            }
+            assert!((0..=3).contains(&s.jug.remaining()));
+            assert!(c.pouch <= 2);
+        }
+        assert_eq!(frames.len(), 6);
+        assert_eq!((frames[1].2.pouch, frames[2].2.pouch), (1, 2));
+        assert_eq!((frames[3].3.jug.watered, frames[4].3.jug.watered), (0, 2));
+        assert!(frames[5].2.sleeping);
+        if let Some(dir) = std::env::var_os("ORUN_DEW_DIR") {
+            let dir = std::path::Path::new(&dir);
+            std::fs::create_dir_all(dir).unwrap();
+            std::fs::write(dir.join("journey.ron"), ron::to_string(&frames).unwrap()).unwrap();
+        }
+        assert_eq!((dusk, wake, handovers, c.spills), (2, 2, 1, 1));
+        assert!(c.deliveries >= 5 && c.working && c.owner == Some(owner));
+        println!(
+            "Dewgullet 3600s deliveries={} spilled={} sleep_s={} dusk={} dawn={}",
+            c.deliveries,
+            c.spills,
+            sleeping_for / 10,
+            dusk,
+            wake
+        );
+    }
+
+    #[test]
+    #[ignore = "requires ORUN_TEST_DATABASE"]
+    fn first_carrier_retries_bonds_resumes_and_sleeps() -> Result<()> {
+        let dsn = std::env::var("ORUN_TEST_DATABASE")?;
+        assert!(
+            dsn.parse::<postgres::Config>()?
+                .get_dbname()
+                .is_some_and(|s| s.starts_with("wildbound_test"))
+        );
+        let host = Uuid::new_v4();
+        let player = Uuid::new_v4();
+        let profile = Profile::new(format!("dew-{host}"));
+        let (mut db, mut s) = Ledger::open(&dsn, &profile, host)?;
+        s.epoch = db.heartbeat(true, 1)?.0;
+        let reach = |db: &mut Ledger, s: &mut Snapshot, goal: Action| -> Result<Dew> {
+            for _ in 0..1800 {
+                let (new, d) = db.dew_tick(*s, 0.1, false, None)?.expect("native route");
+                *s = new;
+                if d.action == goal {
+                    return Ok(d);
+                }
+            }
+            panic!("did not reach {goal:?}, {:?}", db.dew)
+        };
+        for n in 1..=2 {
+            let failed = reach(&mut db, &mut s, Sulk)?;
+            assert_eq!((failed.pouch, failed.spills, s.jug.watered), (1, n, 0));
+            assert!(failed.pos.distance(orun::feet(orun::PLANK)) < 2.);
+            assert_eq!(s.jug.spilled, 1);
+            assert_eq!(terrace::updates(district::arch::key(), s.jug).len(), 1);
+            reach(&mut db, &mut s, Return)?;
+        }
+        for intent in [Intent::FellOrchardTree, Intent::SetPlank { fitted: true }] {
+            s = db
+                .execute(
+                    host,
+                    s.epoch,
+                    Command {
+                        id: Uuid::new_v4(),
+                        expected: s.revision,
+                        intent,
+                    },
+                    None,
+                )?
+                .0;
+        }
+        let trusted = reach(&mut db, &mut s, Offer)?;
+        assert_eq!(
+            (s.jug.watered, trusted.deliveries, trusted.pouch),
+            (2, 1, 0)
+        );
+        let claim = Talk {
+            id: Uuid::new_v4(),
+            individual: trusted.individual,
+            epoch: s.epoch,
+            sequence: trusted.sequence,
+        };
+        let (receipt, change) = db.handle_carrier(s, player, claim, true)?;
+        assert_eq!(receipt.result, Decision::Befriend);
+        let (after, pet) = change.unwrap();
+        assert_eq!(pet.owner, Some(player));
+        assert!(
+            db.dew_tick(after, 0., false, Some((host, claim)))?
+                .is_none()
+        );
+        let work = Talk {
+            id: Uuid::new_v4(),
+            sequence: pet.sequence,
+            ..claim
+        };
+        assert!(db.dew_tick(after, 0., false, Some((host, work)))?.is_none());
+        let (order, change) = db.handle_carrier(after, player, work, true)?;
+        let (mut s, pet) = change.unwrap();
+        assert_eq!(order.result, Decision::Irrigate);
+        assert!(pet.working);
+        let altered = Talk {
+            sequence: pet.sequence,
+            ..work
+        };
+        assert_eq!(
+            db.handle_carrier(s, player, altered, true)?.0.result,
+            Decision::Declined
+        );
+        for _ in 0..2101 {
+            s = db.dew_tick(s, 0.1, false, None)?.unwrap().0;
+        }
+        assert_eq!(s.jug.watered, 0);
+        let carrying = reach(&mut db, &mut s, Haul)?;
+        let rev = s.revision;
+        db.close(2)?;
+        drop(db);
+        let (mut db, mut s) = Ledger::open(&dsn, &profile, host)?;
+        s.epoch = db.heartbeat(true, 3)?.0;
+        assert_eq!(db.dew.view(s).unwrap(), carrying);
+        for (original, request) in [(receipt, claim), (order, work)] {
+            let (reply, changed) = db.handle_carrier(s, player, request, false)?;
+            assert_eq!(reply, Reply {
+                replay: true,
+                ..original
+            });
+            assert!(changed.is_none());
+        }
+        assert_eq!(
+            db.handle_carrier(s, host, claim, false)?.0.result,
+            Decision::Declined
+        );
+        assert_eq!(snapshot(&mut db.db, &profile.campaign)?.revision, rev);
+        let done = reach(&mut db, &mut s, Home)?;
+        assert_eq!(
+            (done.owner, s.jug.watered, done.deliveries),
+            (Some(player), 2, 2)
+        );
+        let (mut s, sleep) = db.dew_tick(s, 0.1, true, None)?.unwrap();
+        assert!(sleep.sleeping);
+        assert_eq!(s.jug.watered, 0);
+        s = db
+            .execute(
+                host,
+                s.epoch,
+                Command {
+                    id: Uuid::new_v4(),
+                    expected: s.revision,
+                    intent: Intent::SetSluice { diverted: true },
+                },
+                None,
+            )?
+            .0;
+        let (s, sleep) = db.dew_tick(s, 0.1, true, None)?.unwrap();
+        assert_eq!((s.jug.watered, sleep.deliveries), (2, 2));
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requires ORUN_TEST_DATABASE"]
+    fn a_wet_step_still_charges_the_keeper_and_wrong_content_cannot_rewrite_the_save() -> Result<()>
+    {
+        let dsn = std::env::var("ORUN_TEST_DATABASE")?;
+        assert!(
+            dsn.parse::<postgres::Config>()?
+                .get_dbname()
+                .is_some_and(|s| s.starts_with("wildbound_test"))
+        );
+        let host = Uuid::new_v4();
+        let profile = Profile::new(format!("dew-tracks-{host}"));
+        let id = &profile.campaign;
+        let (mut store, mut s) = Ledger::open(&dsn, &profile, host)?;
+        s.epoch = store.heartbeat(true, 1)?.0;
+        for _ in 0..1500 {
+            s = store.dew_tick(s, 0.1, false, None)?.unwrap().0;
+            if s.jug.spilled == 1 {
+                break;
+            }
+        }
+        assert_eq!(s.jug.spilled, 1);
+        for (intent, expected) in [(Intent::DrawWater, (2, 0)), (Intent::Spill, (1, 1))] {
+            s = store
+                .execute(
+                    host,
+                    s.epoch,
+                    Command {
+                        id: Uuid::new_v4(),
+                        expected: s.revision,
+                        intent,
+                    },
+                    None,
+                )?
+                .0;
+            assert_eq!((s.jug.carried, s.jug.spilled), expected);
+        }
+        store.close(2)?;
+        drop(store);
+        let mut db = postgres::Client::connect(&dsn, postgres::NoTls)?;
+        let save = |db: &mut postgres::Client| -> Result<String> {
+            Ok(db
+                .query_one(
+                    "SELECT row_to_json(r)::text FROM orun_rooms r WHERE campaign=$1",
+                    &[id],
+                )?
+                .get(0))
+        };
+        let raw: String = db
+            .query_one("SELECT dew FROM orun_rooms WHERE campaign=$1", &[id])?
+            .get(0);
+        for (field, unknown) in [
+            ("species", serde_json::json!("gone:carrier")),
+            ("simulation", serde_json::json!(99)),
+            ("appearance", serde_json::json!(99)),
+        ] {
+            let mut value: serde_json::Value = serde_json::from_str(&raw)?;
+            value[field] = unknown;
+            db.execute("UPDATE orun_rooms SET dew=$2 WHERE campaign=$1", &[
+                id,
+                &value.to_string(),
+            ])?;
+            let before = save(&mut db)?;
+            assert!(Ledger::open(&dsn, &profile, host).is_err());
+            assert_eq!(save(&mut db)?, before);
+        }
+        db.execute(
+            "UPDATE orun_rooms SET dew=$2,carrier_manifest=$3 WHERE campaign=$1",
+            &[id, &raw, &&[0u8; 32][..]],
+        )?;
+        let before = save(&mut db)?;
+        assert!(Ledger::open(&dsn, &profile, host).is_err());
+        assert_eq!(save(&mut db)?, before);
+        Ok(())
+    }
+}

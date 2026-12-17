@@ -136,6 +136,7 @@ pub enum ClientGeneral {
     OrunInvite(super::OrunInvite),
     OrunTread(super::OrunTread),
     OrunPump(super::orun::pump::Operate),
+    OrunDew(super::orun::dew::Talk),
 }
 
 impl ClientMsg {
@@ -172,6 +173,7 @@ impl ClientMsg {
                         | ClientGeneral::OrunInvite(_)
                         | ClientGeneral::OrunTread(_)
                         | ClientGeneral::OrunPump(_)
+                        | ClientGeneral::OrunDew(_)
                         | ClientGeneral::BreakBlock(_)
                         | ClientGeneral::PlaceBlock(_, _)
                         | ClientGeneral::ExitInGame

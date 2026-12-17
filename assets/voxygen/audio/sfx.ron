@@ -65,6 +65,14 @@
         threshold: 15.0,
         subtitle: "subtitle-bees",
     ),
+    DewHuff: (
+        files: ["voxygen.audio.sfx.ambient.dew_huff"],
+        threshold: 0.7,
+    ),
+    DewCall: (
+        files: ["voxygen.audio.sfx.ambient.dew_call"],
+        threshold: 0.9,
+    ),
     OrunTap: (
         files: ["voxygen.audio.sfx.ambient.orun_tap"],
         threshold: 0.3,
