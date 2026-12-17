@@ -49,6 +49,8 @@ The studies hold the terrain, climate and ecology seeds fixed. Each uses 256 × 
 
 The offline camera draws the native LOD mesh with the simulation's colour, altitude and horizon textures. All views use the same lens, position, time of day and Voxygen postprocessing. The distant voxel effect is off. The capture does not load local chunks, characters or sites. For a CPU-only check, run `cargo test --locked -p wildbound-world --lib sim::ancient::family:: -- --nocapture`. It compares 115 ridge cross sections after erosion, tests slope and moisture, and checks all three cache round trips and cross-profile rejection.
 
+For independently seeded offspring, `Specimen::cross` takes the spine donor, shell donor and a birth number. Replay that ordered triple to reproduce the same identity. Each offspring receives independent terrain, climate, ecology and settlement seeds. The settlement seed is reserved for later use. The juvenile study places no inherited buildings. The linked trait weights are prototype tuning values. The original matched-seed survey remains available as a control.
+
 ### Orun exchange rules
 
 Solo and private rooms share the same server rules. A native trade request gets a reason and closes any stale exchange window. Existing offers refer to inventory slots, so declining releases them without moving or minting items. The desktop keeps old binding IDs readable and frees the key or controller button. Group invites, personal equipment, crafting and the separate campaign ledger remain available.

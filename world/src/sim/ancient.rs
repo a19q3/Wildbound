@@ -36,13 +36,20 @@ impl Plan {
         ecology: common::orun::SEED,
     };
 
+    pub(super) fn study(&self) -> Option<(family::Specimen, u32)> {
+        match self.shape {
+            Shape::Study(sample) => Some((sample, self.terrain)),
+            _ => None,
+        }
+    }
+
     pub(super) fn is_orun(&self) -> bool { matches!(self.shape, Shape::Orun) }
 
     // Broad relief in WorldSim mountain units. Ribs curve away from the
     // centreline. Permeable joints run between them. Native local variation
     // feeds the same ocean, uplift, erosion and drainage passes as before.
     pub(super) fn relief(&self, key: Vec2<i32>, natural: f64) -> f64 {
-        family::relief(self.shape, key, natural)
+        family::relief(self.shape, key, natural, self.terrain)
     }
 
     pub(super) fn seed_habitat(&self, context: &mut GenCtx) {
@@ -78,6 +85,7 @@ impl Plan {
     // Only inputs to the relief pass belong in the cache key. Climate and
     // vegetation are re-evaluated on every load.
     fn fingerprint(&self, data: &[u8]) -> [u8; 32] {
+        let mut digest = Sha256::new();
         let shape = match self.shape {
             Shape::Long => 1,
             Shape::Broad => 2,
@@ -85,8 +93,13 @@ impl Plan {
             Shape::Study(family::Specimen::Orun) => 4,
             Shape::Study(family::Specimen::Iria) => 5,
             Shape::Study(family::Specimen::Juvenile) => 6,
+            Shape::Study(sample) => {
+                digest.update(family::lineage::REVISION.to_le_bytes());
+                digest.update(sample.id());
+                7
+            },
         };
-        Sha256::new()
+        digest
             .chain_update(b"wildbound/relief")
             .chain_update(REVISION.to_le_bytes())
             .chain_update([shape])

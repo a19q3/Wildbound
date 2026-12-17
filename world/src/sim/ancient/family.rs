@@ -1,20 +1,24 @@
 //! Matched-scale anatomy studies. These profiles cannot be selected by a room.
 //! Hold the noise fields constant so that landform differences have a cause.
+pub mod lineage;
 use super::{GenOpts, Plan, Shape};
 use noise::{NoiseFn, SuperSimplex};
+use serde::Serialize;
 use std::sync::LazyLock;
 use vek::Vec2;
 
 pub const SIDE: i32 = 256;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Specimen {
     Orun,
     Iria,
     Juvenile,
+    Born(lineage::Child),
+    Control(u64),
 }
 
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug, Serialize)]
 struct Spine {
     length: f64,
     bend: f64,
@@ -22,7 +26,7 @@ struct Spine {
     inlet: bool,
 }
 
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug, Serialize)]
 struct Shell {
     width: f64,
     ribs: f64,
@@ -31,7 +35,7 @@ struct Shell {
     heat: f64,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 struct Body {
     spine: Spine,
     shell: Shell,
@@ -72,11 +76,13 @@ const IRIA: Body = Body {
 // Use one deformation field across the three controlled studies. Flexing
 // changes the joint spacing and shoreline together. It is independent of
 // vegetation and absent from the already published campaign coordinates.
-fn folded(key: Vec2<i32>) -> Vec2<f64> {
+fn folded(key: Vec2<i32>, terrain: u32) -> Vec2<f64> {
     static FOLDS: LazyLock<SuperSimplex> = LazyLock::new(|| SuperSimplex::new(Plan::ORUN.terrain));
     let p = (key.map(f64::from) + 0.5) * (2. / f64::from(SIDE)) - 1.;
+    let delta = terrain ^ Plan::ORUN.terrain;
+    let phase = Vec2::new(f64::from(delta & 65535), f64::from(delta >> 16)) / 512.;
     let warp = |offset| {
-        let f = |k| FOLDS.get([p.x * k + offset, p.y * k]);
+        let f = |k| FOLDS.get([p.x * k + offset + phase.x, p.y * k + phase.y]);
         0.093 * f(3.6) + 0.034 * f(9.5) + 0.014 * f(23.) + 0.006 * f(55.)
     };
     p + Vec2::new(warp(0.), warp(17.))
@@ -101,11 +107,15 @@ impl Specimen {
             Self::Orun => "orun",
             Self::Iria => "iria",
             Self::Juvenile => "juvenile",
+            Self::Born(_) => "offspring",
+            Self::Control(_) => "control",
         }
     }
 
     fn body(self) -> Body {
         match self {
+            Self::Born(child) => child.body,
+            Self::Control(_) => Self::control(),
             Self::Orun => ORUN,
             Self::Iria => IRIA,
             Self::Juvenile => Body {
@@ -116,9 +126,12 @@ impl Specimen {
     }
 
     pub fn plan(self) -> Plan {
+        let seeds = self.seeds();
         Plan {
             shape: Shape::Study(self),
-            ..Plan::ORUN
+            terrain: seeds.terrain,
+            climate: seeds.climate,
+            ecology: seeds.ecology,
         }
     }
 
@@ -134,29 +147,33 @@ impl Specimen {
 
     // The native pass ranks elevations inside each land mask. Apply shell
     // compliance after ranking or even a soft carapace produces tall peaks.
-    pub(in crate::sim) fn uplift(self, key: Vec2<i32>) -> f64 {
+    pub(in crate::sim) fn uplift(self, key: Vec2<i32>, terrain: u32) -> f64 {
         let Body { spine, shell } = self.body();
-        let (_, flank, _) = self.body().section(folded(key));
+        let (_, flank, _) = self.body().section(folded(key, terrain));
         let backbone = (-12. * flank * flank).exp();
         shell.strength + (1. - shell.strength) * backbone * (spine.uplift / ORUN.spine.uplift)
     }
 
     // Geothermal potential along shell joints. The hotspots influence
     // temperature, evaporative loss and forest cover before biome selection.
-    pub fn geothermal(self, key: Vec2<i32>) -> f32 {
+    pub fn geothermal(self, key: Vec2<i32>) -> f32 { self.heat(key, self.seeds().terrain) }
+
+    fn heat(self, key: Vec2<i32>, terrain: u32) -> f32 {
         let shell = self.body().shell;
-        let (along, flank, joint) = self.body().section(folded(key));
+        let (along, flank, joint) = self.body().section(folded(key, terrain));
         let vents = 0.6 + 0.4 * (flank * 18. + along * 5.).cos();
         (shell.heat * (-44. * joint.min(1. - joint).powi(2)).exp() * vents) as f32
     }
 
-    pub(in crate::sim) fn climate(self, key: Vec2<i32>, temp: f32, humidity: f32) -> (f32, f32) {
-        let heat = self.geothermal(key);
-        let moisture = match self {
-            Self::Orun => 0.14,
-            Self::Iria => -0.26,
-            Self::Juvenile => -0.06,
-        };
+    pub(in crate::sim) fn climate(
+        self,
+        key: Vec2<i32>,
+        temp: f32,
+        humidity: f32,
+        terrain: u32,
+    ) -> (f32, f32) {
+        let heat = self.heat(key, terrain);
+        let moisture = self.moisture();
         (
             (temp + 0.72 * heat).clamp(-1., 1.),
             (humidity + moisture - 0.28 * heat).clamp(0., 1.),
@@ -164,7 +181,7 @@ impl Specimen {
     }
 }
 
-pub(super) fn relief(shape: Shape, key: Vec2<i32>, natural: f64) -> f64 {
+pub(super) fn relief(shape: Shape, key: Vec2<i32>, natural: f64, terrain: u32) -> f64 {
     let (side, body) = match shape {
         Shape::Orun => (1024, ORUN),
         Shape::Study(sample) => (SIDE, sample.body()),
@@ -191,7 +208,7 @@ pub(super) fn relief(shape: Shape, key: Vec2<i32>, natural: f64) -> f64 {
     };
     let Body { spine, shell } = body;
     let p = match shape {
-        Shape::Study(_) => folded(key),
+        Shape::Study(_) => folded(key, terrain),
         _ => (key.map(f64::from) + 0.5) * (2.0 / f64::from(side)) - 1.0,
     };
     let (along, flank, joint) = body.section(p);

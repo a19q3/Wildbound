@@ -1358,9 +1358,9 @@ impl WorldSim {
             // 0.05). u = 0: low (plateau [fan, altitude = 0.0])
 
             let uplift = height.mul(max_erosion_per_delta_t);
-            match plan.map(|plan| plan.shape) {
-                Some(ancient::Shape::Study(specimen)) =>
-                    uplift * specimen.uplift(uniform_idx_as_vec2(map_size_lg, posi)),
+            match plan.and_then(ancient::Plan::study) {
+                Some((specimen, terrain)) =>
+                    uplift * specimen.uplift(uniform_idx_as_vec2(map_size_lg, posi), terrain),
                 _ => uplift,
             }
         };
@@ -2659,8 +2659,8 @@ impl SimChunk {
                     .div(1.0 - CONFIG.tropical_temp))
             .max(0.0);
 
-        let (temp, humidity) = match plan.map(|plan| plan.shape) {
-            Some(ancient::Shape::Study(specimen)) => specimen.climate(pos, temp, humidity),
+        let (temp, humidity) = match plan.and_then(ancient::Plan::study) {
+            Some((specimen, terrain)) => specimen.climate(pos, temp, humidity, terrain),
             _ => (temp, humidity),
         };
 
