@@ -26,3 +26,18 @@ pub enum PingMsg {
     Ping,
     Pong,
 }
+
+/// A session-scoped permission, independent of party invites and sign-in.
+/// Appended to the in-game message enums to preserve existing discriminants.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OrunInvite {
+    pub epoch: i64,
+    pub guest: common::uuid::Uuid,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum OrunInviteResult {
+    Allowed,
+    Full,
+    Denied,
+}

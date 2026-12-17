@@ -1,6 +1,7 @@
 //! Orun has one outstanding settlement edit per local player and campaign.
 //! A reconnect restores the exact command, even if the new character spawns
 //! far from the original target. Only the server can resolve its outcome.
+mod invitation;
 use crate::{Client, joyid};
 use common::{
     comp::PresenceKind,
@@ -9,6 +10,7 @@ use common::{
     uuid::Uuid,
 };
 use common_net::msg::ClientGeneral;
+pub use invitation::{Invitation, InviteAction};
 use std::{
     fs, io,
     path::{Path, PathBuf},
@@ -263,6 +265,9 @@ impl Client {
         if self.orun.is_none_or(|old| {
             (old.epoch, old.revision) <= (update.state.epoch, update.state.revision)
         }) {
+            if !update.can_divert || self.orun.is_some_and(|old| old.epoch != update.state.epoch) {
+                self.orun_invitation = Invitation::Idle;
+            }
             self.orun = Some(update.state);
             self.orun_can_divert = update.can_divert;
         }
@@ -281,6 +286,7 @@ impl Client {
             return Ok(());
         }
         let now = Instant::now();
+        self.orun_invitation.poll(now);
         if let Some(at) = self.orun_storage_error {
             if now.duration_since(at) < Duration::from_secs(4) {
                 return Ok(());

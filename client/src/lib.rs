@@ -284,6 +284,7 @@ pub struct Client {
     pub orun: Option<common::orun::Snapshot>,
     pub orun_can_divert: bool,
     orun_journal: Option<orun::Journal>,
+    orun_invitation: orun::Invitation,
     orun_storage_error: Option<Instant>,
     /// Localized server motd and rules
     server_description: ServerDescription,
@@ -964,6 +965,7 @@ impl Client {
             orun: None,
             orun_can_divert: false,
             orun_journal: None,
+            orun_invitation: orun::Invitation::Idle,
             orun_storage_error: None,
             server_description: description,
             world_data: WorldData {
@@ -1150,6 +1152,7 @@ impl Client {
                     | ClientGeneral::ControlAction(_)
                     | ClientGeneral::SetViewDistance(_)
                     | ClientGeneral::Orun(_)
+                    | ClientGeneral::OrunInvite(_)
                     | ClientGeneral::BreakBlock(_)
                     | ClientGeneral::PlaceBlock(_, _)
                     | ClientGeneral::ExitInGame
@@ -2928,6 +2931,9 @@ impl Client {
                 self.clean_state();
             },
             ServerGeneral::Orun(update) => self.receive_orun(update),
+            ServerGeneral::OrunInvite(request, result) => {
+                self.orun_invitation.receive(request, result);
+            },
             ServerGeneral::InventoryUpdate(inventory, events) => {
                 let mut update_inventory = false;
                 for event in events.iter() {
@@ -3277,6 +3283,7 @@ impl Client {
         self.orun = None;
         self.orun_can_divert = false;
         self.orun_journal = None;
+        self.orun_invitation = orun::Invitation::Idle;
         self.orun_storage_error = None;
         // Clear pending trade
         self.pending_trade = None;

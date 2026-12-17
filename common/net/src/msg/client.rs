@@ -133,6 +133,7 @@ pub enum ClientGeneral {
         lossy_terrain_compression: bool,
     },
     RequestPlugins(Vec<PluginHash>),
+    OrunInvite(super::OrunInvite),
 }
 
 impl ClientMsg {
@@ -166,6 +167,7 @@ impl ClientMsg {
                         | ClientGeneral::ControlAction(_)
                         | ClientGeneral::SetViewDistance(_)
                         | ClientGeneral::Orun(_)
+                        | ClientGeneral::OrunInvite(_)
                         | ClientGeneral::BreakBlock(_)
                         | ClientGeneral::PlaceBlock(_, _)
                         | ClientGeneral::ExitInGame

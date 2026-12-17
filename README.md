@@ -36,11 +36,15 @@ createdb wildbound_orun
 export ORUN_DATABASE='host=/var/run/postgresql dbname=wildbound_orun'
 export ORUN_CAMPAIGN=terraces02
 export ORUN_HOST_ID='<permanent player UUID>'
-export ORUN_GUEST_IDS='<comma-separated invited player UUIDs>'
+unset ORUN_GUEST_IDS
 ./wildbound/play server
 ```
 
 Use `./wildbound/play host` and `./wildbound/play visitor` in separate terminals with the same campaign name. These commands select separate settings directories. Neither command confers permissions. Join the host first. For the ordinary solo path, start `target/debug/wildbound` and select Singleplayer. After selecting a world or server, choose **Continue with JoyID**. The server consumes a fresh ticket before it loads a character. Sign-in is unavailable when the issuer is unavailable.
+
+In the local room, open **Settings → Networking → Invite a visitor** as the host. Search for the visitor’s full public account name. Check the returned spelling and eight-digit ID against the visitor’s Networking screen, then choose **Allow to join**. This reserves access without sending an external message. The visitor can now join through JoyID. The server accepts up to three visitors. Access granted here lasts through a short host reconnect and ends when the room suspends or the server stops.
+
+To include an unnamed player or preconfigure access across restarts, set `ORUN_GUEST_IDS` to a comma-separated list of permanent player IDs before starting the server. These players count toward the same three slots.
 
 Follow the path north from the pump. At the orchard crossing, use Interact (default E) to fell the tree. The shared timber display is separate from the native bag. The host can walk through the arch and past the pool to the split ridge at Spring Cut. Use Interact by the copper board two metres east of the ridge centre. The board turns teal when the lower beds receive water. The old cut drains, opening a shorter walk back to the arch. Activate it again to reverse the diversion. Visitors can still fell the orchard tree.
 

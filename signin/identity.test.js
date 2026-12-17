@@ -87,7 +87,15 @@ test('PostgreSQL sign-in, identity races, PKCE and ticket lifecycle',async t=>{
   assert.equal(names.filter(r=>r.status==='fulfilled').length,1)
   const winner=names[0].status==='fulfilled'?one:three
   const loser=winner===one?three:one
-  assert.equal((await api.search({name},loser.session)).player,winner.player)
+  // A lookup preserves the bound spelling, discloses only public profile
+  // fields and is never a substitute for admission.
+  const match=await api.search({name:'Ｙ'+name.slice(1).toLowerCase()},loser.session)
+  assert.deepEqual(match,{name:winner===one?name:name.toUpperCase(),player:winner.player,unnamed:false})
+  await assert.rejects(api.search({name}))
+  await assert.rejects(api.search({name:loser.name},winner.session))
+  await assert.rejects(api.search({name:name.slice(0,-1)},winner.session))
+  await assert.rejects(wrongNetwork.search({name},winner.session))
+  await assert.rejects(wrongIssuer.search({name},winner.session))
   assert.equal((await api.profile({},loser.session)).unnamed,true)
   await api.name({name:name+'2'},loser.session)
   const again=await login(await begin(a,key2))
@@ -107,6 +115,7 @@ test('PostgreSQL sign-in, identity races, PKCE and ticket lifecycle',async t=>{
   assert.equal(attempts.find(r=>r.status==='fulfilled').value.player,one.player)
   const beforeRevoke=await api.ticket(scope,again.session)
   await api.revoke({},again.session)
+  await assert.rejects(api.search({name},again.session))
   await assert.rejects(api.admit(scope,beforeRevoke.ticket))
   await assert.rejects(api.ticket(scope,again.session))
   const fresh=makeAccount()
@@ -126,6 +135,7 @@ test('PostgreSQL sign-in, identity races, PKCE and ticket lifecycle',async t=>{
   assert.equal(named.player,grant.player)
   await pool.query("UPDATE wb_session SET expires=now()-interval '1s' WHERE digest=$1",[hash(named.session)])
   await assert.rejects(api.ticket(scope,named.session))
+  await assert.rejects(api.search({name},named.session))
   const denied=await begin()
   membership.get(a).delete(key1.pubkey)
   await assert.rejects(api.verify(denied))

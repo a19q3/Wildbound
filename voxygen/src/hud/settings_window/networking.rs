@@ -20,6 +20,13 @@ widget_ids! {
         name_bg,
         name_field,
         name_bind,
+        guest_title,
+        guest_help,
+        guest_bg,
+        guest_field,
+        guest_search,
+        guest_confirm,
+        guest_reset,
         terrain_vd_text,
         terrain_vd_slider,
         terrain_vd_value,
@@ -42,7 +49,7 @@ pub struct Networking<'a> {
     imgs: &'a Imgs,
     fonts: &'a Fonts,
     localized_strings: &'a Localization,
-    server_view_distance_limit: Option<u32>,
+    client: &'a client::Client,
     #[conrod(common_builder)]
     common: widget::CommonBuilder,
 }
@@ -52,14 +59,14 @@ impl<'a> Networking<'a> {
         imgs: &'a Imgs,
         fonts: &'a Fonts,
         localized_strings: &'a Localization,
-        server_view_distance_limit: Option<u32>,
+        client: &'a client::Client,
     ) -> Self {
         Self {
             global_state,
             imgs,
             fonts,
             localized_strings,
-            server_view_distance_limit,
+            client,
             common: widget::CommonBuilder::default(),
         }
     }
@@ -68,6 +75,7 @@ impl<'a> Networking<'a> {
 pub struct State {
     ids: Ids,
     name: String,
+    guest: String,
 }
 
 impl Widget for Networking<'_> {
@@ -79,6 +87,7 @@ impl Widget for Networking<'_> {
         State {
             ids: Ids::new(id_gen),
             name: String::new(),
+            guest: String::new(),
         }
     }
 
@@ -110,7 +119,8 @@ impl Widget for Networking<'_> {
             .set(state.ids.terrain_vd_text, ui);
 
         let terrain_view_distance = self.global_state.settings.graphics.terrain_view_distance;
-        let server_view_distance_limit = self.server_view_distance_limit.unwrap_or(u32::MAX);
+        let server_view_distance_limit =
+            self.client.server_view_distance_limit().unwrap_or(u32::MAX);
         if let Some(new_val) = ImageSlider::discrete(
             terrain_view_distance,
             1,
@@ -152,10 +162,7 @@ impl Widget for Networking<'_> {
         .color(TEXT_COLOR)
         .set(state.ids.entity_vd_text, ui);
 
-        let soft_entity_vd_max = self
-            .server_view_distance_limit
-            .unwrap_or(u32::MAX)
-            .min(terrain_view_distance);
+        let soft_entity_vd_max = server_view_distance_limit.min(terrain_view_distance);
         let entity_view_distance = self.global_state.settings.graphics.entity_view_distance;
         if let Some(new_val) = ImageSlider::discrete(
             entity_view_distance,
@@ -331,6 +338,7 @@ impl Widget for Networking<'_> {
                 "orun-account",
                 &i18n::fluent_args! { "name" => profile.name.as_str() },
             );
+            let title = format!("{title} · #{:08x}", profile.player.as_fields().0);
             Text::new(&title)
                 .down_from(anchor, 24.0)
                 .font_size(self.fonts.cyri.scale(18))
@@ -338,7 +346,7 @@ impl Widget for Networking<'_> {
                 .color(TEXT_COLOR)
                 .set(state.ids.account_title, ui);
             let help = match profile.status {
-                NameStatus::Named => return events,
+                NameStatus::Named => "orun-name-bound",
                 NameStatus::Saved => "orun-name-saved",
                 NameStatus::Saving => "orun-name-saving",
                 NameStatus::Retry => "orun-name-retry",
@@ -387,6 +395,112 @@ impl Widget for Networking<'_> {
                             profile.player,
                             state.name.clone(),
                         ));
+                }
+            }
+            let Some(invite) = self.client.orun_invitation() else {
+                return events;
+            };
+            use client::orun::{Invitation, InviteAction};
+            let anchor = if matches!(profile.status, NameStatus::Unnamed | NameStatus::Retry) {
+                state.ids.name_bg
+            } else {
+                state.ids.account_help
+            };
+            let text = self.localized_strings;
+            let font = &self.fonts.cyri;
+            Text::new(&text.get_msg("orun-visitor-title"))
+                .down_from(anchor, 24.0)
+                .font_size(font.scale(18))
+                .font_id(font.conrod_id)
+                .color(TEXT_COLOR)
+                .set(state.ids.guest_title, ui);
+            let help = match invite {
+                Invitation::Idle => text.get_msg("orun-visitor-help"),
+                Invitation::Searching(_) => text.get_msg("orun-visitor-searching"),
+                Invitation::Missing => text.get_msg("orun-visitor-missing"),
+                Invitation::Review(id, name) => text.get_msg_ctx(
+                    "orun-visitor-review",
+                    &i18n::fluent_args! { "name" => name.as_str(), "id" => format!("{:08x}", id.as_fields().0) },
+                ),
+                Invitation::Sending(..) => text.get_msg("orun-visitor-sending"),
+                Invitation::Allowed(name) => text.get_msg_ctx(
+                    "orun-visitor-allowed",
+                    &i18n::fluent_args! { "name" => name.as_str() },
+                ),
+                Invitation::Full => text.get_msg("orun-visitor-full"),
+                Invitation::Retry => text.get_msg("orun-visitor-retry"),
+            };
+            Text::new(&help)
+                .down_from(state.ids.guest_title, 8.0)
+                .w(args.rect.w() - 40.0)
+                .font_size(font.scale(14))
+                .font_id(font.conrod_id)
+                .color(TEXT_COLOR)
+                .set(state.ids.guest_help, ui);
+            let button = || {
+                Button::image(self.imgs.button)
+                    .hover_image(self.imgs.button_hover)
+                    .press_image(self.imgs.button_press)
+                    .w_h(136.0, 30.0)
+                    .label_font_size(font.scale(14))
+                    .label_color(TEXT_COLOR)
+                    .label_font_id(font.conrod_id)
+            };
+            if matches!(invite, Invitation::Idle | Invitation::Missing) {
+                Rectangle::fill([300.0, 30.0])
+                    .down_from(state.ids.guest_help, 10.0)
+                    .color(color::rgba(0.0, 0.0, 0.0, 0.7))
+                    .set(state.ids.guest_bg, ui);
+                if let Some(name) = TextEdit::new(&state.guest)
+                    .middle_of(state.ids.guest_bg)
+                    .w_h(284.0, 20.0)
+                    .font_id(font.conrod_id)
+                    .font_size(font.scale(14))
+                    .color(TEXT_COLOR)
+                    .set(state.ids.guest_field, ui)
+                    && !name.contains(['\n', '\r'])
+                    && name.chars().count() <= 24
+                    && name.len() <= 32
+                {
+                    state.update(|s| s.guest = name);
+                }
+                if button()
+                    .right_from(state.ids.guest_bg, 8.0)
+                    .label(&text.get_msg("orun-visitor-search"))
+                    .set(state.ids.guest_search, ui)
+                    .was_clicked()
+                {
+                    events.push(OrunVisitor(InviteAction::Search(state.guest.clone())));
+                }
+            } else if !matches!(invite, Invitation::Sending(..)) {
+                let (reset, label) = if let Invitation::Review(id, _) = invite {
+                    if button()
+                        .down_from(state.ids.guest_help, 10.0)
+                        .label(&text.get_msg("orun-visitor-confirm"))
+                        .set(state.ids.guest_confirm, ui)
+                        .was_clicked()
+                    {
+                        events.push(OrunVisitor(InviteAction::Confirm(*id)));
+                    }
+                    (
+                        button().right_from(state.ids.guest_confirm, 8.0),
+                        "orun-visitor-cancel",
+                    )
+                } else {
+                    let label = if matches!(invite, Invitation::Searching(_)) {
+                        "orun-visitor-cancel"
+                    } else {
+                        "orun-visitor-again"
+                    };
+                    (button().down_from(state.ids.guest_help, 10.0), label)
+                };
+                if reset
+                    .label(&text.get_msg(label))
+                    .set(state.ids.guest_reset, ui)
+                    .was_clicked()
+                {
+                    state.update(|s| s.guest.clear());
+                    events.push(OrunVisitor(InviteAction::Reset));
                 }
             }
         }

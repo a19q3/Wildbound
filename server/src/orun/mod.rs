@@ -2,6 +2,7 @@
 //! happen on the game thread. PostgreSQL never runs on a simulation thread.
 mod irrigation;
 mod ledger;
+mod roster;
 #[cfg(test)] mod streaming;
 use crate::{Settings, client::Client, settings::Protocol};
 use common::{
@@ -12,7 +13,7 @@ use common::{
     uuid::Uuid,
     vol::ReadVol,
 };
-use common_net::msg::ServerGeneral;
+use common_net::msg::{OrunInvite, OrunInviteResult, ServerGeneral};
 use common_state::State;
 use parking_lot::Mutex;
 use specs::{Entity, Join, WorldExt};
@@ -40,7 +41,7 @@ struct Session {
     host: Uuid,
     channel: irrigation::Channel,
     water_dirty: bool,
-    guests: HashSet<Uuid>,
+    guests: roster::Guests,
     jobs: SyncSender<Job>,
     done: Mutex<Receiver<Completion>>,
     worker: Option<thread::JoinHandle<()>>,
@@ -54,6 +55,10 @@ struct Session {
     dirty: bool,
     trace: bool,
     drop_guest: bool,
+}
+
+impl Session {
+    fn live(&self) -> bool { self.active && self.online && Instant::now() < self.valid_until }
 }
 
 #[derive(Default)]
@@ -165,7 +170,7 @@ impl Room {
         let now = Instant::now();
         Ok(Self(Some(Session {
             host,
-            guests,
+            guests: roster::Guests::new(guests),
             profile,
             channel,
             water_dirty: true,
@@ -193,13 +198,17 @@ impl Room {
     }
 
     pub fn admitted(&self, actor: Uuid) -> bool {
-        self.0.as_ref().is_none_or(|r| {
-            r.host == actor
-                || (r.active
-                    && r.online
-                    && Instant::now() < r.valid_until
-                    && r.guests.contains(&actor))
-        })
+        self.0
+            .as_ref()
+            .is_none_or(|r| r.host == actor || (r.live() && r.guests.contains(actor)))
+    }
+
+    pub(crate) fn invite(&self, actor: Uuid, request: OrunInvite) -> OrunInviteResult {
+        let Some(r) = &self.0 else {
+            return OrunInviteResult::Denied;
+        };
+        r.guests
+            .invite(r.host, actor, r.live(), r.state.epoch, request)
     }
 
     pub fn overlay(&self) -> district::Overlay {
@@ -234,7 +243,7 @@ impl Room {
                 }),
             }))
         };
-        if !r.active || !r.online || Instant::now() >= r.valid_until || !self.admitted(actor) {
+        if !r.live() || !self.admitted(actor) {
             return reject(Outcome::Unavailable);
         }
         let eye = position + Vec3::unit_z();
@@ -298,10 +307,14 @@ impl Room {
                     if epoch != r.state.epoch || present != r.active {
                         info!(epoch, present, suspended, "orun lease");
                     }
+                    // The host can return just after the grace deadline but
+                    // before the next heartbeat reports suspension.
+                    let expired = suspended || epoch != r.state.epoch;
                     r.state.epoch = epoch;
-                    r.active = present && r.online;
+                    r.active = present && r.online && !suspended;
                     r.valid_until = now + Duration::from_secs(6);
-                    if suspended {
+                    if expired {
+                        r.guests.clear_session();
                         for (entity, _, p) in (&ecs.entities(), &clients, &players).join() {
                             if p.uuid() != r.host {
                                 state.emit_event_now(ClientDisconnectEvent(

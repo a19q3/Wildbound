@@ -184,6 +184,37 @@ async fn browser(service: &Service) -> Option<Session> {
     })
 }
 
+/// Resolve a bound public name. Do not hand search credentials to the game
+/// server.
+pub(crate) async fn search(actor: Uuid, name: String) -> Option<(Uuid, String)> {
+    let service = Service::configured()?;
+    let bearer = {
+        let session = SESSION.lock().await;
+        let active = session.as_ref()?;
+        if active.issuer != service.origin || active.profile.player != actor {
+            return None;
+        }
+        active.bearer.clone()
+    };
+    let row = service
+        .call("search", &json!({"name": name}), Some(&bearer))
+        .await?;
+    let session = SESSION.lock().await;
+    if session.as_ref()?.bearer != bearer || row["unnamed"] != false {
+        return None;
+    }
+    let id = row["player"].as_str()?.parse::<Uuid>().ok()?;
+    let display = row["name"].as_str()?;
+    if id == actor
+        || id.is_nil()
+        || display.is_empty()
+        || common::comp::Player::alias_validate(display).is_err()
+    {
+        return None;
+    }
+    Some((id, display.to_owned()))
+}
+
 pub async fn account() -> Option<(Uuid, String)> {
     let service = Service::configured()?;
     let session = timeout(Duration::from_secs(220), browser(&service))

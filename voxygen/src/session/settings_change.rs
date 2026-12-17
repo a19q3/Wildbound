@@ -213,6 +213,7 @@ pub enum Language {
 }
 #[derive(Clone)]
 pub enum Networking {
+    OrunVisitor(client::orun::InviteAction),
     AdjustTerrainViewDistance(u32),
     AdjustEntityViewDistance(u32),
     ChangePlayerPhysicsBehavior {
@@ -896,6 +897,10 @@ impl SettingsChange {
                 },
             },
             SettingsChange::Networking(networking_change) => match networking_change {
+                Networking::OrunVisitor(action) => {
+                    session_state.client.borrow_mut().manage_orun_invite(action);
+                    return;
+                },
                 Networking::AdjustTerrainViewDistance(terrain_vd) => {
                     adjust_terrain_view_distance(terrain_vd, settings, session_state)
                 },

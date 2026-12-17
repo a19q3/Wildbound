@@ -98,7 +98,7 @@ pub struct SettingsWindow<'a> {
     imgs: &'a Imgs,
     fonts: &'a Fonts,
     localized_strings: &'a Localization,
-    server_view_distance_limit: Option<u32>,
+    client: &'a client::Client,
     fps: f32,
     #[conrod(common_builder)]
     common: widget::CommonBuilder,
@@ -111,7 +111,7 @@ impl<'a> SettingsWindow<'a> {
         imgs: &'a Imgs,
         fonts: &'a Fonts,
         localized_strings: &'a Localization,
-        server_view_distance_limit: Option<u32>,
+        client: &'a client::Client,
         fps: f32,
     ) -> Self {
         Self {
@@ -120,7 +120,7 @@ impl<'a> SettingsWindow<'a> {
             imgs,
             fonts,
             localized_strings,
-            server_view_distance_limit,
+            client,
             fps,
             common: widget::CommonBuilder::default(),
         }
@@ -314,7 +314,7 @@ impl Widget for SettingsWindow<'_> {
                     imgs,
                     fonts,
                     localized_strings,
-                    self.server_view_distance_limit,
+                    self.client.server_view_distance_limit(),
                     self.fps,
                 )
                 .top_left_with_margins_on(state.ids.settings_content_align, 0.0, 0.0)
@@ -348,7 +348,7 @@ impl Widget for SettingsWindow<'_> {
                     imgs,
                     fonts,
                     localized_strings,
-                    self.server_view_distance_limit,
+                    self.client,
                 )
                 .top_left_with_margins_on(state.ids.settings_content_align, 0.0, 0.0)
                 .wh_of(state.ids.settings_content_align)

@@ -161,6 +161,14 @@ impl Sys {
                     *player_physics = Some((pos, vel, ori));
                 }
             },
+            ClientGeneral::OrunInvite(request) => {
+                if presence.kind.controlling_char()
+                    && let Some(actor) = actor
+                {
+                    let result = orun.invite(actor.uuid(), request);
+                    client.send(ServerGeneral::OrunInvite(request, result))?;
+                }
+            },
             ClientGeneral::Orun(request) => {
                 if presence.kind.controlling_char()
                     && let (Some(actor), Some(pos)) = (actor, position)
