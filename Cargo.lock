@@ -10148,6 +10148,7 @@ dependencies = [
  "ordered-float 5.5.0",
  "rand 0.10.3",
  "rayon",
+ "serde_json",
  "specs",
  "tracing",
  "vek 0.17.2",
@@ -10156,6 +10157,7 @@ dependencies = [
  "wildbound-common-ecs",
  "wildbound-common-net",
  "wildbound-common-state",
+ "wildbound-world",
 ]
 
 [[package]]

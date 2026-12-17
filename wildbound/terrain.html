@@ -18,6 +18,15 @@ nav{padding:22px 0}
 button{border:0;cursor:pointer;font:inherit;color:inherit;background:none}
 button:focus-visible{outline:3px solid #dc8e48;outline-offset:-3px}
 .flags{gap:10px}
+[hidden]{display:none!important}
+#controls{display:flex;align-items:center;gap:12px;margin-bottom:12px}
+#controls button,#controls select,#runs button{padding:7px 10px;border:1px solid var(--rule);font:inherit;color:var(--ink);background:var(--paper);cursor:pointer}
+#controls button,#runs button[aria-pressed=true]{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+#controls input{accent-color:var(--clay);min-width:60px;flex:1;cursor:pointer}
+#runs{display:flex;gap:6px;font-size:13px}
+#readout{color:var(--aqua);font-variant-numeric:tabular-nums}
+#description{margin:5px 0 12px;color:var(--muted);font-size:12px}
+#altitude{display:block;width:100%;margin:7px 0 4px}
 .flags button{display:flex;align-items:center;gap:10px;font-size:13px;padding:8px 12px;background:var(--paper);border:1px solid var(--rule)}
 .flags button:before{content:"";width:22px;height:12px;border:1px solid #839186;border-radius:12px;background:radial-gradient(circle at 6px 50%,#74877e 4px,transparent 4.5px)}
 .flags button[aria-pressed=true]{background:var(--ink);color:var(--paper);border-color:var(--ink)}
@@ -56,7 +65,8 @@ footer code{white-space:normal;overflow-wrap:anywhere}
 </header>
 <nav>
 <h1><i>Orun</i> 水系与通行图</h1>
-<div class="flags">
+<div id="runs" hidden><button aria-pressed="true">首圈绕行</button><button aria-pressed="false">伐木后反向</button><button aria-pressed="false">石阶与水闸</button></div>
+<div class="flags" id="flags">
 <button id="valve" aria-pressed="true">引水入田</button>
 <button id="stairs" aria-pressed="false">开放石阶</button>
 <button id="loaded" aria-pressed="true">满载通行</button>
@@ -68,10 +78,22 @@ footer code{white-space:normal;overflow-wrap:anywhere}
 <div class="legend"><span style="--c:#fceab2">主路</span><span style="--c:#79e5ec">水路</span><span style="--c:#ffa35d">捷径</span></div>
 </figure>
 <aside>
+<div id="water">
 <div class="row"><h2>山泉至低田</h2><output id="wet"></output></div>
 <svg id="profile" viewBox="0 0 400 114" role="img" aria-label="沿渠道的水头高度"></svg>
 <p id="rates"></p><p id="note"></p>
-<div class="tabs"><button id="walk" aria-pressed="true">实测路径</button><button id="view" aria-pressed="false">地标视线</button></div>
+</div>
+<div id="player" hidden>
+<div class="row"><h2>原生物理步行</h2><output id="time"></output></div>
+<svg id="altitude" viewBox="0 0 400 82" role="img" aria-label="逐帧脚下海拔"></svg>
+<div id="controls">
+<button id="play">播放</button>
+<input type="range" id="seek" min="0" value="0" aria-label="步行进度">
+<select id="speed" aria-label="回放速度"><option value="1">1×</option><option value="4">4×</option><option value="8" selected>8×</option><option value="16">16×</option></select>
+</div>
+<div id="readout"></div><p id="description"></p>
+</div>
+<div class="tabs"><button id="walk" aria-pressed="true">实测路径</button><button id="view" aria-pressed="false">地标视线</button><button id="replay" aria-pressed="false" hidden>行走回放</button></div>
 <div id="list"></div><div id="details" aria-live="polite"></div>
 </aside>
 </section>
@@ -108,9 +130,68 @@ function relief(state){
 const points=path=>path.map(p=>p.slice(0,2).join(',')).join(' ')
 const poly=(path,color,width,dash='')=>'<polyline points="'+points(path)+'" stroke="'+color+'" stroke-width="'+width+'" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="'+dash+'"/>'
 const text=(x,y,name,size=9,anchor='middle')=>'<text x="'+x+'" y="'+y+'" text-anchor="'+anchor+'" fill="#fff8db" font-size="'+size+'" font-weight="650" stroke="#193d36" stroke-width="2.5" paint-order="stroke">'+name+'</text>'
-let focusRow=-1
+let focusRow=-1,run,frame=0,playing=false,previousTime,animation
+function time(t){
+  const tenths=Math.round(t*10)
+  return Math.floor(tenths/600)+':'+(tenths%600/10).toFixed(1).padStart(4,'0')
+}
+const siteName=c=>c==='Y'?'岔口':siteNames['ABCDEFG'.indexOf(c)]
+function selectRun(index){
+  pause()
+  const trace=data.traces[index===2?1:0]
+  const legs=trace.legs.filter(leg=>leg.felled===(index===1))
+  const begin=legs[0].begin,end=legs.at(-1).end,tps=trace.tps
+  const track=trace.samples.slice(begin,end).map(([x,y,z])=>[x/1000,y/1000,z/1000])
+  const profile=track.map((p,i)=>[9+i*382/(track.length-1),77-p[2]*.9])
+  run={legs,track,begin,tps,profile}
+  frame=0
+  focusRow=0
+  el('seek').max=track.length-1
+  el('altitude').innerHTML='<path d="M9 59H391 M9 23H391" stroke="#afbcab" stroke-dasharray="3 4"/>'+
+    '<polygon points="9,77 '+points(profile)+' 391,77" fill="#087c83" opacity=".11"/>'+poly(profile,'#087c83',1.6)+
+    '<g fill="#455f52" font-size="10"><text x="9" y="13">60 m</text><text x="9" y="52">20 m</text></g>'+
+    '<g id="cursor"><path d="M0 -6V6" stroke="#b44622" stroke-width="1.5"/><circle r="3.4" fill="#b44622" stroke="white"/></g>'
+  el('description').textContent='离线模拟 · '+tps+' Hz · 步行输入 '+trace.multiplier.toFixed(2)+' · 点击路段跳转'
+  for(const [i,b] of [...el('runs').children].entries())b.setAttribute('aria-pressed',String(i===index))
+}
+function paintFrame(){
+  const i=Math.floor(frame),p=run.track[i],leg=run.legs[focusRow]
+  el('seek').value=i
+  el('time').textContent=time((i+1)/run.tps)+' / '+time(run.track.length/run.tps)
+  el('keeper').setAttribute('transform','translate('+p[0]+' '+p[1]+')')
+  el('cursor').setAttribute('transform','translate('+run.profile[i].join(' ')+')')
+  el('readout').textContent=siteName(leg.from)+' → '+siteName(leg.to)+'　海拔 '+p[2].toFixed(1)+' m　'+(leg.open?'开闸':'关闸')
+}
+function seek(tick){
+  frame=Math.min(run.track.length-1,tick)
+  const row=run.legs.findIndex(leg=>run.begin+Math.floor(frame)<leg.end)
+  if(row!==focusRow){focusRow=row;draw()}else paintFrame()
+}
+function pause(){
+  playing=false
+  cancelAnimationFrame(animation)
+  el('play').textContent='播放'
+}
+function advance(now){
+  if(!playing)return
+  seek(frame+Math.max(0,now-previousTime)*run.tps*Number(el('speed').value)/1000)
+  previousTime=now
+  if(frame>=run.track.length-1)pause()
+  else animation=requestAnimationFrame(advance)
+}
+el('play').onclick=()=>{
+  if(playing)return pause()
+  if(frame>=run.track.length-1)seek(0)
+  el('play').textContent='暂停'
+  playing=true
+  previousTime=performance.now()
+  animation=requestAnimationFrame(advance)
+}
+el('seek').oninput=e=>{pause();seek(Number(e.target.value))}
+for(const [i,b] of [...el('runs').children].entries())b.onclick=()=>{selectRun(i);draw()}
 function draw(){
-  const state=data.states.find(s=>s.open===on('valve')&&s.stairs===on('stairs'))
+  const replay=on('replay'),leg=replay?run.legs[focusRow]:null
+  const state=data.states.find(s=>s.open===(leg?.open??on('valve'))&&s.stairs===(leg?.stairs??on('stairs')))
   const routes=state.routes[Number(on('loaded'))],rays=state.rays,survey=on('view')
   const map=el('map'),size=map.getBoundingClientRect(),unit=Math.min(size.width/383,size.height/389)
   const w=size.width/unit,h=size.height/unit,x=230-w/2,y=263-h/2
@@ -119,7 +200,11 @@ function draw(){
   scene+='<image href="'+relief(state)+'" width="512" height="512"/><rect width="512" height="512" fill="url(#grid)"/>'
   for(const [a,b] of state.flooded)scene+='<rect x="'+(a-.5)+'" y="'+(b-.5)+'" width="1.3" height="1.3" fill="#48bac6"/>'
   scene+=poly(state.channel,'#1e4844',3.7)+poly(state.channel,state.open?'#79e5ec':'#e0ab7f',2,state.open?'':'2 3')
-  routes.forEach((r,i)=>{
+  if(replay){
+    const track=run.track.filter((_,i)=>i%4===0)
+    scene+=poly(track,'#254939',4)+poly(track,'#fceab2',2.2)
+    scene+=poly(run.track.slice(leg.begin-run.begin,leg.end-run.begin),'#ff9653',3.5)
+  }else routes.forEach((r,i)=>{
     const short=i>=8
     scene+=poly(r.path,'#254939',short?3.8:3.5)+poly(r.path,short?'#ffa35d':'#fceab2',short?2.3:1.7,short?'4 3':'')
   })
@@ -127,7 +212,7 @@ function draw(){
     const ray=rays[Math.max(0,focusRow)]
     scene+=poly([ray.eye,ray.target],'#fffbe1',1.4,'3 3')+poly([ray.eye,ray.hit],ray.visible?'#8efff5':'#ff915e',2.5)
     scene+='<circle cx="'+ray.hit[0]+'" cy="'+ray.hit[1]+'" r="8" fill="none" stroke="white" stroke-width="1.5"/>'
-  }else if(focusRow>=0)scene+=poly(routes[focusRow].path,'#ef753a',4)+poly(routes[focusRow].path,'#fff7ce',1)
+  }else if(!replay&&focusRow>=0)scene+=poly(routes[focusRow].path,'#ef753a',4)+poly(routes[focusRow].path,'#fff7ce',1)
   for(let i=0;i<7;i++){
     const [,a,b,z]=data.sites[i],left=[0,1,5,6].includes(i),tx=a+(left?-12:12)
     scene+='<circle cx="'+a+'" cy="'+b+'" r="7.6" stroke="#fff5d9" stroke-width="1.2" fill="'+(i===0||i===3?'#a64d2e':'#163d37')+'"/>'
@@ -141,31 +226,46 @@ function draw(){
   scene+=text(104,372,'Y',7)
   scene+=text(x+w-22,y+20,'N',8)+'<path d="M'+(x+w-22)+' '+(y+24)+'l-5 15 5-4 5 4z" fill="#fff7dd"/>'
   scene+=poly([[x+w-73,y+h-15],[x+w-23,y+h-15]],'#fff7dd',1.8)+text(x+w-48,y+h-20,'50 m',7.5)
+  if(replay)scene+='<g id="keeper"><circle r="7" fill="#ff9255" fill-opacity=".45" stroke="white"/><circle r="3" fill="#b44622" stroke="white" stroke-width="1.5"/></g>'
   map.innerHTML=scene
   const length=state.channel.length-1, profile=state.channel.map((p,i)=>[15+369*i/length,87-3.1*(p[2]-24)])
   const tone=state.open?'#077b86':'#a45d36'
   el('profile').innerHTML='<g font-size="11" font-family="monospace" fill="#435c50"><path d="M15 31H384 M15 87H384" stroke="#afbcab" stroke-dasharray="3 4"/><polygon points="15,87 '+points(profile)+' 384,87" fill="'+tone+'" opacity=".12"/>'+poly(profile,tone,2.3)+'<text x="15" y="20">D · 42 m</text><text x="384" y="74" text-anchor="end">A · 24 m</text><text x="15" y="104">0 m</text><text x="384" y="104" text-anchor="end">'+length+' m</text></g>'
-  el('caption').textContent='ORUN  /  '+(state.open?'DIVERTED':'CLOSED')+'  /  '+(on('loaded')?'3 m':'2 m')
+  el('caption').textContent='ORUN  /  '+(state.open?'DIVERTED':'CLOSED')+'  /  '+(replay?'WALK':on('loaded')?'3 m':'2 m')
+  document.querySelector('.legend span:first-child').textContent=replay?'全程轨迹':'主路'
+  document.querySelector('.legend span:last-child').textContent=replay?'当前路段':'捷径'
   el('wet').textContent='渠内含水体素 '+state.wet
   el('rates').textContent='每轮流入 '+state.inflow+'　冲洗 '+state.wash+'　灌溉 '+state.crops+'　溢流 '+state.spill
   el('note').textContent=state.open?'山泉分流至低田，旧道排干。芦苇池比农田低 3 米，仍需搬运或抽水。':'低田支渠干涸，旧道积水。可经芦苇池往返断拱与泉口。'
-  const rows=survey?rays.map((r,i)=>['0'+(i+1),views[r.id],r.visible?'可见':'遮挡']):routes.map((r,i)=>{
+  const rows=replay?run.legs.map(l=>[l.from+' → '+l.to,siteName(l.from)+'至'+siteName(l.to),((l.end-l.begin)/run.tps).toFixed(2)+' s']):
+    survey?rays.map((r,i)=>['0'+(i+1),views[r.id],r.visible?'可见':'遮挡']):routes.map((r,i)=>{
     const [tag,title]=trails[i===8&&!state.stairs?9:i]
     return [tag,title,(r.mm/1000).toFixed(1)+' m']
   })
   const list=el('list')
   if(list.childElementCount!==rows.length)list.replaceChildren(...rows.map((_,i)=>{
     const b=document.createElement('button')
-    b.onclick=()=>{focusRow=focusRow===i&&!survey?-1:i;draw()}
+    b.onclick=()=>{
+      if(on('replay')){pause();seek(run.legs[i].begin-run.begin);return}
+      focusRow=focusRow===i&&!on('view')?-1:i
+      draw()
+    }
     return b
   }))
   rows.forEach(([tag,title,value],i)=>{
     const b=list.children[i]
     b.setAttribute('aria-pressed',String(i===focusRow))
-    b.innerHTML='<b>'+tag+'</b><span>'+title+'</span><em>'+value+'</em>'
+    b.replaceChildren(...['b','span','em'].map((name,j)=>{
+      const cell=document.createElement(name)
+      cell.textContent=[tag,title,value][j]
+      return cell
+    }))
   })
   const details=el('details')
-  if(survey){
+  if(replay){
+    paintFrame()
+    details.textContent='寻路距离 '+(leg.mm/1000).toFixed(3)+' m · '+(leg.end-leg.begin)+' 帧 · '+(leg.felled?'已伐木':'果树在位')
+  }else if(survey){
     const r=rays[Math.max(0,focusRow)]
     details.textContent='观察点 ('+r.eye.join(', ')+') · 首次命中 ('+r.hit.join(', ')+')'
   }else if(focusRow>=0){
@@ -176,13 +276,21 @@ function draw(){
 for(const id of ['valve','stairs','loaded'])el(id).onclick=()=>{
   set(id,!on(id));focusRow=on('view')?0:-1;draw()
 }
-for(const id of ['walk','view'])el(id).onclick=()=>{
-  set('walk',id==='walk');set('view',id==='view');focusRow=id==='view'?0:-1;draw()
+el('replay').hidden=!data.traces
+for(const id of ['walk','view','replay'])el(id).onclick=()=>{
+  pause()
+  for(const mode of ['walk','view','replay'])set(mode,id===mode)
+  el('flags').hidden=el('water').hidden=id==='replay'
+  el('runs').hidden=el('player').hidden=id!=='replay'
+  if(id==='replay')selectRun(0)
+  else focusRow=id==='view'?0:-1
+  draw()
 }
 el('seed').textContent='SEED '+data.seed+'  /  V'+data.version
 el('digest').textContent='SHA256 '+data.hash.slice(0,16)+'  ·  PKG '+data.package.slice(0,16)
 el('digest').title=data.hash+' / '+data.package
 new ResizeObserver(draw).observe(el('map'))
-draw()
+if(data.traces)el('replay').click()
+else draw()
 </script>
 </html>

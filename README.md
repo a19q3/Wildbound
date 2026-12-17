@@ -9,6 +9,7 @@ Use the pinned Rust toolchain, PostgreSQL, LLD, CMake, a C++ compiler, Linux gra
 ```sh
 ./wildbound/play build
 ./wildbound/play probe
+./wildbound/play walk
 cargo test --locked -p wildbound-client --lib joyid::
 createdb wildbound_test_orun
 ORUN_TEST_DATABASE='host=/var/run/postgresql dbname=wildbound_test_orun' \
@@ -21,6 +22,8 @@ WILDBOUND_TEST_DB=wildbound_test_signin npm test
 ```
 
 The district probe measures three-dimensional steps against native terrain, including the northeast pool exit in both directions. The ledger test uses a new campaign in a disposable database. It exercises competing commands, a lost reply, replay, worker restart and grace expiry without opening a game session. The two-client playtest still requires two JoyID accounts.
+
+The [walking test](wildbound/Orun.md) drives a humanoid through the native character and physics systems. Open `target/orun-evidence/orun/walk.html` for a self-contained replay of the first circuit, the reverse journey after harvest, the stairs and the sluice.
 
 ## Sign in and play
 

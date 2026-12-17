@@ -39,3 +39,5 @@ specs = { workspace = true, features = [
 [dev-dependencies]
 # Setup a State
 common-state = { package = "wildbound-common-state", path = "../state" }
+world = { package = "wildbound-world", path = "../../world" }
+serde_json = { workspace = true }

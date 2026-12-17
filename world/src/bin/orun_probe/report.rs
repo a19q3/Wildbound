@@ -88,12 +88,33 @@ pub(super) fn capture(grid: &Grid, ov: Overlay, views: &[audit::View], wet: usiz
         "rays":rays,"routes":walks,"flooded":flooded,"channel":channel})
 }
 
+fn walks(dir: &Path) -> [Value; 2] {
+    let profile = orun::Profile::new("probe".into());
+    ["orchard.json", "shortcuts.json"].map(|file| {
+        let trace: Value = serde_json::from_slice(&fs::read(dir.join(file)).unwrap()).unwrap();
+        assert_eq!(trace["seed"], orun::SEED);
+        assert_eq!(trace["package"], json!(profile.package), "stale {file}");
+        let samples = trace["samples"].as_array().unwrap();
+        let legs = trace["legs"].as_array().unwrap();
+        assert!(trace["tps"].as_u64().unwrap() > 0 && !legs.is_empty());
+        let mut last = 0;
+        for leg in legs {
+            let start = leg["begin"].as_u64().unwrap();
+            let end = leg["end"].as_u64().unwrap();
+            assert!(last <= start && start < end && end <= samples.len() as u64);
+            last = end;
+        }
+        trace
+    })
+}
+
 pub(super) fn save(path: &Path, states: Vec<Value>, hash: String, package: String) {
+    let traces = std::env::var_os("ORUN_WALK_DIR").map(|dir| walks(Path::new(&dir)));
     let sites = SITES.map(|(name, p)| json!([name, p.x, p.y, p.z]));
     let data = json!({"states":states,"sites":sites,"seed":orun::SEED,"hash":hash,"package":package,
-        "chunks":water::keys().len(),"version":orun::VERSION});
+        "chunks":water::keys().len(),"version":orun::VERSION,"traces":traces});
     let page = include_str!("../../../../wildbound/terrain.html")
-        .replace("/*DATA*/null", &data.to_string());
+        .replace("/*DATA*/null", &data.to_string().replace('<', "\\u003c"));
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir).unwrap();
     }

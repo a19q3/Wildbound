@@ -104,6 +104,10 @@ pub fn create_player(state: &mut State) -> Entity {
         &mut rand::rng(),
         &common::comp::humanoid::Species::Human,
     ));
+    spawn(state, body, Vec3::new(16.0, 16.0, 265.0))
+}
+
+pub fn spawn(state: &mut State, body: common::comp::Body, pos: Vec3<f32>) -> Entity {
     let (p0, p1, radius) = body.sausage();
     let collider = Collider::CapsulePrism(CapsulePrism {
         p0,
@@ -117,7 +121,7 @@ pub fn create_player(state: &mut State) -> Entity {
     state
         .ecs_mut()
         .create_entity_synced()
-        .with(Pos(Vec3::new(16.0, 16.0, 265.0)))
+        .with(Pos(pos))
         .with(Vel::default())
         .with(Ori::default())
         .with(body.mass())
