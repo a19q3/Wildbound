@@ -1,0 +1,321 @@
+//! Real ledger sessions and native connections after JoyID admission.
+//! The issuer tests race the authenticated calls that create reservations.
+use super::*;
+use crate::orun::ledger::{Ledger, Phase};
+use postgres::{Client as Pg, NoTls};
+
+struct Home {
+    dsn: String,
+    db: Pg,
+    profile: Profile,
+    admin: Uuid,
+    resident: Uuid,
+    guest: Uuid,
+}
+
+impl Home {
+    fn new() -> Result<Self> {
+        let dsn = std::env::var("ORUN_TEST_DATABASE")?;
+        assert!(
+            dsn.parse::<postgres::Config>()?
+                .get_dbname()
+                .is_some_and(|s| s.starts_with("wildbound_test"))
+        );
+        let mut db = Pg::connect(&dsn, NoTls)?;
+        let mut tx = db.transaction()?;
+        tx.batch_execute(
+            "SELECT pg_advisory_xact_lock(hashtextextended('wildbound.test.signin',1))",
+        )?;
+        tx.batch_execute(include_str!("../../../../signin/schema.sql"))?;
+        let [admin, resident, guest] = [(); 3].map(|_| Uuid::new_v4());
+        for player in [admin, resident, guest] {
+            tx.execute(
+                "INSERT INTO wb_player(id,network,account_lock) \
+                 VALUES($1::text::uuid,'testnet',uuid_send($1::text::uuid))",
+                &[&player.to_string()],
+            )?;
+        }
+        let campaign: String = tx
+            .query_one(
+                "INSERT INTO wb_home(administrator) VALUES($1::text::uuid) RETURNING campaign",
+                &[&admin.to_string()],
+            )?
+            .get(0);
+        tx.execute(
+            "INSERT INTO wb_member(campaign,player,seat,role) VALUES
+          ($1,$2::text::uuid,1,'resident'),($1,$3::text::uuid,2,'visitor')",
+            &[&campaign, &resident.to_string(), &guest.to_string()],
+        )?;
+        tx.commit()?;
+        Ok(Self {
+            dsn,
+            db,
+            profile: common_net::msg::orun_profile(campaign),
+            admin,
+            resident,
+            guest,
+        })
+    }
+
+    fn reserve(&mut self) -> Result<Uuid> {
+        let instance = Uuid::new_v4();
+        self.db.query_one(
+            "UPDATE wb_home SET instance=$2::text::uuid,generation=generation+1,phase='pending',
+          lease_until=clock_timestamp()+interval '2 minutes',join_until=NULL
+          WHERE campaign=$1 AND (phase='idle' OR lease_until<=clock_timestamp()) RETURNING \
+             generation",
+            &[&self.profile.campaign, &instance.to_string()],
+        )?;
+        Ok(instance)
+    }
+
+    fn phase(&mut self) -> String {
+        self.db
+            .query_one("SELECT phase FROM wb_home WHERE campaign=$1", &[&self
+                .profile
+                .campaign])
+            .unwrap()
+            .get(0)
+    }
+}
+
+#[test]
+#[ignore = "needs a disposable ORUN_TEST_DATABASE"]
+fn a_new_instance_fences_the_connected_writer() -> Result<()> {
+    let mut f = Home::new()?;
+    let old = f.reserve()?;
+    let (id, host) = (&f.profile.campaign, f.admin);
+    assert!(Ledger::open(&f.dsn, &f.profile, host).is_err());
+    assert!(Ledger::hosted(&f.dsn, &f.profile, Uuid::new_v4(), old).is_err());
+    let (mut first, s) = Ledger::hosted(&f.dsn, &f.profile, host, old)?;
+    assert!(Ledger::hosted(&f.dsn, &f.profile, host, old).is_err());
+    assert_eq!(first.heartbeat(true, 1)?, (1, Phase::Active));
+    let cmd = Command {
+        id: Uuid::new_v4(),
+        expected: s.revision,
+        intent: Intent::FellOrchardTree,
+    };
+    let (after, receipt) = first.execute(f.resident, 1, cmd, None)?;
+    assert_eq!(receipt.outcome, Outcome::Felled);
+    f.db.execute(
+        "UPDATE wb_home SET lease_until=now()-interval '1 s' WHERE campaign=$1",
+        &[id],
+    )?;
+    assert!(first.heartbeat(true, 2).is_err());
+    let next = f.reserve()?;
+    let (mut second, resumed) = Ledger::hosted(&f.dsn, &f.profile, host, next)?;
+    assert_eq!(
+        (resumed.revision, resumed.logs, resumed.epoch),
+        (after.revision, 1, 2)
+    );
+    assert_eq!(second.heartbeat(true, 3)?, (2, Phase::Active));
+    // Both sockets still work. Publication, spending and closing are fenced.
+    assert_eq!(first.db.query_one("SELECT 1", &[])?.get::<_, i32>(0), 1);
+    assert!(
+        first
+            .execute(
+                host,
+                1,
+                Command {
+                    id: Uuid::new_v4(),
+                    expected: resumed.revision,
+                    intent: Intent::SetSluice { diverted: true }
+                },
+                None
+            )
+            .is_err()
+    );
+    assert!(first.close(4).is_err());
+    assert!(Ledger::recover(&f.dsn, &f.profile, host, old).is_err());
+    assert_eq!(f.phase(), "active");
+    assert!(second.execute(f.resident, 2, cmd, None)?.1.replay);
+    assert_eq!(second.heartbeat(true, 5)?, (2, Phase::Active));
+    second.close(6)?;
+    assert_eq!(f.phase(), "idle");
+    println!("home epochs 1 -> 2, stale writes rejected, one log retained");
+    Ok(())
+}
+
+#[test]
+#[ignore = "needs a disposable ORUN_TEST_DATABASE"]
+fn eviction_preserves_one_grace_deadline_and_the_saved_tick() -> Result<()> {
+    let mut f = Home::new()?;
+    let a = f.reserve()?;
+    let (mut running, _) = Ledger::hosted(&f.dsn, &f.profile, f.admin, a)?;
+    assert_eq!(running.heartbeat(true, 790)?, (1, Phase::Active));
+    let id = f.profile.campaign.clone();
+    f.db.execute(
+        "UPDATE orun_rooms SET heartbeat=clock_timestamp()-interval '54 seconds' WHERE campaign=$1",
+        &[&id],
+    )?;
+    f.db.execute(
+        "UPDATE wb_home SET lease_until=now()-interval '1 second' WHERE campaign=$1",
+        &[&id],
+    )?;
+    let b = f.reserve()?;
+    let (mut replacement, _) = Ledger::hosted(&f.dsn, &f.profile, f.admin, b)?;
+    let (_, phase) = replacement.heartbeat(false, 1)?;
+    assert!(matches!(phase,Phase::Grace(d) if d.as_secs()<=36 && d.as_secs()>20));
+    let cursor = |db: &mut Pg| -> Result<(i64, String)> {
+        let r = db.query_one(
+            "SELECT last_tick,grace_end::text FROM orun_rooms WHERE campaign=$1",
+            &[&id],
+        )?;
+        Ok((r.get(0), r.get(1)))
+    };
+    let (ticks, limit) = cursor(&mut f.db)?;
+    assert_eq!(ticks, 791);
+    drop(replacement);
+    let (mut again, _) = Ledger::recover(&f.dsn, &f.profile, f.admin, b)?;
+    again.heartbeat(false, 3)?;
+    assert_eq!(cursor(&mut f.db)?, (793, limit));
+    // A late return between the final two heartbeat samples must drain.
+    f.db.execute(
+        "UPDATE orun_rooms SET grace_end=now()-interval '1 second' WHERE campaign=$1",
+        &[&id],
+    )?;
+    assert_eq!(again.heartbeat(true, 4)?, (2, Phase::Suspended));
+    assert_eq!(f.phase(), "draining");
+    again.close(5)?;
+    assert_eq!(f.phase(), "idle");
+    let c = f.reserve()?;
+    let (mut last, s) = Ledger::hosted(&f.dsn, &f.profile, f.admin, c)?;
+    assert_eq!(s.epoch, 3);
+    assert_eq!(last.heartbeat(true, 1)?, (3, Phase::Active));
+    assert_eq!(
+        f.db.query_one("SELECT last_tick FROM orun_rooms WHERE campaign=$1", &[&id])?
+            .get::<_, i64>(0),
+        795
+    );
+    last.close(2)?;
+    Ok(())
+}
+
+fn sync(room: &mut Room, state: &State, phase: &str) {
+    wait_for(phase, || {
+        room.drain(state, 9);
+        room.publish(state, 9);
+        let r = room.0.as_ref().unwrap();
+        (match phase {
+            "active" => r.live(),
+            "grace" => matches!(r.status(Instant::now()), OrunStatus::HostAway { .. }),
+            "drain" => room.retired(),
+            "removed" => r.live() && r.home.as_ref().unwrap().members.len() == 1,
+            "tread" => r.builder.is_some(),
+            _ => false,
+        })
+        .then_some(())
+    });
+}
+
+#[test]
+#[ignore = "needs a disposable ORUN_TEST_DATABASE"]
+fn resident_stays_after_admin_then_visitor_cannot_wake() -> Result<()> {
+    let mut f = Home::new()?;
+    let instance = f.reserve()?;
+    let mut wire = Wire::listen()?;
+    let mut state = State::server(
+        State::pools(GameMode::Server),
+        MapSizeLg::new(Vec2::new(7, 7)).unwrap(),
+        Arc::new(TerrainChunk::water(0)),
+        |_| {},
+    );
+    state.ecs_mut().register::<Client>();
+    state.ecs_mut().register::<Presence>();
+    crate::events::register_event_busses(state.ecs_mut());
+    let mut room = Room::hosted(f.profile.clone(), instance, f.dsn.clone()).unwrap();
+    regenerate(&mut state, &room);
+    assert_eq!(room.instance(), Some((instance, 1)));
+    assert!(!room.admitted(f.guest));
+    assert!(!room.admitted(Uuid::new_v4()));
+    let mut resident = wire.join(&mut state, &room, f.resident, false)?;
+    sync(&mut room, &state, "active");
+    resident.synced(&room);
+    let admin = wire.join(&mut state, &room, f.admin, true)?;
+    let guest = wire.join(&mut state, &room, f.guest, false)?;
+    sync(&mut room, &state, "active");
+    let tree = Command {
+        id: Uuid::new_v4(),
+        expected: 0,
+        intent: Intent::FellOrchardTree,
+    };
+    resident.send(tree);
+    resident.submit(&state, &room);
+    replies(&mut room, &state, 10, tree.id);
+    state.apply_terrain_changes(|_, _| {});
+    room.publish(&state, 10);
+    resident.expect_receipt(tree, Outcome::Felled, false);
+    room.assign_tread(f.admin, common_net::msg::OrunTread {
+        epoch: 1,
+        expected: 1,
+        builder: Some(f.resident),
+    });
+    sync(&mut room, &state, "tread");
+    admin.disconnect(&mut state);
+    sync(&mut room, &state, "active");
+    assert_eq!(room.0.as_ref().unwrap().builder, None);
+    assert_eq!(f.phase(), "active");
+    let gate = Command {
+        id: Uuid::new_v4(),
+        expected: 2,
+        intent: Intent::SetSluice { diverted: true },
+    };
+    resident.send(gate);
+    resident.submit(&state, &room);
+    // This preflight denial creates no edit and no new revision.
+    while resident.receipts.is_empty() {
+        resident.next();
+    }
+    let denied = resident.receipts.remove(0);
+    assert_eq!(
+        (denied.id, denied.revision, denied.outcome, denied.replay),
+        (gate.id, gate.expected, Outcome::HostOnly, false)
+    );
+    resident.send(tree);
+    resident.submit(&state, &room);
+    replies(&mut room, &state, 11, tree.id);
+    room.publish(&state, 11);
+    resident.expect_receipt(tree, Outcome::Felled, true);
+    assert_eq!(room.0.as_ref().unwrap().state.logs, 1);
+    resident.disconnect(&mut state);
+    sync(&mut room, &state, "grace");
+    assert_eq!(f.phase(), "grace");
+    assert!(!room.admitted(f.guest));
+    let back = wire.join(&mut state, &room, f.resident, false)?;
+    sync(&mut room, &state, "active");
+    assert_eq!(room.0.as_ref().unwrap().state.epoch, 1);
+    let mut tx = f.db.transaction()?;
+    tx.execute("UPDATE wb_home SET roster=roster+1 WHERE campaign=$1", &[
+        &f.profile.campaign,
+    ])?;
+    tx.execute(
+        "DELETE FROM wb_member WHERE campaign=$1 AND role='visitor'",
+        &[&f.profile.campaign],
+    )?;
+    tx.commit()?;
+    sync(&mut room, &state, "removed");
+    assert!(!room.admitted(f.guest));
+    assert!(
+        state
+            .ecs()
+            .read_resource::<EventBus<ClientDisconnectEvent>>()
+            .recv_all()
+            .any(|ev| ev.0 == guest.entity)
+    );
+    guest.disconnect(&mut state);
+    back.disconnect(&mut state);
+    sync(&mut room, &state, "grace");
+    f.db.execute(
+        "UPDATE orun_rooms SET grace_end=now()-interval '1 second' WHERE campaign=$1",
+        &[&f.profile.campaign],
+    )?;
+    sync(&mut room, &state, "drain");
+    assert_eq!(f.phase(), "draining");
+    room.stop(13);
+    assert_eq!(f.phase(), "idle");
+    println!(
+        "admin left, resident continued, guest alone entered grace, resident resumed, revoked \
+         guest left, room drained"
+    );
+    Ok(())
+}

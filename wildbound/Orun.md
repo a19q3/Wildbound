@@ -93,6 +93,23 @@ A mismatch pauses new settlement edits. Normal block updates have 400 ms to catc
 
 Enable `ORUN_TRACE=1` with `RUST_LOG=warn,wildbound_client=info` on each Voxygen client. The `orun client orchard` entry records the local tick, role, campaign epoch, revision, tree state, shared timber and server route. The `visible=true` transition means both native chunks match the snapshot and the server has measured the route. It checks local terrain data before rendering. Use the two client windows to confirm the rendered scene. The `visible=false` transition also occurs when the crossing leaves the verification radius. Check the server unload trace separately. The `orun terrain refresh` entry identifies a requested replacement.
 
+## Hosted home recovery
+
+The hosted room reserves `wb-home-` for issuer-managed campaigns. The administrator can invite a resident or visitor through the [home commands](../README.md#wake-a-hosted-home). Residence carries wake and stay rights. The existing area and material grants still govern construction. The administrator leaving ends temporary construction grants even if a resident stays. A visitor alone cannot keep the room active. A member returning during grace keeps the current generation.
+
+Build the game, install the sign-in dependencies, and use disposable databases on a local PostgreSQL socket. Leave the sample listener and metrics ports available. From the checkout root run
+
+```sh
+export PGHOST=/var/run/postgresql
+export ORUN_TEST_DATABASE="host=$PGHOST dbname=wildbound_test_orun"
+cargo test --locked -p wildbound-server --lib -- orun::crossing::home:: --include-ignored --nocapture
+WILDBOUND_TEST_DB=wildbound_test_signin WILDBOUND_TEST_NATIVE=1 node --test signin/identity.test.js
+```
+
+The first command exercises real PostgreSQL writers and post-admission loopback connections. It keeps the old socket connected during takeover, replays a receipt, checks the grace deadline through repeated recovery and verifies that the saved tick advances across generations. The three-player run revokes the administrator’s tread grant, restores a resident during grace, removes a live visitor and drains the home.
+
+The second command uses generated account proofs and a test credential registry. It races two residents, changes membership between issuance and consumption, starts the actual server through the dispatcher and checks admission against its reserved instance. It advances the empty listener deadline in the test database and waits for process exit. This run calls the service directly. It does not contact a public sign-in endpoint or connect a graphical client.
+
 ## Two players at the orchard
 
 The crossing occupies chunks (35, 35) and (35, 36). Both peers verify the trunk, crown, support blocks, headroom and diagonal corners along the original detour and the shortcut. The room also checks the loaded blocks when a chunk is replaced without an intervening unload. While either half is missing, the room clears the distance. When both halves are loaded but inconsistent, it pauses settlement actions until the correct terrain is present.

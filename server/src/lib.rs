@@ -392,9 +392,12 @@ impl Server {
             .ok_or_else(|| Error::Other("Missing Orun admission profile".into()))?
             .campaign
             .clone();
-        state
-            .ecs_mut()
-            .insert(LoginProvider::new(campaign, Arc::clone(&runtime)));
+        let mut login = LoginProvider::new(campaign, Arc::clone(&runtime));
+        if let Some((instance, generation)) = state.ecs().read_resource::<orun::Room>().instance() {
+            login.scope.server = instance;
+            login.home_generation = Some(generation);
+        }
+        state.ecs_mut().insert(login);
         state.ecs_mut().insert(HwStats {
             hardware_threads: num_cpus::get() as u32,
             rayon_threads: num_cpus::get() as u32,
@@ -1495,6 +1498,9 @@ impl Server {
             .create_persister(pos, view_distance, &self.world, &self.index)
             .build();
     }
+
+    /// Only an operator-hosted home can retire its native listener.
+    pub fn home_retired(&self) -> bool { self.state.ecs().read_resource::<orun::Room>().retired() }
 
     /// Used by benchmarking code.
     pub fn chunks_pending(&mut self) -> bool {

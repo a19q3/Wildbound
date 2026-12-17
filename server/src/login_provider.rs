@@ -52,6 +52,7 @@ impl Component for PendingLogin {
 pub struct LoginProvider {
     runtime: Arc<Runtime>,
     pub scope: Scope,
+    pub(crate) home_generation: Option<i64>,
     service: Option<Arc<Service>>,
 }
 
@@ -59,6 +60,7 @@ impl LoginProvider {
     pub fn new(campaign: String, runtime: Arc<Runtime>) -> Self {
         Self {
             runtime,
+            home_generation: None,
             scope: Scope {
                 server: Uuid::new_v4(),
                 campaign,
@@ -71,10 +73,11 @@ impl LoginProvider {
         let (send, pending_r) = oneshot::channel();
         let service = self.service.clone();
         let scope = self.scope.clone();
+        let generation = self.home_generation;
         self.runtime.spawn(async move {
             let _admission = common_base::startup::phase("join_admission");
             let actor = match service {
-                Some(issuer) => issuer.admit(&scope, ticket).await,
+                Some(issuer) => issuer.admit_in(&scope, ticket, generation).await,
                 None => None,
             };
             let _ = send.send(actor.ok_or_else(|| {

@@ -467,7 +467,7 @@ impl Ledger {
         if !self.dew.reserved() {
             return Ok(None);
         }
-        let mut tx = self.db.transaction()?;
+        let mut tx = crate::orun::home::write(&mut self.db, &self.id, self.home.as_ref())?;
         tx.query_one(
             "SELECT revision FROM orun_rooms WHERE campaign=$1 AND epoch=$2
             AND publisher=$3 FOR UPDATE",

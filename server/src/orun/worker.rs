@@ -27,6 +27,7 @@ type Works = Vec<(common::orun::work::Edit, i64)>;
 pub(super) enum Job {
     Heartbeat {
         connection: Option<Entity>,
+        present: Vec<Uuid>,
         tick: i64,
         sent: Instant,
     },
@@ -47,6 +48,7 @@ pub(super) enum Completion {
     Lease {
         epoch: i64,
         phase: Phase,
+        home: Option<super::home::Lease>,
         sent: Instant,
         restored: Option<Snapshot>,
         nursery: Option<(Snapshot, Dew)>,
@@ -78,8 +80,21 @@ struct Worker {
 }
 
 impl Worker {
+    #[cfg(test)]
     fn open(dsn: String, profile: Profile, host: Uuid) -> Result<(Self, Snapshot)> {
-        let (mut store, snapshot) = Ledger::open(&dsn, &profile, host)?;
+        Self::start(dsn, profile, host, None)
+    }
+
+    fn start(
+        dsn: String,
+        profile: Profile,
+        host: Uuid,
+        instance: Option<Uuid>,
+    ) -> Result<(Self, Snapshot)> {
+        let (mut store, snapshot) = match instance {
+            Some(i) => Ledger::hosted(&dsn, &profile, host, i)?,
+            None => Ledger::open(&dsn, &profile, host)?,
+        };
         let snapshot = store.expire_grant(host)?.unwrap_or(snapshot);
         Ok((
             Self {
@@ -108,6 +123,7 @@ impl Worker {
         match job {
             Job::Heartbeat {
                 connection,
+                present,
                 tick,
                 sent,
             } => {
@@ -128,14 +144,17 @@ impl Worker {
                     return Err("stale recovery heartbeat".into());
                 }
                 let store = self.store.as_mut().unwrap();
-                if self.connection != connection {
+                let changed = store.refresh_members()?;
+                if changed || (store.home.is_some() && restored.is_some()) || self.connection != connection {
                     if let Some(expired) = store.expire_grant(self.host)? {
                         restored = Some(expired);
                     }
                     store.builder = None;
                     self.connection = connection;
                 }
-                let (epoch, phase) = store.heartbeat_at(connection.is_some(), tick, sent)?;
+                let staying = connection.is_some() || store.home.as_ref()
+                    .is_some_and(|h| present.iter().any(|p| h.residents.contains(p)));
+                let (epoch, phase) = store.heartbeat_at(staying, tick, sent)?;
                 if self.committed.epoch != epoch && let Some(expired) = store.expire_grant(self.host)? {
                     restored = Some(expired);
                 }
@@ -150,7 +169,10 @@ impl Worker {
                     epoch,
                     phase,
                     sent,
-                    nursery: store.nursery_pulse()?,
+                    home: store.home.clone(),
+                    nursery: if store.home.as_ref().is_some_and(|h|h.draining) {
+                        None
+                    } else { store.nursery_pulse()? },
                     works: restored.is_some().then(|| store.works()).transpose()?,
                     restored,
                     pump: store.pump,
@@ -304,11 +326,12 @@ pub(super) fn run(
     dsn: String,
     profile: Profile,
     host: Uuid,
+    instance: Option<Uuid>,
     jobs: Receiver<Job>,
     done: SyncSender<Completion>,
-    init: SyncSender<std::result::Result<(Snapshot, Works), String>>,
+    init: SyncSender<std::result::Result<(Snapshot, Works, Option<super::home::Lease>), String>>,
 ) {
-    let (mut worker, state) = match Worker::open(dsn, profile, host) {
+    let (mut worker, state) = match Worker::start(dsn, profile, host, instance) {
         Ok(pair) => pair,
         Err(err) => {
             let _ = init.send(Err(err.to_string()));
@@ -322,7 +345,8 @@ pub(super) fn run(
             return;
         },
     };
-    if init.send(Ok((state, works))).is_err() {
+    let home = worker.store.as_ref().unwrap().home.clone();
+    if init.send(Ok((state, works, home))).is_err() {
         return;
     }
     drop(init);
@@ -400,6 +424,7 @@ mod tests {
         let (mut worker, baseline) = Worker::open(dsn, profile.clone(), host)?;
         let pulse = |online: bool, tick| Job::Heartbeat {
             connection: online.then_some(entity),
+            present: Vec::new(),
             tick,
             sent: Instant::now(),
         };

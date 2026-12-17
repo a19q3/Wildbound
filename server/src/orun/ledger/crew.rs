@@ -260,7 +260,7 @@ impl Ledger {
     // A guest's unused budget expires with the granting connection. Cargo
     // remains with the same worker, including over a publisher restart.
     pub(in crate::orun) fn expire_grant(&mut self, host: Uuid) -> Result<Option<Snapshot>> {
-        let mut tx = self.db.transaction()?;
+        let mut tx = crate::orun::home::write(&mut self.db, &self.id, self.home.as_ref())?;
         let id = &self.id;
         tx.query_one(
             "SELECT revision FROM orun_rooms WHERE campaign=$1 AND publisher=$2 AND epoch=$3 FOR \
@@ -298,7 +298,7 @@ impl Ledger {
         expected: Snapshot,
         step: Step,
     ) -> Result<Option<(Snapshot, Option<Edit>)>> {
-        let mut tx = self.db.transaction()?;
+        let mut tx = crate::orun::home::write(&mut self.db, &self.id, self.home.as_ref())?;
         let id = &self.id;
         let Some(row) = tx.query_opt(
             "SELECT host FROM orun_rooms WHERE campaign=$1 AND publisher=$2 AND epoch=$3

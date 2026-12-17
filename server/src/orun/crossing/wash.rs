@@ -102,6 +102,7 @@ impl Watchers {
         r.jobs
             .send(Job::Heartbeat {
                 connection: r.connection,
+                present: Vec::new(),
                 tick,
                 sent: r.pulse,
             })

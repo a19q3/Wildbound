@@ -221,6 +221,30 @@ pub(crate) async fn search(actor: Uuid, name: String) -> Option<(Uuid, String)> 
     Some((id, display.to_owned()))
 }
 
+pub async fn home_command(args: &[String]) -> Option<serde_json::Value> {
+    let (operation, input) = match args {
+        [] => ("home", json!({})),
+        [wake, id] if wake == "wake" => ("wake", json!({"campaign":id})),
+        [role, id, actor] if matches!(role.as_str(), "resident" | "visitor" | "remove") => {
+            let player = actor.parse::<Uuid>().ok()?;
+            (
+                "member",
+                json!({"campaign":id, "player":player, "role":role}),
+            )
+        },
+        _ => return None,
+    };
+    let service = Service::configured()?;
+    let session = timeout(Duration::from_secs(220), browser(&service))
+        .await
+        .ok()??;
+    let result = service.call(operation, &input, Some(&session.bearer)).await;
+    service
+        .call("revoke", &json!({}), Some(&session.bearer))
+        .await?;
+    result
+}
+
 pub async fn account() -> Option<(Uuid, String)> {
     let service = Service::configured()?;
     let session = timeout(Duration::from_secs(220), browser(&service))

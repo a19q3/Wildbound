@@ -27,6 +27,23 @@ The desktop holds the verifier and listens on an ephemeral IPv4 loopback port. T
 
 The game server advertises a per-process UUID and a campaign identifier. Both are checked on ticket consumption. The issuer hashes codes, naming grants, sessions and tickets before storage. Session expiry is eight hours. Tickets expire after twenty seconds. A session can be revoked through POST /v1/revoke with its bearer token. The issuer checks revocation again when consuming a ticket. Admission never forwards a desktop session to the game server. Do not log request bodies, authorization headers, or callback URLs.
 
+## Home worker
+
+Run the control service first to install the home and membership tables. The operator worker connects to the same PostgreSQL database as the issuer. Keep that database separate from local Orun saves and keep its connection details on the operator machine. The operator needs the built game checkout, Node dependencies and a persistent home directory. The example uses a local PostgreSQL socket with peer authentication.
+
+```sh
+export WILDBOUND_HOME_DATABASE='postgresql:///wildbound_signin?host=%2Fvar%2Frun%2Fpostgresql'
+export WILDBOUND_HOME_ROOT="$HOME/.local/share/wildbound/homes"
+export WILDBOUND_SIGNIN_ORIGIN=https://signin.example.org
+node signin/worker.js
+```
+
+Run this command at the checkout root. The launcher polls for pending wakes, reserves one request and starts a native process. One slot serves one home at a time. Set `WILDBOUND_HOME_SLOT` to a specific campaign to pin that slot. The sample listens on loopback TCP 24114 with local server metrics on 24115. Keep each campaign on storage containing its character saves and simulation state. The launcher creates the campaign directory and first-run settings there. This checkout has no public address broker or cross-machine migration for those files.
+
+The desktop calls `/v1/home`, `/v1/member` and `/v1/wake` with its JoyID session. The administrator has one home and three additional seats. A resident can wake the home and keep it active. A visitor can join during active play. The issuer checks membership on ticket creation and consumption and binds the ticket to the home, reserved instance and generation. The native login provider checks the returned generation. A membership change invalidates outstanding writes using the old roster. The room refreshes the roster on its next heartbeat.
+
+A wake reserves up to two minutes for startup. An empty ready listener waits up to 90 seconds for a member. These waits grant no production. The native worker renews its six-second lease on each heartbeat. Once the last eligible member leaves, a 90-second grace period allows a return to the current instance. After expiry the worker drains, saves its cursor and releases the lease. A replacement uses a new generation. The previous connection cannot spend, renew or close that generation.
+
 ## Private Orun saves
 
 The embedded server creates a startup UUID. After the user selects Continue with JoyID, the desktop requests a ticket for that UUID and a campaign identifier derived from the permanent player ID. The server consumes the ticket and checks the returned owner against that campaign before opening the save. The display name plays no part in selecting a save.
@@ -43,6 +60,6 @@ Run the PostgreSQL tests against a disposable database whose name begins with wi
 
 The [systemd unit](deploy/wildbound-signin.service) runs Node.js 24 under the unprivileged wildbound account. Install the Node binary at `/opt/wildbound/bin/node`. The dedicated PostgreSQL 16 cluster named wildbound uses peer authentication on the local Unix socket, port 55432, with TCP disabled. The wildbound login role owns only wildbound_signin. Keep game saves in a separate database. The service discards expired requests, authorization codes, tickets and sessions every 15 minutes. Player records survive cleanup.
 
-Build the service with the locked npm install and browser build above. Publish the runtime dependencies, package metadata, index.html, signin.html, signin.css, dist/signin.js, identity.js, service.js, server.js and schema.sql in a new root-owned release directory. Point `/opt/wildbound/current` at that directory. Restart only wildbound-signin when switching releases. Keep the previous release for rollback.
+Build the service with the locked npm install and browser build above. Publish the runtime dependencies, package metadata, index.html, signin.html, signin.css, dist/signin.js, identity.js, home.js, service.js, server.js and schema.sql in a new root-owned release directory. Point `/opt/wildbound/current` at that directory. Restart only wildbound-signin when switching releases. Keep the previous release for rollback.
 
 Use the HTTP challenge location in [the Nginx site](deploy/wildbound.conf) to provision the certificate by webroot before enabling the HTTPS block. Check the configuration with `nginx -t` before a graceful reload and after renewal. Nginx handles TLS and sends the original host over a private Unix socket. With `WILDBOUND_SIGNIN_SOCKET` set to an absolute path, the application opens no TCP listener. Keep access logging off for the sign-in site, including any outer proxy.

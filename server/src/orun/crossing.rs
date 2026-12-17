@@ -5,6 +5,7 @@ mod crew;
 mod routes;
 mod tank;
 mod wash;
+mod home;
 use super::{Client, Room, district, ledger::Result};
 use common::{
     ViewDistances,

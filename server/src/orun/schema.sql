@@ -18,6 +18,8 @@ ALTER TABLE orun_rooms ADD COLUMN IF NOT EXISTS publisher text;
 -- Retain the last active beat across a host restart. The stage changes
 -- and its matching room event commit in the same transaction.
 ALTER TABLE orun_rooms
+    ADD COLUMN IF NOT EXISTS official boolean NOT NULL DEFAULT false,
+    ADD COLUMN IF NOT EXISTS home_tick_base bigint NOT NULL DEFAULT 0,
     ADD COLUMN IF NOT EXISTS yard text,
     ADD COLUMN IF NOT EXISTS wedge_id text,
     ADD COLUMN IF NOT EXISTS spring_sill text,

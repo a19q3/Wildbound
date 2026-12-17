@@ -1,0 +1,148 @@
+//! One hosted world lease per JoyID home. Local rooms never enter the
+//! scheduler namespace. The control service and worker share the same
+//! PostgreSQL row lock, always taken before locking the settlement.
+use super::ledger::{Phase, Result};
+use common::uuid::Uuid;
+use postgres::{Client, NoTls, Transaction};
+use std::{collections::HashSet, time::Duration};
+
+pub(super) const PREFIX: &str = "wb-home-";
+
+#[derive(Clone, Debug)]
+pub(super) struct Lease {
+    pub instance: Uuid,
+    pub generation: i64,
+    pub roster: i64,
+    pub members: HashSet<Uuid>,
+    pub residents: HashSet<Uuid>,
+    pub draining: bool,
+}
+
+pub(super) fn administrator(dsn: &str, id: &str, instance: Uuid) -> Result<Uuid> {
+    let mut db = dsn
+        .parse::<postgres::Config>()?
+        .connect_timeout(Duration::from_secs(3))
+        .connect(NoTls)?;
+    let row = db.query_one(
+        "SELECT administrator::text FROM wb_home WHERE campaign=$1 AND instance=$2::text::uuid
+         AND lease_until>clock_timestamp() AND phase='pending'",
+        &[&id, &instance.to_string()],
+    )?;
+    Ok(row.get::<_, &str>(0).parse()?)
+}
+
+fn read(tx: &mut Transaction<'_>, id: &str, instance: Uuid) -> Result<Lease> {
+    let row = tx.query_one(
+        "SELECT generation,roster,phase FROM wb_home WHERE campaign=$1
+         AND instance=$2::text::uuid AND lease_until>clock_timestamp()
+         AND phase IN ('starting','ready','active','grace') FOR UPDATE",
+        &[&id, &instance.to_string()],
+    )?;
+    let mut home = Lease {
+        instance,
+        generation: row.get(0),
+        roster: row.get(1),
+        members: HashSet::new(),
+        residents: HashSet::new(),
+        draining: false,
+    };
+    for member in tx.query(
+        "SELECT player::text,role FROM wb_member WHERE campaign=$1",
+        &[&id],
+    )? {
+        let actor = member.get::<_, &str>(0).parse()?;
+        home.members.insert(actor);
+        if member.get::<_, &str>(1) == "resident" {
+            home.residents.insert(actor);
+        }
+    }
+    Ok(home)
+}
+
+pub(super) fn claim(
+    tx: &mut Transaction<'_>,
+    id: &str,
+    host: &str,
+    instance: Uuid,
+    recovering: bool,
+) -> Result<Lease> {
+    if !recovering {
+        tx.query_one(
+            "UPDATE wb_home SET phase='starting' WHERE campaign=$1
+          AND administrator=$2::text::uuid AND instance=$3::text::uuid AND phase='pending'
+          AND lease_until>clock_timestamp() RETURNING generation",
+            &[&id, &host, &instance.to_string()],
+        )?;
+    }
+    read(tx, id, instance)
+}
+
+// Every write path, even a carrier checkpoint, holds this lock to commit.
+// A newer wake can evict a worker whose old DB socket is still connected.
+pub(super) fn write<'a>(
+    db: &'a mut Client,
+    id: &str,
+    lease: Option<&Lease>,
+) -> Result<Transaction<'a>> {
+    let mut tx = db.transaction()?;
+    if let Some(h) = lease {
+        tx.query_one(
+            "SELECT 1 FROM wb_home WHERE campaign=$1 AND instance=$2::text::uuid
+          AND generation=$3 AND roster=$4 AND lease_until>clock_timestamp()
+          AND phase IN ('starting','ready','active','grace') FOR UPDATE",
+            &[&id, &h.instance.to_string(), &h.generation, &h.roster],
+        )?;
+    }
+    Ok(tx)
+}
+
+impl super::ledger::Ledger {
+    pub(super) fn refresh_members(&mut self) -> Result<bool> {
+        let Some(last) = &self.home else {
+            return Ok(false);
+        };
+        let mut tx = self.db.transaction()?;
+        let next = read(&mut tx, &self.id, last.instance)?;
+        tx.commit()?;
+        if next.generation != last.generation {
+            return Err("home generation changed".into());
+        }
+        let changed = last.roster != next.roster;
+        self.home = Some(next);
+        Ok(changed)
+    }
+}
+
+impl Lease {
+    pub(super) fn renew(&self, tx: &mut Transaction<'_>, id: &str, phase: Phase) -> Result<bool> {
+        // A first empty heartbeat means the listener is ready. It is not a
+        // wake of the production clocks. End an abandoned join separately.
+        let state = match phase {
+            Phase::Active => "active",
+            Phase::Grace(_) => "grace",
+            Phase::Suspended => "ready",
+        };
+        let row = tx.query_one(
+            "UPDATE wb_home SET
+            phase=CASE WHEN $2='ready' AND (phase IN ('active','grace')
+                 OR join_until<=clock_timestamp()) THEN 'draining' ELSE $2 END,
+            join_until=CASE WHEN $2='ready' THEN COALESCE(join_until,clock_timestamp()+interval \
+             '90 s') END,
+            lease_until=clock_timestamp()+interval '6 s'
+            WHERE campaign=$1 AND instance=$3::text::uuid AND generation=$4
+              AND lease_until>clock_timestamp() RETURNING phase",
+            &[&id, &state, &self.instance.to_string(), &self.generation],
+        )?;
+        Ok(row.get::<_, &str>(0) == "draining")
+    }
+
+    pub(super) fn release(&self, tx: &mut Transaction<'_>, id: &str) -> Result<()> {
+        tx.query_one(
+            "UPDATE wb_home SET phase='idle',instance=NULL,lease_until=NULL,join_until=NULL
+            WHERE campaign=$1 AND instance=$2::text::uuid AND generation=$3
+              AND lease_until>clock_timestamp() RETURNING generation",
+            &[&id, &self.instance.to_string(), &self.generation],
+        )?;
+        Ok(())
+    }
+}

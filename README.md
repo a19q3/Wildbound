@@ -154,6 +154,21 @@ Keep both the local user directory and the Orun database when resuming. The loca
 
 Wildbound opens Orun saves only. Earlier custom worlds stay in their original directories. Use a compatible earlier build with a copy of the save to revisit one.
 
+### Wake a hosted home
+
+An operator can run a [home worker](signin/README.md#home-worker) alongside the JoyID service. Use the same HTTPS issuer on the desktop. The account command uses browser sign-in and prints the permanent player ID. The home command creates or retrieves your home and shows its roster. Supply permanent IDs when assigning the other three seats.
+
+```sh
+./wildbound/play account
+./wildbound/play home
+export ORUN_CAMPAIGN='<campaign returned by home>'
+./wildbound/play home resident "$ORUN_CAMPAIGN" '<player UUID>'
+./wildbound/play home visitor "$ORUN_CAMPAIGN" '<player UUID>'
+./wildbound/play home wake "$ORUN_CAMPAIGN"
+```
+
+An administrator or resident can wake the home. Concurrent requests share one instance. Repeating the wake command reports the current phase. When the worker is ready, use Multiplayer and Continue with JoyID at the worker’s address. For a worker on this machine, run `./wildbound/play host` with the selected campaign. A visitor needs an active room. Only the administrator may assign seats or remove one with `./wildbound/play home remove "$ORUN_CAMPAIGN" '<player UUID>'`. Changes apply to live sessions, including the loss of access after removal. See the [lifecycle tests](wildbound/Orun.md#hosted-home-recovery).
+
 ### Host a local game
 
 For a dedicated room, use `./wildbound/play account` to retrieve your permanent player ID. Use a fresh campaign name and an Orun database as above.

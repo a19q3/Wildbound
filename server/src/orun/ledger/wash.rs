@@ -66,10 +66,14 @@ pub(super) fn view(c: Seam) -> Joint {
     }
 }
 
-/// The room holds a session advisory lock. Only the returning heartbeat
+/// The room has one fenced publisher. Only the returning heartbeat
 /// persists this copy and clears spring_away in the same fenced UPDATE.
 /// Database time includes grace but never more than eight suspended hours.
-pub(super) fn return_to_room(db: &mut postgres::Client, id: &str, sill: &mut Seam) -> Result<()> {
+pub(super) fn return_to_room(
+    db: &mut impl postgres::GenericClient,
+    id: &str,
+    sill: &mut Seam,
+) -> Result<()> {
     let elapsed: Option<i64> = db
         .query_one(
             "SELECT CASE WHEN spring_away IS NOT NULL THEN

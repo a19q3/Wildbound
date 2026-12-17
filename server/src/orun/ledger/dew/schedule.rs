@@ -178,7 +178,8 @@ impl Ledger {
 
     pub(super) fn checkpoint_transfer(&mut self, state: Snapshot, next: &Carrier) -> Result<()> {
         if self.dew.clock.authority != next.clock.authority {
-            let rows = self.db.execute(
+            let mut tx = crate::orun::home::write(&mut self.db, &self.id, self.home.as_ref())?;
+            let rows = tx.execute(
                 "UPDATE orun_rooms SET dew=$5 WHERE campaign=$1 AND epoch=$2 AND publisher=$3
                  AND revision=$4 AND state='active' AND heartbeat>now()-interval '8 s'",
                 &[
@@ -192,6 +193,7 @@ impl Ledger {
             if rows != 1 {
                 return Err("stale carrier transfer".into());
             }
+            tx.commit()?;
         }
         Ok(())
     }

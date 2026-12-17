@@ -311,7 +311,7 @@ fn server_loop(
 
         tick_no += 1;
         // Terminate the server if instructed to do so by the shutdown coordinator
-        if shutdown_coordinator.check(&mut server, &settings) {
+        if server.home_retired() || shutdown_coordinator.check(&mut server, &settings) {
             break;
         }
 

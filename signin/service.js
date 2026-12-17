@@ -1,5 +1,7 @@
 import { check, checkProof, hash, lockIdentity, nameKey, networks, secret, token } from './identity.js'
 
+import { admission, provision, setMember, wake } from './home.js'
+
 const audience='wildbound.desktop'
 const sessionValid=`s.issuer=$2 AND s.audience=$3 AND s.expires>clock_timestamp() AND s.revoked_at IS NULL`
 const label = player => ({player:player.id, name:player.display_name ?? 'Keeper-'+player.id.slice(0,8), unnamed:!player.display_name})
@@ -113,23 +115,35 @@ export function service(pool,issuer,network,registry) {
       await session(pool,bearer)
       return label(await one(pool,'SELECT id,display_name FROM wb_player WHERE name_key=$1 AND network=$2',[nameKey(name),network]))
     },
+    async home(_,bearer) {
+      return atomic(pool,async db=>provision(db,(await session(db,bearer)).id))
+    },
+    async member(input,bearer) {
+      return atomic(pool,async db=>setMember(db,(await session(db,bearer)).id,network,input))
+    },
+    async wake(input,bearer) {
+      return atomic(pool,async db=>wake(db,(await session(db,bearer)).id,input))
+    },
     async ticket({server,campaign},bearer) {
       check(typeof campaign==='string' && /^[A-Za-z0-9_-]{1,64}$/.test(campaign))
       const ticket=secret()
       return atomic(pool,async db=>{
-        await session(db,bearer)
-        await db.query(`INSERT INTO wb_ticket(digest,session,server,campaign,expires)
-          VALUES($1,$2,$3,$4,now()+interval '20 seconds')`,[hash(ticket),hash(bearer),server,campaign])
+        const player=await session(db,bearer)
+        const generation=await admission(db,player.id,server,campaign)
+        await db.query(`INSERT INTO wb_ticket(digest,session,server,campaign,expires,home_generation)
+          VALUES($1,$2,$3,$4,now()+interval '20 seconds',$5)`,[hash(ticket),hash(bearer),server,campaign,generation])
         return {ticket}
       })
     },
     async admit({server,campaign},ticket) {
       return atomic(pool,async db=>{
         const params=[hash(token(ticket)),...scope,server,campaign,network]
-        const player=await one(db,`SELECT p.id,p.display_name FROM wb_ticket t JOIN wb_session s ON s.digest=t.session
+        const player=await one(db,`SELECT p.id,p.display_name,t.home_generation FROM wb_ticket t JOIN wb_session s ON s.digest=t.session
            JOIN wb_player p ON p.id=s.player WHERE t.digest=$1 AND ${sessionValid} AND t.server=$4
            AND t.campaign=$5 AND p.network=$6 AND t.expires>clock_timestamp() FOR UPDATE OF t FOR SHARE OF s`,params)
+        check(await admission(db,player.id,server,campaign)===player.home_generation)
         await one(db,'DELETE FROM wb_ticket WHERE digest=$1 AND expires>clock_timestamp() RETURNING digest',[params[0]])
+        if(player.home_generation!==null)return {...label(player),generation:player.home_generation}
         return label(player)
       })
     },

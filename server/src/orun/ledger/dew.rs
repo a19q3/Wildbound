@@ -548,7 +548,7 @@ impl Ledger {
         talk: Option<(Uuid, Talk)>,
     ) -> Result<Option<(Snapshot, Dew)>> {
         if let Some(event) = event {
-            let mut tx = self.db.transaction()?;
+            let mut tx = crate::orun::home::write(&mut self.db, &self.id, self.home.as_ref())?;
             let id = &self.id;
             let Some(row) = tx.query_opt(
                 "SELECT host FROM orun_rooms WHERE campaign=$1 AND epoch=$2 AND publisher=$3

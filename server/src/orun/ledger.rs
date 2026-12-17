@@ -7,6 +7,7 @@ mod wash;
 mod works;
 mod tank;
 mod crew;
+use super::home;
 use common::{
     orun::{
         self, Command, Intent, Outcome, PLANK_ID, Profile, Receipt, SLUICE_ID, Snapshot, TREE_ID,
@@ -55,8 +56,9 @@ const RECEIPTS: &[(&str, Outcome)] = &[
 ];
 
 pub struct Ledger {
-    db: Client,
-    id: String,
+    pub(super) db: Client,
+    pub(super) id: String,
+    pub(super) home: Option<home::Lease>,
     epoch: i64,
     pub(super) publisher: Uuid,
     // The sole publisher serializes every spend. Keep one log earmarked
@@ -162,7 +164,16 @@ fn record_edit(
 
 impl Ledger {
     pub fn open(dsn: &str, profile: &Profile, host: Uuid) -> Result<(Self, Snapshot)> {
-        Self::acquire(dsn, profile, host, None)
+        Self::acquire(dsn, profile, host, None, None)
+    }
+
+    pub(super) fn hosted(
+        dsn: &str,
+        profile: &Profile,
+        host: Uuid,
+        instance: Uuid,
+    ) -> Result<(Self, Snapshot)> {
+        Self::acquire(dsn, profile, host, None, Some(instance))
     }
 
     /// Recovery cannot initialise a missing campaign, migrate a save or take
@@ -174,7 +185,11 @@ impl Ledger {
         host: Uuid,
         publisher: Uuid,
     ) -> Result<(Self, Snapshot)> {
-        Self::acquire(dsn, profile, host, Some(publisher))
+        let instance = profile
+            .campaign
+            .starts_with(home::PREFIX)
+            .then_some(publisher);
+        Self::acquire(dsn, profile, host, Some(publisher), instance)
     }
 
     fn acquire(
@@ -182,7 +197,11 @@ impl Ledger {
         profile: &Profile,
         host: Uuid,
         previous: Option<Uuid>,
+        instance: Option<Uuid>,
     ) -> Result<(Self, Snapshot)> {
+        if instance.is_some() != profile.campaign.starts_with(home::PREFIX) {
+            return Err("wrong home trust domain".into());
+        }
         let registry = common_net::msg::orun::species::registry()?;
         let mut db = dsn
             .parse::<postgres::Config>()?
@@ -190,9 +209,9 @@ impl Ledger {
             .connect(NoTls)?;
         db.batch_execute("SET statement_timeout='3s'; SET lock_timeout='2s'")?;
         let id = profile.campaign.clone();
-        // The session lock prevents overlapping publishers. The epoch also
-        // fences delayed commands, including after a connection loss.
-        if !db
+        // Local saves have one connection-scoped writer. A hosted worker
+        // must also be replaceable while its old socket is still open.
+        if instance.is_none() && !db
             .query_one("SELECT pg_try_advisory_lock(hashtextextended($1, 0))", &[
                 &id,
             ])?
@@ -203,25 +222,29 @@ impl Ledger {
         let mut tx = db.transaction()?;
         let host = host.to_string();
         let package = profile.package.as_slice();
-        let publisher = previous.unwrap_or_else(Uuid::new_v4);
+        let publisher = instance.or(previous).unwrap_or_else(Uuid::new_v4);
+        let home = instance
+            .map(|i| home::claim(&mut tx, &id, &host, i, previous.is_some()))
+            .transpose()?;
         if previous.is_none() {
             tx.batch_execute(
                 "SELECT pg_advisory_xact_lock(hashtextextended('wildbound.orun.schema', 1))",
             )?;
             tx.batch_execute(include_str!("schema.sql"))?;
             tx.execute(
-                "INSERT INTO orun_rooms(campaign,district,package,host)
-                VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING",
-                &[&id, &orun::DISTRICT, &package, &host],
+                "INSERT INTO orun_rooms(campaign,district,package,host,official)
+                VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING",
+                &[&id, &orun::DISTRICT, &package, &host, &home.is_some()],
             )?;
         }
         let row = tx.query_one(
-            "SELECT district,package,host,publisher FROM orun_rooms WHERE campaign=$1 FOR UPDATE",
+            "SELECT district,package,host,publisher,official,epoch FROM orun_rooms WHERE campaign=$1 FOR UPDATE",
             &[&id],
         )?;
         if row.get::<_, String>(0) != orun::DISTRICT
             || row.get::<_, Vec<u8>>(1) != package
             || row.get::<_, String>(2) != host
+            || row.get::<_, bool>(4) != home.is_some()
         {
             return Err("saved package or host mismatch, migration required".into());
         }
@@ -251,6 +274,12 @@ impl Ledger {
             if row.get::<_, Option<&str>>(3) != Some(writer.as_str()) {
                 return Err("campaign publisher changed".into());
             }
+            if home.as_ref().is_some_and(|h| h.generation != row.get::<_,i64>(5)) {
+                return Err("home lease changed".into());
+            }
+        } else if let Some(h) = &home {
+            tx.query_one("UPDATE orun_rooms SET publisher=$2,epoch=$3,home_tick_base=last_tick
+                WHERE campaign=$1 AND epoch<$3 RETURNING epoch", &[&id,&writer,&h.generation])?;
         } else {
             tx.execute("UPDATE orun_rooms SET publisher=$2 WHERE campaign=$1", &[
                 &id, &writer,
@@ -281,6 +310,7 @@ impl Ledger {
         Ok((
             Self {
                 db,
+                home,
                 id,
                 epoch: state.epoch,
                 builder: None,
@@ -319,13 +349,26 @@ impl Ledger {
         let ms = self.pump_time(sent);
         let colony = self.colony_at(ms)?;
         let mut sill = self.sill_at(ms);
+        let mut tx = home::write(&mut self.db, &self.id, self.home.as_ref())?;
+        // A member arriving after grace has expired needs a fresh
+        // instance. Never clear the cutoff on the last retiring heartbeat.
+        let host_online = if host_online && self.home.is_some() && self.active_at.is_none() {
+            tx.query_one(
+                "SELECT state<>'grace' OR grace_end>now()
+                FROM orun_rooms WHERE campaign=$1",
+                &[&self.id],
+            )?
+            .get(0)
+        } else {
+            host_online
+        };
         if host_online && self.active_at.is_none() {
-            wash::return_to_room(&mut self.db, &self.id, &mut sill)?;
+            wash::return_to_room(&mut tx, &self.id, &mut sill)?;
         }
-        let row = self.db.query_one(
+        let row = tx.query_one(
             "UPDATE orun_rooms SET
           spring_away=CASE WHEN $2 THEN NULL WHEN state='active' THEN now() ELSE spring_away END,
-          spring_sill=$9, habitat=$8, dew=$7, pulse_ms=$6, epoch=epoch+CASE WHEN $2 AND (state='suspended' OR
+          spring_sill=$9, habitat=$8, dew=$7, pulse_ms=$6, epoch=epoch+CASE WHEN NOT official AND $2 AND (state='suspended' OR
              (state='grace' AND grace_end<=now())) THEN 1 ELSE 0 END,
           state=CASE WHEN $2 THEN 'active' WHEN state='active' THEN 'grace'
              WHEN state='grace' AND grace_end<=now() THEN 'suspended' ELSE state END,
@@ -334,7 +377,8 @@ impl Ledger {
           suspended_at=CASE WHEN $2 THEN NULL WHEN state='grace' AND grace_end<=now() THEN \
              grace_end ELSE suspended_at END,
           heartbeat=CASE WHEN state='suspended' AND NOT $2 THEN heartbeat ELSE now() END,
-          last_tick=CASE WHEN state='suspended' AND NOT $2 THEN last_tick ELSE $3 END
+          last_tick=CASE WHEN state='suspended' AND NOT $2 THEN last_tick
+            WHEN official THEN greatest(last_tick,home_tick_base+$3) ELSE $3 END
           WHERE campaign=$1 AND epoch=$4 AND publisher=$5
           RETURNING epoch,state,ceil(extract(epoch FROM grace_end-now())*1000)::bigint",
             &[
@@ -349,6 +393,18 @@ impl Ledger {
                 &serde_json::to_string(&sill)?,
             ],
         )?;
+        let phase = match row.get::<_, &str>(1) {
+            "active" => Phase::Active,
+            "grace" => Phase::Grace(Duration::from_millis(
+                row.get::<_, i64>(2).clamp(0, 90_000) as u64
+            )),
+            "suspended" => Phase::Suspended,
+            _ => return Err("invalid Orun room state".into()),
+        };
+        if let Some(h) = &mut self.home {
+            h.draining = h.renew(&mut tx, &self.id, phase)?;
+        }
+        tx.commit()?;
         self.sill = sill;
         self.pump.joint = wash::view(sill);
         self.colony = colony;
@@ -359,14 +415,6 @@ impl Ledger {
             self.builder = None;
         }
         self.epoch = row.get(0);
-        let phase = match row.get::<_, &str>(1) {
-            "active" => Phase::Active,
-            "grace" => Phase::Grace(Duration::from_millis(
-                row.get::<_, i64>(2).clamp(0, 90_000) as u64
-            )),
-            "suspended" => Phase::Suspended,
-            _ => return Err("invalid Orun room state".into()),
-        };
         Ok((self.epoch, phase))
     }
 
@@ -376,10 +424,17 @@ impl Ledger {
         let colony = self.colony_at(ms)?;
         let sill = self.sill_at(ms);
         self.active_at = None;
-        if self.db.execute(
+        let mut tx = self.db.transaction()?;
+        // Lock and release the matching instance in the same transaction as
+        // the final checkpoint. A stale close cannot release a successor.
+        if let Some(h) = &self.home {
+            h.release(&mut tx, &self.id)?;
+        }
+        if tx.execute(
             "UPDATE orun_rooms SET state='suspended', suspended_at=LEAST(grace_end,now()),
             spring_away=COALESCE(spring_away,now()),
-            grace_end=NULL,last_tick=$3,pulse_ms=$5,dew=$6,habitat=$7,spring_sill=$8 WHERE campaign=$1 AND epoch=$2 AND publisher=$4
+            grace_end=NULL,last_tick=CASE WHEN official THEN greatest(last_tick,home_tick_base+$3) ELSE $3 END,
+            pulse_ms=$5,dew=$6,habitat=$7,spring_sill=$8 WHERE campaign=$1 AND epoch=$2 AND publisher=$4
             AND state<>'suspended'",
             &[
                 &self.id,
@@ -400,6 +455,7 @@ impl Ledger {
             self.colony = colony;
             tracing::info!(epoch = self.epoch, tick, "orun suspended");
         }
+        tx.commit()?;
         Ok(())
     }
 
@@ -411,7 +467,7 @@ impl Ledger {
         request: OrunTread,
     ) -> Result<Option<(Snapshot, Option<Uuid>)>> {
         let id = &self.id;
-        let mut tx = self.db.transaction()?;
+        let mut tx = crate::orun::home::write(&mut self.db, &self.id, self.home.as_ref())?;
         let actor = host.to_string();
         let Some(row) = tx.query_opt(
             "SELECT revision FROM orun_rooms WHERE campaign=$1 AND epoch=$2
@@ -458,7 +514,7 @@ impl Ledger {
         denial: Option<Outcome>,
     ) -> Result<(Snapshot, Receipt)> {
         let id = &self.id;
-        let mut tx = self.db.transaction()?;
+        let mut tx = crate::orun::home::write(&mut self.db, &self.id, self.home.as_ref())?;
         let row = tx.query_one(
             "SELECT revision,host FROM orun_rooms WHERE campaign=$1 AND epoch=$2
             AND state='active' AND heartbeat>now()-interval '8 s' AND publisher=$3 FOR UPDATE",

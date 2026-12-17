@@ -1,17 +1,19 @@
-//! Orun's local playtest profile. All ECS reads and terrain changes
-//! happen on the game thread. PostgreSQL never runs on a simulation thread.
+//! Orun's local campaigns and operator-hosted homes. All ECS reads and terrain
+//! changes happen on the game thread. PostgreSQL never runs on a simulation
+//! thread.
 mod carry;
 mod checks;
 mod crew;
-mod works;
-mod tank;
 #[cfg(test)] mod crossing;
+mod home;
 mod irrigation;
 mod ledger;
 mod roster;
 pub(crate) mod solo;
 #[cfg(test)] mod streaming;
+mod tank;
 mod travel;
+mod works;
 pub(crate) use travel::constrain_keepers;
 mod worker;
 use crate::{Settings, client::Client};
@@ -70,6 +72,9 @@ enum VisitorDrop {
 struct Session {
     profile: Profile,
     host: Uuid,
+    home: Option<home::Lease>,
+    present: Vec<Uuid>,
+    home_deadline: Option<Instant>,
     channel: irrigation::Channel,
     works: HashMap<(vek::Vec2<i32>, i32), common_net::msg::orun::work::Patch>,
     checks: Vec<common_net::msg::orun::Check>,
@@ -121,6 +126,9 @@ impl Session {
         let now = Instant::now();
         Self {
             host,
+            home: None,
+            present: Vec::new(),
+            home_deadline: None,
             guests: roster::Guests::new(guests),
             profile,
             channel,
@@ -167,13 +175,21 @@ impl Session {
         }
     }
 
+    fn occupied(&self) -> bool {
+        self.connection.is_some()
+            || self
+                .home
+                .as_ref()
+                .is_some_and(|h| self.present.iter().any(|p| h.residents.contains(p)))
+    }
+
     fn status(&self, now: Instant) -> OrunStatus {
         if !self.published || now >= self.valid_until {
             return OrunStatus::Recovering;
         }
         match self.phase {
-            Some(Phase::Active) if self.connection.is_some() => OrunStatus::Active,
-            Some(Phase::Grace(remaining)) if self.connection.is_none() => {
+            Some(Phase::Active) if self.occupied() => OrunStatus::Active,
+            Some(Phase::Grace(remaining)) if !self.occupied() => {
                 // Start at the observed pulse, never the time it left the queue.
                 let deadline = self.valid_until - LEASE + remaining;
                 let left = deadline.saturating_duration_since(now);
@@ -363,6 +379,18 @@ impl Room {
             return Err(Other("Invalid campaign name".into()));
         }
         let profile = common_net::msg::orun_profile(campaign);
+        if profile.campaign.starts_with(home::PREFIX) {
+            let instance = std::env::var("WILDBOUND_HOME_INSTANCE")
+                .ok()
+                .and_then(|s| s.parse().ok())
+                .filter(|id: &Uuid| !id.is_nil())
+                .ok_or_else(|| Other("Missing home reservation".into()))?;
+            let dsn = std::env::var("WILDBOUND_HOME_DATABASE")
+                .ok()
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| Other("Missing home database".into()))?;
+            return Self::hosted(profile, instance, dsn);
+        }
         let host = std::env::var("ORUN_HOST_ID")
             .ok()
             .and_then(|s| s.parse::<Uuid>().ok())
@@ -394,6 +422,22 @@ impl Room {
         guests: HashSet<Uuid>,
         dsn: String,
     ) -> Result<Self, crate::Error> {
+        Self::start(profile, host, guests, dsn, None)
+    }
+
+    fn hosted(profile: Profile, instance: Uuid, dsn: String) -> Result<Self, crate::Error> {
+        let host = home::administrator(&dsn, &profile.campaign, instance)
+            .map_err(|_| crate::Error::Other("Home reservation unavailable".into()))?;
+        Self::start(profile, host, HashSet::new(), dsn, Some(instance))
+    }
+
+    fn start(
+        profile: Profile,
+        host: Uuid,
+        guests: HashSet<Uuid>,
+        dsn: String,
+        instance: Option<Uuid>,
+    ) -> Result<Self, crate::Error> {
         use crate::error::Error::Other;
         let channel = irrigation::Channel::new().map_err(Other)?;
         let (jobs, rx) = mpsc::sync_channel(32);
@@ -403,9 +447,9 @@ impl Room {
         let copy = profile.clone();
         let worker = thread::Builder::new()
             .name("orun-ledger".to_string())
-            .spawn(move || worker::run(dsn, copy, host, rx, tx, init))
+            .spawn(move || worker::run(dsn, copy, host, instance, rx, tx, init))
             .map_err(|e| Other(e.to_string()))?;
-        let (state, works) = ready
+        let (state, works, home) = ready
             .recv_timeout(Duration::from_secs(10))
             .map_err(|_| Other("Orun ledger unavailable".into()))?
             .map_err(Other)?;
@@ -419,7 +463,27 @@ impl Room {
         let mut session = Session::new(profile, host, guests, channel, state, jobs, done);
         for (edit, rev) in works { session.put_work(edit, rev, None); }
         session.worker = Some(worker);
+        if let Some(h) = home {
+            session.guests = roster::Guests::new(h.members.clone());
+            session.home = Some(h);
+        }
         Ok(Self(Some(session)))
+    }
+
+    pub(crate) fn instance(&self) -> Option<(Uuid, i64)> {
+        self.0
+            .as_ref()?
+            .home
+            .as_ref()
+            .map(|h| (h.instance, h.generation))
+    }
+
+    pub(crate) fn retired(&self) -> bool {
+        self.0.as_ref().is_some_and(|r| {
+            r.home.as_ref().is_some_and(|h| {
+                h.draining || r.home_deadline.is_some_and(|end| Instant::now() >= end)
+            })
+        })
     }
 
     pub fn profile(&self) -> Option<&Profile> { self.0.as_ref().map(|r| &r.profile) }
@@ -437,6 +501,10 @@ impl Room {
 
     pub fn admitted(&self, actor: Uuid) -> bool {
         self.0.as_ref().is_none_or(|r| {
+            if let Some(h)=&r.home {
+                return !h.draining && (r.host==actor || h.residents.contains(&actor)
+                   || (r.live() && h.members.contains(&actor)));
+            }
             r.host == actor
                 || (!common_net::msg::orun::is_solo(&r.profile.campaign)
                     && r.live()
@@ -448,7 +516,7 @@ impl Room {
         let Some(r) = &self.0 else {
             return OrunInviteResult::Denied;
         };
-        if common_net::msg::orun::is_solo(&r.profile.campaign) {
+        if r.home.is_some() || common_net::msg::orun::is_solo(&r.profile.campaign) {
             return OrunInviteResult::Denied;
         }
         r.guests
@@ -719,9 +787,18 @@ impl Room {
             .join()
             .find_map(|(e, p, _)| (p.uuid() == r.host).then_some(e));
         let now = Instant::now();
-        if connection != r.connection {
+        let mut present = Vec::new();
+        if r.home.is_some() {
+            r.home_deadline.get_or_insert(now + LEASE);
+            present.extend((&players, &clients).join().map(|(p, _)| p.uuid()));
+            present.sort_unstable();
+        }
+        if connection != r.connection || present != r.present {
+            if connection != r.connection {
+                r.builder = None;
+            }
             r.connection = connection;
-            r.builder = None;
+            r.present = present;
             r.phase = None;
             r.presence_changed = now;
         }
@@ -732,6 +809,7 @@ impl Room {
             if r.jobs
                 .try_send(Job::Heartbeat {
                     connection,
+                    present: r.present.clone(),
                     tick: tick as i64,
                     sent: now,
                 })
@@ -793,6 +871,7 @@ impl Room {
                 },
                 Ok(Completion::Lease {
                     epoch,
+                    home,
                     phase,
                     sent,
                     restored,
@@ -800,6 +879,19 @@ impl Room {
                     works,
                     pump,
                 }) => {
+                    if let Some(h)=home {
+                        if r.home.as_ref().is_none_or(|old|old.roster!=h.roster) {
+                            r.guests=roster::Guests::new(h.members.clone());
+                            r.builder=None;
+                            for (entity,_,p) in (&ecs.entities(), &clients, &players).join() {
+                                if p.uuid()!=r.host && !h.members.contains(&p.uuid()) {
+                                    state.emit_event_now(ClientDisconnectEvent(entity,comp::DisconnectReason::Kicked));
+                                }
+                            }
+                        }
+                        r.home_deadline=Some(sent+LEASE);
+                        r.home=Some(h);
+                    }
                     r.project_pump(pump, state);
                     if epoch != r.state.epoch
                         || r.phase.as_ref().map(std::mem::discriminant)
@@ -809,7 +901,8 @@ impl Room {
                     }
                     // The host can return just after the grace deadline but
                     // before the next heartbeat reports suspension.
-                    let expired = phase == Phase::Suspended || epoch != r.state.epoch;
+                    let expired = (phase == Phase::Suspended && r.home.as_ref().is_none_or(|h|h.draining))
+                        || epoch != r.state.epoch;
                     if expired || restored.is_some() || phase != Phase::Active {
                         r.builder = None;
                     }

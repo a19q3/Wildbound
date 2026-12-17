@@ -91,7 +91,7 @@ impl Ledger {
         next.joint = super::wash::view(sill);
         super::ecology::supply(next.plate)?;
         next.colony = super::ecology::view(colony);
-        let mut tx = self.db.transaction()?;
+        let mut tx = crate::orun::home::write(&mut self.db, &self.id, self.home.as_ref())?;
         let actor = host.to_string();
         let id = &self.id;
         if tx

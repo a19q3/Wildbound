@@ -62,9 +62,25 @@ impl Service {
     }
 
     pub async fn admit(&self, scope: &Scope, ticket: Ticket) -> Option<(String, Uuid)> {
+        self.admit_in(scope, ticket, None).await
+    }
+
+    pub async fn admit_in(
+        &self,
+        scope: &Scope,
+        ticket: Ticket,
+        generation: Option<i64>,
+    ) -> Option<(String, Uuid)> {
         let answer = self
             .call("admit", scope, Some(&URL_SAFE_NO_PAD.encode(ticket.0)))
             .await?;
+        if let Some(expected) = generation {
+            if answer["generation"].as_str()?.parse::<i64>().ok()? != expected {
+                return None;
+            }
+        } else if !answer["generation"].is_null() {
+            return None;
+        }
         let id = answer["player"].as_str()?.parse::<Uuid>().ok()?;
         if id.is_nil() {
             return None;

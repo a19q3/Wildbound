@@ -192,13 +192,24 @@ REPORT
     fi
     export ORUN_REPORT_PATH="${ORUN_REPORT_PATH:-$PWD/target/orun-evidence/orun/terrain.html}"
     exec cargo run --locked -p wildbound-world --bin orun_probe ;;
- account)
-    unset ORUN_DATABASE
+ home|account)
+    unset ORUN_DATABASE WILDBOUND_HOME_DATABASE WILDBOUND_HOME_INSTANCE
+    if [[ "$1" == home ]]; then exec "$bin/keeper_account" "$@"; fi
     exec "$bin/keeper_account" ;;
- server)
-    : "${ORUN_HOST_ID:?Use wildbound/play account to discover your permanent host ID}"
-    : "${ORUN_DATABASE:?Set ORUN_DATABASE for a dedicated local database}"
-    export WILDBOUND_USERDATA="$dir/room"
+ server|serve-home)
+    if [[ "$1" == serve-home ]]; then
+      [[ "$ORUN_CAMPAIGN" =~ ^wb-home-[a-f0-9]{32}$ ]] || exit 2
+      : "${WILDBOUND_HOME_INSTANCE:?Missing reservation}"
+      : "${WILDBOUND_HOME_DATABASE:?Missing operator database}"
+      : "${WILDBOUND_HOME_ROOT:?Missing durable home directory}"
+      unset ORUN_DATABASE ORUN_HOST_ID ORUN_GUEST_IDS
+      export WILDBOUND_USERDATA="$WILDBOUND_HOME_ROOT/$ORUN_CAMPAIGN"
+    else
+      [[ "$ORUN_CAMPAIGN" != wb-home-* ]] || exit 2
+      : "${ORUN_HOST_ID:?Use wildbound/play account to discover your permanent host ID}"
+      : "${ORUN_DATABASE:?Set ORUN_DATABASE for a dedicated local database}"
+      export WILDBOUND_USERDATA="$dir/room"
+    fi
     cfg="$WILDBOUND_USERDATA/server/server_config"
     mkdir -p "$cfg" "$WILDBOUND_USERDATA/server-cli"
     if ! test -e "$cfg/settings.ron"; then
@@ -223,5 +234,5 @@ RON
       printf '(graphics: (terrain_view_distance: 5, entity_view_distance: 5))\n' >"$cfg"
     fi
     exec "$bin/wildbound" --server 127.0.0.1:24114 ;;
- *) echo 'Usage: wildbound/play {build|probe|walk|relief|inlet|family|gallery|plate|dew|nursery|ecology|colony|watershed [seed]|startup|crossing|work|chalk|recovery|routes|tank|wash|crew|account|solo|server|host|visitor}' >&2; exit 2 ;;
+ *) echo 'Usage: wildbound/play {build|probe|walk|relief|inlet|family|gallery|plate|dew|nursery|ecology|colony|watershed [seed]|startup|crossing|work|chalk|recovery|routes|tank|wash|crew|account|home|solo|server|serve-home|host|visitor}' >&2; exit 2 ;;
 esac
