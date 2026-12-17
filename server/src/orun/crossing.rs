@@ -1,9 +1,10 @@
-//! A post-admission exercise. Two native transports talk to the same room
+//! Post-admission exercises. Native transports talk to the same room
 //! worker through the game and terrain streams. There is no login endpoint
 //! in this test.
 mod crew;
 mod routes;
 mod tank;
+mod wash;
 use super::{Client, Room, district, ledger::Result};
 use common::{
     ViewDistances,
@@ -232,7 +233,7 @@ impl Peer {
             pos,
             true,
             false,
-            false,
+            keepers.iter().copied().any(orun::gallery::occupied),
             &keepers,
             &state.terrain(),
             cmd,

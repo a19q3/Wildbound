@@ -20,6 +20,7 @@ pub(super) fn label(feedback: Feedback) -> &'static str {
 
 fn outcome(result: Outcome, replay: bool) -> &'static str {
     match result {
+        Outcome::SillCleared => "orun-sill-cleared",
         Outcome::TankBuilt => "orun-tank-built",
         Outcome::TankLifted => "orun-tank-lifted",
         Outcome::TankFilled => "orun-tank-filled",
@@ -292,6 +293,50 @@ pub(super) fn instrument(
             .mid_top_with_margin_on(anchor, top)
             .graphics_for(anchor)
             .set(id, ui);
+    }
+}
+
+pub(super) fn spring_card(
+    ui: &mut UiCell<'_>, ids: &super::Ids, fonts: &super::Fonts, i18n: &i18n::Localization,
+    joint: client::orun::pump::Joint,
+) {
+    let wash = joint.wash();
+    let args = i18n::fluent_args! {
+        "crust" => i32::from(joint.mineral), "pain" => i32::from(joint.irritation),
+        "load" => i32::from(joint.load), "peak" => i32::from(joint.last_warning),
+        "wash" => i32::from(wash.through), "vent" => i32::from(wash.vent),
+    };
+    let ink = Color::Rgba(0.98, 0.91, 0.76, 1.);
+    let signal = if joint.flex || joint.load > common::orun::sill::LIMIT {
+        Color::Rgba(1., 0.64, 0.35, 1.)
+    } else {
+        Color::Rgba(0.49, 0.93, 0.87, 1.)
+    };
+    Rectangle::fill([428., 94.]).rgba(0.06, 0.17, 0.18, 0.94)
+        .top_left_with_margins_on(ui.window, 30., 18.).set(ids.dew_back, ui);
+    for (id, key, color, y) in [
+        (ids.dew_line, "orun-sill-title", signal, 9.),
+        (ids.dew_guide, "orun-sill-meter", ink, 35.),
+        (ids.pump_action, spring_hint(joint), signal, 61.),
+    ] {
+        let line = i18n.get_msg_ctx(key, &args);
+        Text::new(&line).font_id(fonts.cyri.conrod_id).font_size(fonts.cyri.scale(14))
+            .color(color).top_left_with_margins_on(ids.dew_back, y, 12.)
+            .graphics_for(ids.dew_back).set(id, ui);
+    }
+}
+
+fn spring_hint(sill: client::orun::pump::Joint) -> &'static str {
+    match sill {
+        s if s.load > common::orun::sill::LIMIT => "orun-sill-rib",
+        s if s.exposed && s.mineral >= 4 => "orun-sill-plug",
+        s if s.flex && !s.rinsed => "orun-sill-warning",
+        s if s.flex => "orun-sill-ease",
+        s if s.exposed && !s.rinsed => "orun-sill-dry",
+        s if s.rinsed && (s.mineral > 0 || s.irritation > 0) => "orun-sill-rinse",
+        s if s.recovered && s.irritation == 0 => "orun-sill-rest",
+        s if s.exposed => "orun-sill-clear",
+        _ => "orun-sill-listen",
     }
 }
 

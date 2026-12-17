@@ -59,7 +59,7 @@ pub(super) enum Completion {
     Builder(Snapshot, Option<Uuid>, Option<Entity>),
     Step(Option<(Snapshot, Option<common::orun::work::Edit>)>),
     Unavailable,
-    Action(Entity, Uuid, Snapshot, Receipt, Option<common::orun::work::Edit>),
+    Action(Entity, Uuid, Snapshot, Receipt, Option<common::orun::work::Edit>, common_net::msg::orun::pump::Joint),
 }
 
 struct Worker {
@@ -244,7 +244,8 @@ impl Worker {
                         Outcome::Decked | Outcome::Reclaimed) => Some(edit),
                     _ => None,
                 };
-                Ok(Some(Completion::Action(entity, actor, state, ack, work)))
+                let joint = self.store.as_ref().unwrap().pump.joint;
+                Ok(Some(Completion::Action(entity, actor, state, ack, work, joint)))
             },
             #[cfg(test)]
             Job::InterruptSettlement => {
@@ -280,7 +281,7 @@ impl Worker {
                         self.committed.epoch = *epoch;
                     },
                     Some(Completion::Step(Some((s, _))) | Completion::Dew(s, _) | Completion::Pump(s, _)
-                        | Completion::Builder(s, _, _) | Completion::Action(_, _, s, _, _)
+                        | Completion::Builder(s, _, _) | Completion::Action(_, _, s, _, _, _)
                         | Completion::Talk(_, _, _, Some((s, _)))) => self.committed = *s,
                     _ => {},
                 }
@@ -465,7 +466,7 @@ mod tests {
                     Some(Completion::Builder(s, Some(id), _)) if s.revision == 3 && id == guest
                 ));
             }
-            let Some(Completion::Action(_, _, _, ack, _)) =
+            let Some(Completion::Action(_, _, _, ack, _, _)) =
                 worker.process(Job::Action(entity, actor, epoch, command, None))
             else {
                 panic!("missing commit")
@@ -483,7 +484,7 @@ mod tests {
                 expected: revision,
                 intent: Intent::Gallery(orun::gallery::Edit { index, dig: true }),
             };
-            let Some(Completion::Action(_, _, _, ack, _)) =
+            let Some(Completion::Action(_, _, _, ack, _, _)) =
                 worker.process(Job::Action(entity, host, epoch, dig, None))
             else {
                 panic!("missing dig")
@@ -536,7 +537,7 @@ mod tests {
         let edit = orun::work::Edit { pos: cell, tile: orun::work::Tile::Cut };
         let dig = Command { id: Uuid::new_v4(), expected: revision, intent: Intent::Work(edit) };
         assert!(matches!(worker.process(Job::Action(entity, host, epoch, dig, None)),
-            Some(Completion::Action(_, _, _, ack, Some(e))) if e == edit
+            Some(Completion::Action(_, _, _, ack, Some(e), _)) if e == edit
                 && ack.outcome == Outcome::Excavated && !ack.replay));
         revision += 1;
         worker.store.as_mut().unwrap().fail_writes()?;
@@ -646,7 +647,7 @@ mod tests {
             })
         ));
         for (actor, command) in commands.into_iter().chain([(host, dig)]) {
-            let Some(Completion::Action(_, _, current, ack, _)) = worker.process(Job::Action(
+            let Some(Completion::Action(_, _, current, ack, _, _)) = worker.process(Job::Action(
                 entity,
                 actor,
                 epoch,

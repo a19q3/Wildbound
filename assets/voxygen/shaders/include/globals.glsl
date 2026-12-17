@@ -34,6 +34,9 @@ layout(std140, set = 0, binding = 0) uniform u_globals {
     float sprite_render_distance;
     float u_rotation;
     float screen_fade;
+    vec4 sill_pos;
+    vec4 sill_flow;
+    vec4 sill_state;
 };
 
 float distance_divider = 2.0;

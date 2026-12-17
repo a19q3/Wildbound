@@ -12,7 +12,7 @@ use vek::{Rgb, Vec2, Vec3};
 pub type Cell = Vec3<i32>;
 pub const RECIPE: u8 = 1;
 pub const CAPACITY: u8 = 4;
-pub const BEARING: u8 = 5;
+pub use super::BEARING_LIMIT as BEARING;
 pub const SOIL: i64 = 2;
 pub const TIMBER: i64 = 1;
 

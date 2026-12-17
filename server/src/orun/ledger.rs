@@ -3,6 +3,7 @@
 pub(super) mod dew;
 mod ecology;
 mod pump;
+mod wash;
 mod works;
 mod tank;
 mod crew;
@@ -24,6 +25,7 @@ pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + S
 // Only outcomes with a durable room decision belong here. Preflight
 // refusals such as an occupied target may be retried after moving.
 const RECEIPTS: &[(&str, Outcome)] = &[
+    ("sill_cleared", Outcome::SillCleared),
     ("tank_built", Outcome::TankBuilt),
     ("tank_lifted", Outcome::TankLifted),
     ("tank_filled", Outcome::TankFilled),
@@ -61,6 +63,7 @@ pub struct Ledger {
     // until fitting. Losing this connection releases it without a refund.
     pub(super) builder: Option<Uuid>,
     pub(super) pump: Pulse,
+    sill: rtsim::rule::orun::seam::Seam,
     dew: dew::Carrier,
     pub(super) route_dirty: bool,
     #[cfg(test)]
@@ -223,7 +226,7 @@ impl Ledger {
             return Err("saved package or host mismatch, migration required".into());
         }
         let saved = tx.query_one(
-            "SELECT dew,carrier_manifest,habitat FROM orun_rooms WHERE campaign=$1",
+            "SELECT dew,carrier_manifest,habitat,spring_sill FROM orun_rooms WHERE campaign=$1",
             &[&id],
         )?;
         let mut dew: dew::Carrier = match (
@@ -255,7 +258,7 @@ impl Ledger {
         }
         // Crashing without a persisted disconnect never extends the cutoff.
         tx.execute(
-            "UPDATE orun_rooms SET state='grace',grace_end=heartbeat+interval '90 s'
+            "UPDATE orun_rooms SET state='grace',spring_away=heartbeat,grace_end=heartbeat+interval '90 s'
             WHERE campaign=$1 AND state='active'",
             &[&id],
         )?;
@@ -272,6 +275,8 @@ impl Ledger {
         let colony = ecology::read(saved.get(2), pump.ms)?;
         pump.colony = ecology::view(colony);
         ecology::supply(pump.plate)?;
+        let sill = wash::read(saved.get(3), pump.ms, state)?;
+        pump.joint = wash::view(sill);
         tx.commit()?;
         Ok((
             Self {
@@ -280,6 +285,7 @@ impl Ledger {
                 epoch: state.epoch,
                 builder: None,
                 pump,
+                sill,
                 dew,
                 route_dirty: true,
                 #[cfg(test)]
@@ -312,9 +318,14 @@ impl Ledger {
     ) -> Result<(i64, Phase)> {
         let ms = self.pump_time(sent);
         let colony = self.colony_at(ms)?;
+        let mut sill = self.sill_at(ms);
+        if host_online && self.active_at.is_none() {
+            wash::return_to_room(&mut self.db, &self.id, &mut sill)?;
+        }
         let row = self.db.query_one(
             "UPDATE orun_rooms SET
-          habitat=$8, dew=$7, pulse_ms=$6, epoch=epoch+CASE WHEN $2 AND (state='suspended' OR
+          spring_away=CASE WHEN $2 THEN NULL WHEN state='active' THEN now() ELSE spring_away END,
+          spring_sill=$9, habitat=$8, dew=$7, pulse_ms=$6, epoch=epoch+CASE WHEN $2 AND (state='suspended' OR
              (state='grace' AND grace_end<=now())) THEN 1 ELSE 0 END,
           state=CASE WHEN $2 THEN 'active' WHEN state='active' THEN 'grace'
              WHEN state='grace' AND grace_end<=now() THEN 'suspended' ELSE state END,
@@ -335,8 +346,11 @@ impl Ledger {
                 &ms,
                 &serde_json::to_string(&self.dew)?,
                 &serde_json::to_string(&colony)?,
+                &serde_json::to_string(&sill)?,
             ],
         )?;
+        self.sill = sill;
+        self.pump.joint = wash::view(sill);
         self.colony = colony;
         self.pump.colony = ecology::view(colony);
         self.pump.ms = ms;
@@ -360,10 +374,12 @@ impl Ledger {
         self.builder = None;
         let ms = self.pump_time(std::time::Instant::now());
         let colony = self.colony_at(ms)?;
+        let sill = self.sill_at(ms);
         self.active_at = None;
         if self.db.execute(
             "UPDATE orun_rooms SET state='suspended', suspended_at=LEAST(grace_end,now()),
-            grace_end=NULL,last_tick=$3,pulse_ms=$5,dew=$6,habitat=$7 WHERE campaign=$1 AND epoch=$2 AND publisher=$4
+            spring_away=COALESCE(spring_away,now()),
+            grace_end=NULL,last_tick=$3,pulse_ms=$5,dew=$6,habitat=$7,spring_sill=$8 WHERE campaign=$1 AND epoch=$2 AND publisher=$4
             AND state<>'suspended'",
             &[
                 &self.id,
@@ -373,9 +389,14 @@ impl Ledger {
                 &ms,
                 &serde_json::to_string(&self.dew)?,
                 &serde_json::to_string(&colony)?,
+                &serde_json::to_string(&sill)?,
             ],
         )? == 1
         {
+            self.sill = sill;
+            self.pump.joint = wash::view(sill);
+            self.pump.ms = ms;
+            self.pump.colony = ecology::view(colony);
             self.colony = colony;
             tracing::info!(epoch = self.epoch, tick, "orun suspended");
         }
@@ -519,6 +540,12 @@ impl Ledger {
                         Some(("orun.work.v1", result))
                     }
                 },
+                Intent::ClearSill { epoch: seen, event, mineral }
+                    if seen == epoch && !request.id.is_nil()
+                        && self.sill.can_clear(event, mineral) =>
+                {
+                    Some(("orun.d.clear.v1", Outcome::SillCleared))
+                },
                 Intent::Gallery(edit) => edit.apply(previous.gallery).map(|_| {
                     (
                         orun::gallery::ID,
@@ -567,6 +594,10 @@ impl Ledger {
                 let renewed_chunks;
                 let chunks = match request.intent {
                     Intent::Crew { .. } | Intent::Tank { .. } => unreachable!(),
+                    Intent::ClearSill { .. } => {
+                        transfer_chunk = [orun::gallery::key()];
+                        &transfer_chunk[..]
+                    },
                     Intent::Work(edit) => {
                         works::commit(&mut tx, id, edit, ack.revision, bill)?;
                         if actor != owner {
@@ -694,7 +725,24 @@ impl Ledger {
         {
             return Err("test interrupted refund before commit".into());
         }
+        let mut sill = self.sill;
+        if !ack.replay {
+            match ack.outcome {
+                Outcome::Dug | Outcome::Backfilled | Outcome::Opened | Outcome::Closed => {
+                    let (exposed, wet) = wash::inputs(state)?;
+                    sill.edit(state.revision, exposed, wet, orun::sill::rib_load(state.gallery));
+                },
+                Outcome::SillCleared => sill.clear(state.revision),
+                _ => {},
+            }
+            if sill != self.sill {
+                tx.execute("UPDATE orun_rooms SET spring_sill=$2 WHERE campaign=$1",
+                    &[id, &serde_json::to_string(&sill)?])?;
+            }
+        }
         tx.commit()?;
+        self.sill = sill;
+        self.pump.joint = wash::view(sill);
         if !ack.replay && matches!(ack.outcome,
             Outcome::TankBuilt | Outcome::TankPacked | Outcome::Excavated | Outcome::Packed | Outcome::Founded | Outcome::Decked | Outcome::Reclaimed |
             Outcome::Felled | Outcome::Fitted | Outcome::Salvaged | Outcome::Dug | Outcome::Backfilled |

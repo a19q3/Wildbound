@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="zh-Hans">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>奥伦的甲缝 · Spring Cut</title>
+<style>
+:root{--ink:#112f33;--water:#006e69;--earth:#a63d20;--muted:#516961;--line:#c9d0c3;--paper:#f7f4ea}
+*{box-sizing:border-box}
+body{margin:0;color:var(--ink);background:var(--paper);font:15px/1.65 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{width:min(1140px,92%);margin:26px auto 54px}
+header,.row,figcaption,footer{display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap}
+header{border-top:3px solid var(--ink);padding-top:10px;font-size:12px;font-weight:700;letter-spacing:.12em;color:var(--water)}
+h1,h2,h3,p,figure,dl{margin:0}
+h1{font-size:clamp(26px,3.6vw,44px);line-height:1.35;margin:14px 0 4px;letter-spacing:-.03em}
+h2{font-size:24px;line-height:1.45}
+h3{font-size:17px;margin-top:14px}
+small,figcaption,footer{color:var(--muted);font-size:13px}
+a{color:var(--water);text-underline-offset:4px}
+button,select{font:inherit;color:inherit;cursor:pointer;border:1px solid var(--line);background:none;padding:8px 13px}
+button:hover,select:hover{background:#e9eada}
+button[aria-pressed=true]{color:white;background:var(--ink)}
+:focus-visible{outline:3px solid #c57239;outline-offset:2px}
+nav{display:grid;grid-template-columns:repeat(10,1fr);margin:18px 0;gap:3px}
+nav button{padding:9px 3px;border:0;border-block:1px solid var(--line);font-weight:600}
+.scene,.compare{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(320px,1fr);gap:clamp(18px,3vw,42px)}
+#shot{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;background:var(--ink)}
+figcaption{margin-top:6px}
+#pose{color:var(--water);font-weight:600;letter-spacing:.08em}
+#phase{margin:7px 0}
+#cause{min-height:52px;color:var(--muted)}
+dl{display:grid;grid-template-columns:1fr 1fr;gap:0 12px;margin-top:12px;border-top:1px solid var(--line)}
+dl div{border-bottom:1px solid var(--line);padding:8px 0}
+dt{font-size:13px;color:var(--muted)}
+dd{margin:0;font-weight:650;font-size:20px}
+#flow{display:grid;grid-template-columns:repeat(3,1fr);gap:5px;margin:10px 0}
+#flow span{height:12px;background:#d6d7c7}
+#flow .wet{background:var(--water)}
+#flow .side{background:repeating-linear-gradient(120deg,#417792 0 6px,#83a3ae 6px 9px)}
+#balance{font-size:14px;margin:6px 0 20px}
+#why{font-size:16px;color:var(--earth);font-weight:600}
+.compare{border-top:2px solid var(--ink);margin-top:26px;padding-top:17px}
+.compare p{color:var(--muted);margin-top:7px}
+svg{display:block;width:100%;height:auto;overflow:visible;font:14px system-ui,sans-serif}
+svg text{fill:var(--muted)}
+legend{font-weight:600}
+fieldset{padding:0;border:0;margin:2px 0;min-width:0}
+select{width:100%;margin:10px 0}
+#read{font-weight:700;color:var(--water);font-size:20px}
+#ledger{border-top:1px solid var(--line);margin-top:18px;padding-top:12px}
+footer{border-top:1px solid var(--line);padding-top:14px;margin-top:16px}
+footer p{max-width:810px}
+@media(max-width:820px){
+main{margin-top:14px}
+.scene,.compare{grid-template-columns:minmax(0,1fr)}
+nav{grid-template-columns:repeat(5,1fr);gap:2px;margin:14px 0}
+nav button{font-size:14px}
+#cause{min-height:0}
+#balance{margin-bottom:5px}
+h2{font-size:21px}
+}
+</style>
+<main>
+<header><span>WILDBOUND　/　ORUN</span><span>泉切谷 D　·　四端回放</span></header>
+<h1>切开甲缝之后</h1>
+<p>沿中央通道挖掘可以避开活甲缝。这次向北多挖一格，观察奥伦如何收缩、侧泄和恢复。</p>
+<nav aria-label="选择实测阶段"></nav>
+<div class="scene">
+<figure>
+<a id="original" title="打开原图"><img id="shot" alt=""></a>
+<figcaption><span>Voxygen 离线渲染　·　固定视角</span><span id="clock"></span></figcaption>
+</figure>
+<section aria-live="polite">
+<div class="row"><span id="pose"></span><small id="match"></small></div>
+<h2 id="phase"></h2><p id="cause"></p>
+<dl>
+<div><dt>刺痛 / 上限</dt><dd id="hurt"></dd></div>
+<div><dt>矿壳 / 上限</dt><dd id="crust"></dd></div>
+<div><dt>单柱负载 / 上限</dt><dd id="load"></dd></div>
+<div><dt>刺痛峰值</dt><dd id="peak"></dd></div>
+</dl>
+<h3>下一轮的三份支流水</h3>
+<div id="flow" aria-hidden="true"><span></span><span></span><span></span></div>
+<div class="row"><span id="rinse"></span><span id="vent"></span><span id="bypass"></span></div>
+<p id="balance"></p>
+<p id="why"></p>
+</section>
+</div>
+<section class="compare">
+<div>
+<h2>把水放回来，多久能恢复？</h2>
+<p>另做六次模拟，只改变关闸时间。这里让泉水自行冲掉矿壳，全程不刮除，也不拆支柱。</p>
+<svg viewBox="0 0 592 245" role="img" aria-label="随时间变化的刺痛和矿壳厚度">
+<g id="grid"></g>
+<line id="gate" stroke="#667782" stroke-dasharray="5 4" y1="22" y2="190"/>
+<polyline id="deposits" fill="none" stroke="#006e69" stroke-width="3" stroke-dasharray="6 3"/>
+<polyline id="pain" fill="none" stroke="#aa4929" stroke-width="3" stroke-linejoin="round"/>
+<circle id="healed" r="5" fill="#006e69"/>
+</svg>
+<div class="row"><span style="color:var(--earth)">━━ 刺痛</span><span style="color:var(--water)">┄┄ 矿壳</span><small>灰色竖线标记关闸时刻</small></div>
+</div>
+<fieldset>
+<legend>深挖后，让支流断水多久？</legend>
+<select id="delay"></select>
+<p id="read" aria-live="polite"></p>
+<p id="effect"></p>
+<p id="ledger"></p>
+</fieldset>
+</section>
+<footer>
+<p id="method"></p>
+<a href="trace.json">两次回放数据 ↗</a><a href="wash.json">六组冲洗数据 ↗</a>
+</footer>
+</main>
+<script>
+const trace=__TRACE__
+const runs=__RUNS__
+const beats=[
+  ['face','绕行','中间的通道已经打通','北侧岩面上的暖色圈标出活甲缝。开挖普通岩格后，刺痛仍为零。','可以在这里收手。'],
+  ['cut','深挖','一次深挖，刺痛升到 5','脚下的甲缝露出，环心变暖。后方水洼仍然有水。','保持冲洗可以避免收缩。'],
+  ['dry','断水','闸板把水引向草药田','水洼干涸，两轮后甲缝收缩。白色的矿物逐层积在边缘。','尽快关闸，恢复旧水路。'],
+  ['crust','结壳','断水 18 秒，矿壳长满','卸载闸板和水洼所在的两个区块，再重启房间。甲缝没有重置，重发深挖也没有多算伤害。','瞄准脚下的白圈，可以刮掉沉积物。'],
+  ['brush','刮除','矿壳清空，甲缝仍紧缩','刮掉沉积物后，脚下重新露出橙红色甲缝。没有水，刺痛不会自行消退。','回到 D 点关闸。'],
+  ['vent','复水','泉水先从侧口泄出','后壁左侧的主流很细，右侧水带更宽。收缩中的甲缝只能让一份水通过。','主流和侧泄共用一股支流。'],
+  ['ease','消退','刺痛已低，甲缝还在收缩','低刺痛必须持续三轮。这样短时间反复开关闸板，不会让甲缝来回跳动。','再等一轮，留意敲击声。'],
+  ['rest','舒展','甲缝舒展，主流恢复','清理后持续冲洗 27 秒，侧泄停止。青绿色光痕保留了这次恢复的记录。','回填后，青绿色光痕仍会留在岩面上。'],
+  ['load','撤柱','移走两侧支撑，侧口再次出水','三块顶石的重量落在最后的支座上。此刻刺痛仍为零，侧泄来自承重变化。','先回填支柱，再恢复北沿。'],
+  ['patch','回填','北沿复原，记忆仍在','退到通道外，把三块石料放回原来的格子。水流和负载恢复，甲缝保留了上一次的峰值。','沿中央通道仍然可以通行。']
+]
+const el=id=>document.getElementById(id)
+const put=(id,value)=>{el(id).textContent=value}
+const nav=document.querySelector('nav')
+const same=(a,b)=>a[1].ms===b[1].ms && JSON.stringify(a[1].joint)===JSON.stringify(b[1].joint) &&
+  ['revision','gallery','diverted','crop_flow','logs','fill'].every(k=>a[0][k]===b[0][k])
+let selected=0
+function show(i){
+  selected=i
+  const [file,title,phase,cause,why]=beats[i], [s,p]=trace.restarted[i]
+  const j=p.joint, f=trace.flow[i]
+  Array.from(nav.children).forEach((b,x)=>b.setAttribute('aria-pressed',x===i))
+  el('original').href=el('shot').src=file+'.png'
+  el('shot').alt=phase+'。'+cause
+  put('clock',p.ms/1000+' 秒　·　房间修订 '+s.revision+'　·　甲缝事件 '+j.events)
+  put('pose',j.flex?'收缩':j.recovered?'已舒展':j.exposed?'已露出':'未切开')
+  put('match',same(trace.live[i],trace.restarted[i])?'连续运行与重启回放一致':'两次回放有差异')
+  put('phase',phase)
+  put('cause',cause)
+  put('why',why)
+  put('hurt',j.irritation+' / 9')
+  put('crust',j.mineral+' / 6')
+  put('load',j.load+' / 5')
+  put('peak',j.last_warning)
+  Array.from(el('flow').children).forEach((b,x)=>b.className=x<f.through?'wet':x<f.through+f.vent?'side':'')
+  put('rinse','冲洗 '+f.through)
+  put('vent','侧泄 '+f.vent)
+  put('bypass','改道 '+(3-f.through-f.vent))
+  put('balance','累计进水 '+j.supplied+' 份　=　冲洗 '+j.rinsed_units+'　+　侧泄 '+j.vented)
+}
+beats.forEach((b,i)=>{
+  const button=document.createElement('button')
+  button.textContent=b[1]
+  button.onclick=()=>show(i)
+  nav.append(button)
+})
+nav.onkeydown=e=>{
+  if(!['ArrowLeft','ArrowRight'].includes(e.key))return
+  show((selected+(e.key==='ArrowLeft'?9:1))%10)
+  nav.children[selected].focus()
+}
+show(5)
+const x=i=>24+22.5*i, y=v=>190-18*v
+const grid=el('grid')
+for(const v of [0,3,6,9]){
+  grid.innerHTML+='<line x1="24" x2="564" y1="'+y(v)+'" y2="'+y(v)+'" stroke="#c8d2c7"/><text x="3" y="'+(y(v)+4)+'">'+v+'</text>'
+}
+for(let i=0;i<=24;i+=4)grid.innerHTML+='<text x="'+x(i)+'" y="218" text-anchor="middle">'+3*i+'s</text>'
+const menu=el('delay')
+runs.forEach(({close},i)=>menu.add(new Option(close===0?'保持供水':close>24?'一直断水':3*close+' 秒后关闸',i)))
+function compare(){
+  const {close,samples}=runs[Number(menu.value)]
+  const line=k=>samples.map((d,i)=>x(i)+','+y(d[k])).join(' ')
+  el('pain').setAttribute('points',line('irritation'))
+  el('deposits').setAttribute('points',line('mineral'))
+  const gate=el('gate')
+  gate.style.display=close>24||!close?'none':''
+  gate.setAttribute('x1',x(close))
+  gate.setAttribute('x2',x(close))
+  const relaxed=samples.findIndex(d=>d.recovered)
+  const point=el('healed')
+  point.style.display=relaxed<0?'none':''
+  if(relaxed>=0){
+    point.setAttribute('cx',x(relaxed))
+    point.setAttribute('cy',y(samples[relaxed].irritation))
+  }
+  const last=samples.at(-1)
+  put('read',relaxed>=0?'复水后 '+3*(relaxed-close)+' 秒舒展':last.flex?'72 秒时仍在收缩':'全程未收缩')
+  put('effect','刺痛峰值 '+last.last_warning+'，矿壳最厚达到 '+Math.max(...samples.map(d=>d.mineral))+' 格。每轮为三次心跳。')
+  put('ledger','在这 72 秒里，支流合计送来 '+last.supplied+' 份水。'+last.rinsed_units+' 份流过甲缝，'+last.vented+' 份经侧口排出。')
+}
+menu.onchange=compare
+menu.value='3'
+compare()
+put('method','四个自动客户端分别位于 A、B、C、D。两次回放均使用房间命令，站位和心跳时间由脚本控制。连续运行和重启回放中，脉搏状态应用及发布的最长采样分别为 '+trace.worst_us.join(' 和 ')+' 微秒，不含网络等待和数据库执行。')
+</script>
+</html>

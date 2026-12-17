@@ -20,6 +20,8 @@ ALTER TABLE orun_rooms ADD COLUMN IF NOT EXISTS publisher text;
 ALTER TABLE orun_rooms
     ADD COLUMN IF NOT EXISTS yard text,
     ADD COLUMN IF NOT EXISTS wedge_id text,
+    ADD COLUMN IF NOT EXISTS spring_sill text,
+    ADD COLUMN IF NOT EXISTS spring_away timestamptz,
     ADD COLUMN IF NOT EXISTS habitat text,
     ADD COLUMN IF NOT EXISTS dew text,
     ADD COLUMN IF NOT EXISTS carrier_manifest bytea,
@@ -66,7 +68,7 @@ CREATE TABLE IF NOT EXISTS orun_receipts (
     command_id text NOT NULL,
     digest bytea NOT NULL,
     revision bigint NOT NULL,
-    result text NOT NULL CHECK (result IN ('felled','stale','opened','closed','fitted','salvaged','need_timber','filled','spilled','watered','dug','backfilled','excavated','packed','founded','decked','reclaimed','need_fill','ordered','store_full','tank_built','tank_lifted','tank_filled','tank_watered','tank_drained','tank_packed')),
+    result text NOT NULL CHECK (result IN ('felled','stale','opened','closed','fitted','salvaged','need_timber','filled','spilled','watered','dug','backfilled','excavated','packed','founded','decked','reclaimed','need_fill','ordered','store_full','tank_built','tank_lifted','tank_filled','tank_watered','tank_drained','tank_packed','sill_cleared')),
     PRIMARY KEY (campaign, actor, command_id)
 );
 
@@ -74,9 +76,9 @@ CREATE TABLE IF NOT EXISTS orun_receipts (
 DO $$ BEGIN
     IF EXISTS (SELECT FROM pg_constraint WHERE conrelid='orun_receipts'::regclass
           AND conname='orun_receipts_result_check'
-          AND position('tank_packed' in pg_get_constraintdef(oid))=0) THEN
+          AND position('sill_cleared' in pg_get_constraintdef(oid))=0) THEN
         ALTER TABLE orun_receipts DROP CONSTRAINT orun_receipts_result_check,
-            ADD CONSTRAINT orun_receipts_result_check CHECK (result IN ('felled','stale','opened','closed','fitted','salvaged','need_timber','filled','spilled','watered','dug','backfilled','excavated','packed','founded','decked','reclaimed','need_fill','ordered','store_full','tank_built','tank_lifted','tank_filled','tank_watered','tank_drained','tank_packed'));
+            ADD CONSTRAINT orun_receipts_result_check CHECK (result IN ('felled','stale','opened','closed','fitted','salvaged','need_timber','filled','spilled','watered','dug','backfilled','excavated','packed','founded','decked','reclaimed','need_fill','ordered','store_full','tank_built','tank_lifted','tank_filled','tank_watered','tank_drained','tank_packed','sill_cleared'));
     END IF;
 END $$;
 

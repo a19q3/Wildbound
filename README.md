@@ -95,6 +95,8 @@ The example saves each dam after the first pulse. It reopens the relief and comp
 
 At D, face the ochre rock west of the sluice and press Interact on individual blocks. Sneak to backfill. The [gallery notes](wildbound/Orun.md#spring-cut-gallery) describe the two levels, the wash pocket and the native walking test. Run `./wildbound/play gallery` for a Voxygen before-and-after comparison.
 
+Keep to the centre aisle for a safe crossing. The ring on the north wall marks [Orun’s living seam](wildbound/Orun.md#living-seam-at-spring-cut). Cutting it exposes the joint. Restore the spring, brush off deposits and support the roof to let it relax. Run `./wildbound/play wash` with the disposable test database and a Vulkan display to compare the live and restarted room.
+
 ### Build away from the repair sites
 
 As the host, press **Z** to take out the chalk. Aim at the ground and left-click to dig, right-click to cycle tools, or middle-click to sample a material. The chalk marks the working face and shows the shared supply. Press **Z** again to put it away. See [free construction](wildbound/Orun.md#free-construction) for a short route, controls and a restart test.
@@ -107,7 +109,7 @@ Cycle past deck to build the [portable cistern](wildbound/Orun.md#portable-ciste
 
 ### Room compatibility
 
-Build both ends for room protocol 20. Clients verify the cistern footprint, water level and cleared cells alongside the existing construction and route checks. Existing version 6 campaigns keep their terrain, soil, animals and pending actions. On first open the room records the garden encounter and one starter pod. The exchange, plugin and site-price messages remain removed. Old keyboard and controller settings discard the retired trade binding. RTSim clears retired jobs when restoring named saves. Group invitations, equipment, crafting, NPC conversations and the campaign ledger remain available. The server CLI accepts a permanent player UUID for admin changes.
+Build both ends for room protocol 21. The pump now carries the Spring Cut readings and the host can clear deposits. Clients verify the cistern footprint, water level and cleared cells alongside the existing construction and route checks. Existing version 6 campaigns keep their terrain, soil, animals and pending actions. On first open the room records the garden encounter and one starter pod. The exchange, plugin and site-price messages remain removed. Old keyboard and controller settings discard the retired trade binding. RTSim clears retired jobs when restoring named saves. Group invitations, equipment, crafting, NPC conversations and the campaign ledger remain available. The server CLI accepts a permanent player UUID for admin changes.
 
 The world profile is chosen before generation. Orun retains the native site index, routes and resource inputs. It skips the economic history that creates orders and deliveries, and loads ordinary NPC equipment without a trader stock generator. Existing background actors and their routes remain in RTSim. The native reference example checks that its own economic simulation still advances.
 

@@ -316,6 +316,54 @@ void main() {
     }
     #endif
 
+    // The ochre face, the exposed lip and the return vent all share
+    // the pump clock. Only the surface moves. Keep both paths walkable.
+    if (sill_pos.w > 0.0) {
+        vec3 lip = f_pos - sill_pos.xyz;
+        bool face = sill_state.x < 0.5 && abs(lip.y + 0.5) < 0.01 &&
+                    abs(lip.x) < 0.5 && abs(lip.z - 0.5) < 0.5;
+        bool floor_lip = sill_state.x > 0.5 && abs(lip.z) < 0.01 &&
+                         abs(lip.x) < 0.5 && abs(lip.y) < 0.5;
+        bool rear = abs(lip.y - 2.5) < 0.01 && abs(lip.x + 0.5) < 1.0 &&
+                    lip.z > -1.0 && lip.z < 2.0;
+        float phase = sill_pos.w - 1.0;
+        if (face || floor_lip) {
+            vec2 uv = face ? vec2(lip.x, lip.z - 0.5) : lip.xy;
+            float beat = pow(0.5 + 0.5 * cos(6.283185 * phase), 6.0);
+            float flex = sill_state.y;
+            float heat = sill_flow.w;
+            float crust = sill_flow.z / 6.0;
+            float radius = length(uv * vec2(1.04, 0.94));
+            float theta = atan(uv.y, uv.x + 0.00001);
+            float vein = radius * (1.0 + 0.045 * sin(5.0 * theta + 0.8)
+                                           + 0.03 * cos(11.0 * theta));
+            float aperture = 0.18 - 0.09 * flex + beat * (0.025 + 0.02 * heat);
+            float inside = 1.0 - smoothstep(aperture - 0.018, aperture, vein);
+            vec3 tissue = mix(vec3(0.025, 0.25, 0.23), vec3(0.94, 0.12, 0.025), heat);
+            float ring = abs(fract((vein - aperture) * 10.0 + 0.5) - 0.5);
+            float ridge = 1.0 - smoothstep(0.06, 0.14 + 0.21 * crust, ring);
+            float edge = 1.0 - smoothstep(0.39, 0.48, radius);
+            float chalk = edge * ridge * (1.0 - inside);
+            float grain = 0.86 + 0.14 * sin(37.0 * theta + 51.0 * radius);
+            vec3 calcium = mix(vec3(0.84, 0.43, 0.12), vec3(1.27, 1.12, 0.84), crust);
+            surf_color = mix(surf_color, tissue * (0.52 + 0.4 * beat), edge * (0.34 + 0.6 * inside));
+            surf_color = mix(surf_color, calcium * grain, chalk * (0.67 + 0.32 * crust));
+            if (sill_state.z > 0.5 && heat < 0.15)
+                surf_color += edge * vec3(0.015, 0.31, 0.29) * (0.6 + 0.4 * beat);
+        }
+        if (rear) {
+            // Left groove is the rinse. Contraction shifts water to the
+            // right groove. A drained wash leaves both bands dry.
+            vec2 d = vec2(lip.x + 0.99, lip.x - 0.02);
+            vec2 rate = sill_flow.xy;
+            d += sin(lip.z * 5.0 + vec2(0.4, 2.1)) * 0.035;
+            vec2 ribbon = (1.0 - smoothstep(rate * 0.046, rate * 0.046 + 0.03, abs(d)))
+                        * step(vec2(0.5), rate) * (1.0 - smoothstep(0.7, 1.25, lip.z));
+            float glint = 0.66 + 0.22 * sin(13.0 * lip.z + phase * 18.849556 + 1.5 * sin(23.0 * lip.x));
+            surf_color = mix(surf_color, vec3(0.16, 0.84, 0.88) * glint, ribbon.x + ribbon.y);
+        }
+    }
+
     // An empty placement cell has no fragments. Outline its working
     // faces on the adjacent solids, including the top of its support.
     float side = select_pos.w >= 4 ? 0.5 : -0.5;

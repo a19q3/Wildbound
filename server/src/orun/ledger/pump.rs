@@ -31,6 +31,7 @@ pub(super) fn load(tx: &mut postgres::Transaction<'_>, id: &str) -> Result<Pulse
         notes: row.get(3),
         plate: Plate { full: row.get(4), braced: row.get(5) },
         colony:Default::default(),
+        joint:Default::default(),
     };
     if pulse.since < 0 || pulse.ms < pulse.since || pulse.notes < 0 {
         return Err("invalid pump reading".into());
@@ -86,6 +87,8 @@ impl Ledger {
             },
         }
         let colony = self.colony_at(next.ms)?;
+        let sill = self.sill_at(next.ms);
+        next.joint = super::wash::view(sill);
         super::ecology::supply(next.plate)?;
         next.colony = super::ecology::view(colony);
         let mut tx = self.db.transaction()?;
@@ -136,13 +139,14 @@ impl Ledger {
         }
         tx.execute(
             "UPDATE orun_rooms SET pulse_ms=$2,pump_since=$5,pump_stage=$3,pump_notes=$4,
-             tank_full=$6,tank_braced=$7,habitat=$8
+             tank_full=$6,tank_braced=$7,habitat=$8,spring_sill=$9
              WHERE campaign=$1",
-            &[id, &next.ms, &stage, &next.notes, &next.since, &next.plate.full, &next.plate.braced, &serde_json::to_string(&colony)?],
+            &[id, &next.ms, &stage, &next.notes, &next.since, &next.plate.full, &next.plate.braced, &serde_json::to_string(&colony)?, &serde_json::to_string(&sill)?],
         )?;
         let state = snapshot(&mut tx, id)?;
         tx.commit()?;
         self.colony = colony;
+        self.sill = sill;
         self.pump = next;
         self.active_at = Some(sent);
         Ok(Some((state, next)))

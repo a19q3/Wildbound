@@ -100,6 +100,8 @@ struct Session {
     presence_changed: Instant,
     valid_until: Instant,
     pulse: Instant,
+    #[cfg(test)]
+    scripted_pulse: bool,
     dirty: bool,
     orchard_chunks: [Weak<TerrainChunk>; 2],
     trace: bool,
@@ -150,6 +152,8 @@ impl Session {
             presence_changed: now,
             valid_until: now,
             pulse: now,
+            #[cfg(test)]
+            scripted_pulse: false,
             dirty: true,
             orchard_chunks: Default::default(),
             trace: std::env::var_os("ORUN_TRACE").is_some(),
@@ -635,6 +639,7 @@ impl Room {
             _ if actor != r.host => {
                 return reject(Outcome::HostOnly);
             },
+            Intent::ClearSill { .. } => orun::sill::brush_target(),
             Intent::DrawWater => orun::jug::pool(),
             Intent::WaterHerbs if r.crossing.pending() => return reject(Outcome::Busy),
             Intent::WaterHerbs => orun::jug::bed(),
@@ -669,6 +674,7 @@ impl Room {
                 {
                     Some(Outcome::Obstructed)
                 },
+                Intent::ClearSill { .. } if !clear_lip(terrain, eye) => Some(Outcome::Obstructed),
                 Intent::Gallery(edit) if !edit.dig && gallery_occupied => {
                     Some(Outcome::GalleryOccupied)
                 },
@@ -719,7 +725,10 @@ impl Room {
             r.phase = None;
             r.presence_changed = now;
         }
-        if r.pulse < r.presence_changed || r.pulse.elapsed() >= Duration::from_secs(1) {
+        let due = r.pulse.elapsed() >= Duration::from_secs(1);
+        #[cfg(test)]
+        let due = due && !r.scripted_pulse;
+        if r.pulse < r.presence_changed || due {
             if r.jobs
                 .try_send(Job::Heartbeat {
                     connection,
@@ -841,12 +850,13 @@ impl Room {
                         r.valid_until = sent + LEASE;
                     }
                 },
-                Ok(Completion::Action(entity, actor, snapshot, ack, work)) => {
+                Ok(Completion::Action(entity, actor, snapshot, ack, work, joint)) => {
                     // A delayed completion is still a durable edit. The lease
                     // deadline gates new submissions, not committed revisions.
                     if snapshot.epoch != r.state.epoch {
                         continue;
                     }
+                    r.pump.joint = joint;
                     if let Some(edit) = work { r.put_work(edit, snapshot.revision, Some(state)); }
                     r.project(snapshot, state, tick);
                     if r.drop_guest == VisitorDrop::Armed
@@ -1187,6 +1197,16 @@ fn clear_cut(terrain: &TerrainGrid, eye: Vec3<f32>, delta: Vec3<f32>) -> bool {
 
 /// A camera can peek around a corner. Only the keeper's own line of
 /// sight reaches the cut. Refill against a solid face, never in midair.
+fn clear_lip(grid: &TerrainGrid, eye: Vec3<f32>) -> bool {
+    use orun::gallery;
+    let mut first = None;
+    let (_, hit) = grid.ray(eye, orun::sill::brush_target())
+        .for_each(|b, p| if b.is_solid() { first = Some(p) })
+        .until(Block::is_solid).cast();
+    grid.contains_key_real(gallery::key()) && first == Some(orun::sill::lip())
+        && matches!(hit, Ok(Some(_)))
+}
+
 fn clear_gallery(
     terrain: &TerrainGrid,
     eye: Vec3<f32>,

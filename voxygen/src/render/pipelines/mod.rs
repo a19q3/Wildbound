@@ -77,6 +77,9 @@ pub struct Globals {
     player_ori: f32,
     screen_fade: f32,
     globals_dummy: [f32; 3],
+    sill_pos: [f32; 4],
+    sill_flow: [f32; 4],
+    sill_state: [f32; 4],
 }
 /// Make sure Globals is 16-byte-aligned.
 const _: () = assert!(core::mem::size_of::<Globals>().is_multiple_of(16));
@@ -104,6 +107,27 @@ impl Globals {
         if let Some((place, allowed)) = work {
             let code = turn.map_or(2 + 2 * i32::from(place), |n|6 + 2 * i32::from(n));
             self.select_pos[3] = code + i32::from(!allowed);
+        }
+        self
+    }
+
+    /// The lip is in camera-relative coordinates. The client interpolates
+    /// only the phase of a committed beat, never the flow or pose.
+    pub(crate) fn with_sill(mut self, pulse: Option<common_net::msg::orun::pump::Pulse>) -> Self {
+        if let Some(p) = pulse {
+            let s = p.joint;
+            let wash = s.wash();
+            let origin = common::orun::gallery::cell(common::orun::sill::SILL)
+                .unwrap().as_::<f32>() + Vec3::new(0.5, 0.5, 0.);
+            let cycle = 3 * common_net::msg::orun::pump::BEAT_MS;
+            self.sill_pos = [
+                origin.x - self.focus_off[0], origin.y - self.focus_off[1],
+                origin.z - self.focus_off[2], 1. + (p.ms % cycle) as f32 / cycle as f32,
+            ];
+            self.sill_flow = [wash.through as f32, wash.vent as f32, s.mineral as f32,
+                s.irritation as f32 / 9.];
+            self.sill_state = [u8::from(s.exposed) as f32, u8::from(s.flex) as f32,
+                u8::from(s.recovered) as f32, s.load as f32];
         }
         self
     }
@@ -212,6 +236,9 @@ impl Globals {
             player_ori,
             screen_fade: screen_fade.clamp(0.0, 1.0),
             globals_dummy: [0.0; 3],
+            sill_pos: [0.; 4],
+            sill_flow: [0.; 4],
+            sill_state: [0.; 4],
         }
     }
 }

@@ -385,7 +385,7 @@ impl Fixture {
                         assert_eq!(cut, Cut::BeforeCommit);
                         break;
                     },
-                    Completion::Action(_, _, s, receipt, _) => {
+                    Completion::Action(_, _, s, receipt, _, _) => {
                         assert_eq!(cut, Cut::BeforePublish);
                         assert_eq!(
                             (receipt.id, receipt.outcome, s.fill),

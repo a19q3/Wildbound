@@ -374,6 +374,11 @@ impl Client {
         Some(pulse)
     }
 
+    pub fn spring_sill(&self) -> Option<(Vec3<f32>, pump::Joint)> {
+        let point = orun::gallery::cell(pump::SILL)?.as_::<f32>() + Vec3::broadcast(0.5);
+        (self.position()?.distance(point) <= 14.).then_some((point, self.orun_pulse()?.joint))
+    }
+
     /// The upper cell on the eastern face of the low passage rings hollow
     /// once dug. Backfill restores its original, muffled sound.
     pub fn orun_seam(&self) -> Option<(Vec3<f32>, bool)> {
@@ -504,7 +509,13 @@ impl Client {
         }
     }
 
-    pub fn orun_interact(&mut self, target: Option<orun::gallery::Edit>) -> bool {
+    pub fn brush_sill(&self, hit: Vec3<i32>) -> bool {
+        hit == orun::sill::lip() && self.in_reach(orun::sill::brush_target())
+            && !self.current::<CharacterState>().is_some_and(|s| s.is_stealthy())
+            && self.orun_pulse().is_some_and(|p| p.joint.exposed && p.joint.mineral != 0)
+    }
+
+    pub fn orun_interact(&mut self, target: Option<orun::gallery::Edit>, brush: bool) -> bool {
         let Some(snapshot) = self.orun else {
             return false;
         };
@@ -537,7 +548,14 @@ impl Client {
             }
             return true;
         }
-        let intent = if let Some(edit) = target {
+        let intent = if brush {
+            let Some(joint) = self.orun_pulse().map(|p| p.joint) else { return true };
+            if !self.orun_is_host || !joint.exposed || joint.mineral == 0
+                || !self.orun_sync.ready(Layer::Gallery(pump::SILL), &snapshot) {
+                return true;
+            }
+            Intent::ClearSill { epoch: snapshot.epoch, event: joint.events, mineral: joint.mineral }
+        } else if let Some(edit) = target {
             if !self.orun_is_host || !self.orun_sync.ready(Layer::Gallery(edit.index), &snapshot) {
                 return true;
             }

@@ -50,12 +50,13 @@ fn photograph_plate() {
         .with_z((common::orun::SEA + 24) as f32);
     let (outside, groove) = (Vec3::new(7.3, -4.7, 5.7), Vec3::new(0.5, 0.9, 0.4));
     let (inside, tank) = (Vec3::new(-2.8, -5.8, 3.5), Vec3::new(-6.3, -3.2, -0.2));
-    let dry = Some(Plate::default());
-    let full = Some(Plate {
+    let show = |plate| Some(Pulse { plate, ..Pulse::default() });
+    let dry = show(Plate::default());
+    let full = show(Plate {
         full: true,
         braced: false,
     });
-    let shared = Some(Plate {
+    let shared = show(Plate {
         full: true,
         braced: true,
     });
@@ -75,7 +76,7 @@ type View = (
     bool,
     Vec3<f32>,
     Vec3<f32>,
-    Option<common_net::msg::orun::pump::Plate>,
+    Option<Pulse>,
 );
 fn capture(dir: &Path, key: Vec2<i32>, focus: Vec3<f32>, views: &[View]) {
     study(dir, key, focus, views, &[], &[], &[], None, &[]);
@@ -107,7 +108,7 @@ fn photograph_colony() {
             } else {
                 (Vec3::new(1.1, -2.6, 2.38), Vec3::new(0.1, 1., 0.45))
             };
-            (name, 0, false, eye, at, Some(pulse.plate))
+            (name, 0, false, eye, at, Some(*pulse))
         })
         .collect::<Vec<_>>();
     study(dir, world::orun_plate::key(), origin, &views, &[], &samples, &[], None, &[]);
@@ -436,6 +437,24 @@ fn photograph_tanks() {
     );
 }
 
+#[test]
+#[ignore = "requires Vulkan and the Spring Cut four-observer trial"]
+fn photograph_wash() {
+    let output = std::env::var_os("ORUN_WASH_DIR").unwrap();
+    let dir = Path::new(&output);
+    let frames: Vec<(common::orun::Snapshot, Pulse)> =
+        ron::from_str(&fs::read_to_string(dir.join("frames.ron")).unwrap()).unwrap();
+    let names = ["face", "cut", "dry", "crust", "brush", "vent", "ease", "rest", "load", "patch"];
+    assert_eq!(frames.len(), names.len());
+    let focus = gallery::cell(common::orun::sill::SILL).unwrap().as_::<f32>();
+    let views = frames.iter().zip(names).map(|((s, pulse), name)| {
+        let eye = Vec3::new(0.86, -0.91, 1.19);
+        let look = Vec3::new(0.34, 0.82, 0.22);
+        (name, s.gallery, s.diverted, eye, look, Some(*pulse))
+    }).collect::<Vec<_>>();
+    capture(dir, gallery::key(), focus, &views);
+}
+
 fn study(
     dir: &Path,
     key: Vec2<i32>,
@@ -464,7 +483,7 @@ fn study(
         (!animals.is_empty()).then(|| common_net::msg::orun::species::comparison().unwrap());
     let mut loaded = None;
     let mut family = crate::scene::dewgullet::FamilyFigures::default();
-    for (i, &(name, mask, diverted, eye, look, plate)) in views.iter().enumerate() {
+    for (i, &(name, mask, diverted, eye, look, pulse)) in views.iter().enumerate() {
         let frame = animals.get(i);
         let basin = tanks.get(i);
         let (key, focus) = frame
@@ -533,7 +552,7 @@ fn study(
                 if let Some(f) = frame && k == world::orun_cistern::key() {
                     world::orun_cistern::restore(Arc::make_mut(&mut chunk), f.animal.cistern);
                 }
-                if let Some(plate) = plate
+                if let Some(plate) = pulse.map(|p| p.plate)
                     && k == world::orun_plate::key()
                 {
                     world::orun_plate::restore(Arc::make_mut(&mut chunk), plate);
@@ -674,7 +693,7 @@ fn study(
             target.map(|(edit, result)| (edit.tile != Tile::Cut, *result != Outcome::Bearing))
                 .or(preview.map(|_| (true, true))),
             preview.map(|p| p.turn),
-        )]);
+        ).with_sill(pulse.filter(|_| key == gallery::key()))]);
         photograph(r, &bindings, &dir.join(format!("{name}.png")), |r| {
             let mut frame = r.start_recording_frame(&bindings).unwrap().unwrap();
             frame.clear_shadows();

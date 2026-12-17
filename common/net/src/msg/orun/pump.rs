@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use vek::Vec3;
 
 pub const REACH: f32 = 3.0;
-pub const BEAT_MS: i64 = 1000;
+pub use common::orun::BEAT_MS;
 pub const RESPONSE_MS: i64 = 1500;
 
 /// Above the two copper lips at A. The ray stops in the air over the channel.
@@ -45,7 +45,7 @@ pub struct Plate {
 }
 
 impl Plate {
-    pub const LIMIT: i32 = common::orun::tank::BEARING as i32;
+    pub const LIMIT: i32 = common::orun::BEARING_LIMIT as i32;
     pub fn tank(self) -> i32 { if self.full { 4 } else { 0 } }
     pub fn load(self) -> i32 { (2 + self.tank()) / if self.braced { 2 } else { 1 } }
     pub fn tilted(self) -> bool { self.load() > Self::LIMIT }
@@ -86,6 +86,34 @@ pub struct Pulse {
     pub notes: i32,
     pub plate: Plate,
     pub colony: Observation,
+    #[serde(default)]
+    pub joint: Joint,
+}
+
+/// Committed response of the deep sill at Spring Cut.
+pub use common::orun::sill::SILL;
+
+#[derive(Default, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Joint {
+    pub exposed: bool,
+    pub rinsed: bool,
+    pub mineral: u8,
+    pub irritation: u8,
+    pub flex: bool,
+    pub recovered: bool,
+    pub events: i64,
+    pub load: u8,
+    pub last_warning: u8,
+    pub away_cycles: u32,
+    pub supplied: u64,
+    pub rinsed_units: u64,
+    pub vented: u64,
+}
+
+impl Joint {
+    pub fn wash(self) -> orun::sill::Wash {
+        orun::sill::Wash::split(self.rinsed, self.mineral, self.flex, self.load)
+    }
 }
 
 impl Pulse {

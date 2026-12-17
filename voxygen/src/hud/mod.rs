@@ -1287,6 +1287,7 @@ pub struct Hud {
     pub(crate) chalk: Option<common::orun::work::Tile>,
     pub(crate) tank_turn: Option<u8>,
     pub(crate) chalk_target: Option<common::orun::work::Edit>,
+    pub(crate) brush_sill: bool,
     pub(crate) gallery_target: Option<common::orun::gallery::Edit>,
     to_focus: Option<Option<widget::Id>>,
     force_ungrab: bool,
@@ -1397,6 +1398,7 @@ impl Hud {
             chalk: None,
             tank_turn: None,
             chalk_target: None,
+            brush_sill: false,
             gallery_target: None,
             to_focus: None,
             force_ungrab: false,
@@ -1731,7 +1733,9 @@ impl Hud {
                             .set(self.ids.orchard_feedback, ui_widgets);
                     }
                     let mut handling = false;
-                    if let Some(d) = client.dewgullet() && let Some(pos) = client.position() {
+                    if let Some((_, joint)) = client.spring_sill() {
+                        orun::spring_card(ui_widgets, &self.ids, &self.fonts, i18n, joint);
+                    } else if let Some(d) = client.dewgullet() && let Some(pos) = client.position() {
                         let close = client.handle_dew(d);
                         handling = client.at_cistern() || (close && !d.working);
                         let binding = global_state.settings.controls.get_binding(GameInput::Interact)
@@ -1782,9 +1786,13 @@ impl Hud {
                         None | Some(client::orun::Feedback::Result(_))
                     ) {
                         None
+                    } else if self.brush_sill {
+                        Some(if client.orun_is_host { "orun-sill-brush" } else { "orun-gallery-host" })
                     } else if let Some(edit) = self.gallery_target {
                         Some(if !client.orun_is_host {
                             "orun-gallery-host"
+                        } else if edit.dig && edit.index == common::orun::sill::SILL {
+                            "orun-sill-strike"
                         } else if edit.dig {
                             "orun-gallery-dig"
                         } else {

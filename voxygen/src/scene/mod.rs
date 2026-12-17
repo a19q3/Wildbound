@@ -1075,7 +1075,8 @@ impl Scene {
             scene_data.sprite_render_distance - 20.0,
             player_mmap_ori,
             self.screen_fade,
-        ).with_work_mode(self.work_mode, self.tank_turn)]);
+        ).with_work_mode(self.work_mode, self.tank_turn)
+            .with_sill(client.orun_pulse())]);
         renderer.update_clouds_locals(CloudsLocals::new(proj_mat_inv, view_mat_inv));
         renderer.update_postprocess_locals(PostProcessLocals::new(proj_mat_inv, view_mat_inv));
 

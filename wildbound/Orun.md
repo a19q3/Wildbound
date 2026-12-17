@@ -83,7 +83,7 @@ The installation runs include a second series with an unloaded chunk and a tempo
 
 ## Terrain recovery
 
-Room protocol 20 retains the verification plan introduced in version 13. The server sends it on entry and after ledger recovery. For the version 6 map it covers 59 sets of cells in 19 chunks and takes 9,082 bytes before transport compression. Each settlement snapshot selects the expected SHA-256 digest for each set. These chunks use lossless terrain encoding so the client can check paint as well as collision. All changes still arrive through native block or chunk messages.
+Room protocol 21 retains the verification plan introduced in version 13. The server sends it on entry and after ledger recovery. For the version 6 map it covers 59 sets of cells in 19 chunks and takes 9,082 bytes before transport compression. Each settlement snapshot selects the expected SHA-256 digest for each set. These chunks use lossless terrain encoding so the client can check paint as well as collision. All changes still arrive through native block or chunk messages.
 
 A free edit adds a separate record for a four-cell-high band of its chunk. The latest material at each changed coordinate, including empty air, is checked against the native terrain. The room restores these cells after generation and terrain persistence, and advances visible revisions after loaded collision agrees. The campaign ledger stores signed soil and timber changes with each operation. Opening an older version 6 save starts with zero soil and no free edits.
 
@@ -147,6 +147,18 @@ Dig out the northern edge to see the wash pocket. The stop board drains it toget
 Run `./wildbound/play walk` to drive the native humanoid over both levels. The extra foot traces are `target/orun-evidence/orun/walk/gallery.json` and `roof.json`. The clearance check uses two heights. A loaded creature has yet to walk this route. The server tests cover reloaded chunks, lost acknowledgements, restored collision and the saved backfill.
 
 Run `./wildbound/play gallery` on Linux with X11 and Vulkan to generate a fixed-camera study at `target/orun-evidence/orun/gallery/index.html`. The command writes the comparison page and six PNGs. Voxygen meshes the central nine chunks with their neighbours, then draws the terrain, water and sky passes. The camera records the wall, the narrow passage, the upper stair, the flooded and drained pocket, and the restored wall. It applies successive terrain overlays offline. There is no character, HUD, distant terrain or interactive room in this study.
+
+## Living seam at Spring Cut
+
+The middle path at south 246 clears the passage without touching the joint. To find it, enter from the east landing and turn north at east 344. Aim low at the ring on the ochre wall at south 245, height 42 above sea level. The host sees a warning before pressing Interact. Removing that block adds five points of irritation once. The two blocks above it can be cleared for a better view of the pocket.
+
+The board at east 352, south 246 diverts the spring to the crops. While the exposed joint is dry, crust and irritation grow every third pump beat. Two cycles at six or more irritation contract the joint. Aim at the chalk on the floor under the opening and press Interact to brush it off. Close the board to restore the rinse. A narrow stream and a wider side jet show how much of the three-unit branch passes through and how much escapes. Both draw from the existing spring. Brushing yields no material.
+
+Leave the two adjacent north columns intact. Removing both while the joint is open puts six units on the fixed support, above its limit of five. Step outside, make sure everyone has left the lower passage and use Sneak + Interact to backfill a column. With support and clean water the joint relaxes after three cycles at two or less irritation. The ring keeps a green trace of recovery, including after backfill. There is no permanent injury.
+
+The room saves the readings with the gallery and pump. A pre-existing excavation starts at rest. While the host is away, wet rock can recover through the grace period and up to eight hours of suspension. Dry rock takes no further damage. The room applies this time once on return, leaving the active pump clock unchanged.
+
+Run `./wildbound/play wash` with the disposable `ORUN_TEST_DATABASE` and an X11 Vulkan display. Open `target/orun-evidence/orun/wash/index.html`. Four automated clients observe A through D on a scripted room clock. One run keeps the room loaded. The other unloads both banks and restarts after 18 seconds of dry exposure. Compare the ten checkpoints and fixed Voxygen views. With the crust brushed away, relaxation takes 27 seconds of renewed flow. The separate six-schedule simulation includes the same dry interval without brushing, which takes 33 seconds of renewed flow.
 
 ## Broken Arch
 

@@ -659,6 +659,7 @@ impl PlayState for SessionState {
                 } else { target.kind.0 },
             });
             self.hud.chalk_target = self.hud.chalk.and_then(chalk_edit);
+            self.hud.brush_sill = terrain_target.is_some_and(|hit| client.brush_sill(hit.position_int()));
             self.hud.gallery_target = terrain_target.and_then(|target| {
                 client.gallery_edit(target.position_int(), target.kind.0)
             });
@@ -726,6 +727,9 @@ impl PlayState for SessionState {
                     self.scene.set_work_target(self.hud.chalk_target.map(|edit|
                         (edit, self.client.borrow().work_preview(edit).is_ok())));
                 }
+                None
+            } else if self.hud.brush_sill {
+                self.scene.set_select_pos(Some(common::orun::sill::lip()));
                 None
             } else if let Some(edit) = self.hud.gallery_target {
                 self.scene.set_select_pos(common::orun::gallery::cell(edit.index));
@@ -1105,7 +1109,7 @@ impl PlayState for SessionState {
                                 if state {
                                     let mut client = self.client.borrow_mut();
                                     if client.tend_nursery(self.hud.trays)
-                                        || client.orun_interact(self.hud.gallery_target)
+                                        || client.orun_interact(self.hud.gallery_target, self.hud.brush_sill)
                                     {
                                         // The settlement ledger owns this interaction.
                                     } else if let Some((_, interactable)) =
@@ -1798,6 +1802,16 @@ impl PlayState for SessionState {
                     } else if next && bowl {
                         let event = if pulse.ripple() { SfxEvent::OrunHollow } else { SfxEvent::OrunTap };
                         Some((pump::trough(), event, 0.48))
+                    } else if next && beat % 3 != 2 && pulse.joint.flex {
+                        client.spring_sill().map(|(pos, _)| {
+                            (pos, if beat % 3 == 0 { SfxEvent::OrunHollow } else { SfxEvent::OrunTap }, 0.74)
+                        })
+                    } else if next && beat % 3 == 2 && client.spring_sill().is_some_and(|(_, s)| s.exposed || s.recovered) {
+                        client.spring_sill().map(|(pos, s)| {
+                            if s.mineral >= 4 { (pos, SfxEvent::OrunTap, 0.68) }
+                            else if s.rinsed && !s.flex { (pos, SfxEvent::SplashSmall, 0.48) }
+                            else { (pos, SfxEvent::OrunHollow, 0.66) }
+                        })
                     } else if next && beat % 3 == 2 {
                         client.orun_seam().map(|(pos, open)| {
                             if open { (pos, SfxEvent::OrunHollow, 0.72) }
