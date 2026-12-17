@@ -16,6 +16,7 @@ struct Trace {
     client_chunk: AtomicBool,
     frame: AtomicBool,
     district: AtomicUsize,
+    body: AtomicUsize,
     fallback: AtomicUsize,
 }
 
@@ -32,6 +33,7 @@ pub fn launch(role: &'static str) {
             client_chunk: false.into(),
             frame: false.into(),
             district: 0.into(),
+            body: 0.into(),
             fallback: 0.into(),
         });
         mark("main");
@@ -74,9 +76,24 @@ impl Drop for Phase {
 }
 
 /// Count generator dispatches, including fallback attempts later cancelled.
-pub fn generated(district: bool) {
+pub enum ChunkSource {
+    District,
+    Body,
+    Fallback,
+}
+
+pub fn generated(source: ChunkSource, [x, y]: [i32; 2]) {
     if let Some(t) = TRACE.get() {
-        let counter = if district { &t.district } else { &t.fallback };
+        let counter = match source {
+            ChunkSource::District => &t.district,
+            ChunkSource::Body => {
+                if t.body.load(Relaxed) < 128 {
+                    t.emit("body_chunk", format_args!(" x={x} y={y}"));
+                }
+                &t.body
+            },
+            ChunkSource::Fallback => &t.fallback,
+        };
         counter.fetch_add(1, Relaxed);
     }
 }
@@ -99,8 +116,9 @@ pub fn report_chunks() {
         t.emit(
             "chunks",
             format_args!(
-                " district={} fallback={}",
+                " district={} body={} fallback={}",
                 t.district.load(Relaxed),
+                t.body.load(Relaxed),
                 t.fallback.load(Relaxed)
             ),
         );

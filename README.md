@@ -39,7 +39,7 @@ The developer build also produces `keeper_account`. Use `--features bin_img_expo
 
 Run `./wildbound/play relief` for a small offline terrain study. It passes three combinations of body shape and terrain seed through WorldSim, including two related samples. Each square contains 64 × 64 native simulation cells at reduced erosion quality. The unlabeled plate at `target/orun-evidence/relief/relief.png` uses a shared elevation scale. The check compares land masks and hashes for surface, basement, drainage, climate and tree density. It also exercises cache rejection and repeat generation.
 
-Run `cargo run --locked -p wildbound-world --example world_generate_time` for the full native reference. The live Orun campaign still uses the version 4 district, the original map asset and its existing saved overlays. The offline experiment has no save migration or player entry point.
+Run `cargo run --locked -p wildbound-world --example world_generate_time` for the full native reference. Orun terrain version 5 uses a seeded Ancient in the native 1,024 × 1,024 simulation grid. The seven-site district meets its first rib at the inlet. The native reference and the small offline studies remain separate. Run [the perimeter test](wildbound/Orun.md#the-orun-inlet) to compare a new campaign with its relief cache.
 
 ### Orun exchange rules
 
@@ -56,9 +56,9 @@ ORUN_TEST_DATABASE='host=/var/run/postgresql dbname=wildbound_test_orun' \
   ./wildbound/play startup
 ```
 
-The developer sampler runs five pairs of processes per mode. Each pair creates an isolated campaign and native save, then opens them again. The PostgreSQL schema and operating system caches stay warm. The JSON in `target/orun-evidence/startup/` records individual samples and the median and range in microseconds. It counts district generation and attempts to fall back to generic terrain while streaming a view distance of five chunks at the Pump House. The embedded fixture starts inside the Rust test harness and the dedicated sample uses the server CLI. Neither signs in a player.
+The developer sampler runs five pairs of processes per mode. Each pair creates an isolated campaign and native save, then opens them again. The PostgreSQL schema and operating system caches stay warm. The JSON in `target/orun-evidence/startup/` records individual samples and the median and range in microseconds. Each run must stream the same 81 district chunks and 40 surrounding Ancient chunks at the Pump House with view distance five. It records the verified exterior coordinates and fails on any generic fallback, missing key or duplicate exterior request. The embedded fixture starts inside the Rust test harness and the dedicated sample uses the server CLI. Neither signs in a player.
 
-For a desktop run, set `WILDBOUND_STARTUP_TRACE=1` on the game and server and retain stderr lines beginning with `wildbound-startup `. Use one launch per process. Elapsed times start at main entry. Phase durations can overlap. JoyID includes the browser wait and HTTPS requests. World generation includes relief, drainage, climate, civilisation and spot placement. The six `civ_*` phases break down civilisation time. The sampler requires an explicit `economy_disabled` event and fails if the native economy runs. Map export and RTSim are separate. A new save may still load cached relief. The first control frame requires an unpaused character, captured controls and a resident mesh at the player's position. It measures frame submission, before display scanout. Discard incomplete runs and record aborted attempts separately.
+For a desktop run, set `WILDBOUND_STARTUP_TRACE=1` on the game and server and retain stderr lines beginning with `wildbound-startup `. Use one launch per process. Elapsed times start at main entry. Phase durations can overlap. JoyID includes the browser wait and HTTPS requests. World generation includes relief, drainage, climate, civilisation and spot placement. The six `civ_*` phases break down civilisation time. The sampler requires an explicit `economy_disabled` event and fails if the native economy runs. Map export and RTSim are separate. The sampler requires a fresh relief file on each first launch and a verified read on each reopen. The relief_io_us field measures verification and publication on creation, or read, verification and decoding on reopen. Native save opening and the PostgreSQL ledger have separate timers. The first control frame requires an unpaused character, captured controls and a resident mesh at the player's position. It measures frame submission, before display scanout. Discard incomplete runs and record aborted attempts separately.
 
 ## Try the water journal
 
@@ -93,7 +93,7 @@ Wildbound opens Orun saves only. Earlier custom worlds stay in their original di
 For a dedicated room, use `./wildbound/play account` to retrieve your permanent player ID. Use a fresh campaign name and an Orun database as above.
 
 ```sh
-export ORUN_CAMPAIGN=terraces04
+export ORUN_CAMPAIGN=terraces05
 export ORUN_HOST_ID='<permanent player UUID>'
 unset ORUN_GUEST_IDS
 ./wildbound/play server
@@ -117,7 +117,7 @@ A full jug holds two units. An uphill crossing of the bare step spills one. Fit 
 
 Continue past the pool to the split ridge at Spring Cut. Use Interact by the copper board two metres east of the ridge centre. The board turns teal when the lower beds receive water. The old cut drains, opening a shorter walk back to the arch. Activate it again to reverse the diversion.
 
-Build the client and server together for room protocol 6. Existing terrain version 4 campaigns and their pending actions work with the new terrain checks. Keep terrain versions 1–3 with their original builds. A campaign or protocol mismatch stops the connection before the JoyID prompt.
+Build the client and server together for room protocol 6. Use a fresh campaign for terrain version 5. Keep version 4 campaigns and pending actions with build `5e600dc249`, and versions 1–3 with their original builds. There is no automatic save migration. For the same solo owner, use separate local data and a separate database for a new playtest. A campaign or protocol mismatch stops the connection before the JoyID prompt.
 
 If the host disconnects, visitors see the remaining time in the 90-second grace period. Harvests, watering, repairs, gate changes and invitations pause. A database interruption also pauses changes. The server reconnects and checks the committed terrain and shared stock before accepting input. A server restart cannot extend the original grace deadline.
 

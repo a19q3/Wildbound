@@ -73,7 +73,7 @@ impl ResourceSites {
 mod tests {
     use super::*;
     use crate::{
-        World, WorldProfile,
+        World,
         sim::{DEFAULT_WORLD_MAP, DEFAULT_WORLD_SEED, FileOpts, WorldOpts},
     };
     use common::terrain::uniform_idx_as_vec2;
@@ -107,8 +107,7 @@ mod tests {
     #[test]
     fn every_native_chunk_matches_the_original_resource_scan() {
         let pool = rayon::ThreadPoolBuilder::new().build().unwrap();
-        let (world, index) = World::generate_with_profile(
-            WorldProfile::Orun,
+        let (world, index) = World::generate(
             DEFAULT_WORLD_SEED,
             WorldOpts {
                 seed_elements: true,

@@ -1555,6 +1555,9 @@ fn walk_in_all_dirs(
 
 /// Return true if a position is suitable for walking on
 fn loc_suitable_for_walking(sim: &WorldSim, loc: Vec2<i32>) -> bool {
+    if sim.orun && crate::orun::shoulder::reserved(loc, 128) {
+        return false;
+    }
     if sim.get(loc).is_some() {
         NEIGHBORS.iter().all(|n| {
             sim.get(loc + *n)
@@ -1588,6 +1591,10 @@ fn find_site_loc(
             )
         });
 
+        if ctx.sim.orun && crate::orun::shoulder::reserved(test_loc, 512) {
+            loc = None;
+            continue;
+        }
         let is_suitable_loc = site_kind.is_suitable_loc(test_loc, ctx.sim);
         if is_suitable_loc && proximity_reqs.satisfied_by(test_loc) {
             if site_kind.exclusion_radius_clear(ctx.sim, test_loc) {

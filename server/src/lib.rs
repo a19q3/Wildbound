@@ -333,28 +333,13 @@ impl Server {
         let generation = common_base::startup::phase("world");
         debug!("Generating world, seed: {}", settings.world_seed);
         #[cfg(feature = "worldgen")]
-        let (world, index) = World::generate_with_profile(
-            if settings.orun {
-                world::WorldProfile::Orun
-            } else {
-                world::WorldProfile::Native
-            },
-            settings.world_seed,
-            WorldOpts {
-                seed_elements: true,
-                world_file: if let Some(ref opts) = settings.map_file {
-                    opts.clone()
-                } else {
-                    // Load default map from assets.
-                    FileOpts::LoadAsset(DEFAULT_WORLD_MAP.into())
-                },
-                calendar: Some(settings.calendar_mode.calendar_now()),
-            },
+        let (world, index) = World::generate_orun(
+            data_dir,
+            Some(settings.calendar_mode.calendar_now()),
             &pools,
-            &|stage| {
-                report_stage(ServerInitStage::WorldGen(stage));
-            },
-        );
+            &|stage| report_stage(ServerInitStage::WorldGen(stage)),
+        )
+        .map_err(|err| Error::Other(format!("Orun relief unavailable: {err}")))?;
         #[cfg(not(feature = "worldgen"))]
         let (world, index) = World::generate(settings.world_seed);
         drop(generation);
@@ -362,13 +347,7 @@ impl Server {
         let map_timer = common_base::startup::phase("map");
 
         #[cfg(feature = "worldgen")]
-        let map = {
-            let mut map = world.get_map_data(index.as_index_ref(), &pools);
-            if world.profile() == world::WorldProfile::Orun {
-                world::orun::map(&mut map);
-            }
-            map
-        };
+        let map = world.get_map_data(index.as_index_ref(), &pools);
         #[cfg(not(feature = "worldgen"))]
         let map = common_net::msg::WorldMapMsg {
             dimensions_lg: Vec2::zero(),

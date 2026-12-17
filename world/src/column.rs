@@ -1220,7 +1220,7 @@ impl<'a> Sampler<'a> for ColumnGen<'a> {
             0.0
         };
 
-        Some(ColumnSample {
+        let mut column = ColumnSample {
             alt,
             riverless_alt,
             basement,
@@ -1266,7 +1266,11 @@ impl<'a> Sampler<'a> for ColumnGen<'a> {
             ice_depth,
 
             chunk: sim_chunk,
-        })
+        };
+        if sim.orun {
+            crate::orun::shoulder::align(wpos, &mut column);
+        }
+        Some(column)
     }
 }
 

@@ -4,7 +4,16 @@ pub mod jug;
 use vek::{Vec2, Vec3};
 
 pub const SEED: u32 = 130626853;
-pub const VERSION: u32 = 4;
+pub const VERSION: u32 = 5;
+pub const TERRAIN_SEED: u32 = 3582734543;
+pub const CLIMATE_SEED: u32 = 20471;
+pub const SETTLEMENT_SEED: u32 = 8701;
+/// SHA-256 of the body parameters and the approved native surface/basement file.
+/// Part of the authenticated campaign package, independent of the cache location.
+pub const RELIEF: [u8; 32] = [
+    74, 239, 120, 17, 25, 82, 124, 7, 186, 68, 132, 147, 186, 161, 86, 111,
+    9, 22, 199, 68, 239, 154, 205, 111, 200, 177, 146, 40, 247, 163, 35, 34,
+];
 pub const WIDTH: i32 = 512;
 pub const SEA: i32 = 140;
 pub const NORTH_WEST: Vec2<i32> = Vec2::new(1024, 1535);
@@ -75,6 +84,7 @@ impl Profile {
             include_bytes!("../../assets/voxygen/voxel/sprite/orun/wilt.vox"),
             include_bytes!("../../assets/voxygen/voxel/sprite/orun/herb.vox"),
             include_bytes!("../../world/src/orun.rs"),
+            include_bytes!("../../world/src/orun/shoulder.rs"),
             include_bytes!("../../world/src/orun/water.rs"),
             include_bytes!("../../world/src/orun/arch.rs"),
             include_bytes!("../../assets/voxygen/voxel/sprite/orun/tread.vox"),

@@ -554,7 +554,11 @@ mod tests {
         drop(ledger);
         assert!(Ledger::open(&dsn, &profile, visitor).is_err());
         let mut incompatible = profile.clone();
-        incompatible.package[0] ^= 1;
+        // Version 4 at 5e600dc249, before the Ancient relief was introduced.
+        incompatible.package = [
+            0xd1, 0xd1, 0xe2, 0x47, 0x63, 0x54, 0xc5, 0xd4, 0x52, 0xe6, 0x1e, 0xca, 0x09, 0xde, 0xc2, 0xd6,
+            0x93, 0xa7, 0xf1, 0x69, 0x9e, 0xbb, 0xa1, 0x25, 0xc2, 0xd0, 0xe0, 0x04, 0xf7, 0xfa, 0x9c, 0x35,
+        ];
         let Err(err) = Ledger::open(&dsn, &incompatible, host) else {
             panic!("mismatched package admitted");
         };

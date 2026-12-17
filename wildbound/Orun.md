@@ -6,9 +6,17 @@ The spring outlet at D has a head of 42 metres. Its lined channel descends to th
 
 A publication check samples the inside of each channel cell and the faces on either side of it. At a drop the upper and lower water cells must touch. The gauge reports the number of wet voxels, which measures covered volume separately from discharge per round. The probe compares an in-place switch in each direction with regeneration from the same overlay.
 
+## The Orun inlet
+
+Run `cargo test --locked -p wildbound-world --lib campaign_reproduces -- --nocapture`. This compares all 1,048,576 native cells, the exported map and site positions on generation and reopen. It checks both sides of 2,048 edge crossings in opposite request orders, follows connected land above sea level to the spine, and rejects an altered cache without replacing it. These are column and water-level checks. The movement tests and live multiplayer checks below exercise different conditions.
+
+The body starts from terrain seed 3582734543 and five native erosion steps. The inlet is graded before drainage. Local collision height blends across the outer 80 metres of the district. The file `orun-relief-v5/relief.bin` under the server data directory stores the eroded surface and basement. Its SHA-256 covers the relief settings and file bytes. New files must match the pinned digest before publication. Climate, vegetation, settlements and the player ledger are reconstructed separately. Individual voxel chunks still stream on demand.
+
+The pump remains at local (112, 398), world (1136, 1137), chunk (35, 35). At view distance five, chunk coordinates run from 30 to 40 inclusive on both axes. The exterior consists of 18 west, 18 south and four southwest chunks. The dedicated and embedded startup samples check the complete set.
+
 ## Terrain recovery
 
-Room protocol 6 sends a verification plan on entry and after ledger recovery. For the version 4 map it covers 22 sets of cells in 18 chunks and takes 5,522 bytes before transport compression. Each settlement snapshot selects the expected SHA-256 digest for each set. These chunks use lossless terrain encoding so the client can check paint as well as collision. All changes still arrive through native block or chunk messages.
+Room protocol 6 sends a verification plan on entry and after ledger recovery. For the version 5 map it covers 22 sets of cells in 18 chunks and takes 5,522 bytes before transport compression. Each settlement snapshot selects the expected SHA-256 digest for each set. These chunks use lossless terrain encoding so the client can check paint as well as collision. All changes still arrive through native block or chunk messages.
 
 A mismatch pauses new settlement edits. Normal block updates have 400 ms to catch up. If a nearby loaded chunk is still wrong, the client requests it again. One repair can use one of the two request slots per tick, subject to the usual limit of twelve pending chunks. A failed request can retry after three seconds. Unloaded chunks use normal streaming. At the orchard both sides of the crossing and the route must be available. Operating the spring requires its handle and all nearby loaded reaches to match.
 

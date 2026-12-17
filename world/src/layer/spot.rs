@@ -351,6 +351,9 @@ impl SpotGenerate for Spot {
             .ceil() as u64
         {
             let pos = world_size.map(|e| (world.rng.random_range(0..e) & !0b11) as i32);
+            if world.orun && crate::orun::shoulder::reserved(pos, 128) {
+                continue;
+            }
             if let Some((_, chunk)) = world
                 .get_gradient_approx(pos)
                 .zip(world.get_mut(pos))

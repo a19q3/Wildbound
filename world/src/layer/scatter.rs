@@ -1158,6 +1158,10 @@ pub fn apply_scatter_to(canvas: &mut Canvas, _rng: &mut impl Rng, calendar: Opti
     ];
 
     canvas.foreach_col(|canvas, wpos2d, col| {
+        // Keep the cut walkable, including submerged columns where coral is solid.
+        if canvas.info().chunks.orun && crate::orun::shoulder::edge(common::orun::local(wpos2d)) <= 4 {
+            return;
+        }
         let underwater = col.water_level.floor() > col.alt;
 
         let kind = scatter.iter().enumerate().find_map(

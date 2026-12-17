@@ -19,6 +19,8 @@ pub mod index;
 pub mod land;
 pub mod layer;
 pub mod orun;
+#[cfg(test)]
+mod shoulder_tests;
 pub mod pathfinding;
 pub mod sim;
 pub mod sim2;
@@ -147,56 +149,68 @@ impl World {
         threadpool: &rayon::ThreadPool,
         report_stage: &(dyn Fn(WorldGenerateStage) + Send + Sync),
     ) -> (Self, IndexOwned) {
-        Self::generate_with_profile(WorldProfile::Native, seed, opts, threadpool, report_stage)
-    }
-
-    pub fn generate_with_profile(
-        profile: WorldProfile,
-        seed: u32,
-        opts: sim::WorldOpts,
-        threadpool: &rayon::ThreadPool,
-        report_stage: &(dyn Fn(WorldGenerateStage) + Send + Sync),
-    ) -> (Self, IndexOwned) {
         prof_span!("World::generate");
-        // NOTE: Generating index first in order to quickly fail if the color manifest
-        // is broken.
         threadpool.install(|| {
-            let mut index = Index::new(seed);
-            let calendar = opts.calendar.clone();
-
-            let mut sim = sim::WorldSim::generate(seed, opts, threadpool, &|stage| {
+            let index = Index::new(seed);
+            let sim = sim::WorldSim::generate(seed, opts, threadpool, &|stage| {
                 report_stage(WorldGenerateStage::WorldSimGenerate(stage))
             });
-
-            let placement = common_base::startup::phase("civilisation");
-            let civs =
-                civ::Civs::generate(seed, &mut sim, &mut index, calendar.as_ref(), &|stage| {
-                    report_stage(WorldGenerateStage::WorldCivGenerate(stage))
-                });
-
-            drop(placement);
-
-            // Keep site IDs, neighbours and natural resource inputs from Civs.
-            // Only the native history pass places orders and moves deliveries.
-            match profile {
-                WorldProfile::Native => {
-                    report_stage(WorldGenerateStage::EconomySimulation);
-                    let _economy = common_base::startup::phase("economy");
-                    sim2::simulate(&mut index, &mut sim);
-                },
-                WorldProfile::Orun => common_base::startup::mark("economy_disabled"),
-            }
-
-            report_stage(WorldGenerateStage::SpotGeneration);
-            let spots = common_base::startup::phase("spots");
-            Spot::generate(&mut sim);
-            drop(spots);
-
-            (
-                Self { sim, civs, profile },
-                IndexOwned::new(index),
-            )
+            Self::populate(WorldProfile::Native, seed, index, sim, report_stage)
         })
+    }
+
+    pub fn generate_orun(
+        dir: &std::path::Path,
+        calendar: Option<Calendar>,
+        threadpool: &rayon::ThreadPool,
+        report_stage: &(dyn Fn(WorldGenerateStage) + Send + Sync),
+    ) -> std::io::Result<(Self, IndexOwned)> {
+        threadpool.install(|| {
+            let index = Index::new(common::orun::SEED);
+            let mut sim = sim::ancient::Plan::campaign(dir, threadpool, &|stage| {
+                report_stage(WorldGenerateStage::WorldSimGenerate(stage))
+            })?;
+            sim.calendar = calendar;
+            Ok(Self::populate(WorldProfile::Orun, common::orun::SETTLEMENT_SEED, index, sim, report_stage))
+        })
+    }
+
+    fn populate(
+        profile: WorldProfile,
+        seed: u32,
+        mut index: Index,
+        mut sim: sim::WorldSim,
+        report_stage: &(dyn Fn(WorldGenerateStage) + Send + Sync),
+    ) -> (Self, IndexOwned) {
+        let calendar = sim.calendar.clone();
+        let placement = common_base::startup::phase("civilisation");
+        let civs =
+            civ::Civs::generate(seed, &mut sim, &mut index, calendar.as_ref(), &|stage| {
+                report_stage(WorldGenerateStage::WorldCivGenerate(stage))
+            });
+
+        drop(placement);
+
+        // Keep site IDs, neighbours and natural resource inputs from Civs.
+        // Only the native history pass places orders and moves deliveries.
+        match profile {
+            WorldProfile::Native => {
+                report_stage(WorldGenerateStage::EconomySimulation);
+                let _economy = common_base::startup::phase("economy");
+                sim2::simulate(&mut index, &mut sim);
+            },
+            WorldProfile::Orun => common_base::startup::mark("economy_disabled"),
+        }
+
+        report_stage(WorldGenerateStage::SpotGeneration);
+        let spots = common_base::startup::phase("spots");
+        Spot::generate(&mut sim);
+        drop(spots);
+
+        (
+            Self { sim, civs, profile },
+            IndexOwned::new(index),
+        )
     }
 
     pub fn profile(&self) -> WorldProfile { self.profile }
@@ -212,7 +226,7 @@ impl World {
     pub fn get_map_data(&self, index: IndexRef, threadpool: &rayon::ThreadPool) -> WorldMapMsg {
         prof_span!("World::get_map_data");
         threadpool.install(|| {
-            WorldMapMsg {
+            let mut map = WorldMapMsg {
                 pois: self
                     .civs()
                     .pois
@@ -336,7 +350,11 @@ impl World {
                         .collect()
                 },
                 ..self.sim.get_map(index, self.sim().calendar.as_ref())
+            };
+            if self.profile == WorldProfile::Orun {
+                orun::map(&mut map);
             }
+            map
         })
     }
 
@@ -384,14 +402,22 @@ impl World {
         mut should_continue: impl FnMut() -> bool,
         time: Option<(TimeOfDay, Calendar)>,
     ) -> Result<(TerrainChunk, ChunkSupplement), ()> {
-        if self.profile == WorldProfile::Orun
-            && let Some(chunk) = orun::generate(chunk_pos, orun::Overlay::default())
-        {
-            common_base::startup::generated(true);
-            return Ok((chunk, ChunkSupplement::default()));
-        }
         if self.profile == WorldProfile::Orun {
-            common_base::startup::generated(false);
+            use common_base::startup::{ChunkSource, generated};
+            if !self.sim.orun {
+                generated(ChunkSource::Fallback, chunk_pos.into_array());
+                return Err(());
+            }
+            if common::orun::inside(common::orun::local(chunk_pos.cpos_to_wpos())) {
+                let Some(chunk) = orun::generate(chunk_pos, orun::Overlay::default()) else {
+                    generated(ChunkSource::Fallback, chunk_pos.into_array());
+                    return Err(());
+                };
+                generated(ChunkSource::District, chunk_pos.into_array());
+                return Ok((chunk, ChunkSupplement::default()));
+            }
+            // Continue through native layers on the same verified body.
+            generated(ChunkSource::Body, chunk_pos.into_array());
         }
         let calendar = time.as_ref().map(|(_, cal)| cal);
 

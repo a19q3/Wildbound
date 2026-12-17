@@ -678,6 +678,7 @@ pub enum WorldSimStage {
 }
 
 pub struct WorldSim {
+    pub(crate) orun: bool,
     pub seed: u32,
     /// Base 2 logarithm of the map size.
     map_size_lg: MapSizeLg,
@@ -724,6 +725,7 @@ impl WorldSim {
             uplift_nz: util::Worley::new(0),
         };
         Self {
+            orun: false,
             seed: 0,
             map_size_lg: MapSizeLg::new(Vec2::one()).unwrap(),
             max_height: 0.0,
@@ -1450,6 +1452,16 @@ impl WorldSim {
             )
         };
 
+        let (mut alt, mut basement) = (alt, basement);
+        if fresh && plan.is_some_and(ancient::Plan::is_orun) {
+            for (i, (z, rock)) in alt.iter_mut().zip(basement.iter_mut()).enumerate() {
+                let key = uniform_idx_as_vec2(map_size_lg, i);
+                let new_z = crate::orun::shoulder::grade(key, *z);
+                *rock += new_z - *z;
+                *z = new_z;
+            }
+        }
+
         // Save map, if necessary.
         // NOTE: We wll always save a map with latest version.
         let map = WorldFile::new(ModernMap {
@@ -1730,6 +1742,7 @@ impl WorldSim {
             .collect::<Vec<_>>();
 
         let mut this = Self {
+            orun: plan.is_some_and(ancient::Plan::is_orun),
             seed,
             map_size_lg,
             max_height: maxh as f32,

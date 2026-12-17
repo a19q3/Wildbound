@@ -1,5 +1,4 @@
-//! Small native WorldSim studies. No campaign or character saves are opened.
-//! Revision 1 describes a 64 by 64 chunk envelope, in body-local coordinates.
+//! Seeded native WorldSim relief for Orun and its offline sibling fixtures.
 use super::{FileOpts, GenCtx, GenOpts, ModernMap, WorldFile, WorldOpts, WorldSim};
 use noise::Seedable;
 use rayon::ThreadPool;
@@ -16,6 +15,7 @@ const REVISION: u32 = 1;
 pub enum Shape {
     Long,
     Broad,
+    Orun,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -27,13 +27,24 @@ pub struct Plan {
 }
 
 impl Plan {
+    pub const ORUN: Self = Self {
+        shape: Shape::Orun,
+        terrain: common::orun::TERRAIN_SEED,
+        climate: common::orun::CLIMATE_SEED,
+        ecology: common::orun::SEED,
+    };
+
+    pub(super) fn is_orun(&self) -> bool { matches!(self.shape, Shape::Orun) }
+
     // Broad relief in WorldSim mountain units. Ribs curve away from the
     // centreline. Permeable joints run between them. Native local variation
     // feeds the same ocean, uplift, erosion and drainage passes as before.
     pub(super) fn relief(&self, key: Vec2<i32>, natural: f64) -> f64 {
-        let p = (key.map(f64::from) + 0.5) * (2.0 / SIDE as f64) - 1.0;
+        let side = if self.is_orun() { 1024 } else { SIDE };
+        let p = (key.map(f64::from) + 0.5) * (2.0 / side as f64) - 1.0;
         let (width, length, ribs, bend) = match self.shape {
             Shape::Long => (0.51, 0.82, 8., 0.08),
+            Shape::Orun => (0.67, 0.88, 17., 0.07),
             Shape::Broad => (0.75, 0.71, 5., -0.05),
         };
         let along = p.y / length;
@@ -47,9 +58,23 @@ impl Plan {
         let joint = ((along - 0.15 * flank * flank + 0.11 * x) * ribs * 0.5 + 0.5).rem_euclid(1.);
         let rib = (std::f64::consts::PI * joint).sin().powi(4);
         let seam = (-150.0 * joint.min(1.0 - joint).powi(2)).exp();
-        0.29 * shell.clamp(-1., 1.)
+        let core = 0.29 * shell.clamp(-1., 1.)
             + shell.clamp(0., 1.) * (0.23 * spine + 0.12 * rib - 0.10 * seam)
-            + shelf * 0.27 * natural
+            + shelf * 0.27 * natural;
+        if !self.is_orun() {
+            return core;
+        }
+
+        // The first rib reaches the inlet at chunk (40, 40). Its watershed
+        // widens inland and joins the spine, with noise before erosion.
+        let along = (key.x + key.y - 80) as f64;
+        let cross = (key.x - key.y) as f64;
+        let width = 18. + along.max(0.) * 0.24;
+        let bank = 1. - (cross / width).powi(2);
+        let height = (along * 0.0016).clamp(-0.12, 0.26);
+        let rib =
+            height - (1. - bank) * (0.06 + height.max(0.)) + 0.12 * bank.clamp(0., 1.) * natural;
+        core.max(rib - ((along - 825.).max(0.) / 260.).powi(2))
     }
 
     pub(super) fn seed_habitat(&self, context: &mut GenCtx) {
@@ -63,7 +88,13 @@ impl Plan {
         context.tree_nz = context.tree_nz.clone().set_seed(self.ecology);
     }
 
-    fn options() -> GenOpts {
+    fn options(&self) -> GenOpts {
+        if self.is_orun() {
+            return GenOpts {
+                erosion_quality: 0.05,
+                ..GenOpts::default()
+            };
+        }
         GenOpts {
             x_lg: LOG_SIZE,
             y_lg: LOG_SIZE,
@@ -79,27 +110,34 @@ impl Plan {
         let shape = match self.shape {
             Shape::Long => 1,
             Shape::Broad => 2,
+            Shape::Orun => 3,
         };
         Sha256::new()
             .chain_update(b"wildbound/relief")
             .chain_update(REVISION.to_le_bytes())
             .chain_update([shape])
             .chain_update(self.terrain.to_le_bytes())
-            .chain_update(LOG_SIZE.to_le_bytes())
-            .chain_update(SCALE.to_le_bytes())
-            .chain_update(Self::options().erosion_quality.to_le_bytes())
+            .chain_update(self.options().x_lg.to_le_bytes())
+            .chain_update(self.options().scale.to_le_bytes())
+            .chain_update(self.options().erosion_quality.to_le_bytes())
             .chain_update(data)
             .finalize()
             .into()
     }
 
-    fn run(&self, pool: &ThreadPool, file: FileOpts, cache: Option<ModernMap>) -> WorldSim {
+    fn run(
+        &self,
+        pool: &ThreadPool,
+        file: FileOpts,
+        cache: Option<ModernMap>,
+        stage: &(dyn Fn(super::WorldSimStage) + Send + Sync),
+    ) -> WorldSim {
         let opts = WorldOpts {
             world_file: file,
             ..WorldOpts::default()
         };
         pool.install(|| {
-            WorldSim::generate_inner(self.terrain, opts, pool, &|_| {}, Some((self, cache)))
+            WorldSim::generate_inner(self.terrain, opts, pool, stage, Some((self, cache)))
         })
     }
 
@@ -107,7 +145,12 @@ impl Plan {
     pub fn fresh(&self, pool: &ThreadPool, dir: &Path) -> io::Result<(WorldSim, [u8; 32])> {
         fs::create_dir(dir)?;
         let path = dir.join("relief.bin");
-        let sim = self.run(pool, FileOpts::Save(path.clone(), Self::options()), None);
+        let sim = self.run(
+            pool,
+            FileOpts::Save(path.clone(), self.options()),
+            None,
+            &|_| {},
+        );
         let hash = self.fingerprint(&fs::read(path)?);
         Ok((sim, hash))
     }
@@ -120,24 +163,36 @@ impl Plan {
         dir: &Path,
         expected: [u8; 32],
     ) -> io::Result<WorldSim> {
-        let data = fs::read(dir.join("relief.bin"))?;
+        let map = self.read_cache(dir, expected)?;
+        Ok(self.run(pool, FileOpts::Generate(self.options()), Some(map), &|_| {}))
+    }
+
+    fn read_cache(&self, dir: &Path, expected: [u8; 32]) -> io::Result<ModernMap> {
+        let path = dir.join("relief.bin");
+        let opts = self.options();
+        let count = 1 << (opts.x_lg + opts.y_lg);
         let invalid = || io::Error::new(io::ErrorKind::InvalidData, "incompatible relief cache");
+        // Two arrays of f64s plus the small native header.
+        if fs::metadata(&path)?.len() > (count * 16 + 4096) as u64 {
+            return Err(invalid());
+        }
+        let data = fs::read(path)?;
         if self.fingerprint(&data) != expected {
             return Err(invalid());
         }
         let (WorldFile::Wildbound0_7_0(map), used) = bincode::serde::decode_from_slice(
             &data,
-            bincode::config::legacy().with_limit::<131072>(),
+            bincode::config::legacy().with_limit::<16781312>(),
         )
         .map_err(|_| invalid())?
         else {
             return Err(invalid());
         };
         if used != data.len()
-            || map.map_size_lg != Vec2::broadcast(LOG_SIZE)
-            || map.continent_scale_hack != SCALE
-            || map.alt.len() != SIDE * SIDE
-            || map.basement.len() != SIDE * SIDE
+            || map.map_size_lg != Vec2::new(opts.x_lg, opts.y_lg)
+            || map.continent_scale_hack != opts.scale
+            || map.alt.len() != count
+            || map.basement.len() != count
             || map
                 .alt
                 .iter()
@@ -146,7 +201,51 @@ impl Plan {
         {
             return Err(invalid());
         }
-        Ok(self.run(pool, FileOpts::Generate(Self::options()), Some(map)))
+        Ok(map)
+    }
+
+    /// Only this pinned body can back a live campaign. Never publish a partial
+    /// file, trust a checksum stored beside the file, or substitute another
+    /// map.
+    pub(crate) fn campaign(
+        dir: &Path,
+        pool: &ThreadPool,
+        stage: &(dyn Fn(super::WorldSimStage) + Send + Sync),
+    ) -> io::Result<WorldSim> {
+        let plan = Self::ORUN;
+        let target = dir.join(format!("orun-relief-v{}", common::orun::VERSION));
+        if target.try_exists()? {
+            let _read = common_base::startup::phase("relief_read");
+            let map = plan.read_cache(&target, common::orun::RELIEF)?;
+            drop(_read);
+            return Ok(plan.run(pool, FileOpts::Generate(plan.options()), Some(map), stage));
+        }
+        fs::create_dir_all(dir)?;
+        let pending = dir.join(format!(".relief-{:016x}", rand::random::<u64>()));
+        fs::create_dir(&pending)?;
+        let path = pending.join("relief.bin");
+        let sim = plan.run(
+            pool,
+            FileOpts::Save(path.clone(), plan.options()),
+            None,
+            stage,
+        );
+        let _publish = common_base::startup::phase("relief_publish");
+        let result = (|| {
+            let bytes = fs::read(&path)?;
+            if plan.fingerprint(&bytes) != common::orun::RELIEF {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "fresh Orun relief differs from the approved package",
+                ));
+            }
+            fs::rename(&pending, &target)?;
+            Ok(sim)
+        })();
+        if result.is_err() {
+            let _ = fs::remove_dir_all(&pending);
+        }
+        result
     }
 }
 

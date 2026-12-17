@@ -3,6 +3,7 @@
 //! No duplicate collision map is exported to the client.
 pub mod arch;
 pub mod audit;
+pub(crate) mod shoulder;
 pub mod terrace;
 pub mod water;
 use common::{
@@ -87,7 +88,7 @@ fn surface(p: Vec2<i32>, overlay: Overlay) -> (i32, bool) {
         water::cut_floor(p, pad)
     };
     (
-        SEA + pad.round() as i32 - i32::from(water::in_cut(p)),
+        SEA + shoulder::join(p, pad).round() as i32 - i32::from(water::in_cut(p)),
         r < 2.4,
     )
 }

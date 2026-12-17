@@ -16,6 +16,12 @@ PHASES = ("ledger_open", "native_saves", "world", "relief", "drainage", "climate
           "civ_connections", "civ_resources", "spots", "map", "lod", "rtsim")
 
 
+# Pump House (112, 398) is world block (1136, 1137), in chunk (35, 35).
+# A five-chunk view spans keys 30..40. The district begins at (32, 32).
+BODY_KEYS = sorted((x, y) for x in range(30, 41) for y in range(30, 41)
+                   if x < 32 or y < 32)
+
+
 def solo_binary():
     build = subprocess.run(
         ["cargo", "test", "--locked", "-p", "wildbound-server", "--lib",
@@ -36,6 +42,7 @@ def sample(args, env):
     proc = subprocess.run(args, env=env, timeout=180, stdout=subprocess.DEVNULL,
                           stderr=subprocess.PIPE, text=True, check=True)
     result = {"process_lifetime_us": (monotonic_ns() - start) // 1000}
+    body_keys = []
     # Never copy arbitrary server logs, identifiers or environment into evidence.
     for line in proc.stderr.splitlines():
         if not line.startswith("wildbound-startup "):
@@ -44,6 +51,11 @@ def sample(args, env):
         name = fields["event"]
         if name in PHASES:
             result[name + "_us"] = int(fields["duration_us"])
+        elif name == "body_chunk":
+            body_keys.append((int(fields["x"]), int(fields["y"])))
+        elif name in ("relief_read", "relief_publish"):
+            result["relief_io_us"] = int(fields["duration_us"])
+            result["relief_read"] = int(name == "relief_read")
         elif name == "economy_disabled":
             result["economy_disabled"] = True
         elif name == "economy":
@@ -51,7 +63,7 @@ def sample(args, env):
         elif name in ("server_ready", "first_server_chunk", "stream_ready"):
             result[name + "_us"] = int(fields["elapsed_us"])
         elif name == "chunks":
-            result.update({k: int(fields[k]) for k in ("district", "fallback")})
+            result.update({k: int(fields[k]) for k in ("district", "body", "fallback")})
         elif name in ("native_cache", "native_fresh", "ancient_cache", "ancient_fresh"):
             result["cache_loaded"] = int(name.endswith("_cache"))
             result["body_plan"] = int(name.startswith("ancient_"))
@@ -60,10 +72,11 @@ def sample(args, env):
             raise RuntimeError(f"Missing {k} in startup trace")
     if not result.get("economy_disabled"):
         raise RuntimeError("Missing Orun economy decision")
-    if "cache_loaded" not in result:
-        raise RuntimeError("Missing world source")
-    if "fallback" not in result or not result.get("district"):
-        raise RuntimeError("Sample missed the district")
+    if result.get("body_plan") != 1 or result.get("relief_read") != result["cache_loaded"]:
+        raise RuntimeError("Missing or inconsistent Ancient cache trace")
+    if (result.get("fallback") != 0 or result.get("district") != 81
+            or result.get("body") != len(BODY_KEYS) or sorted(body_keys) != BODY_KEYS):
+        raise RuntimeError(f"Unexpected Pump House coverage {result}, {sorted(body_keys)}")
     return result
 
 
@@ -90,6 +103,8 @@ def collect(mode, args, base):
                 (cli / "settings.ron").write_text('(web_address:"127.0.0.1:0")')
             for cache, rows in trials.items():
                 row = sample(args, env)
+                if row["cache_loaded"] != int(cache == "warm"):
+                    raise RuntimeError(f"Unexpected cache decision for {mode} {cache}")
                 print(mode, cache, row, flush=True)
                 rows.append(row)
     summary = {}
@@ -128,6 +143,7 @@ def main():
         "sha256": {"dedicated": digest(server), "solo_fixture": digest(solo),
                    "Cargo.lock": digest("Cargo.lock")},
         "cache": "New campaign and save, then reopen in a fresh process. OS caches and DB schema shared.",
+        "verified_body_chunk_keys_xy": BODY_KEYS,
         "scope": "Developer server binaries at Pump House, view 5, no player or renderer.",
         "solo_fixture": collect("solo_fixture", [
             solo, "orun::solo::tests::embedded_server_starts_on_orun_with_a_distinct_admission_scope",
