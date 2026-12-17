@@ -1174,6 +1174,7 @@ impl PlayState for SessionState {
                             GameInput::Trade => {
                                 if state
                                     && controlling_char
+                                    && self.client.borrow().native_trade_available()
                                     && let Some((_, Interactable::Entity { entity, .. })) =
                                         self.interactables.input_map.get(&GameInput::Trade)
                                 {

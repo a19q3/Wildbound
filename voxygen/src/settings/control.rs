@@ -149,6 +149,11 @@ impl ControlSettings {
     }
 
     pub fn modify_binding(&mut self, game_input: GameInput, key_mouse: KeyMouse) {
+        // Round-trip a legacy preference without claiming the key at runtime.
+        if game_input == GameInput::Trade {
+            self.keybindings.insert(game_input, Some(key_mouse));
+            return;
+        }
         // For the KeyMouse->GameInput hashmap, we first need to remove the GameInput
         // from the old binding
         if let Some(old_binding) = self.get_binding(game_input) {
@@ -240,7 +245,7 @@ impl ControlSettings {
             GameInput::StayFollow => char("V"),
             GameInput::Map => char("M"),
             GameInput::Inventory => char("I"),
-            GameInput::Trade => char("T"),
+            GameInput::Trade => return None,
             GameInput::Social => char("O"),
             GameInput::Crafting => char("C"),
             GameInput::Diary => char("P"),

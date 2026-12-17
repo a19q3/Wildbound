@@ -1133,8 +1133,6 @@ impl Show {
         }
     }
 
-    fn toggle_trade(&mut self) { self.trade(!self.trade); }
-
     fn toggle_map(&mut self) { self.map(!self.map) }
 
     fn toggle_social(&mut self) { self.social(!self.social); }
@@ -1610,10 +1608,9 @@ impl Hud {
                 self.show.prompt_dialog = Some(prompt_dialog);
             }
 
-            if (client.pending_trade().is_some() && !self.show.trade)
-                || (client.pending_trade().is_none() && self.show.trade)
-            {
-                self.show.toggle_trade();
+            let trading = client.native_trade_available() && client.is_trading();
+            if self.show.trade != trading {
+                self.show.trade(trading);
             }
 
             //self.input = client.read_storage::<comp::ControllerInputs>();

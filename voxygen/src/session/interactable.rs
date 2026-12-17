@@ -269,7 +269,8 @@ pub(super) fn get_interactables(
                 // Interaction using [`GameInput::Trade`]
                 // TODO: Remove this once we have a better way do determine whether an entity
                 // can be traded with not based on alignment.
-                let trade = (!is_downed
+                let trade = (client.native_trade_available()
+                    && !is_downed
                     && alignment.is_some_and(|alignment| match alignment {
                         Alignment::Npc => true,
                         Alignment::Owned(other_uid) => other_uid == uid || player_uid == *other_uid,

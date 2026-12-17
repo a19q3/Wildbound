@@ -1402,7 +1402,7 @@ impl Client {
     }
 
     pub fn perform_trade_action(&mut self, action: TradeAction) {
-        if let Some((id, _, _)) = self.pending_trade {
+        if self.native_trade_available() && let Some((id, _, _)) = self.pending_trade {
             if let TradeAction::Decline = action {
                 self.pending_trade.take();
             }
@@ -1764,9 +1764,16 @@ impl Client {
         &self.pending_trade
     }
 
+    // The profile is checked at admission. The first terrain snapshot can
+    // arrive much later, so it must not control the available interactions.
+    pub fn native_trade_available(&self) -> bool { self.server_info.orun.is_none() }
+
     pub fn is_trading(&self) -> bool { self.pending_trade.is_some() }
 
     pub fn send_invite(&mut self, invitee: Uid, kind: InviteKind) {
+        if kind == InviteKind::Trade && !self.native_trade_available() {
+            return;
+        }
         self.send_msg(ClientGeneral::ControlEvent(ControlEvent::InitiateInvite(
             invitee, kind,
         )))
@@ -2162,7 +2169,9 @@ impl Client {
     }
 
     pub fn request_site_economy(&mut self, id: SiteId) {
-        self.send_msg(ClientGeneral::RequestSiteInfo(id))
+        if self.native_trade_available() {
+            self.send_msg(ClientGeneral::RequestSiteInfo(id))
+        }
     }
 
     pub fn inventories(&self) -> ReadStorage<'_, comp::Inventory> { self.state.read_storage() }
@@ -2843,6 +2852,9 @@ impl Client {
         msg: ServerGeneral,
     ) -> Result<(), Error> {
         prof_span!("handle_server_in_game_msg");
+        if !self.native_trade_available() && orun::exchange_message(&msg) {
+            return Ok(());
+        }
         match msg {
             ServerGeneral::GroupUpdate(change_notification) => {
                 use comp::group::ChangeNotification::*;
@@ -2948,6 +2960,9 @@ impl Client {
                         "Received completed invite message for invite that was not in the list of \
                          pending invites"
                     )
+                }
+                if kind == InviteKind::Trade && !self.native_trade_available() {
+                    return Ok(());
                 }
                 frontend_events.push(Event::InviteComplete {
                     target,
