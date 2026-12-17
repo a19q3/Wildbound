@@ -1285,6 +1285,7 @@ pub struct Hud {
     pub(crate) trays: u8,
     tray_slide: [f64; 2],
     pub(crate) chalk: Option<common::orun::work::Tile>,
+    pub(crate) tank_turn: Option<u8>,
     pub(crate) chalk_target: Option<common::orun::work::Edit>,
     pub(crate) gallery_target: Option<common::orun::gallery::Edit>,
     to_focus: Option<Option<widget::Id>>,
@@ -1394,6 +1395,7 @@ impl Hud {
             trays: 0,
             tray_slide: [0.; 2],
             chalk: None,
+            tank_turn: None,
             chalk_target: None,
             gallery_target: None,
             to_focus: None,
@@ -1572,10 +1574,15 @@ impl Hud {
                 {
                     let binding = |input| global_state.settings.controls.get_binding(input)
                         .map(|key| key.display_string()).unwrap_or_default();
-                    orun::work_card(ui_widgets, &self.ids, &self.fonts, i18n, stock, tile,
-                        self.chalk_target.map(|edit| (edit, client.work_preview(edit))),
-                        client.crew_control(tile, self.chalk_target).0,
-                        client.orun_feedback(), binding);
+                    if let Some(turn) = self.tank_turn {
+                        let plan = self.chalk_target.map(|e|common::orun::tank::Plan::new(e.pos,turn));
+                        orun::tank_card(ui_widgets, &self.ids, &self.fonts, i18n, client, stock, plan, binding);
+                    } else {
+                        orun::work_card(ui_widgets, &self.ids, &self.fonts, i18n, stock, tile,
+                            self.chalk_target.map(|edit| (edit, client.work_preview(edit))),
+                            client.crew_control(tile, self.chalk_target).0,
+                            client.orun_feedback(), binding);
+                    }
                 } else if !self.show.map && !self.show.bag
                     && let Some(card) = client.nursery_card(self.trays)
                 {

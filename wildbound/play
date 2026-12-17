@@ -72,6 +72,24 @@ page = Path("wildbound/routes.html").read_text()
 print(out / "index.html")
 REPORT
     ;;
+ tank)
+    : "${ORUN_TEST_DATABASE:?Use a disposable local database named wildbound_test...}"
+    unset ORUN_DATABASE ORUN_HOST_ID ORUN_GUEST_IDS ORUN_TEST_DROP_GUEST
+    export ORUN_TANK_DIR="$PWD/target/orun-evidence/orun/tank"
+    export WGPU_BACKEND=vulkan
+    cargo test --locked -p wildbound-server --lib orun::crossing::tank::two_heights_and_an_unconnected_port \
+      -- --exact --ignored --nocapture
+    cargo test --locked -p wildbound-voxygen --no-default-features --features simd,singleplayer,shaderc-from-source \
+      --lib scene::lod::survey::gallery::photograph_tanks -- --exact --ignored --nocapture
+    python3 - "$ORUN_TANK_DIR" <<'REPORT'
+from pathlib import Path
+import sys
+out = Path(sys.argv[1])
+page = Path("wildbound/tank.html").read_text()
+(out / "index.html").write_text(page.replace("__TRIALS__", (out / "balance.json").read_text()))
+print(out / "index.html")
+REPORT
+    ;;
  crew)
     : "${ORUN_TEST_DATABASE:?Use a disposable local database named wildbound_test...}"
     unset ORUN_DATABASE ORUN_HOST_ID ORUN_GUEST_IDS ORUN_TEST_DROP_GUEST
@@ -185,5 +203,5 @@ RON
       printf '(graphics: (terrain_view_distance: 5, entity_view_distance: 5))\n' >"$cfg"
     fi
     exec "$bin/wildbound" --server 127.0.0.1:24114 ;;
- *) echo 'Usage: wildbound/play {build|probe|walk|relief|inlet|family|gallery|plate|dew|nursery|ecology|colony|watershed [seed]|startup|crossing|work|chalk|recovery|routes|crew|account|solo|server|host|visitor}' >&2; exit 2 ;;
+ *) echo 'Usage: wildbound/play {build|probe|walk|relief|inlet|family|gallery|plate|dew|nursery|ecology|colony|watershed [seed]|startup|crossing|work|chalk|recovery|routes|tank|crew|account|solo|server|host|visitor}' >&2; exit 2 ;;
 esac

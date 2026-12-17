@@ -4,6 +4,7 @@ pub(super) mod dew;
 mod ecology;
 mod pump;
 mod works;
+mod tank;
 mod crew;
 use common::{
     orun::{
@@ -23,6 +24,12 @@ pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + S
 // Only outcomes with a durable room decision belong here. Preflight
 // refusals such as an occupied target may be retried after moving.
 const RECEIPTS: &[(&str, Outcome)] = &[
+    ("tank_built", Outcome::TankBuilt),
+    ("tank_lifted", Outcome::TankLifted),
+    ("tank_filled", Outcome::TankFilled),
+    ("tank_watered", Outcome::TankWatered),
+    ("tank_drained", Outcome::TankDrained),
+    ("tank_packed", Outcome::TankPacked),
     ("ordered", Outcome::Ordered),
     ("store_full", Outcome::StoreFull),
     ("felled", Outcome::Felled),
@@ -79,7 +86,8 @@ fn snapshot(db: &mut impl GenericClient, id: &str) -> Result<Snapshot> {
       EXISTS(SELECT FROM orun_plank WHERE campaign=$1),
       j.carried, j.watered, j.spilled,
       COALESCE((SELECT openings FROM orun_gallery WHERE campaign=$1),0),
-      COALESCE((SELECT quantity FROM orun_stock WHERE campaign=$1 AND item='fill'),0),r.yard
+      COALESCE((SELECT quantity FROM orun_stock WHERE campaign=$1 AND item='fill'),0),r.yard,
+      (SELECT balance FROM orun_tanks WHERE campaign=$1 AND NOT packed)
       FROM orun_rooms r LEFT JOIN orun_jug j USING (campaign) WHERE campaign=$1",
         &[&id, &TREE_ID],
     )?;
@@ -90,6 +98,7 @@ fn snapshot(db: &mut impl GenericClient, id: &str) -> Result<Snapshot> {
         logs: row.get(3),
         fill: row.get(11),
         yard: crew::read(row.get(12))?,
+        tank: tank::read(row.get(13))?,
         diverted: row.get(4),
         crop_flow: row.get(5),
         planked: row.get(6),
@@ -101,6 +110,29 @@ fn snapshot(db: &mut impl GenericClient, id: &str) -> Result<Snapshot> {
         },
         route_mm: None,
     })
+}
+
+fn save_jug(
+    tx: &mut postgres::Transaction<'_>,
+    id: &str,
+    revision: i64,
+    j: jug::Jug,
+) -> Result<()> {
+    tx.execute(
+        "INSERT INTO orun_jug(campaign,revision,remaining,carried,watered,spilled)
+        VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(campaign) DO UPDATE SET
+        revision=excluded.revision,remaining=excluded.remaining,carried=excluded.carried,
+        watered=excluded.watered,spilled=excluded.spilled",
+        &[
+            &id,
+            &revision,
+            &j.remaining(),
+            &j.carried,
+            &j.watered,
+            &j.spilled,
+        ],
+    )?;
+    Ok(())
 }
 
 fn record_edit(
@@ -440,6 +472,10 @@ impl Ledger {
                     .find_map(|&(name, outcome)| (name == result).then_some(outcome))
                     .ok_or("invalid saved receipt")?;
             }
+        } else if matches!(request.intent, Intent::Tank { .. }) {
+            ack.outcome = if actor != owner { Outcome::HostOnly }
+                else if let Some(reason) = denial { reason }
+                else { tank::act(&mut tx, id, actor_id, request, &mut ack, self.builder.is_some(), self.dew.cistern.is_some())? };
         } else if matches!(request.intent, Intent::Crew { .. }) {
             ack.outcome = crew::order(&mut tx, id, actor_id, owner, request, denial, &mut ack)?;
         } else if matches!(request.intent, Intent::Work(_)) && request.expected != current {
@@ -465,6 +501,10 @@ impl Ledger {
             let transfer = reserve.change(request.intent);
             let mut bill = (0, 0);
             let change = match request.intent {
+                Intent::Work(e) if previous.tank.is_some_and(|t| t.plan.holds(e.pos)) => {
+                    ack.outcome = Outcome::Reserved;
+                    None
+                },
                 Intent::Work(e) if previous.yard.is_some_and(|y| y.held(e.pos)) => {
                     ack.outcome = Outcome::Stale;
                     None
@@ -526,7 +566,7 @@ impl Ledger {
                 let transfer_chunk;
                 let renewed_chunks;
                 let chunks = match request.intent {
-                    Intent::Crew { .. } => unreachable!(),
+                    Intent::Crew { .. } | Intent::Tank { .. } => unreachable!(),
                     Intent::Work(edit) => {
                         works::commit(&mut tx, id, edit, ack.revision, bill)?;
                         if actor != owner {
@@ -553,22 +593,7 @@ impl Ledger {
                     },
                     Intent::DrawWater | Intent::WaterHerbs | Intent::Spill => {
                         let (next, _) = transfer.ok_or("invalid hand watering transition")?;
-                        tx.execute(
-                            "INSERT INTO \
-                             orun_jug(campaign,revision,remaining,carried,watered,spilled)
-                             VALUES($1,$2,$3,$4,$5,$6)
-                             ON CONFLICT(campaign) DO UPDATE SET revision=excluded.revision,
-                             remaining=excluded.remaining, carried=excluded.carried,
-                             watered=excluded.watered, spilled=excluded.spilled",
-                            &[
-                                id,
-                                &ack.revision,
-                                &next.remaining(),
-                                &next.carried,
-                                &next.watered,
-                                &next.spilled,
-                            ],
-                        )?;
+                        save_jug(&mut tx,id,ack.revision,next)?;
                         if renew {
                             renewed_chunks = [terrace::pool_key(),arch::key()];
                             &renewed_chunks[..]
@@ -671,7 +696,7 @@ impl Ledger {
         }
         tx.commit()?;
         if !ack.replay && matches!(ack.outcome,
-            Outcome::Excavated | Outcome::Packed | Outcome::Founded | Outcome::Decked | Outcome::Reclaimed |
+            Outcome::TankBuilt | Outcome::TankPacked | Outcome::Excavated | Outcome::Packed | Outcome::Founded | Outcome::Decked | Outcome::Reclaimed |
             Outcome::Felled | Outcome::Fitted | Outcome::Salvaged | Outcome::Dug | Outcome::Backfilled |
             Outcome::Opened | Outcome::Closed)
         {

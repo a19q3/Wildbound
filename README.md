@@ -103,9 +103,11 @@ With the chalk out, the host can press **E** on open ground in dig mode to call 
 
 Run [the construction recovery test](wildbound/Orun.md#construction-recovery) with `./wildbound/play recovery` and a disposable test database. It compares repeated deliveries and cancellations with an uninterrupted run of the same order.
 
+Cycle past deck to build the [portable cistern](wildbound/Orun.md#portable-cistern). Raise the outlet by one metre to irrigate the upper row and place a footing beneath the inlet to keep all four units. Run `./wildbound/play tank` with a disposable test database and Vulkan to compare both elevations, the brace and a disconnected outlet.
+
 ### Room compatibility
 
-Build both ends for room protocol 19. Clients display a blocked exit and materials awaiting return, alongside the carrier route status. Existing version 6 campaigns keep their terrain, soil, animals and pending actions. On first open the room records the garden encounter and one starter pod. The exchange, plugin and site-price messages remain removed. Old keyboard and controller settings discard the retired trade binding. RTSim clears retired jobs when restoring named saves. Group invitations, equipment, crafting, NPC conversations and the campaign ledger remain available. The server CLI accepts a permanent player UUID for admin changes.
+Build both ends for room protocol 20. Clients verify the cistern footprint, water level and cleared cells alongside the existing construction and route checks. Existing version 6 campaigns keep their terrain, soil, animals and pending actions. On first open the room records the garden encounter and one starter pod. The exchange, plugin and site-price messages remain removed. Old keyboard and controller settings discard the retired trade binding. RTSim clears retired jobs when restoring named saves. Group invitations, equipment, crafting, NPC conversations and the campaign ledger remain available. The server CLI accepts a permanent player UUID for admin changes.
 
 The world profile is chosen before generation. Orun retains the native site index, routes and resource inputs. It skips the economic history that creates orders and deliveries, and loads ordinary NPC equipment without a trader stock generator. Existing background actors and their routes remain in RTSim. The native reference example checks that its own economic simulation still advances.
 

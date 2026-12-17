@@ -160,6 +160,7 @@ mod tests {
         };
         let room = Snapshot {
             yard: None,
+            tank: None,
             epoch: 1,
             revision: 10,
             felled: true,

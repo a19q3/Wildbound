@@ -8,7 +8,7 @@ use common_net::msg::orun::dew::{Action, Dew};
 fn cell(x: i32, y: i32, z: i32) -> Vec3<i32> { orun::world(Vec2::new(x, y)).with_z(orun::SEA + z) }
 
 impl Trial {
-    fn load(&mut self, key: Vec2<i32>) {
+    pub(super) fn load(&mut self, key: Vec2<i32>) {
         let mut chunk = district::generate(key, self.room.overlay()).unwrap();
         self.room.restore_plate(key, &mut chunk);
         self.state.insert_chunk(key, Arc::new(chunk));

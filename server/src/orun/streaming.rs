@@ -306,6 +306,7 @@ fn client_checks_cover_regeneration_and_detect_incomplete_native_updates() {
         };
         let state = Snapshot {
             yard: None,
+            tank: None,
             epoch: 1,
             revision: i as i64,
             fill: 0,

@@ -82,9 +82,19 @@ impl Patch {
             && self.expected() == self.digest
     }
 
-    pub fn matches(&self, chunk: &TerrainChunk) -> bool {
+    pub fn matches(&self, chunk: &TerrainChunk) -> bool { self.under(chunk, None) }
+
+    // A fitted tank can occupy excavated air. Check its own overlay
+    // separately and retain the excavation digest for dismantling.
+    pub fn under(&self, chunk: &TerrainChunk, tank: Option<common::orun::tank::Tank>) -> bool {
         let origin = self.key.cpos_to_wpos().with_z(0);
-        self.hash(|e| Some(chunk.get(e.pos - origin).ok()?.to_u32())) == Some(self.digest)
+        self.hash(|e| {
+            if e.tile == Tile::Cut && tank.is_some_and(|t| t.plan.contains(e.pos)) {
+                Some(Tile::Cut.block().to_u32())
+            } else {
+                Some(chunk.get(e.pos - origin).ok()?.to_u32())
+            }
+        }) == Some(self.digest)
     }
 }
 

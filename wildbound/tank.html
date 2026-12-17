@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="zh-Hans">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>泵房蓄水池试验 · Wildbound</title>
+<style>
+:root { color-scheme:light; --paper:#f6f3e9; --ink:#162f30; --sea:#006d66; --muted:#526760; --line:#cdd2c4; --rust:#9c4623 }
+* { box-sizing:border-box }
+body { margin:0; background:var(--paper); color:var(--ink); font:15px/1.6 system-ui,sans-serif; font-variant-numeric:tabular-nums }
+main { width:min(1140px,92%); margin:26px auto 50px }
+header,footer,.cap,.info,nav,.switch { display:flex; align-items:center; justify-content:space-between; gap:14px }
+header { border-top:3px solid var(--ink); padding:12px 0 0; font:650 12px/1.6 system-ui,sans-serif; letter-spacing:.11em; color:var(--sea) }
+h1 { font-size:clamp(26px,3.25vw,40px); letter-spacing:-.035em; margin:12px 0 4px; line-height:1.28 }
+h2 { font-size:19px; margin:0 }
+p { margin:0 }
+a { color:var(--sea); text-underline-offset:4px }
+small,footer,.cap { color:var(--muted); font-size:13px }
+nav { display:grid; grid-template-columns:repeat(4,1fr); gap:0; border-block:1px solid var(--line); margin:22px 0 }
+button { font:inherit; cursor:pointer; color:inherit; background:transparent; border:0; padding:12px 6px; font-weight:600 }
+button:hover { background:#e1e7d9 }
+button[aria-pressed=true] { color:white; background:var(--ink) }
+button:focus-visible,a:focus-visible { outline:3px solid #bd642d; outline-offset:2px }
+.show { display:grid; grid-template-columns:minmax(0,1.7fr) minmax(312px,1fr); gap:clamp(18px,3vw,42px); align-items:start }
+figure { margin:0; min-width:0 }
+#shot { display:block; aspect-ratio:4/3; object-fit:cover; width:100% }
+.switch { justify-content:flex-start; gap:0; margin-bottom:10px }
+.switch button { padding:5px 16px; font-size:14px; border-bottom:2px solid var(--line) }
+.switch button[aria-pressed=true] { background:none; border-color:var(--sea); color:var(--sea) }
+.cap { margin-top:9px; align-items:baseline; flex-wrap:wrap; gap:6px }
+.info { border-bottom:1px solid var(--line); padding:0 0 9px }
+#feed { color:var(--sea); font-size:13px }
+#result { font-size:25px; font-weight:650; margin:13px 0 5px }
+#why { min-height:50px; color:var(--muted) }
+dl { display:grid; grid-template-columns:1fr 1fr; margin:16px 0 20px; border-top:1px solid var(--line); gap:0 14px }
+dl div { border-bottom:1px solid var(--line); padding:9px 0 10px }
+dt { color:var(--muted); font-size:13px }
+dd { margin:0; font-weight:600; font-size:20px }
+#units { height:14px; display:flex; gap:4px; margin:13px 0 8px }
+#units i { flex:1 }
+.use { background:#007a73 }
+.drain { background:#7893aa }
+.spill { background:repeating-linear-gradient(120deg,#b95e33 0 5px,#e7a177 5px 8px) }
+.keys { display:flex; gap:14px; flex-wrap:wrap; font-size:13px }
+.keys i { display:inline-block; width:10px; height:10px; margin-right:5px }
+#stock { padding:12px 0; margin-top:16px; border-block:1px solid var(--line); color:var(--sea); font-weight:600 }
+footer { align-items:baseline; margin-top:26px; border-top:1px solid var(--line); padding-top:16px }
+footer p { max-width:820px }
+footer a { white-space:nowrap }
+@media(max-width:820px) {
+  main { margin-top:16px }
+  .show { grid-template-columns:1fr }
+  nav { grid-template-columns:repeat(2,1fr); margin:16px 0 12px }
+  footer { display:grid }
+  #why { min-height:0 }
+  #shot { aspect-ratio:4/3 }
+  .switch button { flex:1; padding-inline:0 }
+}
+</style>
+<main>
+<header><span>WILDBOUND　/　ORUN</span><span>泵房 A　·　试验 01</span></header>
+<h1>抬高一米，水能多浇几排？</h1>
+<p>池体配方固定为 1 根木材、2 份土和 1 个铜弯头。分两趟从芦苇池提 4 份水，观察开阀后的两排草药。</p>
+<nav aria-label="试验组别">
+<button>低位 · 单座</button><button>高位 · 单座</button><button>高位 · 加固</button><button>反向 · 断开</button>
+</nav>
+<div class="show">
+<figure>
+<div class="switch" role="group" aria-label="查看画面">
+<button>注水后</button><button>开阀后</button><button>低位放样</button>
+</div>
+<a id="full" title="打开原图"><img id="shot" alt=""></a>
+<figcaption class="cap"><span id="caption"></span><span>Voxygen　·　离线渲染</span></figcaption>
+</figure>
+<section aria-live="polite">
+<div class="info"><h2 id="where"></h2><span id="feed"></span></div>
+<div id="result"></div>
+<p id="why"></p>
+<dl>
+<div><dt>有效水头</dt><dd id="head"></dd></div>
+<div><dt>每座峰值负载</dt><dd id="load"></dd></div>
+<div><dt>入池留存 / 设计容量</dt><dd id="stored"></dd></div>
+<div><dt>开阀后剩余</dt><dd id="rem"></dd></div>
+</dl>
+<h2 id="read"></h2>
+<div id="units" aria-hidden="true"></div>
+<div class="keys">
+<span><i class="use"></i>浇灌 <b id="use"></b></span>
+<span><i class="drain"></i>排出 <b id="drain"></b></span>
+<span><i class="spill"></i>溢流 <b id="spill"></b></span>
+</div>
+<p id="stock"></p>
+</section>
+</div>
+<footer><p>每组由两个自动客户端连接同一房间。切换组别可用相同视角比较水位和湿土。平台土料单独核算，普通高台用 16 份，加固高台用 17 份。每组都经过卸载、重启、排空、拆除、原址重建和旧回执重试。</p><a href="balance.json">查看原始水量账 ↗</a></footer>
+</main>
+<script>
+const trials = __TRIALS__
+const names = ['low','high','brace','off']
+const reasons = [
+  '出水口只够到低排。单个支座达到承重上限，第四份水从进水口溢出。',
+  '抬高后能供到上排。单个支座仍然只能安全存下三份水。',
+  '进水口下的支脚分担重量。第四份水留在池中，浇完后还有两份。',
+  '原地转半圈后，出水口与铜接头错开。池里有水，两排地都保持干燥。'
+]
+const get = id => document.getElementById(id)
+const set = (id,text) => {get(id).textContent = text}
+const groups = Array.from(document.querySelectorAll('nav button'))
+const views = Array.from(document.querySelectorAll('.switch button'))
+let group = 0, frame = 0
+function render() {
+  const t = trials[group], e = t.empty, input = e.lifted + e.pumped
+  const out = e.drained + e.spill + e.used
+  groups.forEach((button,i)=>button.setAttribute('aria-pressed', i === group))
+  views.forEach((button,i)=>button.setAttribute('aria-pressed', i === frame))
+  const file = [names[group]+'.png',names[group]+'-bed.png','plan.png'][frame]
+  const port = t.connected ? '蓝绿色出口接通铜接头。' : '出水口落在远侧，与近侧铜接头错开。'
+  const fill = t.full.braced ? '加固后进水口保持橙色。' : '进水口变红，支座已满载。'
+  const label = [port+fill,'深色土壤表示已经浇灌。','共用低位示例。蓝口出水，橙口进水，白框是操作位。'][frame]
+  get('full').href = get('shot').src = file
+  get('shot').alt = frame === 2 ? label : groups[group].textContent + '，' + views[frame].textContent + '。' + label
+  set('caption',label)
+  set('where', '池底 '+t.elevation+' 米 · '+(t.full.braced?'双座':'单座'))
+  set('feed', t.connected?'已接入泵房':'出水口断开')
+  set('result','浇到 '+t.rows+' / 2 排草药')
+  set('why',reasons[group])
+  set('head', t.connected ? t.head+' 米' : '无供水')
+  set('load',t.peak_load+' / 5')
+  set('stored',t.full.water+' / 4')
+  set('rem',t.after.water+' 份')
+  set('read','提水 '+input+' 份 · 结余 '+(input-out)+' 份')
+  get('units').replaceChildren()
+  for (const [key,n] of [['use',e.used],['drain',e.drained],['spill',e.spill]]) {
+    set(key,n)
+    for (let i=0;i<n;i++) {
+      const mark = document.createElement('i')
+      mark.className = key
+      get('units').append(mark)
+    }
+  }
+  set('stock','拆除后收回 '+t.returned_logs+' 根木材、'+t.returned_soil+' 份土')
+}
+groups.forEach((button,i)=>button.onclick=()=>{ group=i; if(frame===2) frame=0; render() })
+views.forEach((button,i)=>button.onclick=()=>{ frame=i; render() })
+render()
+</script>
+</html>

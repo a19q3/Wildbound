@@ -20,6 +20,17 @@ pub(super) fn label(feedback: Feedback) -> &'static str {
 
 fn outcome(result: Outcome, replay: bool) -> &'static str {
     match result {
+        Outcome::TankBuilt => "orun-tank-built",
+        Outcome::TankLifted => "orun-tank-lifted",
+        Outcome::TankFilled => "orun-tank-filled",
+        Outcome::TankWatered => "orun-tank-watered",
+        Outcome::TankDrained => "orun-tank-drained",
+        Outcome::TankPacked => "orun-tank-packed",
+        Outcome::TankNotEmpty => "orun-tank-not-empty",
+        Outcome::NoHead => "orun-tank-head",
+        Outcome::TankOffline => "orun-tank-offline",
+        Outcome::TankEmpty => "orun-tank-empty",
+        Outcome::TankFull => "orun-tank-full",
         Outcome::Ordered => "orun-crew-done",
         Outcome::OutsideYard => "orun-crew-limits",
         Outcome::Reserved => "orun-crew-reserved",
@@ -321,7 +332,8 @@ pub(super) fn dew_hint(
         Offer => "orun-dew-trust",
         _ if near && !d.working => "orun-dew-assign",
         _ if d.owner.is_some() && !d.working && d.action != Home => "orun-dew-stopped",
-        Pour if d.cistern.is_some_and(|n| n < common_net::msg::orun::dew::CAPACITY)
+        Pour if (d.cistern.is_some_and(|n| n < common_net::msg::orun::dew::CAPACITY)
+            || stock.tank.is_some_and(|t| t.needs_pump()))
             && stock.jug.carried + stock.jug.watered == common::orun::jug::ROWS => "orun-cistern-fill",
         Pour if stock.jug.carried + stock.jug.watered == common::orun::jug::ROWS => {
             if stock.jug.carried > 0 {
@@ -331,7 +343,7 @@ pub(super) fn dew_hint(
             }
         },
         _ if near && d.working => "orun-dew-pause",
-        Home if d.working && d.cistern.is_none() => "orun-cistern-guide",
+        Home if d.working && d.cistern.is_none() && stock.tank.is_none() => "orun-cistern-guide",
         Home if d.working => "orun-dew-duty",
         Home => "orun-dew-idle",
         Sulk => "orun-dew-spill",
@@ -549,5 +561,118 @@ pub(super) fn nest_card(
         Text::new(&s).font_id(fonts.cyri.conrod_id).font_size(fonts.cyri.scale(size))
             .color(colour).mid_top_with_margin_on(anchor, y)
             .graphics_for(anchor).set(id, ui);
+    }
+}
+
+pub(super) fn tank_card(
+    ui: &mut UiCell<'_>,
+    ids: &super::Ids,
+    fonts: &super::Fonts,
+    i18n: &i18n::Localization,
+    client: &client::Client,
+    room: common::orun::Snapshot,
+    aim: Option<common::orun::tank::Plan>,
+    key: impl Fn(super::GameInput) -> String,
+) {
+    use super::GameInput;
+    use common::orun::{
+        local,
+        tank::{Tank, BEARING},
+    };
+    let t = room.tank;
+    let plan = t.map(|t| t.plan).or(aim);
+    let preview = if t.is_some() {
+        None
+    } else {
+        aim.map(|p| client.tank_preview(p))
+    };
+    let pos = plan.map(|p| local(p.outlet.xy())).unwrap_or_default();
+    let braced = t.map_or_else(|| plan.is_some_and(|p| client.tank_braced(p)), |t| t.braced);
+    let args = i18n::fluent_args! {
+        "apply" => key(GameInput::Primary), "cycle" => key(GameInput::Secondary),
+        "turn" => key(GameInput::Roll), "use" => key(GameInput::Interact), "sneak" => key(GameInput::Sneak),
+        "soil" => room.fill, "logs" => room.logs, "east" => pos.x, "south" => pos.y,
+        "head" => plan.map_or(0, |p|p.head()), "rows" => i32::from(plan.map_or(0,|p|p.rows())),
+        "load" => i32::from(t.map_or(if braced { 1 } else { 2 }, Tank::load)),
+        "limit" => if braced { 4 } else { 3 },
+        "water" => i32::from(t.map_or(0, |t|t.water)), "can" => i32::from(t.map_or(0, |t|t.can)),
+        "used" => t.map_or(0, |t|t.used) as i64, "spill" => t.map_or(0, |t|t.spill) as i64,
+        "drained" => t.map_or(0, |t|t.drained) as i64,
+    };
+    let msg = |s| i18n.get_msg_ctx(s, &args).to_string();
+    let error = preview.and_then(Result::err);
+    let title = msg(if t.is_some() {
+        "orun-tank-level"
+    } else {
+        "orun-tank-bill"
+    });
+    let port = msg(match plan {
+        None => "orun-chalk-aim",
+        Some(p) if p.connected() => "orun-tank-connected",
+        _ => "orun-tank-socket",
+    });
+    let support = msg(if t.is_some_and(|t| t.load() >= BEARING) {
+        "orun-tank-creak"
+    } else if t.is_some() {
+        "orun-tank-meter"
+    } else {
+        "orun-tank-bearing"
+    });
+    let hint = msg(if t.is_none() {
+        "orun-tank-place"
+    } else if client.at_pool() {
+        "orun-tank-spring"
+    } else {
+        "orun-tank-service"
+    });
+    let detail = msg(if t.is_none() {
+        "orun-tank-legend"
+    } else {
+        "orun-tank-salvage"
+    });
+    let reply = if let Some(reason) = error {
+        msg(outcome(reason, false))
+    } else if let Some(f) = client.orun_feedback() {
+        match f {
+            Feedback::HostAway(seconds) => i18n
+                .get_msg_ctx(label(f), &i18n::fluent_args! {"seconds"=>seconds})
+                .to_string(),
+            _ => msg(label(f)),
+        }
+    } else if t.is_some() {
+        msg("orun-tank-totals")
+    } else {
+        msg("orun-tank-stock")
+    };
+    let ink = Color::Rgba(0.12, 0.20, 0.22, 1.);
+    let accent = if error.is_some() || t.is_some_and(|t| t.load() >= BEARING) {
+        Color::Rgba(0.62, 0.21, 0.12, 1.)
+    } else {
+        Color::Rgba(0.03, 0.38, 0.33, 1.)
+    };
+    Rectangle::fill([496., 155.])
+        .rgba(0.96, 0.92, 0.81, 0.98)
+        .mid_top_with_margin_on(ui.window, 24.)
+        .set(ids.orchard_paper, ui);
+    Rectangle::fill([5., 155.])
+        .color(accent)
+        .top_left_of(ids.orchard_paper)
+        .graphics_for(ids.orchard_paper)
+        .set(ids.orchard_tab, ui);
+    for (id, line, y, size, color) in [
+        (ids.orchard_stock, title, 7., 16, ink),
+        (ids.orchard_route, port, 33., 14, ink),
+        (ids.orchard_water, support, 56., 14, accent),
+        (ids.orchard_prompt, hint, 81., 14, ink),
+        (ids.pump_action, detail, 104., 13, ink),
+        (ids.orchard_feedback, reply, 130., 13, accent),
+    ] {
+        Text::new(&line)
+            .font_id(fonts.cyri.conrod_id)
+            .font_size(fonts.cyri.scale(size))
+            .color(color)
+            .top_left_with_margins_on(ids.orchard_paper, y, 16.)
+            .graphics_for(ids.orchard_paper)
+            .set(id, ui);
     }
 }

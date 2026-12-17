@@ -119,6 +119,7 @@ pub struct Scene {
     map_bounds: Vec2<f32>,
     select_pos: Option<Vec3<i32>>,
     work_mode: Option<(bool, bool)>,
+    tank_turn: Option<u8>,
     light_data: Vec<Light>,
 
     particle_mgr: ParticleMgr,
@@ -371,6 +372,7 @@ impl Scene {
             ),
             select_pos: None,
             work_mode: None,
+            tank_turn: None,
             light_data: Vec::new(),
             particle_mgr: ParticleMgr::new(renderer),
             trail_mgr: TrailMgr::default(),
@@ -426,9 +428,17 @@ impl Scene {
     pub fn set_select_pos(&mut self, pos: Option<Vec3<i32>>) {
         self.select_pos = pos;
         self.work_mode = None;
+        self.tank_turn = None;
+    }
+
+    pub fn set_tank_target(&mut self, target: Option<(common::orun::tank::Plan, bool)>) {
+        self.select_pos = target.map(|(plan, _)| plan.outlet);
+        self.tank_turn = target.map(|(plan, _)| plan.turn);
+        self.work_mode = target.map(|(_, allowed)| (true, allowed));
     }
 
     pub fn set_work_target(&mut self, target: Option<(common::orun::work::Edit, bool)>) {
+        self.tank_turn = None;
         self.select_pos = target.map(|(edit, _)| edit.pos);
         self.work_mode = target.map(|(edit, allowed)|
             (edit.tile != common::orun::work::Tile::Cut, allowed));
@@ -1065,7 +1075,7 @@ impl Scene {
             scene_data.sprite_render_distance - 20.0,
             player_mmap_ori,
             self.screen_fade,
-        ).with_work_mode(self.work_mode)]);
+        ).with_work_mode(self.work_mode, self.tank_turn)]);
         renderer.update_clouds_locals(CloudsLocals::new(proj_mat_inv, view_mat_inv));
         renderer.update_postprocess_locals(PostProcessLocals::new(proj_mat_inv, view_mat_inv));
 

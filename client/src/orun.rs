@@ -4,6 +4,7 @@
 mod invitation;
 mod care;
 mod crew;
+mod tank;
 pub use care::NurseryCard;
 mod terrain;
 use crate::{Client, joyid};
@@ -350,7 +351,10 @@ impl Client {
     }
 
     pub fn at_cistern(&self) -> bool {
-        self.orun.is_some() && self.position().is_some_and(common_net::msg::orun::dew::by_tap)
+        self.orun.is_some_and(|s| s.tank.is_none())
+            && self
+                .position()
+                .is_some_and(common_net::msg::orun::dew::by_tap)
     }
 
     pub fn at_plate(&self) -> bool {
@@ -472,7 +476,11 @@ impl Client {
                 return Err(Outcome::HostOnly);
             }
         }
-        if room.yard.is_some_and(|y| y.held(edit.pos)) { return Err(Outcome::Reserved); }
+        if room.tank.is_some_and(|t| t.plan.holds(edit.pos))
+            || room.yard.is_some_and(|y| y.held(edit.pos))
+        {
+            return Err(Outcome::Reserved);
+        }
         if !matches!(self.orun_feedback(), None | Some(Feedback::Result(_))) {
             return Err(Outcome::Busy);
         }

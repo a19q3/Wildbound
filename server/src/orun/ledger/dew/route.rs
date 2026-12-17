@@ -28,6 +28,7 @@ pub(super) struct Field<'a> {
     edits: HashMap<Cell, Block>,
     chunks: HashMap<Vec2<i32>, TerrainChunk>,
     floors: HashMap<Cell, Option<Floor>>,
+    tank: Option<orun::tank::Plan>,
 }
 
 #[derive(Clone, Copy)]
@@ -48,6 +49,7 @@ impl<'a> Field<'a> {
             edits,
             chunks: HashMap::new(),
             floors: HashMap::new(),
+            tank: None,
         }
     }
 
@@ -79,6 +81,11 @@ impl<'a> Field<'a> {
     }
 
     fn inspect(&mut self, p: Cell) -> Option<Floor> {
+        // An empty reservoir can fill mid-stride. Keep the carrier
+        // outside the basin even when its water cells are currently air.
+        if self.tank.is_some_and(|plan| plan.contains(p)) {
+            return None;
+        }
         let support = self.read(p - Vec3::unit_z())?;
         if !support.kind().is_filled() {
             return None;
@@ -360,11 +367,15 @@ impl Ledger {
         if !self.route_dirty {
             return Ok(());
         }
-        let edits = self
+        let mut edits: HashMap<_, _> = self
             .works()?
             .into_iter()
             .map(|(e, _)| (e.pos, e.tile.block()))
             .collect();
+        if let Some(t) = state.tank {
+            edits.extend(t.blocks());
+        }
+        edits.insert(orun::tank::header(), orun::tank::cap());
         let overlay = Overlay {
             felled: state.felled,
             planked: state.planked,
@@ -373,7 +384,9 @@ impl Ledger {
             jug: state.jug,
             ..Default::default()
         };
-        self.dew.redirect(&mut Field::new(loaded, overlay, edits))?;
+        let mut field = Field::new(loaded, overlay, edits);
+        field.tank = state.tank.map(|t| t.plan);
+        self.dew.redirect(&mut field)?;
         self.route_dirty = false;
         Ok(())
     }

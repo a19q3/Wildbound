@@ -99,10 +99,11 @@ pub const TIME_OVERFLOW: f64 = 300000.0;
 
 impl Globals {
     // select_pos.w in terrain-frag.glsl: 0 none, 1 normal, 2/3 dig,
-    // 4/5 build in adjacent air. Odd work codes mean blocked.
-    pub(crate) fn with_work_mode(mut self, work: Option<(bool, bool)>) -> Self {
+    // 4/5 build in adjacent air, 6..13 rotated tank. Odd work codes mean blocked.
+    pub(crate) fn with_work_mode(mut self, work: Option<(bool, bool)>, turn: Option<u8>) -> Self {
         if let Some((place, allowed)) = work {
-            self.select_pos[3] = 2 + 2 * i32::from(place) + i32::from(!allowed);
+            let code = turn.map_or(2 + 2 * i32::from(place), |n|6 + 2 * i32::from(n));
+            self.select_pos[3] = code + i32::from(!allowed);
         }
         self
     }

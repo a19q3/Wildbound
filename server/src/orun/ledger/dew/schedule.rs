@@ -211,6 +211,7 @@ mod tests {
     fn trial() -> Snapshot {
         Snapshot {
             yard: None,
+            tank: None,
             epoch: 1,
             revision: 0,
             felled: false,
@@ -223,6 +224,45 @@ mod tests {
             crop_flow: 0,
             route_mm: None,
         }
+    }
+
+    #[test]
+    fn high_outlet_charges_lift_time_and_honours_both_reservations() {
+        use common::orun::tank::{self, Plan, Tank};
+        use vek::Vec3;
+
+        let mut s = trial();
+        let high = Plan::new(tank::header() + Vec3::unit_y() + Vec3::unit_z() * 2, 0);
+        assert_eq!(high.rows(), 2);
+        s.tank = Some(Tank::new(Uuid::new_v4(), high, true));
+        let mut c = Carrier {
+            action: Pour,
+            pouch: 2,
+            owner: Some(Uuid::new_v4()),
+            learned_irrigation: true,
+            working: true,
+            ..Default::default()
+        };
+        s.jug.watered = 2;
+        for _ in 0..5 {
+            assert_eq!(c.step(&mut s, 1., false), None);
+        }
+        assert_eq!(s.tank.unwrap().water, 0);
+        assert_eq!(c.step(&mut s, 1., false), Some("store"));
+        let t = s.tank.as_mut().unwrap();
+        assert_eq!((t.pumped, t.water, c.pouch), (2, 2, 0));
+        t.can = 2;
+        t.lifted = 2;
+        assert!(t.valid() && !t.needs_pump());
+        s.jug.watered = 1;
+        s.jug.carried = 1;
+        assert_eq!(c.step(&mut s, DT, true), Some("outlet"));
+        let t = s.tank.unwrap();
+        assert_eq!((t.used, t.water, t.can), (1, 1, 2));
+        assert_eq!((s.jug.carried, s.jug.watered), (1, 1));
+        assert!(t.valid());
+        assert_eq!(c.step(&mut s, DT, true), None);
+        assert_eq!(s.tank, Some(t));
     }
 
     #[test]

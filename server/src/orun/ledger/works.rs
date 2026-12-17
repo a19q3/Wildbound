@@ -40,7 +40,7 @@ impl Ledger {
     }
 }
 
-fn installed(tx: &mut Transaction<'_>, id: &str, p: Vec3<i32>) -> Result<Option<Tile>> {
+pub(super) fn installed(tx: &mut Transaction<'_>, id: &str, p: Vec3<i32>) -> Result<Option<Tile>> {
     tx.query_opt(
         "SELECT tile FROM orun_work WHERE campaign=$1 AND x=$2 AND y=$3 AND z=$4
          ORDER BY revision DESC LIMIT 1",
@@ -122,6 +122,11 @@ pub(super) fn commit(
     revision: i64,
     delta: (i64, i64),
 ) -> Result<()> {
+    stock(tx, id, delta)?;
+    record(tx, id, edit, revision, delta)
+}
+
+pub(super) fn stock(tx: &mut Transaction<'_>, id: &str, delta: (i64, i64)) -> Result<()> {
     for (item, quantity) in [("fill", delta.0), ("log", delta.1)] {
         if quantity < 0 {
             tx.query_one(
@@ -138,7 +143,7 @@ pub(super) fn commit(
             )?;
         }
     }
-    record(tx, id, edit, revision, delta)
+    Ok(())
 }
 
 pub(super) fn record(

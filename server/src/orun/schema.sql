@@ -66,7 +66,7 @@ CREATE TABLE IF NOT EXISTS orun_receipts (
     command_id text NOT NULL,
     digest bytea NOT NULL,
     revision bigint NOT NULL,
-    result text NOT NULL CHECK (result IN ('felled','stale','opened','closed','fitted','salvaged','need_timber','filled','spilled','watered','dug','backfilled','excavated','packed','founded','decked','reclaimed','need_fill','ordered','store_full')),
+    result text NOT NULL CHECK (result IN ('felled','stale','opened','closed','fitted','salvaged','need_timber','filled','spilled','watered','dug','backfilled','excavated','packed','founded','decked','reclaimed','need_fill','ordered','store_full','tank_built','tank_lifted','tank_filled','tank_watered','tank_drained','tank_packed')),
     PRIMARY KEY (campaign, actor, command_id)
 );
 
@@ -74,9 +74,9 @@ CREATE TABLE IF NOT EXISTS orun_receipts (
 DO $$ BEGIN
     IF EXISTS (SELECT FROM pg_constraint WHERE conrelid='orun_receipts'::regclass
           AND conname='orun_receipts_result_check'
-          AND position('store_full' in pg_get_constraintdef(oid))=0) THEN
+          AND position('tank_packed' in pg_get_constraintdef(oid))=0) THEN
         ALTER TABLE orun_receipts DROP CONSTRAINT orun_receipts_result_check,
-            ADD CONSTRAINT orun_receipts_result_check CHECK (result IN ('felled','stale','opened','closed','fitted','salvaged','need_timber','filled','spilled','watered','dug','backfilled','excavated','packed','founded','decked','reclaimed','need_fill','ordered','store_full'));
+            ADD CONSTRAINT orun_receipts_result_check CHECK (result IN ('felled','stale','opened','closed','fitted','salvaged','need_timber','filled','spilled','watered','dug','backfilled','excavated','packed','founded','decked','reclaimed','need_fill','ordered','store_full','tank_built','tank_lifted','tank_filled','tank_watered','tank_drained','tank_packed'));
     END IF;
 END $$;
 
@@ -204,3 +204,17 @@ CREATE TABLE IF NOT EXISTS orun_braces (
     CHECK (installed IS NOT TRUE OR picked_up)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS orun_active_brace ON orun_braces (campaign) WHERE settled IS NULL;
+
+-- One copper kit per room. Retired units retain their final water balance.
+CREATE TABLE IF NOT EXISTS orun_tanks (
+    campaign text NOT NULL REFERENCES orun_rooms,
+    unit text NOT NULL,
+    built bigint NOT NULL,
+    revision bigint NOT NULL CHECK(revision >= built),
+    balance text NOT NULL,
+    packed boolean NOT NULL DEFAULT false,
+    PRIMARY KEY (campaign,unit),
+    FOREIGN KEY (campaign,built) REFERENCES orun_edits,
+    FOREIGN KEY (campaign,revision) REFERENCES orun_edits
+);
+CREATE UNIQUE INDEX IF NOT EXISTS orun_fitted_tank ON orun_tanks(campaign) WHERE NOT packed;

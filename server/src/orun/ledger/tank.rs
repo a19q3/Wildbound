@@ -1,0 +1,184 @@
+//! One row per physical kit deployment. Keep the final balance and the
+//! salvage revision even when the same footprint is used again.
+use super::{Command, Intent, Outcome, Receipt, Result, Uuid, record_edit, snapshot, works};
+use common::orun::{
+    tank::{Op, SOIL, TIMBER, Tank},
+    work::Tile,
+};
+use postgres::Transaction;
+use world::orun::terrace;
+
+pub(super) fn read(value: Option<&str>) -> Result<Option<Tank>> {
+    let tank = value.map(serde_json::from_str::<Tank>).transpose()?;
+    if tank.is_some_and(|t| !t.valid()) {
+        return Err("invalid tank balance or recipe".into());
+    }
+    Ok(tank)
+}
+
+pub(super) fn write(
+    tx: &mut Transaction<'_>,
+    id: &str,
+    t: Tank,
+    rev: i64,
+    packed: bool,
+) -> Result<()> {
+    if !t.valid() {
+        return Err("invalid cistern transition".into());
+    }
+    tx.query_one(
+        "UPDATE orun_tanks SET balance=$3, revision=$4, packed=$5
+        WHERE campaign=$1 AND unit=$2 AND NOT packed AND revision<$4 RETURNING built",
+        &[
+            &id,
+            &t.id.to_string(),
+            &serde_json::to_string(&t)?,
+            &rev,
+            &packed,
+        ],
+    )?;
+    touch(tx, id, rev, t.plan.keys())
+}
+
+fn touch(
+    tx: &mut Transaction<'_>,
+    id: &str,
+    rev: i64,
+    keys: impl IntoIterator<Item = vek::Vec2<i32>>,
+) -> Result<()> {
+    for key in keys {
+        tx.execute(
+            "INSERT INTO orun_chunks(campaign,x,y,revision) VALUES($1,$2,$3,$4)
+            ON CONFLICT(campaign,x,y) DO UPDATE SET revision=excluded.revision",
+            &[&id, &key.x, &key.y, &rev],
+        )?;
+    }
+    Ok(())
+}
+
+pub(super) fn act(
+    tx: &mut Transaction<'_>,
+    id: &str,
+    actor: Uuid,
+    request: Command,
+    ack: &mut Receipt,
+    timber_reserved: bool,
+    fixed: bool,
+) -> Result<Outcome> {
+    use Outcome::*;
+    let Intent::Tank { epoch, op } = request.intent else {
+        unreachable!()
+    };
+    let s = snapshot(tx, id)?;
+    if request.id.is_nil() || s.epoch != epoch || s.revision != request.expected || fixed {
+        return Ok(Stale);
+    }
+    let mut jug = s.jug;
+    let mut t = match op {
+        Op::Place(plan) => {
+            if s.tank.is_some() || !plan.valid() {
+                return Ok(Stale);
+            }
+            if s.fill < SOIL {
+                return Ok(NeedFill);
+            }
+            if s.logs - i64::from(timber_reserved) < TIMBER {
+                return Ok(NeedTimber);
+            }
+            if s.yard.is_some_and(|y| {
+                plan.cells()
+                    .any(|(p, _, _)| y.held(p) || y.held(p - vek::Vec3::unit_z()))
+                    || (-2..=1).any(|z| y.held(plan.approach() + vek::Vec3::unit_z() * z))
+            }) {
+                return Ok(Reserved);
+            }
+            let brace = works::installed(tx, id, plan.inlet() - vek::Vec3::unit_z())?
+                == Some(Tile::Footing);
+            Tank::new(request.id, plan, brace)
+        },
+        _ => match s.tank {
+            Some(t) if Some(t.id) == op.unit() => t,
+            _ => return Ok(Stale),
+        },
+    };
+    let (event, result) = match op {
+        Op::Place(_) => ("build", TankBuilt),
+        Op::Fetch(_) => {
+            if t.can != 0 || t.water >= t.limit() {
+                return Ok(TankFull);
+            }
+            t.can = 2.min(common::orun::tank::CAPACITY - t.water);
+            t.lifted += u64::from(t.can);
+            ("lift", TankLifted)
+        },
+        Op::Fill(_) => {
+            if t.can == 0 {
+                return Ok(TankEmpty);
+            }
+            t.store(t.can);
+            t.can = 0;
+            ("fill", TankFilled)
+        },
+        Op::Water(_) => {
+            if !t.plan.connected() {
+                return Ok(TankOffline);
+            }
+            if t.water == 0 {
+                return Ok(TankEmpty);
+            }
+            if t.release(&mut jug) == 0 {
+                return Ok(NoHead);
+            }
+            ("irrigate", TankWatered)
+        },
+        Op::Drain(_) => {
+            // The vent discharges one measured unit to the outside wash.
+            // It never puts that unit back into the shallows or the kit.
+            if t.water == 0 {
+                return Ok(TankEmpty);
+            }
+            t.water -= 1;
+            t.drained += 1;
+            ("drain", TankDrained)
+        },
+        Op::Pack(_) => {
+            if t.water != 0 || t.can != 0 {
+                return Ok(TankNotEmpty);
+            }
+            if !works::accepts_soil(tx, id, SOIL)? {
+                return Ok(StoreFull);
+            }
+            ("pack", TankPacked)
+        },
+    };
+    let unit = t.id.to_string();
+    let rev = record_edit(
+        tx,
+        id,
+        &actor.to_string(),
+        epoch,
+        s.revision,
+        &format!("orun.tank.{event}.{unit}"),
+        &request.id.to_string(),
+    )?;
+    if matches!(op, Op::Place(_)) {
+        works::stock(tx, id, (-SOIL, -TIMBER))?;
+        tx.execute(
+            "INSERT INTO orun_tanks(campaign,unit,built,revision,balance) VALUES($1,$2,$3,$3,$4)",
+            &[&id, &unit, &rev, &serde_json::to_string(&t)?],
+        )?;
+        touch(tx, id, rev, t.plan.keys())?;
+    } else {
+        let packed = matches!(op, Op::Pack(_));
+        write(tx, id, t, rev, packed)?;
+        if packed {
+            works::stock(tx, id, (SOIL, TIMBER))?;
+        }
+    }
+    if jug != s.jug {
+        super::save_jug(tx, id, rev, jug)?;
+        touch(tx, id, rev, [terrace::pool_key(), terrace::bed_key()])?;
+    }
+    ack.revision = rev;
+    Ok(result)
+}

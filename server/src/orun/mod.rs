@@ -4,6 +4,7 @@ mod carry;
 mod checks;
 mod crew;
 mod works;
+mod tank;
 #[cfg(test)] mod crossing;
 mod irrigation;
 mod ledger;
@@ -95,6 +96,7 @@ struct Session {
     nearest_carrier: Option<f32>,
     phase: Option<Phase>,
     published: bool,
+    retired_tank: Option<orun::tank::Plan>,
     presence_changed: Instant,
     valid_until: Instant,
     pulse: Instant,
@@ -144,6 +146,7 @@ impl Session {
             nearest_carrier: None,
             phase: None,
             published: false,
+            retired_tank: None,
             presence_changed: now,
             valid_until: now,
             pulse: now,
@@ -243,6 +246,12 @@ impl Session {
     /// same loaded blocks before the next collision/route check.
     fn project(&mut self, mut snapshot: Snapshot, state: &State, tick: u64) {
         if snapshot.revision > self.state.revision {
+            if let Some(old) = self.state.tank
+                && !snapshot.tank.is_some_and(|t| t.plan == old.plan)
+            {
+                self.retired_tank = Some(old.plan);
+            }
+            tank::project(state, self.state.tank, snapshot.tank);
             if snapshot.felled && !self.state.felled {
                 district::tree_voxels(|p, _| state.set_block(p, Block::empty()));
             }
@@ -417,6 +426,8 @@ impl Room {
             .is_some_and(|r| r.checks.iter().any(|c| c.key == key)
                 || key == world::orun_nursery::garden_key()
                 || key == world::orun_nursery::bench_key()
+                || key == orun::tank::header().xy().wpos_to_cpos()
+                || r.state.tank.is_some_and(|t| t.plan.keys().contains(&key))
                 || r.works.keys().any(|(k, _)| *k == key))
     }
 
@@ -541,6 +552,7 @@ impl Room {
     pub(crate) fn restore_plate(&self, key: vek::Vec2<i32>, chunk: &mut TerrainChunk) {
         if let Some(r) = &self.0 {
             r.restore_work(key, chunk);
+            tank::restore(key, chunk, r.state.tank);
             let shaded = r.dew.and_then(|d| d.family).is_some_and(|f| f.shaded);
             world::orun_nursery::restore(key, chunk, shaded);
         }
@@ -613,6 +625,7 @@ impl Room {
             // Replays must reach the saved receipt even after the grant is spent.
             Intent::SetPlank { fitted: true } => orun::plank_rim(),
             Intent::Work(edit) => edit.target(),
+            Intent::Tank { .. } => eye, // The operation determines the working face.
             Intent::Crew { order, .. } => match order {
                 orun::crew::Order::Pitch(p) | orun::crew::Order::Brace(p) =>
                     orun::crew::centre(p) + Vec3::unit_z() * 0.5,
@@ -639,6 +652,7 @@ impl Room {
             Some(Outcome::OutOfReach)
         } else {
             match request.intent {
+                Intent::Tank { epoch, op } => r.tank_denial(actor, epoch, op, terrain, position, keepers),
                 Intent::Crew { epoch, order } =>
                     r.order_denial(actor, epoch, order, terrain, position, keepers),
                 Intent::Work(e) if actor != r.host && !r.state.yard.is_some_and(|y|y.permits(actor,e)) =>
@@ -937,11 +951,34 @@ impl Room {
                 && !world::orun_plate::updates(r.pump.plate).chain(Session::tracks(r.pump)).all(|(p,b)| terrain.get(p).ok() == Some(&b));
         }
         let work_ready = r.works.values().all(|patch|
-            terrain.get_key_real(patch.key).is_none_or(|chunk| patch.matches(chunk)));
+            terrain.get_key_real(patch.key).is_none_or(|chunk| patch.under(chunk, r.state.tank)));
+        if let Some(old) = r.retired_tank
+            && old.cells().all(|(p, _, _)| {
+                let key = p.xy().wpos_to_cpos();
+                r.state.tank.is_some_and(|t| t.plan.contains(p))
+                    || !terrain.contains_key_real(key)
+                    || terrain.get(p).ok()
+                        == Some(
+                            &r.works
+                                .get(&(key, p.z.div_euclid(4)))
+                                .and_then(|patch| patch.tile(p))
+                                .map_or(Block::empty(), |tile| tile.block()),
+                        )
+            })
+        {
+            r.retired_tank = None;
+        }
+        let tank_ready = r.retired_tank.is_none()
+            && r.state.tank.is_none_or(|t| {
+                t.blocks().all(|(p, b)| {
+                    !terrain.contains_key_real(p.xy().wpos_to_cpos())
+                        || terrain.get(p).ok() == Some(&b)
+                })
+            });
         let shade_ready = r.dew.and_then(|d| d.family).is_none_or(|f| !f.shaded)
             || !terrain.contains_key_real(world::orun_nursery::garden_key())
             || world::orun_nursery::blind().all(|(p,b)| terrain.get(p).ok() == Some(&b));
-        r.published = shade_ready && work_ready && arch_ready && gallery_ready && !r.terrace_dirty && !r.water_dirty
+        r.published = tank_ready && shade_ready && work_ready && arch_ready && gallery_ready && !r.terrace_dirty && !r.water_dirty
             && !r.plate_dirty && !(loaded && r.dirty);
         // Publish a copy-on-write snapshot only after the native patch
         // checks above pass. The worker releases it after pathfinding.

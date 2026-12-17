@@ -45,7 +45,7 @@ pub struct Plate {
 }
 
 impl Plate {
-    pub const LIMIT: i32 = 5;
+    pub const LIMIT: i32 = common::orun::tank::BEARING as i32;
     pub fn tank(self) -> i32 { if self.full { 4 } else { 0 } }
     pub fn load(self) -> i32 { (2 + self.tank()) / if self.braced { 2 } else { 1 } }
     pub fn tilted(self) -> bool { self.load() > Self::LIMIT }

@@ -712,8 +712,20 @@ impl PlayState for SessionState {
 
             // Set break_block_pos based on currently selected block
             self.inputs.break_block_pos = if self.hud.chalk.is_some() {
-                self.scene.set_work_target(self.hud.chalk_target.map(|edit|
-                    (edit, self.client.borrow().work_preview(edit).is_ok())));
+                if let Some(turn) = self.hud.tank_turn {
+                    let client = self.client.borrow();
+                    self.scene.set_tank_target(if let Some(t) = client.orun.and_then(|s|s.tank) {
+                        Some((t.plan,true))
+                    } else {
+                        self.hud.chalk_target.map(|e| {
+                            let plan = common::orun::tank::Plan::new(e.pos, turn);
+                            (plan, client.tank_preview(plan).is_ok())
+                        })
+                    });
+                } else {
+                    self.scene.set_work_target(self.hud.chalk_target.map(|edit|
+                        (edit, self.client.borrow().work_preview(edit).is_ok())));
+                }
                 None
             } else if let Some(edit) = self.hud.gallery_target {
                 self.scene.set_select_pos(common::orun::gallery::cell(edit.index));
@@ -767,6 +779,7 @@ impl PlayState for SessionState {
                         match input {
                             GameInput::Chalk if state && controlling_char
                                 && self.client.borrow().orun.is_some() => {
+                                self.hud.tank_turn = None;
                                 self.hud.chalk = self.hud.chalk.is_none()
                                     .then_some(common::orun::work::Tile::Cut);
                             },
@@ -775,7 +788,21 @@ impl PlayState for SessionState {
                                     && self.hud.chalk.is_some() => {
                                 let tile = self.hud.chalk.unwrap();
                                 match input {
+                                    GameInput::Secondary if self.hud.tank_turn.is_some() => {
+                                        self.hud.tank_turn = None;
+                                        self.hud.chalk = Some(common::orun::work::Tile::Cut);
+                                    },
+                                    GameInput::Secondary if tile == common::orun::work::Tile::Deck => {
+                                        self.hud.tank_turn = Some(0);
+                                    },
                                     GameInput::Secondary => self.hud.chalk = Some(tile.next()),
+                                    GameInput::Roll if let Some(turn) = self.hud.tank_turn => {
+                                        self.hud.tank_turn = Some((turn + 1) % 4);
+                                    },
+                                    GameInput::Interact | GameInput::Primary if let Some(turn) = self.hud.tank_turn => {
+                                        let plan = chalk_edit(tile).map(|e|common::orun::tank::Plan::new(e.pos,turn));
+                                        self.client.borrow_mut().tank_action(plan,input==GameInput::Interact);
+                                    },
                                     GameInput::Roll => {
                                         if let Some(hit) = terrain_target {
                                             self.hud.chalk = Some(self.client.borrow()

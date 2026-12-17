@@ -319,7 +319,23 @@ void main() {
     // An empty placement cell has no fragments. Outline its working
     // faces on the adjacent solids, including the top of its support.
     float side = select_pos.w >= 4 ? 0.5 : -0.5;
-    if (select_pos.w > 0 && select_pos.xyz == floor(f_pos + f_norm * side)) {
+    ivec3 aimed = ivec3(floor(f_pos + f_norm * side)) - select_pos.xyz;
+    bool selected = aimed == ivec3(0);
+    bool intake = false;
+    bool door = false;
+    // Same local frame as the server recipe. The socket is the origin.
+    if (select_pos.w >= 6) {
+        int turn = (select_pos.w - 6) / 2;
+        ivec2 front = turn == 0 ? ivec2(0,-1) : turn == 1 ? ivec2(1,0)
+                    : turn == 2 ? ivec2(0,1) : ivec2(-1,0);
+        int x = -aimed.x * front.y + aimed.y * front.x;
+        int depth = -aimed.x * front.x - aimed.y * front.y;
+        door = depth == -1 && x == 1 && (aimed.z == -1 || aimed.z == 0);
+        intake = x == 1 && depth == 0;
+        selected = door || (x >= -1 && x <= 2 && depth >= 0 && depth < 4
+            && (aimed.z == 0 || (aimed.z == 1 && f_norm.z > 0.5)));
+    }
+    if (select_pos.w > 0 && selected) {
         if (select_pos.w == 1) {
             surf_color += (surf_color + 0.1) * 0.5;
         } else {
@@ -334,6 +350,11 @@ void main() {
             float cross_mark = blocked ? (1.0 - smoothstep(0.015, 0.045, outer - inner))
                                        * (1.0 - smoothstep(0.21, 0.25, outer)) : 0.0;
             vec3 chalk = blocked ? vec3(1.9, 0.24, 0.06) : vec3(0.06, 1.45, 1.27);
+            if (select_pos.w >= 6 && !blocked) {
+                if (door) chalk = vec3(1.5, 1.4, 0.9);
+                else if (intake) chalk = vec3(2.0, 0.72, 0.13);
+                else if (aimed.xy == ivec2(0)) chalk = vec3(0.15, 0.86, 2.0);
+            }
             surf_color = mix(surf_color, vec3(0.025, 0.07, 0.09), rim);
             surf_color = mix(surf_color, chalk, 0.10 + 0.90 * max(edge, cross_mark));
         }

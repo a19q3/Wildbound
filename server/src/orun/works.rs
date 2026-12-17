@@ -11,7 +11,6 @@ use common::{
 };
 use common_net::msg::orun::work::Patch;
 use common_state::State;
-use std::collections::{HashSet, VecDeque};
 use vek::{Vec2, Vec3};
 
 fn address(pos: Vec3<i32>) -> (Vec2<i32>, i32) { (pos.xy().wpos_to_cpos(), pos.z.div_euclid(4)) }
@@ -55,8 +54,17 @@ impl Session {
         self.footing_denial(edit, grid, feet, keepers, self.state.fill)
     }
 
-    pub(super) fn footing_denial(&self, edit: Edit, grid: &TerrainGrid, feet: Vec3<f32>,
-        keepers: &[Vec3<f32>], fill: i64) -> Option<Outcome> {
+    pub(super) fn footing_denial(
+        &self,
+        edit: Edit,
+        grid: &TerrainGrid,
+        feet: Vec3<f32>,
+        keepers: &[Vec3<f32>],
+        fill: i64,
+    ) -> Option<Outcome> {
+        if self.state.tank.is_some_and(|t| t.plan.holds(edit.pos)) {
+            return Some(Outcome::Reserved);
+        }
         if let Err(reason) = edit.check(
             grid,
             feet,
@@ -85,58 +93,10 @@ impl Session {
     }
 }
 
-// Compare walkable escapes before and after a change. Limit the search to
-// the work site. Missing chunks, liquids and head-high ledges are not exits.
 fn blocks_exit(grid: &TerrainGrid, feet: Vec3<f32>, edit: Edit) -> bool {
-    const RADIUS: i32 = 12;
-    if !feet.distance(edit.target()).is_finite() || feet.distance(edit.target()) >= RADIUS as f32 {
-        return false;
-    }
-    let start = (feet + Vec3::unit_z() * 0.05).map(|v| v.floor() as i32);
-    let pass = |changed: bool| {
-        let read = |p: Vec3<i32>| {
-            if changed && edit.pos == p {
-                return Some(edit.tile.block());
-            }
-            if !grid.contains_key_real(p.xy().wpos_to_cpos()) {
-                return None;
-            }
-            grid.get(p).ok().copied()
-        };
-        let up = Vec3::unit_z();
-        let free = |p| read(p).is_some_and(|b| !b.is_solid() && !b.kind().is_liquid());
-        let stands = |p| free(p) && free(p + up) && read(p - up).is_some_and(|b| b.is_solid());
-        if !stands(start) {
-            return false;
-        }
-        let mut queue = VecDeque::from([start]);
-        let mut seen = HashSet::from([start]);
-        while let Some(p) = queue.pop_front() {
-            let delta = (p - edit.pos).map(i32::abs);
-            if delta.x.max(delta.y).max(delta.z) >= RADIUS {
-                return true;
-            }
-            for d in [
-                Vec3::unit_x(),
-                -Vec3::unit_x(),
-                Vec3::unit_y(),
-                -Vec3::unit_y(),
-            ] {
-                for rise in [0, 1, -1] {
-                    let q = p + d + up * rise;
-                    if !seen.contains(&q)
-                        && stands(q)
-                        && (rise == 0 || free(if rise > 0 { p } else { q } + up * 2))
-                    {
-                        seen.insert(q);
-                        queue.push_back(q);
-                    }
-                }
-            }
-        }
-        false
-    };
-    !pass(true) && pass(false)
+    work::blocks_exit(grid, feet, edit.pos, |p| {
+        (p == edit.pos).then(|| edit.tile.block())
+    })
 }
 
 #[cfg(test)]

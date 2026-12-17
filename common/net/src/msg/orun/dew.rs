@@ -77,7 +77,7 @@ pub struct Talk {
     pub care: Option<super::nursery::Care>,
 }
 
-pub const CAPACITY: u8 = 4;
+pub use common::orun::tank::CAPACITY;
 
 pub fn tap() -> Vec3<f32> { common::orun::feet(Vec3::new(117, 402, 24)) + Vec3::unit_z() * 0.3 }
 

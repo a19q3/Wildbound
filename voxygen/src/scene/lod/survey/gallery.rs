@@ -78,7 +78,7 @@ type View = (
     Option<common_net::msg::orun::pump::Plate>,
 );
 fn capture(dir: &Path, key: Vec2<i32>, focus: Vec3<f32>, views: &[View]) {
-    study(dir, key, focus, views, &[], &[], &[], None);
+    study(dir, key, focus, views, &[], &[], &[], None, &[]);
 }
 
 use common_net::msg::orun::{
@@ -110,7 +110,7 @@ fn photograph_colony() {
             (name, 0, false, eye, at, Some(pulse.plate))
         })
         .collect::<Vec<_>>();
-    study(dir, world::orun_plate::key(), origin, &views, &[], &samples, &[], None);
+    study(dir, world::orun_plate::key(), origin, &views, &[], &samples, &[], None, &[]);
 }
 
 #[test]
@@ -238,6 +238,7 @@ fn photograph_dewgullet() {
         &[],
         &[],
         None,
+        &[],
     );
 }
 
@@ -269,7 +270,7 @@ fn photograph_work() {
         "06-deck", "07-bearing", "08-remove", "09-recover", "10-cleared",
     ].map(|name| (name, 0, false, Vec3::new(-2.75, -1.85, 3.85),
         Vec3::new(0.5, -0.36, 0.30), None));
-    study(dir, origin.xy().wpos_to_cpos(), origin.as_(), &views, &[], &[], &steps, None);
+    study(dir, origin.xy().wpos_to_cpos(), origin.as_(), &views, &[], &[], &steps, None, &[]);
 }
 
 #[test]
@@ -306,7 +307,7 @@ fn photograph_nursery() {
         if i == 3 { ground.jug.watered = 2; }
         frames.push(StudyFrame { edits: vec![], animal: family[i], focus, ground, hour: 5.99 * 3600. });
     }
-    study(dir, world::orun_nursery::bench_key(), anchor, &views, &frames, &[], &[], None);
+    study(dir, world::orun_nursery::bench_key(), anchor, &views, &frames, &[], &[], None, &[]);
 }
 
 type CrewTrace = (Vec<common::orun::Snapshot>, [common::orun::work::Edit; 4]);
@@ -341,7 +342,7 @@ fn photograph_crew() {
         };
         views.push((name, 0, false, eye, look, None));
     }
-    study(dir, yard(0).source.xy().wpos_to_cpos(), anchor, &views, &[], &[], &[], Some(&trace));
+    study(dir, yard(0).source.xy().wpos_to_cpos(), anchor, &views, &[], &[], &[], Some(&trace), &[]);
 }
 
 #[test]
@@ -380,7 +381,59 @@ fn photograph_routes() {
             ..Default::default() };
         frames.push(StudyFrame { animal, edits, focus, ground, hour: 10. * 3600. });
     }
-    study(dir, district::arch::key(), frames[0].focus, &views, &frames, &[], &[], None);
+    study(dir, district::arch::key(), frames[0].focus, &views, &frames, &[], &[], None, &[]);
+}
+
+type TankFrame = (
+    common::orun::Snapshot,
+    Vec<common::orun::work::Edit>,
+    Option<common::orun::tank::Plan>,
+);
+
+#[test]
+#[ignore = "requires Vulkan and the two-peer tank trials"]
+fn photograph_tanks() {
+    let output = std::env::var_os("ORUN_TANK_DIR").unwrap();
+    let dir = Path::new(&output);
+    let samples: Vec<TankFrame> =
+        ron::from_str(&fs::read_to_string(dir.join("frames.ron")).unwrap()).unwrap();
+    assert_eq!(samples.len(), 9);
+    let anchor = samples[0].2.unwrap().outlet;
+    let focus = anchor.as_::<f32>();
+    let mut views = vec![];
+    for (i, name) in [
+        "plan",
+        "low",
+        "low-bed",
+        "high",
+        "high-bed",
+        "brace",
+        "brace-bed",
+        "off",
+        "off-bed",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let (eye, look) = if i > 0 && i % 2 == 0 {
+            let bed = common::orun::jug::bed() - focus;
+            (bed + Vec3::new(-1.75, -3.35, 4.48), bed)
+        } else {
+            (Vec3::new(4.2, -3.85, 6.15), Vec3::new(1., 1.65, 0.68))
+        };
+        views.push((name, 0, false, eye, look, None));
+    }
+    study(
+        dir,
+        anchor.xy().wpos_to_cpos(),
+        focus,
+        &views,
+        &[],
+        &[],
+        &[],
+        None,
+        &samples,
+    );
 }
 
 fn study(
@@ -392,6 +445,7 @@ fn study(
     colonies: &[Pulse],
     work: &[WorkStep],
     crew: Option<&CrewTrace>,
+    tanks: &[TankFrame],
 ) {
     fs::create_dir_all(dir).unwrap();
     let (_events, _runtime, mut renderer, mut data) = studio();
@@ -412,12 +466,13 @@ fn study(
     let mut family = crate::scene::dewgullet::FamilyFigures::default();
     for (i, &(name, mask, diverted, eye, look, plate)) in views.iter().enumerate() {
         let frame = animals.get(i);
+        let basin = tanks.get(i);
         let (key, focus) = frame
             .map(|f| (f.focus.xy().as_::<i32>().wpos_to_cpos(), f.focus))
             .unwrap_or((key, focus));
         // Player trails are separate campaigns. Never carry a previous
         // campaign's changes across frames that share the arch chunk.
-        if loaded != Some(key) || frame.is_some_and(|f| !f.edits.is_empty()) {
+        if loaded != Some(key) || basin.is_some() || frame.is_some_and(|f| !f.edits.is_empty()) {
             for y in -2..=2 {
                 for x in -2..=2 {
                     let k = key + Vec2::new(x, y);
@@ -460,7 +515,8 @@ fn study(
             assert_eq!(colony.visible().count(),6);
         }
         let overlay = frame.map(|f| f.ground).unwrap_or(Overlay {
-            felled: !work.is_empty() || crew.is_some(),
+            felled: !work.is_empty() || crew.is_some() || basin.is_some(),
+            jug: basin.map(|b| b.0.jug).unwrap_or_default(),
             gallery: mask,
             diverted,
             ..Overlay::default()
@@ -500,6 +556,18 @@ fn study(
                 }
             }
         }
+        if let Some((room, edits, _)) = basin {
+            use common::orun::tank;
+            grid.set(tank::header(), tank::cap()).unwrap();
+            for edit in edits {
+                grid.set(edit.pos, edit.tile.block()).unwrap();
+            }
+            if let Some(t) = room.tank {
+                for (pos, block) in t.blocks() {
+                    grid.set(pos, block).unwrap();
+                }
+            }
+        }
         let mut builder = crate::scene::dewgullet::Builder::default();
         if let Some((samples, edits)) = crew {
             for edit in &edits[..2 + i.saturating_sub(3)] {
@@ -519,6 +587,7 @@ fn study(
             shadows = 1;
         }
         let target = work.get(i);
+        let preview = basin.and_then(|b| b.2);
         let mut models = Vec::new();
         for y in -1..=1 {
             for x in -1..=1 {
@@ -565,7 +634,7 @@ fn study(
         }
         let view = Mat4::look_at_rh(eye, look, Vec3::unit_z());
         let proj = perspective_rh_zo_general(
-            (if work.is_empty() && crew.is_none() { 68_f32 } else { 52_f32 }).to_radians(),
+            (if work.is_empty() && crew.is_none() && basin.is_none() { 68_f32 } else { 52_f32 }).to_radians(),
             size.x as f32 / size.y as f32,
             1. / FAR_PLANE,
             1. / NEAR_PLANE,
@@ -590,9 +659,10 @@ fn study(
             shadows,
             NUM_DIRECTED_LIGHTS,
             BlockKind::Air,
-            target.map(|(edit, _)| edit.pos - focus.as_::<i32>()),
+            target.map(|(edit, _)| edit.pos - focus.as_::<i32>())
+                .or_else(|| preview.map(|p| p.outlet - focus.as_::<i32>())),
             0.90,
-            if !work.is_empty() { -0.24 } else if shadows != 0 { -0.50 } else { 0.28 },
+            if !work.is_empty() || basin.is_some() { -0.24 } else if shadows != 0 { -0.50 } else { 0.28 },
             (Vec3::zero(), -1000.),
             Vec2::zero(),
             0.5,
@@ -600,8 +670,11 @@ fn study(
             0.,
             0.,
             1.,
-        ).with_work_mode(target.map(|(edit, result)|
-            (edit.tile != Tile::Cut, *result != Outcome::Bearing)))]);
+        ).with_work_mode(
+            target.map(|(edit, result)| (edit.tile != Tile::Cut, *result != Outcome::Bearing))
+                .or(preview.map(|_| (true, true))),
+            preview.map(|p| p.turn),
+        )]);
         photograph(r, &bindings, &dir.join(format!("{name}.png")), |r| {
             let mut frame = r.start_recording_frame(&bindings).unwrap().unwrap();
             frame.clear_shadows();

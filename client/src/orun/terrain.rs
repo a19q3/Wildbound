@@ -15,9 +15,12 @@ use common_net::msg::orun::work::Patch;
 const GRACE: Duration = Duration::from_millis(400);
 const RETRY: Duration = Duration::from_secs(3);
 
+mod tank;
+
 enum Probe {
     Fixed(Check),
     Work(Patch),
+    Basin(tank::Band),
 }
 
 impl Probe {
@@ -25,20 +28,22 @@ impl Probe {
         match self {
             Self::Fixed(c) => c.key,
             Self::Work(p) => p.key,
+            Self::Basin(b) => b.key,
         }
     }
 
     fn index(&self, state: &Snapshot) -> usize {
         match self {
             Self::Fixed(c) => c.layer.index(state),
-            Self::Work(_) => 0,
+            Self::Work(_) | Self::Basin(_) => 0,
         }
     }
 
-    fn matches(&self, chunk: &TerrainChunk, index: usize) -> bool {
+    fn matches(&self, chunk: &TerrainChunk, index: usize, state: &Snapshot) -> bool {
         match self {
             Self::Fixed(c) => c.matches(chunk, index),
-            Self::Work(p) => p.matches(chunk),
+            Self::Work(p) => p.under(chunk,state.tank),
+            Self::Basin(b) => b.matches(chunk),
         }
     }
 }
@@ -81,7 +86,7 @@ impl Watch {
         if self.variant == index && self.chunk.as_ptr() == Arc::as_ptr(chunk) {
             return;
         }
-        if self.check.matches(chunk, index) {
+        if self.check.matches(chunk, index,state) {
             self.retry = None;
         } else if self.retry.is_none() || self.variant != index {
             self.retry = Some(Retry {
@@ -106,6 +111,7 @@ pub(crate) struct TerrainSync {
     pub(super) refreshing: bool,
     trace: bool,
     visible: Option<Snapshot>,
+    tank: Option<orun::tank::Tank>,
 }
 
 impl TerrainSync {
@@ -139,6 +145,7 @@ impl TerrainSync {
         {
             return Err(crate::Error::OrunMismatch);
         }
+        self.watches.retain(|w|!matches!(&w.check, Probe::Basin(b) if b.retired && b.key==patch.key && b.revision<patch.revision));
         for watch in &mut self.watches {
             if let Probe::Work(old) = &watch.check
                 && (old.key, old.band) == (patch.key, patch.band)
@@ -167,6 +174,7 @@ impl TerrainSync {
         now: Instant,
         available: impl Fn(Vec2<i32>) -> bool,
     ) -> Option<Vec2<i32>> {
+        self.observe_tank(state);
         self.refreshing = false;
         let mut candidate = None;
         for w in &mut self.watches {
@@ -197,7 +205,9 @@ impl TerrainSync {
     }
 
     pub(super) fn settled(&self, state: &Snapshot) -> bool {
-        !self.watches.is_empty() && self.watches.iter().all(|w| !w.loaded() || w.matches(state))
+        self.tank == state.tank
+            && !self.watches.is_empty()
+            && self.watches.iter().all(|w| !w.loaded() || w.matches(state))
     }
 
     pub(super) fn ready(&self, layer: Layer, state: &Snapshot) -> bool {
@@ -250,6 +260,7 @@ mod tests {
     fn snapshot() -> Snapshot {
         Snapshot {
             yard: None,
+            tank: None,
             epoch: 1,
             revision: 0,
             felled: false,
@@ -273,6 +284,68 @@ mod tests {
         Watch::new(Check::build(key, layer, [vec![(p, Block::empty())], vec![
             (p, Block::air(SpriteKind::OrunTrack)),
         ]]))
+    }
+
+    #[test]
+    fn cistern_waits_for_native_water_and_dismantling_across_a_seam() {
+        use common::{
+            orun::tank::{Plan, Tank},
+            uuid::Uuid,
+        };
+        let mut grid = grid();
+        let pos = orun::world(Vec2::new(127, 384)).with_z(164);
+        let key = pos.xy().wpos_to_cpos();
+        let mut sync = TerrainSync {
+            watches: vec![watch(key, Layer::Orchard, 1)],
+            ..Default::default()
+        };
+        let mut room = snapshot();
+        let mut now = Instant::now();
+        let poll = |sync: &mut TerrainSync, grid: &TerrainGrid, room: &Snapshot, now| {
+            sync.poll(grid, room, key, 3, now, |_| true)
+        };
+        let mut t = Tank::new(Uuid::new_v4(), Plan::new(pos, 0), false);
+        let keys = t.plan.keys();
+        assert_eq!(keys.len(), 4);
+        for &k in &keys {
+            grid.insert(k, Arc::new(TerrainChunk::water(0)));
+        }
+        room.tank = Some(t);
+        room.revision = 1;
+        assert!(!sync.settled(&room));
+        poll(&mut sync, &grid, &room, now);
+        assert!(!sync.settled(&room));
+        for (p, b) in t.blocks() {
+            grid.set(p, b).unwrap();
+        }
+        poll(&mut sync, &grid, &room, now);
+        assert!(sync.settled(&room));
+
+        t.lifted = 2;
+        t.store(2);
+        room.tank = Some(t);
+        room.revision += 1;
+        assert_eq!(poll(&mut sync, &grid, &room, now), None);
+        assert!(!sync.settled(&room));
+        now += GRACE;
+        assert!(keys.contains(&poll(&mut sync, &grid, &room, now).unwrap()));
+        for (p, b) in t.blocks() {
+            grid.set(p, b).unwrap();
+        }
+        poll(&mut sync, &grid, &room, now);
+        assert!(sync.settled(&room));
+
+        room.tank = None;
+        room.revision += 3;
+        for (p, _) in t.blocks().filter(|(p, _)| *p != pos) {
+            grid.set(p, Block::empty()).unwrap();
+        }
+        poll(&mut sync, &grid, &room, now);
+        assert!(!sync.settled(&room));
+        assert_eq!(poll(&mut sync, &grid, &room, now + GRACE), Some(key));
+        grid.set(pos, Block::empty()).unwrap();
+        poll(&mut sync, &grid, &room, now + GRACE);
+        assert!(sync.settled(&room));
     }
 
     #[test]

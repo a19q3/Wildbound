@@ -48,7 +48,7 @@ pub(in crate::orun) struct Carrier {
     #[serde(default)]
     clock: schedule::Clock,
     #[serde(default)]
-    cistern: Option<u8>,
+    pub(super) cistern: Option<u8>,
 }
 
 impl Default for Carrier {
@@ -255,6 +255,7 @@ impl Carrier {
         if let Some(install) = request.install {
             // Host authority is checked under the room row lock.
             self.owner?;
+            if s.tank.is_some() { return None; }
             let result = match (install, self.cistern) {
                 (true, None) => {
                     self.cistern = Some(0);
@@ -283,16 +284,26 @@ impl Carrier {
     }
 
     fn demand(&self, s: &Snapshot) -> bool {
-        s.jug.watered + s.jug.carried < jug::ROWS || self.cistern.is_some_and(|n| n < CAPACITY)
+        s.jug.watered + s.jug.carried < jug::ROWS
+            || s.tank.is_some_and(|t| t.needs_pump())
+            || self.cistern.is_some_and(|n| n < CAPACITY)
     }
 
     // The sluice reaches only the low bed. Both automated sources leave
     // room for every unit already reserved in the keeper's hand jug.
     fn night_water(&mut self, s: &mut Snapshot) -> Option<&'static str> {
-        self.owner?;
+        if self.owner.is_none() && s.tank.is_none() {
+            return None;
+        }
         let limit = jug::ROWS - s.jug.carried;
         let lower = s.jug.watered == 0 && limit > 0 && s.diverted && s.crop_flow >= 2;
         s.jug.watered += i16::from(lower);
+        if let Some(tank) = s.tank.as_mut()
+            && tank.release(&mut s.jug) > 0
+        {
+            self.wet = MOISTURE;
+            return Some("outlet");
+        }
         let stored = self
             .cistern
             .unwrap_or(0)
@@ -317,7 +328,7 @@ impl Carrier {
         self.night = night;
         // A previously watered save must still have a first delivery.
         // Let a full garden dry before an unbonded carrier pours.
-        if (self.owner.is_some() || self.action == Pour) && s.jug.watered > 0 {
+        if (self.owner.is_some() || s.tank.is_some() || self.action == Pour) && s.jug.watered > 0 {
             self.wet = (self.wet - dt).max(0.);
             if dusk || self.wet == 0. {
                 self.wet = MOISTURE;
@@ -381,15 +392,26 @@ impl Carrier {
                 }
             },
             Sulk if self.elapsed >= 3.5 => self.start(Return),
-            Pour if self.elapsed >= 2. && self.demand(s) => {
+            Pour if self.demand(s) => {
+                // At A the carrier works the return stroke for surplus only.
+                // One additional second per unit per metre of lift.
                 let rows = (jug::ROWS - s.jug.watered - s.jug.carried).min(i16::from(self.pouch));
+                let surplus = self.pouch - rows as u8;
+                let pumped = s.tank.map_or(0, |t| surplus.min(t.pump_space()));
+                let lift = s.tank.map_or(0, |t| i32::from(pumped) * t.plan.head());
+                if self.elapsed < 2. + lift as f32 {
+                    return None;
+                }
                 if rows > 0 {
                     s.jug.watered += rows;
                     self.wet = MOISTURE;
                 }
                 // A deposit alone never resets the beds' drying clock.
-                if let Some(n) = &mut self.cistern {
-                    *n += (self.pouch - rows as u8).min(CAPACITY - *n);
+                if let Some(tank) = &mut s.tank {
+                    tank.pumped += u64::from(pumped);
+                    tank.store(pumped);
+                } else if let Some(n) = &mut self.cistern {
+                    *n += surplus.min(CAPACITY - *n);
                 }
                 if self.owner.is_none() {
                     self.symbiosis = 1;
@@ -582,17 +604,12 @@ impl Ledger {
                     &[id, &k.x, &k.y, &rev],
                 )?;
             }
+            if let Some(tank) = state.tank
+                && matches!(event,"outlet"|"store"|"pour") {
+                super::tank::write(&mut tx,id,tank,rev,false)?;
+            }
             if before != state.jug {
-                let j = state.jug;
-                tx.execute(
-                    "INSERT INTO orun_jug(campaign,revision,remaining,carried,watered,spilled)
-                    VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(campaign) DO UPDATE SET
-                    \
-                     revision=excluded.revision,remaining=excluded.remaining,carried=excluded.\
-                     carried,
-                    watered=excluded.watered,spilled=excluded.spilled",
-                    &[id, &rev, &j.remaining(), &j.carried, &j.watered, &j.spilled],
-                )?;
+                super::save_jug(&mut tx,id,rev,state.jug)?;
                 for k in [
                     terrace::pool_key(),
                     terrace::bed_key(),
@@ -623,6 +640,7 @@ mod tests {
     fn a_full_jug_cannot_be_spent_by_the_carrier() {
         let mut s = Snapshot {
             yard: None,
+            tank: None,
             epoch: 1,
             revision: 0,
             felled: true,
@@ -664,6 +682,7 @@ mod tests {
         let owner = Uuid::new_v4();
         let mut s = Snapshot {
             yard: None,
+            tank: None,
             epoch: 1,
             revision: 0,
             felled: false,

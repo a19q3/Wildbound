@@ -23,8 +23,8 @@ Start at the pump and walk northeast to the orchard. The host can work on open g
 | Default input | Chalk action |
 | --- | --- |
 | Z or right shoulder + north face button | Take out or put away the chalk |
-| Right mouse or left trigger | Cycle through dig, fill, footing and deck |
-| Middle mouse or the roll binding | Pick a palette entry without taking stock |
+| Right mouse or left trigger | Cycle through dig, fill, footing, deck and cistern |
+| Middle mouse or the roll binding | Sample a material or rotate the cistern |
 | Left mouse or right trigger | Attempt the displayed operation by hand |
 | Interact (E) | Operate the work site or issue a crew order |
 
@@ -35,6 +35,29 @@ A turquoise outline marks a locally valid working face. Orange indicates a faile
 With `ORUN_TEST_DATABASE` pointing at a disposable local database named `wildbound_test...`, run `./wildbound/play work`. Two post-admission TCP peers inspect the same native terrain, reopen the campaign and retry prior commands. The report in `target/orun-evidence/orun/work/` includes operations, receipts, the two chunks and the material balances. The test places the actors directly at the work site and exercises the room independently of login and mouse input.
 
 Run `./wildbound/play chalk` on an X11 Vulkan display to repeat the work test and render ten fixed-camera views from its receipts. Open `target/orun-evidence/orun/work/index.html` to compare each pair. Frame 07 shows the rejected attempt to dig out a loaded footing. Frame 08 should still contain both blocks. These offline views use the native Voxygen mesher and terrain shader. They omit the keeper and HUD.
+
+## Portable cistern
+
+The host can build one lined cistern before bonding with Dewgullet. It shares the copper elbow with the fixed trough at A. Empty and pack that trough first if it is already in use. The wild colony's plate tank remains separate.
+
+1. Keep one unreserved orchard log and dig two loads of soil for the lining. The level site east 120–123, south 384–387 near the pump fits the 4 × 4 pattern. Leave the work space at east 122, south 388 clear.
+2. Press **Z** and cycle four times from dig to cistern. Aim at the ground at east 121, south 387 with the default south-facing outlet. The blue outlet sits next to the copper socket. The orange inlet is one cell east. The white outline marks the service side. Middle-click to rotate. Move the aim to shift the pattern, put away the chalk to cancel or left-click to build.
+3. With the cistern tool selected, press **E** at C by the reed pool to fill the kit's two-unit can from the running spring. Return to the service side and press **E** to pour. Repeat for the second load. The room saves the can separately from the emergency jug. The inlet turns red at the bearing limit. Excess water leaves the system as measured spill.
+4. Left-click at the inlet to irrigate reachable dry rows. Each wet row costs one unit. Water already carried in the emergency jug has priority. At night the spring branch serves the lower row first, then the connected tank supplies any reachable shortfall. During the day a working Dewgullet can pump surplus at A. Lifting costs an extra second per unit per metre.
+5. Pause a working carrier so it will leave the tank empty. Pour any water left in the can, then use **Sneak + E** once per unit to drain. **Sneak + left-click** on the empty tank returns the log and two loads of soil and frees the elbow. The platform remains in place.
+
+For the raised version, pack a layer of soil across all 16 cells from north to south before building. Replace the ordinary fill at east 122, south 387 with a two-soil footing to split the load across two seats. Empty mass is two units and each unit of water adds one. Each seat can safely take five. The raised platform costs 16 soil, or 17 with the footing, in addition to the lining.
+
+| Placement | Head at the beds | Peak per seat | Stored from 4 | Rows watered | Drained | Spill |
+| --- | --- | --- | --- | --- | --- | --- |
+| 24 m | 1 m | 5 | 3 | 1 | 2 | 1 |
+| 25 m | 2 m | 5 | 3 | 2 | 1 | 1 |
+| 25 m with footing | 2 m | 3 | 4 | 2 | 2 | 0 |
+| 24 m facing north | Disconnected | 5 | 3 | 0 | 3 | 1 |
+
+The buried line currently has one socket at east 121, south 388. Other supported sites can hold water. Automatic pumping and gravity irrigation require a matching socket. To test the same footprint facing north, rotate twice and aim at east 122, south 384.
+
+Run `./wildbound/play tank` with a disposable `ORUN_TEST_DATABASE` named `wildbound_test...` and an X11 Vulkan display. Open `target/orun-evidence/orun/tank/index.html` for four comparisons. Two automated peers use real room commands after admission. Their positions are scripted. The trial checks native blocks, unloading, restart, command replay and a second installation. The braced rebuild also releases water at dusk and reopens with the same balance. The report renders saved states with the Voxygen terrain pipeline, without the HUD.
 
 ## Building together
 
@@ -60,9 +83,11 @@ The installation runs include a second series with an unloaded chunk and a tempo
 
 ## Terrain recovery
 
-Room protocol 19 retains the verification plan introduced in version 13. The server sends it on entry and after ledger recovery. For the version 6 map it covers 59 sets of cells in 19 chunks and takes 9,082 bytes before transport compression. Each settlement snapshot selects the expected SHA-256 digest for each set. These chunks use lossless terrain encoding so the client can check paint as well as collision. All changes still arrive through native block or chunk messages.
+Room protocol 20 retains the verification plan introduced in version 13. The server sends it on entry and after ledger recovery. For the version 6 map it covers 59 sets of cells in 19 chunks and takes 9,082 bytes before transport compression. Each settlement snapshot selects the expected SHA-256 digest for each set. These chunks use lossless terrain encoding so the client can check paint as well as collision. All changes still arrive through native block or chunk messages.
 
 A free edit adds a separate record for a four-cell-high band of its chunk. The latest material at each changed coordinate, including empty air, is checked against the native terrain. The room restores these cells after generation and terrain persistence, and advances visible revisions after loaded collision agrees. The campaign ledger stores signed soil and timber changes with each operation. Opening an older version 6 save starts with zero soil and no free edits.
+
+For a portable cistern, each client derives an additional digest per affected chunk from the installed recipe, water and revision. A retired footprint expects empty cells until the next edit. Excavated air beneath a tank stays in the work history and becomes visible again when the tank is packed.
 
 A mismatch pauses new settlement edits. Normal block updates have 400 ms to catch up. If a nearby loaded chunk is still wrong, the client requests it again. One repair can use one of the two request slots per tick, subject to the usual limit of twelve pending chunks. A failed request can retry after three seconds. Unloaded chunks use normal streaming. At the orchard both sides of the crossing and the route must be available. Operating the spring requires its handle and all nearby loaded reaches to match.
 

@@ -2906,7 +2906,9 @@ impl Client {
             },
             ServerGeneral::OrunWork(patch) => self.orun_sync.install_work(patch)?,
             ServerGeneral::Orun(update) => {
-                if update.state.yard.is_some_and(|y| !y.valid()) {
+                if update.state.yard.is_some_and(|y| !y.valid())
+                    || update.state.tank.is_some_and(|t| !t.valid())
+                {
                     return Err(Error::OrunMismatch);
                 }
                 self.receive_orun(update);

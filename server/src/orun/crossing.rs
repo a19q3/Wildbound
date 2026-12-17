@@ -3,6 +3,7 @@
 //! in this test.
 mod crew;
 mod routes;
+mod tank;
 use super::{Client, Room, district, ledger::Result};
 use common::{
     ViewDistances,
