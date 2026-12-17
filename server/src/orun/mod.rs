@@ -1,5 +1,6 @@
 //! Orun's opt-in, local playtest profile. All ECS reads and terrain changes
 //! happen on the game thread. PostgreSQL never runs on a simulation thread.
+mod carry;
 mod irrigation;
 mod ledger;
 mod roster;
@@ -41,6 +42,8 @@ struct Session {
     host: Uuid,
     channel: irrigation::Channel,
     water_dirty: bool,
+    terrace_dirty: bool,
+    crossing: carry::Crossing,
     guests: roster::Guests,
     jobs: SyncSender<Job>,
     done: Mutex<Receiver<Completion>>,
@@ -76,6 +79,8 @@ impl Session {
             profile,
             channel,
             water_dirty: true,
+            terrace_dirty: true,
+            crossing: carry::Crossing::default(),
             jobs,
             done: Mutex::new(done),
             worker: None,
@@ -120,6 +125,30 @@ impl Session {
         if snapshot.revision > self.state.revision {
             if snapshot.felled && !self.state.felled {
                 district::tree_voxels(|p, _| state.set_block(p, Block::empty()));
+            }
+            if snapshot.jug != self.state.jug {
+                use district::terrace;
+                let before = self.state.jug;
+                let after = snapshot.jug;
+                let terrain = state.terrain();
+                for (key, changed) in [
+                    (terrace::pool_key(), before.remaining() != after.remaining()),
+                    (terrace::bed_key(), before.watered != after.watered),
+                    (district::arch::key(), before.spilled != after.spilled),
+                ] {
+                    if changed && terrain.contains_key_real(key) {
+                        for (p, b) in terrace::updates(key, after) {
+                            state.set_block(p, b);
+                        }
+                    }
+                }
+                self.terrace_dirty = true;
+                info!(
+                    tick,
+                    revision = snapshot.revision,
+                    ?after,
+                    "orun hand watering"
+                );
             }
             if snapshot.planked != self.state.planked
                 && state.terrain().contains_key_real(district::arch::key())
@@ -235,7 +264,7 @@ impl Room {
     pub(crate) fn tracks(&self, key: vek::Vec2<i32>) -> bool {
         self.0.is_some()
             && (district::at_tree(key)
-                || district::arch::key() == key
+                || district::terrace::keys().contains(&key)
                 || district::water::keys().contains(&key))
     }
 
@@ -256,6 +285,7 @@ impl Room {
     pub fn overlay(&self) -> district::Overlay {
         district::Overlay {
             felled: self.0.as_ref().is_some_and(|r| r.state.felled),
+            jug: self.0.as_ref().map(|r| r.state.jug).unwrap_or_default(),
             planked: self.0.as_ref().is_some_and(|r| r.state.planked),
             diverted: self.0.as_ref().is_some_and(|r| r.state.diverted),
             ..Default::default()
@@ -299,9 +329,13 @@ impl Room {
         let eye = position + Vec3::unit_z();
         let target = match request.intent {
             Intent::FellOrchardTree => orun::trunk(),
-            Intent::SetSluice { .. } | Intent::SetPlank { .. } if actor != r.host => {
+            Intent::Spill => return reject(Outcome::Unavailable),
+            _ if actor != r.host => {
                 return reject(Outcome::HostOnly);
             },
+            Intent::DrawWater => orun::jug::pool(),
+            Intent::WaterHerbs if r.crossing.pending() => return reject(Outcome::Busy),
+            Intent::WaterHerbs => orun::jug::bed(),
             Intent::SetSluice { .. } => orun::board(),
             Intent::SetPlank { .. } => orun::plank_rim(),
         };
@@ -312,6 +346,16 @@ impl Room {
             Some(Outcome::OutOfReach)
         } else {
             match request.intent {
+                Intent::DrawWater | Intent::WaterHerbs
+                    if !carry::reachable(
+                        terrain,
+                        eye,
+                        request.intent == Intent::DrawWater,
+                        r.state.jug,
+                    ) =>
+                {
+                    Some(Outcome::Obstructed)
+                },
                 Intent::SetPlank { .. } if plank_occupied => Some(Outcome::Occupied),
                 Intent::SetPlank { fitted }
                     if !clear_plank(terrain, eye, r.state.planked, fitted) =>
@@ -403,6 +447,7 @@ impl Room {
                         r.project(snapshot, state, tick);
                         r.sent.clear();
                         r.water_dirty = true;
+                        r.terrace_dirty = true;
                         r.dirty = true;
                         r.published = false;
                     }
@@ -492,11 +537,23 @@ impl Room {
         let arch_ready = !terrain.contains_key_real(district::arch::key())
             || district::arch::updates(r.state.planked)
                 .all(|(pos, b)| terrain.get(pos).ok() == Some(&b));
-        r.published = arch_ready && !r.water_dirty && !(loaded && r.dirty);
+        if r.terrace_dirty {
+            r.terrace_dirty = district::terrace::keys().into_iter().any(|key| {
+                terrain.contains_key_real(key)
+                    && !district::terrace::matches(key, r.state.jug, |p| {
+                        terrain.get(p).ok().copied()
+                    })
+            });
+        }
+        r.published = arch_ready && !r.terrace_dirty && !r.water_dirty && !(loaded && r.dirty);
+        let mut keeper = None;
         let status = r.status(Instant::now());
         for (e, c, p, _, pos) in
             (&ecs.entities(), &clients, &players, &presences, &positions).join()
         {
+            if p.uuid() == r.host {
+                keeper = Some((e, pos.0));
+            }
             if r.trace && tick % 3 == 0 {
                 info!(
                     tick,
@@ -520,6 +577,13 @@ impl Room {
                 c.send_fallible(ServerGeneral::OrunStatus(status));
                 last.status = Some(status);
             }
+        }
+        r.crossing.observe(keeper, r.state, &terrain);
+        if status == OrunStatus::Active
+            && let Some(job) = r.crossing.poll(r.host, r.state, Instant::now())
+        {
+            // A full queue leaves the same command pending for retry.
+            let _ = r.jobs.try_send(job);
         }
         if status == OrunStatus::Recovering {
             return;

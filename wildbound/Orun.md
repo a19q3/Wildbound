@@ -12,13 +12,23 @@ On the pool side of B, the trail rises from 27 to 28 metres. The three seats at 
 
 To edit the slices, change `wildbound/foundry/arch.py`, regenerate with `python3 wildbound/foundry/arch.py` and run the same command with `--check`. The three VOX files are part of the terrain package hash. Run the native sprite checks with `cargo test --locked -p wildbound-voxygen --no-default-features --features simd,singleplayer,shaderc-from-source --lib scene::terrain::sprite::test::`.
 
+## Emergency watering
+
+The north bank at C stays usable when its three marked shallows run dry. The host can draw up to the unmet demand of the two raised rows at A. One water unit covers one row. The pool reserve, jug, spilled water and irrigated rows always total three units. The spring ledger is independent. The room records the jug against the campaign and host. Only the host can operate it. No character inventory item or currency is created.
+
+At the bare arch the server checks consecutive host positions against the uphill face of the three seats. The crossing has to pass through the step at walking height. A detour, a downhill crossing, a half-full jug and a fitted tread all preserve the load. The room retries a pending spill before it accepts a pour. A confirmed draw, spill or pour survives a restart. An abrupt shutdown before a crossing is committed can still lose the last movement sample.
+
+The `hand_water_from_reed_pool_through_the_open_orchard` physics test starts each run at A with the orchard already clear and the same reserve. It walks the complete route until both rows are irrigated. In the detour case only the path planner avoids the three sockets. The physical step remains in place. Compare the three `hand_water` lines printed by `./wildbound/play walk`. They give round trips, planned path length, simulation ticks and the final water balance. These measurements cover a player carrying water. Companion fatigue and offline growth remain separate work.
+
+Edit the dry and flowering slices in `wildbound/foundry/terrace.py`, then regenerate with `python3 -B wildbound/foundry/terrace.py`. Add `--check` to check the packaged files.
+
 ## Interactive report
 
 A successful run writes `target/orun-evidence/orun/terrain.html`. Open it locally to compare stairs, spring diversion and two clearance profiles. Set `ORUN_REPORT_PATH` to save another run separately. The map shows two-metre relief samples, the exact search paths at one-block resolution and the first solid voxel hit by each camera ray. Route lengths are checked against the recorded steps. The diverter and the report use the same prototype rate function. Each open round splits nine units into six for wash, two for crops and one for spill. Gate changes update rates only. Elapsed crop growth is a separate milestone.
 
 ## Controller replay
 
-Run `./wildbound/play walk` for three physics tests followed by the terrain probe. Open `target/orun-evidence/orun/walk.html` offline. All three tests use the same seed. Choose 断拱木阶 or append `#arch` to the URL for the six pool-to-arch passes. Each row seeks to the step. The dashed line shows the original foot heights in the same direction. The solid line shows the selected pass. Select a run and click a leg to seek. The elevation chart follows the character's feet. Pale yellow shows the recording across all gate states. Orange marks the current leg. The other two tabs return to independent clearance and sightline inspection.
+Run `./wildbound/play walk` for four physics tests followed by the terrain probe. Open `target/orun-evidence/orun/walk.html` offline. All four tests use the same seed. The report replays the first three fixtures. The fourth prints the three watering trials. Choose 断拱木阶 or append `#arch` to the URL for the six pool-to-arch passes. Each row seeks to the step. The dashed line shows the original foot heights in the same direction. The solid line shows the selected pass. Select a run and click a leg to seek. The elevation chart follows the character's feet. Pale yellow shows the recording across all gate states. Orange marks the current leg. The other two tabs return to independent clearance and sightline inspection.
 
 The fixture uses the server's 30 Hz cadence, a human with height scale 128 and Voxygen's default 0.35 walking input. A steering controller follows the computed waypoints through the native character and terrain collision systems. Only the initial spawn sets position. There is no jumping, forced movement, login or connection. Intermediate sites must be reached within half a metre without braking. Timing uses simulation ticks and excludes the initial attempt to walk into the tree, the return to the start and the pause between circuits.
 

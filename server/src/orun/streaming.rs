@@ -177,3 +177,71 @@ fn arch_checks_both_landings_and_replaces_late_chunks() {
         }
     }
 }
+
+#[test]
+fn hand_watering_preserves_the_bank_and_survives_chunk_replacement() {
+    use district::terrace;
+    use orun::{Intent, jug};
+    let [home, _, pool, ..] = orun::SITES.map(|s| orun::feet(s.1) + Vec3::unit_z());
+    for lossy in [false, true] {
+        let mut live = grid();
+        let mut peer = grid();
+        let mut overlay = Overlay::default();
+        for key in terrace::keys() {
+            live.insert(key, Arc::new(district::generate(key, overlay).unwrap()));
+        }
+        let inlet = water::native(jug::POOL) - Vec3::unit_z();
+        let source = *live.get(inlet).unwrap();
+        live.set(inlet, Block::empty()).unwrap();
+        assert!(!super::carry::reachable(&live, pool, true, overlay.jug));
+        live.set(inlet, source).unwrap();
+        let front = water::native(jug::BED) - Vec3::unit_x();
+        let lip = *live.get(water::native(jug::BED)).unwrap();
+        live.set(front, lip).unwrap();
+        assert!(!super::carry::reachable(&live, home, false, overlay.jug));
+        live.set(front, Block::empty()).unwrap();
+        for action in [
+            Intent::DrawWater,
+            Intent::Spill,
+            Intent::WaterHerbs,
+            Intent::DrawWater,
+            Intent::WaterHerbs,
+        ] {
+            let key = match action {
+                Intent::DrawWater => terrace::pool_key(),
+                Intent::WaterHerbs => terrace::bed_key(),
+                _ => district::arch::key(),
+            };
+            let (pending, _) = encode(&live, key, lossy);
+            let mut old = district::generate(key, overlay).unwrap();
+            overlay.jug = overlay.jug.change(action).unwrap().0;
+            for (p, b) in terrace::updates(key, overlay.jug) {
+                live.set(p, b).unwrap();
+            }
+            assert_eq!(pending.delivery(&live), Delivery::Refresh(key));
+            let (_, encoded) = encode(&live, key, lossy);
+            peer.insert(key, Arc::new(encoded.to_chunk().unwrap()));
+            district::restore(key, &mut old, overlay);
+            let regenerated = district::generate(key, overlay).unwrap();
+            for (p, b) in terrace::updates(key, overlay.jug) {
+                let local = p - key.cpos_to_wpos().with_z(0);
+                assert_eq!(old.get(local).ok(), Some(&b));
+                assert_eq!(regenerated.get(local).ok(), Some(&b));
+                // Lossy terrain may quantize soil. Collision and plant
+                // identity have to agree independently of the RGB value.
+                let other = peer.get(p).unwrap();
+                assert_eq!(
+                    (other.kind(), other.get_sprite()),
+                    (b.kind(), b.get_sprite())
+                );
+            }
+            assert!(super::carry::reachable(&live, pool, true, overlay.jug));
+            assert!(super::carry::reachable(&live, home, false, overlay.jug));
+            assert!(district::arch::matches(false, |p| live
+                .get(p)
+                .ok()
+                .copied()));
+            assert_eq!(*live.get(inlet).unwrap(), source);
+        }
+    }
+}

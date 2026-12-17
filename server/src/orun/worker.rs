@@ -115,7 +115,7 @@ impl Worker {
                     .as_mut()
                     .unwrap()
                     .execute(actor, epoch, command, denial)?;
-                info!(id=%ack.id,expected=command.expected,revision=ack.revision,result=?ack.outcome,replay=ack.replay,logs=state.logs,"orun committed");
+                info!(id=%ack.id,expected=command.expected,revision=ack.revision,result=?ack.outcome,replay=ack.replay,logs=state.logs,jug=?state.jug,"orun committed");
                 Ok(Some(Completion::Action(entity, actor, state, ack)))
             },
             Job::Stop(tick) => {
@@ -230,7 +230,8 @@ mod tests {
         for key in tree_keys
             .into_iter()
             .chain(district::water::keys().iter().copied())
-            .chain([district::arch::key()])
+            .chain(district::terrace::keys())
+            .collect::<std::collections::HashSet<_>>()
         {
             state.insert_chunk(
                 key,
@@ -269,7 +270,23 @@ mod tests {
             expected: 2,
             intent: Intent::SetPlank { fitted: true },
         };
-        let commands = [(guest, cut), (host, gate), (host, fit)];
+        let draw = Command {
+            id: Uuid::new_v4(),
+            expected: 3,
+            intent: Intent::DrawWater,
+        };
+        let pour = Command {
+            id: Uuid::new_v4(),
+            expected: 4,
+            intent: Intent::WaterHerbs,
+        };
+        let commands = [
+            (guest, cut),
+            (host, gate),
+            (host, fit),
+            (host, draw),
+            (host, pour),
+        ];
         // Lose all completions after PostgreSQL commits, before the server
         // thread gets a chance to project any change onto loaded chunks.
         for (actor, command) in commands {
@@ -321,9 +338,13 @@ mod tests {
                 room_state.logs,
                 room_state.crop_flow
             ),
-            (epoch, 3, 0, 2)
+            (epoch, 5, 0, 2)
         );
         assert!(room_state.planked);
+        assert_eq!((room_state.jug.watered, room_state.jug.remaining()), (2, 1));
+        for key in district::terrace::keys() {
+            assert!(district::terrace::matches(key, baseline.jug, |p| state.get_block(p)));
+        }
         assert!(district::arch::matches(false, |p| state.get_block(p)));
         room.publish(&state, 4);
         assert!(!room.0.as_ref().unwrap().published);
@@ -345,6 +366,11 @@ mod tests {
         );
         assert_eq!(restored.status(sent + LEASE), OrunStatus::Recovering);
         assert!(restored.channel.matches(&state.terrain(), true));
+        for key in district::terrace::keys() {
+            assert!(district::terrace::matches(key, restored.state.jug, |p| {
+                state.get_block(p)
+            }));
+        }
         assert!(district::arch::matches(true, |p| state.get_block(p)));
         assert_eq!(restored.state.route_mm, Some(26000));
         assert_eq!(route(true), Some(26000));
@@ -370,17 +396,18 @@ mod tests {
             assert_eq!(ack.revision, command.expected + 1);
             assert_eq!(
                 (current.revision, current.logs, current.crop_flow),
-                (3, 0, 2)
+                (5, 0, 2)
             );
         }
         worker.store.as_mut().unwrap().fail_writes()?;
         worker.handle(Job::Stop(7))?;
         drop(worker.store.take());
         let (mut last, final_state) = Ledger::open(&worker.dsn, &worker.profile, host)?;
+        assert_eq!(final_state.jug, room_state.jug);
         assert_eq!(last.heartbeat(false, 8)?, (epoch, Phase::Suspended));
         assert_eq!(
             (final_state.revision, final_state.logs, final_state.planked),
-            (3, 0, true)
+            (5, 0, true)
         );
         Ok(())
     }

@@ -10,8 +10,13 @@ pub(super) fn label(feedback: Feedback) -> &'static str {
         Feedback::Syncing => "orun-syncing",
         Feedback::Sending => "orun-sending",
         Feedback::Recovering => "orun-recovering",
+        Feedback::Spilled => "orun-spilled",
         Feedback::Storage => "orun-storage",
         Feedback::Result(r) => match r.outcome {
+            Outcome::Filled | Outcome::Watered if r.replay => "orun-jug-confirmed",
+            Outcome::Filled => "orun-filled",
+            Outcome::Watered => "orun-watered",
+            Outcome::Spilled => "orun-spilled",
             Outcome::Felled if r.replay => "orun-timber-confirmed",
             Outcome::Felled => "orun-timber-added",
             Outcome::Opened | Outcome::Closed if r.replay => "orun-gate-confirmed",

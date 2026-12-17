@@ -11,6 +11,7 @@ Use the pinned Rust toolchain, PostgreSQL, LLD, CMake, a C++ compiler, Python 3,
 ./wildbound/play probe
 ./wildbound/play walk
 python3 wildbound/foundry/arch.py --check
+python3 -B wildbound/foundry/terrace.py --check
 cargo test --locked -p wildbound-client --lib
 createdb wildbound_test_orun
 ORUN_TEST_DATABASE='host=/var/run/postgresql dbname=wildbound_test_orun' \
@@ -35,7 +36,7 @@ Set `WILDBOUND_SIGNIN_ORIGIN` to the same HTTPS origin on the service, the game 
 ```sh
 createdb wildbound_orun
 export ORUN_DATABASE='host=/var/run/postgresql dbname=wildbound_orun'
-export ORUN_CAMPAIGN=terraces03
+export ORUN_CAMPAIGN=terraces04
 export ORUN_HOST_ID='<permanent player UUID>'
 unset ORUN_GUEST_IDS
 ./wildbound/play server
@@ -51,11 +52,15 @@ Follow the path north from the pump. At the orchard crossing, use Interact (defa
 
 Follow the path northeast to Broken Arch. On the east side of the arch, look for wet tracks and three copper sockets. Stand clear of the step. The host can use Interact to spend one shared timber and fit a tread across all three sockets. Both players can walk on the new step. To recover the timber, enter sneak mode (default Shift) and use Interact from beside the step. The room checks the approach and player positions when the request arrives.
 
+**Hand-water the upper beds.** Stand on the north bank of Reed Pool and use Interact near the water. The host carries the room's jug. Return through Broken Arch and the orchard to the two raised beds just east of the pump house. Use Interact facing the central clay lip to water the herbs. Each unit darkens one row and opens its flowers. Both players see the changes.
+
+A full jug holds two units. An uphill crossing of the bare step spills one. Fit the tread first or go around its north end to finish in a single trip. After a spill, pour what remains and return to the pool for the last unit. This prototype covers one emergency round. The shallows start with three units and do not refill. The spring feeds only the lower beds.
+
 Continue past the pool to the split ridge at Spring Cut. Use Interact by the copper board two metres east of the ridge centre. The board turns teal when the lower beds receive water. The old cut drains, opening a shorter walk back to the arch. Activate it again to reverse the diversion.
 
-Build the client and server together. Room protocol 4 carries the tread state and host permissions. Use a new campaign for terrain version 3. Keep older saves and pending actions with their original build. A campaign or protocol mismatch stops the connection before the JoyID prompt.
+Build the client and server together. Room protocol 5 includes the jug and upper beds. Use a new campaign for terrain version 4. Keep older saves and pending actions with their original build. A campaign or protocol mismatch stops the connection before the JoyID prompt.
 
-If the host disconnects, visitors see the remaining time in the 90-second grace period. Harvests, repairs, gate changes and invitations pause. A database interruption also pauses changes. The server reconnects and checks the committed terrain and shared stock before accepting input. A server restart cannot extend the original grace deadline.
+If the host disconnects, visitors see the remaining time in the 90-second grace period. Harvests, watering, repairs, gate changes and invitations pause. A database interruption also pauses changes. The server reconnects and checks the committed terrain and shared stock before accepting input. A server restart cannot extend the original grace deadline.
 
 Keep the same player directory when reconnecting. The client saves an outstanding action before sending it. If the reply is lost it checks the same command ID automatically after the new JoyID ticket and room state arrive. A confirmed harvest shows the original credit once. Repeating Interact while waiting cannot replace that action.
 

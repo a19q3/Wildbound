@@ -3,6 +3,7 @@
 //! No duplicate collision map is exported to the client.
 pub mod arch;
 pub mod audit;
+pub mod terrace;
 pub mod water;
 use common::{
     comp::Content,
@@ -28,6 +29,7 @@ pub const SHORTCUTS: [(Vec3<i32>, Vec3<i32>); 2] = [(SITES[6].1, FORK), (SITES[3
 pub struct Overlay {
     pub felled: bool,
     pub planked: bool,
+    pub jug: orun::jug::Jug,
     pub stairs: bool,
     pub diverted: bool,
 }
@@ -280,6 +282,7 @@ pub fn generate(key: Vec2<i32>, overlay: Overlay) -> Option<TerrainChunk> {
     }
     water::stamp(key, &mut chunk, overlay);
     arch::restore(key, &mut chunk, overlay.planked);
+    terrace::restore(key, &mut chunk, overlay.jug);
     if !overlay.felled && at_tree(key) {
         tree_voxels(|pos, block| {
             if pos.xy().wpos_to_cpos() == key {
@@ -342,6 +345,7 @@ pub fn at_tree(key: Vec2<i32>) -> bool {
 pub fn restore(key: Vec2<i32>, chunk: &mut TerrainChunk, overlay: Overlay) {
     water::restore(key, chunk, overlay.diverted);
     arch::restore(key, chunk, overlay.planked);
+    terrace::restore(key, chunk, overlay.jug);
     if overlay.felled && at_tree(key) {
         tree_voxels(|p, _| {
             if p.xy().wpos_to_cpos() == key {

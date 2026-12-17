@@ -3,6 +3,7 @@
 use common::{
     orun::{
         self, Command, Intent, Outcome, PLANK_ID, Profile, Receipt, SLUICE_ID, Snapshot, TREE_ID,
+        jug,
     },
     terrain::CoordinateConversions,
     uuid::Uuid,
@@ -10,7 +11,7 @@ use common::{
 use postgres::{Client, GenericClient, NoTls};
 use std::time::Duration;
 use vek::Vec2;
-use world::orun::{arch, water};
+use world::orun::{arch, terrace, water};
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 pub struct Ledger {
@@ -29,13 +30,14 @@ pub(super) enum Phase {
 
 fn snapshot(db: &mut impl GenericClient, id: &str) -> Result<Snapshot> {
     let row = db.query_one(
-        "SELECT epoch,revision,
+        "SELECT epoch,r.revision,
       EXISTS(SELECT FROM orun_edits WHERE campaign=$1 AND resource=$2),
       COALESCE((SELECT quantity FROM orun_stock WHERE campaign=$1 AND item='log'),0),
       COALESCE((SELECT diverted FROM orun_water WHERE campaign=$1),false),
       COALESCE((SELECT crops FROM orun_water WHERE campaign=$1),0),
-      EXISTS(SELECT FROM orun_plank WHERE campaign=$1)
-      FROM orun_rooms WHERE campaign=$1",
+      EXISTS(SELECT FROM orun_plank WHERE campaign=$1),
+      j.carried, j.watered, j.spilled
+      FROM orun_rooms r LEFT JOIN orun_jug j USING (campaign) WHERE campaign=$1",
         &[&id, &TREE_ID],
     )?;
     Ok(Snapshot {
@@ -46,6 +48,11 @@ fn snapshot(db: &mut impl GenericClient, id: &str) -> Result<Snapshot> {
         diverted: row.get(4),
         crop_flow: row.get(5),
         planked: row.get(6),
+        jug: jug::Jug {
+            carried: row.get::<_, Option<i16>>(7).unwrap_or_default(),
+            watered: row.get::<_, Option<i16>>(8).unwrap_or_default(),
+            spilled: row.get::<_, Option<i16>>(9).unwrap_or_default(),
+        },
         route_mm: None,
     })
 }
@@ -243,6 +250,9 @@ impl Ledger {
                     "opened" => Outcome::Opened,
                     "closed" => Outcome::Closed,
                     "stale" => Outcome::Stale,
+                    "filled" => Outcome::Filled,
+                    "watered" => Outcome::Watered,
+                    "spilled" => Outcome::Spilled,
                     "fitted" => Outcome::Fitted,
                     "salvaged" => Outcome::Salvaged,
                     "need_timber" => Outcome::NeedTimber,
@@ -255,7 +265,11 @@ impl Ledger {
             ack.outcome = reason;
         } else {
             let previous = snapshot(&mut tx, id)?;
+            let transfer = previous.jug.change(request.intent);
             let change = match request.intent {
+                Intent::DrawWater => transfer.map(|(_, outcome)| (jug::DRAW_ID, outcome)),
+                Intent::WaterHerbs => transfer.map(|(_, outcome)| (jug::POUR_ID, outcome)),
+                Intent::Spill => transfer.map(|(_, outcome)| (jug::SPILL_ID, outcome)),
                 Intent::FellOrchardTree if !previous.felled => Some((TREE_ID, Outcome::Felled)),
                 Intent::SetSluice { diverted } if previous.diverted != diverted => Some((
                     SLUICE_ID,
@@ -297,7 +311,33 @@ impl Ledger {
                 let tree = orun::world(orun::TREE);
                 let tree_chunks = [tree.wpos_to_cpos(), (tree + Vec2::unit_y()).wpos_to_cpos()];
                 let arch_chunks = [arch::key()];
+                let transfer_chunk;
                 let chunks = match request.intent {
+                    Intent::DrawWater | Intent::WaterHerbs | Intent::Spill => {
+                        let (next, _) = transfer.ok_or("invalid hand watering transition")?;
+                        tx.execute(
+                            "INSERT INTO \
+                             orun_jug(campaign,revision,remaining,carried,watered,spilled)
+                             VALUES($1,$2,$3,$4,$5,$6)
+                             ON CONFLICT(campaign) DO UPDATE SET revision=excluded.revision,
+                             remaining=excluded.remaining, carried=excluded.carried,
+                             watered=excluded.watered, spilled=excluded.spilled",
+                            &[
+                                id,
+                                &ack.revision,
+                                &next.remaining(),
+                                &next.carried,
+                                &next.watered,
+                                &next.spilled,
+                            ],
+                        )?;
+                        transfer_chunk = [match request.intent {
+                            Intent::DrawWater => terrace::pool_key(),
+                            Intent::WaterHerbs => terrace::bed_key(),
+                            _ => arch::key(),
+                        }];
+                        &transfer_chunk[..]
+                    },
                     Intent::FellOrchardTree => {
                         tx.execute(
                             "INSERT INTO orun_stock(campaign,item,quantity) VALUES($1,'log',1)
@@ -370,6 +410,9 @@ impl Ledger {
                 Outcome::Opened => "opened",
                 Outcome::Closed => "closed",
                 Outcome::Stale => "stale",
+                Outcome::Filled => "filled",
+                Outcome::Spilled => "spilled",
+                Outcome::Watered => "watered",
                 Outcome::Fitted => "fitted",
                 Outcome::Salvaged => "salvaged",
                 Outcome::NeedTimber => "need_timber",

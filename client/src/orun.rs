@@ -5,7 +5,7 @@ mod invitation;
 use crate::{Client, joyid};
 use common::{
     comp::{CharacterState, PresenceKind},
-    orun::{self, Command, Intent, Outcome, Profile, Receipt, Update},
+    orun::{self, Command, Intent, Outcome, Profile, Receipt, Update, jug},
     terrain::{BlockKind, CoordinateConversions, SpriteKind},
     uuid::Uuid,
 };
@@ -47,6 +47,7 @@ pub enum Feedback {
     Sending,
     Recovering,
     Storage,
+    Spilled,
     Result(Receipt),
 }
 
@@ -190,19 +191,20 @@ impl Journal {
 }
 
 impl Client {
-    pub fn at_sluice(&self) -> bool {
+    fn in_reach(&self, target: Vec3<f32>) -> bool {
         self.orun.is_some()
             && self
                 .position()
-                .is_some_and(|p| (p + Vec3::unit_z()).distance(orun::board()) <= orun::REACH)
+                .is_some_and(|p| (p + Vec3::unit_z()).distance(target) <= orun::REACH)
     }
 
-    pub fn at_plank(&self) -> bool {
-        self.orun.is_some()
-            && self
-                .position()
-                .is_some_and(|p| (p + Vec3::unit_z()).distance(orun::plank_rim()) <= orun::REACH)
-    }
+    pub fn at_pool(&self) -> bool { self.in_reach(jug::pool()) }
+
+    pub fn at_bed(&self) -> bool { self.in_reach(jug::bed()) }
+
+    pub fn at_sluice(&self) -> bool { self.in_reach(orun::board()) }
+
+    pub fn at_plank(&self) -> bool { self.in_reach(orun::plank_rim()) }
 
     pub fn near_arch(&self) -> bool {
         self.orun.is_some()
@@ -211,12 +213,7 @@ impl Client {
                 .is_some_and(|p| p.distance(orun::plank_rim()) <= 14.)
     }
 
-    pub fn at_orchard(&self) -> bool {
-        self.orun.is_some()
-            && self
-                .position()
-                .is_some_and(|p| (p + Vec3::unit_z()).distance(orun::trunk()) <= orun::REACH)
-    }
+    pub fn at_orchard(&self) -> bool { self.in_reach(orun::trunk()) }
 
     // Terrain and settlement updates travel on different ordered streams.
     // Wait for both sides of the seam before offering a hit on the trunk.
@@ -248,6 +245,32 @@ impl Client {
                 self.state
                     .get_block(p)
                     .is_some_and(|b| b.get_sprite() == Some(expected))
+            })
+        } else if self.at_pool() {
+            let water = jug::pool().map(|v| v.floor() as i32) - Vec3::unit_z();
+            (0..=jug::RESERVE).all(|n| {
+                let expected = if n <= state.jug.remaining() {
+                    BlockKind::Water
+                } else {
+                    BlockKind::Air
+                };
+                self.state
+                    .get_block(water + Vec3::unit_x() * i32::from(n))
+                    .is_some_and(|b| b.kind() == expected)
+            })
+        } else if self.at_bed() {
+            let bed = jug::bed().map(|v| v.floor() as i32);
+            (0..jug::ROWS).all(|row| {
+                let expected = if row < state.jug.watered {
+                    SpriteKind::OrunHerb
+                } else {
+                    SpriteKind::OrunWilt
+                };
+                (-1..=1).all(|x| {
+                    self.state
+                        .get_block(bed + Vec3::new(x, 1 - 2 * i32::from(row), 1))
+                        .is_some_and(|b| b.get_sprite() == Some(expected))
+                })
             })
         } else if self.at_sluice() {
             self.state
@@ -306,6 +329,16 @@ impl Client {
             Intent::SetPlank {
                 fitted: !snapshot.planked,
             }
+        } else if self.orun_is_host
+            && self.at_pool()
+            && snapshot.jug.change(Intent::DrawWater).is_some()
+        {
+            Intent::DrawWater
+        } else if self.orun_is_host
+            && self.at_bed()
+            && snapshot.jug.change(Intent::WaterHerbs).is_some()
+        {
+            Intent::WaterHerbs
         } else if self.at_orchard() && !snapshot.felled {
             Intent::FellOrchardTree
         } else {
@@ -336,6 +369,13 @@ impl Client {
         }) {
             if !update.is_host || self.orun.is_some_and(|old| old.epoch != update.state.epoch) {
                 self.orun_invitation = Invitation::Idle;
+            }
+            if self
+                .orun
+                .is_some_and(|old| update.state.jug.spilled > old.jug.spilled)
+                && let Some(journal) = self.orun_journal.as_mut()
+            {
+                journal.feedback = Some((Instant::now(), Feedback::Spilled));
             }
             self.orun = Some(update.state);
             self.orun_is_host = update.is_host;
@@ -492,6 +532,40 @@ mod tests {
         ));
         assert!(restored.status(now + Duration::from_secs(5)).is_none());
         assert!(open(&profile, actor).unwrap().pending.is_none());
+    }
+
+    #[test]
+    fn hand_watering_journal_recovers_only_player_actions() {
+        assert!(serde_json::to_vec(&Intent::Spill).is_err());
+        assert!(serde_json::from_str::<Intent>(r#""Spill""#).is_err());
+        let dir = tempfile::tempdir().unwrap();
+        let profile = orun_profile("upper".into());
+        let actor = Uuid::new_v4();
+        let now = Instant::now();
+        let open = || Journal::open(dir.path(), &profile, actor, now).unwrap();
+        for (intent, outcome) in [
+            (Intent::DrawWater, Outcome::Filled),
+            (Intent::WaterHerbs, Outcome::Watered),
+        ] {
+            let mut journal = open();
+            journal.stage(intent, 3, now).unwrap();
+            let cmd = journal.read().unwrap().unwrap();
+            assert_eq!(cmd.intent, intent);
+            drop(journal);
+            let mut restored = open();
+            assert_eq!(
+                restored
+                    .pending
+                    .as_mut()
+                    .unwrap()
+                    .poll(now, OrunStatus::Active),
+                Some(cmd)
+            );
+            restored
+                .acknowledge(reply(cmd, outcome, true), now)
+                .unwrap();
+            assert!(open().pending.is_none());
+        }
     }
 
     #[test]

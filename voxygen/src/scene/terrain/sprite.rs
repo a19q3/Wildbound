@@ -263,6 +263,27 @@ mod test {
     }
 
     #[test]
+    fn watered_herbs_open_above_the_dry_sprigs() {
+        use common::{assets::DotVox, terrain::SpriteKind};
+        let spec = SpriteSpec::load_expect("voxygen.voxel.sprite_manifest").read();
+        for (kind, height) in [(SpriteKind::OrunWilt, 5), (SpriteKind::OrunHerb, 9)] {
+            let model = &spec.0[&kind][0].variations[0];
+            let asset = DotVox::load_expect(&model.model).read();
+            let vox = &asset.0.models[0];
+            assert!(kind.solid_height().is_none());
+            assert_eq!(model.offset, (-5.5, -5.5, 0.));
+            assert_eq!(vox.size.z, height);
+            for z in 0..height {
+                assert!(vox.voxels.iter().any(|v| u32::from(v.z) == z));
+            }
+            assert_eq!(
+                vox.voxels.iter().any(|v| v.i == 33),
+                kind == SpriteKind::OrunHerb
+            );
+        }
+    }
+
+    #[test]
     fn test_sprite_spec_valid() {
         let spec = SpriteSpec::load_expect("voxygen.voxel.sprite_manifest").read();
 

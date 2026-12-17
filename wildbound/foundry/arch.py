@@ -98,9 +98,9 @@ def chunk(tag, body, children=b""):
     return tag + pack("<II", len(body), len(children)) + body + children
 
 
-def encode(layers):
+def encode(layers, colors=COLORS):
     palette = bytearray(256 * 4)
-    for index, rgb in COLORS.values():
+    for index, rgb in colors.values():
         palette[index * 4 : index * 4 + 4] = bytes.fromhex(rgb + "ff")
     cells = bytearray()
     for z, layer in enumerate(layers):
@@ -109,23 +109,27 @@ def encode(layers):
         for y, row in enumerate(reversed(rows)):
             for x, symbol in enumerate(row):
                 if symbol != ".":
-                    cells.extend((x, y, z, COLORS[symbol][0] + 1))
+                    cells.extend((x, y, z, colors[symbol][0] + 1))
     parts = (chunk(b"SIZE", pack("<III", 11, 11, len(layers)))
              + chunk(b"XYZI", pack("<I", len(cells) // 4) + cells)
              + chunk(b"RGBA", palette))
     return b"VOX " + pack("<I", 150) + chunk(b"MAIN", b"", parts)
 
 
-if __name__ == "__main__":
+def write_models(models, colors):
     if sys.argv[1:] not in ([], ["--check"]):
-        raise SystemExit("usage: arch.py [--check]")
+        raise SystemExit(f"usage: {sys.argv[0]} [--check]")
     ROOT.mkdir(parents=True, exist_ok=True)
-    for name, layers in MODELS.items():
+    for name, layers in models.items():
         path = ROOT / (name + ".vox")
-        content = encode(layers)
+        content = encode(layers, colors)
         if "--check" in sys.argv:
             if path.read_bytes() != content:
                 raise SystemExit(f"{path} differs from its editable source")
         else:
             path.write_bytes(content)
         print(f"{name} 11x11x{len(layers)}  {len(content)} bytes")
+
+
+if __name__ == "__main__":
+    write_models(MODELS, COLORS)

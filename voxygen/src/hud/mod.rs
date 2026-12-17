@@ -251,6 +251,7 @@ widget_ids! {
         orchard_stock,
         orchard_route,
         orchard_water,
+        orchard_jug,
         orchard_feedback,
         orchard_prompt,
         // Crosshair
@@ -1661,7 +1662,7 @@ impl Hud {
                         stock.revision
                     );
                     let feedback = client.orun_feedback();
-                    let height = if feedback.is_some() { 98. } else { 74. };
+                    let height = if feedback.is_some() { 118. } else { 94. };
                     Rectangle::fill([254., height])
                         .color(paper)
                         .mid_top_with_margin_on(ui_widgets.window, 24.)
@@ -1704,6 +1705,19 @@ impl Hud {
                         .top_left_with_margins_on(self.ids.orchard_paper, 48., 15.)
                         .graphics_for(self.ids.orchard_paper)
                         .set(self.ids.orchard_water, ui_widgets);
+                    let jug = stock.jug;
+                    let gauge = i18n.get_msg_ctx("orun-jug", &i18n::fluent_args! {
+                        "carried" => i32::from(jug.carried),
+                        "watered" => i32::from(jug.watered),
+                        "remaining" => i32::from(jug.remaining())
+                    });
+                    Text::new(&gauge)
+                        .font_id(self.fonts.cyri.conrod_id)
+                        .font_size(self.fonts.cyri.scale(13))
+                        .color(ink)
+                        .top_left_with_margins_on(self.ids.orchard_paper, 68., 15.)
+                        .graphics_for(self.ids.orchard_paper)
+                        .set(self.ids.orchard_jug, ui_widgets);
                     if let Some(status) = feedback {
                         let key = orun::label(status);
                         let message = match status {
@@ -1717,7 +1731,7 @@ impl Hud {
                             .font_id(self.fonts.cyri.conrod_id)
                             .font_size(self.fonts.cyri.scale(13))
                             .color(Color::Rgba(0.55, 0.23, 0.12, 1.))
-                            .top_left_with_margins_on(self.ids.orchard_paper, 72., 15.)
+                            .top_left_with_margins_on(self.ids.orchard_paper, 92., 15.)
                             .graphics_for(self.ids.orchard_paper)
                             .set(self.ids.orchard_feedback, ui_widgets);
                     }
@@ -1734,6 +1748,18 @@ impl Hud {
                         } else {
                             "orun-sluice-open"
                         })
+                    } else if client.at_bed() || client.at_pool() {
+                        Some(if jug.watered == common::orun::jug::ROWS {
+                            "orun-herbs-ready"
+                        } else if !client.orun_is_host {
+                            "orun-water-host"
+                        } else if client.at_bed() {
+                            if jug.carried > 0 { "orun-pour" } else { "orun-fetch" }
+                        } else if jug.carried > 0 {
+                            "orun-return"
+                        } else {
+                            "orun-fill"
+                        })
                     } else if client.at_plank() {
                         Some(if !client.orun_is_host {
                             if stock.planked { "orun-plank-ready" } else { "orun-plank-host" }
@@ -1745,7 +1771,11 @@ impl Hud {
                             "orun-need-timber"
                         })
                     } else if !stock.planked && client.near_arch() {
-                        Some("orun-arch-hint")
+                        Some(if client.orun_is_host && jug.carried == common::orun::jug::ROWS {
+                            "orun-spill-risk"
+                        } else {
+                            "orun-arch-hint"
+                        })
                     } else if !stock.felled && client.at_orchard() {
                         Some("orun-chop")
                     } else {

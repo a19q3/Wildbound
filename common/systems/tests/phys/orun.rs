@@ -4,7 +4,7 @@ use super::utils;
 use common::{
     comp::{Controller, PhysicsState, humanoid},
     event::{BonkEvent, EventBus},
-    orun::{self, SITES, TREE},
+    orun::{self, Intent, SITES, TREE, jug},
     terrain::{Block, CoordinateConversions},
     vol::ReadVol,
 };
@@ -71,13 +71,35 @@ impl Walk {
         pos.0
     }
 
+    fn jug_action(&mut self, intent: Intent) {
+        let (water, _) = self
+            .overlay
+            .jug
+            .change(intent)
+            .expect("valid water transfer");
+        self.overlay.jug = water;
+        for key in district::terrace::keys() {
+            for (p, b) in district::terrace::updates(key, water) {
+                self.state.set_block(p, b);
+            }
+        }
+        self.state.apply_terrain_changes(|_, _| {});
+    }
+
     fn step(&mut self, direction: Vec2<f32>) {
+        let before = self.pos();
         let mut control = Controller::default();
         let input = direction * WALK;
         control.inputs.move_dir = input;
         utils::set_control(&mut self.state, self.actor, control).unwrap();
         utils::tick(&mut self.state, Duration::from_secs_f64(1. / TPS as f64));
         let p = self.pos();
+        if self.overlay.jug.carried == jug::ROWS
+            && !self.overlay.planked
+            && jug::crossed_lip(before, p)
+        {
+            self.jug_action(Intent::Spill);
+        }
         assert!(
             !self
                 .state
@@ -128,7 +150,9 @@ impl Walk {
         );
     }
 
-    fn leg(&mut self, start: Vec3<i32>, end: Vec3<i32>) -> u32 {
+    fn leg(&mut self, start: Vec3<i32>, end: Vec3<i32>) -> u32 { self.follow(start, end, false) }
+
+    fn follow(&mut self, start: Vec3<i32>, end: Vec3<i32>, detour: bool) -> u32 {
         assert!(self.pos().distance(orun::feet(start)) < 0.5);
         let mut path = Vec::new();
         let terrain = self.state.terrain();
@@ -137,7 +161,15 @@ impl Walk {
             end,
             self.overlay,
             3,
-            |p| terrain.get(p).ok().copied(),
+            |p| {
+                // Only the planner avoids the three seats. The walk still
+                // collides with unmodified terrain and can hit the edge.
+                if detour && orun::plank_cells().contains(&p) {
+                    None
+                } else {
+                    terrain.get(p).ok().copied()
+                }
+            },
             Some(&mut path),
         )
         .unwrap();
@@ -277,4 +309,53 @@ fn broken_arch_step() {
         }
     }
     walk.save("arch.json");
+}
+
+#[test]
+fn hand_water_from_reed_pool_through_the_open_orchard() {
+    let [pump, arch, pool, ..] = SITES.map(|s| s.1);
+    for (planked, detour) in [(false, false), (true, false), (false, true)] {
+        let mut walk = Walk::new(Overlay {
+            planked,
+            felled: true,
+            ..Overlay::default()
+        });
+        let mut trips = 0;
+        let mut distance = 0;
+        while walk.overlay.jug.watered < jug::ROWS {
+            assert!(trips < 2);
+            trips += 1;
+            for pair in [pump, FORK, arch, pool].windows(2) {
+                distance += walk.leg(pair[0], pair[1]);
+            }
+            assert!((walk.pos() + Vec3::unit_z()).distance(jug::pool()) <= orun::REACH);
+            assert!(district::terrace::accessible(true, walk.overlay.jug, |p| {
+                walk.state.get_block(p)
+            }));
+            walk.jug_action(Intent::DrawWater);
+            distance += walk.follow(pool, arch, detour);
+            distance += walk.leg(arch, FORK);
+            distance += walk.leg(FORK, pump);
+            assert!((walk.pos() + Vec3::unit_z()).distance(jug::bed()) <= orun::REACH);
+            assert!(district::terrace::accessible(
+                false,
+                walk.overlay.jug,
+                |p| walk.state.get_block(p)
+            ));
+            walk.jug_action(Intent::WaterHerbs);
+        }
+        let water = walk.overlay.jug;
+        println!(
+            "hand_water planked={planked} detour={detour} trips={trips} distance_mm={distance} \
+             ticks={} water={water:?} remaining={}",
+            walk.samples.len(),
+            water.remaining()
+        );
+        let loss = i16::from(!planked && !detour);
+        assert_eq!(
+            (trips, water.spilled, water.remaining()),
+            (1 + loss, loss, 1 - loss)
+        );
+        assert_eq!((water.carried, water.watered), (0, 2));
+    }
 }

@@ -45,17 +45,17 @@ CREATE TABLE IF NOT EXISTS orun_receipts (
     command_id text NOT NULL,
     digest bytea NOT NULL,
     revision bigint NOT NULL,
-    result text NOT NULL CHECK (result IN ('felled','stale','opened','closed','fitted','salvaged','need_timber')),
+    result text NOT NULL CHECK (result IN ('felled','stale','opened','closed','fitted','salvaged','need_timber','filled','spilled','watered')),
     PRIMARY KEY (campaign, actor, command_id)
 );
 
--- Retain old receipts when the installation already has a v1 or v2 campaign.
+-- Retain old receipts when the installation already has an older campaign.
 DO $$ BEGIN
     IF EXISTS (SELECT FROM pg_constraint WHERE conrelid='orun_receipts'::regclass
           AND conname='orun_receipts_result_check'
-          AND position('fitted' in pg_get_constraintdef(oid))=0) THEN
+          AND position('watered' in pg_get_constraintdef(oid))=0) THEN
         ALTER TABLE orun_receipts DROP CONSTRAINT orun_receipts_result_check,
-            ADD CONSTRAINT orun_receipts_result_check CHECK (result IN ('felled','stale','opened','closed','fitted','salvaged','need_timber'));
+            ADD CONSTRAINT orun_receipts_result_check CHECK (result IN ('felled','stale','opened','closed','fitted','salvaged','need_timber','filled','spilled','watered'));
     END IF;
 END $$;
 
@@ -78,5 +78,18 @@ CREATE TABLE IF NOT EXISTS orun_plank (
     campaign text PRIMARY KEY,
     revision bigint NOT NULL,
     timber bigint NOT NULL CHECK (timber = 1),
+    FOREIGN KEY (campaign,revision) REFERENCES orun_edits
+);
+
+-- Finite reed-pool reserve for one upper-bed recovery. No spring flow credit.
+CREATE TABLE IF NOT EXISTS orun_jug (
+    campaign text PRIMARY KEY,
+    revision bigint NOT NULL,
+    remaining smallint NOT NULL CHECK (remaining BETWEEN 0 AND 3),
+    carried smallint NOT NULL CHECK (carried BETWEEN 0 AND 2),
+    watered smallint NOT NULL CHECK (watered BETWEEN 0 AND 2),
+    spilled smallint NOT NULL CHECK (spilled BETWEEN 0 AND 1),
+    CHECK (remaining + carried + watered + spilled = 3),
+    CHECK (carried + watered <= 2),
     FOREIGN KEY (campaign,revision) REFERENCES orun_edits
 );
