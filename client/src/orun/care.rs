@@ -191,6 +191,7 @@ mod tests {
             dry_in: 100,
             cistern: None,
             family: Some(f),
+            route_blocked: false,
         };
         let preview = |f, garden, owned, sneak, trays| {
             NurseryCard::preview(day, f, room, garden, owned, sneak, trays).action

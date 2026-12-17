@@ -31,11 +31,14 @@ pub(super) enum Job {
         sent: Instant,
     },
     Action(Entity, Uuid, i64, Command, Option<Outcome>),
+    Ground(i64, i64, common::terrain::TerrainGrid),
     Dew(i64, Duration, bool, Option<f32>),
     Talk(i64, Entity, Uuid, Talk, bool, vek::Vec3<f32>),
     Assign(OrunTread),
     Step(Snapshot, super::crew::Step),
     Pump(Operate, Instant),
+    #[cfg(test)]
+    Flush(SyncSender<()>),
     Stop(i64),
 }
 pub(super) enum Completion {
@@ -167,13 +170,23 @@ impl Worker {
                 let (ack, changed) = store.handle_carrier(self.committed, actor, request, eligible)?;
                 Ok(Some(Completion::Talk(entity,actor,ack,changed)))
             },
+            Job::Ground(epoch, revision, grid) => {
+                if self.active_epoch == Some(epoch) && self.committed.revision == revision {
+                    self.store.as_mut().unwrap().prepare_routes(self.committed, Some(&grid))?;
+                }
+                Ok(None)
+            },
             Job::Dew(epoch, dt, night, nearest) => {
                 if self.active_epoch != Some(epoch)
                     || self.last_pulse.is_none_or(|at| at.elapsed() >= LEASE)
                 {
                     return Ok(None);
                 }
-                Ok(self.store.as_mut().unwrap().run_carrier(self.committed, dt, night, nearest)?
+                // A committed edit may still be waiting for live collision
+                // to catch up. Never take a stride on the previous surface.
+                let store = self.store.as_mut().unwrap();
+                if store.route_dirty { return Ok(None); }
+                Ok(store.run_carrier(self.committed, dt, night, nearest)?
                     .map(|(state, dew)| Completion::Dew(state, dew)))
             },
             Job::Pump(request, sent) => {
@@ -230,6 +243,11 @@ impl Worker {
                     _ => None,
                 };
                 Ok(Some(Completion::Action(entity, actor, state, ack, work)))
+            },
+            #[cfg(test)]
+            Job::Flush(done) => {
+                done.send(()).unwrap();
+                Ok(None)
             },
             Job::Stop(tick) => {
                 // A socket can fail after the last pulse. Explicit shutdown

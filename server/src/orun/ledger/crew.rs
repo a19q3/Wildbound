@@ -368,6 +368,7 @@ impl Ledger {
         save(&mut tx, id, Some(y))?;
         let after = snapshot(&mut tx, id)?;
         tx.commit()?;
+        self.route_dirty |= installed.is_some();
         Ok(Some((after, installed)))
     }
 }

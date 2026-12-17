@@ -35,6 +35,9 @@ pub struct Dew {
     pub cistern: Option<u8>,
     #[serde(default)]
     pub family: Option<super::nursery::Family>,
+    /// No dry, supported path for the current shift. Cargo stays on the animal.
+    #[serde(default)]
+    pub route_blocked: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

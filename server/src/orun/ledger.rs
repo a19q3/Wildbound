@@ -54,6 +54,7 @@ pub struct Ledger {
     pub(super) builder: Option<Uuid>,
     pub(super) pump: Pulse,
     dew: dew::Carrier,
+    pub(super) route_dirty: bool,
     colony: rtsim::rule::orun::Colony,
     active_at: Option<std::time::Instant>,
 }
@@ -205,6 +206,7 @@ impl Ledger {
             (Some(raw), Some(digest)) if digest == registry.digest => serde_json::from_str(raw)?,
             _ => return Err("incompatible carrier manifest, migration required".into()),
         };
+        dew.import_routes()?;
         dew.validate(registry)?;
         let writer = publisher.to_string();
         if previous.is_some() {
@@ -244,6 +246,7 @@ impl Ledger {
                 builder: None,
                 pump,
                 dew,
+                route_dirty: true,
                 colony,
                 active_at: None,
                 publisher,
@@ -654,6 +657,13 @@ impl Ledger {
         }
         let state = snapshot(&mut tx, id)?;
         tx.commit()?;
+        if !ack.replay && matches!(ack.outcome,
+            Outcome::Excavated | Outcome::Packed | Outcome::Founded | Outcome::Decked | Outcome::Reclaimed |
+            Outcome::Felled | Outcome::Fitted | Outcome::Salvaged | Outcome::Dug | Outcome::Backfilled |
+            Outcome::Opened | Outcome::Closed)
+        {
+            self.route_dirty = true;
+        }
         if !ack.replay && ack.outcome == Outcome::Fitted {
             self.builder = None;
         }

@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="zh-Hans">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Wildbound · 断拱运水手记</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#143f38;--muted:#4e665e;--paper:#f7f4e8;--accent:#9a4827}
+body{margin:0;color:var(--ink);background:var(--paper);font:16px/1.6 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1170px;margin:auto;padding:22px 4vw 46px}
+header,.line,nav,.legend,.transport,footer{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+header,footer,.line{justify-content:space-between}
+header{border-bottom:2px solid;padding-bottom:10px;font:bold 17px Georgia,serif;letter-spacing:.18em}
+small,footer,.legend,figcaption{font:14px/1.6 system-ui,sans-serif;color:var(--muted)}
+h1,h2,b{font-family:Georgia,"Noto Serif CJK SC",serif}
+h1{margin:19px 0 3px;font-size:clamp(28px,3vw,40px);line-height:1.4}
+p{margin:0 0 16px}
+h2{font-size:23px;margin:0}
+nav{display:grid;grid-template-columns:repeat(3,1fr);gap:2px;background:#e3e4d5;border-block:1px solid #d4d8c7}
+button{cursor:pointer;font:inherit;color:inherit;background:transparent;border:none}
+nav button{padding:12px 16px 13px;text-align:left;border-top:4px solid var(--color);background:#fffdf5}
+nav b{font-size:19px}
+nav strong{float:right;margin-top:4px;font-size:15px}
+nav span{display:block;font-size:14px;color:var(--muted)}
+nav button[aria-pressed=true]{background:var(--ink);color:white}
+nav button[aria-pressed=true] span{color:#d5ede1}
+button:focus-visible,input:focus-visible,nav button:hover{outline:3px solid #d09a4c;outline-offset:-3px}
+section{display:grid;grid-template-columns:1.44fr 1fr;gap:24px;padding-top:22px}
+figure{margin:0}
+img{width:100%;aspect-ratio:4/3;object-fit:cover;display:block}
+figcaption{margin-top:9px}
+figcaption b{font-size:17px;display:block;color:var(--ink);margin-bottom:3px}
+svg{width:100%;display:block;color:var(--muted);font-size:13px;background:#fffdf5}
+.legend{margin:8px 0 12px;gap:6px 15px}
+.legend span{display:flex;align-items:center;gap:6px}
+i{display:inline-block;width:12px;height:12px}
+.transport{background:var(--ink);color:white;padding:10px 14px;gap:9px}
+#play{color:white;font-size:15px;min-width:72px;padding:5px 7px;background:#286456}
+input{min-width:50px;flex:1;accent-color:#f3bc62;cursor:pointer}
+output{min-width:55px;text-align:right;font-size:15px}
+#read{font-size:14px;margin-top:7px}
+nav em{font-style:normal;margin-left:1em;white-space:nowrap}
+.line{border-top:1px solid #a9b5a6;margin-top:26px;padding-top:16px}
+.pair{grid-template-columns:1fr 1fr;padding-top:12px}
+footer{margin-top:21px;border-top:1px solid #a9b5a6;padding-top:12px}
+a{color:var(--ink)}
+@media(max-width:820px){main{padding:15px 4vw}section{grid-template-columns:1fr}nav button{padding:8px}nav strong{float:none;display:block;margin:0}nav span{font-size:13px}nav em{display:block;margin:0}nav b{font-size:16px}.pair{gap:10px}header{font-size:14px}.legend{font-size:13px}.transport{padding:8px}#read{font-size:13px}body{font-size:15px}}
+</style>
+<main>
+<header>WILDBOUND <small>ORUN　/　B　·　断拱</small></header>
+<h1>断拱运水手记</h1>
+<p>从芦苇池出发，同样两份水。选一条路线，拖动时间轴，看看露囊兽在哪一格翻过坡口。</p>
+<nav aria-label="选择实测路线"></nav>
+<section>
+<div>
+<svg viewBox="0 0 588 387" role="img" aria-label="断拱附近的实测轨迹，横轴为东，纵轴为南。浅色虚线为其他两次记录。">
+<defs><clipPath id="zone"><rect x="45" y="36" width="525" height="325"/></clipPath></defs>
+<g id="terrain"></g><g id="paths" clip-path="url(#zone)"></g>
+<g id="marker"><circle r="11" fill="#fffcf1" stroke="#18392e" stroke-width="2"/><circle id="dot" r="6"/></g>
+</svg>
+<div class="legend"><span><i style="background:#aa7046"></i>挖低</span><span><i style="background:#e1b362"></i>原位夯实</span><span><i style="background:#739679"></i>填高</span><span><i style="border:2px solid #9b4928"></i>断阶</span><span>每格 1 米</span></div>
+<div class="transport"><button id="play">▶ 重放</button><input id="seek" aria-label="断拱路段模拟时间" type="range"><output id="time"></output></div>
+<div id="read"></div>
+</div>
+<figure><img id="shot" alt=""><figcaption><b id="where"></b><span id="note"></span></figcaption></figure>
+</section>
+<div class="line"><h2>水到药田</h2><small>南侧土堤　/　同一次运送，同一机位</small></div>
+<section class="pair">
+<figure><img src="04-pour.png" alt="浇灌前浅色的两排药田"><figcaption>浇灌前　·　两排干土，喉囊内还有两份水</figcaption></figure>
+<figure><img src="05-watered.png" alt="两排药田变深，中央指示块变为青色"><figcaption>浇灌后　·　土色变深，两个客户端都确认浇湿了两排药草</figcaption></figure>
+</section>
+<footer>
+<div>三份独立存档均先走裸台阶。两条改造路线记录施工后的下一趟，途中各重开房间一次。<br>
+行走时间从首次观测到满载出发计至洒水或抵达。每 0.1 模拟秒采样一次，地图只回放断拱路段。<br>
+两名自动客户端在登录后接入本地房间。照片由 Voxygen 按存档姿势和地形离线渲染，未加载玩家、草木精灵或 HUD。</div>
+<a href="trips.json">下载轨迹与施工记录 ↓</a>
+</footer>
+</main>
+<script>
+const data=__TRIPS__
+const $=id=>document.getElementById(id)
+const labels=['裸台阶','北侧削坡','南侧土堤'],photos=['01-spill','02-cut','03-bank'],colors=['#a03a21','#00605e','#3f4286']
+const notes=[
+  '露囊兽在断阶洒掉一份水，带着剩下的一份折返。行走计时在洒水时结束。',
+  '沿南 334，在东 176 至 185 挖下表土。东 182 至 184 保持挖低，其余七格原位回填夯实。库存多出三份土。',
+  '沿南 340，在东 175 至 178 原位夯实。再从南 342 的东 179 至 183 取五份土，垫高对应的五格。'
+]
+const x=v=>57.5+25*(v-170),y=v=>48.5+25*(v-331)
+const duration=ms=>(ms/1000).toFixed(1)+' 秒'
+let timer,points,selected
+const buttons=data.map((row,i)=>{
+  const b=document.createElement('button')
+  b.style.setProperty('--color',colors[i])
+  b.innerHTML='<b>'+labels[i]+'</b><strong>送达 '+row.delivered+' / 2</strong><span>行走 '+duration(row.walk_ms)+'<em>洒水 '+row.spills+'</em></span>'
+  b.onclick=()=>show(i)
+  document.querySelector('nav').append(b)
+  return b
+})
+function plot(row){
+  let art='<text x="45" y="24">← A 药田</text><text x="570" y="24" text-anchor="end">来自 C 芦苇池</text>'
+  for(const [east,south,h,k] of row.map){
+    const fill=['', '#aa7046','#e1b362','#739679'][k] || (h>31?'#7a8880':h>=29?'#c2d1b8':h===28?'#d4dfc9':'#e3e9d7')
+    art+='<rect x="'+(x(east)-12.5)+'" y="'+(y(south)-12.5)+'" width="25" height="25" fill="'+fill+'" stroke="#fffdf5" stroke-width=".7"><title>东 '+east+'　南 '+south+'　顶面 '+h+' 米</title></rect>'
+    if(south===331&&east%2===0) art+='<text text-anchor="middle" x="'+x(east)+'" y="380">'+east+'</text>'
+    if(east===170&&south%2===1) art+='<text x="9" y="'+(y(south)+5)+'">'+south+'</text>'
+  }
+  art+='<rect x="'+(x(179)-12.5)+'" y="'+(y(336)-12.5)+'" width="25" height="75" fill="none" stroke="#9b4928" stroke-width="2"/>'
+  $('terrain').innerHTML=art
+  const line=(r,i)=>'<polyline fill="none" stroke="'+colors[i]+'" stroke-linejoin="round" stroke-linecap="round" '+(r===row?'stroke-width="5"':'stroke-width="2" stroke-dasharray="6 5" opacity=".58"')+' points="'+r.samples.filter(p=>p[1]>=168000&&p[1]<=192000).map(p=>x(p[1]/1000)+','+y(p[2]/1000)).join(' ')+'"/>'
+  $('paths').innerHTML=data.map((r,i)=>r===row?'':line(r,i)).join('')+line(row,selected)
+}
+function stop(){clearInterval(timer);timer=null;$('play').textContent='▶ 重放'}
+function seek(index){
+  const [ms,e,s,h,water]=points[index]
+  $('seek').value=index
+  $('time').textContent=duration(ms)
+  $('marker').setAttribute('transform','translate('+x(e/1000)+' '+y(s/1000)+')')
+  $('read').textContent='东 '+Math.round(e/1000)+'　南 '+Math.round(s/1000)+'　海拔 '+(h/1000).toFixed(1)+' 米　载水 '+water+' / 2'
+}
+function show(i){
+  stop()
+  selected=i
+  buttons.forEach((b,n)=>b.setAttribute('aria-pressed',n===i))
+  const r=data[i]
+  points=r.samples.filter(p=>p[1]>=170000&&p[1]<=190000)
+  $('seek').max=points.length-1
+  $('dot').setAttribute('fill',colors[i])
+  $('shot').src=photos[i]+'.png'
+  $('shot').alt='露囊兽经过'+labels[i]
+  $('where').textContent=labels[i]+'　·　'+(r.mm/1000).toFixed(1)+' 米　·　'+(i?duration(r.ms)+' 完成浇灌':'未送达')
+  $('note').textContent=notes[i]
+  plot(r)
+  seek(i?points.findIndex(p=>p[1]<=179000):points.length-1)
+}
+$('seek').oninput=()=>{stop();seek(Number($('seek').value))}
+$('play').onclick=()=>{
+  if(timer){stop();return}
+  let n=Number($('seek').value)
+  if(n===points.length-1)n=0
+  seek(n)
+  $('play').textContent='Ⅱ 暂停'
+  timer=setInterval(()=>{seek(++n);if(n===points.length-1)stop()},100)
+}
+show(1)
+</script>
+</html>

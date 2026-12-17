@@ -16,10 +16,10 @@ Work on `main` and push each tested increment. Keep the room playable while addi
 
 ## Implementation order
 
-1. **Free construction.** The first increment covers individual cells, shared materials, host permissions, support checks and recovery across a chunk seam. Keep the orchard and gallery as optional lessons. Continue with movable stair runs, support paths and route comparisons.
+1. **Free construction.** The first increment covers individual cells, shared materials, host permissions, support checks and recovery across a chunk seam. Keep the orchard and gallery as optional lessons. Continue with movable stair runs and support paths.
 2. **Breeding.** The first cross runs at A and F. Both live and suspended incubation produce one recorded child, with night activity inherited and irrigation learned separately. More families, additional species and portable ownership remain open.
-3. **Companion construction and cooperation.** The crew test covers a bounded visitor grant, a cross-chunk haul and installation, removal of permission during travel, a takeover after restart and a race for the last log. **Next**, compare water carried, water spilled and time on a bare step and two player-built routes. Use loaded collision geometry for the carrier. Follow with interrupted deliveries and publication, capture and defensive behaviour.
-4. **Persistent settlements.** Carry the pump pulse into local wash, irritation and load. Make the four-unit cistern portable and measure gravity at different elevations. Add official home leases, resident wake rights and one global assignment per companion. Recover work, incubation and possessions after suspension and transfer.
+3. **Companion construction and cooperation.** The crew test covers a bounded visitor grant, a cross-chunk haul and installation, removal of permission during travel, a takeover after restart and a race for the last log. Carriers now find their way over the room's collision surface. The route comparison covers the bare step and two player-built trails, including a restart during transport. **Next**, interrupt pickup, arrival, commit and publication separately. Check both observers, stock, identity and receipts after each recovery. Follow with a movable cistern, capture and defensive behaviour.
+4. **Persistent settlements.** Carry the pump pulse into local wash, irritation and load. Measure gravity at different cistern elevations. Add official home leases, resident wake rights and one global assignment per companion. Recover work, incubation and possessions after suspension and transfer.
 5. **Travel and inheritance.** Preserve the live definition and seven sites. Extend the offline offspring studies with catchments, seams and corridors. Make a round trip and transfer a companion once, preserving the source on failure.
 6. **Optional settlement.** Keep login, play and the free economy independent of payment. Verify the sibling Morph implementation in isolation. Test official creature provenance and exclusive use before an atomic devnet sale. Keep paid UI disabled while receiver credit, expiry, compensation and exit remain unverified.
 7. **Distribution.** Expand the native asset set, journal and accessibility from working game states. Audit runtime assets, attribution, source availability and compatibility on a clean install and a saved return.
@@ -28,6 +28,7 @@ Work on `main` and push each tested increment. Keep the room playable while addi
 
 - Use [`./wildbound/play work`](Orun.md#free-construction) for the two-peer edit, restart and salvage trace.
 - Use [`./wildbound/play crew`](Orun.md#building-together) for the visitor grant, Wedgeknuckle installation and final-log race.
+- Use [`./wildbound/play routes`](Orun.md#living-routes) for a timed replay of the crossing, spills, deliveries and both clients' terrain.
 - Use [`./wildbound/play nursery`](Orun.md#night-nursery) to check a timed hatch, a blocked route, interrupted travel and night irrigation.
 - Use `./wildbound/play walk`, `inlet`, `family` and `watershed` for movement, regeneration and offline inheritance.
 - Use `./wildbound/play dew` and `colony` for the two-night replay and the pump intervention. Compare delivered water, actor IDs and ownership using the [database and loopback commands](../README.md#build-and-verify).

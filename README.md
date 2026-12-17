@@ -34,7 +34,9 @@ The [walking test](wildbound/Orun.md) drives a humanoid through the native chara
 
 ### Follow Dewgullet on Orun
 
-Watch the first carrier attempt the bare step at B. Fit the timber, accept the bowl at A, then ask it to irrigate. At the copper fitting south of the beds, install a cistern for the second night. Try the spring diversion at D to stretch the stored water. The pump-house ledges have a separate wild population. Fill the unsupported tank, watch the east door and brace the tank to bring the group back. See [Orun](wildbound/Orun.md) for controls and repeatable checks.
+Watch Dewgullet attempt the bare step at B. Fit a timber tread or [grade a trail around the step](wildbound/Orun.md#living-routes). When the water reaches A, accept the bowl and ask Dewgullet to irrigate. At the copper fitting south of the beds, install a cistern for the second night. Try the spring diversion at D to stretch the stored water. The pump-house ledges have a separate wild population. Fill the unsupported tank, watch the east door and brace the tank to bring the group back. See [Orun](wildbound/Orun.md) for controls and repeatable checks.
+
+Run `./wildbound/play routes` with a disposable test database, X11 and Vulkan. Open `target/orun-evidence/orun/routes/index.html` to replay the bare step, a cut into the north bank and a raised trail on the south bank.
 
 For a night shift, take one load of soil to F, feed the Veilmist after dusk, then choose both parents at A. [The nursery guide](wildbound/Orun.md#night-nursery) covers food, hatching, and teaching the young carrier. Use `./wildbound/play nursery` with a disposable test database, X11 and Vulkan to replay this route.
 
@@ -101,7 +103,7 @@ With the chalk out, the host can press **E** on open ground in dig mode to call 
 
 ### Room compatibility
 
-Build both ends for room protocol 17. It adds the work site, crew orders and progress to the family and construction messages. Existing version 6 campaigns keep their terrain, soil, animals and pending actions. On first open the room records the garden encounter and one starter pod. The exchange, plugin and site-price messages remain removed. Old keyboard and controller settings discard the retired trade binding. RTSim clears retired jobs when restoring named saves. Group invitations, equipment, crafting, NPC conversations and the campaign ledger remain available. The server CLI accepts a permanent player UUID for admin changes.
+Build both ends for room protocol 18. The carrier now reports a blocked route to both players. Existing version 6 campaigns keep their terrain, soil, animals and pending actions. On first open the room records the garden encounter and one starter pod. The exchange, plugin and site-price messages remain removed. Old keyboard and controller settings discard the retired trade binding. RTSim clears retired jobs when restoring named saves. Group invitations, equipment, crafting, NPC conversations and the campaign ledger remain available. The server CLI accepts a permanent player UUID for admin changes.
 
 The world profile is chosen before generation. Orun retains the native site index, routes and resource inputs. It skips the economic history that creates orders and deliveries, and loads ordinary NPC equipment without a trader stock generator. Existing background actors and their routes remain in RTSim. The native reference example checks that its own economic simulation still advances.
 

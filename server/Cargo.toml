@@ -58,7 +58,7 @@ humantime = "2.1.0"
 itertools = { workspace = true }
 lazy_static = { workspace = true }
 ron = { workspace = true }
-serde = { workspace = true }
+serde = { workspace = true, features = ["rc"] }
 serde_json = { workspace = true }
 rand = { workspace = true }
 hashbrown = { workspace = true }

@@ -89,6 +89,7 @@ struct Session {
     pump: Pulse,
     dew: Option<Dew>,
     dew_dt: Duration,
+    ground_sent: Option<(i64, i64)>,
     crew_time: Duration,
     crew_pending: bool,
     nearest_carrier: Option<f32>,
@@ -137,6 +138,7 @@ impl Session {
             pump: Pulse::default(),
             dew: None,
             dew_dt: Duration::ZERO,
+            ground_sent: None,
             crew_time: Duration::ZERO,
             crew_pending: false,
             nearest_carrier: None,
@@ -760,6 +762,7 @@ impl Room {
                 },
                 Ok(Completion::Unavailable) => {
                     r.crew_pending = false;
+                    r.ground_sent = None;
                     r.dew = None;
                     r.builder = None;
                     r.phase = None;
@@ -803,6 +806,7 @@ impl Room {
                         for (edit, rev) in works { r.put_work(edit, rev, Some(state)); }
                     }
                     if let Some(snapshot) = restored {
+                        r.ground_sent = None;
                         r.project(snapshot, state, tick);
                         r.sent.clear();
                         r.water_dirty = true;
@@ -939,6 +943,14 @@ impl Room {
             || world::orun_nursery::blind().all(|(p,b)| terrain.get(p).ok() == Some(&b));
         r.published = shade_ready && work_ready && arch_ready && gallery_ready && !r.terrace_dirty && !r.water_dirty
             && !r.plate_dirty && !(loaded && r.dirty);
+        // Publish a copy-on-write snapshot only after the native patch
+        // checks above pass. The worker releases it after pathfinding.
+        let key = (r.state.epoch, r.state.revision);
+        if r.live() && r.ground_sent != Some(key)
+            && r.jobs.try_send(Job::Ground(key.0, key.1, (*terrain).clone())).is_ok()
+        {
+            r.ground_sent = Some(key);
+        }
         if r.state.yard.is_some_and(|y|y.job.is_some()) && r.crew_time >= Duration::from_millis(orun::crew::STEP_MS) {
             let (feet, actors): (Vec<_>, Vec<_>) = (&clients, &presences, &positions, &players)
                 .join().map(|(_, _, p, player)| (p.0, player.uuid())).unzip();

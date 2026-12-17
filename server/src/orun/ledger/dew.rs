@@ -1,13 +1,10 @@
 //! Day and night carriers share the garden. The route is sampled from the
 //! district even when one end is outside every player's streaming radius.
+mod route;
 mod nursery;
 mod schedule;
 use super::{Ledger, Result, Snapshot, Uuid, record_edit, snapshot};
-use common::{
-    orun::{self, SITES, jug},
-    terrain::CoordinateConversions,
-    vol::ReadVol,
-};
+use common::orun::{self, SITES, jug};
 use common_net::msg::orun::{
     dew::{Action, Action::*, CAPACITY, Decision, Dew, Reply, Talk},
     species,
@@ -19,7 +16,7 @@ use world::orun::{self as district, Overlay, terrace};
 
 const MOISTURE: f32 = 210.;
 
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub(in crate::orun) struct Carrier {
     schema: u16,
     simulation: u16,
@@ -34,7 +31,9 @@ pub(in crate::orun) struct Carrier {
     symbiosis: u8,
     learned_irrigation: bool,
     action: Action,
-    // Fractional waypoint along C -> B -> A, retained while sleeping.
+    // A saved cursor is meaningful only on the exact route it travelled.
+    #[serde(default)]
+    routes: route::Routes,
     cursor: f32,
     cleared: bool,
     elapsed: f32,
@@ -56,7 +55,8 @@ impl Default for Carrier {
     fn default() -> Self {
         Self {
             schema: 1,
-            simulation: 1,
+            simulation: 2,
+            routes: Default::default(),
             individual: Uuid::new_v4(),
             species: species::DEWGULLET.parse().unwrap(),
             appearance: 1,
@@ -83,70 +83,18 @@ impl Default for Carrier {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 struct Road(Vec<Vec3<f32>>);
 
 impl Road {
-    fn build(felled: bool) -> Option<Self> {
-        let overlay = Overlay {
-            felled,
-            ..Default::default()
-        };
-        let chunks = std::cell::RefCell::new(HashMap::new());
-        let mut nodes = Vec::new();
-        let mut points = Vec::new();
-        // Make the uphill face an explicit waypoint. The carrier always
-        // tries the direct climb, even when a keeper would detour.
-        for pair in [
-            Vec3::new(258, 329, 21),
-            SITES[2].1,
-            Vec3::new(180, 337, 27),
-            orun::PLANK,
-            Vec3::new(178, 337, 28),
-            SITES[1].1,
-            district::FORK,
-            SITES[0].1,
-            Vec3::new(114, 398, 24),
-        ]
-        .windows(2)
-        {
-            district::trace_route(
-                pair[0],
-                pair[1],
-                overlay,
-                2,
-                |p| {
-                    let key = p.xy().wpos_to_cpos();
-                    let mut chunks = chunks.borrow_mut();
-                    let chunk = chunks
-                        .entry(key)
-                        .or_insert_with(|| district::generate(key, overlay));
-                    chunk
-                        .as_ref()?
-                        .get(p - key.cpos_to_wpos().with_z(0))
-                        .ok()
-                        .copied()
-                },
-                Some(&mut nodes),
-            )?;
-            for &node in &nodes {
-                let p = orun::feet(node.into());
-                if points.last() != Some(&p) {
-                    points.push(p);
-                }
-            }
-        }
-        Some(Self(points))
-    }
-
     fn get(felled: bool) -> Option<&'static Self> {
         static PATHS: [OnceLock<Option<Road>>; 2] = [OnceLock::new(), OnceLock::new()];
         PATHS[usize::from(felled)]
-            .get_or_init(|| Self::build(felled))
+            .get_or_init(|| route::Field::new(None, Overlay { felled, ..Default::default() }, HashMap::new()).plan())
             .as_ref()
     }
 
-    // The base path was checked by trace_route. Recheck the campaign's
-    // mutable cells even when their native chunks are streamed out.
+    // This also covers direct simulation probes without a live room.
     fn clear(&self, s: Snapshot) -> bool {
         let mut edits = HashMap::new();
         for &key in district::water::keys() {
@@ -184,10 +132,34 @@ impl Road {
 
     fn point(&self, index: usize, fitted: bool) -> Vec3<f32> {
         let mut p = self.0[index];
-        if fitted && p == orun::feet(orun::PLANK) {
+        if fitted && orun::plank_cells().contains(&p.map(|v| v.floor() as i32)) {
             p.z += 6. / 11.;
         }
         p
+    }
+
+    // A stride has two linear sections: the animal clears a rise before
+    // crossing the face, and descends only after leaving the higher cell.
+    // Spend time against the actual 3-D motion, including across corners.
+    fn advance(&self, mut cursor: f32, mut seconds: f32, back: bool, fitted: bool) -> f32 {
+        let end = (self.0.len() - 1) as f32;
+        while seconds > 0. && if back { cursor > 0. } else { cursor < end } {
+            let next = if back {
+                ((cursor * 2.).ceil() - 1.) * 0.5
+            } else {
+                ((cursor * 2.).floor() + 1.) * 0.5
+            };
+            let (from, _) = self.pose(cursor, fitted);
+            let (to, _) = self.pose(next, fitted);
+            let speed = if back { 5.2 } else if to.z > from.z { 2.1 } else { 3.55 };
+            let duration = from.distance(to) / speed;
+            if duration > seconds {
+                return cursor + (next - cursor) * (seconds / duration);
+            }
+            cursor = next;
+            seconds -= duration;
+        }
+        cursor
     }
 
     fn pose(&self, cursor: f32, fitted: bool) -> (Vec3<f32>, Vec3<f32>) {
@@ -211,7 +183,8 @@ impl Carrier {
     pub(super) fn validate(&self, registry: &species::Registry) -> Result<()> {
         let definition = registry.get(&self.species)?;
         if self.schema != 1
-            || self.simulation != 1
+            || self.simulation != 2
+            || !self.routes.valid()
             || self.individual.is_nil()
             || definition.appearance != self.appearance
             || self.pouch > 2
@@ -220,7 +193,11 @@ impl Carrier {
                 .cistern
                 .is_some_and(|n| n > CAPACITY || self.owner.is_none())
             || !self.clock.valid()
-            || self.cursor < 0.
+            || !self.routes.contains(0, self.cleared, self.cursor)
+            || self.child_leg().is_some_and(|(_, cleared, cursor)| {
+                !self.routes.contains(1, cleared, cursor)
+            })
+            || !self.elapsed.is_finite()
             || self.elapsed < 0.
             || !(0.0..=MOISTURE).contains(&self.wet)
             || (self.working && (!self.learned_irrigation || self.owner.is_none()))
@@ -237,8 +214,8 @@ impl Carrier {
         self.sequence += 1;
     }
 
-    fn view(self, s: Snapshot) -> Option<Dew> {
-        let (pos, mut dir) = Road::get(self.cleared)?.pose(self.cursor, s.planked);
+    fn view(&self, s: Snapshot) -> Option<Dew> {
+        let (pos, mut dir) = self.routes.get(0, self.cleared)?.pose(self.cursor, s.planked);
         dir = match self.action {
             Return => -dir,
             Drink => jug::pool() - pos,
@@ -262,6 +239,7 @@ impl Carrier {
             dry_in: self.wet.ceil() as u16,
             cistern: self.cistern,
             family: self.family(s),
+            route_blocked: self.clock.blocked,
         })
     }
 
@@ -365,10 +343,11 @@ impl Carrier {
         if self.clock.blocked || (self.owner.is_some() && !self.working) {
             return None;
         }
-        let road = Road::get(self.cleared)?;
+
         self.elapsed += dt;
         match self.action {
             Drink if self.elapsed >= 2.5 => {
+                self.routes.arrive(0);
                 self.cleared = s.felled;
                 self.pouch = 2;
                 self.start(Haul);
@@ -378,24 +357,11 @@ impl Carrier {
                 }
             },
             Haul | Return => {
+                let road = self.routes.get(0, self.cleared)?;
                 let back = self.action == Return;
                 let (pos, _) = road.pose(self.cursor, s.planked);
-                let edge = if back {
-                    (self.cursor.ceil() as usize).saturating_sub(1)
-                } else {
-                    self.cursor as usize
-                }
-                .min(road.0.len() - 2);
-                let delta = road.point(edge + 1, s.planked) - road.point(edge, s.planked);
-                let speed = if back {
-                    -5.2
-                } else if delta.z > 0.1 {
-                    2.1
-                } else {
-                    3.55
-                };
                 let end = (road.0.len() - 1) as f32;
-                self.cursor = (self.cursor + dt * speed / delta.magnitude()).clamp(0., end);
+                self.cursor = road.advance(self.cursor, dt, back, s.planked);
                 let (to, _) = road.pose(self.cursor, s.planked);
                 if back && self.cursor <= 0. {
                     self.pouch = 0;
@@ -434,8 +400,9 @@ impl Carrier {
                 return Some(if rows > 0 { "pour" } else { "store" });
             },
             Home if self.working && self.demand(s) => {
+                self.routes.arrive(0);
                 self.cleared = s.felled;
-                self.cursor = (Road::get(self.cleared)?.0.len() - 1) as f32;
+                self.cursor = (self.routes.get(0, self.cleared)?.0.len() - 1) as f32;
                 self.start(Return);
             },
             _ => {},
@@ -446,7 +413,7 @@ impl Carrier {
 
 impl Ledger {
     pub(in crate::orun) fn still_near(&self, state: Snapshot, pos: Vec3<f32>) -> Result<bool> {
-        let mut now = self.dew;
+        let mut now = self.dew.clone();
         now.promote()?;
         Ok(now.view(state).is_some_and(|dew| dew.nearby(pos)))
     }
@@ -527,7 +494,7 @@ impl Ledger {
         night: bool,
         talk: Option<(Uuid, Talk)>,
     ) -> Result<Option<(Snapshot, Dew)>> {
-        let mut next = self.dew;
+        let mut next = self.dew.clone();
         let before = state.jug;
         let event = if let Some((actor, request)) = talk {
             if request.install.is_some() {
@@ -641,10 +608,10 @@ impl Ledger {
             state = snapshot(&mut tx, id)?;
             tx.commit()?;
         } else {
-            self.checkpoint_transfer(state, next)?;
+            self.checkpoint_transfer(state, &next)?;
         }
         self.dew = next;
-        Ok(next.view(state).map(|v| (state, v)))
+        Ok(self.dew.view(state).map(|v| (state, v)))
     }
 }
 
@@ -718,7 +685,7 @@ mod tests {
         for tick in 0..108000 {
             let hour = TimeOfDay(8. * 3600. + tick as f64 / 30. * 1440. / DAY_LENGTH_DEFAULT);
             let night = hour.day_period().is_dark();
-            let before = c;
+            let before = c.clone();
             c.scheduled_step(&mut s, night, Some(0.)).unwrap();
             assert!(!c.clock.blocked, "route blocked at tick {tick}");
             // Sample the very same simulation before the scripted player reacts.

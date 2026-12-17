@@ -15,14 +15,12 @@ const MAX_SLEEP: u64 = 210 * HZ;
 pub(super) struct Clock {
     interest: Interest,
     pub(super) blocked: bool,
-    #[serde(default)]
-    works_blocked: [bool; 2],
     authority: u64,
     tick: u64,
     fraction: u64,
     // Save the input at the last resolved pose. When a keeper edits the
     // road, only the prefix BEFORE that edit uses these inputs.
-    input: Option<Snapshot>,
+    pub(super) input: Option<Snapshot>,
     resolved: u64,
     wake: u64,
 }
@@ -115,15 +113,16 @@ impl Carrier {
             self.clock.authority += u64::from(transfer);
             self.clock.input = Some(*state);
             let route = self.route(*state, night);
-            self.clock.blocked = self.clock.works_blocked[usize::from(route)]
-                || !super::Road::get(route).is_some_and(|r| r.clear(*state));
+            let shift = usize::from(night && self.second_action().is_some());
+            self.clock.blocked = self.routes.blocked(shift)
+                || !self.routes.get(shift, route).is_some_and(|r| r.clear(*state));
         }
         self.clock.interest = interest;
         if self.clock.wake == 0 {
             let delay = if interrupt {
                 1
             } else {
-                self.horizon(*state, night)
+                self.clone().horizon(*state, night)
             };
             self.clock.wake = self.clock.tick + delay;
         }
@@ -153,21 +152,15 @@ impl Ledger {
         night: bool,
         nearest: Option<f32>,
     ) -> Result<Option<(Snapshot, Dew)>> {
-        // Free construction survives chunk unload. Resolve the old prefix
-        // before applying changed support and headroom to either animal.
-        if self.dew.clock.input.is_none_or(|input| input.revision != state.revision) {
-            self.dew.settle()?;
-            let edits = self.works()?.into_iter()
-                .map(|(e, _)| (e.pos, e.tile.block())).collect();
-            self.dew.clock.works_blocked = [false, true].map(|cleared|
-                !super::Road::get(cleared).is_some_and(|r| r.passable(&edits)));
+        if self.route_dirty {
+            self.prepare_routes(state, None)?;
         }
         let nanos =
             self.dew.clock.fraction + dt.min(Duration::from_millis(200)).as_nanos() as u64 * HZ;
         self.dew.clock.fraction = nanos % 1_000_000_000;
         let mut published = None;
         for _ in 0..nanos / 1_000_000_000 {
-            let mut next = self.dew;
+            let mut next = self.dew.clone();
             let before = state.jug;
             let event = next.scheduled_step(&mut state, night, nearest)?;
             if next.clock.tick != next.clock.resolved {
@@ -183,7 +176,7 @@ impl Ledger {
         Ok(published)
     }
 
-    pub(super) fn checkpoint_transfer(&mut self, state: Snapshot, next: Carrier) -> Result<()> {
+    pub(super) fn checkpoint_transfer(&mut self, state: Snapshot, next: &Carrier) -> Result<()> {
         if self.dew.clock.authority != next.clock.authority {
             let rows = self.db.execute(
                 "UPDATE orun_rooms SET dew=$5 WHERE campaign=$1 AND epoch=$2 AND publisher=$3
@@ -277,7 +270,7 @@ mod tests {
         for mode in 0..4 {
             let mut state = trial();
             let mut bands = [0u32; 4];
-            let (mut timed, mut live) = (founder, founder);
+            let (mut timed, mut live) = (founder.clone(), founder.clone());
             let mut updates = 0;
             let mut timings = Vec::new();
             for t in 0..21600 {
@@ -436,7 +429,7 @@ mod tests {
         assert_eq!((db.dew.pouch, db.dew.action), (2, Haul));
         assert_eq!(db.dew.clock.interest.band, Band::Scheduled);
         assert!(db.dew.clock.tick > db.dew.clock.resolved);
-        let mut expected = db.dew;
+        let mut expected = db.dew.clone();
         expected.settle()?;
         let saved = serde_json::to_string(&db.dew)?;
         db.heartbeat(true, 2)?;

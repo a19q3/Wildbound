@@ -1,7 +1,7 @@
 //! A family shares one garden, one cistern and a finite pantry. Only the
 //! day keeper can start a clutch. The egg seed never goes on the wire.
 use super::{
-    Action, Carrier, Dew, Ledger, Result, Road, Snapshot, Talk, Uuid, record_edit, snapshot,
+    Action, Carrier, Dew, Ledger, Result, Snapshot, Talk, Uuid, record_edit, snapshot,
 };
 use common::orun::jug;
 use common_net::msg::orun::nursery::{self, Birth, Care, Egg, Family, Look, Young};
@@ -57,6 +57,7 @@ struct Shift {
 impl Shift {
     fn exchange(&mut self, carrier: &mut Carrier) {
         use std::mem::swap;
+        carrier.routes.exchange();
         swap(&mut self.action, &mut carrier.action);
         swap(&mut self.cursor, &mut carrier.cursor);
         swap(&mut self.elapsed, &mut carrier.elapsed);
@@ -67,8 +68,8 @@ impl Shift {
         swap(&mut self.assigned, &mut carrier.working);
     }
 
-    fn view(self, state: Snapshot) -> Option<Young> {
-        let (pos, dir) = Road::get(self.cleared)?.pose(self.cursor, state.planked);
+    fn view(self, routes: &super::route::Routes, state: Snapshot) -> Option<Young> {
+        let (pos, dir) = routes.get(1, self.cleared)?.pose(self.cursor, state.planked);
         let dir = if self.action == Action::Return {
             -dir
         } else {
@@ -106,7 +107,7 @@ impl Carrier {
             pods: n.pods,
             night: self.night,
             egg: n.egg,
-            child: n.young.and_then(|y| y.view(state)),
+            child: n.young.and_then(|y| y.view(&self.routes, state)),
             seconds: n.egg.map_or(0, |e| {
                 ((e.finish_ms - n.now_ms + 999) / 1000).clamp(0, nursery::DURATION) as u16
             }),
@@ -114,6 +115,17 @@ impl Carrier {
     }
 
     pub(super) fn reserved(&self) -> bool { self.nest.is_some_and(|n| n.egg.is_some()) }
+
+    pub(super) fn child_leg(&self) -> Option<(Action, bool, f32)> {
+        let child = self.nest?.young?;
+        Some((child.action, child.cleared, child.cursor))
+    }
+
+    pub(super) fn set_child_cursor(&mut self, cursor: f32) {
+        if let Some(child) = self.nest.as_mut().and_then(|n| n.young.as_mut()) {
+            child.cursor = cursor;
+        }
+    }
 
     pub(super) fn second_action(&self) -> Option<Action> { self.nest?.young.map(|y| y.action) }
 
@@ -374,8 +386,6 @@ impl Carrier {
                 if recorded != y.birth
                     || birth != recorded
                     || y.pouch > 2
-                    || !y.cursor.is_finite()
-                    || y.cursor < 0.
                     || y.assigned && !y.taught
                 {
                     return Err("invalid nursery output".into());
@@ -422,7 +432,7 @@ impl Carrier {
                     {
                         return Err("incomplete parent reservations".into());
                     }
-                    let end = Road::get(s.felled).ok_or("missing route")?.0.len() - 1;
+                    let end = self.routes.get(1, s.felled).ok_or("missing route")?.0.len() - 1;
                     n.egg = None;
                     n.young = Some(Shift {
                         birth,
@@ -464,18 +474,19 @@ impl Ledger {
             &[&self.id, &self.epoch, &self.publisher.to_string()],
         )?;
         let mut s = snapshot(&mut tx, &self.id)?;
-        let mut next = self.dew;
+        let mut next = self.dew.clone();
         if next.reconcile(&mut tx, &self.id, s)? {
             s = snapshot(&mut tx, &self.id)?;
         }
         tx.commit()?;
         self.dew = next;
-        Ok(next.view(s).map(|d| (s, d)))
+        Ok(self.dew.view(s).map(|d| (s, d)))
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::Road;
     use super::*;
     use common::orun::{
         self, Command, Intent,
@@ -685,10 +696,10 @@ mod tests {
         run(&mut db, &mut s, false, 50)?;
         assert_eq!(db.dew.nest.unwrap().young.unwrap().action, Action::Home);
         assert_eq!(db.dew.nest.unwrap().pods, 1);
-        // An excavated road must stop the night shift before the pantry
-        // is debited, even with the remote section unloaded.
+        // Removing the intake floor itself leaves no valid destination.
+        // A hole in the middle of the trail can now be bypassed.
         let road = &Road::get(true).unwrap().0;
-        let pos = road[road.len() / 3].map(|v| v.floor() as i32) - vek::Vec3::unit_z();
+        let pos = road[0].map(|v| v.floor() as i32) - vek::Vec3::unit_z();
         assert!(!orun::work::reserved(pos));
         for tile in [Tile::Cut, Tile::Fill] {
             s = db

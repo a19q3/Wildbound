@@ -50,7 +50,7 @@ With the disposable test database above and an X11 Vulkan display, run `./wildbo
 
 ## Terrain recovery
 
-Room protocol 17 retains the verification plan introduced in version 13. The server sends it on entry and after ledger recovery. For the version 6 map it covers 59 sets of cells in 19 chunks and takes 9,082 bytes before transport compression. Each settlement snapshot selects the expected SHA-256 digest for each set. These chunks use lossless terrain encoding so the client can check paint as well as collision. All changes still arrive through native block or chunk messages.
+Room protocol 18 retains the verification plan introduced in version 13. The server sends it on entry and after ledger recovery. For the version 6 map it covers 59 sets of cells in 19 chunks and takes 9,082 bytes before transport compression. Each settlement snapshot selects the expected SHA-256 digest for each set. These chunks use lossless terrain encoding so the client can check paint as well as collision. All changes still arrive through native block or chunk messages.
 
 A free edit adds a separate record for a four-cell-high band of its chunk. The latest material at each changed coordinate, including empty air, is checked against the native terrain. The room restores these cells after generation and terrain persistence, and advances visible revisions after loaded collision agrees. The campaign ledger stores signed soil and timber changes with each operation. Opening an older version 6 save starts with zero soil and no free edits.
 
@@ -125,11 +125,26 @@ On the pool side of B, the trail rises from 27 to 28 metres. The three seats at 
 
 To edit the slices, change `wildbound/foundry/arch.py`, regenerate with `python3 wildbound/foundry/arch.py` and run the same command with `--check`. The three VOX files are part of the terrain package hash. Run the native sprite checks with `cargo test --locked -p wildbound-voxygen --no-default-features --features simd,singleplayer,shaderc-from-source --lib scene::terrain::sprite::test::`.
 
+## Living routes
+
+The carrier searches from the intake at C to the beds at A. The search reads published collision blocks in the 512 m core. It reconstructs unloaded chunks from the version 6 terrain and the room's latest edits. A step needs a dry surface, two cells of clearance and at most a metre of rise or drop. Both sides of a diagonal must be passable. Packed ground costs less to cross than soft turf when choosing a route. The exposed lip at B still spills water.
+
+Try either trail in a fresh room. Leave the timber socket empty. As host, use **Z** for chalk, right mouse to cycle and left mouse to work. To pack a cell, dig the top block and fill the same space. Coordinates below are local east and south.
+
+| Trail | Where to stand | Work along the row | Soil left over |
+| --- | --- | --- | --- |
+| North cut | South 333, except use 335 at east 185 | At south 334 dig the top block from east 176 through 185. Refill each space except 182 through 184. | 3 |
+| South bank | South 341 | At south 340 pack east 175 through 178. For each east coordinate from 179 through 183 take one block from south 342 and fill one level above the ground at south 340. | 0 |
+
+The next full trip can now reach both beds without using timber. The two trails are examples. The search has no intermediate destinations. Edits can change the next trip and redirect a carrier in mid-stride. If it loses its footing or cannot reach the destination, it keeps its water and waits for another edit. The day and night carriers save their progress separately. Older saves use the original path once to locate each animal before replanning.
+
+With a disposable `ORUN_TEST_DATABASE`, X11 and Vulkan, run `./wildbound/play routes`. Open `target/orun-evidence/orun/routes/index.html` to scrub the crossing and inspect five Voxygen views. Each of three independent rooms first encounters the bare step. In the two edited rooms the test measures the next trip, restarting the room mid-haul before streaming B again. Two automated TCP peers join after admission and check the same animal, pouch and wet terrain within each run. Player positions are scripted. The clock samples the carrier every 100 simulated milliseconds. Walking ends at the spill or arrival. Total delivery time includes pouring. The map shows only the crossing. The adjacent `trips.json` includes the full measurements.
+
 ## Dewgullet at Reed Pool
 
 Start in daylight. From the pump house at A, follow the carrier readout to the low side of B. Dewgullet takes two mouthfuls at C, tries the direct climb, spills one unit on the bare step and folds its ears. The wet mark at the lip survives a reload. Watch it run back to refill. A full jug in the keeper’s hands keeps priority for the shared splash cell.
 
-Fell the orchard tree at A and fit the timber at B before the next climb. A visitor assigned the log can fit it too. Follow Dewgullet to the upper beds at east 116, south 398. It waits if every row is already wet or reserved by the hand jug. Once it waters a row, approach the empty bowl and press **Interact** to bond. The first eligible player to accept becomes its keeper. Press **Interact** again to assign irrigation. **Sneak + Interact** pauses a working carrier. Resume with **Interact**.
+Fell the orchard tree at A and fit the timber at B, or [build a bypass](#living-routes). A visitor assigned the log can fit it too. Follow Dewgullet to the upper beds at east 116, south 398. It waits if every row is already wet or reserved by the hand jug. Once it waters a row, approach the empty bowl and press **Interact** to bond. The first eligible player to accept becomes its keeper. Press **Interact** again to assign irrigation. **Sneak + Interact** pauses a working carrier. Resume with **Interact**.
 
 After bonding, the beds need water again after 210 seconds of active simulation. At dusk Dewgullet sleeps in place with its current load. Unfed rows dry out. Carrying a jug reserves room for the water in your hands. Diverting the spring at D feeds only the low row at night. The high row still needs lifted water. The carrier walks again at dawn. The spring supplies the carrier at the permanent intake. The three marked cells track the current garden round, including manual reservations, wet rows and the splash. A fresh draw replaces an unclaimed carrier splash. A completed round renews the reserve without discarding water held by the keeper. A young night carrier can share these beds. Water production pauses when the room is suspended.
 

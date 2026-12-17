@@ -159,8 +159,10 @@ fn photograph_dewgullet() {
                 dry_in: 0,
                 cistern: None,
                 family: None,
+                route_blocked: false,
             };
             StudyFrame {
+                edits: vec![],
                 animal,
                 focus,
                 ground: Overlay::default(),
@@ -220,6 +222,7 @@ fn photograph_dewgullet() {
             None,
         ));
         animals.push(StudyFrame {
+            edits: vec![],
             animal,
             focus,
             ground,
@@ -240,6 +243,7 @@ fn photograph_dewgullet() {
 
 #[derive(Clone)]
 struct StudyFrame {
+    edits: Vec<common::orun::work::Edit>,
     animal: Dew,
     focus: Vec3<f32>,
     ground: Overlay,
@@ -300,7 +304,7 @@ fn photograph_nursery() {
         views.push((name, 0, false, center + eye, center + Vec3::unit_z() * 0.56, None));
         let mut ground = Overlay { felled: true, planked: true, ..Default::default() };
         if i == 3 { ground.jug.watered = 2; }
-        frames.push(StudyFrame { animal: family[i], focus, ground, hour: 5.99 * 3600. });
+        frames.push(StudyFrame { edits: vec![], animal: family[i], focus, ground, hour: 5.99 * 3600. });
     }
     study(dir, world::orun_nursery::bench_key(), anchor, &views, &frames, &[], &[], None);
 }
@@ -340,6 +344,45 @@ fn photograph_crew() {
     study(dir, yard(0).source.xy().wpos_to_cpos(), anchor, &views, &[], &[], &[], Some(&trace));
 }
 
+#[test]
+#[ignore = "requires Vulkan and a completed Orun transport comparison"]
+fn photograph_routes() {
+    use common::orun::{Snapshot, work::Edit};
+    let output = std::env::var_os("ORUN_ROUTE_DIR").unwrap();
+    let dir = Path::new(&output);
+    let samples: Vec<(Dew, Snapshot, Vec<Edit>)> =
+        ron::from_str(&fs::read_to_string(dir.join("frames.ron")).unwrap()).unwrap();
+    assert_eq!(samples.len(), 5);
+    assert_eq!(samples[0].0.pouch, 1);
+    assert_eq!(samples[1].0.pouch, 2);
+    assert_eq!(samples[2].0.individual, samples[3].0.individual);
+    assert_eq!(samples[3].1.jug.watered, 0);
+    assert_eq!(samples[4].1.jug.watered, 2);
+    assert_eq!(samples[3].0.pos, samples[4].0.pos);
+    let mut views = vec![];
+    let mut frames = vec![];
+    for ((animal, state, edits), (name, offset)) in samples.into_iter().zip([
+        ("01-spill", Vec3::new(-1.32, -2.28, 1.97)),
+        ("02-cut", Vec3::new(-2.85, 3.65, 2.25)),
+        ("03-bank", Vec3::new(-2.70, -3.57, 2.23)),
+        ("04-pour", Vec3::new(-1.45, -3.35, 3.82)),
+        ("05-watered", Vec3::new(-1.45, -3.35, 3.82)),
+    ]) {
+        let focus = animal.pos.map(f32::floor);
+        let at = animal.pos - focus;
+        let look = if !name.ends_with("pour") && !name.ends_with("watered") {
+            at + Vec3::unit_z() * 0.56
+        } else {
+            at + Vec3::new(0.96, 0., 0.52)
+        };
+        views.push((name, 0, false, at + offset, look, None));
+        let ground = Overlay { jug: state.jug, felled: state.felled, planked: state.planked,
+            ..Default::default() };
+        frames.push(StudyFrame { animal, edits, focus, ground, hour: 10. * 3600. });
+    }
+    study(dir, district::arch::key(), frames[0].focus, &views, &frames, &[], &[], None);
+}
+
 fn study(
     dir: &Path,
     key: Vec2<i32>,
@@ -372,7 +415,9 @@ fn study(
         let (key, focus) = frame
             .map(|f| (f.focus.xy().as_::<i32>().wpos_to_cpos(), f.focus))
             .unwrap_or((key, focus));
-        if loaded != Some(key) {
+        // Player trails are separate campaigns. Never carry a previous
+        // campaign's changes across frames that share the arch chunk.
+        if loaded != Some(key) || frame.is_some_and(|f| !f.edits.is_empty()) {
             for y in -2..=2 {
                 for x in -2..=2 {
                     let k = key + Vec2::new(x, y);
@@ -447,6 +492,13 @@ fn study(
             && result != Outcome::Bearing
         {
             grid.set(edit.pos, edit.tile.block()).unwrap();
+        }
+        if let Some(f) = frame {
+            for edit in &f.edits {
+                if grid.contains_key_real(edit.pos.xy().wpos_to_cpos()) {
+                    grid.set(edit.pos, edit.tile.block()).unwrap();
+                }
+            }
         }
         let mut builder = crate::scene::dewgullet::Builder::default();
         if let Some((samples, edits)) = crew {

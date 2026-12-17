@@ -2,6 +2,7 @@
 //! worker through the game and terrain streams. There is no login endpoint
 //! in this test.
 mod crew;
+mod routes;
 use super::{Client, Room, district, ledger::Result};
 use common::{
     ViewDistances,
@@ -397,6 +398,90 @@ fn enter(
         player.refresh(&state);
     }
     Ok((state, room, a, b))
+}
+
+fn work(pos: Vec3<i32>, tile: orun::work::Tile) -> Intent {
+    Intent::Work(orun::work::Edit { pos, tile })
+}
+
+struct Trial {
+    state: State,
+    room: Room,
+    a: Peer,
+    b: Peer,
+}
+
+impl Trial {
+    fn start(
+        wire: &mut Wire,
+        profile: &Profile,
+        dsn: &str,
+        host: Uuid,
+        guest: Uuid,
+    ) -> Result<Self> {
+        let (state, room, a, b) = enter(wire, profile, dsn, host, guest)?;
+        Ok(Self { state, room, a, b })
+    }
+
+    fn snapshot(&self) -> Snapshot { self.room.0.as_ref().unwrap().state }
+
+    fn stand(&mut self, host: bool, p: Vec3<i32>) {
+        let actor = if host { &self.a } else { &self.b };
+        self.state
+            .ecs()
+            .write_storage::<Pos>()
+            .get_mut(actor.entity)
+            .unwrap()
+            .0 = orun::crew::centre(p);
+    }
+
+    fn sync(&mut self) {
+        self.state.apply_terrain_changes(|_, _| {});
+        self.room.publish(&self.state, 10);
+        assert!(self.room.0.as_ref().unwrap().published);
+        for peer in [&mut self.a, &mut self.b] {
+            peer.synced(&self.room);
+        }
+        assert_eq!(self.a.snapshot, self.b.snapshot);
+    }
+
+    fn send(&self, host: bool, c: Command) {
+        let actor = if host { &self.a } else { &self.b };
+        actor.send(c);
+        actor.submit(&self.state, &self.room);
+    }
+
+    fn ack(&mut self, host: bool, c: Command, expected: Outcome, replay: bool) {
+        let actor = if host { &mut self.a } else { &mut self.b };
+        while actor.receipts.is_empty() {
+            actor.next();
+        }
+        let a = actor.receipts.remove(0);
+        assert_eq!(
+            (a.id, a.outcome, a.replay),
+            (c.id, expected, replay),
+            "{c:?}"
+        );
+    }
+
+    fn submit(&mut self, host: bool, intent: Intent, expected: Outcome) -> Command {
+        let c = Command {
+            id: Uuid::new_v4(),
+            expected: self.snapshot().revision,
+            intent,
+        };
+        self.send(host, c);
+        replies(&mut self.room, &self.state, 10, c.id);
+        self.sync();
+        self.ack(host, c, expected, false);
+        c
+    }
+
+    fn stop(mut self) {
+        self.room.stop(11);
+        self.a.disconnect(&mut self.state);
+        self.b.disconnect(&mut self.state);
+    }
 }
 
 fn replies(room: &mut Room, state: &State, tick: u64, id: Uuid) {

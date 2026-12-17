@@ -291,6 +291,12 @@ pub(super) fn dew_hint(
     use client::orun::DewAction::*;
     let planked = stock.planked;
     let gravity = stock.diverted && stock.crop_flow >= 2;
+    if d.route_blocked
+        && ((!d.sleeping && (d.owner.is_none() || d.working) && d.action != Offer)
+            || (d.sleeping && d.family.and_then(|f| f.child).is_some_and(|y| y.assigned)))
+    {
+        return "orun-dew-blocked";
+    }
     if let Some(f) = d.family && d.owner.is_some() && !near {
         if f.egg.is_some() { return "orun-nest-timer"; }
         if let Some(y) = f.child {
