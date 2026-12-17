@@ -22,6 +22,7 @@ pub mod location;
 pub mod lod;
 pub mod login_provider;
 pub mod metrics;
+mod orun;
 pub mod persistence;
 mod pet;
 pub mod presence;
@@ -303,7 +304,7 @@ impl Server {
 
         debug!("Generating world, seed: {}", settings.world_seed);
         #[cfg(feature = "worldgen")]
-        let (world, index) = World::generate(
+        let (mut world, index) = World::generate(
             settings.world_seed,
             WorldOpts {
                 seed_elements: true,
@@ -324,7 +325,14 @@ impl Server {
         let (world, index) = World::generate(settings.world_seed);
 
         #[cfg(feature = "worldgen")]
-        let map = world.get_map_data(index.as_index_ref(), &pools);
+        let map = {
+            world.orun = settings.orun;
+            let mut map = world.get_map_data(index.as_index_ref(), &pools);
+            if world.orun {
+                world::orun::map(&mut map);
+            }
+            map
+        };
         #[cfg(not(feature = "worldgen"))]
         let map = common_net::msg::WorldMapMsg {
             dimensions_lg: Vec2::zero(),
@@ -367,6 +375,7 @@ impl Server {
         events::register_event_busses(state.ecs_mut());
         state.ecs_mut().insert(battlemode_buffer);
         state.ecs_mut().insert(RecentClientIPs::default());
+        state.ecs_mut().insert(orun::Room::open(&settings)?);
         state.ecs_mut().insert(settings.clone());
         state.ecs_mut().insert(editable_settings);
         state.ecs_mut().insert(DataDir {
@@ -489,7 +498,9 @@ impl Server {
         state.ecs_mut().insert(map);
 
         #[cfg(feature = "worldgen")]
-        let spawn_point = SpawnPoint({
+        let spawn_point = if world.orun {
+            SpawnPoint(common::orun::feet(common::orun::SITES[0].1))
+        } else {
             let index = index.as_index_ref();
             // NOTE: all of these `.map(|e| e as [type])` calls should compile into no-ops,
             // but are needed to be explicit about casting (and to make the compiler stop
@@ -506,8 +517,12 @@ impl Server {
                 .min_by_key(|site_pos| site_pos.distance_squared(center_chunk))
                 .unwrap_or(center_chunk);
 
-            world.find_accessible_pos(index, TerrainChunkSize::center_wpos(spawn_chunk), false)
-        });
+            SpawnPoint(world.find_accessible_pos(
+                index,
+                TerrainChunkSize::center_wpos(spawn_chunk),
+                false,
+            ))
+        };
         #[cfg(not(feature = "worldgen"))]
         let spawn_point = SpawnPoint::default();
 
@@ -712,6 +727,12 @@ impl Server {
         let settings = self.state.ecs().fetch::<Settings>();
 
         ServerInfo {
+            orun: self
+                .state
+                .ecs()
+                .read_resource::<orun::Room>()
+                .profile()
+                .cloned(),
             name: settings.server_name.clone(),
             git_hash: *common::util::GIT_HASH,
             git_timestamp: *common::util::GIT_TIMESTAMP,
@@ -903,7 +924,16 @@ impl Server {
         self.update_region_map();
         // NOTE: apply_terrain_changes sends the *new* value since it is not being
         // synchronized during the tick.
+        let tick = self.state.ecs().read_resource::<Tick>().0;
+        self.state
+            .ecs()
+            .write_resource::<orun::Room>()
+            .drain(&self.state, tick);
         self.state.apply_terrain_changes(on_block_update);
+        self.state
+            .ecs()
+            .write_resource::<orun::Room>()
+            .publish(&self.state, tick);
 
         let before_sync = Instant::now();
 
@@ -1256,6 +1286,16 @@ impl Server {
             );
         }
 
+        if self.state.ecs().read_resource::<orun::Room>().trace() {
+            let cost_us = self
+                .state
+                .ecs()
+                .read_resource::<TickStart>()
+                .0
+                .elapsed()
+                .as_micros();
+            info!(tick, cost_us, interval_us = dt.as_micros(), "orun tick");
+        }
         // 9) Finish the tick, pass control back to the frontend.
 
         Ok(frontend_events)
@@ -1799,6 +1839,10 @@ impl Server {
 
 impl Drop for Server {
     fn drop(&mut self) {
+        self.state
+            .ecs()
+            .write_resource::<orun::Room>()
+            .stop(self.state.ecs().read_resource::<Tick>().0);
         self.state
             .notify_players(ServerGeneral::Disconnect(DisconnectReason::Shutdown));
 

@@ -280,6 +280,9 @@ pub struct Client {
     presence: Option<PresenceKind>,
     runtime: Arc<Runtime>,
     server_info: ServerInfo,
+    pub orun: Option<common::orun::Snapshot>,
+    pub orun_receipt: Option<common::orun::Receipt>,
+    orun_pending: Option<common::orun::Command>,
     /// Localized server motd and rules
     server_description: ServerDescription,
     world_data: WorldData,
@@ -957,6 +960,9 @@ impl Client {
             presence: None,
             runtime,
             server_info,
+            orun: None,
+            orun_receipt: None,
+            orun_pending: None,
             server_description: description,
             world_data: WorldData {
                 lod_base,
@@ -1078,6 +1084,11 @@ impl Client {
 
         debug!("Registering client...");
         register_stream.send(ClientRegister {
+            orun: server_info.orun.as_ref().map(|info| {
+                let campaign =
+                    std::env::var("ORUN_CAMPAIGN").unwrap_or_else(|_| info.campaign.clone());
+                common::orun::Profile::new(campaign)
+            }),
             token_or_username,
             locale,
         })?;
@@ -1137,6 +1148,7 @@ impl Client {
                     | ClientGeneral::ControlEvent(_)
                     | ClientGeneral::ControlAction(_)
                     | ClientGeneral::SetViewDistance(_)
+                    | ClientGeneral::Orun(_)
                     | ClientGeneral::BreakBlock(_)
                     | ClientGeneral::PlaceBlock(_, _)
                     | ClientGeneral::ExitInGame
@@ -2160,6 +2172,30 @@ impl Client {
         self.send_msg(ClientGeneral::PlaceBlock(pos, block));
     }
 
+    pub fn at_orchard(&self) -> bool {
+        self.orun.is_some()
+            && self.position().is_some_and(|p| {
+                (p + Vec3::unit_z()).distance(common::orun::trunk()) <= common::orun::REACH
+            })
+    }
+
+    pub fn orun_interact(&mut self) -> bool {
+        use common::orun::{Command, Intent};
+        let Some(snapshot) = self.orun else {
+            return false;
+        };
+        if !self.at_orchard() || (snapshot.felled && self.orun_pending.is_none()) {
+            return false;
+        }
+        let request = *self.orun_pending.get_or_insert_with(|| Command {
+            id: common::uuid::Uuid::new_v4(),
+            expected: snapshot.revision,
+            intent: Intent::FellOrchardTree,
+        });
+        self.send_msg(ClientGeneral::Orun(request));
+        true
+    }
+
     pub fn remove_block(&mut self, pos: Vec3<i32>) {
         self.send_msg(ClientGeneral::BreakBlock(pos));
     }
@@ -2912,6 +2948,19 @@ impl Client {
             ServerGeneral::ExitInGameSuccess => {
                 self.presence = None;
                 self.clean_state();
+            },
+            ServerGeneral::Orun(update) => {
+                if self.orun.is_none_or(|old| {
+                    (old.epoch, old.revision) <= (update.state.epoch, update.state.revision)
+                }) {
+                    self.orun = Some(update.state);
+                }
+                if let Some(ack) = update.receipt {
+                    if self.orun_pending.is_some_and(|req| req.id == ack.id) {
+                        self.orun_pending = None;
+                    }
+                    self.orun_receipt = Some(ack);
+                }
             },
             ServerGeneral::InventoryUpdate(inventory, events) => {
                 let mut update_inventory = false;

@@ -77,6 +77,9 @@ impl Sys {
         player_physics_setting: Option<&mut PlayerPhysicsSetting>,
         server_physics_forced: bool,
         maybe_admin: &Option<&Admin>,
+        orun: &crate::orun::Room,
+        actor: Option<&Player>,
+        stamina: Option<&common::comp::Energy>,
         time_for_vd_changes: Instant,
         msg: ClientGeneral,
         player_physics: &mut Option<(Pos, Vel, Ori)>,
@@ -158,6 +161,16 @@ impl Sys {
                     *player_physics = Some((pos, vel, ori));
                 }
             },
+            ClientGeneral::Orun(request) => {
+                if presence.kind.controlling_char()
+                    && let (Some(actor), Some(pos)) = (actor, position)
+                {
+                    let fit = healths.get(entity).is_some_and(|h| !h.is_dead)
+                        && stamina.is_some_and(|e| e.current() >= 1.);
+                    orun.submit(entity, actor, client, pos.0, fit, terrain, request);
+                }
+            },
+            ClientGeneral::BreakBlock(_) | ClientGeneral::PlaceBlock(_, _) if settings.orun => {},
             ClientGeneral::BreakBlock(pos) => {
                 if let Some(comp_can_build) = can_build.get(entity)
                     && comp_can_build.enabled
@@ -302,6 +315,8 @@ impl<'a> System<'a> for Sys {
             Read<'a, DeltaTime>,
             Read<'a, Settings>,
             Read<'a, AreasContainer<BuildArea>>,
+            Read<'a, crate::orun::Room>,
+            ReadStorage<'a, common::comp::Energy>,
         ),
         ReadStorage<'a, CanBuild>,
         WriteStorage<'a, ForceUpdate>,
@@ -335,7 +350,7 @@ impl<'a> System<'a> for Sys {
             entities,
             events,
             (terrain, slow_jobs, editable_settings),
-            (id_maps, dt, settings, build_areas),
+            (id_maps, dt, settings, build_areas, orun, energy),
             can_build,
             mut force_updates,
             is_rider,
@@ -436,6 +451,9 @@ impl<'a> System<'a> for Sys {
                             new_player_physics_setting.as_mut(),
                             is_server_physics_forced,
                             &maybe_admin,
+                            &orun,
+                            maybe_player,
+                            energy.get(entity),
                             time_for_vd_changes,
                             msg,
                             &mut player_physics,

@@ -51,6 +51,7 @@ pub enum ServerMsg {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ServerInfo {
+    pub orun: Option<common::orun::Profile>,
     pub name: String,
     pub git_hash: u32,
     pub git_timestamp: i64,
@@ -181,6 +182,7 @@ pub enum ServerGeneral {
     /// Trigger cleanup for when the client goes back to the `Registered` state
     /// from an ingame state
     ExitInGameSuccess,
+    Orun(common::orun::Update),
     InventoryUpdate(comp::Inventory, Vec<comp::InventoryUpdateEvent>),
     Dialogue(Uid, rtsim::Dialogue<true>),
     /// NOTE: The client can infer that entity view distance will be at most the
@@ -364,6 +366,7 @@ impl ServerMsg {
                         | ServerGeneral::InvitePending(_)
                         | ServerGeneral::InviteComplete { .. }
                         | ServerGeneral::ExitInGameSuccess
+                        | ServerGeneral::Orun(_)
                         | ServerGeneral::InventoryUpdate(_, _)
                         | ServerGeneral::GroupInventoryUpdate(_, _)
                         | ServerGeneral::Dialogue(_, _)

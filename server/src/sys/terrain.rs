@@ -71,6 +71,7 @@ pub struct Data<'a> {
     events: Events<'a>,
     tick: Read<'a, Tick>,
     server_settings: Read<'a, Settings>,
+    orun: Read<'a, crate::orun::Room>,
     time_of_day: Read<'a, TimeOfDay>,
     calendar: Read<'a, Calendar>,
     slow_jobs: ReadExpect<'a, SlowJobPool>,
@@ -158,6 +159,11 @@ impl<'a> System<'a> for Sys {
             }
 
             // Arcify the chunk
+            if data.server_settings.orun && world::orun::at_tree(key) {
+                let overlay = data.orun.overlay();
+                world::orun::restore(key, &mut chunk, overlay);
+                tracing::info!(?key, felled = overlay.felled, "orun chunk restored");
+            }
             let chunk = Arc::new(chunk);
 
             // Add to list of chunks to send to nearby players.
@@ -389,6 +395,12 @@ impl<'a> System<'a> for Sys {
                     terrain_persistence.unload_chunk(key);
                 }
 
+                if data.server_settings.orun
+                    && world::orun::at_tree(key)
+                    && data.terrain.contains_key_real(key)
+                {
+                    tracing::info!(?key, "orun chunk unloading");
+                }
                 data.chunk_generator.cancel_if_pending(key);
 
                 // If you want to trigger any behaivour on unload, do it in `Server::tick` by

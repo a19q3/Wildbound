@@ -1075,7 +1075,9 @@ impl PlayState for SessionState {
                             GameInput::Interact => {
                                 if state {
                                     let mut client = self.client.borrow_mut();
-                                    if let Some((_, interactable)) =
+                                    if client.orun_interact() {
+                                        // The settlement ledger owns this interaction.
+                                    } else if let Some((_, interactable)) =
                                         self.interactables.input_map.get(&GameInput::Interact)
                                     {
                                         match interactable {

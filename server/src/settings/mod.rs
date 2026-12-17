@@ -177,6 +177,8 @@ impl CalendarMode {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
+    /// Dedicated Orun playtests require a separate save directory.
+    pub orun: bool,
     pub gameserver_protocols: Vec<Protocol>,
     pub auth_server_address: Option<String>,
     pub query_address: Option<SocketAddr>,
@@ -211,6 +213,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            orun: false,
             gameserver_protocols: vec![
                 Protocol::Tcp {
                     address: SocketAddr::from((Ipv6Addr::UNSPECIFIED, 14004)),

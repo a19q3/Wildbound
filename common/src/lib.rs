@@ -17,6 +17,7 @@ pub use uuid;
 pub mod combat;
 pub mod comp;
 pub mod consts;
+pub mod orun;
 pub mod resources;
 pub mod shared_server_config;
 pub mod uid;

@@ -18,6 +18,7 @@ pub mod config;
 pub mod index;
 pub mod land;
 pub mod layer;
+pub mod orun;
 pub mod pathfinding;
 pub mod sim;
 pub mod sim2;
@@ -100,6 +101,7 @@ pub enum WorldGenerateStage {
 }
 
 pub struct World {
+    pub orun: bool,
     sim: sim::WorldSim,
     civs: civ::Civs,
 }
@@ -123,6 +125,7 @@ impl World {
         let index = Index::new(0);
         (
             Self {
+                orun: false,
                 sim: sim::WorldSim::empty(),
                 civs: civ::Civs::default(),
             },
@@ -158,7 +161,14 @@ impl World {
             report_stage(WorldGenerateStage::SpotGeneration);
             Spot::generate(&mut sim);
 
-            (Self { sim, civs }, IndexOwned::new(index))
+            (
+                Self {
+                    sim,
+                    civs,
+                    orun: false,
+                },
+                IndexOwned::new(index),
+            )
         })
     }
 
@@ -345,6 +355,11 @@ impl World {
         mut should_continue: impl FnMut() -> bool,
         time: Option<(TimeOfDay, Calendar)>,
     ) -> Result<(TerrainChunk, ChunkSupplement), ()> {
+        if self.orun
+            && let Some(chunk) = orun::generate(chunk_pos, orun::Overlay::default())
+        {
+            return Ok((chunk, ChunkSupplement::default()));
+        }
         let calendar = time.as_ref().map(|(_, cal)| cal);
 
         let mut sampler = self.sample_blocks();

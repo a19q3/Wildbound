@@ -43,6 +43,7 @@ pub struct ReadData<'a> {
     login_provider: ReadExpect<'a, LoginProvider>,
     player_metrics: ReadExpect<'a, PlayerMetrics>,
     settings: ReadExpect<'a, Settings>,
+    orun: Read<'a, crate::orun::Room>,
     time_of_day: Read<'a, TimeOfDay>,
     material_stats: ReadExpect<'a, comp::item::MaterialStatManifest>,
     ability_map: ReadExpect<'a, comp::item::tool::AbilityMap>,
@@ -136,8 +137,14 @@ impl<'a> System<'a> for Sys {
         for (entity, client) in (&read_data.entities, &mut clients).join() {
             let mut locale = None;
 
-            let _ = super::try_recv_all(client, 0, |_, msg: ClientRegister| {
-                trace!(?msg.token_or_username, "defer auth lockup");
+            let _ = super::try_recv_all(client, 0, |client, msg: ClientRegister| {
+                if msg.orun.as_ref()!=read_data.orun.profile() {
+                    client.send(Err(RegisterError::NotOnWhitelist))?;
+                    read_data.client_disconnect_events.emitter().emit(ClientDisconnectEvent(
+                        entity, common::comp::DisconnectReason::InvalidClientType,
+                    ));
+                    return Ok(());
+                }
                 let pending = read_data.login_provider.verify(&msg.token_or_username);
                 locale = msg.locale;
                 let _ = pending_logins.insert(entity, pending);
@@ -287,6 +294,11 @@ impl<'a> System<'a> for Sys {
                         // Check if the user logged in before us during this tick (this is why we
                         // need the lock held).
                         let uuid = player.uuid();
+                        if !read_data.orun.admitted(uuid) {
+                            client_disconnect_emitter.emit(ClientDisconnectEvent(entity,common::comp::DisconnectReason::Kicked));
+                            client.send(Err(RegisterError::NotOnWhitelist))?;
+                            return Ok(());
+                        }
                         let old_player = old_player.map_or_else(
                             move || match new_players_by_uuid.entry(uuid) {
                                 // We don't actually extract the client yet, to avoid doing extra

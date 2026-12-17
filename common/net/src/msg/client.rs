@@ -65,6 +65,7 @@ impl ClientType {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ClientRegister {
+    pub orun: Option<common::orun::Profile>,
     pub token_or_username: String,
     pub locale: Option<String>,
 }
@@ -96,6 +97,7 @@ pub enum ClientGeneral {
     ControlEvent(comp::ControlEvent),
     ControlAction(comp::ControlAction),
     SetViewDistance(ViewDistances),
+    Orun(common::orun::Command),
     BreakBlock(Vec3<i32>),
     PlaceBlock(Vec3<i32>, Block),
     ExitInGame,
@@ -163,6 +165,7 @@ impl ClientMsg {
                         | ClientGeneral::ControlEvent(_)
                         | ClientGeneral::ControlAction(_)
                         | ClientGeneral::SetViewDistance(_)
+                        | ClientGeneral::Orun(_)
                         | ClientGeneral::BreakBlock(_)
                         | ClientGeneral::PlaceBlock(_, _)
                         | ClientGeneral::ExitInGame

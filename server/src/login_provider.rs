@@ -30,7 +30,7 @@ pub fn ban_applies(
     !ban.is_expired(now) && !admin.is_some_and(exceeds_ban_role)
 }
 
-fn derive_uuid(username: &str) -> Uuid {
+pub(crate) fn derive_uuid(username: &str) -> Uuid {
     let mut state = 144066263297769815596495629667062367629;
 
     for byte in username.as_bytes() {

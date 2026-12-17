@@ -33,6 +33,7 @@ airship_maps = ["dep:tiny-skia"]
 default = ["simd"]
 
 [dependencies]
+sha2 = { workspace = true }
 common = { package = "veloren-common", path = "../common" }
 common_base = { package = "veloren-common-base", path = "../common/base" }
 common-net = { package = "veloren-common-net", path = "../common/net" }
