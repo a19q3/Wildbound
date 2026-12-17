@@ -1,0 +1,128 @@
+"""Paired process samples for the embedded server fixture and dedicated CLI."""
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import re
+from statistics import median
+import subprocess
+import tempfile
+from time import monotonic_ns
+from uuid import uuid4
+
+
+def solo_binary():
+    build = subprocess.run(
+        ["cargo", "test", "--locked", "-p", "wildbound-server", "--lib",
+         "--no-default-features", "--features", "worldgen,simd,persistent_world",
+         "--no-run", "--message-format=json"],
+        check=True, stdout=subprocess.PIPE, text=True,
+    )
+    for line in build.stdout.splitlines():
+        msg = json.loads(line)
+        if msg.get("executable") and msg["target"]["name"] == "wildbound_server":
+            return msg["executable"]
+    raise RuntimeError("Missing server test binary")
+
+
+def sample(args, env):
+    start = monotonic_ns()
+    proc = subprocess.run(args, env=env, timeout=180, stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT, text=True, check=True)
+    result = {"process_lifetime_us": (monotonic_ns() - start) // 1000}
+    # Never copy arbitrary server logs, identifiers or environment into evidence.
+    for line in proc.stdout.splitlines():
+        if not line.startswith("wildbound-startup "):
+            continue
+        fields = dict(word.split("=", 1) for word in line.split()[1:])
+        name = fields["event"]
+        if name in ("world", "native_saves", "ledger_open", "rtsim", "map", "lod"):
+            result[name + "_us"] = int(fields["duration_us"])
+        elif name in ("server_ready", "first_server_chunk", "stream_ready"):
+            result[name + "_us"] = int(fields["elapsed_us"])
+        elif name == "chunks":
+            result.update({k: int(fields[k]) for k in ("district", "fallback")})
+    for k in ("ledger_open", "native_saves", "world", "map", "lod", "rtsim",
+              "server_ready", "first_server_chunk", "stream_ready"):
+        if k + "_us" not in result:
+            raise RuntimeError(f"Missing {k} in startup trace")
+    if "fallback" not in result or not result.get("district"):
+        raise RuntimeError("Sample missed the district")
+    return result
+
+
+def collect(mode, args, base):
+    trials = {"cold": [], "warm": []}
+    for _ in range(5):
+        with tempfile.TemporaryDirectory(prefix="wildbound-sample-") as tmp:
+            env = dict(base, TMPDIR=tmp, WILDBOUND_USERDATA=tmp)
+            if mode == "solo_fixture":
+                env["ORUN_STARTUP_FIXTURE"] = str(uuid4())
+            else:
+                env.update(ORUN_DATABASE=env["ORUN_TEST_DATABASE"],
+                           ORUN_CAMPAIGN="sample_" + uuid4().hex,
+                           ORUN_HOST_ID=str(uuid4()))
+                config = Path(tmp) / "server/server_config"
+                config.mkdir(parents=True)
+                (config / "settings.ron").write_text(
+                    '(orun:true, gameserver_protocols:[Tcp(address:"127.0.0.1:0")],'
+                    'query_address:None, auth_server_address:None, max_players:4,'
+                    'max_view_distance:Some(8))'
+                )
+                cli = Path(tmp) / "server-cli"
+                cli.mkdir()
+                (cli / "settings.ron").write_text('(web_address:"127.0.0.1:0")')
+            for cache, rows in trials.items():
+                row = sample(args, env)
+                print(mode, cache, row, flush=True)
+                rows.append(row)
+    summary = {}
+    for cache, rows in trials.items():
+        summary[cache] = {}
+        for key in rows[0]:
+            values = [row[key] for row in rows]
+            summary[cache][key] = dict(min=min(values), median=median(values), max=max(values))
+    return dict(samples=trials, summary=summary)
+
+
+def digest(path):
+    h = sha256()
+    with open(path, "rb") as binary:
+        for chunk in iter(lambda: binary.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def main():
+    env = {k: v for k, v in os.environ.items()
+           if not k.startswith("ORUN_") and k != "WILDBOUND_SIGNIN_ORIGIN"}
+    dsn = os.environ.get("ORUN_TEST_DATABASE", "")
+    if not re.fullmatch(r"host=/[^\s'\\]+( port=[0-9]+)? dbname=wildbound_test\w*", dsn):
+        raise SystemExit("Use host=/local/socket [port=NNNN] dbname=wildbound_test... only")
+    env.update(ORUN_TEST_DATABASE=dsn, WILDBOUND_STARTUP_TRACE="1")
+    server = Path(os.environ.get("CARGO_TARGET_DIR", "target")) / "debug/wildbound-server"
+    solo = solo_binary()
+    result = {
+        "revision": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
+        "dirty": bool(subprocess.check_output(["git", "status", "--porcelain"])),
+        "rustc": subprocess.check_output(["rustc", "--version"], text=True).strip(),
+        "sha256": {"dedicated": digest(server), "solo_fixture": digest(solo),
+                   "Cargo.lock": digest("Cargo.lock")},
+        "cache": "New campaign and save, then reopen in a fresh process. OS caches and DB schema shared.",
+        "scope": "Developer server binaries at Pump House, view 5, no player or renderer.",
+        "solo_fixture": collect("solo_fixture", [
+            solo, "orun::solo::tests::embedded_server_starts_on_orun_with_a_distinct_admission_scope",
+            "--ignored", "--exact", "--nocapture",
+        ], env),
+        "dedicated": collect("dedicated", [
+            server, "--non-interactive", "bench", "--view-distance", "5", "--duration", "0",
+        ], env),
+    }
+    out = Path("target/orun-evidence/startup") / f"{result['revision'][:10]}-{uuid4()}.json"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(result, indent=2) + "\n")
+    print(out)
+
+
+if __name__ == "__main__":
+    main()

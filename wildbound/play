@@ -20,6 +20,9 @@ case "${1:-}" in
     exec cargo build --locked --no-default-features -p wildbound-voxygen -p wildbound-server-cli -p wildbound-client \
       --features wildbound-voxygen/simd,wildbound-voxygen/singleplayer,wildbound-voxygen/shaderc-from-source,wildbound-server-cli/default \
       --bin wildbound-server --bin wildbound --bin keeper_account ;;
+ startup)
+    ./wildbound/play build
+    exec python3 -B wildbound/startup.py ;;
  crossing)
     : "${ORUN_TEST_DATABASE:?Use a disposable local database named wildbound_test...}"
     unset ORUN_DATABASE ORUN_HOST_ID ORUN_GUEST_IDS ORUN_TEST_DROP_GUEST
@@ -70,5 +73,5 @@ RON
       printf '(graphics: (terrain_view_distance: 5, entity_view_distance: 5))\n' >"$cfg"
     fi
     exec "$bin/wildbound" --server 127.0.0.1:24114 ;;
- *) echo 'Usage: wildbound/play {build|probe|walk|crossing|account|solo|server|host|visitor}' >&2; exit 2 ;;
+ *) echo 'Usage: wildbound/play {build|probe|walk|startup|crossing|account|solo|server|host|visitor}' >&2; exit 2 ;;
 esac

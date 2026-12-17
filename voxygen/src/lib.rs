@@ -154,6 +154,9 @@ pub trait PlayState {
     /// Draw the play state.
     fn render(&self, drawer: &mut Drawer<'_>, settings: &Settings);
 
+    /// A local Orun character is ready on rendered terrain.
+    fn controllable(&self) -> bool { false }
+
     /// Determines whether egui will be rendered for this play state
     fn egui_enabled(&self) -> bool;
 }

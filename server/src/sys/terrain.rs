@@ -185,6 +185,10 @@ impl<'a> System<'a> for Sys {
                     .hook_load_chunk(key, supplement.rtsim_max_resources, &data.world);
             }
 
+            if data.orun.profile().is_some() {
+                common_base::startup::chunk_inserted(true);
+            }
+
             // Handle chunk supplement
             for entity_spawn in supplement.entity_spawns {
                 // Check this because it's a common source of weird bugs

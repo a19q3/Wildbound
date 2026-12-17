@@ -124,6 +124,7 @@ async fn browser(service: &Service) -> Option<Session> {
     let state = random()?;
     let verifier = random()?;
     let pkce = B64.encode(Sha256::digest(verifier.as_bytes()));
+    let start_request = common_base::startup::phase("joyid_start");
     let answer = service
         .call(
             "start",
@@ -131,10 +132,12 @@ async fn browser(service: &Service) -> Option<Session> {
             None,
         )
         .await?;
+    drop(start_request);
     let mut url = Url::parse(&format!("{}/signin", service.origin)).ok()?;
     url.query_pairs_mut()
         .append_pair("request", answer["request"].as_str()?);
     open::that_detached(url.as_str()).ok()?;
+    let browser_wait = common_base::startup::phase("browser_wait");
     let code = loop {
         let (mut socket, peer) = listener.accept().await.ok()?;
         if !peer.ip().is_loopback() {
@@ -161,7 +164,9 @@ async fn browser(service: &Service) -> Option<Session> {
             break code;
         }
     };
+    drop(browser_wait);
     drop(listener);
+    let exchange = common_base::startup::phase("joyid_exchange");
     let result = service
         .call(
             "exchange",
@@ -169,6 +174,7 @@ async fn browser(service: &Service) -> Option<Session> {
             None,
         )
         .await?;
+    drop(exchange);
     Some(Session {
         issuer: service.origin.clone(),
         bearer: result["session"].as_str()?.to_owned(),
@@ -247,6 +253,8 @@ enum Destination<'a> {
 async fn issue(destination: Destination<'_>) -> Option<(String, Ticket)> {
     use common_net::msg::orun::{is_solo, solo_campaign};
 
+    let _sign_in = common_base::startup::phase("joyid");
+
     let service = Service::configured()?;
     let mut session = SESSION.lock().await;
     if session.as_ref().is_none_or(|s| s.issuer != service.origin) {
@@ -273,7 +281,9 @@ async fn issue(destination: Destination<'_>) -> Option<(String, Ticket)> {
         },
         Destination::Join(s) => s.clone(),
     };
+    let ticket = common_base::startup::phase("joyid_ticket");
     let answer = service.call("ticket", &scope, Some(&active.bearer)).await;
+    drop(ticket);
     if answer.is_none() {
         *session = None;
     }

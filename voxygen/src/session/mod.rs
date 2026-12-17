@@ -2375,6 +2375,18 @@ impl PlayState for SessionState {
         }
     }
 
+    fn controllable(&self) -> bool {
+        let client = self.client.borrow();
+        client.orun.is_some()
+            && matches!(client.presence(), Some(PresenceKind::Character(_)))
+            && client.current::<comp::CharacterState>().is_some()
+            && client.position().is_some_and(|pos| {
+                let terrain = client.state().terrain();
+                let key = terrain.pos_key(pos.map(|v| v.floor() as i32));
+                terrain.contains_key_real(key) && self.scene.terrain().get(key).is_some()
+            })
+    }
+
     fn egui_enabled(&self) -> bool { true }
 }
 

@@ -358,7 +358,11 @@ impl World {
         if self.orun
             && let Some(chunk) = orun::generate(chunk_pos, orun::Overlay::default())
         {
+            common_base::startup::generated(true);
             return Ok((chunk, ChunkSupplement::default()));
+        }
+        if self.orun {
+            common_base::startup::generated(false);
         }
         let calendar = time.as_ref().map(|(_, cal)| cal);
 

@@ -18,6 +18,7 @@ pub fn run(
     let mut states: Vec<Box<dyn PlayState>> = vec![Box::new(MainMenuState::new(&mut global_state))];
     states.last_mut().map(|current_state| {
         current_state.enter(&mut global_state, Direction::Forwards);
+        common_base::startup::mark("title");
         let current_state = current_state.name();
         debug!(?current_state, "Started game with state");
     });
@@ -223,7 +224,7 @@ fn handle_main_events_cleared(
         let mut platform_output = None;
 
         // Render the screen using the global renderer
-        if let Some(mut drawer) = global_state
+        let submitted = if let Some(mut drawer) = global_state
             .window
             .renderer_mut()
             .start_recording_frame(last.globals_bind_group())
@@ -240,7 +241,20 @@ fn handle_main_events_cleared(
                 platform_output =
                     Some(drawer.draw_egui(&mut global_state.egui_state.winit_state, scale_factor));
             }
+            true
+        } else {
+            false
         };
+
+        // Drawer submits on drop. Skipped frames and loading screens do not count.
+        if submitted
+            && common_base::startup::waiting_for_frame()
+            && !global_state.paused()
+            && global_state.window.is_cursor_grabbed()
+            && last.controllable()
+        {
+            common_base::startup::first_control_frame();
+        }
 
         #[cfg(feature = "egui-ui")]
         if let Some(output) = platform_output {

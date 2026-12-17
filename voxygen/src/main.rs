@@ -39,6 +39,7 @@ use wildbound_voxygen::ui::egui::EguiState;
 use wgpu::{Backends, Instance};
 
 fn main() {
+    common_base::startup::launch("client");
     // Process CLI arguments
     use clap::Parser;
     let args = cli::Args::parse();

@@ -49,6 +49,7 @@ lazy_static::lazy_static! {
 const TPS: u64 = 30;
 
 fn main() -> io::Result<()> {
+    common_base::startup::launch("dedicated");
     #[cfg(feature = "tracy")]
     common_base::tracy_client::Client::start();
 
@@ -255,6 +256,7 @@ fn main() -> io::Result<()> {
         ?gameserver_addresses,
         "Server is ready to accept connections."
     );
+    common_base::startup::mark("accepting");
 
     #[cfg(feature = "worldgen")]
     if let Some(bench) = bench {
@@ -300,6 +302,7 @@ fn server_loop(
                     break;
                 }
             } else if tick_no != 0 && !server.chunks_pending() {
+                common_base::startup::mark("stream_ready");
                 println!("Chunk loading complete");
                 bench_exit_time = Some(Instant::now() + Duration::from_secs(bench.duration.into()));
             }

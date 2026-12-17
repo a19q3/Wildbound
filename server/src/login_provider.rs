@@ -72,6 +72,7 @@ impl LoginProvider {
         let service = self.service.clone();
         let scope = self.scope.clone();
         self.runtime.spawn(async move {
+            let _admission = common_base::startup::phase("join_admission");
             let actor = match service {
                 Some(issuer) => issuer.admit(&scope, ticket).await,
                 None => None,

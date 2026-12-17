@@ -282,6 +282,7 @@ impl Room {
         let (jobs, rx) = mpsc::sync_channel(32);
         let (tx, done) = mpsc::sync_channel(64);
         let (init, ready) = mpsc::sync_channel(1);
+        let ledger = common_base::startup::phase("ledger_open");
         let copy = profile.clone();
         let worker = thread::Builder::new()
             .name("orun-ledger".to_string())
@@ -291,6 +292,7 @@ impl Room {
             .recv_timeout(Duration::from_secs(10))
             .map_err(|_| Other("Orun ledger unavailable".into()))?
             .map_err(Other)?;
+        drop(ledger);
         let package = profile
             .package
             .iter()

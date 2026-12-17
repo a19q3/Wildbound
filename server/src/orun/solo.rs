@@ -29,6 +29,7 @@ impl SoloCampaign {
         let server = Uuid::new_v4();
         let (campaign, ticket) = request(server).await?;
         let scope = Scope { server, campaign };
+        let _admission = common_base::startup::phase("solo_admission");
         let (_, player) = Service::configured()?.admit(&scope, ticket).await?;
         Self::bind(scope, player)
     }
@@ -232,9 +233,17 @@ mod tests {
     #[ignore = "starts the embedded server with ORUN_TEST_DATABASE and a disposable save"]
     fn embedded_server_starts_on_orun_with_a_distinct_admission_scope() {
         let dsn = database();
-        let root = std::env::temp_dir().join(format!("wildbound-solo-{}", Uuid::new_v4()));
-        std::fs::create_dir(&root).unwrap();
-        let owner = Uuid::new_v4();
+        // The startup sampler runs this exact test twice in a private TMPDIR.
+        // Only the test binary can open the fixture without a JoyID handoff.
+        let sample = std::env::var("ORUN_STARTUP_FIXTURE")
+            .ok()
+            .map(|id| id.parse::<Uuid>().unwrap());
+        if sample.is_some() {
+            common_base::startup::launch("solo_fixture");
+        }
+        let owner = sample.unwrap_or_else(Uuid::new_v4);
+        let root = std::env::temp_dir().join(format!("wildbound-solo-{owner}"));
+        std::fs::create_dir_all(&root).unwrap();
         let startup = scope(owner);
         let slot = SoloCampaign::bind(startup.clone(), owner).unwrap();
         let runtime = Arc::new(Runtime::new().unwrap());
@@ -249,6 +258,22 @@ mod tests {
             .tick(crate::Input::default(), Duration::from_secs_f64(1.0 / 30.0))
             .unwrap();
         server.cleanup();
+        if sample.is_some() {
+            server.create_centered_persister(5);
+            let start = Instant::now();
+            while server.chunks_pending() {
+                assert!(start.elapsed() < Duration::from_secs(90));
+                server
+                    .tick(crate::Input::default(), Duration::from_secs_f64(1.0 / 30.0))
+                    .unwrap();
+                server.cleanup();
+                std::thread::sleep(Duration::from_millis(33));
+            }
+            let terrain = server.state().terrain();
+            let spawn = common::orun::feet(common::orun::SITES[0].1);
+            assert!(terrain.contains_key_real(terrain.pos_key(spawn.map(|v| v.floor() as i32))));
+            common_base::startup::mark("stream_ready");
+        }
         drop(server);
         assert!(
             root.join("orun")
@@ -257,6 +282,8 @@ mod tests {
                 .is_dir()
         );
         assert!(!root.join("singleplayer_worlds").exists());
-        std::fs::remove_dir_all(root).unwrap();
+        if sample.is_none() {
+            std::fs::remove_dir_all(root).unwrap();
+        }
     }
 }

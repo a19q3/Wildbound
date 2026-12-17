@@ -296,6 +296,7 @@ impl Server {
         runtime: Arc<Runtime>,
         room: orun::Room,
     ) -> Result<Self, Error> {
+        let saves = common_base::startup::phase("native_saves");
         report_stage(ServerInitStage::DbMigrations);
         // Run pending DB migrations (if any)
         debug!("Running DB migrations...");
@@ -305,6 +306,7 @@ impl Server {
         // Vacuum database
         debug!("Vacuuming database...");
         persistence::vacuum_database(&database_settings);
+        drop(saves);
 
         let database_settings = Arc::new(RwLock::new(database_settings));
 
@@ -328,6 +330,7 @@ impl Server {
         #[cfg(feature = "plugins")]
         let plugin_mgr = PluginMgr::from_asset_or_default();
 
+        let generation = common_base::startup::phase("world");
         debug!("Generating world, seed: {}", settings.world_seed);
         #[cfg(feature = "worldgen")]
         let (mut world, index) = World::generate(
@@ -349,6 +352,9 @@ impl Server {
         );
         #[cfg(not(feature = "worldgen"))]
         let (world, index) = World::generate(settings.world_seed);
+        drop(generation);
+
+        let map_timer = common_base::startup::phase("map");
 
         #[cfg(feature = "worldgen")]
         let map = {
@@ -372,12 +378,15 @@ impl Server {
             default_chunk: Arc::new(world.generate_oob_chunk()),
         };
 
+        drop(map_timer);
         #[cfg(feature = "worldgen")]
         let map_size_lg = world.sim().map_size_lg();
         #[cfg(not(feature = "worldgen"))]
         let map_size_lg = world.map_size_lg();
 
+        let lod_timer = common_base::startup::phase("lod");
         let lod = lod::Lod::from_world(&world, index.as_index_ref(), &pools);
+        drop(lod_timer);
 
         report_stage(ServerInitStage::StartingSystems);
 
@@ -714,6 +723,7 @@ impl Server {
         // Init rtsim, loading it from disk if possible
         #[cfg(feature = "worldgen")]
         {
+            let simulation = common_base::startup::phase("rtsim");
             match rtsim::RtSim::new(
                 &settings.world,
                 index.as_index_ref(),
@@ -729,6 +739,7 @@ impl Server {
                     return Err(Error::RtsimError(err));
                 },
             }
+            drop(simulation);
             weather::init(&mut state);
         }
 
@@ -750,6 +761,7 @@ impl Server {
         debug!(?settings, "created wildbound server with");
 
         info!("Server version: {}", *common::util::DISPLAY_VERSION);
+        common_base::startup::mark("server_ready");
 
         Ok(this)
     }
@@ -1627,16 +1639,13 @@ impl Server {
     /// zone
     #[cfg(feature = "worldgen")]
     pub fn create_centered_persister(&mut self, view_distance: u32) {
-        let world_dims_chunks = self.world.sim().get_size();
-        let world_dims_blocks = TerrainChunkSize::blocks(world_dims_chunks);
-        // NOTE: origin is in the corner of the map
-        // TODO: extend this function to have picking a random position or specifying a
-        // position as options
-        //let mut rng = rand::rng();
-        // // Pick a random position but not to close to the edge
-        // let rand_pos = world_dims_blocks.map(|e| e as i32).map(|e| e / 2 +
-        // rng.random_range(-e/2..e/2 + 1));
-        let pos = comp::Pos(Vec3::from(world_dims_blocks.map(|e| e as f32 / 2.0)));
+        // A view-distance sample must stream the same chunks as a new keeper.
+        let pos = if self.world.orun {
+            comp::Pos(self.state.ecs().read_resource::<SpawnPoint>().0)
+        } else {
+            let dims = TerrainChunkSize::blocks(self.world.sim().get_size());
+            comp::Pos(Vec3::from(dims.map(|e| e as f32 / 2.0)))
+        };
         self.state
             .create_persister(pos, view_distance, &self.world, &self.index)
             .build();
@@ -1876,6 +1885,7 @@ impl Server {
 
 impl Drop for Server {
     fn drop(&mut self) {
+        common_base::startup::report_chunks();
         self.state
             .ecs()
             .write_resource::<orun::Room>()

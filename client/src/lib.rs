@@ -3070,6 +3070,9 @@ impl Client {
             ServerGeneral::TerrainChunkUpdate { key, chunk } => {
                 if let Some(chunk) = chunk.ok().and_then(|c| c.to_chunk()) {
                     self.state.insert_chunk(key, Arc::new(chunk));
+                    if self.server_info.orun.is_some() {
+                        common_base::startup::chunk_inserted(false);
+                    }
                 }
                 self.pending_chunks.remove(&key);
             },

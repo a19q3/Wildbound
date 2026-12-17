@@ -1,3 +1,4 @@
+pub mod startup;
 pub mod userdata_dir;
 
 pub use userdata_dir::userdata_dir;

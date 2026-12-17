@@ -27,6 +27,17 @@ The district probe measures three-dimensional steps against native terrain, incl
 
 The [walking test](wildbound/Orun.md) drives a humanoid through the native character and physics systems. Open `target/orun-evidence/orun/walk.html` for a self-contained replay of the first circuit, the reverse journey after harvest, the stairs, the sluice and six crossings at Broken Arch.
 
+### Measure Orun startup
+
+```sh
+ORUN_TEST_DATABASE='host=/var/run/postgresql dbname=wildbound_test_orun' \
+  ./wildbound/play startup
+```
+
+The developer sampler runs five pairs of processes per mode. Each pair creates an isolated campaign and native save, then opens them again. The PostgreSQL schema and operating system caches stay warm. The JSON in `target/orun-evidence/startup/` records individual samples and the median and range in microseconds. It counts district generation and attempts to fall back to generic terrain while streaming a view distance of five chunks at the Pump House. The embedded fixture starts inside the Rust test harness and the dedicated sample uses the server CLI. Neither signs in a player.
+
+For a desktop run, set `WILDBOUND_STARTUP_TRACE=1` on the game and server and retain stderr lines beginning with `wildbound-startup `. Use one launch per process. Elapsed times start at main entry. Phase durations can overlap. In particular, JoyID includes the browser wait and HTTPS requests. The first control frame requires an unpaused character, captured controls and a resident mesh at the player's position. It measures frame submission, before display scanout. Discard incomplete runs and record aborted attempts separately.
+
 ## Try the water journal
 
 From the title screen choose **Water journal**, press **F6**, or use the controller’s north face button. Draw water, cross Broken Arch and water the two herb beds. Try the same trip with the step repaired. The journal uses three sample vials in a temporary inventory. Closing the book discards the exercise. It opens no world and uses no account or campaign supplies.

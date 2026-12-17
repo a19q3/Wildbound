@@ -357,6 +357,7 @@ impl PlayState for MainMenuState {
                 if let InitState::Pipeline(mut client, persisted_state) =
                     core::mem::replace(&mut self.init, InitState::None)
                 {
+                    common_base::startup::mark("renderer_ready");
                     self.main_menu_ui.connected();
                     global_state.window.menu_open = false;
 
@@ -407,6 +408,7 @@ impl PlayState for MainMenuState {
         {
             match event {
                 MainMenuEvent::LoginAttempt { server_address } => {
+                    common_base::startup::mark("private_join");
                     let net_settings = &mut global_state.settings.networking;
                     let use_srv = net_settings.use_srv;
                     let use_quic = net_settings.use_quic;
@@ -478,6 +480,7 @@ impl PlayState for MainMenuState {
                 },
                 #[cfg(feature = "singleplayer")]
                 MainMenuEvent::StartOrun => {
+                    common_base::startup::mark("orun_solo");
                     if std::env::var("ORUN_DATABASE").is_ok_and(|s| !s.trim().is_empty())
                         && common_net::joyid::Service::configured().is_some()
                     {
