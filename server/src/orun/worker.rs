@@ -29,8 +29,8 @@ pub(super) enum Job {
         sent: Instant,
     },
     Action(Entity, Uuid, i64, Command, Option<Outcome>),
-    Dew(Snapshot, f32, bool),
-    Talk(Snapshot, Entity, Uuid, Talk, bool),
+    Dew(i64, Duration, bool, Option<f32>),
+    Talk(i64, Entity, Uuid, Talk, bool, vek::Vec3<f32>),
     Assign(OrunTread),
     Pump(Operate, Instant),
     Stop(i64),
@@ -57,6 +57,9 @@ struct Worker {
     host: Uuid,
     publisher: Uuid,
     store: Option<Ledger>,
+    // A queued server pose may predate a repair or a water withdrawal.
+    // Simulate against the writer's last commit, never the caller's copy.
+    committed: Snapshot,
     connection: Option<Entity>,
     last_pulse: Option<Instant>,
     active_epoch: Option<i64>,
@@ -73,6 +76,7 @@ impl Worker {
                 host,
                 publisher: store.publisher,
                 store: Some(store),
+                committed: snapshot,
                 connection: None,
                 last_pulse: None,
                 active_epoch: None,
@@ -132,21 +136,23 @@ impl Worker {
                     pump: store.pump,
                 }))
             },
-            Job::Talk(state, entity, actor, request, eligible) => {
-                if self.active_epoch != Some(state.epoch)
+            Job::Talk(epoch, entity, actor, request, eligible, pos) => {
+                if self.active_epoch != Some(epoch)
                     || self.last_pulse.is_none_or(|at| at.elapsed() >= LEASE) {
                     return Ok(None);
                 }
-                let (ack, changed) = self.store.as_mut().unwrap().handle_carrier(state, actor, request, eligible)?;
+                let store = self.store.as_mut().unwrap();
+                let eligible = eligible && store.still_near(self.committed, pos)?;
+                let (ack, changed) = store.handle_carrier(self.committed, actor, request, eligible)?;
                 Ok(Some(Completion::Talk(entity,actor,ack,changed)))
             },
-            Job::Dew(state, dt, night) => {
-                if self.active_epoch != Some(state.epoch)
+            Job::Dew(epoch, dt, night, nearest) => {
+                if self.active_epoch != Some(epoch)
                     || self.last_pulse.is_none_or(|at| at.elapsed() >= LEASE)
                 {
                     return Ok(None);
                 }
-                Ok(self.store.as_mut().unwrap().dew_tick(state, dt, night, None)?
+                Ok(self.store.as_mut().unwrap().run_carrier(self.committed, dt, night, nearest)?
                     .map(|(state, dew)| Completion::Dew(state, dew)))
             },
             Job::Pump(request, sent) => {
@@ -207,7 +213,19 @@ impl Worker {
 
     fn process(&mut self, job: Job) -> Option<Completion> {
         match self.handle(job) {
-            Ok(result) => result,
+            Ok(result) => {
+                match &result {
+                    Some(Completion::Lease { epoch, restored, .. }) => {
+                        self.committed = restored.unwrap_or(self.committed);
+                        self.committed.epoch = *epoch;
+                    },
+                    Some(Completion::Dew(s, _) | Completion::Pump(s, _)
+                        | Completion::Builder(s, _, _) | Completion::Action(_, _, s, _)
+                        | Completion::Talk(_, _, _, Some((s, _)))) => self.committed = *s,
+                    _ => {},
+                }
+                result
+            },
             Err(err) => {
                 if self.failed_at.is_none() {
                     warn!(%err, "orun ledger unavailable, waiting for a fresh heartbeat");

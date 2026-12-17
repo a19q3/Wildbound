@@ -200,7 +200,7 @@ fn photograph_dewgullet() {
         };
         println!(
             "{name} t={}s {:?} pouch={} rows={}",
-            tick as f32 * 0.1,
+            tick as f32 / 30.,
             animal.action,
             animal.pouch,
             state.jug.watered

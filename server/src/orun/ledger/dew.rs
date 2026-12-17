@@ -1,5 +1,6 @@
 //! One carrier, one pouch, one garden. The route is sampled from the
 //! district even when one end is outside every player's streaming radius.
+mod schedule;
 use super::{Ledger, Result, Snapshot, Uuid, record_edit, snapshot};
 use common::{
     orun::{self, SITES, jug},
@@ -42,6 +43,8 @@ pub(in crate::orun) struct Carrier {
     owner: Option<Uuid>,
     working: bool,
     sequence: i64,
+    #[serde(default)]
+    clock: schedule::Clock,
 }
 
 impl Default for Carrier {
@@ -68,6 +71,7 @@ impl Default for Carrier {
             owner: None,
             working: false,
             sequence: 0,
+            clock: Default::default(),
         }
     }
 }
@@ -134,6 +138,43 @@ impl Road {
             .as_ref()
     }
 
+    // The base path was checked by trace_route. Recheck the campaign's
+    // mutable cells even when their native chunks are streamed out.
+    fn clear(&self, s: Snapshot) -> bool {
+        let mut edits = HashMap::new();
+        for &key in district::water::keys() {
+            edits.extend(district::water::updates(key, s.diverted));
+        }
+        edits.extend(district::gallery::updates(s.gallery));
+        edits.extend(district::arch::updates(s.planked));
+        for key in terrace::keys() {
+            edits.extend(terrace::updates(key, s.jug));
+        }
+        if !s.felled {
+            district::tree_voxels(|p, b| {
+                edits.insert(p, b);
+            });
+        }
+        self.passable(&edits)
+    }
+
+    fn passable(&self, edits: &HashMap<Vec3<i32>, common::terrain::Block>) -> bool {
+        self.0.iter().all(|v| {
+            let p = v.map(|a| a.floor() as i32);
+            let tread = edits
+                .get(&p)
+                .is_some_and(|b| b.get_sprite() == Some(common::terrain::SpriteKind::OrunTread));
+            let feet = p + Vec3::unit_z() * i32::from(tread);
+            [feet, feet + Vec3::unit_z()].iter().all(|pos| {
+                edits
+                    .get(pos)
+                    .is_none_or(|b| !b.is_solid() && !b.kind().is_liquid())
+            }) && edits
+                .get(&(p - Vec3::unit_z()))
+                .is_none_or(|b| b.is_solid())
+        })
+    }
+
     fn point(&self, index: usize, fitted: bool) -> Vec3<f32> {
         let mut p = self.0[index];
         if fitted && p == orun::feet(orun::PLANK) {
@@ -149,7 +190,11 @@ impl Road {
         let t = (cursor - i as f32).clamp(0., 1.);
         let mut pos = p + delta * t;
         // Clear the vertical face before crossing into the higher voxel.
-        let climb = if delta.z >= 0. { (2. * t).min(1.) } else { (2. * t - 1.).max(0.) };
+        let climb = if delta.z >= 0. {
+            (2. * t).min(1.)
+        } else {
+            (2. * t - 1.).max(0.)
+        };
         pos.z = p.z + delta.z * climb;
         (pos, delta)
     }
@@ -164,6 +209,7 @@ impl Carrier {
             || definition.appearance != self.appearance
             || self.pouch > 2
             || self.sequence < 0
+            || !self.clock.valid()
             || self.cursor < 0.
             || self.elapsed < 0.
             || !(0.0..=MOISTURE).contains(&self.wet)
@@ -263,7 +309,7 @@ impl Carrier {
             }
             return None;
         }
-        if self.owner.is_some() && !self.working {
+        if self.clock.blocked || (self.owner.is_some() && !self.working) {
             return None;
         }
         let road = Road::get(self.cleared)?;
@@ -339,6 +385,12 @@ impl Carrier {
 }
 
 impl Ledger {
+    pub(in crate::orun) fn still_near(&self, state: Snapshot, pos: Vec3<f32>) -> Result<bool> {
+        let mut now = self.dew;
+        now.promote()?;
+        Ok(now.view(state).is_some_and(|dew| dew.nearby(pos)))
+    }
+
     /// Resolve a lost response by account and exact request before checking
     /// present-day reach. A replay cannot run the interaction again.
     pub(in crate::orun) fn handle_carrier(
@@ -400,6 +452,7 @@ impl Ledger {
         let mut next = self.dew;
         let before = state.jug;
         let event = if let Some((actor, request)) = talk {
+            next.promote()?;
             let Some(event) = next.talk(actor, request, state) else {
                 return Ok(None);
             };
@@ -407,6 +460,17 @@ impl Ledger {
         } else {
             next.step(&mut state, dt, night)
         };
+        self.commit_carrier(state, before, next, event, talk)
+    }
+
+    fn commit_carrier(
+        &mut self,
+        mut state: Snapshot,
+        before: jug::Jug,
+        next: Carrier,
+        event: Option<&str>,
+        talk: Option<(Uuid, Talk)>,
+    ) -> Result<Option<(Snapshot, Dew)>> {
         if let Some(event) = event {
             let mut tx = self.db.transaction()?;
             let id = &self.id;
@@ -475,6 +539,8 @@ impl Ledger {
             }
             state = snapshot(&mut tx, id)?;
             tx.commit()?;
+        } else {
+            self.checkpoint_transfer(state, next)?;
         }
         self.dew = next;
         Ok(next.view(state).map(|v| (state, v)))
@@ -544,11 +610,12 @@ mod tests {
         let mut sleeping_for = 0;
         let mut handovers = 0;
         let mut frames = Vec::new();
-        for tick in 0..36000 {
-            let hour = TimeOfDay(8. * 3600. + tick as f64 * 0.1 * 1440. / DAY_LENGTH_DEFAULT);
+        for tick in 0..108000 {
+            let hour = TimeOfDay(8. * 3600. + tick as f64 / 30. * 1440. / DAY_LENGTH_DEFAULT);
             let night = hour.day_period().is_dark();
             let before = c;
-            c.step(&mut s, 0.1, night);
+            c.scheduled_step(&mut s, night, Some(0.)).unwrap();
+            assert!(!c.clock.blocked, "route blocked at tick {tick}");
             // Sample the very same simulation before the scripted player reacts.
             let animal = c.view(s).unwrap();
             let capture = match frames.len() {
@@ -617,7 +684,7 @@ mod tests {
             "Dewgullet 3600s deliveries={} spilled={} sleep_s={} dusk={} dawn={}",
             c.deliveries,
             c.spills,
-            sleeping_for / 10,
+            sleeping_for / 30,
             dusk,
             wake
         );

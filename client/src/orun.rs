@@ -17,6 +17,7 @@ use common_net::msg::{ClientGeneral, OrunStatus, orun::Layer, orun_profile};
 
 pub(crate) struct Carrier {
     previous: Vec3<f32>,
+    blend_seconds: f32,
     current: Dew,
     received: Instant,
 }
@@ -295,15 +296,21 @@ impl Client {
     }
 
     pub(crate) fn receive_dew(&mut self, current: Dew) {
-        let previous = self
-            .dewgullet()
-            .map(|d| d.pos)
-            .filter(|pos| pos.distance(current.pos) < 2.)
-            .unwrap_or(current.pos);
+        // Follow the observed cadence. A catch-up sample after unloading,
+        // or a different individual, must never draw a path across the map.
+        let received = Instant::now();
+        let blend_seconds = self.orun_dew.as_ref()
+            .map(|old| received.duration_since(old.received).as_secs_f32())
+            .unwrap_or_default().clamp(1. / 30., 1.);
+        let previous = self.dewgullet()
+            .filter(|d| d.individual == current.individual && !current.sleeping
+                && d.action == current.action && d.pos.distance(current.pos) <= 0.5 + 6. * blend_seconds)
+            .map_or(current.pos, |d| d.pos);
         self.orun_dew = Some(Carrier {
             previous,
+            blend_seconds,
             current,
-            received: Instant::now(),
+            received,
         });
     }
 
@@ -313,7 +320,7 @@ impl Client {
             return None;
         }
         let mut d = track.current;
-        let t = (track.received.elapsed().as_secs_f32() * 9.).min(1.);
+        let t = (track.received.elapsed().as_secs_f32() / track.blend_seconds).min(1.);
         d.pos = track.previous + (d.pos - track.previous) * t;
         Some(d)
     }

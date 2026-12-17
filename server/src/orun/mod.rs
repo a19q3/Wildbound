@@ -85,7 +85,8 @@ struct Session {
     builder: Option<Uuid>,
     pump: Pulse,
     dew: Option<Dew>,
-    dew_dt: f32,
+    dew_dt: Duration,
+    nearest_carrier: Option<f32>,
     phase: Option<Phase>,
     published: bool,
     presence_changed: Instant,
@@ -129,7 +130,8 @@ impl Session {
             builder: None,
             pump: Pulse::default(),
             dew: None,
-            dew_dt: 0.,
+            dew_dt: Duration::ZERO,
+            nearest_carrier: None,
             phase: None,
             published: false,
             presence_changed: now,
@@ -411,11 +413,12 @@ impl Room {
     pub(crate) fn advance_dew(&mut self, dt: Duration, night: bool) {
         let Some(r) = &mut self.0 else { return };
         if !r.live() {
+            r.dew_dt = Duration::ZERO;
             return;
         }
-        r.dew_dt = (r.dew_dt + dt.as_secs_f32()).min(0.2);
-        if r.dew_dt >= 0.1 && r.jobs.try_send(Job::Dew(r.state, r.dew_dt, night)).is_ok() {
-            r.dew_dt = 0.;
+        r.dew_dt = (r.dew_dt + dt).min(Duration::from_millis(200));
+        if r.jobs.try_send(Job::Dew(r.state.epoch, r.dew_dt, night, r.nearest_carrier)).is_ok() {
+            r.dew_dt = Duration::ZERO;
         }
     }
 
@@ -449,7 +452,7 @@ impl Room {
             );
         let _ = r
             .jobs
-            .try_send(Job::Talk(r.state, entity, actor, request, eligible));
+            .try_send(Job::Talk(r.state.epoch, entity, actor, request, eligible, pos));
     }
 
     pub(crate) fn operate_pump(
@@ -836,6 +839,13 @@ impl Room {
             && !r.plate_dirty && !(loaded && r.dirty);
         let mut keeper = None;
         let status = r.status(Instant::now());
+        r.nearest_carrier = r.dew.and_then(|dew| {
+            (&clients, &presences, &positions, &players)
+                .join()
+                .filter(|(_, _, _, p)| p.uuid() == r.host || r.guests.contains(p.uuid()))
+                .map(|(_, _, pos, _)| pos.0.distance(dew.pos))
+                .min_by(f32::total_cmp)
+        });
         // RTSim owns one materialization shared by every observer. An
         // unloaded ledge is still advanced by the campaign pulse.
         #[cfg(feature = "worldgen")]
