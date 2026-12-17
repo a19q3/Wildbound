@@ -359,3 +359,61 @@ fn hand_water_from_reed_pool_through_the_open_orchard() {
         assert_eq!((water.carried, water.watered), (0, 2));
     }
 }
+
+#[test]
+fn spring_cut_gallery_and_dry_roof_share_plan_coordinates() {
+    use orun::gallery;
+    let east = Vec3::new(347, 246, 42);
+    let west = Vec3::new(340, 246, 42);
+    let mut lower = Walk::at(Overlay::default(), east);
+    // Trying to walk through the unexcavated face stops the keeper.
+    for _ in 0..TPS * 2 {
+        lower.step(-Vec2::unit_x());
+    }
+    assert!(lower.pos().x > orun::feet(Vec3::new(345, 246, 42)).x + 0.5);
+    lower.approach(east, true);
+    let path = |walk: &Walk, height| {
+        district::route(east, west, walk.overlay, height, |p| {
+            walk.state.terrain().get(p).ok().copied()
+        })
+    };
+    assert_ne!(path(&lower, 2), Some(7000));
+    let cut = |walk: &mut Walk, index: u8, dig| {
+        let edit = gallery::Edit { index, dig };
+        walk.overlay.gallery = edit.apply(walk.overlay.gallery).unwrap();
+        walk.state.set_block(gallery::cell(index).unwrap(), district::gallery::block(index, dig));
+        walk.state.apply_terrain_changes(|_, _| {});
+    };
+    // Dig from both mouths. Two metres suffice for a keeper. A tall load
+    // still needs the upper four blocks removed.
+    for i in [7, 19, 6, 18, 4, 16, 5, 17] {
+        cut(&mut lower, i, true);
+    }
+    assert_eq!(path(&lower, 2), Some(7000));
+    assert_ne!(path(&lower, 3), Some(7000));
+    lower.approach(west, true);
+    for i in 28..=31 {
+        cut(&mut lower, i, true);
+    }
+    assert_eq!(path(&lower, 3), Some(7000));
+    lower.approach(east, true);
+    let full = lower.overlay;
+    cut(&mut lower, 7, false);
+    assert_ne!(path(&lower, 2), Some(7000));
+    lower.save("gallery.json");
+
+    let north = Vec3::new(343, 236, 42);
+    let south = Vec3::new(343, 255, 42);
+    let mut upper = Walk::at(full, north);
+    upper.approach(Vec3::new(343, 246, 46), true);
+    assert!(!gallery::occupied(upper.pos()));
+    upper.approach(south, true);
+    upper.approach(north, true);
+    upper.save("roof.json");
+    // Reopen the lower passage with the pocket drained. The ledge and
+    // the same dry support remain available in either state.
+    let mut reopened = Walk::at(Overlay { diverted: true, ..full }, west);
+    reopened.approach(east, true);
+    println!("gallery path=7000 mm lower_ticks={} roof_ticks={} reopen_ticks={}",
+        lower.samples.len(), upper.samples.len(), reopened.samples.len());
+}

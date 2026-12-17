@@ -79,6 +79,7 @@ impl Sys {
         maybe_admin: &Option<&Admin>,
         orun: &crate::orun::Room,
         plank_occupied: bool,
+        gallery_occupied: bool,
         actor: Option<&Player>,
         stamina: Option<&common::comp::Energy>,
         time_for_vd_changes: Instant,
@@ -183,6 +184,7 @@ impl Sys {
                         pos.0,
                         fit,
                         plank_occupied,
+                        gallery_occupied,
                         terrain,
                         request,
                     );
@@ -405,6 +407,10 @@ impl<'a> System<'a> for Sys {
             && (&players, &positions)
                 .join()
                 .any(|(_, pos)| crate::orun::on_plank(pos.0));
+        let gallery_occupied = settings.orun
+            && (&players, &positions)
+                .join()
+                .any(|(_, pos)| common::orun::gallery::occupied(pos.0));
         let mut deferred_updates = (
             &entities,
             &mut clients,
@@ -475,6 +481,7 @@ impl<'a> System<'a> for Sys {
                             &maybe_admin,
                             &orun,
                             plank_occupied,
+                            gallery_occupied,
                             maybe_player,
                             energy.get(entity),
                             time_for_vd_changes,

@@ -2,7 +2,7 @@
 //! once per join. Only native terrain messages can install blocks. A later
 //! snapshot selects the expected digest independently for each layer.
 use common::{
-    orun::{self, Snapshot, jug},
+    orun::{self, Snapshot, gallery, jug},
     terrain::{Block, CoordinateConversions, TerrainChunk},
     vol::ReadVol,
 };
@@ -18,6 +18,7 @@ pub enum Layer {
     Shallows,
     Herbs,
     Splash,
+    Gallery(u8),
 }
 
 impl Layer {
@@ -29,6 +30,7 @@ impl Layer {
             Self::Shallows => s.jug.remaining() as usize,
             Self::Herbs => s.jug.watered as usize,
             Self::Splash => s.jug.spilled as usize,
+            Self::Gallery(i) => gallery::is_open(s.gallery, i).into(),
         }
     }
 
@@ -117,8 +119,8 @@ impl Check {
     }
 }
 
-/// Wire version 6 covers the two halves of the orchard, sixteen spring
-/// chunks, and one check each for the step, pool, beds and splash.
+/// Independent checks for the gallery voxels avoid enumerating every
+/// possible combination of openings.
 pub fn valid_plan(checks: &[Check]) -> bool {
     let tree = orun::world(orun::TREE);
     let arch = orun::world(orun::PLANK.xy());
@@ -126,13 +128,23 @@ pub fn valid_plan(checks: &[Check]) -> bool {
         (Layer::Orchard, tree),
         (Layer::Orchard, tree + Vec2::unit_y()),
         (Layer::Spring, orun::world(orun::BOARD.xy())),
+        (Layer::Spring, gallery::cell(0).unwrap().xy()),
         (Layer::Tread, arch),
         (Layer::Shallows, orun::world(jug::POOL.xy())),
         (Layer::Herbs, orun::world(jug::BED.xy())),
         (Layer::Splash, arch),
     ];
-    checks.len() == 22
-        && checks.iter().filter(|c| c.layer == Layer::Spring).count() == 16
+    checks.len() == 23 + usize::from(gallery::CELLS)
+        && (0..gallery::CELLS).all(|i| {
+            checks.iter().any(|c| {
+                c.layer == Layer::Gallery(i) && c.key == gallery::key()
+                    && c.cells.len() == 1 && {
+                        let p = gallery::cell(i).unwrap() - c.key.cpos_to_wpos().with_z(0);
+                        c.cells[0] == p.as_::<u8>().into_array()
+                    }
+            })
+        })
+        && checks.iter().filter(|c| c.layer == Layer::Spring).count() == 17
         && checks.iter().enumerate().all(|(i, c)| {
             c.valid()
                 && !checks[..i]

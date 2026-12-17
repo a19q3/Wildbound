@@ -157,6 +157,13 @@ fn build() -> Plan {
             changes.insert(native(Vec3::new(x, y, 34)), (water(), Block::empty()));
         }
     }
+    // A pocket off the service cut shares the stop board. The water sits
+    // below the dry gallery sill and offers no separate irrigation credit.
+    for x in 343..=344 {
+        for y in 243..=244 {
+            changes.insert(native(Vec3::new(x, y, 41)), (water(), Block::empty()));
+        }
+    }
     // Soil along the lower beds darkens when irrigated. Upper rows remain dry.
     for x in [119, 120, 124, 125] {
         for y in 395..=400 {

@@ -11,7 +11,7 @@ if [[ "${1:-}" = solo ]]; then
     umask 077
     exec "${CARGO_TARGET_DIR:-$PWD/target}/debug/wildbound"
 fi
-export ORUN_CAMPAIGN="${ORUN_CAMPAIGN:-terraces05}"
+export ORUN_CAMPAIGN="${ORUN_CAMPAIGN:-gallery06}"
 [[ "$ORUN_CAMPAIGN" =~ ^[a-zA-Z0-9_-]{1,64}$ ]] || { echo 'Invalid campaign' >&2; exit 2; }
 dir="$PWD/target/playtest/$ORUN_CAMPAIGN"
 bin="${CARGO_TARGET_DIR:-$PWD/target}/debug"

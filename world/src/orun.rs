@@ -3,6 +3,7 @@
 //! No duplicate collision map is exported to the client.
 pub mod arch;
 pub mod audit;
+pub mod gallery;
 pub(crate) mod shoulder;
 pub mod terrace;
 pub mod water;
@@ -30,6 +31,7 @@ pub const SHORTCUTS: [(Vec3<i32>, Vec3<i32>); 2] = [(SITES[6].1, FORK), (SITES[3
 pub struct Overlay {
     pub felled: bool,
     pub planked: bool,
+    pub gallery: u64,
     pub jug: orun::jug::Jug,
     pub stairs: bool,
     pub diverted: bool,
@@ -72,7 +74,9 @@ fn surface(p: Vec2<i32>, overlay: Overlay) -> (i32, bool) {
         + 4. * (y * 0.131).cos();
     let lowland =
         (16. + (x * 0.047).sin() * 5. + (y * 0.066).sin() * 3. - shore.max(0.) * 1.25).max(-6.);
-    let pad = if p.x.abs_diff(112) < 15 && p.y.abs_diff(394) < 20 {
+    let pad = if (340..=347).contains(&p.x) && (244..=248).contains(&p.y) {
+        42.
+    } else if p.x.abs_diff(112) < 15 && p.y.abs_diff(394) < 20 {
         24.
     } else if p.x.abs_diff(258) < 12 && p.y.abs_diff(326) < 12 {
         // Blend out the pool bank so the northeast corner has no two-block lip.
@@ -281,6 +285,7 @@ pub fn generate(key: Vec2<i32>, overlay: Overlay) -> Option<TerrainChunk> {
         }
         stamp(p, floor, &mut put);
     }
+    gallery::stamp(key, &mut chunk, overlay.gallery);
     water::stamp(key, &mut chunk, overlay);
     arch::restore(key, &mut chunk, overlay.planked);
     terrace::restore(key, &mut chunk, overlay.jug);
@@ -344,6 +349,7 @@ pub fn at_tree(key: Vec2<i32>) -> bool {
 /// Called after native terrain persistence, including for generation jobs
 /// already in flight when a harvest commits.
 pub fn restore(key: Vec2<i32>, chunk: &mut TerrainChunk, overlay: Overlay) {
+    gallery::restore(key, chunk, overlay.gallery);
     water::restore(key, chunk, overlay.diverted);
     arch::restore(key, chunk, overlay.planked);
     terrace::restore(key, chunk, overlay.jug);

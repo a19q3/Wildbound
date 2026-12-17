@@ -14,6 +14,10 @@ pub(super) fn label(feedback: Feedback) -> &'static str {
         Feedback::Spilled => "orun-spilled",
         Feedback::Storage => "orun-storage",
         Feedback::Result(r) => match r.outcome {
+            Outcome::Dug | Outcome::Backfilled if r.replay => "orun-gallery-confirmed",
+            Outcome::Dug => "orun-gallery-dug",
+            Outcome::Backfilled => "orun-gallery-filled",
+            Outcome::GalleryOccupied => "orun-gallery-occupied",
             Outcome::Filled | Outcome::Watered if r.replay => "orun-jug-confirmed",
             Outcome::Filled => "orun-filled",
             Outcome::Watered => "orun-watered",

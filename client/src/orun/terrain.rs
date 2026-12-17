@@ -140,7 +140,7 @@ impl TerrainSync {
                 .iter()
                 .filter(|w| w.check.layer == layer)
                 .all(|w| {
-                    // The spring reaches across sixteen chunks. The handle must
+                    // The spring reaches across the district. The handle must
                     // be present, while distant reaches need not be streamed.
                     (layer == Layer::Spring && w.check.key != board && !w.loaded())
                         || w.matches(state)
@@ -186,6 +186,7 @@ mod tests {
             felled: false,
             logs: 0,
             planked: false,
+            gallery: 0,
             jug: Jug::default(),
             diverted: false,
             crop_flow: 0,

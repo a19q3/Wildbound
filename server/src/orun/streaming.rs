@@ -299,6 +299,7 @@ fn client_checks_cover_regeneration_and_detect_incomplete_native_updates() {
                 spilled,
             },
             planked: i == 6,
+            gallery: (0x0555_5555_5555u64 >> i) & ((1u64 << orun::gallery::CELLS) - 1),
             felled: i != 0,
             diverted: i % 2 == 1,
             ..Overlay::default()
@@ -310,6 +311,7 @@ fn client_checks_cover_regeneration_and_detect_incomplete_native_updates() {
             felled: overlay.felled,
             diverted: overlay.diverted,
             planked: overlay.planked,
+            gallery: overlay.gallery,
             jug: overlay.jug,
             route_mm: None,
             crop_flow: water::spring(overlay.diverted).crops as i32,
@@ -390,6 +392,52 @@ fn orchard_plan_detects_bad_support_and_headroom_beyond_the_crown() {
             let ceiling = point - origin + Vec3::unit_z() * 2;
             peer.set(ceiling, block).unwrap();
             assert!(!check.matches(&peer, index), "blocked headroom {point:?}");
+        }
+    }
+}
+
+#[test]
+fn gallery_only_removes_visible_voxels_and_keeps_the_wash_below_the_sill() {
+    use orun::gallery::{self, Edit};
+    let mut terrain = grid();
+    let key = gallery::key();
+    let dig = |index| Edit { index, dig: true };
+    let eye = orun::feet(Vec3::new(347, 246, 42)) + Vec3::unit_z();
+    assert!(!super::clear_gallery(&terrain, eye, 0, dig(7)));
+    terrain.insert(key, Arc::new(district::generate(key, Overlay::default()).unwrap()));
+    assert!(!super::clear_gallery(&terrain, eye, 0, dig(6)));
+    assert!(!super::clear_gallery(&terrain, eye, 0, dig(36)));
+    assert!(!super::clear_gallery(&terrain, eye, 0, dig(u8::MAX)));
+    assert!(!gallery::occupied(eye - Vec3::unit_z()));
+    let mut mask = 0;
+    // Remove the front face, then reach its exposed neighbours.
+    for i in [19, 7, 31, 18, 6, 30] {
+        let p = gallery::cell(i).unwrap();
+        assert_eq!(gallery::index(p), Some(i));
+        assert!(super::clear_gallery(&terrain, eye, mask, dig(i)), "cell {i}");
+        mask = dig(i).apply(mask).unwrap();
+        terrain.set(p, Block::empty()).unwrap();
+        assert!(!super::clear_gallery(&terrain, eye, mask, dig(i)));
+    }
+    assert!(super::clear_gallery(&terrain, eye, mask, Edit { index: 7, dig: false }));
+    let origin = key.cpos_to_wpos().with_z(0);
+    let mut chunk = district::generate(key, Overlay::default()).unwrap();
+    let pocket = water::native(Vec3::new(344, 244, 41));
+    assert!(gallery::occupied(pocket.as_::<f32>()));
+    for diverted in [false, true, false] {
+        district::restore(key, &mut chunk, Overlay { gallery: mask, diverted, ..Overlay::default() });
+        assert_ne!(chunk.get(pocket - origin).unwrap().kind().is_liquid(), diverted);
+        for (pos, b) in district::gallery::updates(mask) {
+            assert_eq!(chunk.get(pos - origin).ok(), Some(&b));
+        }
+        for x in 342..=345 {
+            for y in 245..=247 {
+                for z in [41, 45] {
+                    let p = water::native(Vec3::new(x, y, z));
+                    assert!(gallery::index(p).is_none());
+                    assert!(chunk.get(p - origin).unwrap().is_solid());
+                }
+            }
         }
     }
 }

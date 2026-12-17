@@ -36,7 +36,7 @@ pub struct Mine;
 
 #[derive(Clone, Copy, Debug)]
 // line of sight (if not bocked by entity). Not build/mine mode dependent.
-pub struct Terrain;
+pub struct Terrain(pub Vec3<i32>);
 
 impl<T> Target<T> {
     pub fn position_int(self) -> Vec3<i32> { self.position.map(|p| p.floor() as i32) }
@@ -213,7 +213,7 @@ pub(super) fn targets_under_cursor(
         });
 
     let terrain_target = obstacle_cast.map(|(d, _)| Target {
-        kind: Terrain,
+        kind: Terrain(place_tgt_pos(d).as_()),
         position: break_tgt_pos(d),
     });
 

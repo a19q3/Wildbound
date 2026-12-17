@@ -36,7 +36,8 @@ fn snapshot(db: &mut impl GenericClient, id: &str) -> Result<Snapshot> {
       COALESCE((SELECT diverted FROM orun_water WHERE campaign=$1),false),
       COALESCE((SELECT crops FROM orun_water WHERE campaign=$1),0),
       EXISTS(SELECT FROM orun_plank WHERE campaign=$1),
-      j.carried, j.watered, j.spilled
+      j.carried, j.watered, j.spilled,
+      COALESCE((SELECT openings FROM orun_gallery WHERE campaign=$1),0)
       FROM orun_rooms r LEFT JOIN orun_jug j USING (campaign) WHERE campaign=$1",
         &[&id, &TREE_ID],
     )?;
@@ -48,6 +49,7 @@ fn snapshot(db: &mut impl GenericClient, id: &str) -> Result<Snapshot> {
         diverted: row.get(4),
         crop_flow: row.get(5),
         planked: row.get(6),
+        gallery: row.get::<_, i64>(10) as u64,
         jug: jug::Jug {
             carried: row.get::<_, Option<i16>>(7).unwrap_or_default(),
             watered: row.get::<_, Option<i16>>(8).unwrap_or_default(),
@@ -252,6 +254,8 @@ impl Ledger {
                     "stale" => Outcome::Stale,
                     "filled" => Outcome::Filled,
                     "watered" => Outcome::Watered,
+                    "dug" => Outcome::Dug,
+                    "backfilled" => Outcome::Backfilled,
                     "spilled" => Outcome::Spilled,
                     "fitted" => Outcome::Fitted,
                     "salvaged" => Outcome::Salvaged,
@@ -267,6 +271,9 @@ impl Ledger {
             let previous = snapshot(&mut tx, id)?;
             let transfer = previous.jug.change(request.intent);
             let change = match request.intent {
+                Intent::Gallery(edit) => edit.apply(previous.gallery).map(|_| {
+                    (orun::gallery::ID, if edit.dig { Outcome::Dug } else { Outcome::Backfilled })
+                }),
                 Intent::DrawWater => transfer.map(|(_, outcome)| (jug::DRAW_ID, outcome)),
                 Intent::WaterHerbs => transfer.map(|(_, outcome)| (jug::POUR_ID, outcome)),
                 Intent::Spill => transfer.map(|(_, outcome)| (jug::SPILL_ID, outcome)),
@@ -313,6 +320,22 @@ impl Ledger {
                 let arch_chunks = [arch::key()];
                 let transfer_chunk;
                 let chunks = match request.intent {
+                    Intent::Gallery(edit) => {
+                        let mask = edit.apply(previous.gallery).ok_or("invalid gallery edit")?;
+                        tx.execute(
+                            "INSERT INTO orun_gallery_edits(campaign,revision,cell,dig)
+                             VALUES($1,$2,$3,$4)",
+                            &[id, &ack.revision, &i16::from(edit.index), &edit.dig],
+                        )?;
+                        tx.execute(
+                            "INSERT INTO orun_gallery(campaign,revision,openings)
+                             VALUES($1,$2,$3) ON CONFLICT(campaign) DO UPDATE
+                             SET revision=excluded.revision, openings=excluded.openings",
+                            &[id, &ack.revision, &(mask as i64)],
+                        )?;
+                        transfer_chunk = [orun::gallery::key()];
+                        &transfer_chunk[..]
+                    },
                     Intent::DrawWater | Intent::WaterHerbs | Intent::Spill => {
                         let (next, _) = transfer.ok_or("invalid hand watering transition")?;
                         tx.execute(
@@ -413,6 +436,8 @@ impl Ledger {
                 Outcome::Filled => "filled",
                 Outcome::Spilled => "spilled",
                 Outcome::Watered => "watered",
+                Outcome::Dug => "dug",
+                Outcome::Backfilled => "backfilled",
                 Outcome::Fitted => "fitted",
                 Outcome::Salvaged => "salvaged",
                 Outcome::NeedTimber => "need_timber",
@@ -761,6 +786,67 @@ mod tests {
             restored.logs,
             restored.crop_flow
         );
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requires ORUN_TEST_DATABASE for an isolated wildbound_test database"]
+    fn gallery_survives_reopen_and_backfill_without_creating_stock() -> Result<()> {
+        use orun::gallery::{self, Edit};
+        let dsn = std::env::var("ORUN_TEST_DATABASE")?;
+        assert!(dsn.parse::<postgres::Config>()?.get_dbname()
+            .is_some_and(|n| n.starts_with("wildbound_test")));
+        let host = Uuid::new_v4();
+        let profile = Profile::new(format!("gallery-{host}"));
+        let (mut ledger, initial) = Ledger::open(&dsn, &profile, host)?;
+        let (epoch, _) = ledger.heartbeat(true, 1)?;
+        let command = |expected, index, dig| Command {
+            id: Uuid::new_v4(),
+            expected,
+            intent: Intent::Gallery(Edit { index, dig }),
+        };
+        let first = command(0, 19, true);
+        let (_, denied) = ledger.execute(Uuid::new_v4(), epoch, first, None)?;
+        assert_eq!(denied.outcome, Outcome::HostOnly);
+        let (_, denied) = ledger.execute(host, epoch, first, Some(Outcome::Obstructed))?;
+        assert_eq!(denied.outcome, Outcome::Obstructed);
+        let mut mask = 0;
+        for (n, index) in [19,7,31,18,6,30,16,4,28,17,5,29].into_iter().enumerate() {
+            let edit = if n == 0 { first } else { command(n as i64, index, true) };
+            let (s, ack) = ledger.execute(host, epoch, edit, None)?;
+            mask |= 1u64 << index;
+            assert_eq!((s.gallery, ack.outcome, ack.replay), (mask, Outcome::Dug, false));
+        }
+        let (_, stale) = ledger.execute(host, epoch, command(12, 19, true), None)?;
+        assert_eq!(stale.outcome, Outcome::Stale);
+        let (_, conflict) = ledger.execute(host, epoch, Command {
+            id: first.id, ..command(0, 7, true)
+        }, None)?;
+        assert_eq!(conflict.outcome, Outcome::IdConflict);
+        ledger.close(2)?;
+        drop(ledger);
+        let (mut ledger, saved) = Ledger::open(&dsn, &profile, host)?;
+        assert_eq!((saved.revision, saved.gallery, saved.logs), (12, mask, initial.logs));
+        let (epoch, _) = ledger.heartbeat(true, 3)?;
+        let (_, replay) = ledger.execute(host, epoch, first, Some(Outcome::OutOfReach))?;
+        assert_eq!((replay.revision, replay.outcome, replay.replay), (1, Outcome::Dug, true));
+        let fill = command(12, 7, false);
+        let (s, denied) = ledger.execute(host, epoch, fill, Some(Outcome::GalleryOccupied))?;
+        assert_eq!((s.gallery, denied.outcome), (mask, Outcome::GalleryOccupied));
+        let (s, ack) = ledger.execute(host, epoch, fill, None)?;
+        assert_eq!((s.revision, s.gallery, ack.outcome), (13, mask ^ (1 << 7), Outcome::Backfilled));
+        let (same, replay) = ledger.execute(host, epoch, fill, None)?;
+        assert_eq!((same, replay.replay, replay.outcome), (s, true, Outcome::Backfilled));
+        let k = gallery::key();
+        let row = ledger.db.query_one(
+            "SELECT count(*), (SELECT revision FROM orun_chunks WHERE campaign=$1 AND x=$2 AND y=$3)
+             FROM orun_gallery_edits WHERE campaign=$1", &[&profile.campaign, &k.x, &k.y],
+        )?;
+        assert_eq!((row.get::<_,i64>(0), row.get::<_,i64>(1)), (13, 13));
+        ledger.close(4)?;
+        drop(ledger);
+        let (_, restored) = Ledger::open(&dsn, &profile, host)?;
+        assert_eq!((restored.gallery, restored.logs, restored.jug), (s.gallery, initial.logs, initial.jug));
         Ok(())
     }
 

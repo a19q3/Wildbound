@@ -291,11 +291,29 @@ impl Client {
         self.orun_storage_error = Some(now);
     }
 
-    pub fn orun_interact(&mut self) -> bool {
+    /// The crosshair supplies the struck block and the empty block on its
+    /// near face. Sneak switches to restoring a previously removed voxel.
+    pub fn gallery_edit(&self, hit: Vec3<i32>, adjacent: Vec3<i32>) -> Option<orun::gallery::Edit> {
+        let state = self.orun?;
+        let dig = !self.current::<CharacterState>().is_some_and(|s| s.is_stealthy());
+        let edit = orun::gallery::Edit {
+            index: orun::gallery::index(if dig { hit } else { adjacent })?,
+            dig,
+        };
+        edit.apply(state.gallery)?;
+        self.in_reach(edit.target()?).then_some(edit)
+    }
+
+    pub fn orun_interact(&mut self, target: Option<orun::gallery::Edit>) -> bool {
         let Some(snapshot) = self.orun else {
             return false;
         };
-        let intent = if self.at_sluice() {
+        let intent = if let Some(edit) = target {
+            if !self.orun_is_host || !self.orun_sync.ready(Layer::Gallery(edit.index), &snapshot) {
+                return true;
+            }
+            Intent::Gallery(edit)
+        } else if self.at_sluice() {
             if !self.orun_is_host {
                 return true;
             }

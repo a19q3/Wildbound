@@ -218,6 +218,7 @@ impl Peer {
             pos,
             true,
             false,
+            false,
             &state.terrain(),
             cmd,
         );

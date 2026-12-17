@@ -47,7 +47,7 @@ pub enum OrunInviteResult {
 /// stored receipts and the digest of a pending command.
 pub fn orun_profile(campaign: String) -> common::orun::Profile {
     common::orun::Profile {
-        protocol: 6,
+        protocol: 7,
         ..common::orun::Profile::new(campaign)
     }
 }

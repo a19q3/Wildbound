@@ -45,7 +45,7 @@ CREATE TABLE IF NOT EXISTS orun_receipts (
     command_id text NOT NULL,
     digest bytea NOT NULL,
     revision bigint NOT NULL,
-    result text NOT NULL CHECK (result IN ('felled','stale','opened','closed','fitted','salvaged','need_timber','filled','spilled','watered')),
+    result text NOT NULL CHECK (result IN ('felled','stale','opened','closed','fitted','salvaged','need_timber','filled','spilled','watered','dug','backfilled')),
     PRIMARY KEY (campaign, actor, command_id)
 );
 
@@ -53,9 +53,9 @@ CREATE TABLE IF NOT EXISTS orun_receipts (
 DO $$ BEGIN
     IF EXISTS (SELECT FROM pg_constraint WHERE conrelid='orun_receipts'::regclass
           AND conname='orun_receipts_result_check'
-          AND position('watered' in pg_get_constraintdef(oid))=0) THEN
+          AND position('backfilled' in pg_get_constraintdef(oid))=0) THEN
         ALTER TABLE orun_receipts DROP CONSTRAINT orun_receipts_result_check,
-            ADD CONSTRAINT orun_receipts_result_check CHECK (result IN ('felled','stale','opened','closed','fitted','salvaged','need_timber','filled','spilled','watered'));
+            ADD CONSTRAINT orun_receipts_result_check CHECK (result IN ('felled','stale','opened','closed','fitted','salvaged','need_timber','filled','spilled','watered','dug','backfilled'));
     END IF;
 END $$;
 
@@ -91,5 +91,22 @@ CREATE TABLE IF NOT EXISTS orun_jug (
     spilled smallint NOT NULL CHECK (spilled BETWEEN 0 AND 1),
     CHECK (remaining + carried + watered + spilled = 3),
     CHECK (carried + watered <= 2),
+    FOREIGN KEY (campaign,revision) REFERENCES orun_edits
+);
+
+-- Each set bit represents one removed block held beside its original cut.
+-- Backfill only returns that block. No native inventory is issued.
+CREATE TABLE IF NOT EXISTS orun_gallery (
+    campaign text PRIMARY KEY,
+    revision bigint NOT NULL,
+    openings bigint NOT NULL CHECK (openings >= 0 AND openings < (1::bigint << 36)),
+    FOREIGN KEY (campaign,revision) REFERENCES orun_edits
+);
+CREATE TABLE IF NOT EXISTS orun_gallery_edits (
+    campaign text NOT NULL,
+    revision bigint NOT NULL,
+    cell smallint NOT NULL CHECK (cell BETWEEN 0 AND 35),
+    dig boolean NOT NULL,
+    PRIMARY KEY (campaign,revision),
     FOREIGN KEY (campaign,revision) REFERENCES orun_edits
 );

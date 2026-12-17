@@ -1356,6 +1356,7 @@ pub struct Hud {
     content_bubbles: Vec<(Vec3<f32>, comp::SpeechBubble)>,
     pub persisted_state: Rc<RefCell<PersistedHudState>>,
     pub show: Show,
+    pub(crate) gallery_target: Option<common::orun::gallery::Edit>,
     to_focus: Option<Option<widget::Id>>,
     force_ungrab: bool,
     force_chat_input: Option<String>,
@@ -1460,6 +1461,7 @@ impl Hud {
             speech_bubbles: HashMap::new(),
             content_bubbles: Vec::new(),
             show: Show::new(),
+            gallery_target: None,
             to_focus: None,
             force_ungrab: false,
             force_chat_input: None,
@@ -1762,6 +1764,14 @@ impl Hud {
                         None | Some(client::orun::Feedback::Result(_))
                     ) {
                         None
+                    } else if let Some(edit) = self.gallery_target {
+                        Some(if !client.orun_is_host {
+                            "orun-gallery-host"
+                        } else if edit.dig {
+                            "orun-gallery-dig"
+                        } else {
+                            "orun-gallery-fill"
+                        })
                     } else if client.at_sluice() {
                         Some(if !client.orun_is_host {
                             "orun-sluice-host"

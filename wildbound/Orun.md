@@ -18,7 +18,7 @@ The pump remains at local (112, 398), world (1136, 1137), chunk (35, 35). At vie
 
 ## Terrain recovery
 
-Room protocol 6 sends a verification plan on entry and after ledger recovery. For the version 5 map it covers 22 sets of cells in 18 chunks and takes 5,522 bytes before transport compression. Each settlement snapshot selects the expected SHA-256 digest for each set. These chunks use lossless terrain encoding so the client can check paint as well as collision. All changes still arrive through native block or chunk messages.
+Room protocol 7 sends a verification plan on entry and after ledger recovery. For the version 6 map it covers 59 sets of cells in 19 chunks and takes 9,082 bytes before transport compression. Each settlement snapshot selects the expected SHA-256 digest for each set. These chunks use lossless terrain encoding so the client can check paint as well as collision. All changes still arrive through native block or chunk messages.
 
 A mismatch pauses new settlement edits. Normal block updates have 400 ms to catch up. If a nearby loaded chunk is still wrong, the client requests it again. One repair can use one of the two request slots per tick, subject to the usual limit of twelve pending chunks. A failed request can retry after three seconds. Unloaded chunks use normal streaming. At the orchard both sides of the crossing and the route must be available. Operating the spring requires its handle and all nearby loaded reaches to match.
 
@@ -42,6 +42,14 @@ Each successful run writes a new JSON file in `target/orun-evidence/orun/crossin
 For a live check, use a fresh campaign and two separate JoyID accounts. Start the debug server with `ORUN_TEST_DROP_GUEST=1` and tracing enabled. Both players should see 31.796 m before cutting. Have both players use Interact at the standing tree. The fault fires only if a visitor wins. Look for `orun fault: disconnect visitor before ack`. Keep the host online and reconnect the visitor with the original player directory. Compare the original command ID with the replayed `orun receipt` on the visitor. A server `orun receipt queued` event only confirms that the send was queued.
 
 Walk both characters through the opening. Move far enough away for `orun chunk unloaded` to appear for both keys on the server. Return and check for both `orun chunk restored` events. Shut down normally, reopen the same campaign and repeat the crossing. Both players should see one timber and a 26 m route after each return. Save both clients' traces and the server's `orun tick` and `orun route` records with the screenshots. The loopback exercise does not cover sign-in, walking, streaming distance or rendering.
+
+## Spring Cut gallery
+
+At D, turn west from the stop board. The ochre face between the timbers at east 342–345, south 245–247 can be excavated one block at a time. Aim at the face and press Interact. Work along south 246 from both sides, or advance as the rock clears. Two rows of four blocks open the seven-metre walk between the landings. Clear the third row for three metres of headroom. The high stair runs north–south over the same passage.
+
+Dig out the northern edge to see the wash pocket. The stop board drains it together with the old service cut. Returning the spring raises the water to the sill. The roof path stays dry, and the pocket never adds irrigation stock. To undo a cut, step clear of the chamber, sneak, aim at a solid face adjacent to the opening and press Interact. Each block returns to its original cell. The host owns this edit. The game checks reach and line of sight at submission and refuses backfill when a keeper occupies the lower passage.
+
+Run `./wildbound/play walk` to drive the native humanoid over both levels. The extra foot traces are `target/orun-evidence/orun/walk/gallery.json` and `roof.json`. The clearance check uses two heights. A loaded creature has yet to walk this route. The server tests cover reloaded chunks, lost acknowledgements, restored collision and the saved backfill.
 
 ## Broken Arch
 

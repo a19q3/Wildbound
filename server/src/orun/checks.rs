@@ -126,6 +126,14 @@ pub(super) fn build() -> Vec<Check> {
     });
     let dry = splash.iter().map(|(p, _)| (*p, Block::empty())).collect();
     checks.push(Check::build(arch::key(), Layer::Splash, [dry, splash]));
+    for i in 0..orun::gallery::CELLS {
+        let p = orun::gallery::cell(i).unwrap();
+        checks.push(Check::build(
+            orun::gallery::key(),
+            Layer::Gallery(i),
+            [false, true].map(|open| vec![(p, district::gallery::block(i, open))]),
+        ));
+    }
     assert!(common_net::msg::orun::valid_plan(&checks));
     checks
 }

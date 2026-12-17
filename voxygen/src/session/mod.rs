@@ -691,6 +691,10 @@ impl PlayState for SessionState {
                     self.viewpoint_entity().0,
                 );
 
+            self.hud.gallery_target = terrain_target.and_then(|target| {
+                client.gallery_edit(target.position_int(), target.kind.0)
+            });
+
             match get_interactables(
                 &client,
                 collect_target,
@@ -743,7 +747,10 @@ impl PlayState for SessionState {
             }
 
             // Set break_block_pos based on currently selected block
-            self.inputs.break_block_pos = if let Some(mt) = mine_target {
+            self.inputs.break_block_pos = if let Some(edit) = self.hud.gallery_target {
+                self.scene.set_select_pos(common::orun::gallery::cell(edit.index));
+                None
+            } else if let Some(mt) = mine_target {
                 self.scene.set_select_pos(Some(mt.position_int()));
                 Some(mt.position)
             } else if let Some(bt) = build_target {
@@ -1075,7 +1082,7 @@ impl PlayState for SessionState {
                             GameInput::Interact => {
                                 if state {
                                     let mut client = self.client.borrow_mut();
-                                    if client.orun_interact() {
+                                    if client.orun_interact(self.hud.gallery_target) {
                                         // The settlement ledger owns this interaction.
                                     } else if let Some((_, interactable)) =
                                         self.interactables.input_map.get(&GameInput::Interact)

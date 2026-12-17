@@ -39,7 +39,7 @@ The developer build also produces `keeper_account`. Use `--features bin_img_expo
 
 Run `./wildbound/play relief` for a small offline terrain study. It passes three combinations of body shape and terrain seed through WorldSim, including two related samples. Each square contains 64 × 64 native simulation cells at reduced erosion quality. The unlabeled plate at `target/orun-evidence/relief/relief.png` uses a shared elevation scale. The check compares land masks and hashes for surface, basement, drainage, climate and tree density. It also exercises cache rejection and repeat generation.
 
-Run `cargo run --locked -p wildbound-world --example world_generate_time` for the full native reference. Orun terrain version 5 uses a seeded Ancient in the native 1,024 × 1,024 simulation grid. The seven-site district meets its first rib at the inlet. The native reference and the small offline studies remain separate. Run [the perimeter test](wildbound/Orun.md#the-orun-inlet) to compare a new campaign with its relief cache.
+Run `cargo run --locked -p wildbound-world --example world_generate_time` for the full native reference. Orun terrain version 6 uses a seeded Ancient in the native 1,024 × 1,024 simulation grid. The seven-site district meets its first rib at the inlet. The native reference and the small offline studies remain separate. Run [the perimeter test](wildbound/Orun.md#the-orun-inlet) to compare a new campaign with its relief cache.
 
 ### Compare Orun, Iria and their hypothetical offspring
 
@@ -58,6 +58,10 @@ Run `./wildbound/play watershed 0` and open `target/orun-evidence/watershed/v1-0
 Each map uses the same elevation scale and 256 × 256 native simulation cells. The spring shortlist ranks humid, permeable seams with downhill flow. These sites are hypotheses. A separate integer runoff model routes one humidity-based rain pulse along the native drainage graph. A single source cell owns each crossing of a 16 × 16 chunk district boundary. Select a body and compare retention, overflow, release and normal flow at its selected gate.
 
 The example saves each dam after the first pulse. It reopens the relief and compares the remaining pulses with uninterrupted operation. Running the same seed again checks the stored body, relief, outlet records, dam and page. To keep old studies while changing the generator or page template, choose another directory with `ORUN_WATERSHED_DIR`. This experiment does not change the playable Orun water supply or any progression saves.
+
+### Dig through Spring Cut
+
+At D, face the ochre rock west of the sluice and press Interact on individual blocks. Sneak to backfill. The [gallery notes](wildbound/Orun.md#spring-cut-gallery) describe the two levels, the wash pocket and the native walking test.
 
 ### Orun exchange rules
 
@@ -111,7 +115,7 @@ Wildbound opens Orun saves only. Earlier custom worlds stay in their original di
 For a dedicated room, use `./wildbound/play account` to retrieve your permanent player ID. Use a fresh campaign name and an Orun database as above.
 
 ```sh
-export ORUN_CAMPAIGN=terraces05
+export ORUN_CAMPAIGN=gallery06
 export ORUN_HOST_ID='<permanent player UUID>'
 unset ORUN_GUEST_IDS
 ./wildbound/play server
@@ -137,7 +141,7 @@ A full jug holds two units. An uphill crossing of the bare step spills one. Fit 
 
 Continue past the pool to the split ridge at Spring Cut. Use Interact by the copper board two metres east of the ridge centre. The board turns teal when the lower beds receive water. The old cut drains, opening a shorter walk back to the arch. Activate it again to reverse the diversion.
 
-Build the client and server together for room protocol 6. Use a fresh campaign for terrain version 5. Keep version 4 campaigns and pending actions with build `5e600dc249`, and versions 1–3 with their original builds. There is no automatic save migration. For the same solo owner, use separate local data and a separate database for a new playtest. A campaign or protocol mismatch stops the connection before the JoyID prompt.
+Build the client and server together for room protocol 7. Use a fresh campaign for terrain version 6. Keep version 5 campaigns and pending actions with build `2325aec081`, version 4 campaigns and pending actions with build `5e600dc249`, and versions 1–3 with their original builds. There is no automatic save migration. For the same solo owner, use separate local data and a separate database for a new playtest. A campaign or protocol mismatch stops the connection before the JoyID prompt.
 
 If the host disconnects, visitors see the remaining time in the 90-second grace period. Harvests, watering, repairs, gate changes and invitations pause. A database interruption also pauses changes. The server reconnects and checks the committed terrain and shared stock before accepting input. A server restart cannot extend the original grace deadline.
 

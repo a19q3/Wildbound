@@ -177,6 +177,16 @@ impl Session {
                     "orun hand watering"
                 );
             }
+            if snapshot.gallery != self.state.gallery
+                && state.terrain().contains_key_real(orun::gallery::key())
+            {
+                let changed = snapshot.gallery ^ self.state.gallery;
+                for (i, (p, b)) in district::gallery::updates(snapshot.gallery).enumerate() {
+                    if changed & (1 << i) != 0 {
+                        state.set_block(p, b);
+                    }
+                }
+            }
             if snapshot.planked != self.state.planked
                 && state.terrain().contains_key_real(district::arch::key())
             {
@@ -322,6 +332,7 @@ impl Room {
             felled: self.0.as_ref().is_some_and(|r| r.state.felled),
             jug: self.0.as_ref().map(|r| r.state.jug).unwrap_or_default(),
             planked: self.0.as_ref().is_some_and(|r| r.state.planked),
+            gallery: self.0.as_ref().map_or(0, |r| r.state.gallery),
             diverted: self.0.as_ref().is_some_and(|r| r.state.diverted),
             ..Default::default()
         }
@@ -335,6 +346,7 @@ impl Room {
         position: Vec3<f32>,
         fit: bool,
         plank_occupied: bool,
+        gallery_occupied: bool,
         terrain: &TerrainGrid,
         request: Command,
     ) {
@@ -376,6 +388,10 @@ impl Room {
             Intent::WaterHerbs => orun::jug::bed(),
             Intent::SetSluice { .. } => orun::board(),
             Intent::SetPlank { .. } => orun::plank_rim(),
+            Intent::Gallery(edit) => {
+                let Some(p) = edit.target() else { return reject(Outcome::Obstructed) };
+                p
+            },
         };
         let delta = target - eye;
         let denial = if !fit {
@@ -392,6 +408,12 @@ impl Room {
                         r.state.jug,
                     ) =>
                 {
+                    Some(Outcome::Obstructed)
+                },
+                Intent::Gallery(edit) if !edit.dig && gallery_occupied => {
+                    Some(Outcome::GalleryOccupied)
+                },
+                Intent::Gallery(edit) if !clear_gallery(terrain, eye, r.state.gallery, edit) => {
                     Some(Outcome::Obstructed)
                 },
                 Intent::SetPlank { .. } if plank_occupied => Some(Outcome::Occupied),
@@ -599,7 +621,10 @@ impl Room {
                     })
             });
         }
-        r.published = arch_ready && !r.terrace_dirty && !r.water_dirty && !(loaded && r.dirty);
+        let gallery_ready = !terrain.contains_key_real(orun::gallery::key())
+            || district::gallery::updates(r.state.gallery)
+                .all(|(pos, b)| terrain.get(pos).ok() == Some(&b));
+        r.published = arch_ready && gallery_ready && !r.terrace_dirty && !r.water_dirty && !(loaded && r.dirty);
         let mut keeper = None;
         let status = r.status(Instant::now());
         for (e, c, p, _, pos) in
@@ -736,6 +761,37 @@ fn clear_cut(terrain: &TerrainGrid, eye: Vec3<f32>, delta: Vec3<f32>) -> bool {
         }
     }
     false
+}
+
+/// A camera can peek around a corner. Only the keeper's own line of
+/// sight reaches the cut. Refill against a solid face, never in midair.
+fn clear_gallery(
+    terrain: &TerrainGrid,
+    eye: Vec3<f32>,
+    mask: u64,
+    edit: orun::gallery::Edit,
+) -> bool {
+    let Some(p) = orun::gallery::cell(edit.index) else { return false };
+    if edit.apply(mask).is_none()
+        || !terrain.contains_key_real(orun::gallery::key())
+        || terrain.get(p).ok() != Some(&district::gallery::block(edit.index, !edit.dig))
+    {
+        return false;
+    }
+    let mut first = None;
+    let (_, hit) = terrain.ray(eye, p.as_::<f32>() + Vec3::broadcast(0.5))
+        .for_each(|b, k| {
+            if b.is_solid() { first = Some(k); }
+        })
+        .until(Block::is_solid)
+        .cast();
+    if edit.dig {
+        first == Some(p) && matches!(hit, Ok(Some(_)))
+    } else {
+        matches!(hit, Ok(None)) && [Vec3::unit_x(), Vec3::unit_y(), Vec3::unit_z()]
+            .into_iter().any(|d| [p + d, p - d].into_iter()
+                .any(|k| terrain.get(k).is_ok_and(Block::is_solid)))
+    }
 }
 
 /// Sample all keepers together before handling this tick's input. Allow

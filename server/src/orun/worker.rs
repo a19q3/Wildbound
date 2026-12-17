@@ -280,12 +280,18 @@ mod tests {
             expected: 4,
             intent: Intent::WaterHerbs,
         };
+        let dig = Command {
+            id: Uuid::new_v4(),
+            expected: 5,
+            intent: Intent::Gallery(orun::gallery::Edit { index: 19, dig: true }),
+        };
         let commands = [
             (guest, cut),
             (host, gate),
             (host, fit),
             (host, draw),
             (host, pour),
+            (host, dig),
         ];
         // Lose all completions after PostgreSQL commits, before the server
         // thread gets a chance to project any change onto loaded chunks.
@@ -338,9 +344,12 @@ mod tests {
                 room_state.logs,
                 room_state.crop_flow
             ),
-            (epoch, 5, 0, 2)
+            (epoch, 6, 0, 2)
         );
         assert!(room_state.planked);
+        let face = orun::gallery::cell(19).unwrap();
+        assert_eq!(room_state.gallery, 1 << 19);
+        assert_eq!(state.get_block(face), Some(district::gallery::block(19, false)));
         assert_eq!((room_state.jug.watered, room_state.jug.remaining()), (2, 1));
         for key in district::terrace::keys() {
             assert!(district::terrace::matches(key, baseline.jug, |p| state.get_block(p)));
@@ -352,6 +361,7 @@ mod tests {
         room.publish(&state, 5);
         let restored = room.0.as_ref().unwrap();
         assert!(restored.published);
+        assert_eq!(state.get_block(face), Some(district::gallery::block(19, true)));
         use common_net::msg::OrunStatus;
         let sent = restored.valid_until - LEASE;
         let OrunStatus::HostAway { seconds } = restored.status(sent) else {
@@ -396,7 +406,7 @@ mod tests {
             assert_eq!(ack.revision, command.expected + 1);
             assert_eq!(
                 (current.revision, current.logs, current.crop_flow),
-                (5, 0, 2)
+                (6, 0, 2)
             );
         }
         worker.store.as_mut().unwrap().fail_writes()?;
@@ -404,10 +414,11 @@ mod tests {
         drop(worker.store.take());
         let (mut last, final_state) = Ledger::open(&worker.dsn, &worker.profile, host)?;
         assert_eq!(final_state.jug, room_state.jug);
+        assert_eq!(final_state.gallery, room_state.gallery);
         assert_eq!(last.heartbeat(false, 8)?, (epoch, Phase::Suspended));
         assert_eq!(
             (final_state.revision, final_state.logs, final_state.planked),
-            (5, 0, true)
+            (6, 0, true)
         );
         Ok(())
     }
