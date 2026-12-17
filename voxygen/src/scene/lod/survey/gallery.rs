@@ -1,0 +1,186 @@
+//! Offline inspection of the actual local terrain. Use the Voxygen chunk
+//! mesher, its light map, materials and water pass, with no player or room.
+use super::*;
+use crate::{
+    mesh::terrain::generate_mesh,
+    render::{CullingMode, TerrainLocals, pipelines::AtlasData},
+    scene::terrain::BlocksOfInterest,
+};
+use common::{
+    orun::gallery,
+    terrain::{CoordinateConversions, MapSizeLg, TerrainChunk, TerrainGrid},
+    vol::SampleVol,
+};
+use world::orun::{self as district, Overlay};
+
+#[test]
+#[ignore = "requires an X11 Vulkan display and ORUN_GALLERY_DIR"]
+fn photograph_cut() {
+    let output = std::env::var_os("ORUN_GALLERY_DIR").unwrap();
+    let dir = Path::new(&output);
+    fs::create_dir_all(dir).unwrap();
+    let (_events, _runtime, mut renderer, mut data) = studio();
+    let r = &mut renderer;
+    let size = r.resolution();
+    let sky = r.create_model(&create_skybox_mesh()).unwrap();
+    // The scene is cropped to loaded chunks. No distant substitute geometry.
+    let lod = LodData::dummy(r);
+    let bindings = r.bind_globals(&data, &lod);
+    let focus = gallery::cell(5).unwrap().as_::<f32>() + Vec3::unit_z();
+    let front = Vec3::new(8.35, -0.24, 1.56);
+    let center = Vec3::new(0.5, 0.5, 0.83);
+    let roof = Vec3::new(10., -7., 16.);
+    let overlook = Vec3::new(0., 1., 1.);
+    let pocket = Vec3::new(1.60, 0.48, 0.80);
+    let water = Vec3::new(1., 3., -1.25);
+    let lane = (4..8)
+        .chain(16..20)
+        .chain(28..32)
+        .fold(0, |mask, i| mask | (1u64 << i));
+    let widened = lane | (lane >> 4);
+    let key = gallery::key();
+    let mut grid = TerrainGrid::new(
+        MapSizeLg::new(Vec2::new(7, 7)).unwrap(),
+        Arc::new(TerrainChunk::water(0)),
+    )
+    .unwrap();
+    for y in -2..=2 {
+        for x in -2..=2 {
+            let k = key + Vec2::new(x, y);
+            let chunk = district::generate(k, Overlay::default()).unwrap();
+            grid.insert(k, Arc::new(chunk));
+        }
+    }
+    for (name, mask, diverted, eye, look) in [
+        ("01-wall", 0, false, front, center),
+        ("02-passage", lane, false, front, center),
+        ("03-roof", widened, false, roof, overlook),
+        ("04-wash", widened, false, pocket, water),
+        ("05-drained", widened, true, pocket, water),
+        ("06-backfill", 0, false, front, center),
+    ] {
+        let overlay = Overlay {
+            gallery: mask,
+            diverted,
+            ..Overlay::default()
+        };
+        // Apply each state to the preceding terrain, including backfill.
+        for y in -2..=2 {
+            for x in -2..=2 {
+                let k = key + Vec2::new(x, y);
+                let mut chunk = grid.remove(k).unwrap();
+                district::restore(k, Arc::make_mut(&mut chunk), overlay);
+                grid.insert(k, chunk);
+            }
+        }
+        let mut models = Vec::new();
+        for y in -1..=1 {
+            for x in -1..=1 {
+                let k = key + Vec2::new(x, y);
+                let origin = k.cpos_to_wpos();
+                let bounds = Aabr {
+                    min: origin - Vec2::one(),
+                    max: (k + Vec2::one()).cpos_to_wpos() + Vec2::one(),
+                };
+                let volume = grid.sample(bounds).unwrap();
+                let min = volume.iter().map(|(_, c)| c.get_min_z()).min().unwrap();
+                let max = volume.iter().map(|(_, c)| c.get_max_z()).max().unwrap();
+                let range = Aabb {
+                    min: bounds.min.with_z(min - 2),
+                    max: bounds.max.with_z(max + 2),
+                };
+                let chunk = grid.get_key_real(k).unwrap();
+                let blocks = BlocksOfInterest::from_blocks(
+                    chunk.iter_changed().map(|(p, b)| (p, *b)),
+                    chunk.meta().river_velocity(),
+                    chunk.meta().temp(),
+                    chunk.meta().humidity(),
+                    chunk,
+                );
+                let (opaque, fluid, _, (_, atlas, extent, _, _, indices, _)) =
+                    generate_mesh(&volume, (range, Vec2::broadcast(4096), &blocks));
+                let [colors, kinds] = atlas.create_textures(r, extent);
+                let textures = Arc::new(r.terrain_bind_atlas_textures(colors, kinds));
+                let locals = r.create_terrain_bound_locals(&[TerrainLocals::new(
+                    Vec3::zero(),
+                    origin.as_::<f32>().with_z(0.),
+                    Quaternion::identity(),
+                    Vec2::zero(),
+                    0.,
+                )]);
+                models.push((
+                    r.create_model(&opaque).unwrap(),
+                    r.create_model(&fluid),
+                    textures,
+                    locals,
+                    indices,
+                ));
+            }
+        }
+        let view = Mat4::look_at_rh(eye, look, Vec3::unit_z());
+        let proj = perspective_rh_zo_general(
+            68_f32.to_radians(),
+            size.x as f32 / size.y as f32,
+            1. / FAR_PLANE,
+            1. / NEAR_PLANE,
+        );
+        r.update_clouds_locals(CloudsLocals::new(proj.inverted(), view.inverted()));
+        r.update_postprocess_locals(PostProcessLocals::new(proj.inverted(), view.inverted()));
+        r.update_consts(&mut data.globals, &[Globals::new(
+            view,
+            proj,
+            eye,
+            focus,
+            80.,
+            1.,
+            Vec2::new(100., 230.),
+            11.0 * 3600.,
+            15.,
+            15.,
+            size.as_(),
+            r.internal_resolution().as_(),
+            Vec2::new(SHADOW_NEAR, SHADOW_FAR),
+            0,
+            0,
+            NUM_DIRECTED_LIGHTS,
+            BlockKind::Air,
+            None,
+            0.90,
+            0.28,
+            (Vec3::zero(), -1000.),
+            Vec2::zero(),
+            0.5,
+            CameraMode::Freefly,
+            0.,
+            0.,
+            1.,
+        )]);
+        photograph(r, &bindings, &dir.join(format!("{name}.png")), |r| {
+            let mut frame = r.start_recording_frame(&bindings).unwrap().unwrap();
+            frame.clear_shadows();
+            {
+                let mut pass = frame.first_pass().unwrap();
+                {
+                    let mut terrain = pass.draw_terrain();
+                    for (model, _, textures, locals, indices) in &models {
+                        terrain.draw(model, textures, locals, indices, CullingMode::None);
+                    }
+                }
+                pass.draw_skybox(&sky);
+                let mut fluid = pass.draw_fluid();
+                for (_, model, _, locals, _) in &models {
+                    if let Some(model) = model {
+                        fluid.draw(model, locals);
+                    }
+                }
+            }
+            if let Some(mut pass) = frame.volumetric_pass() {
+                pass.draw_clouds();
+            }
+            drop(frame.transparent_pass());
+            frame.run_bloom_passes();
+            frame.third_pass().draw_postprocess();
+        });
+        println!("Captured {name} via {:?}", r.graphics_backend());
+    }
+}

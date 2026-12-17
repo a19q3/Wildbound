@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Wildbound · 泉口侧道</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#102125;color:#eee9d9;font:16px/1.6 system-ui,sans-serif}
+main{width:min(95%,1420px);margin:auto;padding:24px 0}
+header{font:bold 17px Georgia,serif;letter-spacing:.2em;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #517075;padding-bottom:16px}
+small,footer{color:#adc3bf;font:13px/1.5 system-ui;letter-spacing:0}
+article{display:grid;grid-template-columns:minmax(0,1fr) 295px;gap:32px;padding:24px 0}
+figure{margin:0;position:relative;isolation:isolate;aspect-ratio:4/3;align-self:start;background:#182e31;--cut:52%;overflow:hidden}
+img{display:block;width:100%;height:100%;object-fit:cover;position:absolute;inset:0;user-select:none}
+#before{clip-path:inset(0 calc(100% - var(--cut)) 0 0)}
+#rule{position:absolute;inset:0 auto 0 var(--cut);width:2px;background:#fcf3db;box-shadow:0 0 10px #121a1e85}
+#rule:after{content:'↔';width:40px;height:40px;position:absolute;top:85%;left:0;transform:translate(-50%,-50%);border-radius:50%;background:#fcf3db;color:#112c2c;text-align:center;font:bold 23px/1.65 system-ui}
+figcaption{position:absolute;top:14px;left:14px;right:14px;display:flex;justify-content:space-between}
+figcaption span{background:#0e2025db;padding:4px 10px;border-radius:3px;font-size:14px}
+input{position:absolute;inset:0;width:100%;height:100%;margin:0;cursor:ew-resize;opacity:0;touch-action:pan-y}
+figure:focus-within{outline:3px solid #f7c57d}
+h1{font:normal 38px/1.4 Georgia,"Noto Serif CJK SC",serif;margin:6px 0 8px}
+p{margin:0 0 1.5em;color:#cad7d1}
+strong{color:#f2c17e;font:14px/1.5 monospace;letter-spacing:.07em}
+nav{display:grid;border-block:1px solid #496061;padding:10px 0;gap:5px;margin:18px 0}
+button{font:inherit;text-align:left;border:0;border-radius:3px;padding:10px;background:transparent;color:#e1e5d9;cursor:pointer}
+button:hover{background:#234042}
+button[aria-pressed=true]{background:#f2c17e;color:#15272b}
+footer{border-top:1px solid #517075;padding-top:14px}
+[hidden]{display:none}
+@media(max-width:920px){article{display:flex;flex-direction:column;gap:12px;padding:14px 0}aside{display:contents}figure{width:100%;order:3}h1{font-size:28px;margin:0}nav{order:2;display:flex;flex-wrap:wrap;margin:0;border:0;padding:0;gap:3px}button{padding:6px 8px;font-size:14px}p{order:4;margin-bottom:.3em}aside small{order:5}strong{display:none}main{padding:14px 0}}
+</style>
+<main>
+<header>WILDBOUND <small>ORUN　/　D　·　SPRING CUT</small></header>
+<article>
+<figure>
+<img id="after" alt=""><img id="before" alt="">
+<figcaption><span id="left"></span><span id="right"></span></figcaption>
+<div id="rule"></div>
+<input id="cut" aria-label="移动分界线对比两张截图" type="range" min="0" max="100" value="52">
+</figure>
+<aside>
+<strong>VOXYGEN　/　1440 × 1080</strong>
+<h1>泉口侧道</h1>
+<nav aria-label="选择观察位置"></nav>
+<p id="note" aria-live="polite"></p>
+<small id="tip">拖动分界线，或用方向键比较同一机位的两次渲染。</small>
+</aside>
+</article>
+<footer>使用原生区块、碰撞层对应的地形网格和水面渲染。离线取景不含玩家、HUD、植被精灵和远景地形。</footer>
+</main>
+<script>
+const views=[
+  ['破壁','01-wall','02-passage','开挖前','开挖后','从闸板向西看。瞄准两根木柱间的赭色岩块，按交互键逐块开挖。中间一列打通后，两个落脚点相距七米。'],
+  ['上层干路',null,'03-roof','','岩脊上方','沿西侧台阶越过泉口。石阶与下方侧道交叉，脚下仍有完整的承重石板。南侧的岩峰从芦苇池就能看到。'],
+  ['涨落','04-wash','05-drained','旧道有水','引水后','从侧道往北再挖一排，露出浅水槽。调整 D 点闸板，水槽随旧道排空。水位回升时仍低于侧道地面。'],
+  ['回填','02-passage','06-backfill','侧道贯通','原石归位','退出下层通道，潜行时瞄准洞口旁的实心面，按交互键回填原石。有人留在下层时，服务器会拒绝回填。']
+]
+const $=id=>document.getElementById(id)
+const buttons=views.map(([title],i)=>{
+  const b=document.createElement('button')
+  b.textContent=title;b.onclick=()=>show(i)
+  document.querySelector('nav').append(b)
+  return b
+})
+function show(i){
+  const [,a,b,left,right,note]=views[i]
+  buttons.forEach((button,k)=>button.setAttribute('aria-pressed',String(i===k)))
+  for(const id of ['before','rule','left','cut','tip'])$(id).hidden=!a
+  if(a){$('before').src=a+'.png';$('before').alt=left}
+  $('after').src=b+'.png';$('after').alt=right
+  $('left').textContent=left;$('right').textContent=right;$('note').textContent=note
+  $('cut').value=52;split()
+}
+function split(){
+  const n=Number($('cut').value)
+  document.querySelector('figure').style.setProperty('--cut',n+'%')
+  $('left').style.visibility=n<18?'hidden':'visible'
+  $('right').style.visibility=n>82&&!$('cut').hidden?'hidden':'visible'
+}
+$('cut').oninput=split
+show(0)
+</script>
+</html>

@@ -340,6 +340,9 @@ impl AtlasData for TerrainAtlasData {
         std::iter::Zip<std::slice::IterMut<'a, [u8; 4]>, std::slice::IterMut<'a, u8>>;
 
     const TEXTURES: usize = 2;
+    // Match the streamed terrain atlas. The integer material layer requires
+    // an unfiltered sampler, including when uploading a complete chunk.
+    const FILTER: wgpu::FilterMode = wgpu::FilterMode::Nearest;
 
     fn blank_with_size(sz: Vec2<u16>) -> Self {
         let col_lights =

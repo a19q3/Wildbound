@@ -346,6 +346,7 @@ impl<S: AtlasData> VoxelAtlasLayout<S> {
 pub trait AtlasData {
     /// The number of texture channels that this atlas has.
     const TEXTURES: usize;
+    const FILTER: wgpu::FilterMode = wgpu::FilterMode::Linear;
     /// Abstracts over a slice into the texture data, as returned by
     /// [`AtlasData::slice_mut`].
     type SliceMut<'a>: Iterator
@@ -393,8 +394,8 @@ pub trait AtlasData {
                 address_mode_u: wgpu::AddressMode::ClampToEdge,
                 address_mode_v: wgpu::AddressMode::ClampToEdge,
                 address_mode_w: wgpu::AddressMode::ClampToEdge,
-                mag_filter: wgpu::FilterMode::Linear,
-                min_filter: wgpu::FilterMode::Linear,
+                mag_filter: Self::FILTER,
+                min_filter: Self::FILTER,
                 mipmap_filter: wgpu::FilterMode::Nearest,
                 border_color: Some(wgpu::SamplerBorderColor::TransparentBlack),
                 ..Default::default()

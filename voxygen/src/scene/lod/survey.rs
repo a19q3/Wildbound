@@ -25,6 +25,7 @@ use world::{
 };
 
 mod charts;
+mod gallery;
 
 #[test]
 #[ignore = "requires an X11 Vulkan display and ORUN_SURVEY_DIR"]
@@ -32,32 +33,7 @@ fn photograph_family() {
     let dest = std::env::var_os("ORUN_SURVEY_DIR").unwrap();
     let dir = Path::new(&dest);
     fs::create_dir_all(dir).unwrap();
-    let event_loop = EventLoop::builder()
-        .with_x11()
-        .with_any_thread(true)
-        .build()
-        .unwrap();
-    #[allow(deprecated)]
-    let window = event_loop
-        .create_window(
-            Window::default_attributes()
-                .with_title("Wildbound survey")
-                .with_visible(false)
-                .with_inner_size(PhysicalSize::new(1440, 1080)),
-        )
-        .unwrap();
-    let runtime = tokio::runtime::Runtime::new().unwrap();
-    let mut renderer = Renderer::new(
-        Arc::new(window),
-        RenderMode {
-            cloud: CloudMode::Flat,
-            experimental_shaders: [ExperimentalShader::NoLodVoxels].into_iter().collect(),
-            shadow: ShadowMode::Cheap,
-            ..RenderMode::default()
-        },
-        &runtime,
-    )
-    .unwrap();
+    let (_events, _runtime, mut renderer, mut data) = studio();
     let r = &mut renderer;
     let pool = rayon::ThreadPoolBuilder::new()
         .num_threads(8)
@@ -66,17 +42,6 @@ fn photograph_family() {
     const DETAIL: u32 = 1000;
     let mesh = r.create_model(&create_lod_terrain_mesh(DETAIL)).unwrap();
     let sky = r.create_model(&create_skybox_mesh()).unwrap();
-    let mut data = GlobalModel {
-        globals: r.create_consts(&[Globals::default()]),
-        lights: r.create_consts(&[Light::default(); MAX_LIGHT_COUNT]),
-        shadows: r.create_consts(&[Shadow::default(); MAX_SHADOW_COUNT]),
-        shadow_mats: r.create_shadow_bound_locals(&[ShadowLocals::default()]),
-        rain_occlusion_mats: r
-            .create_rain_occlusion_bound_locals(&[RainOcclusionLocals::default()]),
-        point_light_matrices: Box::new(
-            [PointLightMatrix::default(); MAX_POINT_LIGHT_MATRICES_COUNT],
-        ),
-    };
     let size = r.resolution();
     let focus = Vec3::new(
         (SIDE * 16) as f32,
@@ -145,48 +110,107 @@ fn photograph_family() {
             0.,
             1.,
         )]);
-        let start = Instant::now();
-        while r.pipeline_creation_status().is_some() {
-            assert!(start.elapsed() < Duration::from_secs(120));
-            drop(r.start_recording_frame(&bindings).unwrap());
-            r.maintain();
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        let (sender, receiver) = mpsc::channel();
-        r.create_screenshot(move |img| sender.send(img).unwrap());
-        {
-            let mut frame = r.start_recording_frame(&bindings).unwrap().unwrap();
-            frame.clear_shadows();
-            {
-                let mut pass = frame.first_pass().unwrap();
-                pass.draw_lod_terrain(&mesh);
-                pass.draw_skybox(&sky);
-            }
-            if let Some(mut pass) = frame.volumetric_pass() {
-                pass.draw_clouds();
-            }
-            drop(frame.transparent_pass());
-            frame.run_bloom_passes();
-            frame.third_pass().draw_postprocess();
-        }
-        let img = loop {
-            r.maintain();
-            match receiver.recv_timeout(Duration::from_millis(20)) {
-                Ok(result) => break result.unwrap(),
-                Err(mpsc::RecvTimeoutError::Timeout)
-                    if start.elapsed() < Duration::from_secs(150) =>
+        photograph(
+            r,
+            &bindings,
+            &dir.join(format!("{}-flight.png", specimen.name())),
+            |r| {
+                let mut frame = r.start_recording_frame(&bindings).unwrap().unwrap();
+                frame.clear_shadows();
                 {
-                    continue;
-                },
-                Err(err) => panic!("Voxygen capture failed {err}"),
-            }
-        };
-        assert_eq!(img.dimensions(), (size.x, size.y));
-        img.save(dir.join(format!("{}-flight.png", specimen.name())))
-            .unwrap();
+                    let mut pass = frame.first_pass().unwrap();
+                    pass.draw_lod_terrain(&mesh);
+                    pass.draw_skybox(&sky);
+                }
+                if let Some(mut pass) = frame.volumetric_pass() {
+                    pass.draw_clouds();
+                }
+                drop(frame.transparent_pass());
+                frame.run_bloom_passes();
+                frame.third_pass().draw_postprocess();
+            },
+        );
         println!(
             "Captured {specimen:?} via {:?}, {size:?}",
             r.graphics_backend()
         );
     }
+}
+
+fn studio() -> (
+    EventLoop<()>,
+    tokio::runtime::Runtime,
+    Renderer,
+    GlobalModel,
+) {
+    let event_loop = EventLoop::builder()
+        .with_x11()
+        .with_any_thread(true)
+        .build()
+        .unwrap();
+    #[allow(deprecated)]
+    let window = event_loop
+        .create_window(
+            Window::default_attributes()
+                .with_title("Wildbound survey")
+                .with_visible(false)
+                .with_inner_size(PhysicalSize::new(1440, 1080)),
+        )
+        .unwrap();
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let mut renderer = Renderer::new(
+        Arc::new(window),
+        RenderMode {
+            cloud: CloudMode::Flat,
+            experimental_shaders: [ExperimentalShader::NoLodVoxels].into_iter().collect(),
+            shadow: ShadowMode::Cheap,
+            ..RenderMode::default()
+        },
+        &runtime,
+    )
+    .unwrap();
+    let r = &mut renderer;
+    let data = GlobalModel {
+        globals: r.create_consts(&[Globals::default()]),
+        lights: r.create_consts(&[Light::default(); MAX_LIGHT_COUNT]),
+        shadows: r.create_consts(&[Shadow::default(); MAX_SHADOW_COUNT]),
+        shadow_mats: r.create_shadow_bound_locals(&[ShadowLocals::default()]),
+        rain_occlusion_mats: r
+            .create_rain_occlusion_bound_locals(&[RainOcclusionLocals::default()]),
+        point_light_matrices: Box::new(
+            [PointLightMatrix::default(); MAX_POINT_LIGHT_MATRICES_COUNT],
+        ),
+    };
+    (event_loop, runtime, renderer, data)
+}
+
+fn photograph(
+    r: &mut Renderer,
+    bindings: &crate::render::pipelines::GlobalsBindGroup,
+    path: &Path,
+    draw: impl FnOnce(&mut Renderer),
+) {
+    let size = r.resolution();
+    let start = Instant::now();
+    while r.pipeline_creation_status().is_some() {
+        assert!(start.elapsed() < Duration::from_secs(120));
+        drop(r.start_recording_frame(bindings).unwrap());
+        r.maintain();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let (sender, receiver) = mpsc::channel();
+    r.create_screenshot(move |img| sender.send(img).unwrap());
+    draw(r);
+    let img = loop {
+        r.maintain();
+        match receiver.recv_timeout(Duration::from_millis(20)) {
+            Ok(result) => break result.unwrap(),
+            Err(mpsc::RecvTimeoutError::Timeout) if start.elapsed() < Duration::from_secs(150) => {
+                continue;
+            },
+            Err(err) => panic!("Voxygen capture failed {err}"),
+        }
+    };
+    assert_eq!(img.dimensions(), (size.x, size.y));
+    img.save(path).unwrap();
 }
