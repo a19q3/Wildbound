@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+export WILDBOUND_SIGNIN_ORIGIN="${WILDBOUND_SIGNIN_ORIGIN-https://wildbound.utxoplay.io}"
 if [[ "${1:-}" = solo ]]; then
     unset ORUN_CAMPAIGN ORUN_HOST_ID ORUN_GUEST_IDS
     : "${ORUN_DATABASE:?Set ORUN_DATABASE to a local Orun PostgreSQL database}"

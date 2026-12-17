@@ -6,7 +6,7 @@ import pg from 'pg'
 import { getJoyIDLockScript } from '@joyid/ckb'
 import { scriptToAddress } from '@nervosnetwork/ckb-sdk-utils'
 import { secret, hash, nameKey, lockIdentity, checkProof } from './identity.js'
-import { service } from './service.js'
+import { discardExpired, service } from './service.js'
 
 const issuer='https://signin.example.test'
 const callback='http://127.0.0.1:49363/joyid/callback'
@@ -158,4 +158,14 @@ test('PostgreSQL sign-in, identity races, PKCE and ticket lifecycle',async t=>{
   const denied=await begin()
   membership.get(a).delete(key1.pubkey)
   await assert.rejects(api.verify(denied))
+  const live=await begin(a,key2)
+  const code=await api.verify(live)
+  await pool.query("UPDATE wb_request SET expires=now()-interval '1s' WHERE id IN ($1,$2)",[denied.request,live.request])
+  await discardExpired(pool)
+  assert.equal((await pool.query('SELECT id FROM wb_request WHERE id=$1',[denied.request])).rowCount,0)
+  const recovered=await api.exchange({code:code.code,verifier:live.verifier,callback})
+  assert.equal(recovered.player,one.player)
+  await discardExpired(pool)
+  assert.equal((await pool.query('SELECT id FROM wb_request WHERE id=$1',[live.request])).rowCount,0)
+  assert.equal((await api.profile({},recovered.session)).player,one.player)
 })

@@ -1,0 +1,30 @@
+[Unit]
+Description=Wildbound JoyID testnet sign-in
+Wants=postgresql@16-wildbound.service
+After=postgresql@16-wildbound.service network.target
+
+[Service]
+User=wildbound
+Group=www-data
+WorkingDirectory=/opt/wildbound/current
+RuntimeDirectory=wildbound-signin
+RuntimeDirectoryMode=0750
+UMask=0007
+Environment=NODE_ENV=production
+Environment=WILDBOUND_SIGNIN_ORIGIN=https://wildbound.utxoplay.io
+Environment=JOYID_NETWORK=testnet
+Environment=WILDBOUND_SIGNIN_SOCKET=/run/wildbound-signin/http.sock
+Environment=PGHOST=/var/run/postgresql PGPORT=55432 PGUSER=wildbound PGDATABASE=wildbound_signin
+ExecStartPre=/usr/bin/rm -f /run/wildbound-signin/http.sock
+ExecStart=/opt/wildbound/bin/node server.js
+Restart=on-failure
+RestartSec=5s
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

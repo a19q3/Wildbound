@@ -25,7 +25,7 @@ createdb wildbound_test_signin
 WILDBOUND_TEST_DB=wildbound_test_signin npm test
 ```
 
-The district probe measures three-dimensional steps against native terrain, including the northeast pool exit in both directions. The ledger test uses a new campaign in a disposable database. It exercises competing commands, a lost reply, replay, worker restart and grace expiry without opening a game session. Run [the orchard crossing test](wildbound/Orun.md#two-players-at-the-orchard) to archive a two-peer loopback run with a lost visitor reply. The live Voxygen playtest still requires two JoyID accounts.
+The district probe measures three-dimensional steps against native terrain, including the northeast pool exit in both directions. The ledger test uses a new campaign in a disposable database. It exercises competing commands, a lost reply, replay, worker restart and grace expiry without opening a game session. Run [the orchard crossing test](wildbound/Orun.md#two-players-at-the-orchard) to archive a two-peer loopback run with a lost visitor reply.
 
 The [walking test](wildbound/Orun.md) drives a humanoid through the native character and physics systems. Open `target/orun-evidence/orun/walk.html` for a self-contained replay of the first circuit, the reverse journey after harvest, the stairs, the sluice and six crossings at Broken Arch.
 
@@ -78,9 +78,9 @@ Use the arrow keys or D-pad to select, Enter, Space or the south button to activ
 
 ## Sign in and play
 
-Configure the [Wildbound sign-in service](signin/README.md) with a trusted HTTPS origin. Every player, including a solo player and every visitor, signs in with JoyID. Ordinary play requires no deposit, balance, channel or payment. UTXOPlay can launch the game but cannot identify a player. No Morph service is contacted during admission.
+The development launcher `./wildbound/play` uses [Wildbound on JoyID testnet](https://wildbound.utxoplay.io/) by default. Start sign-in from the desktop so the browser can return to your game. Every player, including a solo player and every visitor, signs in with JoyID. Ordinary play requires no deposit, balance, channel or payment. UTXOPlay can launch the game but cannot identify a player. No Morph service is contacted during admission.
 
-Set `WILDBOUND_SIGNIN_ORIGIN` to the same HTTPS origin on the service, the game server and every client. You can skip naming at sign-in and set your public name once in Settings → Networking. The optional name never grants access. The desktop keeps a session in memory. Use a separate PostgreSQL database for Orun, with local socket access. Keep any database credentials outside the checkout.
+For direct binary launches, export `WILDBOUND_SIGNIN_ORIGIN=https://wildbound.utxoplay.io`. For a [self-hosted issuer](signin/README.md), set this variable to the same trusted HTTPS origin on the service, the game server and every client. You can skip naming at sign-in and set your public name once in Settings → Networking. The optional name never grants access. The desktop keeps a session in memory. Use a separate PostgreSQL database for Orun, with local socket access. Keep any database credentials outside the checkout.
 
 ### Orun solo
 
@@ -141,4 +141,4 @@ The [Orun terrain checks](wildbound/Orun.md) use the same water and clearance ru
 
 Wildbound modifies the [pinned Veloren source](https://github.com/veloren/veloren/commit/ce3c52083a26a566dd252e30536ed70b21930aee) under [GPL-3.0-or-later](LICENSE). See the [upstream README](docs/upstream/README.md), [change history](docs/upstream/CHANGELOG.md), [asset credits](assets/credits.ron) and [third-party notices](vendor/README.md). Cargo uses local copies of the retained Git dependencies and locked registry packages.
 
-This branch contains development source. Live JoyID device testing, the full two-player recovery exercise under JoyID, third-party redistribution review and binary release are pending.
+This branch contains development source. The browser test checks the destination and stops before loading JoyID. Device approval, third-party redistribution review and binary release remain unverified.

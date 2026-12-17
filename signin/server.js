@@ -1,20 +1,28 @@
-import { createServer } from 'node:https'
+import { createServer as https } from 'node:https'
+import { createServer as http } from 'node:http'
+import { isAbsolute } from 'node:path'
 import { readFile } from 'node:fs/promises'
 import pg from 'pg'
-import { service } from './service.js'
+import { discardExpired, service } from './service.js'
 import { check, networks } from './identity.js'
 
 const { WILDBOUND_SIGNIN_ORIGIN:issuer, JOYID_NETWORK:network, TLS_KEY, TLS_CERT }=process.env
 const url=new URL(issuer)
+const socket=process.env.WILDBOUND_SIGNIN_SOCKET
+if(socket)check(isAbsolute(socket))
 const pool=new pg.Pool({max:12,statement_timeout:5000,connectionTimeoutMillis:4000})
 const api=service(pool,issuer,network)
 const file=name=>readFile(new URL(name,import.meta.url))
 const page=(await file('signin.html')).toString().replaceAll('JOYID_APP',networks[network].app)
 const script=await file('dist/signin.js')
 const style=await file('signin.css')
+const home=(await file('index.html')).toString().replaceAll('JOYID_NETWORK',network)
 await pool.query(await file('schema.sql').then(s=>s.toString()))
+setInterval(()=>{
+  discardExpired(pool).catch(()=>console.error('Expired sign-in cleanup failed'))
+},15*60*1000).unref()
 
-const server=createServer({key:await readFile(TLS_KEY),cert:await readFile(TLS_CERT),minVersion:'TLSv1.2'}, async (req,res)=>{
+async function handle(req,res) {
   const send=(status,mime,body)=>{
     res.writeHead(status,{
       'Content-Type':mime,'Content-Length':Buffer.byteLength(body),'Cache-Control':'no-store',
@@ -26,6 +34,15 @@ const server=createServer({key:await readFile(TLS_KEY),cert:await readFile(TLS_C
   try {
     check(req.headers.host===url.host)
     if(req.method==='GET') {
+      if(req.url==='/')return send(200,'text/html; charset=utf-8',home)
+      if(req.url==='/healthz'){
+        try {
+          await pool.query('SELECT 1')
+          return send(200,'application/json',JSON.stringify({network,ready:true}))
+        }catch{
+          return send(503,'application/json','{"ready":false}')
+        }
+      }
       if(req.url==='/signin.js')return send(200,'text/javascript',script)
       if(req.url==='/signin.css')return send(200,'text/css',style)
       if(/^\/signin\?request=[\w-]{43}$/.test(req.url))return send(200,'text/html; charset=utf-8',page)
@@ -44,6 +61,13 @@ const server=createServer({key:await readFile(TLS_KEY),cert:await readFile(TLS_C
     const conflict=error.code==='23505' && error.constraint==='wb_player_name_key_key'
     send(conflict?409:400,'application/json',JSON.stringify({error:conflict?'name_taken':'retry'}))
   }
-})
+}
+// Only a private Unix socket may delegate TLS to the local reverse proxy.
+const server=socket ? http(handle) : https({
+  key:await readFile(TLS_KEY),cert:await readFile(TLS_CERT),minVersion:'TLSv1.2',
+},handle)
 server.requestTimeout=15000
-server.listen(Number(url.port||443),process.env.SIGNIN_BIND||'127.0.0.1')
+if(socket){
+  process.umask(0o007)
+  server.listen(socket)
+}else server.listen(Number(url.port||443),process.env.SIGNIN_BIND||'127.0.0.1')

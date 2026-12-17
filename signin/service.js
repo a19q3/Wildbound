@@ -21,6 +21,19 @@ async function atomic(pool,fn) {
   } finally { db.release() }
 }
 
+// Codes and tickets can outlive their parent by a few seconds. Keep the
+// parent until its last grant expires. Permanent player records stay intact.
+export async function discardExpired(pool) {
+  await pool.query(`
+    DELETE FROM wb_ticket WHERE expires <= now();
+    DELETE FROM wb_code WHERE expires <= now();
+    DELETE FROM wb_session s WHERE expires <= now()
+      AND NOT EXISTS (SELECT FROM wb_ticket WHERE session=s.digest);
+    DELETE FROM wb_request r WHERE expires <= now()
+      AND NOT EXISTS (SELECT FROM wb_code WHERE request=r.id);
+  `)
+}
+
 // The production entry point always uses the network registry. The optional
 // dependency is for isolated tests with generated credentials.
 export function service(pool,issuer,network,registry) {
