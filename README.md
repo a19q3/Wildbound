@@ -1,6 +1,6 @@
 # Wildbound
 
-Wildbound is a cooperative voxel adventure on Orun. This development branch keeps the native Voxygen renderer, shared Rust simulation, transport, chunk streaming and character persistence. See the [native baseline](wildbound/README.md) for provenance.
+Wildbound is a cooperative voxel adventure on Orun. Development takes place on `main` and uses the native Voxygen renderer, shared Rust simulation, transport, chunk streaming and character persistence. See the [native baseline](wildbound/README.md) for provenance.
 
 ## Build and verify
 
@@ -58,13 +58,13 @@ A full jug holds two units. An uphill crossing of the bare step spills one. Fit 
 
 Continue past the pool to the split ridge at Spring Cut. Use Interact by the copper board two metres east of the ridge centre. The board turns teal when the lower beds receive water. The old cut drains, opening a shorter walk back to the arch. Activate it again to reverse the diversion.
 
-Build the client and server together. Room protocol 5 includes the jug and upper beds. Use a new campaign for terrain version 4. Keep older saves and pending actions with their original build. A campaign or protocol mismatch stops the connection before the JoyID prompt.
+Build the client and server together for room protocol 6. Existing terrain version 4 campaigns and their pending actions work with the new terrain checks. Keep terrain versions 1–3 with their original builds. A campaign or protocol mismatch stops the connection before the JoyID prompt.
 
 If the host disconnects, visitors see the remaining time in the 90-second grace period. Harvests, watering, repairs, gate changes and invitations pause. A database interruption also pauses changes. The server reconnects and checks the committed terrain and shared stock before accepting input. A server restart cannot extend the original grace deadline.
 
 Keep the same player directory when reconnecting. The client saves an outstanding action before sending it. If the reply is lost it checks the same command ID automatically after the new JoyID ticket and room state arrive. A confirmed harvest shows the original credit once. Repeating Interact while waiting cannot replace that action.
 
-The [Orun terrain checks](wildbound/Orun.md) use the same water and clearance rules. The server refuses to load a mismatched package and leaves older saves intact. Use normal server shutdown to save the room. Set `ORUN_TRACE=1` and `RUST_LOG=warn,wildbound_server=info` on the test server for timing and position traces. Keep traces, keys and local saves outside Git.
+The [Orun terrain checks](wildbound/Orun.md) use the same water and clearance rules. The server refuses to load a mismatched package and leaves older saves intact. Use normal server shutdown to save the room. Set `ORUN_TRACE=1` and `RUST_LOG=warn,wildbound_server=info` on the test server for timing and position traces. On both clients use `ORUN_TRACE=1` and `RUST_LOG=warn,wildbound_client=info` to record [local orchard verification](wildbound/Orun.md#terrain-recovery). Keep traces, keys and local saves outside Git.
 
 ## Source and attribution
 

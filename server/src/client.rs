@@ -195,6 +195,7 @@ impl Client {
                     | ServerGeneral::Orun(_)
                     | ServerGeneral::OrunInvite(_, _)
                     | ServerGeneral::OrunStatus(_)
+                    | ServerGeneral::OrunChecks(_)
                     | ServerGeneral::InventoryUpdate(_, _)
                     | ServerGeneral::GroupInventoryUpdate(_, _)
                     | ServerGeneral::Dialogue(_, _)

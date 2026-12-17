@@ -1,6 +1,7 @@
 //! Orun's opt-in, local playtest profile. All ECS reads and terrain changes
 //! happen on the game thread. PostgreSQL never runs on a simulation thread.
 mod carry;
+mod checks;
 mod irrigation;
 mod ledger;
 mod roster;
@@ -41,6 +42,7 @@ struct Session {
     profile: Profile,
     host: Uuid,
     channel: irrigation::Channel,
+    checks: Vec<common_net::msg::orun::Check>,
     water_dirty: bool,
     terrace_dirty: bool,
     crossing: carry::Crossing,
@@ -78,6 +80,7 @@ impl Session {
             guests: roster::Guests::new(guests),
             profile,
             channel,
+            checks: checks::build(),
             water_dirty: true,
             terrace_dirty: true,
             crossing: carry::Crossing::default(),
@@ -262,10 +265,9 @@ impl Room {
     pub fn profile(&self) -> Option<&Profile> { self.0.as_ref().map(|r| &r.profile) }
 
     pub(crate) fn tracks(&self, key: vek::Vec2<i32>) -> bool {
-        self.0.is_some()
-            && (district::at_tree(key)
-                || district::terrace::keys().contains(&key)
-                || district::water::keys().contains(&key))
+        self.0
+            .as_ref()
+            .is_some_and(|r| r.checks.iter().any(|c| c.key == key))
     }
 
     pub fn admitted(&self, actor: Uuid) -> bool {
@@ -566,15 +568,22 @@ impl Room {
             }
             let last = r.sent.entry(e).or_default();
             if status != OrunStatus::Recovering && last.state != Some(r.state) {
-                c.send_fallible(ServerGeneral::Orun(Update {
+                if last.state.is_none()
+                    && c.send(ServerGeneral::OrunChecks(r.checks.clone())).is_err()
+                {
+                    continue;
+                }
+                let update = Update {
                     state: r.state,
                     is_host: p.uuid() == r.host,
                     receipt: None,
-                }));
+                };
+                if c.send(ServerGeneral::Orun(update)).is_err() {
+                    continue;
+                }
                 last.state = Some(r.state);
             }
-            if last.status != Some(status) {
-                c.send_fallible(ServerGeneral::OrunStatus(status));
+            if last.status != Some(status) && c.send(ServerGeneral::OrunStatus(status)).is_ok() {
                 last.status = Some(status);
             }
         }

@@ -2,14 +2,14 @@
 //! A reconnect restores the exact command, even if the new character spawns
 //! far from the original target. Only the server can resolve its outcome.
 mod invitation;
+mod terrain;
 use crate::{Client, joyid};
 use common::{
     comp::{CharacterState, PresenceKind},
     orun::{self, Command, Intent, Outcome, Profile, Receipt, Update, jug},
-    terrain::{BlockKind, CoordinateConversions, SpriteKind},
     uuid::Uuid,
 };
-use common_net::msg::{ClientGeneral, OrunStatus, orun_profile};
+use common_net::msg::{ClientGeneral, OrunStatus, orun::Layer, orun_profile};
 pub use invitation::{Invitation, InviteAction};
 use std::{
     fs, io,
@@ -17,8 +17,9 @@ use std::{
     time::{Duration, Instant},
 };
 use tempfile::NamedTempFile;
+pub(crate) use terrain::TerrainSync;
 use tracing::{info, warn};
-use vek::{Vec2, Vec3};
+use vek::Vec3;
 
 /// Check the exact local profile before asking the player to sign in.
 pub(crate) fn check_profile(
@@ -42,6 +43,7 @@ pub(crate) fn check_profile(
 #[derive(Clone, Copy, Debug)]
 pub enum Feedback {
     Syncing,
+    Refreshing,
     RoomRecovering,
     HostAway(u8),
     Sending,
@@ -215,67 +217,22 @@ impl Client {
 
     pub fn at_orchard(&self) -> bool { self.in_reach(orun::trunk()) }
 
-    // Terrain and settlement updates travel on different ordered streams.
-    // Wait for both sides of the seam before offering a hit on the trunk.
     fn orun_ready(&self) -> bool {
         let Some(state) = self.orun else { return false };
+        let sync = &self.orun_sync;
+        if !sync.settled(&state) {
+            return false;
+        }
         if self.at_orchard() {
-            let tree = orun::world(orun::TREE);
-            state.route_mm.is_some()
-                && [tree, tree + Vec2::unit_y()].into_iter().all(|p| {
-                    self.state.terrain().contains_key_real(p.wpos_to_cpos())
-                        && self
-                            .state
-                            .get_block(p.with_z(orun::TRUNK_HEIGHT + 1))
-                            .is_some_and(|b| {
-                                if state.felled {
-                                    !b.is_solid()
-                                } else {
-                                    b.kind() == BlockKind::Wood
-                                }
-                            })
-                })
+            state.route_mm.is_some() && sync.ready(Layer::Orchard, &state)
         } else if self.at_plank() {
-            let expected = if state.planked {
-                SpriteKind::OrunTread
-            } else {
-                SpriteKind::OrunSocket
-            };
-            orun::plank_cells().iter().all(|&p| {
-                self.state
-                    .get_block(p)
-                    .is_some_and(|b| b.get_sprite() == Some(expected))
-            })
+            sync.ready(Layer::Tread, &state) && sync.ready(Layer::Splash, &state)
         } else if self.at_pool() {
-            let water = jug::pool().map(|v| v.floor() as i32) - Vec3::unit_z();
-            (0..=jug::RESERVE).all(|n| {
-                let expected = if n <= state.jug.remaining() {
-                    BlockKind::Water
-                } else {
-                    BlockKind::Air
-                };
-                self.state
-                    .get_block(water + Vec3::unit_x() * i32::from(n))
-                    .is_some_and(|b| b.kind() == expected)
-            })
+            sync.ready(Layer::Shallows, &state)
         } else if self.at_bed() {
-            let bed = jug::bed().map(|v| v.floor() as i32);
-            (0..jug::ROWS).all(|row| {
-                let expected = if row < state.jug.watered {
-                    SpriteKind::OrunHerb
-                } else {
-                    SpriteKind::OrunWilt
-                };
-                (-1..=1).all(|x| {
-                    self.state
-                        .get_block(bed + Vec3::new(x, 1 - 2 * i32::from(row), 1))
-                        .is_some_and(|b| b.get_sprite() == Some(expected))
-                })
-            })
+            sync.ready(Layer::Herbs, &state)
         } else if self.at_sluice() {
-            self.state
-                .get_block(orun::board().map(|v| v.floor() as i32))
-                .is_some_and(|b| b.kind() == BlockKind::Misc)
+            sync.ready(Layer::Spring, &state)
         } else {
             true
         }
@@ -289,6 +246,9 @@ impl Client {
         }
         if self.orun_storage_error.is_some() {
             return Some(Feedback::Storage);
+        }
+        if self.orun_sync.refreshing {
+            return Some(Feedback::Refreshing);
         }
         if self.orun_journal.is_none() || !self.orun_ready() {
             return Some(Feedback::Syncing);
@@ -469,6 +429,8 @@ mod tests {
         assert_eq!(old.package, profile.package);
         assert_ne!(old.protocol, profile.protocol);
         assert!(check_profile(Some(&old), "pool", None).is_err());
+        old.protocol = 5;
+        assert!(check_profile(Some(&old), "pool", None).is_err());
         old.protocol = profile.protocol;
         old.package[0] ^= 1;
         assert!(check_profile(Some(&old), "pool", None).is_err());
@@ -535,11 +497,15 @@ mod tests {
     }
 
     #[test]
-    fn hand_watering_journal_recovers_only_player_actions() {
+    fn protocol_five_watering_journal_recovers_only_player_actions() {
         assert!(serde_json::to_vec(&Intent::Spill).is_err());
         assert!(serde_json::from_str::<Intent>(r#""Spill""#).is_err());
         let dir = tempfile::tempdir().unwrap();
         let profile = orun_profile("upper".into());
+        let previous = Profile {
+            protocol: 5,
+            ..profile.clone()
+        };
         let actor = Uuid::new_v4();
         let now = Instant::now();
         let open = || Journal::open(dir.path(), &profile, actor, now).unwrap();
@@ -547,7 +513,7 @@ mod tests {
             (Intent::DrawWater, Outcome::Filled),
             (Intent::WaterHerbs, Outcome::Watered),
         ] {
-            let mut journal = open();
+            let mut journal = Journal::open(dir.path(), &previous, actor, now).unwrap();
             journal.stage(intent, 3, now).unwrap();
             let cmd = journal.read().unwrap().unwrap();
             assert_eq!(cmd.intent, intent);

@@ -8,6 +8,7 @@ pub(super) fn label(feedback: Feedback) -> &'static str {
         Feedback::HostAway(_) => "orun-host-away",
         Feedback::RoomRecovering => "orun-room-recovering",
         Feedback::Syncing => "orun-syncing",
+        Feedback::Refreshing => "orun-refreshing",
         Feedback::Sending => "orun-sending",
         Feedback::Recovering => "orun-recovering",
         Feedback::Spilled => "orun-spilled",

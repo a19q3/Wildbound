@@ -1,6 +1,8 @@
 # Wildbound on Veloren
 
-The Orun branch starts at [Veloren’s GitHub mirror](https://github.com/veloren/veloren/commit/ce3c52083a26a566dd252e30536ed70b21930aee). The matching [GitLab merge](https://gitlab.com/veloren/veloren/-/commit/d193e7ddfbada636fdba36e3c854a58d77318f66) has a different Git ID. The mirror stores the hydrated LFS files as ordinary blobs and disables Git filters in the last line of .gitattributes. Preserve the upstream licence, history and credits. No redistribution review or permission to release assets is recorded here.
+Wildbound development runs on `main`. Follow the [current build and JoyID instructions](../README.md) for Orun. The measurements below describe the original upstream snapshot.
+
+The fork starts at [Veloren’s GitHub mirror](https://github.com/veloren/veloren/commit/ce3c52083a26a566dd252e30536ed70b21930aee). The matching [GitLab merge](https://gitlab.com/veloren/veloren/-/commit/d193e7ddfbada636fdba36e3c854a58d77318f66) has a different Git ID. The mirror stores the hydrated LFS files as ordinary blobs and disables Git filters in the last line of .gitattributes. Preserve the upstream licence, history and credits. No redistribution review or permission to release assets is recorded here.
 
 ## Verify the native base
 
@@ -23,7 +25,7 @@ RUSTFLAGS='-C link-arg=-fuse-ld=lld' CARGO_BUILD_JOBS=14 cargo build --locked \
 
 ## Baseline run, 17 December 2026
 
-Run the server and two Voxygen clients with separate, fresh VELOREN_USERDATA directories. Use the default map, a loopback TCP listener, local playtest accounts, no query listener and no external authentication. Select the same starting town. The measured run used Vulkan on a Radeon RX 9070 XT, two isolated 1280 × 720 Gamescope sessions, view distance 5 and a 40 fps cap. Open F3. Hold S for four seconds, release, then hold W for four seconds. Record both windows. Stop only the guest, launch again with their existing directory, select the saved character and enter the same server.
+This upstream baseline used separate, fresh VELOREN_USERDATA directories for the server and each Voxygen client. Both local test accounts started in the same town on the default map, with a loopback TCP listener, no query listener and no external authentication. The measured run used Vulkan on a Radeon RX 9070 XT, two isolated 1280 × 720 Gamescope sessions, view distance 5 and a 40 fps cap. Open F3. Hold S for four seconds, release, then hold W for four seconds. Record both windows. Stop only the guest, launch again with their existing directory, select the saved character and enter the same server.
 
 | Diagnostic | Host Y | Visitor Y | Native chunk row |
 | --- | ---: | ---: | ---: |

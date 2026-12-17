@@ -6,6 +6,14 @@ The spring outlet at D has a head of 42 metres. Its lined channel descends to th
 
 A publication check samples the inside of each channel cell and the faces on either side of it. At a drop the upper and lower water cells must touch. The gauge reports the number of wet voxels, which measures covered volume separately from discharge per round. The probe compares an in-place switch in each direction with regeneration from the same overlay.
 
+## Terrain recovery
+
+Room protocol 6 sends a verification plan on entry and after ledger recovery. For the version 4 map it covers 22 sets of cells in 18 chunks and takes 4,676 bytes before transport compression. Each settlement snapshot selects the expected SHA-256 digest for each set. These chunks use lossless terrain encoding so the client can check paint as well as collision. All changes still arrive through native block or chunk messages.
+
+A mismatch pauses new settlement edits. Normal block updates have 400 ms to catch up. If a nearby loaded chunk is still wrong, the client requests it again. One repair can use one of the two request slots per tick, subject to the usual limit of twelve pending chunks. A failed request can retry after three seconds. Unloaded chunks use normal streaming. At the orchard both sides of the crossing and the route must be available. Operating the spring requires its handle and all nearby loaded reaches to match.
+
+Enable `ORUN_TRACE=1` with `RUST_LOG=warn,wildbound_client=info` on each Voxygen client. The `orun client orchard` entry records the local tick, role, campaign epoch, revision, tree state, shared timber and server route. The `visible=true` transition means both native chunks match the snapshot and the server has measured the route. It checks local terrain data before rendering. Use the two client windows to confirm the rendered scene. The `visible=false` transition also occurs when the crossing leaves the verification radius. Check the server unload trace separately. The `orun terrain refresh` entry identifies a requested replacement.
+
 ## Broken Arch
 
 On the pool side of B, the trail rises from 27 to 28 metres. The three seats at east 179, south 336–338 share one room edit. The fitted tread is six voxels high at eleven voxels per metre. It splits a one-metre climb into rises of 545 and 455 millimetres. The probe checks both directions with two and three blocks of clearance. It compares each installation and removal against fresh chunk generation. The walk test samples actual foot heights on six passes. It does not simulate a companion or water loss.

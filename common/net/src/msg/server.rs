@@ -237,6 +237,7 @@ pub enum ServerGeneral {
     Gizmos(Vec<Gizmos>),
     OrunInvite(super::OrunInvite, super::OrunInviteResult),
     OrunStatus(super::OrunStatus),
+    OrunChecks(Vec<super::orun::Check>),
 }
 
 impl ServerGeneral {
@@ -372,6 +373,7 @@ impl ServerMsg {
                         | ServerGeneral::Orun(_)
                         | ServerGeneral::OrunInvite(_, _)
                         | ServerGeneral::OrunStatus(_)
+                        | ServerGeneral::OrunChecks(_)
                         | ServerGeneral::InventoryUpdate(_, _)
                         | ServerGeneral::GroupInventoryUpdate(_, _)
                         | ServerGeneral::Dialogue(_, _)

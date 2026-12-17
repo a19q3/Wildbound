@@ -122,6 +122,10 @@ impl<'a> System<'a> for Sys {
             let chunk_sender = chunk_sender.clone();
             slow_jobs.spawn("CHUNK_SERIALIZER", move || {
                 for (chunk, chunk_key, mut meta, source) in chunks {
+                    // Protected Orun cells include material-only changes
+                    // (the copper handle and irrigated soil). Quantizing
+                    // their colours would invalidate a correct chunk.
+                    meta.lossy_compression &= source.is_none();
                     let msg = Client::prepare_chunk_update_msg(
                         ServerGeneral::TerrainChunkUpdate {
                             key: chunk_key,

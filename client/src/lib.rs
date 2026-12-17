@@ -283,6 +283,7 @@ pub struct Client {
     server_info: ServerInfo,
     pub orun: Option<common::orun::Snapshot>,
     pub orun_is_host: bool,
+    orun_sync: orun::TerrainSync,
     orun_journal: Option<orun::Journal>,
     orun_invitation: orun::Invitation,
     orun_status: common_net::msg::OrunStatus,
@@ -965,6 +966,7 @@ impl Client {
             server_info,
             orun: None,
             orun_is_host: false,
+            orun_sync: Default::default(),
             orun_journal: None,
             orun_invitation: orun::Invitation::Idle,
             orun_status: Default::default(),
@@ -2477,7 +2479,31 @@ impl Client {
                 self.state.remove_chunk(key);
             }
 
+            const TOTAL_PENDING_CHUNKS_LIMIT: usize = 12;
+            const CURRENT_TICK_PENDING_CHUNKS_LIMIT: usize = 2;
             let mut current_tick_send_chunk_requests = 0;
+            if let Some(snapshot) = self.orun
+                && self.orun_status != common_net::msg::OrunStatus::Recovering
+            {
+                let now = Instant::now();
+                let pending = &self.pending_chunks;
+                let refresh = self.orun_sync.poll(
+                    &self.state.terrain(),
+                    &snapshot,
+                    chunk_pos,
+                    view_distance,
+                    now,
+                    |key| pending.len() < TOTAL_PENDING_CHUNKS_LIMIT && !pending.contains_key(&key),
+                );
+                self.orun_sync
+                    .trace_orchard(&snapshot, self.orun_is_host, self.tick);
+                if let Some(key) = refresh {
+                    self.send_msg_err(ClientGeneral::TerrainChunkRequest { key })?;
+                    self.pending_chunks.insert(key, now);
+                    current_tick_send_chunk_requests += 1;
+                }
+            }
+
             // Request chunks from the server.
             self.loaded_distance = ((view_distance * TerrainChunkSize::RECT_SIZE.x) as f32).powi(2);
             // +1 so we can find a chunk that's outside the vd for better fog
@@ -2523,8 +2549,6 @@ impl Client {
                         } else {
                             drop(terrain);
                             if !skip_mode && !self.pending_chunks.contains_key(key) {
-                                const TOTAL_PENDING_CHUNKS_LIMIT: usize = 12;
-                                const CURRENT_TICK_PENDING_CHUNKS_LIMIT: usize = 2;
                                 if self.pending_chunks.len() < TOTAL_PENDING_CHUNKS_LIMIT
                                     && current_tick_send_chunk_requests
                                         < CURRENT_TICK_PENDING_CHUNKS_LIMIT
@@ -2934,6 +2958,12 @@ impl Client {
                 self.presence = None;
                 self.clean_state();
             },
+            ServerGeneral::OrunChecks(checks) => {
+                if self.server_info.orun.is_none() {
+                    return Err(Error::OrunMismatch);
+                }
+                self.orun_sync.install(checks)?;
+            },
             ServerGeneral::Orun(update) => self.receive_orun(update),
             ServerGeneral::OrunStatus(status) => self.orun_status = status,
             ServerGeneral::OrunInvite(request, result) => {
@@ -3287,6 +3317,7 @@ impl Client {
     fn clean_state(&mut self) {
         self.orun = None;
         self.orun_is_host = false;
+        self.orun_sync = Default::default();
         self.orun_journal = None;
         self.orun_invitation = orun::Invitation::Idle;
         self.orun_status = Default::default();

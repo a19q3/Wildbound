@@ -245,3 +245,116 @@ fn hand_watering_preserves_the_bank_and_survives_chunk_replacement() {
         }
     }
 }
+
+#[test]
+fn client_checks_cover_regeneration_and_detect_incomplete_native_updates() {
+    use bincode::{
+        config::legacy,
+        serde::{decode_from_slice, encode_to_vec},
+    };
+    use common::orun::{Snapshot, jug::Jug};
+    use common_net::msg::{
+        ServerGeneral,
+        orun::{Layer, valid_plan},
+    };
+
+    let message = ServerGeneral::OrunChecks(super::checks::build());
+    let bytes = encode_to_vec(&message, legacy()).unwrap();
+    let (ServerGeneral::OrunChecks(checks), read) = decode_from_slice(&bytes, legacy()).unwrap()
+    else {
+        panic!("unexpected room message")
+    };
+    assert_eq!(read, bytes.len());
+    assert!(valid_plan(&checks));
+    let chunks = checks
+        .iter()
+        .map(|c| c.key)
+        .collect::<std::collections::HashSet<_>>()
+        .len();
+    println!(
+        "orun terrain checks={} chunks={chunks} bytes={read}",
+        checks.len()
+    );
+    let mut duplicate = checks.clone();
+    duplicate[1] = duplicate[0].clone();
+    assert!(!valid_plan(&duplicate));
+    assert!(!valid_plan(&checks[1..]));
+
+    for (i, (carried, watered, spilled)) in [
+        (0, 0, 0),
+        (2, 0, 0),
+        (1, 0, 1),
+        (0, 1, 1),
+        (1, 1, 1),
+        (0, 2, 1),
+        (0, 2, 0),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let overlay = Overlay {
+            jug: Jug {
+                carried,
+                watered,
+                spilled,
+            },
+            planked: i == 6,
+            felled: i != 0,
+            diverted: i % 2 == 1,
+            ..Overlay::default()
+        };
+        let state = Snapshot {
+            epoch: 1,
+            revision: i as i64,
+            logs: i64::from(overlay.felled && !overlay.planked),
+            felled: overlay.felled,
+            diverted: overlay.diverted,
+            planked: overlay.planked,
+            jug: overlay.jug,
+            route_mm: None,
+            crop_flow: water::spring(overlay.diverted).crops as i32,
+        };
+        for c in &checks {
+            let idx = c.layer.index(&state);
+            let chunk = district::generate(c.key, overlay).unwrap();
+            let encoded = SerializedTerrainChunk::via_heuristic(&chunk, false);
+            let mut peer = encoded.to_chunk().unwrap();
+            assert!(
+                c.matches(&peer, idx),
+                "wire {:?} {:?} {idx}",
+                c.layer,
+                c.key
+            );
+            let mut saved = district::generate(c.key, Overlay::default()).unwrap();
+            district::restore(c.key, &mut saved, overlay);
+            assert!(
+                c.matches(&saved, idx),
+                "restore {:?} {:?} {idx}",
+                c.layer,
+                c.key
+            );
+            let origin = c.key.cpos_to_wpos().with_z(0);
+            if c.layer == Layer::Orchard && overlay.felled {
+                // Both inspected trunk positions are clear, but one late leaf survived.
+                let mut leaf = None;
+                district::tree_voxels(|p, b| {
+                    if p.xy().wpos_to_cpos() == c.key
+                        && b.kind() == common::terrain::BlockKind::Leaves
+                    {
+                        leaf = Some((p - origin, b));
+                    }
+                });
+                let (p, b) = leaf.unwrap();
+                peer.set(p, b).unwrap();
+                assert!(!c.matches(&peer, idx));
+            }
+            let board = water::native(orun::BOARD);
+            if c.layer == Layer::Spring && c.key == board.xy().wpos_to_cpos() {
+                let wrong = water::handle(!overlay.diverted);
+                assert_eq!(peer.get(board - origin).unwrap().kind(), wrong.kind());
+                peer.set(board - origin, wrong).unwrap();
+                assert!(!c.matches(&peer, idx));
+            }
+        }
+    }
+}

@@ -1,6 +1,7 @@
 pub mod client;
 pub mod compression;
 pub mod ecs_packet;
+pub mod orun;
 pub mod server;
 pub mod world_msg;
 
@@ -46,7 +47,7 @@ pub enum OrunInviteResult {
 /// stored receipts and the digest of a pending command.
 pub fn orun_profile(campaign: String) -> common::orun::Profile {
     common::orun::Profile {
-        protocol: 5,
+        protocol: 6,
         ..common::orun::Profile::new(campaign)
     }
 }
