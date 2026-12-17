@@ -1,0 +1,37 @@
+# Wildbound on Veloren
+
+The Orun branch starts at [Veloren’s GitHub mirror](https://github.com/veloren/veloren/commit/ce3c52083a26a566dd252e30536ed70b21930aee). The matching [GitLab merge](https://gitlab.com/veloren/veloren/-/commit/d193e7ddfbada636fdba36e3c854a58d77318f66) has a different Git ID. The mirror stores the hydrated LFS files as ordinary blobs and disables Git filters in the last line of .gitattributes. Preserve the upstream licence, history and credits. No redistribution review or permission to release assets is recorded here.
+
+## Verify the native base
+
+In a full checkout, fetch GitLab's history and run the ancestry and content gate from the root. The output includes every LFS content digest. The verifier compares both pinned snapshots and checks that the original large files remain intact locally.
+
+```sh
+git fetch https://gitlab.com/veloren/veloren.git master
+mkdir -p target/orun-evidence/native
+python3 wildbound/verify.py >target/orun-evidence/native/parity.json
+```
+
+The Linux baseline used unmodified source at `ce3c52083a26a566dd252e30536ed70b21930aee`, 18,666 reachable commits, asset tree `779fb670d464ba1344c4f715f8c46d6dc2ebd47c` and 6,382 verified LFS files. Rust 1.98.0-nightly (654079540) is pinned by rust-toolchain. Build with CMake, a C++ compiler, LLD and the upstream Linux dependencies. A first build stopped when shaderc could not find CMake. The warm retry using CMake 3.31.6 took 167 seconds.
+
+```sh
+RUSTFLAGS='-C link-arg=-fuse-ld=lld' CARGO_BUILD_JOBS=14 cargo build --locked \
+  --no-default-features -p veloren-voxygen -p veloren-server-cli \
+  --features veloren-voxygen/simd,veloren-voxygen/shaderc-from-source,veloren-server-cli/default \
+  --bin veloren-server-cli --bin veloren-voxygen
+```
+
+## Baseline run, 17 December 2026
+
+Run the server and two Voxygen clients with separate, fresh VELOREN_USERDATA directories. Use the default map, a loopback TCP listener, local playtest accounts, no query listener and no external authentication. Select the same starting town. The measured run used Vulkan on a Radeon RX 9070 XT, two isolated 1280 × 720 Gamescope sessions, view distance 5 and a 40 fps cap. Open F3. Hold S for four seconds, release, then hold W for four seconds. Record both windows. Stop only the guest, launch again with their existing directory, select the saved character and enter the same server.
+
+| Diagnostic | Host Y | Visitor Y | Native chunk row |
+| --- | ---: | ---: | ---: |
+| Start | 13136 | 13136 | 410 |
+| Turn | 13113 | 13114 | 409 |
+| Return | 13160 | 13161 | 411 |
+| Visitor rejoined | 13160 | 13136 | 411 and 410 |
+
+The native save returned the guest to their waypoint. Coordinates are readings from the debug HUD. The server recorded three handshakes. The local recording under target/orun-evidence/native/two-clients.mp4 is 13 seconds at 20 fps. It covers the movement test. The character selector and return are separate captures. This test precedes all district edits.
+
+Keep test saves, recordings, private source references and campaign material out of Git. Use fresh campaign saves. No legacy session, wallet state, observer or payment capability is imported.
