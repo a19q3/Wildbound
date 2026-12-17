@@ -1577,16 +1577,4 @@
             ),
         ),
     ),
-    plugin: (
-        body: (
-            keyword: "plugin",
-            names_0: ["Nobody"]
-        ),
-        species: (
-            plugin: (
-                keyword: "unknown",
-                generic: "name-body-plugin-plugin",
-            ),
-        ),
-    ),
 )

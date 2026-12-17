@@ -1,6 +1,4 @@
-main-username = Потребителско име
 main-server = Сървър
-main-password = Парола
 main-connecting = Свързване
 main-creating_world = Създаване на свят
 main-tip = Съвет:
@@ -22,7 +20,6 @@ main-login-client_crashed = Клиентът се срина
 main-login-select_language = Избиране на Език
 main-login-client_version = Версия на клиента
 main-login-server_version = Версия на сървъра
-main-login-username_too_long = Потребителското име е прекалено дълго! Максималната дължина е: { $max_len }
 main-servers-select_server = Изберете сървър
 
 ## Credits screen

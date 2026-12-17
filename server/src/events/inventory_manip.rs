@@ -27,7 +27,6 @@ use common::{
     recipe::{self, RecipeBookManifest, default_component_recipe_book},
     resources::{ProgramTime, Time},
     terrain::{Block, SpriteKind},
-    trade::Trades,
     uid::{IdMaps, Uid},
     util::find_dist::{self, FindDist},
     vol::ReadVol,
@@ -80,7 +79,6 @@ pub struct InventoryManipData<'a> {
     entities: Entities<'a>,
     events: Events<'a>,
     block_change: Write<'a, common_state::BlockChange>,
-    trades: Write<'a, Trades>,
     #[cfg(feature = "worldgen")]
     rtsim: specs::WriteExpect<'a, crate::rtsim::RtSim>,
     terrain: ReadExpect<'a, common::terrain::TerrainGrid>,
@@ -148,10 +146,6 @@ impl ServerEvent for InventoryManipEvent {
                 );
                 continue;
             };
-            if data.trades.in_immutable_trade(uid) {
-                // manipulating the inventory can mutate the trade
-                continue;
-            }
 
             if comp::is_downed_or_dead(data.healths.get(entity), data.character_states.get(entity))
             {
@@ -1134,10 +1128,6 @@ impl ServerEvent for InventoryManipEvent {
                 comp::InventoryManip::Delete(slot, amount) => {
                     let _ = inventory.take_amount(slot, amount, &data.ability_map, &data.msm);
                 },
-            }
-            if data.trades.in_mutable_trade(uid) {
-                // manipulating the inventory mutated the trade, so reset the accept flags
-                data.trades.implicit_mutation_occurred(uid);
             }
         }
 

@@ -119,8 +119,6 @@ command-whitelist-desc = Дадаць/выдаліць імя карыстача
 command-wiring-desc = Стварыць элемент падлучэння
 command-world-desc = Адправіць паведамленні ўсім карыстачам сервера
 command-wiki-desc = Адкрыць вікі ці знайсці патрэбную тэму
-command-reset_tutorial-desc = Скінуць гульнёвы туторыял да пачатковага стану
-command-reset_tutorial-success = Скінуць стан навучальнага дапаможніка.
 command-naga-desc = Уключыць/выключыць выкарыстанне naga пры пачатковай апрацоўцы шэйдараў (налада не захоўваецца)
 players-list-header =
     { $count ->

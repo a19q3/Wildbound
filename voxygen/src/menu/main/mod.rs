@@ -21,13 +21,10 @@ use client_init::{ClientInit, Error as InitError, InitOutMsg};
 use common::{comp, event::UpdateCharacterMetadata};
 use common_base::span;
 use common_net::msg::ClientType;
-#[cfg(feature = "plugins")]
-use common_state::plugin::PluginMgr;
 use i18n::{LocalizationGuard, LocalizationHandle, fluent_args};
 #[cfg(feature = "singleplayer")]
 use server::ServerInitStage;
-#[cfg(feature = "plugins")] use specs::WorldExt;
-use std::{cell::RefCell, path::Path, rc::Rc, sync::Arc};
+use std::{cell::RefCell, rc::Rc, sync::Arc};
 use tokio::runtime;
 use tracing::error;
 use ui::{Event as MainMenuEvent, MainMenuUi};
@@ -101,9 +98,6 @@ impl PlayState for MainMenuState {
         // Set scale mode in case it was change
         self.main_menu_ui
             .set_scale_mode(global_state.settings.interface.ui_scale);
-
-        #[cfg(feature = "discord")]
-        global_state.discord.enter_main_menu();
     }
 
     fn tick(&mut self, global_state: &mut GlobalState, events: Vec<Event>) -> PlayStateResult {
@@ -142,7 +136,6 @@ impl PlayState for MainMenuState {
                             global_state.settings.language.send_to_server.then_some(
                                 global_state.settings.language.selected_language.clone(),
                             ),
-                            &global_state.config_dir,
                             global_state.args.client_type.0,
                         );
                     },
@@ -303,32 +296,6 @@ impl PlayState for MainMenuState {
                                     persisted_state.location_markers.update(marker_event);
                                 }
                             },
-                            #[cfg_attr(not(feature = "plugins"), expect(unused_variables))]
-                            client::Event::PluginDataReceived(data) => {
-                                #[cfg(feature = "plugins")]
-                                {
-                                    tracing::info!("plugin data {}", data.len());
-                                    if let InitState::Pipeline(client, _) = &mut self.init {
-                                        let ecs = client.state().ecs();
-                                        let hash =
-                                            ecs.write_resource::<PluginMgr>().cache_server_plugin(
-                                                &global_state.config_dir,
-                                                data,
-                                                ecs,
-                                            );
-                                        match hash {
-                                            Ok(hash) => {
-                                                if client.plugin_received(hash) == 0 {
-                                                    // now load characters (plugins might contain
-                                                    // items)
-                                                    client.load_character_list();
-                                                }
-                                            },
-                                            Err(e) => tracing::error!(?e, "cache_server_plugin"),
-                                        }
-                                    }
-                                }
-                            },
                             _ => {},
                         }
                     }
@@ -449,7 +416,6 @@ impl PlayState for MainMenuState {
                             .language
                             .send_to_server
                             .then_some(global_state.settings.language.selected_language.clone()),
-                        &global_state.config_dir,
                         global_state.args.client_type.0,
                     );
                 },
@@ -585,9 +551,6 @@ pub(crate) fn get_client_msg_error(
             })
             .into(),
         Error::TooManyPlayers => localization.get_msg("main-login-server_full").into(),
-        Error::AuthServerNotTrusted => localization
-            .get_msg("main-login-untrusted_auth_server")
-            .into(),
         Error::CredentialsNotProvided => localization
             .get_msg("main-login-credentials_not_provided")
             .into(),
@@ -661,7 +624,6 @@ fn attempt_login(
     init: &mut InitState,
     runtime: &Arc<runtime::Runtime>,
     locale: Option<String>,
-    config_dir: &Path,
     client_type: ClientType,
 ) {
     // Don't try to connect if there is already a connection in progress.
@@ -670,7 +632,6 @@ fn attempt_login(
             connection_args,
             Arc::clone(runtime),
             locale,
-            config_dir,
             client_type,
             solo_campaign,
         ));

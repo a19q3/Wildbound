@@ -1,5 +1,4 @@
 hud-map-map_title = Мапа
-hud-map-qlog_title = Заданні
 hud-map-topo_map = Тапаграфічная
 hud-map-difficulty = Цяжкасць
 hud-map-towns = Гарады
@@ -42,7 +41,6 @@ hud-map-unknown = Невядома
 hud-map-bridges = Масты
 hud-map-glider_course = Курс Планёра
 hud-map-glider_courses = Курсы Планёра
-hud-map-quests = Заданні
 hud-map-plaza = Гарадская плошча
 hud-map-workshop = Майстэрня
 hud-map-airship_dock = Док для дырыжабляў

@@ -9,8 +9,8 @@ FEATURES = {
                 "wildbound-voxygen/default-publish,wildbound-server-cli/default-publish"],
 }
 DEVELOPER_ONLY = {
-    "plugins", "hot-reloading", "egui-ui", "discord", "hot-site", "hot-anim",
-    "hot-egui", "hot-agent", "bin_bot", "bin_cmd_doc_gen", "bin_img_export",
+    "hot-reloading", "egui-ui", "hot-site", "hot-anim",
+    "hot-egui", "hot-agent", "bin_cmd_doc_gen", "bin_img_export",
 }
 
 
@@ -46,6 +46,9 @@ def check(graph):
         if name == "wildbound_voxygen" and "singleplayer" not in features:
             raise SystemExit("Missing embedded server")
         native.add(name)
+    retired = {"wildbound_query_server", "discord_sdk", "wasmtime", "wasmtime_wasi"} & native
+    if retired:
+        raise SystemExit(f"Retired dependencies {sorted(retired)}")
     missing = {"wildbound_world", "wildbound_server", "wildbound_voxygen",
                "wildbound_rtsim"} - native
     if missing:

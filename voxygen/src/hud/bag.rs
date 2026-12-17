@@ -43,7 +43,6 @@ use conrod_core::{
 use i18n::Localization;
 use std::borrow::Cow;
 
-use specs::Entity as EcsEntity;
 use vek::{Vec2, approx::AbsDiffEq};
 
 const STATS: [&str; 6] = [
@@ -54,500 +53,6 @@ const STATS: [&str; 6] = [
     "Stun Resilience",
     "Stealth",
 ];
-
-widget_ids! {
-    pub struct InventoryScrollerIds {
-        draggable_area,
-        inv_alignment,
-        spacing_above,
-        slot_grid,
-        //coin_ico,
-        space_txt,
-        //coin_txt,
-        inventory_title,
-        inventory_title_bg,
-        scrollbar_bg,
-        second_phase_scrollbar_bg,
-        scrollbar_slots,
-        left_scrollbar_slots,
-    }
-}
-
-pub struct InventoryScrollerState {
-    ids: InventoryScrollerIds,
-}
-
-pub enum InventoryScrollerEvent {
-    Drag(Vec2<f64>),
-    Close,
-}
-
-#[derive(WidgetCommon)]
-pub struct InventoryScroller<'a> {
-    client: &'a Client,
-    imgs: &'a Imgs,
-    item_imgs: &'a ItemImgs,
-    fonts: &'a Fonts,
-    #[conrod(common_builder)]
-    common: widget::CommonBuilder,
-    item_tooltip_manager: &'a mut ItemTooltipManager,
-    slot_manager: &'a mut SlotManager,
-    pulse: f32,
-    menu_events: &'a Vec<MenuInput>,
-    active_content: usize,
-    localized_strings: &'a Localization,
-    item_i18n: &'a ItemI18n,
-    show_stats: bool,
-    show_bag_inv: bool,
-    on_right: bool,
-    global_state: &'a GlobalState,
-    item_tooltip: &'a ItemTooltip<'a>,
-    playername: String,
-    entity: EcsEntity,
-    is_us: bool,
-    inventory: &'a Inventory,
-    bg_ids: &'a BackgroundIds,
-    show_salvage: bool,
-    details_mode: bool,
-}
-
-impl<'a> InventoryScroller<'a> {
-    // InventoryScroller is only used by the trade screen now, and should be removed
-    // sometime TODO: replace this with the new bag defined further below
-    #[expect(clippy::too_many_arguments)]
-    pub fn new(
-        client: &'a Client,
-        global_state: &'a GlobalState,
-        imgs: &'a Imgs,
-        item_imgs: &'a ItemImgs,
-        fonts: &'a Fonts,
-        item_tooltip_manager: &'a mut ItemTooltipManager,
-        slot_manager: &'a mut SlotManager,
-        pulse: f32,
-        menu_events: &'a Vec<MenuInput>,
-        active_content: usize,
-        localized_strings: &'a Localization,
-        item_i18n: &'a ItemI18n,
-        show_stats: bool,
-        show_bag_inv: bool,
-        on_right: bool,
-        item_tooltip: &'a ItemTooltip<'a>,
-        playername: String,
-        entity: EcsEntity,
-        is_us: bool,
-        inventory: &'a Inventory,
-        bg_ids: &'a BackgroundIds,
-        show_salvage: bool,
-        details_mode: bool,
-    ) -> Self {
-        InventoryScroller {
-            client,
-            imgs,
-            item_imgs,
-            fonts,
-            common: widget::CommonBuilder::default(),
-            item_tooltip_manager,
-            slot_manager,
-            pulse,
-            menu_events,
-            active_content,
-            localized_strings,
-            item_i18n,
-            show_stats,
-            show_bag_inv,
-            on_right,
-            global_state,
-            item_tooltip,
-            playername,
-            entity,
-            is_us,
-            inventory,
-            bg_ids,
-            show_salvage,
-            details_mode,
-        }
-    }
-
-    fn background(&mut self, ui: &mut UiCell<'_>) {
-        let bag_settings = &self.global_state.settings.hud_position;
-        let bag_pos = if !self.on_right {
-            bag_settings.bag.other
-        } else {
-            bag_settings.bag.own
-        };
-
-        let bg_id = if !self.on_right {
-            self.imgs.inv_bg_bag
-        } else {
-            self.imgs.player_inv_bg_bag
-        };
-
-        let img_id = if !self.on_right {
-            self.imgs.inv_frame_bag
-        } else {
-            self.imgs.player_inv_frame_bag
-        };
-
-        let mut bg = Image::new(if self.show_stats {
-            self.imgs.inv_bg_stats
-        } else if self.show_bag_inv {
-            bg_id
-        } else {
-            self.imgs.inv_bg_armor
-        })
-        .w_h(
-            424.0,
-            if self.show_bag_inv && !self.on_right {
-                548.0
-            } else {
-                708.0
-            },
-        );
-
-        if self.on_right {
-            bg = bg.bottom_right_with_margins_on(ui.window, bag_pos.y, bag_pos.x);
-        } else {
-            bg = bg.bottom_left_with_margins_on(ui.window, bag_pos.y, bag_pos.x);
-        }
-
-        bg.color(Some(UI_MAIN)).set(self.bg_ids.bg, ui);
-
-        Image::new(if self.show_bag_inv {
-            img_id
-        } else {
-            self.imgs.inv_frame
-        })
-        .w_h(
-            424.0,
-            if self.show_bag_inv && !self.on_right {
-                548.0
-            } else {
-                708.0
-            },
-        )
-        .middle_of(self.bg_ids.bg)
-        .color(Some(UI_HIGHLIGHT_0))
-        .set(self.bg_ids.bg_frame, ui);
-    }
-
-    fn title(&mut self, state: &ConrodState<'_, InventoryScrollerState>, ui: &mut UiCell<'_>) {
-        Text::new(
-            &self
-                .localized_strings
-                .get_msg_ctx("hud-bag-inventory", &i18n::fluent_args! {
-                    "playername" => &*self.playername,
-                }),
-        )
-        .mid_top_with_margin_on(self.bg_ids.bg_frame, 9.0)
-        .font_id(self.fonts.cyri.conrod_id)
-        .font_size(self.fonts.cyri.scale(22))
-        .color(Color::Rgba(0.0, 0.0, 0.0, 1.0))
-        .set(state.ids.inventory_title_bg, ui);
-        Text::new(
-            &self
-                .localized_strings
-                .get_msg_ctx("hud-bag-inventory", &i18n::fluent_args! {
-                    "playername" => &*self.playername,
-                }),
-        )
-        .top_left_with_margins_on(state.ids.inventory_title_bg, 2.0, 2.0)
-        .font_id(self.fonts.cyri.conrod_id)
-        .font_size(self.fonts.cyri.scale(22))
-        .color(TEXT_COLOR)
-        .set(state.ids.inventory_title, ui);
-    }
-
-    fn scrollbar_and_slots(
-        &mut self,
-        state: &mut ConrodState<'_, InventoryScrollerState>,
-        events: &mut Vec<InventoryScrollerEvent>,
-        ui: &mut UiCell<'_>,
-    ) {
-        // MENU INPUTS: change the inventory button/filter focus
-        // Back: creates a close event
-        if self.active_content == 1 {
-            for event in self.menu_events {
-                match *event {
-                    MenuInput::Apply => {
-                        // TODO
-                    },
-                    MenuInput::Back => {
-                        events.push(InventoryScrollerEvent::Close);
-                    },
-                    _ => {},
-                }
-            }
-        }
-
-        let grid_width = 376.0;
-        let grid_height = if self.show_bag_inv && !self.on_right {
-            450.0 // This for the left bag
-        } else if self.show_bag_inv && self.on_right {
-            600.0 // This for the expanded right bag
-        } else {
-            200.0
-        };
-
-        // Alignment for Grid
-        Rectangle::fill_with([grid_width, grid_height], color::TRANSPARENT)
-            .mid_bottom_with_margin_on(self.bg_ids.bg_frame, 21.0)
-            .scroll_kids_vertically()
-            .set(state.ids.inv_alignment, ui);
-
-        // Adds spacing above the slots to make scrolling feel a bit more natural
-        Rectangle::fill_with([grid_width, 5.0], color::TRANSPARENT)
-            .mid_top_of(state.ids.inv_alignment)
-            .set(state.ids.spacing_above, ui);
-
-        let mut space_max = 0;
-        let compact_mode = self
-            .global_state
-            .settings
-            .interface
-            .toggle_compact_item_slots;
-        let columns = if compact_mode { 9 } else { 6 };
-        let spacing = if compact_mode { 2.0 } else { 5.8 };
-        let slot_size = if compact_mode { 40.0 } else { 57.8 };
-
-        // Bag Slots
-        for event in SlotGrid::new(
-            self.client,
-            self.global_state,
-            self.imgs,
-            self.item_imgs,
-            self.fonts,
-            self.item_tooltip_manager,
-            self.slot_manager,
-            self.inventory,
-            self.item_tooltip,
-            self.localized_strings,
-            self.item_i18n,
-            self.entity,
-            self.pulse,
-            self.menu_events,
-            self.is_us,
-            self.details_mode,
-            self.show_salvage,
-        )
-        .columns(columns)
-        .spacing(if self.details_mode { 0.0 } else { spacing })
-        .slot_size(if self.details_mode { 20.0 } else { slot_size })
-        .w_of(state.ids.inv_alignment)
-        .down_from(state.ids.spacing_above, 0.0)
-        .set(state.ids.slot_grid, ui)
-        {
-            match event {
-                SlotEvents::Close => {
-                    events.push(InventoryScrollerEvent::Close);
-                },
-                SlotEvents::FilteredSize(size) => {
-                    space_max = size;
-                },
-                _ => {},
-            }
-        }
-
-        // Slots Scrollbar
-        if space_max > 45 && !self.show_bag_inv {
-            // Scrollbar-BG
-            Image::new(self.imgs.scrollbar_bg)
-                .w_h(9.0, 173.0)
-                .bottom_right_with_margins_on(self.bg_ids.bg_frame, 42.0, 3.0)
-                .color(Some(UI_HIGHLIGHT_0))
-                .set(state.ids.scrollbar_bg, ui);
-            // Scrollbar
-            Scrollbar::y_axis(state.ids.inv_alignment)
-                .thickness(5.0)
-                .h(123.0)
-                .color(UI_MAIN)
-                .middle_of(state.ids.scrollbar_bg)
-                .set(state.ids.scrollbar_slots, ui);
-        } else if space_max > 135 && self.on_right {
-            // Scrollbar-BG
-            Image::new(self.imgs.scrollbar_bg_big)
-                .w_h(9.0, 592.0)
-                .bottom_right_with_margins_on(self.bg_ids.bg_frame, 42.0, 3.0)
-                .color(Some(UI_HIGHLIGHT_0))
-                .set(state.ids.scrollbar_bg, ui);
-            // Scrollbar
-            Scrollbar::y_axis(state.ids.inv_alignment)
-                .thickness(5.0)
-                .h(542.0)
-                .color(UI_MAIN)
-                .middle_of(state.ids.scrollbar_bg)
-                .set(state.ids.scrollbar_slots, ui);
-        };
-
-        // This is just for the offeror inventory scrollbar
-        if space_max >= 108 && !self.on_right && self.show_bag_inv {
-            // Left bag scrollbar background
-            Image::new(self.imgs.second_phase_scrollbar_bg)
-                .w_h(9.0, 434.0)
-                .bottom_right_with_margins_on(self.bg_ids.bg_frame, 42.0, 3.0)
-                .color(Some(UI_HIGHLIGHT_0))
-                .set(state.ids.second_phase_scrollbar_bg, ui);
-            // Left bag scrollbar
-            Scrollbar::y_axis(state.ids.inv_alignment)
-                .thickness(5.0)
-                .h(384.0)
-                .color(UI_MAIN)
-                .middle_of(state.ids.second_phase_scrollbar_bg)
-                .set(state.ids.left_scrollbar_slots, ui);
-        }
-    }
-
-    fn footer_metrics(
-        &mut self,
-        state: &ConrodState<'_, InventoryScrollerState>,
-        ui: &mut UiCell<'_>,
-    ) {
-        let space_used = self.inventory.populated_slots();
-        let space_max = self.inventory.slots().count();
-        let bag_space = format!("{}/{}", space_used, space_max);
-        let bag_space_percentage = space_used as f32 / space_max as f32;
-        //let coin_itemdef =
-        // Arc::<ItemDef>::load_expect_cloned("common.items.utility.coins"); let
-        // coin_count = self.inventory.item_count(&coin_itemdef); TODO: Reuse
-        // this to generally count a stackable item the player selected
-        // let cheese_itemdef =
-        // Arc::<ItemDef>::load_expect_cloned("common.items.food.cheese");
-        // let cheese_count = self.inventory.item_count(&cheese_itemdef);
-
-        // Coin Icon and Coin Text
-        /*Image::new(self.imgs.coin_ico)
-            .w_h(16.0, 17.0)
-            .bottom_left_with_margins_on(self.bg_ids.bg_frame, 2.0, 43.0)
-            .set(state.ids.coin_ico, ui);
-        Text::new(&format!("{}", coin_count))
-            .bottom_left_with_margins_on(self.bg_ids.bg_frame, 6.0, 64.0)
-            .font_id(self.fonts.cyri.conrod_id)
-            .font_size(self.fonts.cyri.scale(14))
-            .color(Color::Rgba(0.871, 0.863, 0.05, 1.0))
-            .set(state.ids.coin_txt, ui);*/
-        // TODO: Add a customizable counter for stackable items here
-        // TODO: Cheese is funny until it's real
-        /*Image::new(self.imgs.cheese_ico)
-            .w_h(16.0, 17.0)
-            .bottom_left_with_margins_on(self.bg_ids.bg_frame, 2.0, 110.0)
-            .set(state.ids.cheese_ico, ui);
-        Text::new(&format!("{}", cheese_count))
-            .bottom_left_with_margins_on(self.bg_ids.bg_frame, 6.0, 144.0)
-            .font_id(self.fonts.cyri.conrod_id)
-            .font_size(self.fonts.cyri.scale(14))
-            .color(Color::Rgba(0.871, 0.863, 0.05, 1.0))
-            .set(state.ids.cheese_txt, ui);*/
-        //Free Bag-Space
-        Text::new(&bag_space)
-            .bottom_right_with_margins_on(self.bg_ids.bg_frame, 6.0, 43.0)
-            .font_id(self.fonts.cyri.conrod_id)
-            .font_size(self.fonts.cyri.scale(14))
-            .color(if bag_space_percentage < 0.8 {
-                TEXT_COLOR
-            } else if bag_space_percentage < 1.0 {
-                LOW_HP_COLOR
-            } else {
-                CRITICAL_HP_COLOR
-            })
-            .set(state.ids.space_txt, ui);
-    }
-
-    fn draggable_area(
-        &self,
-        state: &ConrodState<'_, InventoryScrollerState>,
-        events: &mut Vec<InventoryScrollerEvent>,
-        ui: &mut UiCell<'_>,
-    ) {
-        let bag_settings = &self.global_state.settings.hud_position;
-        let bag_pos = if !self.on_right {
-            bag_settings.bag.other
-        } else {
-            bag_settings.bag.own
-        };
-
-        let bag_size: Vec2<f64> = if !self.on_right {
-            [DEFAULT_OTHER_BAG_WIDTH, DEFAULT_OTHER_BAG_HEIGHT].into()
-        } else {
-            [DEFAULT_OWN_BAG_WIDTH, DEFAULT_OWN_BAG_HEIGHT].into()
-        };
-
-        let pos_delta: Vec2<f64> = ui
-            .widget_input(state.ids.draggable_area)
-            .drags()
-            .left()
-            .map(|drag| Vec2::<f64>::from(drag.delta_xy))
-            .sum();
-
-        let pos_delta: Vec2<f64> = if !self.on_right {
-            // Others (left side) bags use bottom_left_with_margins_on
-            pos_delta
-        } else {
-            // Own (right side) bags use bottom_right_with_margins_on
-            // which means we have to use positive margins to move left
-            // so we have to invert the x value from the delta.
-            pos_delta.with_x(-pos_delta.x)
-        };
-
-        let window_clamp = Vec2::new(ui.win_w, ui.win_h) - bag_size;
-
-        let new_pos = (bag_pos + pos_delta)
-            .map(|e| e.max(0.))
-            .map2(window_clamp, |e, bounds| e.min(bounds));
-
-        if new_pos.abs_diff_ne(&bag_pos, f64::EPSILON) {
-            events.push(InventoryScrollerEvent::Drag(new_pos));
-        }
-
-        if ui
-            .widget_input(state.ids.draggable_area)
-            .clicks()
-            .right()
-            .count()
-            == 1
-        {
-            events.push(InventoryScrollerEvent::Drag(if self.on_right {
-                HudPositionSettings::default().bag.own
-            } else {
-                HudPositionSettings::default().bag.other
-            }));
-        }
-
-        Rectangle::fill_with([424.0, 48.0], color::TRANSPARENT)
-            .top_left_with_margin_on(self.bg_ids.bg_frame, 0.0)
-            .set(state.ids.draggable_area, ui);
-    }
-}
-
-impl Widget for InventoryScroller<'_> {
-    type Event = Vec<InventoryScrollerEvent>;
-    type State = InventoryScrollerState;
-    type Style = ();
-
-    fn init_state(&self, id_gen: widget::id::Generator) -> Self::State {
-        InventoryScrollerState {
-            ids: InventoryScrollerIds::new(id_gen),
-        }
-    }
-
-    fn style(&self) -> Self::Style {}
-
-    fn update(mut self, args: widget::UpdateArgs<Self>) -> Self::Event {
-        let widget::UpdateArgs { state, ui, .. } = args;
-        let mut events = Vec::new();
-        self.background(ui);
-        self.title(state, ui);
-        self.scrollbar_and_slots(state, &mut events, ui);
-        self.footer_metrics(state, ui);
-        if self
-            .global_state
-            .settings
-            .interface
-            .toggle_draggable_windows
-        {
-            self.draggable_area(state, &mut events, ui);
-        }
-        events
-    }
-}
 
 widget_ids! {
     pub struct BackgroundIds {
@@ -562,15 +67,12 @@ pub enum BagTab {
     Inventory,
     //Ingredients,
     //Food,
-    //Quest,
 }
 
 /// A collection of dependencies needed for tabs, intended to reduce parameter
 /// bloat
 pub struct TabPackage<'a> {
     global_state: &'a GlobalState,
-    client: &'a Client,
-    info: &'a HudInfo<'a>,
     imgs: &'a Imgs,
     item_imgs: &'a ItemImgs,
     fonts: &'a Fonts,
@@ -634,7 +136,6 @@ pub struct BagManager<'a> {
 impl<'a> BagManager<'a> {
     /// Manages the primary player inventory window, as well as the secondary
     /// split screen window. The secondary window only displays the gear tab,
-    /// and will auto collapse when trading
     #[expect(clippy::too_many_arguments)]
     pub fn new(
         global_state: &'a GlobalState,
@@ -750,8 +251,7 @@ impl Widget for BagManager<'_> {
 
         // This is the secondary bag, visibile in split screen mode to show gear next to
         // the inventory; should only be visible for the player, and should not be
-        // visible when trading
-        if self.show.bag_menu_split && !self.show.trade {
+        if self.show.bag_menu_split {
             for event in BagWindow::new(
                 self.global_state,
                 self.client,
@@ -800,12 +300,10 @@ widget_ids! {
         inventory_tab,
         //ingredients_tab,
         //food_tab,
-        //quest_tab,
         gear_tab_content,
         inventory_tab_content,
         //ingredients_tab_content,
         //food_tab_content,
-        //quest_tab_content,
         left_button,
         right_button,
         draggable_area,
@@ -1004,8 +502,7 @@ impl Widget for BagWindow<'_> {
         // If no primary bag ids were passed in, assume it is secondary bag
         let is_primary = self.primary_bg_ids.is_none();
         // The gear tab should not be opened in the primary window if using split screen
-        // When trading, split screen is temporarily minimized
-        let block_gear_tab = self.show.bag_menu_split && !self.show.trade;
+        let block_gear_tab = self.show.bag_menu_split;
 
         // MENU INPUTS: change bag tabs
         // PageDown: try to go left a tab (wrap)
@@ -1098,7 +595,6 @@ impl Widget for BagWindow<'_> {
             BagTab::Inventory => &self.localized_strings.get_msg("gameinput-inventory"),
             //BagTab::Ingredients => &self.localized_strings.get_msg("hud-bag-ingredients-tab"),
             //BagTab::Food => &self.localized_strings.get_msg("hud-crafting-tabs-food"),
-            //BagTab::Quest => &self.localized_strings.get_msg("hud-bag-quest-items-tab"),
         };
         Rectangle::fill_with([0.0, 0.0], color::TRANSPARENT)
             .mid_top_with_margin_on(self.bg_ids.bg_frame, 16.5)
@@ -1299,8 +795,6 @@ impl Widget for BagWindow<'_> {
 
             let tab_package = TabPackage {
                 global_state: self.global_state,
-                client: self.client,
-                info: self.info,
                 imgs: self.imgs,
                 item_imgs: self.item_imgs,
                 fonts: self.fonts,
@@ -1359,7 +853,6 @@ impl Widget for BagWindow<'_> {
                         self.show.crafting_fields.salvage,
                     )
                     .expanded_window(self.show.bag_menu_split)
-                    .trading(self.show.trade)
                     .set(state.ids.inventory_tab_content, ui)
                     {
                         match event {
@@ -1434,14 +927,12 @@ pub struct InventoryMenu<'a> {
     show_salvage: bool,
     filter: TabFilters,
     expanded_window: bool,
-    trading: bool,
 }
 
 impl<'a> InventoryMenu<'a> {
     builder_methods! {
         pub filter { filter = TabFilters }
         pub expanded_window { expanded_window = bool }
-        pub trading { trading = bool }
     }
 
     /// Displays the contents of an inventory, can be filtered
@@ -1475,7 +966,6 @@ impl<'a> InventoryMenu<'a> {
             show_salvage,
             filter: TabFilters::None,
             expanded_window: false,
-            trading: false,
         }
     }
 }
@@ -1538,7 +1028,6 @@ impl Widget for InventoryMenu<'_> {
 
         // Bag Slots
         for event in SlotGrid::new(
-            self.tab_package.client,
             self.tab_package.global_state,
             self.tab_package.imgs,
             self.tab_package.item_imgs,
@@ -1549,10 +1038,8 @@ impl Widget for InventoryMenu<'_> {
             self.item_tooltip,
             self.tab_package.localized_strings,
             self.tab_package.item_i18n,
-            self.tab_package.info.viewpoint_entity,
             self.tab_package.pulse,
             self.menu_events,
-            true, // is_us
             self.details_mode,
             self.show_salvage,
         )
@@ -1598,38 +1085,35 @@ impl Widget for InventoryMenu<'_> {
         // Top buttons
         //
         // Toggle the split screen gear|inventory window
-        if !self.trading {
-            // Don't show button when trading
-            if Button::image(if self.expanded_window {
-                self.tab_package.imgs.expand_btn
-            } else {
-                self.tab_package.imgs.collapse_btn
-            })
-            .w_h(30.0, 17.0)
-            .hover_image(if self.expanded_window {
-                self.tab_package.imgs.expand_btn_hover
-            } else {
-                self.tab_package.imgs.collapse_btn_hover
-            })
-            .press_image(if self.expanded_window {
-                self.tab_package.imgs.expand_btn_press
-            } else {
-                self.tab_package.imgs.collapse_btn_press
-            })
-            .align_left_of(state.ids.scroll_divider)
-            .up_from(state.ids.scroll_divider, 5.0)
-            .with_tooltip(
-                self.tooltip_manager,
-                &i18n.get_msg("hud-bag-toggle-expanded-window"),
-                "",
-                self.tooltip,
-                color::WHITE,
-            )
-            .set(state.ids.bag_expand_btn, ui)
-            .was_clicked()
-            {
-                events.push(InventoryMenuEvent::BagExpand);
-            }
+        if Button::image(if self.expanded_window {
+            self.tab_package.imgs.expand_btn
+        } else {
+            self.tab_package.imgs.collapse_btn
+        })
+        .w_h(30.0, 17.0)
+        .hover_image(if self.expanded_window {
+            self.tab_package.imgs.expand_btn_hover
+        } else {
+            self.tab_package.imgs.collapse_btn_hover
+        })
+        .press_image(if self.expanded_window {
+            self.tab_package.imgs.expand_btn_press
+        } else {
+            self.tab_package.imgs.collapse_btn_press
+        })
+        .align_left_of(state.ids.scroll_divider)
+        .up_from(state.ids.scroll_divider, 5.0)
+        .with_tooltip(
+            self.tooltip_manager,
+            &i18n.get_msg("hud-bag-toggle-expanded-window"),
+            "",
+            self.tooltip,
+            color::WHITE,
+        )
+        .set(state.ids.bag_expand_btn, ui)
+        .was_clicked()
+        {
+            events.push(InventoryMenuEvent::BagExpand);
         }
 
         // Sort inventory button with selected mode -- middle button
@@ -2126,7 +1610,7 @@ impl Widget for GearMenu<'_> {
             .scroll_kids_vertically()
             .set(state.ids.inv_alignment, ui);
 
-        if !self.show.bag_menu_split || self.show.trade {
+        if !self.show.bag_menu_split {
             // Adds spacing above the slots to make scrolling feel a bit more natural
             Rectangle::fill_with([grid_width, 5.0], color::TRANSPARENT)
                 .mid_top_of(state.ids.inv_alignment)
@@ -2146,7 +1630,6 @@ impl Widget for GearMenu<'_> {
 
             // Bag slots
             for event in SlotGrid::new(
-            self.tab_package.client,
             self.tab_package.global_state,
             self.tab_package.imgs,
             self.tab_package.item_imgs,
@@ -2157,10 +1640,8 @@ impl Widget for GearMenu<'_> {
             self.item_tooltip,
             self.tab_package.localized_strings,
             self.tab_package.item_i18n,
-            self.tab_package.info.viewpoint_entity,
             self.tab_package.pulse,
             self.menu_events,
-            true,                  // is_us
             self.show.bag_details, // details_mode
             self.show.crafting_fields.salvage,
         )
@@ -2266,7 +1747,6 @@ impl Widget for GearMenu<'_> {
                         .with_item_tooltip(
                             manager,
                             core::iter::once(item as &dyn ItemDesc),
-                            &None,
                             self.item_tooltip,
                         )
                         .set($slot_id, ui)
@@ -2298,7 +1778,7 @@ impl Widget for GearMenu<'_> {
                 .resize(STATS.len(), &mut ui.widget_id_generator())
         });
         // Stats
-        let block_gear_tab = self.show.bag_menu_split && !self.show.trade;
+        let block_gear_tab = self.show.bag_menu_split;
         let combat_rating = combat_rating(
             self.inventory,
             self.health,
@@ -2361,7 +1841,7 @@ impl Widget for GearMenu<'_> {
                     * 100.0)
             );
             let btn = if i.0 == 0 {
-                if !self.show.bag_menu_split || self.show.trade {
+                if !self.show.bag_menu_split {
                     // Top left corner of gear tab
                     btn.top_left_with_margins_on(self.bag_ids.bg_frame, 95.0, 10.0)
                 } else {
@@ -2369,7 +1849,7 @@ impl Widget for GearMenu<'_> {
                     btn.top_left_with_margins_on(state.ids.inv_alignment, 10.0, 25.0)
                 }
             } else {
-                if !self.show.bag_menu_split || self.show.trade {
+                if !self.show.bag_menu_split {
                     // Top left corner of gear tab
                     btn.down_from(state.ids.stat_icons[i.0 - 1], 7.0)
                 } else {

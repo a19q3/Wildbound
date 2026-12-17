@@ -3,7 +3,7 @@ use crate::{
     ui::{Graphic, SampleStrat, Transform, Ui},
 };
 use common::{
-    assets::{AssetCombined, AssetExt, AssetHandle, DotVox, Image, ReloadWatcher, Ron},
+    assets::{AssetExt, AssetHandle, DotVox, Image, ReloadWatcher, Ron},
     comp::item::item_key::ItemKey,
     figure::Segment,
 };
@@ -88,7 +88,7 @@ pub struct ItemImgs {
 
 impl ItemImgs {
     pub fn new(ui: &mut Ui, not_found: Id) -> Self {
-        let manifest = ItemImagesSpec::load_expect_combined_static("voxygen.item_image_manifest");
+        let manifest = ItemImagesSpec::load_expect("voxygen.item_image_manifest");
         let map = manifest
             .read()
             .0

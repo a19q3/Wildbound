@@ -32,18 +32,6 @@ pub(crate) use terrain::TerrainSync;
 use tracing::{info, warn};
 use vek::Vec3;
 
-// Ignore stale exchange UI messages without consuming a live group invite.
-pub(crate) fn exchange_message(msg: &common_net::msg::ServerGeneral) -> bool {
-    use common::comp::invite::InviteKind;
-    use common_net::msg::ServerGeneral::*;
-    matches!(
-        msg,
-        Invite { kind: InviteKind::Trade, .. }
-            | UpdatePendingTrade(..)
-            | SiteEconomy(_)
-    )
-}
-
 pub(crate) fn check_destination(
     advertised: Option<&Profile>,
     campaign: &str,
@@ -699,28 +687,6 @@ mod tests {
         reply.id = talk.id;
         journal.carrier_reply(reply).unwrap();
         assert!(open().carrier.is_none());
-    }
-
-    #[test]
-    fn stale_trade_windows_do_not_replace_a_party_prompt() {
-        use common::{comp::invite::InviteKind, trade::Trades, uid::Uid};
-        use common_net::msg::ServerGeneral;
-        let a = Uid(1.try_into().unwrap());
-        let b = Uid(2.try_into().unwrap());
-        let invite = |kind| ServerGeneral::Invite {
-            inviter: a,
-            timeout: Duration::from_secs(30),
-            kind,
-        };
-        assert!(exchange_message(&invite(InviteKind::Trade)));
-        assert!(!exchange_message(&invite(InviteKind::Group)));
-        let mut trades = Trades::default();
-        let id = trades.begin_trade(a, b);
-        assert!(exchange_message(&ServerGeneral::UpdatePendingTrade(
-            id,
-            trades.trades[&id].clone(),
-            None,
-        )));
     }
 
     #[test]

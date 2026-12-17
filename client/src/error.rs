@@ -17,7 +17,6 @@ pub enum Error {
     OrunMismatch,
     OrunCampaign,
     AuthErr(String),
-    AuthServerNotTrusted,
     CredentialsNotProvided,
     HostnameLookupFailed(std::io::Error),
     Banned(BanInfo),

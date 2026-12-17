@@ -950,8 +950,4 @@ name-body-crustacean-soldier_crab =
 name-body-crustacean-karkatha =
     .fem = Karkatha
     .masc = Karkatha
-name-body-plugin-plugin =
-    .fem = unknown
-    .masc = unknown
-
 ##

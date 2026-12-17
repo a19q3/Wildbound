@@ -47,7 +47,6 @@ struct RareWrites<'a, 'b> {
 event_emitters! {
     struct Events[Emitters] {
         exit_ingame: event::ExitIngameEvent,
-        request_site_info: event::RequestSiteInfoEvent,
         update_map_marker: event::UpdateMapMarkerEvent,
         client_disconnect: event::ClientDisconnectEvent,
         set_battle_mode: event::SetBattleModeEvent,
@@ -278,9 +277,6 @@ impl Sys {
                     })
                     .transpose();
             },
-            ClientGeneral::RequestSiteInfo(id) => {
-                emitters.emit(event::RequestSiteInfoEvent { entity, id });
-            },
             ClientGeneral::RequestPlayerPhysics {
                 server_authoritative,
             } => {
@@ -328,8 +324,7 @@ impl Sys {
             | ClientGeneral::LodZoneRequest { .. }
             | ClientGeneral::ChatMsg(_)
             | ClientGeneral::Command(..)
-            | ClientGeneral::Terminate
-            | ClientGeneral::RequestPlugins(_) => {
+            | ClientGeneral::Terminate => {
                 debug!("Kicking possibly misbehaving client due to invalid client in game request");
                 emitters.emit(event::ClientDisconnectEvent(
                     entity,

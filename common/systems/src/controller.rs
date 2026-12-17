@@ -25,7 +25,6 @@ event_emitters! {
         dialogue: event::DialogueEvent,
         initiate_invite: event::InitiateInviteEvent,
         invite_response: event::InviteResponseEvent,
-        process_trade_action: event::ProcessTradeActionEvent,
         inventory_manip: event::InventoryManipEvent,
         group_manip: event::GroupManipEvent,
         respawn: event::RespawnEvent,
@@ -121,9 +120,6 @@ impl<'a> System<'a> for Sys {
                         },
                         ControlEvent::InviteResponse(response) => {
                             emitters.emit(event::InviteResponseEvent(entity, response));
-                        },
-                        ControlEvent::PerformTradeAction(trade_id, action) => {
-                            emitters.emit(event::ProcessTradeActionEvent(entity, trade_id, action));
                         },
                         ControlEvent::InventoryEvent(event) => {
                             emitters.emit(event::InventoryManipEvent(entity, event.into()));

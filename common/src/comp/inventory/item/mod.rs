@@ -544,7 +544,6 @@ type I18nId = String;
 #[derive(Clone, Debug, Serialize, Deserialize)]
 // TODO: probably make a Resource if used outside of voxygen
 // TODO: add hot-reloading similar to how ItemImgs does it?
-// TODO: make it work with plugins (via Concatenate?)
 /// To be used with ItemDesc::i18n
 ///
 /// NOTE: there is a limitation to this manifest, as it uses ItemKey and
@@ -566,14 +565,6 @@ pub struct ItemI18n {
     fragments: HashMap<FragmentKey, I18nId>,
 }
 
-impl assets::Concatenate for ItemI18n {
-    fn concatenate(mut self, b: Self) -> Self {
-        self.map.extend(b.map);
-        self.fragments.extend(b.fragments);
-        self
-    }
-}
-
 #[derive(Hash, Eq, PartialEq, Debug, Clone, Deserialize, Serialize)]
 pub enum FragmentKey {
     // path to ingredient
@@ -584,7 +575,7 @@ pub enum FragmentKey {
 
 impl ItemI18n {
     pub fn new_expect() -> Self {
-        assets::MultiRon::<Self>::load_expect("common.item_i18n_manifest")
+        assets::Ron::<Self>::load_expect("common.item_i18n_manifest")
             .read()
             .0
             .clone()
@@ -896,7 +887,6 @@ impl ItemDef {
     /// and if !self.is_stackable(), self.max_amount() = 1.
     pub fn max_amount(&self) -> u32 { if self.is_stackable() { u32::MAX } else { 1 } }
 
-    // currently needed by trade_pricing
     pub fn id(&self) -> &str { &self.item_definition_id }
 
     #[cfg(test)]

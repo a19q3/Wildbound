@@ -98,11 +98,6 @@ image_ids! {
         wpn_icon_border_press: "voxygen.element.ui.generic.buttons.border_press",
         wpn_icon_border_pressed: "voxygen.element.ui.generic.buttons.border_pressed",
 
-        // Quest Window
-        quest_bg: "voxygen.element.ui.quests.quest_bg",
-        quest_frame: "voxygen.element.ui.quests.quest_frame", // unused
-        quest_ico: "voxygen.element.ui.quests.quest_icon", // unused
-
         // Social Window
         social_frame_on: "voxygen.element.ui.social.social_frame",
         social_bg_on: "voxygen.element.ui.social.social_bg",
@@ -154,8 +149,6 @@ image_ids! {
 
         chat_tab_settings_bg: "voxygen.element.ui.settings.chat_tab_settings_bg",
         chat_tab_settings_frame: "voxygen.element.ui.settings.chat_tab_settings_frame",
-
-        quest_bg0: "voxygen.element.ui.quests.temp_quest_bg",
 
         // Slider
         slider: "voxygen.element.ui.generic.slider.track",

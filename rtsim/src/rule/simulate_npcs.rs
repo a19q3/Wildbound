@@ -342,11 +342,6 @@ fn on_tick(ctx: EventCtx<SimulateNpcs, OnTick>) {
             actor.home = new_home;
         }
 
-        // Create registered quests
-        for (id, quest) in core::mem::take(&mut npc.controller.quests_to_create) {
-            data.quests.create(id, quest);
-        }
-        // Set job status
         npc.job = npc.controller.job.clone();
     }
 

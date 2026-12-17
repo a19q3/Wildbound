@@ -8,21 +8,10 @@ dialogue-question-self =
 dialogue-decline =
     .a1 = Non merci.
     .a2 = Pardon, pas maintenant.
-dialogue-buy_hire_days =
-    .day = Un jour
-    .week = Une semaine
-    .unknown =
-        { $days ->
-            [one] { $days } jour
-           *[other] { $days } jours
-        }
 dialogue-cancel_interaction = J'ai changé d'avis.
 dialogue-direction-tavern = La taverne du coin
 dialogue-direction-plaza = Le centre-ville le plus proche
 dialogue-direction-workshop = Un établi
-dialogue-question-hire =
-    .a0 = Puis-je vous engager ?
-    .a1 = Je peux vous proposer du travail.
 dialogue-question-directions = Pouvez-vous m'indiquer le chemin ?
 dialogue-question-sentiment =
     .a0 = Comment vous sentez-vous par rapport à...
@@ -52,12 +41,6 @@ dialogue-game-paper = Feuille
 dialogue-game-scissors = Ciseaux
 dialogue-finish = Au revoir
 dialogue-direction-actor = Où est { $name } ?
-dialogue-question-quest_req =
-    .a0 = Avez-vous du travail pour moi ?
-    .a1 = Est-ce qu'il y a des missions disponibles ?
-dialogue-question-quest-escort-where = Où allons-nous ?
-dialogue-question-quest-slay-claim = Le monstre a été vaincu !
-dialogue-question-quest-slay-where = Je chasse { $body }, sauriez-vous où chercher ?
 dialogue-question-where-ship-going =
     .a0 = Où nous dirigeons-nous ?
     .a1 = Où allons-nous ?

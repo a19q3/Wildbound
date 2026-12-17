@@ -6,7 +6,6 @@ use crate::{
 use common::{
     assets::{AssetExt, AssetHandle, ReloadWatcher, Ron},
     store::Store,
-    trade::{SiteId, SitePrices},
 };
 use core::ops::Deref;
 use noise::{Fbm, MultiFractal, Perlin, SuperSimplex};
@@ -87,14 +86,6 @@ impl Index {
     pub fn colors(&self) -> impl Deref<Target = Arc<Colors>> + '_ { self.colors.read() }
 
     pub fn features(&self) -> impl Deref<Target = Arc<Features>> + '_ { self.features.read() }
-
-    pub fn get_site_prices(&self, site_id: SiteId) -> Option<SitePrices> {
-        self.sites
-            .recreate_id(site_id)
-            .map(|i| self.sites.get(i))
-            .and_then(|s| s.economy.as_ref())
-            .map(|econ| econ.get_site_prices())
-    }
 }
 
 impl IndexOwned {

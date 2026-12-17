@@ -1,4 +1,3 @@
-hud-quests = Serĉoj
 hud-you_died = Vi Mortis
 hud-waypoint_saved = Konservis Vojpunkton
 hud-sp_arrow_txt = SP
@@ -16,6 +15,5 @@ hud-open = Malfermi
 hud-use = Uzi
 hud-mine = Minigi
 hud-talk = Paroli
-hud-trade = Komerci
 hud-mount = Munti
 hud-sit = Sidi

@@ -27,20 +27,17 @@ use self::{
     player::{
         handle_character_delete, handle_client_disconnect, handle_exit_ingame, handle_possess,
     },
-    trade::handle_process_trade_action,
 };
 
 mod entity_creation;
 mod entity_manipulation;
 mod event_types;
 mod group_manip;
-mod information;
 mod interaction;
 mod inventory_manip;
 mod invite;
 mod mounting;
 mod player;
-mod trade;
 
 pub(crate) use event_types::register_event_busses;
 /// Shared utilities used by other code **in this crate**
@@ -48,7 +45,6 @@ pub(crate) mod shared {
     pub(crate) use super::{
         entity_manipulation::{TransformEntityError, transform_entity},
         group_manip::update_map_markers,
-        trade::cancel_trades_for,
     };
 }
 
@@ -108,7 +104,6 @@ pub fn register_event_systems(builder: &mut DispatcherBuilder) {
     interaction::register_event_systems(builder);
     invite::register_event_systems(builder);
     group_manip::register_event_systems(builder);
-    information::register_event_systems(builder);
 }
 
 /// Server frontend events.
@@ -202,7 +197,6 @@ impl Server {
         });
         self.handle_serial_events(handle_mount);
         self.handle_serial_events(handle_tame_pet);
-        self.handle_serial_events(handle_process_trade_action);
         self.handle_serial_events(handle_set_battle_mode);
     }
 

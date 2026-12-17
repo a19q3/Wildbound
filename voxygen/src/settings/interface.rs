@@ -1,5 +1,5 @@
 use crate::{
-    hud::{BarNumbers, BuffPosition, CrosshairType, Intro, ShortcutNumbers, XpBar},
+    hud::{BarNumbers, BuffPosition, CrosshairType, ShortcutNumbers, XpBar},
     ui::ScaleMode,
 };
 use common::comp::skillset::SkillGroupKind;
@@ -28,7 +28,6 @@ pub struct InterfaceSettings {
     pub speech_bubble_icon: bool,
     pub crosshair_opacity: f32,
     pub crosshair_type: CrosshairType,
-    pub intro_show: Intro,
     pub xp_bar: XpBar,
     pub shortcut_numbers: ShortcutNumbers,
     pub buff_position: BuffPosition,
@@ -51,7 +50,6 @@ pub struct InterfaceSettings {
     pub map_show_peaks: bool,
     pub map_show_biomes: bool,
     pub map_show_voxel_map: bool,
-    pub map_show_quests: bool,
     pub minimap_show: bool,
     pub minimap_face_north: bool,
     pub minimap_zoom: f64,
@@ -63,7 +61,6 @@ pub struct InterfaceSettings {
     pub toggle_draggable_windows: bool,
     pub toggle_biome_change_popups: bool,
     pub toggle_compact_item_slots: bool,
-    pub toggle_hotkey_hints: bool,
     pub pause_menu_overlay_opacity: f32,
 }
 
@@ -86,7 +83,6 @@ impl Default for InterfaceSettings {
             speech_bubble_icon: true,
             crosshair_opacity: 0.6,
             crosshair_type: CrosshairType::Round,
-            intro_show: Intro::Show,
             xp_bar: XpBar::Always,
             shortcut_numbers: ShortcutNumbers::On,
             buff_position: BuffPosition::Bar,
@@ -109,7 +105,6 @@ impl Default for InterfaceSettings {
             map_show_peaks: false,
             map_show_biomes: false,
             map_show_voxel_map: true,
-            map_show_quests: true,
             minimap_show: true,
             minimap_face_north: true,
             minimap_zoom: 160.0,
@@ -122,7 +117,6 @@ impl Default for InterfaceSettings {
             toggle_draggable_windows: true,
             toggle_biome_change_popups: true,
             toggle_compact_item_slots: false,
-            toggle_hotkey_hints: true,
         }
     }
 }

@@ -1,6 +1,5 @@
 ## Map and Questlog
 hud-map-map_title = Mapo
-hud-map-qlog_title = Serĉo
 hud-map-difficulty = Malfacileco
 hud-map-towns = Urboj
 hud-map-castles = Kasteloj

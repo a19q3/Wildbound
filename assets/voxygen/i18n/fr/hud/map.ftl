@@ -1,5 +1,4 @@
 hud-map-map_title = Carte
-hud-map-qlog_title = Quêtes
 hud-map-topo_map = Topographique
 hud-map-difficulty = Difficulté
 hud-map-towns = Villes
@@ -49,7 +48,6 @@ hud-map-unknown = Inconnu
 hud-map-plaza = Place du village
 hud-map-workshop = Atelier
 hud-map-airship_dock = Quai d'amarrage
-hud-map-quests = Quêtes
 hud-map-character = Personnage
 hud-map-character-label = Dernier emplacement connu de { $name }
 hud-map-creature-label = Dernier emplacement connu de { $body }

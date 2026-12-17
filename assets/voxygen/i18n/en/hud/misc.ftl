@@ -1,5 +1,4 @@
 hud-show_tips = Show Tips
-hud-quests = Quests
 hud-you_died = You Died
 hud-waypoint_saved = Waypoint Saved
 hud-sp_arrow_txt = SP
@@ -18,22 +17,6 @@ hud-press_key_to_respawn = Press { $key } to respawn at the last campfire you vi
 hud-press_key_to_give_up = Hold { $key } to give up and die.
 hud-press_key_to_return_to_char_menu = Press { $key } to return to the character menu.
 hud-downed_recieving_help = Recieving help.
-hud-tutorial_btn = Tutorial
-hud-tutorial_click_here = Press [ { $key } ] to free your cursor and click this button!
-hud-tutorial_elements = Crafting
-hud-temp_quest_headline = Greetings traveller!
-hud-temp_quest_text =
-    To begin your journey you could start looking through this village and gather some supplies.
-
-    You are welcome to take whatever you need on your journey!
-
-    Look at the bottom right of the screen to find various things like your bag, the crafting menu and the map.
-
-    The crafting stations allow you to create armor, weapons, food and much more!
-
-    The wild animals all around town are a great source of Animal Hide to create some protection against the dangers of the world.
-
-    Whenever you feel ready, try to get even better equipment from the many challenges marked on your map!
 hud-spell = Spells
 hud-diary = Diary
 hud-free_look_indicator =
@@ -66,7 +49,6 @@ hud-mine-needs_unhandled_case = Needs ???
 hud-talk = Talk
 hud-help = Help
 hud-pet = Pet
-hud-trade = Trade
 hud-mount = Mount
 hud-follow = Follow Me
 hud-stay = Stay Here
@@ -110,7 +92,4 @@ hud-init-stage-client-request-server-version = [{ -client }]: Waiting for server
 hud-init-stage-client-authentication = [{ -client }]: Authenticating...
 hud-init-stage-client-load-init-data = [{ -client }]: Loading initialization data from server...
 hud-init-stage-client-starting-client = [{ -client }]: Preparing Client...
-hud-init-stage-client-requesting-plugins = [{ -client }]: Requesting Plugins...
 hud-init-stage-render-pipeline = Creating render pipeline ({ $done }/{ $total })
-
-hud-tutorial-disable = Permanently disable tutorial hints

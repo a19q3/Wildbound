@@ -3,7 +3,6 @@ use common::{
     ViewDistances,
     character::CharacterId,
     comp::{self, AdminRole, Skill},
-    event::PluginHash,
     resources::BattleMode,
     terrain::block::Block,
 };
@@ -33,23 +32,17 @@ pub enum ClientMsg {
 pub enum ClientType {
     /// Regular Client like Voxygen who plays the game
     Game,
-    /// A Chat-only client, which doesn't want to connect via its character
-    ChatOnly,
     /// A client that is only allowed to use spectator, does not emit
     /// login/logout and player list events, and cannot use chat.
     ///
     /// Can only be used by moderators.
     SilentSpectator,
-    /// A unprivileged bot, e.g. to request world information
-    /// Or a privileged bot, e.g. to run admin commands used by server-cli
-    Bot { privileged: bool },
 }
 
 impl ClientType {
     pub fn is_valid_for_role(&self, role: Option<AdminRole>) -> bool {
         match self {
             Self::SilentSpectator => role.is_some(),
-            Self::Bot { privileged } => !privileged || role.is_some(),
             _ => true,
         }
     }
@@ -108,7 +101,6 @@ pub enum ClientGeneral {
         force_counter: u64,
     },
     UnlockSkill(Skill),
-    RequestSiteInfo(SiteId),
     UpdateMapMarker(comp::MapMarkerChange),
     SetBattleMode(BattleMode),
 
@@ -132,7 +124,6 @@ pub enum ClientGeneral {
     RequestLossyTerrainCompression {
         lossy_terrain_compression: bool,
     },
-    RequestPlugins(Vec<PluginHash>),
     OrunInvite(super::OrunInvite),
     OrunTread(super::OrunTread),
     OrunPump(super::orun::pump::Operate),
@@ -156,7 +147,7 @@ impl ClientMsg {
                         | ClientGeneral::CreateCharacter { .. }
                         | ClientGeneral::EditCharacter { .. }
                         | ClientGeneral::DeleteCharacter(_) => {
-                            c_type != ClientType::ChatOnly && presence.is_none()
+                            presence.is_none()
                         },
                         ClientGeneral::Character(_, _) => {
                             c_type == ClientType::Game && presence.is_none()
@@ -180,7 +171,6 @@ impl ClientMsg {
                         | ClientGeneral::PlayerPhysics { .. }
                         | ClientGeneral::TerrainChunkRequest { .. }
                         | ClientGeneral::UnlockSkill(_)
-                        | ClientGeneral::RequestSiteInfo(_)
                         | ClientGeneral::RequestPlayerPhysics { .. }
                         | ClientGeneral::RequestLossyTerrainCompression { .. }
                         | ClientGeneral::UpdateMapMarker(_)
@@ -198,7 +188,6 @@ impl ClientMsg {
                         | ClientGeneral::Terminate
                         // LodZoneRequest is required by the char select screen
                         | ClientGeneral::LodZoneRequest { .. } => true,
-                        | ClientGeneral::RequestPlugins(_) => true,
                     }
             },
             ClientMsg::Ping(_) => true,

@@ -1,5 +1,4 @@
 hud-map-map_title = Karta
-hud-map-qlog_title = Uppdrag
 hud-map-topo_map = Topografisk
 hud-map-difficulty = Svårighet
 hud-map-towns = Samhällen
@@ -47,7 +46,6 @@ hud-map-vampire_castle = Vampyrslott
 hud-map-myrmidon = Myrmidon-dungeon
 hud-map-plaza = Torg
 hud-map-unknown = Okänd
-hud-map-quests = Uppdrag
 hud-map-character = Spelfigur
 hud-map-character-label = { $name }s senaste kända plats
 hud-map-creature-label = Senaste kända plats för { $body }

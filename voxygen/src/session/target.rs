@@ -153,7 +153,7 @@ pub(super) fn targets_under_cursor(
             // Distance squared from camera to the entity
             let dist_sqr = pos.distance_squared(cam_pos);
             // We only care about interacting with entities that contain items,
-            // or are not inanimate (to trade with), or have health (and thus can be targeted by abilities); and are not riding the player.
+            // or are not inanimate, or have health (and thus can be targeted by abilities); and are not riding the player.
             let not_riding_player = is_rider.is_none_or(|is_rider| Some(&is_rider.mount) != uids.get(viewpoint_entity));
             if (i.is_some() || !matches!(b, comp::Body::Object(_)) || health.is_some()) && not_riding_player {
                 Some((e, pos, radius, dist_sqr))

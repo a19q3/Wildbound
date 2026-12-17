@@ -1,5 +1,5 @@
 use crate::{
-    assets::{AssetCombined, Ron},
+    assets::{AssetExt, Ron},
     combat::GroupTarget,
     comp::{
         self, AdminRole as Role, Skill, aura::AuraKindVariant, buff::BuffKind,
@@ -94,11 +94,6 @@ lazy_static! {
         let mut categories = HashSet::new();
         let mut species = HashSet::new();
         for body in comp::Body::iter() {
-            // plugin doesn't seem to be spawnable, yet
-            if matches!(body, comp::Body::Plugin(_)) {
-                continue;
-            }
-
             if let Some(meta) = npc_names.get_species_meta(&body) {
                 categories.insert(npc_names[&body].keyword.clone());
                 species.insert(meta.keyword.clone());
@@ -251,7 +246,7 @@ lazy_static! {
     };
 
     pub static ref KITS: Vec<String> = {
-        let mut kits = if let Ok(kits) = KitManifest::load_and_combine_static(KIT_MANIFEST_PATH) {
+        let mut kits = if let Ok(kits) = KitManifest::load(KIT_MANIFEST_PATH) {
             let mut kits = kits.read().0.keys().cloned().collect::<Vec<String>>();
             kits.sort();
             kits
@@ -264,7 +259,7 @@ lazy_static! {
     };
 
     static ref PRESETS: HashMap<String, Vec<(Skill, u8)>> = {
-        if let Ok(presets) = SkillPresetManifest::load_and_combine_static(PRESET_MANIFEST_PATH) {
+        if let Ok(presets) = SkillPresetManifest::load(PRESET_MANIFEST_PATH) {
             presets.read().0.clone()
         } else {
             warn!("Error while loading presets");
@@ -1610,13 +1605,11 @@ mod tests {
     }
 
     #[test]
-    fn test_loading_skill_presets() {
-        SkillPresetManifest::load_expect_combined_static(PRESET_MANIFEST_PATH);
-    }
+    fn test_loading_skill_presets() { SkillPresetManifest::load_expect(PRESET_MANIFEST_PATH); }
 
     #[test]
     fn test_load_kits() {
-        let kits = KitManifest::load_expect_combined_static(KIT_MANIFEST_PATH).read();
+        let kits = KitManifest::load_expect(KIT_MANIFEST_PATH).read();
         let mut rng = rand::rng();
         for kit in kits.0.values() {
             for (item_id, _) in kit.iter() {

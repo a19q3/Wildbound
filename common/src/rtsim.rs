@@ -13,17 +13,12 @@
 //! - 'Resource duals' like [`TerrainResource`] that allow physical items or
 //!   resources to be translated between domains (often lossily)
 
-use crate::{
-    assets::AssetExt,
-    comp::{agent::FlightMode, inventory::item::ItemDef},
-    map::Marker,
-    util::Dir,
-};
+use crate::{comp::agent::FlightMode, map::Marker, util::Dir};
 use common_i18n::Content;
 use rand::{RngExt, seq::IteratorRandom};
 use serde::{Deserialize, Serialize};
 use specs::Component;
-use std::{collections::VecDeque, sync::Arc};
+use std::collections::VecDeque;
 use strum::{EnumIter, IntoEnumIterator};
 use vek::*;
 
@@ -33,9 +28,6 @@ slotmap::new_key_type! {
     pub struct FactionId;
     pub struct ReportId;
 }
-
-#[derive(Copy, Clone, Debug, Hash, PartialEq, Eq, Serialize, Deserialize)]
-pub struct QuestId(pub u64);
 
 impl Component for ActorId {
     type Storage = specs::VecStorage<Self>;
@@ -299,7 +291,6 @@ pub enum DialogueKind {
     End,
     Statement {
         msg: Content,
-        given_item: Option<(Arc<ItemDef>, u32)>,
         tag: u32,
     },
     // Acknowledge a statement, allowing the conversation to proceed
@@ -325,16 +316,10 @@ pub enum DialogueKind {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Response {
     pub msg: Content,
-    pub given_item: Option<(Arc<ItemDef>, u32)>,
 }
 
 impl From<Content> for Response {
-    fn from(msg: Content) -> Self {
-        Self {
-            msg,
-            given_item: None,
-        }
-    }
+    fn from(msg: Content) -> Self { Self { msg } }
 }
 
 // Represents a message passed back to rtsim from an agent's brain
@@ -408,34 +393,6 @@ pub enum TerrainResource {
     Gem, // Amethyst, diamond, etc.
     #[serde(rename = "a")]
     Ore, // Iron, copper, etc.
-}
-
-/// Like [`TerrainResource`], but for tracking inventory items in rtsim for the
-/// sake of questing, trade, etc.
-///
-/// This type is a conceptual dual of [`TerrainResource`], so most of the same
-/// ideas apply. It is to [`common::comp::Item`] what [`TerrainResource`] is to
-/// [`common::terrain::BlockKind`] or [`common::terrain::SpriteKind`].
-///
-/// | In-game types             | Rtsim representation |
-/// |---------------------------|----------------------|
-/// | `Item`                    | `ItemResource`       |
-/// | `SpriteKind`, `BlockKind` | `TerrainResource`    |
-#[derive(Copy, Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
-pub enum ItemResource {
-    #[serde(rename = "0")]
-    Coin,
-}
-
-impl ItemResource {
-    /// Attempt to translate this resource into an equivalent [`ItemDef`].
-    // TODO: Return (Arc<ItemDef>, f32) to allow for an exchange rate
-    // TODO: Have this function take an `impl RngExt` so that it can be stochastic
-    pub fn to_equivalent_item_def(&self) -> Arc<ItemDef> {
-        match self {
-            Self::Coin => Arc::<ItemDef>::load_cloned("common.items.utility.coins").unwrap(),
-        }
-    }
 }
 
 // Note: the `serde(name = "...")` is to minimise the length of field

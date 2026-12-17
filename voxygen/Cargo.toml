@@ -28,10 +28,8 @@ simd = ["vek/platform_intrinsics"]
 tracy = ["common-frontend/tracy", "client/tracy", "wgpu-profiler/tracy"]
 # enables heap profiling with tracy
 tracy-memory = ["tracy"]
-plugins = ["client/plugins", "server/plugins", "anim/plugins", "common/plugins"]
 egui-ui = ["voxygen-egui", "egui", "egui-wgpu", "egui-winit"]
 shaderc-from-source = ["shaderc/build-from-source"]
-discord = ["discord-sdk"]
 bin_cmd_doc_gen = []
 bin_img_export = []
 
@@ -137,8 +135,6 @@ sha2 = { workspace = true }
 bitflags = { workspace = true, features = ["serde"] }
 open = "5.3.2"
 
-# Discord RPC
-discord-sdk = { version = "0.4", optional = true }
 enum-map = { workspace = true }
 cpal = "0.18"
 

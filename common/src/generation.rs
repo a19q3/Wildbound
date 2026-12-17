@@ -14,7 +14,6 @@ use crate::{
     npc::{self, NPC_NAMES},
     resources::TimeOfDay,
     rtsim,
-    trade::SiteInformation,
 };
 use common_base::dev_panic;
 use common_i18n::Content;
@@ -227,13 +226,6 @@ pub struct EntityInfo {
     // Loadout
     pub inventory: Vec<(u32, Item)>,
     pub loadout: LoadoutBuilder,
-    pub make_loadout: Option<
-        fn(
-            LoadoutBuilder,
-            Option<&SiteInformation>,
-            time: Option<&(TimeOfDay, Calendar)>,
-        ) -> LoadoutBuilder,
-    >,
     // Skills
     pub skillset_asset: Option<String>,
     pub death_effects: Option<DeathEffects>,
@@ -242,11 +234,6 @@ pub struct EntityInfo {
     pub pets: Vec<EntityInfo>,
 
     pub rider: Option<Box<EntityInfo>>,
-
-    // Economy
-    // we can't use DHashMap, do we want to move that into common?
-    pub trading_information: Option<SiteInformation>,
-    //Option<hashbrown::HashMap<crate::trade::Good, (f32, f32)>>, /* price and available amount */
 
     // Edge cases, override everything else
     pub special_entity: Option<SpecialEntity>,
@@ -270,13 +257,11 @@ impl EntityInfo {
             loot: LootSpec::Nothing,
             inventory: Vec::new(),
             loadout: LoadoutBuilder::empty(),
-            make_loadout: None,
             death_effects: None,
             rider_effects: None,
             skillset_asset: None,
             pets: Vec::new(),
             rider: None,
-            trading_information: None,
             special_entity: None,
         }
     }
@@ -532,19 +517,6 @@ impl EntityInfo {
     }
 
     #[must_use]
-    pub fn with_lazy_loadout(
-        mut self,
-        creator: fn(
-            LoadoutBuilder,
-            Option<&SiteInformation>,
-            time: Option<&(TimeOfDay, Calendar)>,
-        ) -> LoadoutBuilder,
-    ) -> Self {
-        self.make_loadout = Some(creator);
-        self
-    }
-
-    #[must_use]
     pub fn with_skillset_asset(mut self, asset: String) -> Self {
         self.skillset_asset = Some(asset);
         self
@@ -574,13 +546,6 @@ impl EntityInfo {
                 ],
             ));
         }
-        self
-    }
-
-    /// map contains price+amount
-    #[must_use]
-    pub fn with_economy<'a>(mut self, e: impl Into<Option<&'a SiteInformation>>) -> Self {
-        self.trading_information = e.into().cloned();
         self
     }
 

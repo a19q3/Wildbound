@@ -1,5 +1,4 @@
 hud-map-map_title = Bản đồ
-hud-map-qlog_title = Nhiệm vụ
 hud-map-topo_map = Địa hình
 hud-map-difficulty = Độ khó
 hud-map-towns = Thị trấn

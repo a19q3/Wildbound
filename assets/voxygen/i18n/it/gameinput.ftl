@@ -34,7 +34,6 @@ gameinput-chat = Chat
 gameinput-command = Comando
 gameinput-escape = Esci
 gameinput-map = Mappa
-gameinput-trade = Commercio
 gameinput-social = Social
 gameinput-sit = Sedersi
 gameinput-settings = Impostazioni

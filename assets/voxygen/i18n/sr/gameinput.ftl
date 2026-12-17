@@ -33,7 +33,6 @@ gameinput-chat = Причаоница
 gameinput-command = Команда
 gameinput-escape = Откажи
 gameinput-map = Мапа
-gameinput-trade = Трампа
 gameinput-social = Социјала
 gameinput-sit = Седни
 gameinput-settings = Подешавања

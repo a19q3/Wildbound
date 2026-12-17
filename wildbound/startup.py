@@ -80,6 +80,23 @@ def sample(args, env):
     return result
 
 
+def configure_dedicated(root, env, dsn):
+    """Prepare a fresh local campaign and ephemeral ports under WILDBOUND_USERDATA."""
+    env.update(ORUN_DATABASE=dsn,
+               ORUN_CAMPAIGN="sample_" + uuid4().hex,
+               ORUN_HOST_ID=str(uuid4()))
+    config = root / "server/server_config"
+    config.mkdir(parents=True)
+    (config / "settings.ron").write_text(
+        '(orun:true, gameserver_protocols:[Tcp(address:"127.0.0.1:0")],'
+        'max_players:4,'
+        'max_view_distance:Some(8))'
+    )
+    cli = root / "server-cli"
+    cli.mkdir()
+    (cli / "settings.ron").write_text('(web_address:"127.0.0.1:0")')
+
+
 def collect(mode, args, base):
     trials = {"cold": [], "warm": []}
     for _ in range(5):
@@ -88,19 +105,7 @@ def collect(mode, args, base):
             if mode == "solo_fixture":
                 env["ORUN_STARTUP_FIXTURE"] = str(uuid4())
             else:
-                env.update(ORUN_DATABASE=env["ORUN_TEST_DATABASE"],
-                           ORUN_CAMPAIGN="sample_" + uuid4().hex,
-                           ORUN_HOST_ID=str(uuid4()))
-                config = Path(tmp) / "server/server_config"
-                config.mkdir(parents=True)
-                (config / "settings.ron").write_text(
-                    '(orun:true, gameserver_protocols:[Tcp(address:"127.0.0.1:0")],'
-                    'query_address:None, auth_server_address:None, max_players:4,'
-                    'max_view_distance:Some(8))'
-                )
-                cli = Path(tmp) / "server-cli"
-                cli.mkdir()
-                (cli / "settings.ron").write_text('(web_address:"127.0.0.1:0")')
+                configure_dedicated(Path(tmp), env, env["ORUN_TEST_DATABASE"])
             for cache, rows in trials.items():
                 row = sample(args, env)
                 if row["cache_loaded"] != int(cache == "warm"):

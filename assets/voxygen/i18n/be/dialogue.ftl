@@ -11,24 +11,11 @@ dialogue-question-where-ship-going =
 dialogue-question-self =
     .a0 = Хто ты?
     .a1 = Раскажы пра сябе
-dialogue-question-hire =
-    .a0 = Магу я цябе наняць?
-    .a1 = У мяне ёсьць праца для цябе.
 dialogue-question-sentiment =
     .a0 = Як ты ставішся да...
     .a1 = Што ты думаеш пра...
 dialogue-cancel_hire = Я хачу спыніць наймаць цябе.
 dialogue-me = Я
-dialogue-buy_hire_days =
-    .day = Дзень
-    .week = Тыдзень
-    .unknown =
-        { $days ->
-            [one] { $days } дзень
-            [few] { $days } дні
-            [many] { $days } дзён
-           *[other] { $days } дзён
-        }
 dialogue-cancel_interaction = Я перадумаў.
 dialogue-question-directions = Можаш паказаць дарогу?
 dialogue-direction-tavern = Мясцовая карчма
@@ -36,12 +23,6 @@ dialogue-direction-plaza = Найбліжэйшая гарадская плош�
 dialogue-direction-workshop = Майстэрня
 dialogue-direction-airship_dock = Док для дырыжабляў
 dialogue-direction-actor = Дзе { $name }?
-dialogue-question-quest_req =
-    .a0 = Ці ёсць у цябе праца для мяне ?
-    .a1 = Ці ёсць якія-небудзь вакансіі?
-dialogue-question-quest-escort-where = Куды мы ідзём?
-dialogue-question-quest-slay-where = Дзе { TAIL($body) }?
-dialogue-question-quest-slay-claim = Пачвара забітая!
 dialogue-play_game = Давай пагуляем
 dialogue-game-what_game =
     .a0 = Якую гульню ты хочаш пагуляць?

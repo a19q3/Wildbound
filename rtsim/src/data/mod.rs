@@ -3,7 +3,6 @@ pub mod airship;
 pub mod architect;
 pub mod faction;
 pub mod nature;
-pub mod quest;
 pub mod report;
 pub mod sentiment;
 pub mod site;
@@ -12,7 +11,6 @@ pub use self::{
     actor::{Actor, Actors},
     faction::{Faction, FactionId, Factions},
     nature::Nature,
-    quest::Quests,
     report::{Report, ReportId, ReportKind, Reports},
     sentiment::{Sentiment, Sentiments},
     site::{Site, SiteId, Sites},
@@ -53,8 +51,6 @@ pub struct Data {
     pub reports: Reports,
     #[serde(default)]
     pub architect: Architect,
-    #[serde(default)]
-    pub quests: Quests,
 
     #[serde(default)]
     pub tick: u64,
@@ -111,12 +107,6 @@ impl Data {
     pub fn write_to<W: Write>(&self, mut writer: W) -> Result<(), WriteError> {
         rmp_serde::encode::write_named(&mut writer, self)
     }
-
-    /// Perform whatever initial preparation is required for rtsim data to be
-    /// ready for simulation.
-    ///
-    /// This might include populating caches, normalising data, etc.
-    pub fn prepare(&mut self) { self.quests.prepare(); }
 }
 
 fn rugged_ser_enum_map<

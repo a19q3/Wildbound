@@ -1,15 +1,14 @@
 use std::{f32::consts::PI, ops::Mul};
 
-use common::{comp::loot_owner::ONWERSHIP_TIMEOUT_FAST, rtsim::DialogueKind};
+use common::comp::loot_owner::ONWERSHIP_TIMEOUT_FAST;
 use common_state::{BlockChange, ScheduledBlockChange};
 use specs::{DispatcherBuilder, Join, ReadExpect, ReadStorage, WriteExpect, WriteStorage};
-use tracing::error;
 use vek::*;
 
 use common::{
-    assets::{AssetCombined, AssetHandle, Ron},
+    assets::{AssetExt, AssetHandle, Ron},
     comp::{
-        self, InventoryUpdateEvent,
+        self,
         agent::{AgentEvent, Sound, SoundKind},
         inventory::slot::EquipSlot,
         item::{MaterialStatManifest, flatten_counted_items},
@@ -133,25 +132,11 @@ impl ServerEvent for DialogueEvent {
         ReadStorage<'a, Client>,
         ReadStorage<'a, common::rtsim::ActorId>,
         WriteStorage<'a, comp::Agent>,
-        WriteStorage<'a, comp::Inventory>,
-        ReadExpect<'a, AbilityMap>,
-        ReadExpect<'a, MaterialStatManifest>,
-        WriteStorage<'a, comp::InventoryUpdateBuffer>,
     );
 
     fn handle(
         events: impl ExactSizeIterator<Item = Self>,
-        (
-            uids,
-            positions,
-            clients,
-            actors,
-            mut agents,
-            mut inventories,
-            ability_map,
-            msm,
-            mut inventory_update_buffers,
-        ): Self::SystemData<'_>,
+        (uids, positions, clients, actors, mut agents): Self::SystemData<'_>,
     ) {
         for DialogueEvent(sender, target, dialogue) in events {
             // Both have to be actors to perform dialogs.
@@ -176,49 +161,6 @@ impl ServerEvent for DialogueEvent {
                 });
 
             if within_range && let Some(sender_uid) = uids.get(sender) {
-                // Perform item transfer, if required
-                let given_item = match &dialogue.kind {
-                    DialogueKind::Start
-                    | DialogueKind::End
-                    | DialogueKind::Question { .. }
-                    | DialogueKind::Marker { .. }
-                    | DialogueKind::Ack { .. } => None,
-                    DialogueKind::Statement { given_item, .. } => given_item.as_ref(),
-                    DialogueKind::Response { response, .. } => response.given_item.as_ref(),
-                };
-                // If the response requires an item to be given, perform exchange (or exit)
-                if let Some((item_def, amount)) = given_item {
-                    // Check that the target's inventory has enough space for the item
-                    if let Some(target_inv) = inventories.get(target)
-                        && target_inv.has_space_for(item_def, *amount)
-                        // Check that the sender has enough of the item
-                        && let Some(mut sender_inv) = inventories.get_mut(sender)
-                        && sender_inv.item_count(item_def) >= *amount as u64
-                        // First, remove the item from the sender's inventory
-                        && let Some(items) = sender_inv.remove_item_amount(item_def, *amount, &ability_map, &msm)
-                        && let Some(mut target_inv) = inventories.get_mut(target)
-                    {
-                        for item in items {
-                            let item_event = InventoryUpdateEvent::Collected(
-                                item.frontend_item(&ability_map, &msm),
-                            );
-                            // Push the items to the target's inventory
-                            if target_inv.push(item).is_err() {
-                                error!(
-                                    "Failed to insert dialogue given item despite target \
-                                     inventory claiming to have space, dropping remaining items..."
-                                );
-                                break;
-                            } else if let Some(buf) = inventory_update_buffers.get_mut(target) {
-                                buf.push(item_event);
-                            }
-                        }
-                    } else {
-                        // TODO: Respond with error message on failure?
-                        continue;
-                    }
-                }
-
                 let dialogue = dialogue.into_validated_unchecked();
 
                 if let Some(agent) = agents.get_mut(target) {
@@ -276,7 +218,7 @@ impl ServerEvent for SetPetStayEvent {
 
 lazy_static! {
     static ref RESOURCE_EXPERIENCE_MANIFEST: AssetHandle<Ron<HashMap<String, u32>>> =
-        Ron::load_expect_combined_static("server.manifests.resource_experience_manifest");
+        Ron::load_expect("server.manifests.resource_experience_manifest");
 }
 
 impl ServerEvent for MineBlockEvent {

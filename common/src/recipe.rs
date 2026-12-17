@@ -1,8 +1,5 @@
 use crate::{
-    assets::{
-        self, Asset, AssetCache, AssetExt, AssetHandle, BoxedError, CacheCombined, Ron,
-        SharedString,
-    },
+    assets::{self, Asset, AssetCache, AssetExt, AssetHandle, BoxedError, Ron, SharedString},
     comp::{
         Inventory, Item,
         inventory::slot::InvSlotId,
@@ -515,7 +512,7 @@ impl Asset for RecipeBookManifest {
         }
 
         let raw = cache
-            .load_and_combine::<Ron<HashMap<String, RawRecipe>>>(specifier)?
+            .load::<Ron<HashMap<String, RawRecipe>>>(specifier)?
             .cloned()
             .into_inner();
 
@@ -860,7 +857,7 @@ impl Asset for ComponentRecipeBook {
         }
 
         let raw = cache
-            .load_and_combine::<Ron<Vec<RawComponentRecipe>>>(specifier)?
+            .load::<Ron<Vec<RawComponentRecipe>>>(specifier)?
             .cloned()
             .into_inner();
 

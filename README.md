@@ -19,7 +19,7 @@ cargo test --locked -p wildbound-client --lib
 cargo test --locked -p wildbound-world --lib
 createdb wildbound_test_orun
 ORUN_TEST_DATABASE='host=/var/run/postgresql dbname=wildbound_test_orun' \
-  cargo test --locked -p wildbound-server --lib -- orun:: events::trade:: rtsim::tick:: --include-ignored --nocapture
+  cargo test --locked -p wildbound-server --lib -- orun:: rtsim::tick:: --include-ignored --nocapture
 cd signin
 npm ci
 npm run build
@@ -39,9 +39,24 @@ Run `./wildbound/play ecology` for the interactive pulse record. With X11 and Vu
 
 ### Check product features
 
-`wildbound/features.py` records the resolved default and publish graphs in `target/orun-evidence/features/`. It checks for the desktop and dedicated binaries, the embedded server, WorldSim and RTSim. Public queries stay disabled in the room configuration. The shared query protocol and metrics types are still linked.
+`wildbound/features.py` records the resolved default and publish graphs in `target/orun-evidence/features/`. It checks for the desktop and dedicated binaries, the embedded server, WorldSim and RTSim. Both graphs exclude the public server query protocol, Discord and the Wasmtime plugin runtime.
 
-The developer build also produces `keeper_account`. Use `--features bin_img_export` for the Voxygen image exporter, `bin_cmd_doc_gen` for command documentation, and `bin_bot` for the client chat example. Hot reload and egui require their explicit development features. The regular developer build retains F3 diagnostics. The release profile hides debug and hitbox controls.
+The developer build also produces `keeper_account`. Use `--features bin_img_export` for the Voxygen image exporter and `bin_cmd_doc_gen` for command documentation. Hot reload and egui require their explicit development features. The regular developer build retains F3 diagnostics. The release profile hides debug and hitbox controls.
+
+### Verify the asset set
+
+Run `python3 -B wildbound/assets.py` from a materialized Git LFS checkout for a file inventory. The clean installation test also needs a local disposable database, Xvfb, xauth, xdotool, ImageMagick and an X11-compatible Vulkan driver such as Mesa lavapipe.
+
+```sh
+./wildbound/play build
+cargo build --locked -p wildbound-world --example world_generate_time
+ORUN_TEST_DATABASE='host=/var/run/postgresql dbname=wildbound_test_orun' \
+  xvfb-run -a -s '-screen 0 1280x720x24' python3 -B wildbound/assets.py --smoke
+```
+
+The test runs the menu, native map and economic history, then a fresh Orun server in a temporary directory. It records SHA-256 hashes, literal references, locale manifests, Linux file opens, chunk coverage and the menu capture under `target/orun-evidence/assets/`. An unobserved file may still be selected by equipment, weather, a locale fallback or a saved character. Keep those assets until their selectors have been checked. The test does not exercise an authenticated play session.
+
+The [reference revision](wildbound/README.md) preserves the original asset tree and [upstream credits](docs/upstream/credits.ron). The development set retains the credited Vroom glider, ingots and wood log with noncommercial terms. Resolve these before commercial distribution. The development inventory is not a release clearance.
 
 ### Compare native relief
 
@@ -75,9 +90,9 @@ The example saves each dam after the first pulse. It reopens the relief and comp
 
 At D, face the ochre rock west of the sluice and press Interact on individual blocks. Sneak to backfill. The [gallery notes](wildbound/Orun.md#spring-cut-gallery) describe the two levels, the wash pocket and the native walking test. Run `./wildbound/play gallery` for a Voxygen before-and-after comparison.
 
-### Orun exchange rules
+### Room compatibility
 
-Solo and private rooms share the same server rules. A native trade request gets a reason and closes any stale exchange window. Existing offers refer to inventory slots, so declining releases them without moving or minting items. The desktop keeps old binding IDs readable and frees the key or controller button. Group invites, personal equipment, crafting and the separate campaign ledger remain available.
+Build both ends for room protocol 14. This revision removes the exchange, plugin and site-price messages. It preserves the version 6 terrain and campaign identities. Old keyboard and controller settings discard the retired trade binding. RTSim clears retired jobs when restoring named saves. Group invitations, equipment, crafting, NPC conversations and the campaign ledger remain available. The server CLI accepts a permanent player UUID for admin changes.
 
 The world profile is chosen before generation. Orun retains the native site index, routes and resource inputs. It skips the economic history that creates orders and deliveries, and loads ordinary NPC equipment without a trader stock generator. Existing background actors and their routes remain in RTSim. The native reference example checks that its own economic simulation still advances.
 
@@ -153,7 +168,7 @@ A full jug holds two units. An uphill crossing of the bare step spills one. Fit 
 
 Continue past the pool to the split ridge at Spring Cut. Use Interact by the copper board two metres east of the ridge centre. The board turns teal when the lower beds receive water. The old cut drains, opening a shorter walk back to the arch. Activate it again to reverse the diversion.
 
-Build the client and server together for room protocol 7. Use a fresh campaign for terrain version 6. Keep version 5 campaigns and pending actions with build `2325aec081`, version 4 campaigns and pending actions with build `5e600dc249`, and versions 1–3 with their original builds. There is no automatic save migration. For the same solo owner, use separate local data and a separate database for a new playtest. A campaign or protocol mismatch stops the connection before the JoyID prompt.
+Use a fresh campaign for terrain version 6. Keep version 5 campaigns and pending actions with build `2325aec081`, version 4 campaigns and pending actions with build `5e600dc249`, and versions 1–3 with their original builds. There is no automatic save migration. For the same solo owner, use separate local data and a separate database for a new playtest. A campaign or protocol mismatch stops the connection before the JoyID prompt.
 
 If the host disconnects, visitors see the remaining time in the 90-second grace period. Harvests, watering, repairs, gate changes and invitations pause. A database interruption also pauses changes. The server reconnects and checks the committed terrain and shared stock before accepting input. A server restart cannot extend the original grace deadline.
 

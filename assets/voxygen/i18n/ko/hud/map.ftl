@@ -1,5 +1,4 @@
 hud-map-map_title = 지도
-hud-map-qlog_title = 퀘스트
 hud-map-topo_map = 지형
 hud-map-difficulty = 난이도
 hud-map-towns = 마을

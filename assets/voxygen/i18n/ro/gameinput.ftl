@@ -33,7 +33,6 @@ gameinput-chat = Chat
 gameinput-command = Comandă
 gameinput-escape = Scapă
 gameinput-map = Hartă
-gameinput-trade = Negocează
 gameinput-social = Social
 gameinput-sit = Asează-te
 gameinput-settings = Setări

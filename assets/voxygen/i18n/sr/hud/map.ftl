@@ -1,5 +1,4 @@
 hud-map-map_title = Мапа
-hud-map-qlog_title = Мисија
 hud-map-topo_map = Топографски
 hud-map-difficulty = Тежина
 hud-map-towns = Градови

@@ -1,0 +1,1 @@
+hud-dialogue = Dialog

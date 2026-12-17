@@ -19,15 +19,15 @@ fn admin_role_value_parser() -> ValueParser {
 pub enum Admin {
     /// Adds an admin
     Add {
-        /// Name of the admin to whom to assign a role
-        username: String,
+        /// Permanent Wildbound player UUID
+        player_id: common::uuid::Uuid,
         /// Role to assign to the admin
         #[arg(value_parser = admin_role_value_parser())]
         role: comp::AdminRole,
     },
     Remove {
-        /// Name of the admin from whom to remove any existing roles
-        username: String,
+        /// Permanent Wildbound player UUID
+        player_id: common::uuid::Uuid,
     },
 }
 

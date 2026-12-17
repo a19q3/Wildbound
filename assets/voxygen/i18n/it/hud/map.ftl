@@ -1,5 +1,4 @@
 hud-map-map_title = Mappa
-hud-map-qlog_title = Missioni
 hud-map-topo_map = Topografica
 hud-map-difficulty = Difficoltà
 hud-map-towns = Città
@@ -42,7 +41,6 @@ hud-map-unknown = Sconosciuto
 hud-map-bridges = Ponti
 hud-map-glider_course = Percorso di Planata
 hud-map-glider_courses = Percorsi di Planata
-hud-map-quests = Missioni
 hud-map-plaza = Piazza del paese
 hud-map-workshop = Laboratorio
 hud-map-airship_dock = Porto dirigibili

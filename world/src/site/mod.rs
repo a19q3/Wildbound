@@ -232,15 +232,6 @@ impl Site {
         self.kind.is_some_and(|s| s.should_do_economic_simulation())
     }
 
-    pub fn trade_information(&self, id: Id<Site>) -> Option<common::trade::SiteInformation> {
-        self.economy
-            .as_ref()
-            .map(|econ| common::trade::SiteInformation {
-                id: id.id(),
-                unconsumed_stock: econ.get_available_stock(),
-            })
-    }
-
     pub fn radius(&self) -> f32 {
         ((self
             .tiles

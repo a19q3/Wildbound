@@ -33,7 +33,6 @@ gameinput-chat = Abrir chat
 gameinput-command = Abrir línea de comandos
 gameinput-escape = Abrir menú
 gameinput-map = Abrir mapa
-gameinput-trade = Comerciar
 gameinput-social = Social
 gameinput-sit = Sentarse
 gameinput-settings = Opciones

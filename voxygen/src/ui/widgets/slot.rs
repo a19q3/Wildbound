@@ -2,7 +2,7 @@
 use crate::{GlobalState, hud::animate_by_pulse, window::LastInput};
 use conrod_core::{
     Color, Colorable, Positionable, Sizeable, Widget, WidgetCommon, builder_methods, image,
-    input::{keyboard::ModifierKey, state::mouse},
+    input::state::mouse,
     text::font,
     widget::{self, Image, Text},
     widget_ids,
@@ -139,8 +139,6 @@ pub enum Event<K> {
     SplitDragged(K, K),
     // Right click when not dragging
     Used(K),
-    // {Shift,Ctrl}-clicked
-    Request { slot: K, auto_quantity: bool },
 }
 // Handles interactions with slots
 pub struct SlotManager<S: SumSlot> {
@@ -393,30 +391,6 @@ where
                     ManagerState::Idle
                 }
             };
-        }
-
-        // Translate ctrl-clicks to stack-requests and shift-clicks to
-        // individual-requests
-        if let Some(click) = input.clicks().left().next()
-            && !matches!(self.state, ManagerState::Dragging(_, _, _, _))
-        {
-            match click.modifiers {
-                ModifierKey::CTRL => {
-                    self.events.push(Event::Request {
-                        slot,
-                        auto_quantity: true,
-                    });
-                    self.state = ManagerState::Idle;
-                },
-                ModifierKey::SHIFT => {
-                    self.events.push(Event::Request {
-                        slot,
-                        auto_quantity: false,
-                    });
-                    self.state = ManagerState::Idle;
-                },
-                _ => {},
-            }
         }
 
         // Use on right click if not dragging

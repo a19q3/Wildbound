@@ -3,8 +3,8 @@ use super::cache::{
 };
 use common::{
     assets::{
-        self, AssetCache, AssetExt, AssetHandle, BoxedError, Concatenate, DotVox, MultiRon,
-        ReloadWatcher, SharedString,
+        self, AssetCache, AssetExt, AssetHandle, BoxedError, DotVox, ReloadWatcher, Ron,
+        SharedString,
     },
     comp::{
         arthropod::{self, BodyType as ABodyType, Species as ASpecies},
@@ -166,7 +166,7 @@ macro_rules! make_vox_spec {
     ) => {
         #[derive(Clone)]
         pub struct $Spec {
-            $( $field: AssetHandle<MultiRon<$ty>>, )*
+            $( $field: AssetHandle<Ron<$ty>>, )*
         }
 
         impl assets::Asset for $Spec {
@@ -200,13 +200,6 @@ macro_rules! make_vox_spec {
             }
         }
     }
-}
-macro_rules! impl_concatenate_for_wrapper {
-    ($name:ty) => {
-        impl Concatenate for $name {
-            fn concatenate(self, b: Self) -> Self { Self(self.0.concatenate(b.0)) }
-        }
-    };
 }
 
 // All offsets should be relative to an initial origin that doesn't change when
@@ -296,10 +289,6 @@ impl HumColorSpec {
             .into()
         })
     }
-}
-
-impl Concatenate for HumColorSpec {
-    fn concatenate(self, _b: Self) -> Self { todo!("Can't concatenate HumColorSpec") }
 }
 
 // All reliant on humanoid::Species and humanoid::BodyType
@@ -420,7 +409,6 @@ impl HumHeadSpec {
         )
     }
 }
-impl_concatenate_for_wrapper!(HumHeadSpec);
 
 // Armor aspects should be in the same order, top to bottom.
 // These seem overly split up, but wanted to keep the armor seperated
@@ -433,50 +421,41 @@ where
     default: S,
     map: HashMap<K, S>,
 }
-impl<K: Hash + Eq, S> Concatenate for ArmorVoxSpecMap<K, S> {
-    fn concatenate(self, b: Self) -> Self {
-        Self {
-            default: self.default,
-            map: self.map.concatenate(b.map),
-        }
-    }
-}
 #[derive(Deserialize)]
 struct HumArmorShoulderSpec(ArmorVoxSpecMap<String, SidedArmorVoxSpec>);
-impl_concatenate_for_wrapper!(HumArmorShoulderSpec);
+
 #[derive(Deserialize)]
 struct HumArmorChestSpec(ArmorVoxSpecMap<String, ArmorVoxSpec>);
-impl_concatenate_for_wrapper!(HumArmorChestSpec);
+
 #[derive(Deserialize)]
 struct HumArmorHandSpec(ArmorVoxSpecMap<String, SidedArmorVoxSpec>);
-impl_concatenate_for_wrapper!(HumArmorHandSpec);
+
 #[derive(Deserialize)]
 struct HumArmorBeltSpec(ArmorVoxSpecMap<String, ArmorVoxSpec>);
-impl_concatenate_for_wrapper!(HumArmorBeltSpec);
+
 #[derive(Deserialize)]
 struct HumArmorBackSpec(ArmorVoxSpecMap<String, ArmorVoxSpec>);
-impl_concatenate_for_wrapper!(HumArmorBackSpec);
+
 #[derive(Deserialize)]
 struct HumArmorPantsSpec(ArmorVoxSpecMap<String, ArmorVoxSpec>);
-impl_concatenate_for_wrapper!(HumArmorPantsSpec);
+
 #[derive(Deserialize)]
 struct HumArmorFootSpec(ArmorVoxSpecMap<String, ArmorVoxSpec>);
-impl_concatenate_for_wrapper!(HumArmorFootSpec);
+
 #[derive(Deserialize)]
 struct HumMainWeaponSpec(HashMap<ToolKey, ArmorVoxSpec>);
-impl_concatenate_for_wrapper!(HumMainWeaponSpec);
+
 #[derive(Deserialize)]
 struct HumArmorLanternSpec(ArmorVoxSpecMap<String, ArmorVoxSpec>);
-impl_concatenate_for_wrapper!(HumArmorLanternSpec);
+
 #[derive(Deserialize)]
 struct HumArmorGliderSpec(ArmorVoxSpecMap<String, ArmorVoxSpec>);
-impl_concatenate_for_wrapper!(HumArmorGliderSpec);
+
 #[derive(Deserialize)]
 struct HumArmorHeadSpec(ArmorVoxSpecMap<(Species, BodyType, String), ArmorVoxSpec>);
-impl_concatenate_for_wrapper!(HumArmorHeadSpec);
+
 #[derive(Deserialize)]
 struct HumArmorTabardSpec(ArmorVoxSpecMap<String, ArmorVoxSpec>);
-impl_concatenate_for_wrapper!(HumArmorTabardSpec);
 
 make_vox_spec!(
     Body,
@@ -1131,7 +1110,6 @@ fn mesh_hold() -> BoneMeshes {
 //////
 #[derive(Deserialize)]
 struct QuadrupedSmallCentralSpec(HashMap<(QSSpecies, QSBodyType), SidedQSCentralVoxSpec>);
-impl_concatenate_for_wrapper!(QuadrupedSmallCentralSpec);
 
 #[derive(Deserialize, Default)]
 #[serde(default)]
@@ -1150,7 +1128,6 @@ struct QuadrupedSmallCentralSubSpec {
 
 #[derive(Deserialize)]
 struct QuadrupedSmallLateralSpec(HashMap<(QSSpecies, QSBodyType), SidedQSLateralVoxSpec>);
-impl_concatenate_for_wrapper!(QuadrupedSmallLateralSpec);
 
 #[derive(Deserialize, Default)]
 #[serde(default)]
@@ -1364,7 +1341,6 @@ impl QuadrupedSmallLateralSpec {
 //////
 #[derive(Deserialize)]
 struct QuadrupedMediumCentralSpec(HashMap<(QMSpecies, QMBodyType), SidedQMCentralVoxSpec>);
-impl_concatenate_for_wrapper!(QuadrupedMediumCentralSpec);
 
 #[derive(Deserialize, Default)]
 #[serde(default)]
@@ -1387,7 +1363,6 @@ struct QuadrupedMediumCentralSubSpec {
 
 #[derive(Deserialize)]
 struct QuadrupedMediumLateralSpec(HashMap<(QMSpecies, QMBodyType), SidedQMLateralVoxSpec>);
-impl_concatenate_for_wrapper!(QuadrupedMediumLateralSpec);
 
 #[derive(Deserialize, Default)]
 #[serde(default)]
@@ -1764,7 +1739,6 @@ impl QuadrupedMediumLateralSpec {
 //////
 #[derive(Deserialize)]
 struct BirdMediumCentralSpec(HashMap<(BMSpecies, BMBodyType), SidedBMCentralVoxSpec>);
-impl_concatenate_for_wrapper!(BirdMediumCentralSpec);
 
 #[derive(Deserialize, Default)]
 #[serde(default)]
@@ -1783,7 +1757,6 @@ struct BirdMediumCentralSubSpec {
 
 #[derive(Deserialize)]
 struct BirdMediumLateralSpec(HashMap<(BMSpecies, BMBodyType), SidedBMLateralVoxSpec>);
-impl_concatenate_for_wrapper!(BirdMediumLateralSpec);
 
 #[derive(Deserialize, Default)]
 #[serde(default)]
@@ -2040,7 +2013,6 @@ impl BirdMediumLateralSpec {
 //////
 #[derive(Deserialize)]
 struct TheropodCentralSpec(HashMap<(TSpecies, TBodyType), SidedTCentralVoxSpec>);
-impl_concatenate_for_wrapper!(TheropodCentralSpec);
 
 #[derive(Deserialize, Default)]
 #[serde(default)]
@@ -2062,7 +2034,6 @@ struct TheropodCentralSubSpec {
 }
 #[derive(Deserialize)]
 struct TheropodLateralSpec(HashMap<(TSpecies, TBodyType), SidedTLateralVoxSpec>);
-impl_concatenate_for_wrapper!(TheropodLateralSpec);
 
 #[derive(Deserialize, Default)]
 #[serde(default)]
@@ -2393,7 +2364,6 @@ impl TheropodLateralSpec {
 //////
 #[derive(Deserialize)]
 struct ArthropodCentralSpec(HashMap<(ASpecies, ABodyType), SidedACentralVoxSpec>);
-impl_concatenate_for_wrapper!(ArthropodCentralSpec);
 
 #[derive(Deserialize, Default)]
 #[serde(default)]
@@ -2410,7 +2380,6 @@ struct ArthropodCentralSubSpec {
 }
 #[derive(Deserialize)]
 struct ArthropodLateralSpec(HashMap<(ASpecies, ABodyType), SidedALateralVoxSpec>);
-impl_concatenate_for_wrapper!(ArthropodLateralSpec);
 
 #[derive(Deserialize, Default)]
 #[serde(default)]
@@ -2825,7 +2794,6 @@ impl ArthropodLateralSpec {
 //////
 #[derive(Deserialize)]
 struct CrustaceanCentralSpec(HashMap<(CSpecies, CBodyType), CrustCentralVoxSpec>);
-impl_concatenate_for_wrapper!(CrustaceanCentralSpec);
 
 #[derive(Deserialize, Default)]
 #[serde(default)]
@@ -2844,7 +2812,6 @@ struct CrustaceanCentralSubSpec {
 }
 #[derive(Deserialize)]
 struct CrustaceanLateralSpec(HashMap<(CSpecies, CBodyType), CrustLateralVoxSpec>);
-impl_concatenate_for_wrapper!(CrustaceanLateralSpec);
 
 #[derive(Deserialize, Default)]
 #[serde(default)]
@@ -3273,7 +3240,6 @@ impl CrustaceanLateralSpec {
 
 #[derive(Deserialize)]
 struct FishMediumCentralSpec(HashMap<(FMSpecies, FMBodyType), SidedFMCentralVoxSpec>);
-impl_concatenate_for_wrapper!(FishMediumCentralSpec);
 
 #[derive(Deserialize, Default)]
 #[serde(default)]
@@ -3295,7 +3261,6 @@ struct FishMediumCentralSubSpec {
 
 #[derive(Deserialize)]
 struct FishMediumLateralSpec(HashMap<(FMSpecies, FMBodyType), SidedFMLateralVoxSpec>);
-impl_concatenate_for_wrapper!(FishMediumLateralSpec);
 
 #[derive(Deserialize, Default)]
 #[serde(default)]
@@ -3495,7 +3460,6 @@ impl FishMediumLateralSpec {
 //////
 #[derive(Deserialize)]
 struct FishSmallCentralSpec(HashMap<(FSSpecies, FSBodyType), SidedFSCentralVoxSpec>);
-impl_concatenate_for_wrapper!(FishSmallCentralSpec);
 
 #[derive(Deserialize, Default)]
 #[serde(default)]
@@ -3514,7 +3478,6 @@ struct FishSmallCentralSubSpec {
 
 #[derive(Deserialize)]
 struct FishSmallLateralSpec(HashMap<(FSSpecies, FSBodyType), SidedFSLateralVoxSpec>);
-impl_concatenate_for_wrapper!(FishSmallLateralSpec);
 
 #[derive(Deserialize, Default)]
 #[serde(default)]
@@ -3656,25 +3619,25 @@ impl FishSmallLateralSpec {
 
 #[derive(Deserialize)]
 struct BipedSmallWeaponSpec(HashMap<ToolKey, ArmorVoxSpec>);
-impl_concatenate_for_wrapper!(BipedSmallWeaponSpec);
+
 #[derive(Deserialize)]
 struct BipedSmallArmorHeadSpec(ArmorVoxSpecMap<String, ArmorVoxSpec>);
-impl_concatenate_for_wrapper!(BipedSmallArmorHeadSpec);
+
 #[derive(Deserialize)]
 struct BipedSmallArmorHandSpec(ArmorVoxSpecMap<String, SidedArmorVoxSpec>);
-impl_concatenate_for_wrapper!(BipedSmallArmorHandSpec);
+
 #[derive(Deserialize)]
 struct BipedSmallArmorFootSpec(ArmorVoxSpecMap<String, SidedArmorVoxSpec>);
-impl_concatenate_for_wrapper!(BipedSmallArmorFootSpec);
+
 #[derive(Deserialize)]
 struct BipedSmallArmorChestSpec(ArmorVoxSpecMap<String, ArmorVoxSpec>);
-impl_concatenate_for_wrapper!(BipedSmallArmorChestSpec);
+
 #[derive(Deserialize)]
 struct BipedSmallArmorPantsSpec(ArmorVoxSpecMap<String, ArmorVoxSpec>);
-impl_concatenate_for_wrapper!(BipedSmallArmorPantsSpec);
+
 #[derive(Deserialize)]
 struct BipedSmallArmorTailSpec(ArmorVoxSpecMap<String, ArmorVoxSpec>);
-impl_concatenate_for_wrapper!(BipedSmallArmorTailSpec);
+
 make_vox_spec!(
     biped_small::Body,
     struct BipedSmallSpec {
@@ -3925,7 +3888,6 @@ impl BipedSmallWeaponSpec {
 //////
 #[derive(Deserialize)]
 struct DragonCentralSpec(HashMap<(DSpecies, DBodyType), SidedDCentralVoxSpec>);
-impl_concatenate_for_wrapper!(DragonCentralSpec);
 
 #[derive(Deserialize, Default)]
 #[serde(default)]
@@ -3948,7 +3910,6 @@ struct DragonCentralSubSpec {
 
 #[derive(Deserialize)]
 struct DragonLateralSpec(HashMap<(DSpecies, DBodyType), SidedDLateralVoxSpec>);
-impl_concatenate_for_wrapper!(DragonLateralSpec);
 
 #[derive(Deserialize, Default)]
 #[serde(default)]
@@ -4323,7 +4284,6 @@ impl DragonLateralSpec {
 //////
 #[derive(Deserialize)]
 struct BirdLargeCentralSpec(HashMap<(BLASpecies, BLABodyType), SidedBLACentralVoxSpec>);
-impl_concatenate_for_wrapper!(BirdLargeCentralSpec);
 
 #[derive(Deserialize, Default)]
 #[serde(default)]
@@ -4346,7 +4306,6 @@ struct BirdLargeCentralSubSpec {
 
 #[derive(Deserialize)]
 struct BirdLargeLateralSpec(HashMap<(BLASpecies, BLABodyType), SidedBLALateralVoxSpec>);
-impl_concatenate_for_wrapper!(BirdLargeLateralSpec);
 
 #[derive(Deserialize, Default)]
 #[serde(default)]
@@ -4762,7 +4721,6 @@ impl BirdLargeLateralSpec {
 //////
 #[derive(Deserialize)]
 struct BipedLargeCentralSpec(HashMap<(BLSpecies, BLBodyType), SidedBLCentralVoxSpec>);
-impl_concatenate_for_wrapper!(BipedLargeCentralSpec);
 
 #[derive(Deserialize, Default)]
 #[serde(default)]
@@ -4783,7 +4741,6 @@ struct BipedLargeCentralSubSpec {
 
 #[derive(Deserialize)]
 struct BipedLargeLateralSpec(HashMap<(BLSpecies, BLBodyType), SidedBLLateralVoxSpec>);
-impl_concatenate_for_wrapper!(BipedLargeLateralSpec);
 
 #[derive(Deserialize, Default)]
 #[serde(default)]
@@ -4808,11 +4765,9 @@ struct BipedLargeLateralSubSpec {
 
 #[derive(Deserialize)]
 struct BipedLargeMainSpec(HashMap<ToolKey, ArmorVoxSpec>);
-impl_concatenate_for_wrapper!(BipedLargeMainSpec);
 
 #[derive(Deserialize)]
 struct BipedLargeSecondSpec(HashMap<ToolKey, ArmorVoxSpec>);
-impl_concatenate_for_wrapper!(BipedLargeSecondSpec);
 
 make_vox_spec!(
     biped_large::Body,
@@ -5203,7 +5158,6 @@ impl BipedLargeSecondSpec {
 //////
 #[derive(Deserialize)]
 struct GolemCentralSpec(HashMap<(GSpecies, GBodyType), SidedGCentralVoxSpec>);
-impl_concatenate_for_wrapper!(GolemCentralSpec);
 
 #[derive(Deserialize, Default)]
 #[serde(default)]
@@ -5224,7 +5178,6 @@ struct GolemCentralSubSpec {
 
 #[derive(Deserialize)]
 struct GolemLateralSpec(HashMap<(GSpecies, GBodyType), SidedGLateralVoxSpec>);
-impl_concatenate_for_wrapper!(GolemLateralSpec);
 
 #[derive(Deserialize, Default)]
 #[serde(default)]
@@ -5536,7 +5489,6 @@ impl GolemLateralSpec {
 //////
 #[derive(Deserialize)]
 struct QuadrupedLowCentralSpec(HashMap<(QLSpecies, QLBodyType), SidedQLCentralVoxSpec>);
-impl_concatenate_for_wrapper!(QuadrupedLowCentralSpec);
 
 #[derive(Deserialize, Default)]
 #[serde(default)]
@@ -5559,7 +5511,6 @@ struct QuadrupedLowCentralSubSpec {
 
 #[derive(Deserialize)]
 struct QuadrupedLowLateralSpec(HashMap<(QLSpecies, QLBodyType), SidedQLLateralVoxSpec>);
-impl_concatenate_for_wrapper!(QuadrupedLowLateralSpec);
 
 #[derive(Deserialize, Default)]
 #[serde(default)]
@@ -6060,7 +6011,6 @@ impl ObjectCentralSpec {
         (central, Vec3::from(spec.bone1.offset))
     }
 }
-impl_concatenate_for_wrapper!(ObjectCentralSpec);
 
 struct ModelWithOptionalIndex(String, u32);
 
@@ -6098,7 +6048,6 @@ impl<'de> Deserialize<'de> for ModelWithOptionalIndex {
 
 #[derive(Deserialize)]
 struct ItemCentralSpec(HashMap<ItemKey, ModelWithOptionalIndex>);
-impl_concatenate_for_wrapper!(ItemCentralSpec);
 
 make_vox_spec!(
     body::item::Body,
@@ -6269,78 +6218,5 @@ impl BodySpec for ship::Body {
             None,
             None,
         ]
-    }
-}
-
-#[cfg(feature = "plugins")]
-mod plugin {
-    use super::assets::{
-        self, AssetCache, AssetExt, AssetHandle, BoxedError, Concatenate, MultiRon, SharedString,
-    };
-    use hashbrown::HashMap;
-    use serde::Deserialize;
-
-    #[derive(Debug, Deserialize, Default, Clone, Copy)]
-    pub enum Orientation {
-        #[default]
-        Normal,
-        Mirror,
-    }
-
-    #[derive(Debug, Deserialize, Clone)]
-    pub struct BoneMesh {
-        pub model: String,
-        pub offset: [f32; 3],
-        #[serde(default)]
-        pub model_index: u16,
-        #[serde(default)]
-        pub transform: Orientation,
-    }
-
-    #[derive(Deserialize, Clone)]
-    pub struct PluginBoneSpec(pub(super) HashMap<String, Vec<BoneMesh>>);
-
-    impl assets::Asset for PluginBoneSpec {
-        fn load(_cache: &AssetCache, _: &SharedString) -> Result<Self, BoxedError> {
-            let data: AssetHandle<MultiRon<PluginBoneSpec>> =
-                AssetExt::load("voxygen.voxel.plugin_body_manifest")?;
-            Ok(data.read().0.clone())
-        }
-    }
-
-    impl_concatenate_for_wrapper!(PluginBoneSpec);
-}
-
-#[cfg(feature = "plugins")]
-impl BodySpec for common::comp::plugin::Body {
-    type BoneMesh = BoneMeshes;
-    type Extra = ();
-    type Manifests = AssetHandle<Self::Spec>;
-    type ModelEntryFuture<const N: usize> = FigureModelEntryFuture<N>;
-    type Spec = plugin::PluginBoneSpec;
-
-    fn load_spec() -> Result<Self::Manifests, assets::Error> { Self::Spec::load("") }
-
-    fn reload_watcher(manifests: &Self::Manifests) -> ReloadWatcher { manifests.reload_watcher() }
-
-    fn bone_meshes(
-        key: &FigureKey<Self>,
-        manifests: &Self::Manifests,
-        _extra: Self::Extra,
-    ) -> [Option<BoneMeshes>; anim::MAX_BONE_COUNT] {
-        let mut result = std::array::from_fn(|_| None);
-        if let Some(bones) = manifests.read().0.get(&key.body.id()) {
-            for (mesh, result) in bones.iter().zip(result.iter_mut()) {
-                *result = Some((
-                    graceful_load_segment_flipped(
-                        &mesh.model,
-                        matches!(mesh.transform, plugin::Orientation::Mirror),
-                        mesh.model_index.into(),
-                    ),
-                    mesh.offset.into(),
-                ));
-            }
-        }
-        result
     }
 }

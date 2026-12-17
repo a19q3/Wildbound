@@ -1,5 +1,4 @@
 hud-map-map_title = Map
-hud-map-qlog_title = Quests
 hud-map-topo_map = Topographic
 hud-map-difficulty = Difficulty
 hud-map-unknown = Unknown
@@ -20,7 +19,6 @@ hud-map-bridges = Bridges
 hud-map-glider_course = Glider Course
 hud-map-glider_courses = Glider Courses
 hud-map-dungeon = Dungeon
-hud-map-quests = Quests
 hud-map-df_mine = Mine
 hud-map-plaza = Town square
 hud-map-workshop = Workshop

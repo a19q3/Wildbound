@@ -1131,7 +1131,6 @@ impl Widget for Crafting<'_> {
                             .with_item_tooltip(
                                 self.item_tooltip_manager,
                                 core::iter::once(item as &dyn ItemDesc),
-                                &None,
                                 &item_tooltip,
                             )
                             .set(state.ids.craft_slots[0], ui);
@@ -1219,7 +1218,6 @@ impl Widget for Crafting<'_> {
                             .with_item_tooltip(
                                 self.item_tooltip_manager,
                                 core::iter::once(item as &dyn ItemDesc),
-                                &None,
                                 &item_tooltip,
                             )
                             .set(state.ids.craft_slots[1], ui);
@@ -1396,7 +1394,6 @@ impl Widget for Crafting<'_> {
                         .with_item_tooltip(
                             self.item_tooltip_manager,
                             core::iter::once(&output_item as &dyn ItemDesc),
-                            &None,
                             &item_tooltip,
                         )
                         .set(state.ids.output_img, ui);
@@ -1455,7 +1452,6 @@ impl Widget for Crafting<'_> {
                     .with_item_tooltip(
                         self.item_tooltip_manager,
                         core::iter::once(&*recipe.output.0 as &dyn ItemDesc),
-                        &None,
                         &item_tooltip,
                     )
                     .set(state.ids.output_img, ui);
@@ -1563,7 +1559,6 @@ impl Widget for Crafting<'_> {
                             .with_item_tooltip(
                                 self.item_tooltip_manager,
                                 core::iter::once(item as &dyn ItemDesc),
-                                &None,
                                 &item_tooltip,
                             )
                             .set(state.ids.craft_slots[0], ui);
@@ -2126,7 +2121,6 @@ impl Widget for Crafting<'_> {
                         .with_item_tooltip(
                             self.item_tooltip_manager,
                             core::iter::once(&*item_def as &dyn ItemDesc),
-                            &None,
                             &item_tooltip,
                         )
                         .set(state.ids.ingredient_btn[i], ui)
@@ -2157,7 +2151,6 @@ impl Widget for Crafting<'_> {
                     .with_item_tooltip(
                         self.item_tooltip_manager,
                         core::iter::once(&*item_def as &dyn ItemDesc),
-                        &None,
                         &item_tooltip,
                     )
                     .set(state.ids.ingredient_img[i], ui);

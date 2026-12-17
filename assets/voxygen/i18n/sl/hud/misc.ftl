@@ -1,11 +1,7 @@
 hud-show_tips = Pokaži namige
-hud-quests = Naloge
 hud-waypoint_saved = Kažipot shranjen
 hud-inventory_full = Inventar je poln
 hud-press_key_to_show_debug_info_fmt = Razhroščevalske informacije prikažeš s pritiskom na { $key }
-hud-tutorial_btn = Učna ura
-hud-tutorial_click_here = Pritisni [ { $key } ], da odkleneš kazalec miške in klikneš na ta gumb!
-hud-tutorial_elements = Sestavljanje
 hud-spell = Uroki
 hud-diary = Dnevnik
 hud-activate = Sproži
@@ -23,7 +19,6 @@ hud-mine-needs_unhandled_case = Zahteva ???
 hud-talk = Govori
 hud-help = Pomagaj
 hud-pet = Pobožaj
-hud-trade = Trguj
 hud-mount = Zajahaj
 hud-follow = Sledi
 hud-stay = Ostani
@@ -110,19 +105,6 @@ hud-press_key_to_respawn = Pritisni { $key }, da se pojaviš ob zadnjem obiskane
 hud-press_key_to_give_up = Pritisni in drži { $key }, da se vdaš in umreš.
 hud-press_key_to_return_to_char_menu = Pritisni { $key }, da se vrneš na meni za like.
 hud-downed_recieving_help = Pomoč prihaja.
-hud-temp_quest_headline = Pozdravljen_a, popotnik_ca!
-hud-temp_quest_text =
-    Svojo pustolovščino lahko pričneš tako, da se razgledaš po vasi in si nabereš potrebščin.
-
-    Vzameš lahko karkoli, kar ti bo koristilo na tvojem popotovanju!
-
-    Na spodnji desni strani zaslona najdeš svojo torbo, sestavljalni meni in zemljevid.
-
-    Na sestavljalnih postajah lahko ustvariš oklep, orožja, hrano in še marsikaj drugega!
-
-    Iz kožuha divjih živali okoli vasice si lahko ustvariš zaščito pred nevarnostmi, ki prežijo tam zunaj.
-
-    Kadar boš nared, lahko opraviš katerega od številnih izzivov, označenih na svojem zemljevidu, in tako dobiš še boljšo opremo!
 hud-free_look_indicator =
     { $toggle ->
         [0] V prostem pogledu. Pritisni { $key }, da ga izklopiš.
@@ -137,4 +119,3 @@ hud-unlock-requires = Odpri z { $item }
 hud-steal-requires = Ukradi z { $item }
 hud-unlock-consumes = Porabi { $item } in odpri
 hud-steal-consumes = Porabi { $item } in ukradi
-hud-tutorial-disable = Trajno onemogoči učne namige

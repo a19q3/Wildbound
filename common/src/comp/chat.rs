@@ -336,9 +336,7 @@ pub enum SpeechBubbleType {
     Faction,
     World,
     // For NPCs
-    Quest, // TODO not implemented
-    Trade, // TODO not implemented
-    None,  // No icon (default for npcs)
+    None, // No icon (default for npcs)
 }
 
 /// Adds a speech bubble above the character

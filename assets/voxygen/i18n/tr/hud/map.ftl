@@ -1,5 +1,4 @@
 hud-map-map_title = Harita
-hud-map-qlog_title = Görevler
 hud-map-difficulty = Zorluk
 hud-map-towns = Şehirler
 hud-map-castles = Kaleler

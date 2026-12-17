@@ -5,9 +5,6 @@ dialogue-question-site =
 dialogue-question-self =
     .a0 = Kdo jsi?
     .a1 = Pověz mi něco o sobě
-dialogue-question-hire =
-    .a0 = Můžu tě najmout?
-    .a1 = Můžu ti nabídnout práci.
 dialogue-question-sentiment =
     .a0 = Co takhle...
     .a1 = Jaký máš názor na...
@@ -43,22 +40,7 @@ dialogue-decline =
     .a1 = Ne, díky.
     .a2 = Promiň, teď ne.
 dialogue-finish = Na shledanou
-dialogue-buy_hire_days =
-    .day = Den
-    .week = Týden
-    .unknown =
-        { $days ->
-            [one] { $days } den
-            [few] { $days } dny
-           *[other] { $days } dní
-        }
 dialogue-direction-actor = Kde leží { $name }?
-dialogue-question-quest_req =
-    .a0 = Máš pro mě práci?
-    .a1 = Našla by se tu práce?
-dialogue-question-quest-escort-where = Kam míříme?
-dialogue-question-quest-slay-where = Kde najdu { TAIL($body) }?
-dialogue-question-quest-slay-claim = Příšera byla zdolána!
 dialogue-question-where-ship-going =
     .a0 = Kam míříme?
     .a1 = Kam plujeme?

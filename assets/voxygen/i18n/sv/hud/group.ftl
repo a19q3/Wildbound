@@ -1,6 +1,5 @@
 hud-group = Grupp
 hud-group-invite_to_join = { "[" }{ $name }] bjöd in dig till sin grupp!
-hud-group-invite_to_trade = { "[" }{ $name }] skulle vilja byteshandla med dig.
 hud-group-invite = Bjud in
 hud-group-kick = Sparka ut
 hud-group-assign_leader = Utse ledare

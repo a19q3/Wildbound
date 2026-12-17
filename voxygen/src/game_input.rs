@@ -47,8 +47,6 @@ pub enum GameInput {
     CancelClimb,
     #[strum(serialize = "gameinput-interact")]
     Interact,
-    #[strum(serialize = "gameinput-trade")]
-    Trade,
     #[strum(serialize = "gameinput-glide")]
     Glide,
     #[strum(serialize = "gameinput-togglelantern")]

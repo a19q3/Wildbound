@@ -23,13 +23,6 @@ pub trait CredentialProvider {
     fn get_credentials(&self) -> impl std::future::Future<Output = Result<Credentials, ()>> + Send;
 }
 
-#[derive(Default)]
-pub struct StaticCredentialProvider;
-
-impl CredentialProvider for StaticCredentialProvider {
-    async fn get_credentials(&self) -> Result<Credentials, ()> { Ok(Credentials::JoyId) }
-}
-
 #[derive(Debug)]
 pub enum ClientInitStage {
     /// A connection to the server is being created
@@ -46,8 +39,6 @@ pub enum ClientInitStage {
     /// Prepare data received by the server to be used by the client (insert
     /// data into the ECS, render map)
     StartingClient,
-    /// Requesting Plugins from Server and downloading them
-    RequestingPlugins,
 }
 
 pub(crate) async fn connect_quic(

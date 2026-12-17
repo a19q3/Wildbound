@@ -5,7 +5,7 @@ use client::{
 };
 use common_net::msg::ClientType;
 use crossbeam_channel::{Receiver, Sender, TryRecvError, unbounded};
-use std::{path::Path, sync::Arc, time::Duration};
+use std::{sync::Arc, time::Duration};
 use tokio::{
     runtime,
     sync::{Mutex, Notify, mpsc},
@@ -70,7 +70,6 @@ impl ClientInit {
         connection_args: ConnectionArgs,
         runtime: Arc<runtime::Runtime>,
         locale: Option<String>,
-        config_dir: &Path,
         client_type: ClientType,
         solo_campaign: Option<String>,
     ) -> Self {
@@ -81,7 +80,6 @@ impl ClientInit {
         let cancel2 = Arc::clone(&cancel);
 
         let runtime2 = Arc::clone(&runtime);
-        let config_dir = config_dir.to_path_buf();
 
         runtime.spawn(async move {
             let credential_provider = UiCredentialProvider {
@@ -112,7 +110,6 @@ impl ClientInit {
                     &credential_provider,
                     &on_stage,
                     crate::ecs::sys::add_local_systems,
-                    config_dir.clone(),
                     client_type,
                 );
                 let result = tokio::select! {

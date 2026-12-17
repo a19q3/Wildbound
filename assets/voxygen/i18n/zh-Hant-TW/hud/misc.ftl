@@ -1,5 +1,4 @@
 hud-show_tips = 顯示提示
-hud-quests = 任務
 hud-you_died = 你已死亡
 hud-waypoint_saved = 路徑點已儲存
 hud-sp_arrow_txt = 技能點數
@@ -13,22 +12,6 @@ hud-press_key_to_toggle_debug_info_fmt = 按 { $key } 切換除錯資訊
 hud-hardcore_char_deleted = 此困難模式角色已被刪除
 hud-press_key_to_respawn = 按 { $key } 在最後拜訪的營火處復活
 hud-press_key_to_return_to_char_menu = 按 { $key } 返回角色選單
-hud-tutorial_btn = 教學
-hud-tutorial_click_here = 按 [ { $key } ] 釋放滑鼠並點擊此按鈕！
-hud-tutorial_elements = 製作
-hud-temp_quest_headline = 旅人你好！
-hud-temp_quest_text =
-    要開始你的旅程，您可以先在這個村莊內搜尋並收集一些物資
-
-    你可以隨意取走旅途中所需的一切！
-
-    請查看螢幕右下角來找到你的背包、製作選單和地圖
-
-    製作站可以讓你製造盔甲、武器、食物等等！
-
-    村莊周圍的野生動物是製作防護裝備的絕佳來源
-
-    當你準備好時，請嘗試從地圖上標記的眾多挑戰中獲得更好的裝備！
 hud-spell = 魔法
 hud-diary = 日誌
 hud-free_look_indicator = 自由視角啟用，按 { $key } 以停用
@@ -53,7 +36,6 @@ hud-mine-needs_shovel = 需要鏟子
 hud-mine-needs_unhandled_case = 需要 ???
 hud-talk = 交談
 hud-pet = 撫摸
-hud-trade = 交易
 hud-mount = 騎乘
 hud-follow = 跟隨
 hud-stay = 停留

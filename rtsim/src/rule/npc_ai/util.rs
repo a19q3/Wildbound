@@ -136,15 +136,9 @@ impl DialogueSession {
         ])
     }
 
-    pub fn say_statement_with_gift<S: State>(
-        self,
-        stmt: Content,
-        item: Option<(Arc<ItemDef>, u32)>,
-    ) -> impl Action<S> {
+    pub fn say_statement<S: State>(self, stmt: Content) -> impl Action<S> {
         now(move |ctx, _| {
-            let s_tag = ctx
-                .controller
-                .dialogue_statement(self, stmt.clone(), item.clone());
+            let s_tag = ctx.controller.dialogue_statement(self, stmt.clone());
             // Wait for the ack
             talk(self.target)
             .repeat()
@@ -177,10 +171,6 @@ impl DialogueSession {
                     .stop_if(timeout(30.0)))
         })
         .map(|_, _| ())
-    }
-
-    pub fn say_statement<S: State>(self, stmt: Content) -> impl Action<S> {
-        self.say_statement_with_gift(stmt, None)
     }
 
     pub fn give_marker<S: State>(self, marker: Marker) -> impl Action<S> {

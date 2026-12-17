@@ -270,20 +270,6 @@
             artist: ("Oolnokk", "https://soundcloud.com/walkerhallplaysthegeetar"),
         )),
         Individual((
-            title: "Moonlit Canopy",
-            path: "voxygen.audio.soundtrack.overworld.moonlit_canopy",
-            length: 170.0,
-            timing: Night,
-            weather: None,
-            biomes: [
-                (Forest, 1),
-                (Taiga, 1),
-            ],
-            sites: [Void],
-            music_state: Activity(Explore),
-            artist: ("GeekyGami", "https://geekygami.newgrounds.com/audio/"),
-        )),
-        Individual((
             title: "Adventurous Soul",
             path: "voxygen.audio.soundtrack.overworld.adventurous_soul",
             length: 184.0,
@@ -296,20 +282,6 @@
             sites: [Void],
             music_state: Activity(Explore),
             artist: ("Crow", None),
-        )),
-        Individual((
-            title: "Stargazing",
-            path: "voxygen.audio.soundtrack.overworld.stargazing",
-            length: 216.0,
-            timing: Night,
-            weather: None,
-            biomes: [
-                (Taiga, 1),
-                (Grassland, 1),
-            ],
-            sites: [Void],
-            music_state: Activity(Explore),
-            artist: ("GeekyGami", "https://geekygami.newgrounds.com/audio/"),
         )),
         Individual((
             title: "The Heavens Weep",
@@ -745,25 +717,6 @@
             artist: ("Stone Music Productions", "https://soundcloud.com/stone_music_productions/"),
         )),
         Individual((
-            title: "Life of a Background Mob",
-            path: "voxygen.audio.soundtrack.town.life_of_a_background_mob",
-            length: 234.0,
-            timing: Day,
-            weather: None,
-            biomes: [
-                (Forest, 1),
-                (Grassland, 1),
-            ],
-            sites: [
-                Settlement(Default),
-                Settlement(CliffTown),
-                Settlement(SavannahTown),
-                Settlement(CoastalTown),
-            ],
-            music_state: Activity(Explore),
-            artist: ("GeekyGami", "https://geekygami.newgrounds.com/audio/"),
-        )),
-        Individual((
             title: "Warmth of the Hearth",
             path: "voxygen.audio.soundtrack.town.warmth_of_the_hearth",
             length: 156.0,
@@ -923,17 +876,6 @@
             artist: ("DragonDee", "https://soundcloud.com/deanna-rusnock"),
         )),
         Individual((
-            title: "Cavernous Hollow",
-            path: "voxygen.audio.soundtrack.cave.cavernous_hollow",
-            length: 256.0,
-            timing: None,
-            weather: None,
-            biomes: [],
-            sites: [Cave],
-            music_state: Activity(Explore),
-            artist: ("GeekyGami", "https://geekygami.newgrounds.com/audio/"),
-        )),
-        Individual((
             title: "Saturated Hallows",
             path: "voxygen.audio.soundtrack.cave.saturated_hallows",
             length: 227.0,
@@ -970,32 +912,6 @@
         // Dungeon music
         // TBD : Addition of specific tracks for teracotta dungeons and vampire castle
 
-        Individual((
-            title: "Still Heart's Coffin",
-            path: "voxygen.audio.soundtrack.dungeon.still_hearts_coffin",
-            length: 199.0,
-            timing: None,
-            weather: None,
-            biomes:[],
-            sites: [
-                Dungeon(VampireCastle),
-            ],
-            music_state: Activity(Explore),
-            artist: ("GeekyGami", "https://geekygami.newgrounds.com/audio/"),
-        )),
-        Individual((
-            title: "A Heart's Ice-Cold Protection",
-            path: "voxygen.audio.soundtrack.dungeon.a_hearts_ice-cold_protection",
-            length: 205.0,
-            timing: None,
-            weather: None,
-            biomes:[],
-            sites: [
-                Dungeon(Adlet),
-            ],
-            music_state: Activity(Explore),
-            artist: ("GeekyGami", "https://geekygami.newgrounds.com/audio/"),
-        )),
         Individual((
             title: "Mysty Temple",
             path: "voxygen.audio.soundtrack.dungeon.mysty_temple",
@@ -1121,53 +1037,5 @@
             music_state: Activity(Explore),
             artist: ("Jeremiah Sweeney", "https://soundcloud.com/jsweeney743"),
         )),
-
-        // Combat Music
-
-        // Segmented(
-        //     title: "Barred Paths",
-        //     timing: None,
-        //     weather: None,
-        //     biomes: [],
-        //     sites: [
-        //         Dungeon(Old),
-        //     ],
-        //     segments: [
-        //         ("voxygen.audio.soundtrack.combat.barred_paths.barred_paths-start", 61.818, Transition(Explore, Combat(High)), Some(Combat(High))),
-        //         ("voxygen.audio.soundtrack.combat.barred_paths.barred_paths-loop", 54.545, Activity(Combat(High)), None),
-        //         ("voxygen.audio.soundtrack.combat.barred_paths.barred_paths-end", 6.0, Transition(Combat(High), Explore), None),
-        //     ],
-        //     artist: ("DaforLynx", "https://dafor.link/"),
-        // ),
-        // Segmented(
-        //     title: "Reversal",
-        //     timing: None,
-        //     weather: None,
-        //     biomes: [],
-        //     sites: [
-        //         Dungeon(Old),
-        //     ],
-        //     segments: [
-        //         ("voxygen.audio.soundtrack.combat.reversal.reversal-start", 61.666, Transition(Explore, Combat(High)), Some(Combat(High))),
-        //         ("voxygen.audio.soundtrack.combat.reversal.reversal-loop", 60.0, Activity(Combat(High)), None),
-        //         ("voxygen.audio.soundtrack.combat.reversal.reversal-end", 3.666, Transition(Combat(High), Explore), None),
-        //     ],
-        //     artist: ("DaforLynx", "https://dafor.link/"),
-        // ),
-        // Segmented(
-        //     title: "Clash",
-        //     timing: None,
-        //     weather: None,
-        //     biomes: [],
-        //     sites: [
-        //         Dungeon(Old),
-        //     ],
-        //     segments: [
-        //         ("voxygen.audio.soundtrack.combat.clash.clash-start", 121.5, Transition(Explore, Combat(High)), Some(Combat(High))),
-        //         ("voxygen.audio.soundtrack.combat.clash.clash-loop", 81.0, Activity(Combat(High)), None),
-        //         ("voxygen.audio.soundtrack.combat.clash.clash-end", 1.5, Transition(Combat(High), Explore), None),
-        //     ],
-        //     artist: ("Alfredo Pompa D & Rodriogo Plata", None),
-        // ),
     ]
 )

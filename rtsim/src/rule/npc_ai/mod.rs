@@ -28,7 +28,6 @@ mod airship_ai;
 mod airship_logger;
 pub mod dialogue;
 pub mod movement;
-pub mod quest;
 pub mod util;
 
 use std::{collections::VecDeque, hash::BuildHasherDefault, sync::Arc};
@@ -43,25 +42,22 @@ use crate::{
     data::{
         ReportKind, Sentiment, Sites,
         actor::{Brain, DialogueSession, Job, PathData, SimulationMode},
-        quest::{Quest, QuestKind},
     },
     event::OnTick,
 };
 use common::{
-    assets::AssetExt,
     astar::{Astar, PathResult},
     comp::{
         self, Content, bird_large,
         compass::{Direction, Distance},
-        item::ItemDef,
     },
-    map::{Marker, MarkerKind},
+    map::Marker,
     match_some,
     path::Path,
     resources::Time,
     rtsim::{
-        ActorId, DialogueKind, ItemResource, NpcInput, NpcMsg, PersonalityTrait, Profession,
-        QuestId, Response, Role, SiteId, TerrainResource,
+        ActorId, DialogueKind, NpcInput, NpcMsg, PersonalityTrait, Profession, Response, Role,
+        SiteId, TerrainResource,
     },
     spiral::Spiral2d,
     store::Id,
@@ -1005,30 +1001,6 @@ fn villager(visiting_site: SiteId) -> impl Action<DefaultState> {
             );
         }
 
-        if matches!(ctx.actor.profession(), Some(Profession::Merchant)) && ctx.rng.random_bool(0.8) {
-            consider.casual(
-                just(|ctx, _| {
-                    // Try to direct our speech at nearby actors, if there are any
-                    let (target, phrase) = if ctx.rng.random_bool(0.3) && let Some(other) = ctx.data.actors
-                        .nearby(Some(ctx.actor_id), ctx.actor.wpos, 8.0)
-                        .choose(&mut ctx.rng)
-                    {
-                        (Some(other), "npc-speech-merchant_sell_directed")
-                    } else {
-                        // Otherwise, resort to generic expressions
-                        (None, "npc-speech-merchant_sell_undirected")
-                    };
-
-                    ctx.controller.say(target, Content::localized(phrase));
-                })
-                .then(idle().repeat().stop_if(timeout(8.0)))
-                .repeat()
-                .stop_if(timeout(60.0))
-                .debug(|| "sell wares")
-                .map(|_, _| ()),
-            );
-        }
-
         if matches!(ctx.actor.profession(), Some(Profession::Chef))
             && ctx.rng.random_bool(0.8)
             && let Some(ws_id) = ctx.data.sites[visiting_site].world_site
@@ -1494,7 +1466,6 @@ fn react_to_events<S: State>(ctx: &mut NpcCtx, _: &mut S) -> Option<impl Action<
     check_inbox::<S>(ctx)
         .map(Action::boxed)
         .or_else(|| check_for_enemies(ctx).map(Action::boxed))
-        .or_else(|| quest::check_for_timeouts(ctx).map(Action::boxed))
 }
 
 fn humanoid() -> impl Action<DefaultState> {
@@ -1524,31 +1495,12 @@ fn humanoid() -> impl Action<DefaultState> {
                     socialize().map_state(|state: &mut DefaultState| &mut state.socialize_timer),
                 );
             }
-        } else if let Some(job) = &ctx.npc.job {
-            // NPCs should try to perform their jobs
-            match job {
-                Job::Hired(tgt, _) => {
-                    if util::actor_exists(ctx, *tgt) {
-                        consider.important(hired(*tgt));
-                    } else {
-                        ctx.controller.end_hiring();
-                    }
-                },
-                Job::Quest(quest_id) => {
-                    match ctx.data.quests.get(*quest_id).map(|q| &q.kind) {
-                        // TODO: Support escort quests in which we are the escorter
-                        Some(QuestKind::Escort {
-                            escortee,
-                            escorter,
-                            to,
-                        }) if *escortee == ctx.actor_id => {
-                            consider.important(quest::escorted(*quest_id, *escorter, *to));
-                        },
-                        // A quest job that can't be acted upon gets ended
-                        _ => ctx.controller.end_quest(),
-                    }
-                },
-            };
+        } else if let Some(Job::Hired(tgt, _)) = &ctx.npc.job {
+            if util::actor_exists(ctx, *tgt) {
+                consider.important(hired(*tgt));
+            } else {
+                ctx.controller.end_hiring();
+            }
         } else {
             let action = match ctx.actor.profession() {
                 Some(Profession::Adventurer(_) | Profession::Merchant) => adventure().l().l(),
@@ -1696,10 +1648,6 @@ fn monster() -> impl Action<DefaultState> {
         )| {
             // Some NPC's (like Frost Gigas) can roam the world, and thus need
             // to periodically choose a new random location to roam towards.
-            // This is particularly important for quests, as it makes quest NPC
-            // waypoints a bit more reliable by keeping an NPC in a similar
-            // location for a little while. There is otherwise nothing special
-            // about the roam location itself.
             //
             // Choose a new roam location once every 10 minutes (+/- 1 minute)
             // or so.

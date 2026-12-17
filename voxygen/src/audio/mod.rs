@@ -865,14 +865,13 @@ impl AudioFrontend {
             .unwrap_or_else(Vec3::unit_x)
     }
 
-    /// Switches the playing music to the title music, which is pinned to a
-    /// specific sound file (veloren_title_tune.ogg)
+    /// Reuse Calming Hills from the daytime exploration soundtrack.
     pub fn play_title_music(&mut self) {
         if self.music_enabled() {
             self.play_music(
-                "voxygen.audio.soundtrack.veloren_title_tune",
+                "voxygen.audio.soundtrack.overworld.calming_hills",
                 MusicChannelTag::TitleMusic,
-                43.0,
+                101.0,
             );
             self.set_loop(MusicChannelTag::TitleMusic, true);
         }

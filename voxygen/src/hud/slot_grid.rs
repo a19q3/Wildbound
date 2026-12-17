@@ -15,7 +15,6 @@ use crate::{
     },
     window::MenuInput,
 };
-use client::Client;
 use common::{
     assets::AssetExt,
     comp::{
@@ -31,16 +30,12 @@ use conrod_core::{
     widget_ids,
 };
 use i18n::Localization;
-use specs::Entity as EcsEntity;
 use std::{borrow::Borrow, sync::Arc};
 use vek::Vec2;
 
 #[derive(PartialEq)]
 pub enum TabFilters {
     Gear,
-    //Ingredients,
-    //Food,
-    //QuestItems,
     None,
 }
 
@@ -57,7 +52,6 @@ pub enum SlotEvents {
 pub struct SlotGrid<'a> {
     #[conrod(common_builder)]
     common: widget::CommonBuilder,
-    client: &'a Client,
     global_state: &'a GlobalState,
     imgs: &'a Imgs,
     item_imgs: &'a ItemImgs,
@@ -68,10 +62,8 @@ pub struct SlotGrid<'a> {
     item_tooltip: &'a ItemTooltip<'a>,
     localized_strings: &'a Localization,
     item_i18n: &'a ItemI18n,
-    entity: EcsEntity,
     pulse: f32,
     menu_events: &'a Vec<MenuInput>,
-    is_us: bool,
     details_mode: bool,
     show_salvage: bool,
     columns: usize,
@@ -112,7 +104,6 @@ impl<'a> SlotGrid<'a> {
 
     #[expect(clippy::too_many_arguments)]
     pub fn new(
-        client: &'a Client,
         global_state: &'a GlobalState,
         imgs: &'a Imgs,
         item_imgs: &'a ItemImgs,
@@ -123,16 +114,13 @@ impl<'a> SlotGrid<'a> {
         item_tooltip: &'a ItemTooltip<'a>,
         localized_strings: &'a Localization,
         item_i18n: &'a ItemI18n,
-        entity: EcsEntity,
         pulse: f32,
         menu_events: &'a Vec<MenuInput>,
-        is_us: bool,
         details_mode: bool,
         show_salvage: bool,
     ) -> Self {
         SlotGrid {
             common: widget::CommonBuilder::default(),
-            client,
             global_state,
             imgs,
             item_imgs,
@@ -143,10 +131,8 @@ impl<'a> SlotGrid<'a> {
             item_tooltip,
             localized_strings,
             item_i18n,
-            entity,
             pulse,
             menu_events,
-            is_us,
             details_mode,
             show_salvage,
             columns: 6,
@@ -214,61 +200,9 @@ impl<'a> Widget for SlotGrid<'a> {
                         false
                     }
                 },
-                // The below commented code is used to filter the entire inventory done into
-                // specific categories. These additional inventory tabs were experimented
-                // with, but not included in the initial bag redesign MR
-                /*
-                TabFilters::Ingredients => {
-                    if let Some(item) = items_list {
-                        match &*item.kind() {
-                            // Allowing it because 'descriptor' isn't being used
-                            #[allow(deprecated)]
-                            ItemKind::Ingredient { descriptor: _ } => true,
-                            _ => false,
-                        }
-                    } else {
-                        false
-                    }
-                },
-                TabFilters::Food => {
-                    if let Some(item) = items_list {
-                        item.tags().contains(&ItemTag::Food)
-                            | item.tags().contains(&ItemTag::Potion)
-                    } else {
-                        false
-                    }
-                },
-                TabFilters::QuestItems => {
-                    if let Some(item) = items_list {
-                        matches!(&*item.kind(), ItemKind::Quest)
-                    } else {
-                        false
-                    }
-                },
-                */
                 TabFilters::None => true,
             })
             .collect::<Vec<_>>();
-        if self.details_mode && !self.is_us {
-            items.sort_by_cached_key(|(_, item)| {
-                (
-                    item.is_none(),
-                    item.as_ref().map(|i| {
-                        (
-                            std::cmp::Reverse(i.quality()),
-                            {
-                                // TODO: we do double the work here, optimize?
-                                let (name, _) =
-                                    util::item_text(i, self.localized_strings, self.item_i18n);
-                                name
-                            },
-                            i.amount(),
-                        )
-                    }),
-                )
-            });
-        }
-
         // Add the first empty slot (if any) to the items list to help with removing
         // gear and visualizing when more space is available
         if self.filter != TabFilters::None
@@ -392,9 +326,6 @@ impl<'a> Widget for SlotGrid<'a> {
         };
 
         for (i, (pos, item)) in items.into_iter().enumerate() {
-            if self.details_mode && !self.is_us && item.is_none() {
-                continue;
-            }
             let (x, y) = if self.details_mode {
                 (0, i)
             } else {
@@ -404,11 +335,7 @@ impl<'a> Widget for SlotGrid<'a> {
             // Inventory slot details
             let x_pos = (x as f64 * (self.slot_size + self.spacing)).floor();
             let y_pos = (y as f64 * (self.slot_size + self.spacing)).floor();
-            let inv_slot = InventorySlot {
-                slot: pos,
-                ours: self.is_us,
-                entity: self.entity,
-            };
+            let inv_slot = InventorySlot { slot: pos };
 
             // Check if active menu navigation hover
             let menu_hover = state.active_slot[0] == x
@@ -452,12 +379,6 @@ impl<'a> Widget for SlotGrid<'a> {
                     _ => self.imgs.inv_slot_red,
                 };
 
-                let prices_info = self
-                    .client
-                    .pending_trade()
-                    .as_ref()
-                    .and_then(|(_, _, prices)| prices.clone());
-
                 if self.show_salvage && item.is_salvageable() {
                     let salvage_result: Vec<_> = item
                         .salvage_output()
@@ -475,7 +396,6 @@ impl<'a> Widget for SlotGrid<'a> {
                         .with_item_tooltip(
                             self.item_tooltip_manager,
                             salvage_items,
-                            &prices_info,
                             self.item_tooltip,
                         )
                         .set(state.ids.item_slots[i], ui);
@@ -485,7 +405,6 @@ impl<'a> Widget for SlotGrid<'a> {
                         .with_item_tooltip(
                             self.item_tooltip_manager,
                             core::iter::once(item as &dyn ItemDesc),
-                            &prices_info,
                             self.item_tooltip,
                         )
                         .set(state.ids.item_slots[i], ui);

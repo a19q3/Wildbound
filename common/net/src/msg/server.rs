@@ -1,6 +1,6 @@
 use super::{
     ClientType, CompressedData, EcsCompPacket, PingMsg, QuadPngEncoding, TriPngEncoding,
-    WidePacking, WireChonk, world_msg::EconomyInfo,
+    WidePacking, WireChonk,
 };
 use crate::sync;
 use common::{
@@ -10,7 +10,7 @@ use common::{
         self, AdminRole, Content, body::Gender, gizmos::Gizmos, invite::InviteKind,
         item::MaterialStatManifest,
     },
-    event::{PluginHash, UpdateCharacterMetadata},
+    event::UpdateCharacterMetadata,
     lod,
     outcome::Outcome,
     recipe::{ComponentRecipeBook, RecipeBookManifest},
@@ -18,7 +18,6 @@ use common::{
     rtsim,
     shared_server_config::ServerConstants,
     terrain::{Block, TerrainChunk, TerrainChunkMeta, TerrainChunkSize},
-    trade::{PendingTrade, SitePrices, TradeId, TradeResult},
     uid::Uid,
     uuid::Uuid,
     weather::SharedWeatherGrid,
@@ -57,7 +56,6 @@ pub struct ServerInfo {
     pub name: String,
     pub git_hash: u32,
     pub git_timestamp: i64,
-    pub auth_provider: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -82,7 +80,6 @@ pub enum ServerInit {
         ability_map: comp::item::tool::AbilityMap,
         server_constants: ServerConstants,
         description: ServerDescription,
-        active_plugins: Vec<PluginHash>,
     },
 }
 
@@ -219,18 +216,12 @@ pub enum ServerGeneral {
     Disconnect(DisconnectReason),
     /// Send a popup notification such as "Waypoint Saved"
     Notification(Notification),
-    UpdatePendingTrade(TradeId, PendingTrade, Option<SitePrices>),
-    FinishedTrade(TradeResult),
-    /// Economic information about sites
-    SiteEconomy(EconomyInfo),
     MapMarker(comp::MapMarkerUpdate),
     WeatherUpdate(SharedWeatherGrid),
     LocalWindUpdate(Vec2<f32>),
     /// Suggest the client to spectate a position. Called after client has
     /// requested teleport etc.
     SpectatePosition(Vec3<f32>),
-    /// Plugin data requested from the server
-    PluginData(Vec<u8>),
     /// Update the list of available recipes. Usually called after a new recipe
     /// is acquired
     UpdateRecipes,
@@ -363,9 +354,7 @@ impl ServerMsg {
                         | ServerGeneral::CharacterListUpdate(_)
                         | ServerGeneral::CharacterActionError(_)
                         | ServerGeneral::CharacterEdited(_)
-                        | ServerGeneral::CharacterCreated(_) => {
-                            c_type != ClientType::ChatOnly && presence.is_none()
-                        },
+                        | ServerGeneral::CharacterCreated(_) => presence.is_none(),
                         ServerGeneral::CharacterSuccess | ServerGeneral::SpectatorSuccess(_) => {
                             c_type == ClientType::Game && presence.is_none()
                         },
@@ -391,9 +380,6 @@ impl ServerMsg {
                         | ServerGeneral::SetViewDistance(_)
                         | ServerGeneral::Outcomes(_)
                         | ServerGeneral::Knockback(_)
-                        | ServerGeneral::UpdatePendingTrade(_, _, _)
-                        | ServerGeneral::FinishedTrade(_)
-                        | ServerGeneral::SiteEconomy(_)
                         | ServerGeneral::MapMarker(_)
                         | ServerGeneral::WeatherUpdate(_)
                         | ServerGeneral::LocalWindUpdate(_)
@@ -416,7 +402,6 @@ impl ServerMsg {
                         | ServerGeneral::Notification(_)
                         | ServerGeneral::SetPlayerRole(_)
                         | ServerGeneral::LodZoneUpdate { .. } => true,
-                        ServerGeneral::PluginData(_) => true,
                     }
             },
             ServerMsg::Ping(_) => true,

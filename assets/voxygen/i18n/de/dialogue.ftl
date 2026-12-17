@@ -5,20 +5,9 @@ dialogue-question-site =
 dialogue-question-self =
     .a0 = Wer bist du?
     .a1 = Erzähl mir etwas über dich
-dialogue-question-hire =
-    .a0 = Kann ich dich anstellen?
-    .a1 = Ich kann dir Arbeit anbieten.
 dialogue-question-directions = Kannst du mir eine Wegbeschreibung geben?
 dialogue-cancel_hire = Ich will dich nicht mehr anstellen.
 dialogue-me = Ich
-dialogue-buy_hire_days =
-    .day = Einen Tag
-    .week = Eine Woche
-    .unknown =
-        { $days ->
-            [one] { $days } Tag
-           *[other] { $days } Tage
-        }
 dialogue-cancel_interaction = Ich habe es mir anders überlegt.
 dialogue-direction-tavern = Die örtliche Taverne
 dialogue-direction-workshop = Eine Werkstatt

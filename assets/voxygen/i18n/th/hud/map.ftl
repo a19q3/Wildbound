@@ -1,5 +1,4 @@
 hud-map-map_title = แผนที่
-hud-map-qlog_title = ภารกิจ
 hud-map-topo_map = แผนที่ความสูง
 hud-map-difficulty = ระดับความยาก
 hud-map-towns = หมู่บ้าน

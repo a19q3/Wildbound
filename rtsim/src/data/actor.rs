@@ -1,18 +1,18 @@
 use crate::{
     ai::Action,
-    data::{Reports, Sentiments, quest::Quest},
+    data::{Reports, Sentiments},
     generate::name,
 };
 pub use common::rtsim::{ActorId, Profession};
 use common::{
     character::CharacterId,
-    comp::{self, agent::FlightMode, item::ItemDef},
+    comp::{self, agent::FlightMode},
     grid::Grid,
     map::Marker,
     resources::{Time, TimeOfDay},
     rtsim::{
         Dialogue, DialogueId, DialogueKind, FactionId, NpcAction, NpcActivity, NpcInput, NpcMsg,
-        Personality, QuestId, ReportId, Response, Role, SiteId, TerrainResource,
+        Personality, ReportId, Response, Role, SiteId, TerrainResource,
     },
     store::Id,
     terrain::CoordinateConversions,
@@ -26,10 +26,7 @@ use slotmap::DenseSlotMap;
 use std::{
     collections::VecDeque,
     ops::{Deref, DerefMut},
-    sync::{
-        Arc,
-        atomic::{AtomicU32, Ordering},
-    },
+    sync::atomic::{AtomicU32, Ordering},
 };
 use tracing::error;
 use vek::*;
@@ -68,7 +65,6 @@ pub struct Controller {
     pub new_home: Option<Option<SiteId>>,
     pub look_dir: Option<Dir>,
     pub job: Option<Job>,
-    pub quests_to_create: Vec<(QuestId, Quest)>,
 
     /// Each pilot gets assigned to a route, and as the server ticks onward, the
     /// current leg of each pilot's assigned route increments. This gets
@@ -151,12 +147,6 @@ impl Controller {
         }
     }
 
-    pub fn end_quest(&mut self) {
-        if matches!(self.job, Some(Job::Quest(..))) {
-            self.job = None;
-        }
-    }
-
     pub fn send_msg(&mut self, to: ActorId, msg: NpcMsg) {
         self.actions.push(NpcAction::Msg { to, msg });
     }
@@ -232,22 +222,13 @@ impl Controller {
 
     /// Provide a statement as part of a dialogue. Returns the dialogue tag,
     /// used for identifying acknowledgements.
-    pub fn dialogue_statement(
-        &mut self,
-        session: DialogueSession,
-        msg: comp::Content,
-        given_item: Option<(Arc<ItemDef>, u32)>,
-    ) -> u32 {
+    pub fn dialogue_statement(&mut self, session: DialogueSession, msg: comp::Content) -> u32 {
         let tag = self.new_dialogue_tag();
 
         self.actions
             .push(NpcAction::Dialogue(session.target, Dialogue {
                 id: session.id,
-                kind: DialogueKind::Statement {
-                    msg,
-                    given_item,
-                    tag,
-                },
+                kind: DialogueKind::Statement { msg, tag },
             }));
 
         tag
@@ -284,7 +265,7 @@ pub struct Npc {
     #[serde(default)]
     pub sentiments: Sentiments,
 
-    #[serde(default)]
+    #[serde(default, deserialize_with = "read_job")]
     pub job: Option<Job>,
 
     #[serde(skip)]
@@ -341,6 +322,20 @@ pub struct Actor {
     pub mode: SimulationMode,
 }
 
+// Named MessagePack saves can include a retired assignment. Clear only that
+// job, preserving the actor and any active followers in the same simulation.
+fn read_job<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Job>, D::Error> {
+    #[derive(Deserialize)]
+    enum StoredJob {
+        Hired(ActorId, Time),
+        Quest(serde::de::IgnoredAny),
+    }
+    Ok(match Option::<StoredJob>::deserialize(d)? {
+        Some(StoredJob::Hired(actor, expiry)) => Some(Job::Hired(actor, expiry)),
+        Some(StoredJob::Quest(_)) | None => None,
+    })
+}
+
 /// A job is a long-running, persistent, non-stackable occupation that an NPC
 /// must persistently attend to, but may be temporarily interrupted from. NPCs
 /// will recurrently attempt to perform tasks that relate to their job.
@@ -349,8 +344,6 @@ pub enum Job {
     /// An NPC can temporarily become a hired hand (`(hiring_actor,
     /// termination_time)`).
     Hired(ActorId, Time),
-    /// NPC is helping to perform a quest
-    Quest(QuestId),
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -842,4 +835,32 @@ impl Deref for Actors {
 
 impl DerefMut for Actors {
     fn deref_mut(&mut self) -> &mut Self::Target { &mut self.actors }
+}
+
+#[test]
+fn retired_jobs_clear_without_losing_followers_or_actor_data() {
+    #[derive(Serialize)]
+    enum OldJob {
+        Quest(u64),
+        Hired(ActorId, Time),
+    }
+    #[derive(Serialize)]
+    struct StoredNpc {
+        known_reports: HashSet<ReportId>,
+        job: Option<OldJob>,
+    }
+    let read = |job| {
+        let bytes = rmp_serde::to_vec_named(&StoredNpc {
+            known_reports: [ReportId::default()].into_iter().collect(),
+            job,
+        })
+        .unwrap();
+        let npc: Npc = rmp_serde::from_slice(&bytes).unwrap();
+        assert!(npc.known_reports.contains(&ReportId::default()));
+        npc.job
+    };
+    assert!(read(Some(OldJob::Quest(217))).is_none());
+    assert!(read(None).is_none());
+    let leader = ActorId::default();
+    assert!(read(Some(OldJob::Hired(leader, Time(27.0)))) == Some(Job::Hired(leader, Time(27.0))));
 }

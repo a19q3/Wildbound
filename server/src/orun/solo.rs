@@ -51,8 +51,6 @@ impl SoloCampaign {
             orun: true,
             // The server always creates its in-process MPSC endpoint.
             gameserver_protocols: Vec::new(),
-            query_address: None,
-            auth_server_address: None,
             server_name: SINGLEPLAYER_SERVER_NAME.to_owned(),
             world_seed: common::orun::SEED,
             max_players: 1,
@@ -159,7 +157,6 @@ mod tests {
         let settings = SoloCampaign::settings();
         assert_eq!(settings.max_players, 1);
         assert!(settings.gameserver_protocols.is_empty());
-        assert!(settings.auth_server_address.is_none() && settings.query_address.is_none());
         assert!(settings.orun && settings.map_file.is_none());
     }
 
@@ -181,8 +178,7 @@ mod tests {
         settings.map_file = Some(crate::FileOpts::LoadAsset("legacy".into()));
         unavailable(&settings);
         settings.map_file = None;
-        settings.query_address = Some("127.0.0.1:0".parse().unwrap());
-        assert!(settings.check_orun().is_err());
+        assert!(settings.check_orun().is_ok());
     }
 
     fn database() -> String {
@@ -296,7 +292,7 @@ mod tests {
             assert!(terrain.contains_key_real(terrain.pos_key(spawn.map(|v| v.floor() as i32))));
             common_base::startup::mark("stream_ready");
         } else {
-            crate::orun::crossing::check_exchange(&mut server, owner).unwrap();
+            crate::orun::crossing::check_group_invite(&mut server, owner).unwrap();
         }
         drop(server);
         assert!(
@@ -314,7 +310,7 @@ mod tests {
     #[cfg(feature = "worldgen")]
     #[test]
     #[ignore = "opens a private TCP room with ORUN_TEST_DATABASE and a disposable save"]
-    fn private_room_rejects_native_exchange() {
+    fn private_room_preserves_group_invites() {
         let owner = Uuid::new_v4();
         let root = std::env::temp_dir().join(format!("wildbound-room-{owner}"));
         std::fs::create_dir_all(&root).unwrap();
@@ -341,7 +337,7 @@ mod tests {
             room,
         )
         .unwrap();
-        crate::orun::crossing::check_exchange(&mut server, owner).unwrap();
+        crate::orun::crossing::check_group_invite(&mut server, owner).unwrap();
         drop(server);
         std::fs::remove_dir_all(root).unwrap();
     }

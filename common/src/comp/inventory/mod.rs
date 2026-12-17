@@ -38,7 +38,6 @@ pub mod recipe_book;
 pub mod slot;
 #[cfg(test)] mod test;
 #[cfg(test)] mod test_helpers;
-pub mod trade_pricing;
 
 pub type InvSlot = Option<Item>;
 const DEFAULT_INVENTORY_SLOTS: usize = 36;
@@ -705,27 +704,6 @@ impl Inventory {
             .sum()
     }
 
-    /// Determine whether the inventory has space to contain the given item, of
-    /// the given amount.
-    pub fn has_space_for(&self, item_def: &ItemDef, amount: u32) -> bool {
-        let mut free_space = 0u32;
-        self.slots().any(|i| {
-            free_space = free_space.saturating_add(if let Some(item) = i {
-                if item.is_same_item_def(item_def) {
-                    // Invariant amount <= max_amount *should* take care of this, but let's be
-                    // safe
-                    item.max_amount().saturating_sub(item.amount())
-                } else {
-                    0
-                }
-            } else {
-                // A free slot can hold ItemDef::max_amount items!
-                item_def.max_amount()
-            });
-            free_space >= amount
-        })
-    }
-
     /// Returns true if the item can fit in the inventory without taking up an
     /// empty inventory slot.
     pub fn can_stack(&self, item: &Item) -> bool {
@@ -744,49 +722,6 @@ impl Inventory {
             });
             free_space >= item.amount()
         })
-    }
-
-    /// Remove the given amount of the given item from the inventory.
-    ///
-    /// The returned items will have arbitrary amounts, but their sum will be
-    /// `amount`.
-    ///
-    /// If the inventory does not contain sufficient items, `None` will be
-    /// returned.
-    pub fn remove_item_amount(
-        &mut self,
-        item_def: &ItemDef,
-        amount: u32,
-        ability_map: &AbilityMap,
-        msm: &MaterialStatManifest,
-    ) -> Option<Vec<Item>> {
-        let mut amount = amount;
-        if self.item_count(item_def) >= u64::from(amount) {
-            let mut removed_items = Vec::new();
-            for slot in self.slots_mut() {
-                if amount == 0 {
-                    // We've collected enough
-                    return Some(removed_items);
-                } else if let Some(item) = slot
-                    && item.is_same_item_def(item_def)
-                {
-                    if amount < item.amount() {
-                        // Remove just the amount we need to finish off
-                        // Note: Unwrap is fine, we've already checked that amount > 0
-                        removed_items.push(item.take_amount(ability_map, msm, amount).unwrap());
-                        return Some(removed_items);
-                    } else {
-                        // Take the whole item and keep going
-                        amount -= item.amount();
-                        removed_items.push(slot.take().unwrap());
-                    }
-                }
-            }
-            debug_assert_eq!(amount, 0);
-            Some(removed_items)
-        } else {
-            None
-        }
     }
 
     /// Adds a new item to `slot` if empty or the first empty slot of the

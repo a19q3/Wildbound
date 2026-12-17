@@ -33,7 +33,6 @@ gameinput-chat = Prata
 gameinput-command = Kommando
 gameinput-escape = Escape
 gameinput-map = Karta
-gameinput-trade = Byteshandla
 gameinput-social = Socialt
 gameinput-sit = Sitt
 gameinput-settings = Inställningar

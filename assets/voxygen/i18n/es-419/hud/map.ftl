@@ -1,5 +1,4 @@
 hud-map-map_title = Mapa
-hud-map-qlog_title = Misiones
 hud-map-topo_map = Topografia
 hud-map-difficulty = Dificultad
 hud-map-towns = Aldeas
@@ -38,7 +37,6 @@ hud-map-bridge = Puente
 hud-map-bridges = Puentes
 hud-map-glider_course = Ruta de Planeador
 hud-map-glider_courses = Rutas de Planeador
-hud-map-quests = Misiones
 hud-map-df_mine = Mina
 hud-map-plaza = Plaza del pueblo
 hud-map-workshop = Taller

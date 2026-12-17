@@ -1,5 +1,4 @@
 hud-map-map_title = الخريطة
-hud-map-qlog_title = المهام
 hud-map-difficulty = الصعوبة
 hud-map-towns = المدن
 hud-map-castles = القلاع

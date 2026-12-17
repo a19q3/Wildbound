@@ -27,7 +27,6 @@ gameinput-command = Ukaz
 gameinput-escape = Izhod
 gameinput-map = Zemljevid
 gameinput-inventory = Inventar
-gameinput-trade = Trgovanje
 gameinput-social = Druženje
 gameinput-sit = Sedenje
 gameinput-crawl = Plazenje

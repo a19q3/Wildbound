@@ -1,6 +1,5 @@
 hud-group = 그룹
 hud-group-invite_to_join = { "[" }{ $name }]이(가) 당신을 그룹으로 초대했습니다!
-hud-group-invite_to_trade = { "[" }{ $name }]이(가) 당신과 거래하기를 원합니다.
 hud-group-invite = 초대
 hud-group-kick = 추방
 hud-group-assign_leader = 대장으로 추대

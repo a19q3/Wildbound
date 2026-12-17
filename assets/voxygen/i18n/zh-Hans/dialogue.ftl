@@ -6,34 +6,17 @@ dialogue-question-site =
 dialogue-question-self =
     .a0 = 你是谁？
     .a1 = 告诉我关于你的事
-dialogue-question-hire =
-    .a0 = 我能雇佣你吗？
-    .a1 = 我可以给你提供工作。
 dialogue-question-sentiment =
     .a0 = 你对...有什么看法...
     .a1 = 你认为...如何...
 dialogue-cancel_hire = 我想停止雇佣你。
 dialogue-me = 我
-dialogue-buy_hire_days =
-    .day = 一天
-    .week = 一周
-    .unknown =
-        { $days ->
-            [one] { $days } 天
-           *[other] { $days } 天
-        }
 dialogue-cancel_interaction = 我改变主意了。
 dialogue-question-directions = 你能给我指路吗？
 dialogue-direction-tavern = 当地酒馆
 dialogue-direction-plaza = 最近的城镇广场
 dialogue-direction-airship_dock = 飞艇码头
 dialogue-direction-actor = { $name }在哪里？
-dialogue-question-quest_req =
-    .a0 = 你有工作给我吗？
-    .a1 = 有什么工作可做吗？
-dialogue-question-quest-escort-where = 我们要去哪里？
-dialogue-question-quest-slay-where = { TAIL($body) }在哪里？
-dialogue-question-quest-slay-claim = 怪物已被击败！
 dialogue-play_game = 我们来玩游戏吧
 dialogue-game-what_game =
     .a0 = 你想玩什么游戏？

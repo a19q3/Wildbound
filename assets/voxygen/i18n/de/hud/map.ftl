@@ -1,5 +1,4 @@
 hud-map-map_title = Karte
-hud-map-qlog_title = Aufträge
 hud-map-topo_map = Topographie
 hud-map-difficulty = Schwierigkeit
 hud-map-towns = Städte

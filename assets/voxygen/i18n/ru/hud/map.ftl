@@ -1,5 +1,4 @@
 hud-map-map_title = Карта
-hud-map-qlog_title = Задания
 hud-map-topo_map = Топографическая карта
 hud-map-difficulty = Сложность
 hud-map-towns = Города
@@ -49,7 +48,6 @@ hud-map-unknown = Неизвестно
 hud-map-workshop = Мастерская
 hud-map-airship_dock = Док для дирижаблей
 hud-map-plaza = Городская площадь
-hud-map-quests = Задания
 hud-map-character = Персонаж
 hud-map-character-label = Последнее известное местонахождение { $name }
 hud-map-creature-label = Последнее известное местоположение { $body }

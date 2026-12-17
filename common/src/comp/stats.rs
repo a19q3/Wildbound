@@ -1,7 +1,6 @@
 use common_i18n::Content;
 use serde::{Deserialize, Serialize};
 use specs::{Component, DerefFlaggedStorage};
-use std::{error::Error, fmt};
 
 use crate::{
     combat::{AttackEffect, AttackedModification, CombatRequirement, StatEffect},
@@ -10,13 +9,6 @@ use crate::{
 };
 
 use super::Body;
-
-#[derive(Debug)]
-#[expect(dead_code)] // TODO: remove once trade sim hits master
-pub enum StatChangeError {
-    Underflow,
-    Overflow,
-}
 
 #[derive(Debug, Clone, Copy, Deserialize, Serialize)]
 pub struct StatsModifier {
@@ -62,16 +54,6 @@ impl StatsModifier {
         self.add_mod.abs() > f32::EPSILON || (self.mult_mod - 1.0).abs() > f32::EPSILON
     }
 }
-
-impl fmt::Display for StatChangeError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", match self {
-            Self::Underflow => "insufficient stat quantity",
-            Self::Overflow => "stat quantity would overflow",
-        })
-    }
-}
-impl Error for StatChangeError {}
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Stats {

@@ -64,10 +64,6 @@ pub fn handle_exit_ingame(server: &mut Server, entity: EcsEntity, skip_persisten
     // Note: If other `ServerEvent`s are referring to this entity they will be
     // disrupted.
 
-    // Cancel trades here since we don't use `delete_entity_recorded` and we
-    // remove `Uid` below.
-    super::trade::cancel_trades_for(state, entity);
-
     let maybe_group = state.read_component_copied::<group::Group>(entity);
     let maybe_admin = state.delete_component::<comp::Admin>(entity);
     // Not sure if we still need to actually remove the Uid or if the group

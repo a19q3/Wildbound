@@ -312,8 +312,6 @@ mod tests {
             MapSizeLg::new(Vec2::new(7, 7)).unwrap(),
             Arc::new(TerrainChunk::water(0)),
             |_| {},
-            #[cfg(feature = "plugins")]
-            Default::default(),
         );
         state.ecs_mut().register::<Client>();
         state.ecs_mut().register::<common::comp::Presence>();

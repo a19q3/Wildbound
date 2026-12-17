@@ -29,7 +29,6 @@ use common::{
     outcome::Outcome,
     recipe::{self, RecipeBookManifest},
     terrain::{Block, BlockKind},
-    trade::TradeResult,
     util::{Dir, Plane},
     vol::ReadVol,
 };
@@ -325,9 +324,6 @@ impl SessionState {
                         (InviteKind::Group, InviteAnswer::Accepted) => "hud-group-invite-accepted",
                         (InviteKind::Group, InviteAnswer::Declined) => "hud-group-invite-declined",
                         (InviteKind::Group, InviteAnswer::TimedOut) => "hud-group-invite-timed_out",
-                        (InviteKind::Trade, InviteAnswer::Accepted) => "hud-trade-invite-accepted",
-                        (InviteKind::Trade, InviteAnswer::Declined) => "hud-trade-invite-declined",
-                        (InviteKind::Trade, InviteAnswer::TimedOut) => "hud-trade-invite-timed_out",
                     };
 
                     let msg = global_state
@@ -336,15 +332,6 @@ impl SessionState {
                         .get_msg_ctx(msg_key, &i18n::fluent_args! { "target" => target_name });
 
                     self.hud.new_message(ChatType::Meta.into_plain_msg(msg));
-                },
-                client::Event::TradeComplete { result, trade: _ } => {
-                    self.hud.clear_cursor();
-                    self.hud
-                        .new_message(ChatType::Meta.into_msg(Content::localized(match result {
-                            TradeResult::Completed => "hud-trade-result-completed",
-                            TradeResult::Declined => "hud-trade-result-declined",
-                            TradeResult::NotEnoughSpace => "hud-trade-result-nospace",
-                        })));
                 },
                 client::Event::InventoryUpdated(inv_events) => {
                     let sfx_triggers = self.scene.sfx_mgr.triggers.read();
@@ -381,7 +368,6 @@ impl SessionState {
                                 }
                             },
                             InventoryUpdateEvent::Collected(item) => {
-                                global_state.profile.tutorial.event_collect();
                                 self.hud.new_loot_message(LootMessage {
                                     amount: item.amount(),
                                     item,
@@ -394,7 +380,7 @@ impl SessionState {
                 },
                 client::Event::Dialogue(sender_uid, dialogue) => {
                     if let Some(sender) = client.state().ecs().entity_from_uid(sender_uid) {
-                        self.hud.dialogue(sender, pos, dialogue, global_state);
+                        self.hud.dialogue(sender, pos, dialogue);
                     }
                 },
                 client::Event::Disconnect => return Ok(TickAction::Disconnect),
@@ -408,15 +394,10 @@ impl SessionState {
                         }));
                 },
                 client::Event::Notification(n) => {
-                    global_state.profile.tutorial.event_notification(&n);
                     self.hud.new_notification(n);
                 },
                 client::Event::SetViewDistance(_vd) => {},
                 client::Event::Outcome(outcome) => {
-                    global_state
-                        .profile
-                        .tutorial
-                        .event_outcome(&client, &outcome);
                     outcomes.push(outcome);
                 },
                 client::Event::CharacterCreated(_) => {},
@@ -450,9 +431,6 @@ impl SessionState {
                 },
                 client::Event::SpectatePosition(pos) => {
                     self.scene.camera_mut().force_focus_pos(pos);
-                },
-                client::Event::PluginDataReceived(data) => {
-                    tracing::warn!("Received plugin data at wrong time {}", data.len());
                 },
                 client::Event::Gizmos(gizmos) => {
                     self.gizmos.retain(|gizmos| {
@@ -567,23 +545,6 @@ impl PlayState for SessionState {
                 self.client.borrow_mut().send_chat(cmd.to_string());
             }
         }
-
-        #[cfg(feature = "discord")]
-        {
-            // Update the Discord activity on client initialization
-            #[cfg(feature = "singleplayer")]
-            let singleplayer = global_state.singleplayer.is_running();
-            #[cfg(not(feature = "singleplayer"))]
-            let singleplayer = false;
-
-            if singleplayer {
-                global_state.discord.join_singleplayer();
-            } else {
-                global_state
-                    .discord
-                    .join_server(self.client.borrow().server_info().name.clone());
-            }
-        }
     }
 
     fn tick(&mut self, global_state: &mut GlobalState, events: Vec<Event>) -> PlayStateResult {
@@ -615,16 +576,6 @@ impl PlayState for SessionState {
             let player_entity = client.entity();
 
             let dt = global_state.clock.real_dt().as_secs_f32();
-
-            #[cfg(feature = "discord")]
-            if global_state.discord.is_active()
-                && let Some(chunk) = client.current_chunk()
-                && let Some(location_name) = chunk.meta().name()
-            {
-                global_state
-                    .discord
-                    .update_location(location_name, client.current_site());
-            }
 
             if global_state.settings.gameplay.bow_zoom {
                 let mut fov_scaling = 1.0;
@@ -709,10 +660,6 @@ impl PlayState for SessionState {
                 &self.scene,
             ) {
                 Ok(input_map) => {
-                    for (_, inter) in input_map.values() {
-                        global_state.profile.tutorial.event_find_interactable(inter);
-                    }
-
                     let entities = input_map
                         .values()
                         .filter_map(|(_, interactable)| {
@@ -863,7 +810,6 @@ impl PlayState for SessionState {
                                         self.selected_block = block;
                                     }
                                 } else if controlling_char {
-                                    global_state.profile.tutorial.event_roll();
                                     client.handle_input(
                                         InputKind::Roll,
                                         state,
@@ -885,13 +831,11 @@ impl PlayState for SessionState {
                                 self.walking_speed = false;
                                 self.stop_auto_walk();
                                 if state && self.client.borrow_mut().respawn() {
-                                    global_state.profile.tutorial.event_respawn();
                                     self.scene.screen_fade = -0.5;
                                 }
                             },
                             GameInput::Jump => {
                                 self.walking_speed = false;
-                                global_state.profile.tutorial.event_jump();
                                 self.client.borrow_mut().handle_input(
                                     InputKind::Jump,
                                     state,
@@ -938,8 +882,7 @@ impl PlayState for SessionState {
                                 }
                             },
                             GameInput::Sneak => {
-                                let is_trading = self.client.borrow().is_trading();
-                                if state && !is_trading && controlling_char {
+                                if state && controlling_char {
                                     self.stop_auto_walk();
                                     self.client.borrow_mut().toggle_sneak();
                                 }
@@ -975,13 +918,11 @@ impl PlayState for SessionState {
                             },
                             GameInput::Glide => {
                                 self.walking_speed = false;
-                                let is_trading = self.client.borrow().is_trading();
-                                if state && !is_trading && controlling_char {
+                                if state && controlling_char {
                                     if global_state.settings.gameplay.stop_auto_walk_on_input {
                                         self.stop_auto_walk();
                                     }
                                     self.client.borrow_mut().toggle_glide();
-                                    global_state.profile.tutorial.event_open_glider();
                                 }
                             },
                             GameInput::Fly => {
@@ -1017,7 +958,6 @@ impl PlayState for SessionState {
                                 if client.is_lantern_enabled() {
                                     client.disable_lantern();
                                 } else {
-                                    global_state.profile.tutorial.event_lantern();
                                     client.enable_lantern();
                                 }
                             },
@@ -1175,51 +1115,12 @@ impl PlayState for SessionState {
                                                         client.npc_interact(*entity)
                                                     },
                                                     EntityInteraction::CampfireSit
-                                                    | EntityInteraction::Trade
                                                     | EntityInteraction::StayFollow
                                                     | EntityInteraction::Mount => {},
                                                 }
                                             },
                                         }
                                     }
-                                }
-                            },
-                            GameInput::Trade => {
-                                if state
-                                    && controlling_char
-                                    && self.client.borrow().native_trade_available()
-                                    && let Some((_, Interactable::Entity { entity, .. })) =
-                                        self.interactables.input_map.get(&GameInput::Trade)
-                                {
-                                    let mut client = self.client.borrow_mut();
-                                    if let Some(uid) = client.state().ecs().uid_from_entity(*entity)
-                                    {
-                                        let name = client
-                                            .player_list()
-                                            .get(&uid)
-                                            .map(|info| info.player_alias.clone())
-                                            .unwrap_or_else(|| {
-                                                let stats = client.state().read_storage::<Stats>();
-                                                stats.get(*entity).map_or(
-                                                    format!("<entity {:?}>", uid),
-                                                    |e| {
-                                                        global_state
-                                                            .i18n
-                                                            .read()
-                                                            .get_content(&e.name)
-                                                    },
-                                                )
-                                            });
-
-                                        self.hud.new_message(ChatType::Meta.into_msg(
-                                            Content::localized_with_args(
-                                                "hud-trade-invite_sent",
-                                                [("playername", name)],
-                                            ),
-                                        ));
-
-                                        client.send_invite(uid, InviteKind::Trade)
-                                    };
                                 }
                             },
                             GameInput::FreeLook => {
@@ -1382,10 +1283,6 @@ impl PlayState for SessionState {
 
                     // Pass all other events to the scene
                     event => {
-                        if let Event::Zoom(delta) = &event {
-                            global_state.profile.tutorial.event_zoom(*delta);
-                        }
-
                         self.scene.handle_input_event(event, &self.client.borrow());
                     }, // TODO: Do something if the event wasn't handled?
                 }
@@ -1428,9 +1325,6 @@ impl PlayState for SessionState {
 
             // Get the current state of movement related inputs
             let input_vec = self.key_state.dir_vec();
-            if input_vec.magnitude_squared() > 0.5f32.powi(2) {
-                global_state.profile.tutorial.event_move()
-            }
             let (axis_right, axis_up) = (input_vec[0], input_vec[1]);
 
             if let Some(ref mut timer) = self.key_state.give_up {
@@ -2118,9 +2012,6 @@ impl PlayState for SessionState {
 
                         info!("Event! -> ChangedHotbarState")
                     },
-                    HudEvent::TradeAction(action) => {
-                        self.client.borrow_mut().perform_trade_action(action);
-                    },
                     HudEvent::Ability { idx, state } => {
                         self.client.borrow_mut().handle_input(
                             InputKind::Ability(idx),
@@ -2128,10 +2019,6 @@ impl PlayState for SessionState {
                             default_select_pos,
                             self.target_entity,
                         );
-                    },
-
-                    HudEvent::RequestSiteInfo(id) => {
-                        self.client.borrow_mut().request_site_economy(id);
                     },
 
                     HudEvent::CraftRecipe {

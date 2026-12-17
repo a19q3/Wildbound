@@ -1,15 +1,7 @@
-main-username = nimi sijelo
 main-server = kulupu
-main-password = nimi open
-main-singleplayer-delete = o weka
 main-connecting = mi toki tawa kulupu
 main-creating_world = mi pali e ma
 main-tip = o sona:
-main-singleplayer-new = o pali e ma
-main-singleplayer-regenerate = o pali sin
-main-singleplayer-map_large_extra_warning = ni li wile e wawa tan ilo sina sama ni: sina pali e ma { $count } kepeken nasin pi nasa ala.
-main-singleplayer-world_name = nimi ma
-main-singleplayer-map_scale = suli sewi
 main-unbound_key_tip = nena ala
 main-credits = nimi pi jan pali
 main-credits-created_by = tan jan

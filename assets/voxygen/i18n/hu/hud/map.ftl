@@ -1,5 +1,4 @@
 hud-map-map_title = Térkép
-hud-map-qlog_title = Küldetések
 hud-map-topo_map = Topográfiai térkép
 hud-map-difficulty = Nehézség
 hud-map-towns = Városok

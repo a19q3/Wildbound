@@ -1,6 +1,4 @@
-main-username = ชื่อผู้ใช้
 main-server = เซิร์ฟเวอร์
-main-password = รหัสผ่าน
 main-connecting = อยู่ระหว่างการเชื่อมต่อ
 main-creating_world = อยู่ระหว่างการสร้างโลก
 main-tip = คำแนะนำ:
@@ -14,18 +12,9 @@ main-login-authentication_error =
 main-login-internal_error =
     เกิดข้อผิดพลาดขึ้นกับตัวเกม (ตัวละครอาจถูกลบไปแล้ว) 
     Internal error on client (most likely, player character was deleted)
-main-login-failed_auth_server_url_invalid =
-    ไม่สามารถยืนยันรหัสได้ 
-    Failed to connect to auth server
-main-login-insecure_auth_scheme =
-    ไม่อนุญาตให้ยืนยันตัวตนผ่านรูปแบบ HTTP เนื่องจากความปลอดภัย อนุญาตให้ใช้ HTTP ก็ต่อเมื่อทำการดีบัคหรือเมื่อรันบน localhost เท่านั้น
-    The auth Scheme HTTP is NOT supported. It's insecure! For development purposes, HTTP is allowed for 'localhost' or debug builds
 main-login-server_full =
     เซิร์ฟเวอร์เต็ม
     Server is full
-main-login-untrusted_auth_server =
-    เซิร์ฟเวอร์ที่ใช้ในการยืนยันรหัสไม่น่าไว้วางใจ
-    Auth server not trusted
 main-login-timeout =
     หมดเวลา: เซิร์ฟเวอร์ไม่ตอบกลับในเวลาที่กำหนด (เซิร์ฟเวอร์อาจเต็มหรือเกิดปัญหากับเคลือข่าย)
     Timeout: Server did not respond in time. (Overloaded or network issues).
@@ -38,9 +27,6 @@ main-login-network_error =
 main-login-network_wrong_version =
     เวอร์ชั่นของตัวเกมและเซิร์ฟเวอร์ไม่ตรงกัน โปรดอัพเดทตัวเกม
     Mismatched server and client version, please update your game client.
-main-login-failed_sending_request =
-    ยืนยันรหัสล้มเหลว
-    Request to Auth server failed
 main-login-invalid_character =
     ไม่สามารถเลือกตัวละครได้
     The selected character is invalid
@@ -58,8 +44,6 @@ main-login-server_version = เวอร์ชั่นของเซิร์�
 main-login-client_init_failed =
     ไม่สามารถเริ่มตัวเกมได้ เนื่องจาก { $init_fail_reason }
     Client failed to initialize: { $init_fail_reason }
-main-login-username_bad_characters = ชื่อประกอบตัวตัวอักษรต้องห้าม (อนุญาตให้ใช้ตัวอักษร a-z, 0-9, '_' และ '-' เท่านั้น)
-main-login-username_too_long = ชื่อยาวเกินไป เต็มที่ { $max_len } ตัวอักษร
 main-servers-select_server = เลือกเซิร์ฟเวอร์
 main-servers-singleplayer_error =
     ไม่สามารถเข้าเล่มโหมดผู้เล่นคนเดียวได้ ข้อผิดพลาด:{ $sp_error }

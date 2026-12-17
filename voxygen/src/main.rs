@@ -219,13 +219,6 @@ fn main() {
     #[cfg(feature = "egui-ui")]
     let egui_state = EguiState::new(&window);
 
-    #[cfg(feature = "discord")]
-    let discord = if settings.networking.enable_discord_integration {
-        wildbound_voxygen::discord::Discord::start(&tokio_runtime)
-    } else {
-        wildbound_voxygen::discord::Discord::Inactive
-    };
-
     let global_state = GlobalState {
         userdata_dir,
         config_dir,
@@ -246,8 +239,6 @@ fn main() {
         i18n,
         clipboard,
         clear_shadows_next_frame: false,
-        #[cfg(feature = "discord")]
-        discord,
         args: args.clone(),
     };
 

@@ -1,4 +1,4 @@
-use common::trade::Good;
+use common::economy::Good;
 use std::io::Write;
 use wildbound_world::site::economy::{GraphInfo, Labor};
 //use regex::Regex::replace_all;

@@ -749,10 +749,7 @@ fn bubble_color(bubble: &SpeechBubble, dark_mode: bool) -> (Color, Color) {
         SpeechBubbleType::Region => REGION_COLOR,
         SpeechBubbleType::Group => GROUP_COLOR,
         SpeechBubbleType::Faction => FACTION_COLOR,
-        SpeechBubbleType::World
-        | SpeechBubbleType::Quest
-        | SpeechBubbleType::Trade
-        | SpeechBubbleType::None => TEXT_COLOR,
+        SpeechBubbleType::World | SpeechBubbleType::None => TEXT_COLOR,
     };
     if dark_mode {
         (light_color, TEXT_BG)
@@ -770,8 +767,6 @@ fn bubble_icon(sb: &SpeechBubble, imgs: &Imgs) -> conrod_core::image::Id {
         SpeechBubbleType::Group => imgs.chat_group_small,
         SpeechBubbleType::Faction => imgs.chat_faction_small,
         SpeechBubbleType::World => imgs.chat_world_small,
-        SpeechBubbleType::Quest => imgs.nothing, // TODO not implemented
-        SpeechBubbleType::Trade => imgs.nothing, // TODO not implemented
-        SpeechBubbleType::None => imgs.nothing,  // No icon (default for npcs)
+        SpeechBubbleType::None => imgs.nothing, // No icon (default for npcs)
     }
 }

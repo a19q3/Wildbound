@@ -1,174 +1,29 @@
 use super::*;
 use crate::{ServerConstants, sys::terrain::SpawnEntityData};
 use common::{
-    LoadoutBuilder,
     calendar::Calendar,
-    comp::{
-        self, Body, Item,
-        inventory::trade_pricing::TradePricing,
-        item::{ItemDefinitionIdOwned, Quality},
-        slot::ArmorSlot,
-    },
+    comp::{self, Body},
     event::{CreateNpcEvent, CreateShipEvent, DeleteEvent, EventBus, NpcBuilder},
     generation::{BodyBuilder, EntityConfig, EntityInfo},
     resources::{DeltaTime, Time, TimeOfDay},
     rtsim::ActorId,
     slowjob::SlowJobPool,
     terrain::CoordinateConversions,
-    trade::{Good, SiteInformation},
     uid::IdMaps,
     util::Dir,
     weather::WeatherGrid,
 };
 use common_ecs::{Job, Origin, Phase, System};
-use rand::RngExt;
 use rtsim::{
     ai::ActorSystemData,
-    data::{
-        Sites,
-        actor::{Actor, Presence, Profession, SimulationMode},
-    },
+    data::actor::{Actor, Presence, Profession, SimulationMode},
 };
 use specs::{Entities, Join, LendJoin, Read, ReadExpect, ReadStorage, WriteExpect, WriteStorage};
 use std::{
-    ops::Range,
     sync::{Arc, Mutex},
     time::Duration,
 };
 use tracing::error;
-
-pub fn trader_loadout(
-    loadout_builder: LoadoutBuilder,
-    economy: Option<&SiteInformation>,
-    permitted: impl FnMut(Good) -> bool,
-    mut permitted_quality: impl FnMut(Quality) -> bool,
-    coin_range: Range<f32>,
-) -> LoadoutBuilder {
-    let rng = &mut rand::rng();
-    let mut backpack = Item::new_from_asset_expect("common.items.armor.misc.back.backpack");
-    let mut bag1 = Item::new_from_asset_expect("common.items.armor.misc.bag.sturdy_red_backpack");
-    let mut bag2 = Item::new_from_asset_expect("common.items.armor.misc.bag.sturdy_red_backpack");
-    let mut bag3 = Item::new_from_asset_expect("common.items.armor.misc.bag.sturdy_red_backpack");
-    let mut bag4 = Item::new_from_asset_expect("common.items.armor.misc.bag.sturdy_red_backpack");
-    let slots = backpack.slots().len() + 4 * bag1.slots().len();
-    let mut stockmap: hashbrown::HashMap<Good, f32> = economy
-        .map(|e| e.unconsumed_stock.clone().into_iter().collect())
-        .unwrap_or_default();
-    // modify stock for better gameplay
-    stockmap
-        .entry(Good::Ingredients)
-        .and_modify(|e| {
-            *e = e.max(10_000.0);
-            *e *= 100_000.0;
-            *e = e.min(2_000_000.0);
-        })
-        .or_insert(1_000_000.0);
-
-    // economy isn't economying sometimes
-    stockmap
-        .entry(Good::Wood)
-        .and_modify(|e| {
-            *e = e.max(10_000.0);
-            *e *= 100_000.0;
-            *e = e.min(2_000_000.0);
-        })
-        .or_insert(1_000_000.0);
-
-    // econsim doesn't produce recipes at all
-    stockmap
-        .entry(Good::Recipe)
-        .and_modify(|e| *e = e.max(10_000.0))
-        .or_insert(10_000.0);
-
-    // TODO: currently econsim spends all its food on population, resulting in none
-    // for the players to buy; the `.max` is temporary to ensure that there's some
-    // food for sale at every site, to be used until we have some solution like NPC
-    // houses as a limit on econsim population growth
-    stockmap
-        .entry(Good::Food)
-        .and_modify(|e| *e = e.max(10_000.0))
-        .or_insert(10_000.0);
-    // Reduce amount of potions so merchants do not oversupply potions.
-    // TODO: Maybe remove when merchants and their inventories are rtsim?
-    // Note: Likely without effect now that potions are counted as food
-    stockmap
-        .entry(Good::Potions)
-        .and_modify(|e| *e = e.powf(0.25));
-    stockmap
-        .entry(Good::Coin)
-        .and_modify(|e| *e = e.min(rng.random_range(coin_range)));
-
-    // assume roughly 10 merchants sharing a town's stock (other logic for coins)
-    stockmap
-        .iter_mut()
-        .filter(|(good, _amount)| **good != Good::Coin)
-        .for_each(|(_good, amount)| *amount *= 0.1);
-    // Fill bags with stuff according to unclaimed stock
-    let ability_map = &comp::tool::AbilityMap::load().read();
-    let msm = &comp::item::MaterialStatManifest::load().read();
-
-    let mut allow_item = |n: ItemDefinitionIdOwned, a: &u32| -> Option<Item> {
-        let i = Item::new_from_item_definition_id(n.as_ref(), ability_map, msm).ok();
-        if !permitted_quality(i.as_ref()?.quality()) {
-            return None;
-        }
-        i.map(|mut i| {
-            i.set_amount(*a)
-                .map_err(|_| tracing::error!("merchant loadout amount failure"))
-                .ok();
-            i
-        })
-    };
-
-    let mut wares: Vec<Item> =
-        TradePricing::random_items(&mut stockmap, slots as u32, true, true, 16, permitted)
-            .into_iter()
-            .filter_map(|(n, a)| allow_item(n, &a))
-            .collect();
-    sort_wares(&mut wares);
-    transfer(&mut wares, &mut backpack);
-    transfer(&mut wares, &mut bag1);
-    transfer(&mut wares, &mut bag2);
-    transfer(&mut wares, &mut bag3);
-    transfer(&mut wares, &mut bag4);
-
-    loadout_builder
-        .back(Some(backpack))
-        .bag(ArmorSlot::Bag1, Some(bag1))
-        .bag(ArmorSlot::Bag2, Some(bag2))
-        .bag(ArmorSlot::Bag3, Some(bag3))
-        .bag(ArmorSlot::Bag4, Some(bag4))
-}
-
-fn sort_wares(bag: &mut [Item]) {
-    use common::comp::item::TagExampleInfo;
-
-    bag.sort_by(|a, b| {
-        a.quality()
-            .cmp(&b.quality())
-        // sort by kind
-        .then(
-            Ord::cmp(
-                a.tags().first().map_or("", |tag| tag.name()),
-                b.tags().first().map_or("", |tag| tag.name()),
-            )
-        )
-        // sort by name
-        // TODO: figure out the better way here
-        .then(#[expect(deprecated)] Ord::cmp(&a.legacy_name(), &b.legacy_name()))
-    });
-}
-
-fn transfer(wares: &mut Vec<Item>, bag: &mut Item) {
-    let capacity = bag.slots().len();
-    for (s, w) in bag
-        .slots_mut()
-        .iter_mut()
-        .zip(wares.drain(0..wares.len().min(capacity)))
-    {
-        *s = Some(w);
-    }
-}
 
 fn humanoid_config(profession: &Profession) -> &'static str {
     match profession {
@@ -202,168 +57,14 @@ fn humanoid_config(profession: &Profession) -> &'static str {
     }
 }
 
-fn loadout_default(
-    loadout: LoadoutBuilder,
-    _economy: Option<&SiteInformation>,
-    _time: Option<&(TimeOfDay, Calendar)>,
-) -> LoadoutBuilder {
-    loadout
-}
-
-fn merchant_loadout(
-    loadout_builder: LoadoutBuilder,
-    economy: Option<&SiteInformation>,
-    _time: Option<&(TimeOfDay, Calendar)>,
-) -> LoadoutBuilder {
-    trader_loadout(
-        loadout_builder,
-        economy,
-        |good| {
-            !matches!(
-                good,
-                Good::Ingredients | Good::Tools | Good::Armor | Good::Wood
-            )
-        },
-        |quality| matches!(quality, Quality::Low | Quality::Common | Quality::Moderate),
-        1000.0..3000.0,
-    )
-}
-
-fn farmer_loadout(
-    loadout_builder: LoadoutBuilder,
-    economy: Option<&SiteInformation>,
-    _time: Option<&(TimeOfDay, Calendar)>,
-) -> LoadoutBuilder {
-    trader_loadout(
-        loadout_builder,
-        economy,
-        |good| matches!(good, Good::Food | Good::Coin),
-        |quality| matches!(quality, Quality::Low | Quality::Common | Quality::Moderate),
-        500.0..1400.0,
-    )
-}
-
-fn herbalist_loadout(
-    loadout_builder: LoadoutBuilder,
-    economy: Option<&SiteInformation>,
-    _time: Option<&(TimeOfDay, Calendar)>,
-) -> LoadoutBuilder {
-    trader_loadout(
-        loadout_builder,
-        economy,
-        |good| {
-            matches!(
-                good,
-                Good::Potions | Good::Stone | Good::Wood | Good::Ingredients | Good::Coin
-            )
-        },
-        |quality| matches!(quality, Quality::Low | Quality::Common | Quality::Moderate),
-        500.0..1400.0,
-    )
-}
-
-fn chef_loadout(
-    loadout_builder: LoadoutBuilder,
-    economy: Option<&SiteInformation>,
-    _time: Option<&(TimeOfDay, Calendar)>,
-) -> LoadoutBuilder {
-    trader_loadout(
-        loadout_builder,
-        economy,
-        |good| matches!(good, Good::Food | Good::Coin),
-        |quality| matches!(quality, Quality::Low | Quality::Common | Quality::Moderate),
-        500.0..1400.0,
-    )
-}
-
-fn blacksmith_loadout(
-    loadout_builder: LoadoutBuilder,
-    economy: Option<&SiteInformation>,
-    _time: Option<&(TimeOfDay, Calendar)>,
-) -> LoadoutBuilder {
-    trader_loadout(
-        loadout_builder,
-        economy,
-        |good| matches!(good, Good::Armor | Good::Coin),
-        |quality| matches!(quality, Quality::Low | Quality::Common | Quality::Moderate),
-        500.0..1400.0,
-    )
-}
-
-fn hunter_loadout(
-    loadout_builder: LoadoutBuilder,
-    economy: Option<&SiteInformation>,
-    _time: Option<&(TimeOfDay, Calendar)>,
-) -> LoadoutBuilder {
-    trader_loadout(
-        loadout_builder,
-        economy,
-        |good| matches!(good, Good::Tools | Good::Coin),
-        |quality| matches!(quality, Quality::Low | Quality::Common | Quality::Moderate),
-        500.0..1400.0,
-    )
-}
-
-fn alchemist_loadout(
-    loadout_builder: LoadoutBuilder,
-    economy: Option<&SiteInformation>,
-    _time: Option<&(TimeOfDay, Calendar)>,
-) -> LoadoutBuilder {
-    trader_loadout(
-        loadout_builder,
-        economy,
-        |good| {
-            matches!(
-                good,
-                Good::Potions | Good::Stone | Good::Wood | Good::Ingredients | Good::Coin
-            )
-        },
-        |quality| matches!(quality, Quality::Low | Quality::Common | Quality::Moderate),
-        500.0..1400.0,
-    )
-}
-
-fn profession_extra_loadout(
-    profession: Option<&Profession>,
-) -> fn(
-    LoadoutBuilder,
-    Option<&SiteInformation>,
-    time: Option<&(TimeOfDay, Calendar)>,
-) -> LoadoutBuilder {
-    match profession {
-        Some(Profession::Merchant) => merchant_loadout,
-        Some(Profession::Farmer) => farmer_loadout,
-        Some(Profession::Herbalist) => herbalist_loadout,
-        Some(Profession::Chef) => chef_loadout,
-        Some(Profession::Blacksmith) => blacksmith_loadout,
-        Some(Profession::Alchemist) => alchemist_loadout,
-        Some(Profession::Hunter) => hunter_loadout,
-        _ => loadout_default,
-    }
-}
-
 fn profession_agent_mark(profession: Option<&Profession>) -> Option<comp::agent::Mark> {
     match profession {
-        Some(
-            Profession::Merchant
-            | Profession::Farmer
-            | Profession::Herbalist
-            | Profession::Chef
-            | Profession::Blacksmith
-            | Profession::Hunter
-            | Profession::Alchemist,
-        ) => Some(comp::agent::Mark::Merchant),
         Some(Profession::Guard) => Some(comp::agent::Mark::Guard),
         _ => None,
     }
 }
 
-fn get_actor_entity_info(
-    actor: &Actor,
-    sites: &Sites,
-    market: Option<IndexRef>,
-    time: Option<&(TimeOfDay, Calendar)>,
-) -> EntityInfo {
+fn get_actor_entity_info(actor: &Actor, time: Option<&(TimeOfDay, Calendar)>) -> EntityInfo {
     let pos = comp::Pos(actor.wpos);
 
     let mut rng = actor.rng(Actor::PERM_ENTITY_CONFIG);
@@ -383,18 +84,7 @@ fn get_actor_entity_info(
             )
             .with_alias(actor.get_name());
         let mark = profession_agent_mark(Some(&profession));
-        // A trader loadout invents fallback stock even with no site data.
-        // Keep the ordinary asset equipment and non-trading roles intact.
-        let Some(index) = market else {
-            return info.with_agent_mark(mark.filter(|m| *m != comp::agent::Mark::Merchant));
-        };
-        let economy = actor.home.and_then(|home| {
-            let site = sites.get(home)?.world_site?;
-            index.sites.get(site).trade_information(site)
-        });
-        info.with_economy(economy.as_ref())
-            .with_lazy_loadout(profession_extra_loadout(Some(&profession)))
-            .with_agent_mark(mark)
+        info.with_agent_mark(mark)
     } else {
         let config_asset = match actor.body {
             Body::BirdLarge(body) => match body.species {
@@ -566,13 +256,7 @@ impl<'a> System<'a> for Sys {
                     });
                 },
                 _ => {
-                    let entity_info = get_actor_entity_info(
-                        actor,
-                        &data.sites,
-                        (world.profile() == world::WorldProfile::Native)
-                            .then(|| index.as_index_ref()),
-                        Some(&calendar_data),
-                    );
+                    let entity_info = get_actor_entity_info(actor, Some(&calendar_data));
 
                     let (mut npc_builder, pos) = SpawnEntityData::from_entity_info(entity_info)
                         .into_npc_data_inner()
@@ -617,13 +301,7 @@ impl<'a> System<'a> for Sys {
                     let actor = data.actors.actors.get_mut(actor_id)?;
                     if matches!(actor.mode, SimulationMode::Simulated) {
                         actor.mode = SimulationMode::Loaded;
-                        let entity_info = get_actor_entity_info(
-                            actor,
-                            &data.sites,
-                            (world.profile() == world::WorldProfile::Native)
-                                .then(|| index.as_index_ref()),
-                            Some(&calendar_data),
-                        );
+                        let entity_info = get_actor_entity_info(actor, Some(&calendar_data));
 
                         let mut npc_builder = SpawnEntityData::from_entity_info(entity_info)
                             .into_npc_data_inner()
@@ -734,33 +412,30 @@ impl<'a> System<'a> for Sys {
 
 #[test]
 fn orun_professions_keep_their_roles_without_synthesizing_trade_stock() {
-    use common::{comp::agent::Mark, rtsim::Role};
-    use Profession::*;
+    use common::{
+        comp::agent::Mark,
+        rtsim::{Profession::*, Role},
+    };
 
-    let (_, index) = World::empty();
-    let sites = Sites::default();
-    for job in [Merchant, Farmer, Herbalist, Chef, Blacksmith, Hunter, Alchemist, Guard] {
+    for job in [
+        Merchant, Farmer, Herbalist, Chef, Blacksmith, Hunter, Alchemist, Guard,
+    ] {
         let actor = Actor::new_npc(
             123,
             Vec3::zero(),
             comp::humanoid::Body::random().into(),
             Role::Civilised(Some(job)),
         );
-        let native = get_actor_entity_info(&actor, &sites, Some(index.as_index_ref()), None);
-        let orun = get_actor_entity_info(&actor, &sites, None, None);
-        assert!(native.make_loadout.is_some());
-        assert!(orun.make_loadout.is_none() && orun.trading_information.is_none());
-        assert_eq!(native.body, orun.body);
-        let before = comp::Inventory::with_loadout(native.loadout.build(), native.body);
-        let after = comp::Inventory::with_loadout(orun.loadout.build(), orun.body);
-        assert!(before.equipped_items_with_slot()
-            .map(|(slot, item)| (slot, item.item_definition_id()))
-            .eq(after.equipped_items_with_slot()
-                .map(|(slot, item)| (slot, item.item_definition_id()))));
+        let orun = get_actor_entity_info(&actor, None);
+        assert_eq!(orun.body, actor.body);
+        let inventory = comp::Inventory::with_loadout(orun.loadout.build(), orun.body);
+        assert!(
+            inventory.equipped_items_with_slot().next().is_some(),
+            "{job:?}"
+        );
         if matches!(job, Guard) {
             assert_eq!(orun.agent_mark, Some(Mark::Guard));
         } else {
-            assert_eq!(native.agent_mark, Some(Mark::Merchant));
             assert_eq!(orun.agent_mark, None);
         }
     }

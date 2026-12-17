@@ -1,17 +1,13 @@
-main-username = Brukernavn
 main-server = Server
-main-password = Passord
 main-connecting = Kobler til
 main-creating_world = Lager verden
 main-tip = Tips:
 main-login-server_not_found = Server ikke funnet
 main-login-authentication_error = Innloggingsfeil på serveren
 main-login-server_full = Serveren er full
-main-login-untrusted_auth_server = Godkjenningsserver kan ikke stoles på
 main-login-timeout = Serveren svarte ikke i tide. (Overbelastet eller nettverksproblemer).
 main-login-server_shut_down = Serveren stoppet
 main-login-network_error = Nettverksfeil
-main-login-failed_sending_request = Forespørsel til godkjenningsserver mislyktes
 main-login-invalid_character = Den valgte karakteren er ugyldig
 main-login-client_crashed = Klienten krasjet
 main-login-not_on_whitelist = Du trenger en hvitelisteoppføring av en administrator for å bli med

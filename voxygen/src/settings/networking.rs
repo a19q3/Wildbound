@@ -11,8 +11,6 @@ pub struct NetworkingSettings {
     pub validate_tls: bool,
     pub player_physics_behavior: bool,
     pub lossy_terrain_compression: bool,
-    #[cfg(feature = "discord")]
-    pub enable_discord_integration: bool,
 }
 
 impl Default for NetworkingSettings {
@@ -25,13 +23,11 @@ impl Default for NetworkingSettings {
             validate_tls: true,
             player_physics_behavior: false,
             lossy_terrain_compression: false,
-            #[cfg(feature = "discord")]
-            enable_discord_integration: false,
         }
     }
 }
 
-#[cfg(all(test, not(feature = "discord")))]
+#[cfg(test)]
 #[test]
 fn retiring_presence_keeps_invited_rooms() {
     let previous = r#"(

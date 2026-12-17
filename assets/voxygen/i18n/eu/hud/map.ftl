@@ -1,5 +1,4 @@
 hud-map-map_title = Mapa
-hud-map-qlog_title = Erronkak
 hud-map-topo_map = Topografikoa
 hud-map-difficulty = Zailtasuna
 hud-map-towns = Herriak
@@ -32,4 +31,3 @@ hud-map-zoom_minimap_explanation =
     hobeto ikusteko
 hud-map-chapel_site = Itsasoko Kapera
 hud-map-placed_by = { $name }(e)k jarria
-

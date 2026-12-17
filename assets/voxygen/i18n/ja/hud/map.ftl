@@ -1,5 +1,4 @@
 hud-map-map_title = 地図
-hud-map-qlog_title = クエスト
 hud-map-difficulty = 難所
 hud-map-towns = 街
 hud-map-castles = 城

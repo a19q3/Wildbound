@@ -6,12 +6,14 @@ The fork starts at [Veloren’s GitHub mirror](https://github.com/veloren/velore
 
 ## Verify the native base
 
-In a full checkout, fetch GitLab's history and run the ancestry and content gate from the root. The output includes every LFS content digest. The verifier compares both pinned snapshots and checks that the original large files remain intact locally.
+In a full checkout, fetch GitLab's history and run the ancestry and content gate from the root. The output includes every LFS content digest. The verifier compares both pinned Git snapshots, including SHA-256 and byte length for every LFS object. Use a separate archive of the reference revision to verify the materialized files as well. The current product tree omits retired assets.
 
 ```sh
 git fetch https://gitlab.com/veloren/veloren.git master
 mkdir -p target/orun-evidence/native
-python3 wildbound/verify.py >target/orun-evidence/native/parity.json
+ref=$(mktemp -d)
+git archive ce3c52083a26a566dd252e30536ed70b21930aee | tar -x -C "$ref"
+python3 wildbound/verify.py --reference "$ref" >target/orun-evidence/native/parity.json
 ```
 
 The Linux baseline used unmodified source at `ce3c52083a26a566dd252e30536ed70b21930aee`, 18,666 reachable commits, asset tree `779fb670d464ba1344c4f715f8c46d6dc2ebd47c` and 6,382 verified LFS files. Rust 1.98.0-nightly (654079540) is pinned by rust-toolchain. Build with CMake, a C++ compiler, LLD and the upstream Linux dependencies. A first build stopped when shaderc could not find CMake. The warm retry using CMake 3.31.6 took 167 seconds.

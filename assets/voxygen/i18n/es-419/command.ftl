@@ -120,8 +120,6 @@ command-whitelist-desc = Añade o elimina un nombre de usuario a la lista blanca
 command-wiring-desc = Crear elemento de cableado
 command-world-desc = Envia mensajes a todos los usuarios del servidor
 command-wiki-desc = Abre la wiki o busca un tema
-command-reset_tutorial-desc = Restablecer el tutorial del juego a su estado inicial
-command-reset_tutorial-success = Restablecer el estado del tutorial.
 command-naga-desc = Activar o desactivar el uso de Naga en el procesamiento inicial del sombreador (no se guarda)
 players-list-header =
     { $count ->

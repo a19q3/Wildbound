@@ -259,8 +259,6 @@ command-kit-inventory-unavailable = Impossible d'obtenir l'inventaire
 command-you-dont-exist = Vous n'existez pas, vous ne pouvez donc pas utiliser cette commande
 command-unban-desc = Retirer le bannissement pour le nom d'utilisateur renseigné. Si un bannissement par IP y est lié, celui-ci sera également levé.
 command-unban-ip-desc = Retirer uniquement le bannissement par IP pour le nom d'utilisateur renseigné.
-command-reset_tutorial-desc = Réinitialiser le tutoriel en jeu à son état de départ
-command-reset_tutorial-success = Réinitialiser l'état du tutoriel.
 command-preprocess-not-valid-rider = Pas de cavalier valide
 command-invalid-command-message =
     Commande introuvable : { $invalid-command }.

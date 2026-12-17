@@ -16,7 +16,6 @@ use common::{
     },
     match_some,
     recipe::RecipeBookManifest,
-    trade::SitePrices,
 };
 use conrod_core::{
     Color, Colorable, FontSize, Positionable, Scalar, Sizeable, Ui, UiCell, Widget, WidgetCommon,
@@ -115,7 +114,6 @@ impl ItemTooltipManager {
         &mut self,
         tooltip: &'a ItemTooltip,
         items: impl Iterator<Item = I>,
-        prices: &'a Option<SitePrices>,
         img_id: Option<image::Id>,
         image_dims: Option<(f64, f64)>,
         src_id: widget::Id,
@@ -137,7 +135,6 @@ impl ItemTooltipManager {
                 let tooltip = tooltip
                     .clone()
                     .item(item.borrow())
-                    .prices(prices)
                     .image(img_id)
                     .image_dims(image_dims);
 
@@ -198,7 +195,6 @@ pub struct ItemTooltipped<'a, W, I> {
     tooltip_manager: &'a mut ItemTooltipManager,
 
     items: I,
-    prices: &'a Option<SitePrices>,
     img_id: Option<image::Id>,
     image_dims: Option<(f64, f64)>,
     tooltip: &'a ItemTooltip<'a>,
@@ -223,7 +219,6 @@ impl<W: Widget, I: Iterator> ItemTooltipped<'_, W, I> {
         self.tooltip_manager.set_tooltip(
             self.tooltip,
             self.items,
-            self.prices,
             self.img_id,
             self.image_dims,
             id,
@@ -241,8 +236,6 @@ pub trait ItemTooltipable {
 
         items: I,
 
-        prices: &'a Option<SitePrices>,
-
         tooltip: &'a ItemTooltip<'a>,
     ) -> ItemTooltipped<'a, Self, I>
     where
@@ -253,14 +246,12 @@ impl<W: Widget> ItemTooltipable for W {
         self,
         tooltip_manager: &'a mut ItemTooltipManager,
         items: I,
-        prices: &'a Option<SitePrices>,
         tooltip: &'a ItemTooltip<'a>,
     ) -> ItemTooltipped<'a, W, I> {
         ItemTooltipped {
             inner: self,
             tooltip_manager,
             items,
-            prices,
             img_id: None,
             image_dims: None,
             tooltip,
@@ -292,7 +283,6 @@ pub struct ItemTooltip<'a> {
     /// Inventory is optional because not all clients have an inventory
     /// (spectator)
     inventory: Option<&'a Inventory>,
-    prices: &'a Option<SitePrices>,
     image: Option<image::Id>,
     image_dims: Option<(f64, f64)>,
     style: Style,
@@ -322,9 +312,6 @@ widget_ids! {
         quantity,
         subtitle,
         desc,
-        prices_buy,
-        prices_sell,
-        tooltip_hints,
         stats[],
         diffs[],
         item_frame,
@@ -354,7 +341,6 @@ impl<'a> ItemTooltip<'a> {
         pub desc_line_spacing { style.desc.line_spacing = Some(Scalar) }
         image { image = Option<image::Id> }
         item { item = &'a dyn ItemDesc }
-        prices { prices = &'a Option<SitePrices> }
         msm { msm = &'a MaterialStatManifest }
         rbm { rbm = &'a RecipeBookManifest }
         image_dims { image_dims = Option<(f64, f64)> }
@@ -381,7 +367,6 @@ impl<'a> ItemTooltip<'a> {
             msm,
             rbm,
             inventory,
-            prices: &None,
             transparency: 1.0,
             image_frame,
             image: None,
@@ -1265,53 +1250,6 @@ impl Widget for ItemTooltip<'_> {
         }
 
         // Price display
-        if let Some((buy, sell, factor)) =
-            util::price_desc(self.prices, item.item_definition_id(), item.quality(), i18n)
-        {
-            widget::Text::new(&buy)
-                .x_align_to(state.ids.item_frame, conrod_core::position::Align::Start)
-                .graphics_for(id)
-                .parent(id)
-                .with_style(self.style.desc)
-                .color(Color::Rgba(factor, 1.0 - factor, 0.00, 1.0))
-                .down_from(
-                    if !desc.is_empty() {
-                        state.ids.desc
-                    } else if stats_count > 0 {
-                        state.ids.stats[state.ids.stats.len() - 1]
-                    } else {
-                        state.ids.item_frame
-                    },
-                    V_PAD,
-                )
-                .w(text_w)
-                .set(state.ids.prices_buy, ui);
-
-            widget::Text::new(&sell)
-                .x_align_to(state.ids.item_frame, conrod_core::position::Align::Start)
-                .graphics_for(id)
-                .parent(id)
-                .with_style(self.style.desc)
-                .color(Color::Rgba(1.0 - factor, factor, 0.00, 1.0))
-                .down_from(state.ids.prices_buy, V_PAD_STATS)
-                .w(text_w)
-                .set(state.ids.prices_sell, ui);
-
-            //Tooltips for trade mini-tutorial
-            widget::Text::new(&format!(
-                "{}\n{}",
-                i18n.get_msg("hud-trade-tooltip_hint_1"),
-                i18n.get_msg("hud-trade-tooltip_hint_2"),
-            ))
-            .x_align_to(state.ids.item_frame, conrod_core::position::Align::Start)
-            .graphics_for(id)
-            .parent(id)
-            .with_style(self.style.desc)
-            .color(Color::Rgba(255.0, 255.0, 255.0, 1.0))
-            .down_from(state.ids.prices_sell, V_PAD_STATS)
-            .w(text_w)
-            .set(state.ids.tooltip_hints, ui);
-        }
     }
 
     /// Default width is based on the description font size unless the text is
@@ -1354,30 +1292,8 @@ impl Widget for ItemTooltip<'_> {
             0.0
         };
 
-        // Price
-        let price_h: f64 = if let Some((buy, sell, _)) = util::price_desc(
-            self.prices,
-            item.item_definition_id(),
-            item.quality(),
-            self.localized_strings,
-        ) {
-            // Get localized tooltip strings (gotten here because these should
-            // only show if in a trade- aka if buy/sell prices are present)
-            let tt_hint_1 = self.localized_strings.get_msg("hud-trade-tooltip_hint_1");
-            let tt_hint_2 = self.localized_strings.get_msg("hud-trade-tooltip_hint_2");
-
-            widget::Text::new(&format!("{}\n{}\n{}\n{}", buy, sell, tt_hint_1, tt_hint_2))
-                .with_style(self.style.desc)
-                .w(text_w)
-                .get_h(ui)
-                .unwrap_or(0.0)
-                + V_PAD * 2.0
-        } else {
-            0.0
-        };
-
         // extra padding to fit frame top padding
-        let height = frame_h + stat_h + desc_h + price_h + V_PAD + 5.0;
+        let height = frame_h + stat_h + desc_h + V_PAD + 5.0;
         Dimension::Absolute(height)
     }
 }

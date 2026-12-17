@@ -1,5 +1,4 @@
 hud-map-map_title = Mapa
-hud-map-qlog_title = Missions
 hud-map-topo_map = Topogràfic
 hud-map-difficulty = Dificultat
 hud-map-towns = Pobles

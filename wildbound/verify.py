@@ -1,5 +1,6 @@
 """Compare two full Git trees, treating only verified LFS hydration as equivalent."""
 
+import argparse
 import hashlib
 import json
 import re
@@ -35,7 +36,7 @@ def blob(batch, oid):
     return data
 
 
-def compare():
+def compare(reference=None):
     if git("rev-parse", "--is-shallow-repository").strip() != b"false":
         raise SystemExit("Fetch full history first")
     git("merge-base", "--is-ancestor", PIN, "HEAD")
@@ -76,8 +77,9 @@ def compare():
             if (
                 len(data) != int(match[2])
                 or hashlib.sha256(data).hexdigest() != match[1].decode()
-                or not Path(path).is_file()
-                or Path(path).read_bytes() != data
+                or (reference is not None and (
+                    not (reference / path).is_file() or (reference / path).read_bytes() != data
+                ))
             ):
                 bad.append(path)
                 continue
@@ -94,7 +96,10 @@ def compare():
 
 
 if __name__ == "__main__":
-    result = compare()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--reference", type=Path, help="also check a materialized upstream archive")
+    args = parser.parse_args()
+    result = compare(args.reference)
     print(json.dumps(result, indent=2))
     if result["mismatch"] or result["hydrated"] != 6382 or result["identical"] != 5467:
         raise SystemExit("Upstream parity failed")

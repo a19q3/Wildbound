@@ -61,7 +61,6 @@ use common::{
     spiral::Spiral2d,
     states::utils::StageSection,
     terrain::{Block, BlockKind, TerrainGrid},
-    trade::{TradeResult, Trades},
     uid::{IdMaps, Uid},
     util::Dir,
     vol::ReadVol,
@@ -2712,17 +2711,13 @@ impl ServerEvent for TeleportToEvent {
 #[derive(SystemData)]
 pub struct EntityAttackedHookData<'a> {
     entities: Entities<'a>,
-    trades: Write<'a, Trades>,
-    id_maps: Read<'a, IdMaps>,
     time: Read<'a, Time>,
     event_busses: ReadEntityAttackedHookEvents<'a>,
     outcomes: Read<'a, EventBus<Outcome>>,
     character_states: WriteStorage<'a, CharacterState>,
     poises: WriteStorage<'a, Poise>,
-    agents: WriteStorage<'a, Agent>,
     positions: ReadStorage<'a, Pos>,
     uids: ReadStorage<'a, Uid>,
-    clients: ReadStorage<'a, Client>,
     stats: ReadStorage<'a, Stats>,
     healths: ReadStorage<'a, Health>,
     inventories: ReadStorage<'a, Inventory>,
@@ -2804,36 +2799,6 @@ impl ServerEvent for EntityAttackedHookEvent {
                 entity: ev.entity,
                 buff_change: buff::BuffChange::RemoveByKind(BuffKind::Saturation),
             });
-
-            // If entity was in an active trade, cancel it
-            if let Some(uid) = data.uids.get(ev.entity)
-                && let Some(trade) = data.trades.entity_trades.get(uid).copied()
-            {
-                data.trades
-                    .decline_trade(trade, *uid)
-                    .and_then(|uid| data.id_maps.uid_entity(uid))
-                    .map(|entity_b| {
-                        // Notify both parties that the trade ended
-                        let mut notify_trade_party = |entity| {
-                            // TODO: Can probably improve UX here for the user that sent the
-                            // trade invite, since right now it
-                            // may seems like their request was
-                            // purposefully declined, rather than e.g. being interrupted.
-                            if let Some(client) = data.clients.get(entity) {
-                                client.send_fallible(ServerGeneral::FinishedTrade(
-                                    TradeResult::Declined,
-                                ));
-                            }
-                            if let Some(agent) = data.agents.get_mut(entity) {
-                                agent
-                                    .inbox
-                                    .push_back(AgentEvent::FinishedTrade(TradeResult::Declined));
-                            }
-                        };
-                        notify_trade_party(ev.entity);
-                        notify_trade_party(entity_b);
-                    });
-            }
 
             if let Some(stats) = data.stats.get(ev.entity) {
                 for effect in &stats.effects_on_damaged {

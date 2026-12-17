@@ -2,7 +2,6 @@ hud-bag-inventory = { $playername }'s Inventory
 hud-bag-stats_title = { $playername }'s Stats
 hud-bag-gear-tab = Equipment
 hud-bag-ingredients-tab = Ingredients
-hud-bag-quest-items-tab = Quest Items
 hud-bag-armor = Armor
 hud-bag-stats = Stats
 hud-bag-head = Head

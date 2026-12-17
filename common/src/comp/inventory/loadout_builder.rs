@@ -12,7 +12,6 @@ use crate::{
     },
     match_some,
     resources::{Time, TimeOfDay},
-    trade::SiteInformation,
 };
 use rand::{self, Rng, prelude::IndexedRandom, seq::WeightError};
 use serde::{Deserialize, Serialize};
@@ -1183,22 +1182,6 @@ impl LoadoutBuilder {
                 );
             },
         }
-
-        self
-    }
-
-    #[must_use = "Method consumes builder and returns updated builder."]
-    pub fn with_creator(
-        mut self,
-        creator: fn(
-            LoadoutBuilder,
-            Option<&SiteInformation>,
-            time: Option<&(TimeOfDay, Calendar)>,
-        ) -> LoadoutBuilder,
-        economy: Option<&SiteInformation>,
-        time: Option<&(TimeOfDay, Calendar)>,
-    ) -> LoadoutBuilder {
-        self = creator(self, economy, time);
 
         self
     }

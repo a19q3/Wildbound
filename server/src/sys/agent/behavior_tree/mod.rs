@@ -1,12 +1,8 @@
 use common::{
     comp::{
-        Agent, Alignment, BehaviorCapability, BehaviorState, Body, BuffKind, CharacterState,
-        ControlAction, ControlEvent, Controller, InputKind, InventoryEvent, Pos, PresenceKind,
-        UtteranceKind,
-        agent::{
-            AgentEvent, AwarenessState, DEFAULT_INTERACTION_TIME, TRADE_INTERACTION_TIME, Target,
-            TimerAction,
-        },
+        Agent, Alignment, BehaviorCapability, Body, BuffKind, CharacterState, ControlAction,
+        ControlEvent, Controller, InputKind, InventoryEvent, Pos, PresenceKind, UtteranceKind,
+        agent::{AgentEvent, AwarenessState, DEFAULT_INTERACTION_TIME, Target, TimerAction},
         body, is_downed,
     },
     consts::MAX_INTERACT_RANGE,
@@ -21,10 +17,8 @@ use tracing::warn;
 use vek::{Vec2, Vec3};
 
 use self::interaction::{
-    handle_inbox_cancel_interactions, handle_inbox_dialogue, handle_inbox_finished_trade,
-    handle_inbox_talk, handle_inbox_trade_accepted, handle_inbox_trade_invite,
-    handle_inbox_update_pending_trade, increment_timer_deltatime, process_inbox_interaction,
-    process_inbox_sound_and_hurt,
+    handle_inbox_cancel_interactions, handle_inbox_dialogue, handle_inbox_talk,
+    increment_timer_deltatime, process_inbox_interaction, process_inbox_sound_and_hurt,
 };
 
 use super::{
@@ -125,27 +119,16 @@ impl BehaviorTree {
     }
 
     /// Interaction BehaviorTree
-    ///
-    /// Either process the inbox for talk and trade events if the agent can
-    /// talk. If not, or if we are in combat, deny all talk and trade
-    /// events.
     pub fn interaction(agent: &Agent) -> Self {
         let is_in_combat = agent.target.is_some_and(|t| t.hostile);
-        if !is_in_combat
-            && (agent.behavior.can(BehaviorCapability::SPEAK)
-                || agent.behavior.can(BehaviorCapability::TRADE))
-        {
-            let mut tree: Vec<BehaviorFn> = vec![increment_timer_deltatime];
-            if agent.behavior.can(BehaviorCapability::SPEAK) {
-                tree.extend([handle_inbox_dialogue, handle_inbox_talk]);
+        if !is_in_combat && agent.behavior.can(BehaviorCapability::SPEAK) {
+            Self {
+                tree: vec![
+                    increment_timer_deltatime,
+                    handle_inbox_dialogue,
+                    handle_inbox_talk,
+                ],
             }
-            tree.extend_from_slice(&[
-                handle_inbox_trade_invite,
-                handle_inbox_trade_accepted,
-                handle_inbox_finished_trade,
-                handle_inbox_update_pending_trade,
-            ]);
-            Self { tree }
         } else {
             Self {
                 tree: vec![handle_inbox_cancel_interactions],
@@ -665,11 +648,7 @@ fn handle_rtsim_actions(bdata: &mut BehaviorData) -> bool {
 
 /// Handle timed events, like looking at the player we are talking to
 fn handle_timed_events(bdata: &mut BehaviorData) -> bool {
-    let timeout = if bdata.agent.behavior.is(BehaviorState::TRADING) {
-        TRADE_INTERACTION_TIME
-    } else {
-        DEFAULT_INTERACTION_TIME
-    };
+    let timeout = DEFAULT_INTERACTION_TIME;
 
     match bdata.agent.timer.timeout_elapsed(
         bdata.read_data.time.0,
@@ -815,9 +794,7 @@ fn update_target_awareness(bdata: &mut BehaviorData) -> bool {
             .change_by(STD_AWARENESS_DECAY_RATE * read_data.dt.0);
     }
 
-    if bdata.agent.awareness.state() == AwarenessState::Unaware
-        && !bdata.agent.behavior.is(BehaviorState::TRADING)
-    {
+    if bdata.agent.awareness.state() == AwarenessState::Unaware {
         bdata.agent.target = None;
     }
 

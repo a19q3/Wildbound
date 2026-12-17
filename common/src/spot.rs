@@ -1,4 +1,4 @@
-use common_assets::{AssetCombined, AssetHandle, Ron};
+use common_assets::{AssetExt, AssetHandle, Ron};
 use lazy_static::lazy_static;
 
 use crate::terrain::BiomeKind;
@@ -87,8 +87,7 @@ pub type RonSpots = Ron<Vec<SpotProperties>>;
 
 lazy_static! {
     pub static ref RON_SPOT_PROPERTIES: RonSpots = {
-        let spots: AssetHandle<RonSpots> =
-            RonSpots::load_expect_combined_static("world.manifests.spots");
+        let spots: AssetHandle<RonSpots> = RonSpots::load_expect("world.manifests.spots");
         Ron(spots.read().0.to_vec())
     };
 }

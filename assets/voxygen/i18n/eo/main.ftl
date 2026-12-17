@@ -1,8 +1,6 @@
 ### Start Main screen section
 
-main-username = Salutnomo
 main-server = Servilo
-main-password = Pasvorto
 main-connecting = Konektante
 main-creating_world = Kreante mondon
 

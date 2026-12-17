@@ -15,6 +15,7 @@ use winit::{
 #[derive(Serialize, Deserialize)]
 #[serde(default)]
 struct ControlSettingsSerde {
+    #[serde(deserialize_with = "active_bindings")]
     keybindings: HashMap<GameInput, Option<KeyMouse>>,
     menubindings: HashMap<MenuInput, Option<KeyMouse>>,
 }
@@ -149,11 +150,6 @@ impl ControlSettings {
     }
 
     pub fn modify_binding(&mut self, game_input: GameInput, key_mouse: KeyMouse) {
-        // Round-trip a legacy preference without claiming the key at runtime.
-        if game_input == GameInput::Trade {
-            self.keybindings.insert(game_input, Some(key_mouse));
-            return;
-        }
         // For the KeyMouse->GameInput hashmap, we first need to remove the GameInput
         // from the old binding
         if let Some(old_binding) = self.get_binding(game_input) {
@@ -245,7 +241,6 @@ impl ControlSettings {
             GameInput::StayFollow => char("V"),
             GameInput::Map => char("M"),
             GameInput::Inventory => char("I"),
-            GameInput::Trade => return None,
             GameInput::Social => char("O"),
             GameInput::Crafting => char("C"),
             GameInput::Diary => char("P"),
@@ -350,4 +345,58 @@ impl Default for ControlSettings {
         }
         new_settings
     }
+}
+
+// Settings store enum names as RON map keys. A retired action must not
+// invalidate the player's other keyboard, mouse or controller preferences.
+pub(super) fn active_bindings<'de, D, T>(d: D) -> Result<HashMap<GameInput, T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    use serde::de::{Error, Visitor, value::StrDeserializer};
+    use std::fmt;
+
+    #[derive(Eq, Hash, PartialEq)]
+    struct Action(Option<GameInput>);
+
+    impl<'de> Deserialize<'de> for Action {
+        fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+            struct Name;
+            impl Visitor<'_> for Name {
+                type Value = Action;
+
+                fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                    f.write_str("an input action name")
+                }
+
+                fn visit_str<E: Error>(self, name: &str) -> Result<Action, E> {
+                    if name == "Trade" {
+                        return Ok(Action(None));
+                    }
+                    GameInput::deserialize(StrDeserializer::new(name)).map(|key| Action(Some(key)))
+                }
+            }
+            d.deserialize_identifier(Name)
+        }
+    }
+    let saved = HashMap::<Action, T>::deserialize(d)?;
+    Ok(saved
+        .into_iter()
+        .filter_map(|(key, value)| Some((key.0?, value)))
+        .collect())
+}
+
+#[test]
+fn retired_bindings_leave_other_controls_intact() {
+    use super::controller::ControllerSettings;
+    let keys: ControlSettings = ron::from_str("(keybindings:{Trade:None,Jump:None})").unwrap();
+    assert!(keys.get_binding(GameInput::Jump).is_none());
+    assert!(keys.get_binding(GameInput::Inventory).is_some());
+    assert!(!ron::to_string(&keys).unwrap().contains("Trade"));
+    let pad: ControllerSettings =
+        ron::from_str("(game_button_map:{Trade:None,Jump:None},layer_button_map:{Trade:None})")
+            .unwrap();
+    assert!(pad.get_game_button_binding(GameInput::Jump).is_none());
+    assert!(!ron::to_string(&pad).unwrap().contains("Trade"));
 }

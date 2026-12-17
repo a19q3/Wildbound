@@ -1,6 +1,5 @@
 hud-group = Csoport
 hud-group-invite_to_join = [{ $name }] meghívott a csoportjába!
-hud-group-invite_to_trade = [{ $name }] szeretne kereskedni veled.
 hud-group-invite = Meghív
 hud-group-kick = Kirak
 hud-group-assign_leader = Vezető kijelölése

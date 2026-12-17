@@ -3,13 +3,7 @@
 
 use image::DynamicImage;
 use lazy_static::lazy_static;
-use std::{
-    borrow::Cow,
-    collections::HashMap,
-    hash::{BuildHasher, Hash},
-    path::PathBuf,
-    sync::Arc,
-};
+use std::{borrow::Cow, path::PathBuf, sync::Arc};
 
 pub use assets_manager::{
     Asset, AssetCache, BoxedError, Error, FileAsset, SharedString,
@@ -18,25 +12,14 @@ pub use assets_manager::{
 };
 
 mod fs;
-#[cfg(feature = "plugins")] mod plugin_cache;
 mod walk;
 pub use walk::{Walk, walk_tree};
 
-#[cfg(feature = "plugins")]
-lazy_static! {
-    /// The HashMap where all loaded assets are stored in.
-    static ref ASSETS: plugin_cache::CombinedCache = plugin_cache::CombinedCache::new().unwrap();
-}
-#[cfg(not(feature = "plugins"))]
 lazy_static! {
     /// The HashMap where all loaded assets are stored in.
     static ref ASSETS: AssetCache =
             AssetCache::with_source(fs::FileSystem::new().unwrap());
 }
-
-// register a new plugin
-#[cfg(feature = "plugins")]
-pub fn register_tar(path: PathBuf) -> std::io::Result<()> { ASSETS.register_tar(path) }
 
 pub type AssetHandle<T> = &'static assets_manager::Handle<T>;
 pub type AssetReadGuard<T> = assets_manager::AssetReadGuard<'static, T>;
@@ -122,85 +105,6 @@ impl<T: Asset> AssetExt for T {
     }
 }
 
-/// Extension to AssetExt to combine Ron files from filesystem and plugins
-pub trait AssetCombined: AssetExt {
-    fn load_and_combine(
-        cache: &'static AssetCache,
-        specifier: &str,
-    ) -> Result<AssetHandle<Self>, Error>;
-
-    /// Load combined table without hot-reload support
-    fn load_and_combine_static(specifier: &str) -> Result<AssetHandle<Self>, Error> {
-        #[cfg(feature = "plugins")]
-        {
-            ASSETS.no_record(|| Self::load_and_combine(ASSETS.as_cache(), specifier))
-        }
-        #[cfg(not(feature = "plugins"))]
-        {
-            Self::load(specifier)
-        }
-    }
-
-    #[track_caller]
-    fn load_expect_combined(cache: &'static AssetCache, specifier: &str) -> AssetHandle<Self> {
-        // Avoid using `unwrap_or_else` to avoid breaking `#[track_caller]`
-        match Self::load_and_combine(cache, specifier) {
-            Ok(handle) => handle,
-            Err(err) => {
-                panic!("Failed loading essential combined asset: {specifier} (error={err:?})")
-            },
-        }
-    }
-
-    /// Load combined table without hot-reload support, panic on error
-    #[track_caller]
-    fn load_expect_combined_static(specifier: &str) -> AssetHandle<Self> {
-        #[cfg(feature = "plugins")]
-        {
-            ASSETS.no_record(|| Self::load_expect_combined(ASSETS.as_cache(), specifier))
-        }
-        #[cfg(not(feature = "plugins"))]
-        {
-            Self::load_expect(specifier)
-        }
-    }
-}
-
-impl<T: Asset + Concatenate> AssetCombined for T {
-    fn load_and_combine(
-        cache: &'static AssetCache,
-        specifier: &str,
-    ) -> Result<AssetHandle<Self>, Error> {
-        cache.load_and_combine(specifier)
-    }
-}
-
-/// Extension to AssetCache to combine Ron files from filesystem and plugins
-pub trait CacheCombined {
-    fn load_and_combine<A: Asset + Concatenate>(
-        &self,
-        id: &str,
-    ) -> Result<&assets_manager::Handle<A>, Error>;
-}
-
-impl CacheCombined for AssetCache {
-    fn load_and_combine<A: Asset + Concatenate>(
-        &self,
-        specifier: &str,
-    ) -> Result<&assets_manager::Handle<A>, Error> {
-        #[cfg(feature = "plugins")]
-        {
-            tracing::info!("combine {specifier}");
-            let data: Result<A, _> = ASSETS.combine(self, |cache| cache.load_owned::<A>(specifier));
-            data.map(|data| self.get_or_insert(specifier, data))
-        }
-        #[cfg(not(feature = "plugins"))]
-        {
-            self.load(specifier)
-        }
-    }
-}
-
 /// Loads directory and all files in it.
 ///
 /// "rec" stands for "recursively"
@@ -256,60 +160,6 @@ impl FileAsset for Obj {
         Ok(Obj(data))
     }
 }
-
-pub trait Concatenate {
-    fn concatenate(self, b: Self) -> Self;
-}
-
-impl<K: Eq + Hash, V, S: BuildHasher> Concatenate for HashMap<K, V, S> {
-    fn concatenate(mut self, b: Self) -> Self {
-        self.extend(b);
-        self
-    }
-}
-
-impl<V> Concatenate for Vec<V> {
-    fn concatenate(mut self, b: Self) -> Self {
-        self.extend(b);
-        self
-    }
-}
-
-impl<K: Eq + Hash, V, S: BuildHasher> Concatenate for hashbrown::HashMap<K, V, S> {
-    fn concatenate(mut self, b: Self) -> Self {
-        self.extend(b);
-        self
-    }
-}
-
-impl<T: Concatenate> Concatenate for Ron<T> {
-    fn concatenate(self, b: Self) -> Self { Self(self.into_inner().concatenate(b.into_inner())) }
-}
-
-/// This wrapper combines several RON files from multiple sources
-#[cfg(feature = "plugins")]
-#[derive(Clone)]
-pub struct MultiRon<T>(pub T);
-
-#[cfg(feature = "plugins")]
-impl<T> Asset for MultiRon<T>
-where
-    T: for<'de> serde::Deserialize<'de> + Send + Sync + 'static + Concatenate,
-{
-    // the passed cache registers with hot reloading
-    fn load(cache: &AssetCache, id: &SharedString) -> Result<Self, BoxedError> {
-        ASSETS
-            .combine(cache, |cache| {
-                cache.load_owned::<Ron<T>>(id).map(|ron| ron.into_inner())
-            })
-            .map(MultiRon)
-            .map_err(Into::<BoxedError>::into)
-    }
-}
-
-// fallback
-#[cfg(not(feature = "plugins"))]
-pub use assets_manager::asset::Ron as MultiRon;
 
 /// Return path to repository root by searching 10 directories back
 pub fn find_root() -> Option<PathBuf> {

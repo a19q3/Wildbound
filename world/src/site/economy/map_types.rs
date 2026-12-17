@@ -2,7 +2,7 @@ use crate::{
     assets::{AssetExt, Ron},
     util::map_array::{GenericIndex, NotFound, enum_from_index, index_from_enum},
 };
-use common::{terrain::BiomeKind, trade::Good};
+use common::{economy::Good, terrain::BiomeKind};
 use lazy_static::lazy_static;
 use serde::{Deserialize, Serialize};
 use std::{

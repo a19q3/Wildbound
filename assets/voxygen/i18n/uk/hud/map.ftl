@@ -1,5 +1,4 @@
 hud-map-map_title = Мапа
-hud-map-qlog_title = Завдання
 hud-map-topo_map = Топографічна мапа
 hud-map-difficulty = Складність
 hud-map-towns = Міста

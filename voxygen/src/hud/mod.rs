@@ -4,6 +4,7 @@ mod bag;
 mod buffs;
 mod change_notification;
 mod chat;
+mod conversation;
 mod crafting;
 mod diary;
 mod esc_menu;
@@ -17,19 +18,16 @@ mod overhead;
 mod overitem;
 mod popup;
 mod prompt_dialog;
-mod quest;
 mod settings_window;
 mod skillbar;
 mod slot_grid;
 mod slots;
 mod social;
 mod subtitles;
-mod trade;
 
 pub mod controller_icons;
 pub mod img_ids;
 pub mod item_imgs;
-pub mod tutorial;
 pub mod util;
 
 pub use chat::MessageBacklog;
@@ -44,6 +42,7 @@ use bag::BagManager;
 use buffs::BuffsBar;
 use change_notification::{ChangeNotification, NotificationReason};
 use chat::Chat;
+use conversation::Conversation;
 use chrono::NaiveTime;
 use crafting::Crafting;
 use diary::{Diary, SelectedSkillTree};
@@ -56,15 +55,12 @@ use map::Map;
 use minimap::{MiniMap, VoxelMinimap};
 use popup::Popup;
 use prompt_dialog::PromptDialog;
-use quest::Quest;
 use serde::{Deserialize, Serialize};
 use settings_window::{SettingsTab, SettingsWindow};
 use skillbar::Skillbar;
 use slot_grid::SlotGrid;
 use social::Social;
 use subtitles::Subtitles;
-use trade::Trade;
-use tutorial::{DynamicTutorial, Tutorial};
 
 use crate::{
     GlobalState,
@@ -80,17 +76,10 @@ use crate::{
     },
     session::{
         interactable::{self, BlockInteraction, EntityInteraction},
-        settings_change::{
-            Audio, Chat as ChatChange, Interface as InterfaceChange, Inventory, SettingsChange,
-        },
+        settings_change::{Audio, Chat as ChatChange, Inventory, SettingsChange},
     },
     settings::chat::ChatFilter,
-    ui::{
-        Graphic, Ingameable, ScaleMode, Ui,
-        fonts::Fonts,
-        img_ids::Rotations,
-        slot::{self, SlotKey},
-    },
+    ui::{Graphic, Ingameable, ScaleMode, Ui, fonts::Fonts, img_ids::Rotations, slot},
     window::{Event as WinEvent, MenuInput},
 };
 use client::{Client, UserNotification};
@@ -103,7 +92,6 @@ use common::{
         inventory::{
             CollectFailedReason, InventorySortOrder,
             slot::{InvSlotId, Slot},
-            trade_pricing::TradePricing,
         },
         item::{
             ItemDefinitionIdOwned, ItemDesc, ItemI18n, MaterialStatManifest, Quality,
@@ -121,17 +109,16 @@ use common::{
     rtsim,
     slowjob::SlowJobPool,
     terrain::{Block, SpriteKind, TerrainChunk, UnlockKind},
-    trade::{ReducedInventory, TradeAction},
     uid::Uid,
     util::{Dir, srgba_to_linear},
     vol::RectRasterableVol,
 };
 use common_base::{prof_span, span};
-use common_net::{msg::world_msg::SiteId, sync::WorldSyncExt};
+use common_net::sync::WorldSyncExt;
 use conrod_core::{
-    Color, Colorable, Labelable, Positionable, Sizeable, Widget,
+    Color, Colorable, Positionable, Sizeable, Widget,
     text::cursor::Index,
-    widget::{self, Button, Image, Rectangle, Text},
+    widget::{self, Image, Rectangle, Text},
     widget_ids,
 };
 use hashbrown::{HashMap, HashSet};
@@ -177,12 +164,11 @@ const BUFF_COLOR: Color = Color::Rgba(0.06, 0.69, 0.12, 1.0);
 const DEBUFF_COLOR: Color = Color::Rgba(0.79, 0.19, 0.17, 1.0);
 
 // Item Quality Colors
-const QUALITY_LOW: Color = Color::Rgba(0.60, 0.60, 0.60, 1.0); // Grey - Trash, can be sold to vendors
-const QUALITY_COMMON: Color = Color::Rgba(0.79, 1.00, 1.00, 1.0); // Light blue - Crafting mats, food, starting equipment, quest items (like
-// keys), rewards for easy quests
-const QUALITY_MODERATE: Color = Color::Rgba(0.06, 0.69, 0.12, 1.0); // Green - Quest Rewards, commonly looted items from NPCs
-const QUALITY_HIGH: Color = Color::Rgba(0.18, 0.32, 0.9, 1.0); // Blue - Dungeon rewards, boss loot, rewards for hard quests
-const QUALITY_EPIC: Color = Color::Rgba(0.58, 0.29, 0.93, 1.0); // Purple - Rewards for epic quests and very hard bosses
+const QUALITY_LOW: Color = Color::Rgba(0.60, 0.60, 0.60, 1.0); // Grey
+const QUALITY_COMMON: Color = Color::Rgba(0.79, 1.00, 1.00, 1.0); // Light blue - Crafting mats, food, starting equipment
+const QUALITY_MODERATE: Color = Color::Rgba(0.06, 0.69, 0.12, 1.0); // Green - Common NPC drops
+const QUALITY_HIGH: Color = Color::Rgba(0.18, 0.32, 0.9, 1.0); // Blue - Dungeon rewards, boss loot
+const QUALITY_EPIC: Color = Color::Rgba(0.58, 0.29, 0.93, 1.0); // Purple - Rare boss loot
 const QUALITY_LEGENDARY: Color = Color::Rgba(0.92, 0.76, 0.0, 1.0); // Gold - Legendary items that require a big effort to acquire
 const QUALITY_ARTIFACT: Color = Color::Rgba(0.74, 0.24, 0.11, 1.0); // Orange - Not obtainable by normal means, "artifacts"
 const QUALITY_DEBUG: Color = Color::Rgba(0.79, 0.19, 0.17, 1.0); // Red - Admin and debug items
@@ -335,18 +321,14 @@ widget_ids! {
         minimap,
         prompt_dialog,
         bag,
-        trade,
         social,
-        quest,
         diary,
         skillbar,
-        buttons,
         buffs,
         esc_menu,
         pause_overlay,
         social_window,
-        quest_window,
-        tutorial_window,
+        conversation_window,
         crafting_window,
         settings_window,
         group_window,
@@ -367,18 +349,6 @@ widget_ids! {
         // Camera clamp indicator
         camera_clamp_txt,
         camera_clamp_bg,
-
-        // Tutorial
-        quest_bg,
-        q_headline_bg,
-        q_headline,
-        q_text_bg,
-        q_text,
-        accept_button,
-        intro_button,
-        tut_arrow,
-        tut_arrow_txt_bg,
-        tut_arrow_txt,
     }
 }
 
@@ -721,7 +691,6 @@ pub enum Event {
     SplitDropSlot(comp::slot::Slot),
     SortInventory(InventorySortOrder),
     ChangeHotbarState(Box<HotbarState>),
-    TradeAction(TradeAction),
     Ability {
         idx: usize,
         state: bool,
@@ -764,7 +733,6 @@ pub enum Event {
     UnlockSkill(Skill),
     SelectExpBar(Option<SkillGroupKind>),
 
-    RequestSiteInfo(SiteId),
     ChangeAbility(usize, AuxiliaryAbility),
 
     SettingsChange(SettingsChange),
@@ -790,12 +758,6 @@ pub enum CrosshairType {
     Edges,
     #[serde(other)]
     Round,
-}
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
-pub enum Intro {
-    Never,
-    #[serde(other)]
-    Show,
 }
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub enum XpBar {
@@ -902,34 +864,6 @@ impl MapMarkers {
     }
 }
 
-/// (target slot, input value, inventory quantity, is our inventory, error,
-/// trade.offers index of trade slot)
-pub struct TradeAmountInput {
-    slot: InvSlotId,
-    input: String,
-    inv: u32,
-    ours: bool,
-    err: Option<String>,
-    who: usize,
-    input_painted: bool,
-    submit_action: Option<TradeAction>,
-}
-
-impl TradeAmountInput {
-    pub fn new(slot: InvSlotId, input: String, inv: u32, ours: bool, who: usize) -> Self {
-        Self {
-            slot,
-            input,
-            inv,
-            ours,
-            who,
-            err: None,
-            input_painted: false,
-            submit_action: None,
-        }
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WindowId {
     None,
@@ -938,17 +872,14 @@ pub enum WindowId {
 
 pub struct Show {
     ui: bool,
-    intro: bool,
     crafting: bool,
     bag: bool,
     bag_menu_split: bool,
     bag_details: bool,
-    trade: bool,
-    trade_details: bool,
     social: bool,
     diary: bool,
     group: bool,
-    quest: bool,
+    conversation: bool,
     group_menu: bool,
     esc_menu: bool,
     open_windows: Windows,
@@ -966,7 +897,6 @@ pub struct Show {
     zoom_lock: ChangeNotification,
     camera_clamp: bool,
     prompt_dialog: Option<PromptDialogSettings>,
-    trade_amount_input_key: Option<TradeAmountInput>,
     // A stack of open menus; the menu in focus should be on top
     focus: Vec<WindowId>,
 }
@@ -979,17 +909,14 @@ impl Show {
     pub fn new() -> Self {
         Self {
             ui: true,
-            intro: false,
             crafting: false,
             bag: false,
             bag_menu_split: false,
             bag_details: false,
-            trade: false,
-            trade_details: false,
             social: false,
             diary: false,
             group: false,
-            quest: false,
+            conversation: false,
             group_menu: false,
             esc_menu: false,
             open_windows: Windows::None,
@@ -1007,7 +934,6 @@ impl Show {
             zoom_lock: ChangeNotification::default(),
             camera_clamp: false,
             prompt_dialog: None,
-            trade_amount_input_key: None,
             focus: Vec::new(),
         }
     }
@@ -1039,15 +965,6 @@ impl Show {
 
     pub fn bag_print(&self) -> bool { self.bag }
 
-    fn trade(&mut self, open: bool) {
-        if !self.esc_menu {
-            self.set_bag_state(open);
-            self.trade = open;
-            self.map = false;
-            self.want_grab = !self.any_window_requires_cursor();
-        }
-    }
-
     fn map(&mut self, open: bool) {
         if !self.esc_menu {
             self.map = open;
@@ -1055,7 +972,7 @@ impl Show {
             self.crafting = false;
             self.crafting_fields.salvage = false;
             self.social = false;
-            self.quest = false;
+            self.conversation = false;
             self.diary = false;
             self.want_grab = !self.any_window_requires_cursor();
         }
@@ -1073,9 +990,9 @@ impl Show {
         }
     }
 
-    fn quest(&mut self, open: bool) {
+    fn conversation(&mut self, open: bool) {
         if !self.esc_menu {
-            self.quest = open;
+            self.conversation = open;
             self.diary = false;
             self.map = false;
             self.want_grab = !self.any_window_requires_cursor();
@@ -1118,7 +1035,7 @@ impl Show {
     fn diary(&mut self, open: bool) {
         if !self.esc_menu {
             self.social = false;
-            self.quest = false;
+            self.conversation = false;
             self.crafting = false;
             self.crafting_fields.salvage = false;
             self.set_bag_state(false);
@@ -1138,7 +1055,7 @@ impl Show {
             };
             self.set_bag_state(false);
             self.social = false;
-            self.quest = false;
+            self.conversation = false;
             self.crafting = false;
             self.crafting_fields.salvage = false;
             self.diary = false;
@@ -1179,26 +1096,22 @@ impl Show {
 
     fn any_window_requires_cursor(&self) -> bool {
         self.bag
-            || self.trade
             || self.esc_menu
             || self.map
             || self.social
             || self.crafting
             || self.diary
-            || self.intro
-            || self.quest
+            || self.conversation
             || !matches!(self.open_windows, Windows::None)
     }
 
     fn toggle_windows(&mut self, global_state: &mut GlobalState) {
         if self.any_window_requires_cursor() {
             self.set_bag_state(false);
-            self.trade = false;
             self.esc_menu = false;
-            self.intro = false;
             self.map = false;
             self.social = false;
-            self.quest = false;
+            self.conversation = false;
             self.diary = false;
             self.crafting = false;
             self.open_windows = Windows::None;
@@ -1621,11 +1534,6 @@ impl Hud {
                 .with_no_negative_option();
                 // self.set_prompt_dialog(prompt_dialog);
                 self.show.prompt_dialog = Some(prompt_dialog);
-            }
-
-            let trading = client.native_trade_available() && client.is_trading();
-            if self.show.trade != trading {
-                self.show.trade(trading);
             }
 
             //self.input = client.read_storage::<comp::ControllerInputs>();
@@ -2328,7 +2236,6 @@ impl Hud {
 
             // Push speech bubbles
             for msg in self.new_messages.iter() {
-                global_state.profile.tutorial.event_chat_msg(msg);
                 if let Some((bubble, uid)) = msg.to_bubble() {
                     self.speech_bubbles.insert(uid, bubble);
                 }
@@ -2834,7 +2741,6 @@ impl Hud {
                                     let message = match interaction {
                                         EntityInteraction::HelpDowned => "hud-help",
                                         EntityInteraction::Pet => "hud-pet",
-                                        EntityInteraction::Trade => "hud-trade",
                                         EntityInteraction::Mount => "hud-mount",
                                         EntityInteraction::Talk => "hud-talk",
                                         EntityInteraction::StayFollow => {
@@ -3435,12 +3341,6 @@ impl Hud {
         let msm = ecs.read_resource::<MaterialStatManifest>();
         let time = ecs.read_resource::<Time>();
 
-        if global_state.settings.interface.toggle_hotkey_hints {
-            // Action text in bottom right corner
-            DynamicTutorial::new(global_state, client, &self.fonts, &self.imgs, i18n)
-                .set(self.ids.buttons, ui_widgets);
-        }
-
         // Group Window
         for event in Group::new(
             &mut self.show,
@@ -3472,7 +3372,6 @@ impl Hud {
             client,
             &self.new_notifications,
             &self.fonts,
-            &self.show,
             global_state,
         )
         .set(self.ids.popup, ui_widgets);
@@ -3779,7 +3678,6 @@ impl Hud {
             &self.rot_imgs,
             &self.world_map,
             &self.fonts,
-            self.pulse,
             camera.get_orientation(),
             global_state,
             &persisted_state.location_markers,
@@ -3854,10 +3752,6 @@ impl Hud {
                         } else {
                             self.force_ungrab = true
                         };
-                        // Also closes any open trade windows
-                        if self.show.trade {
-                            self.events.push(Event::TradeAction(TradeAction::Decline));
-                        }
                     },
                     bag::BagEvent::MoveBag(pos) => {
                         global_state.settings.hud_position.bag.own = pos;
@@ -3877,67 +3771,6 @@ impl Hud {
                     },
                     bag::BagEvent::SwapEquippedWeapons => {
                         self.events.push(Event::SwapEquippedWeapons)
-                    },
-                }
-            }
-        }
-
-        // Trade window
-        if self.show.trade {
-            for event in Trade::new(
-                client,
-                global_state,
-                &info,
-                &self.imgs,
-                &self.item_imgs,
-                &self.fonts,
-                &self.rot_imgs,
-                tooltip_manager,
-                item_tooltip_manager,
-                &mut self.slot_manager,
-                i18n,
-                &self.item_i18n,
-                &msm,
-                &rbm,
-                self.pulse,
-                &mut self.show,
-            )
-            .set(self.ids.trade, ui_widgets)
-            {
-                match event {
-                    trade::TradeEvent::HudUpdate(update) => match update {
-                        trade::HudUpdate::Focus(idx) => self.to_focus = Some(Some(idx)),
-                        trade::HudUpdate::Submit => {
-                            let key = self.show.trade_amount_input_key.take();
-                            key.map(|k| {
-                                k.submit_action.map(|action| {
-                                    self.events.push(Event::TradeAction(action));
-                                });
-                            });
-                        },
-                    },
-                    trade::TradeEvent::TradeAction(action) => {
-                        if let TradeAction::Decline = action {
-                            self.show.stats = false;
-                            self.show.trade(false);
-                            if !self.show.social {
-                                self.show.want_grab = true;
-                                self.force_ungrab = false;
-                            } else {
-                                self.force_ungrab = true
-                            };
-                            self.show.prompt_dialog = None;
-                        }
-                        events.push(Event::TradeAction(action));
-                    },
-                    trade::TradeEvent::SetDetailsMode(mode) => {
-                        self.show.trade_details = mode;
-                    },
-                    trade::TradeEvent::ShowPrompt(prompt) => {
-                        self.show.prompt_dialog = Some(prompt);
-                    },
-                    trade::TradeEvent::MoveBag(pos) => {
-                        global_state.settings.hud_position.bag.other = pos;
                     },
                 }
             }
@@ -4079,7 +3912,7 @@ impl Hud {
                 }
             }
         }
-        // Quest Window
+        // NPC dialogue
         let stats = client.state().ecs().read_storage::<comp::Stats>();
         let interpolated = client.state().ecs().read_storage::<vcomp::Interpolated>();
         if let Some((sender, _, dialogue)) = &self.current_dialogue
@@ -4087,39 +3920,33 @@ impl Hud {
             && let Some(player_i) = interpolated.get(client.entity())
             && i.pos.distance_squared(player_i.pos) > MAX_NPCINTERACT_RANGE.powi(2)
         {
-            self.show.quest(false);
+            self.show.conversation(false);
             events.push(Event::Dialogue(*sender, rtsim::Dialogue {
                 id: dialogue.id,
                 kind: rtsim::DialogueKind::End,
             }));
         }
 
-        let dialogue_open = if self.show.quest
+        let dialogue_open = if self.show.conversation
             && let Some((sender, time, dialogue)) = &self.current_dialogue
         {
-            match Quest::new(
-                &self.show,
-                client,
+            match Conversation::new(
                 &self.imgs,
                 &self.fonts,
                 i18n,
                 global_state,
-                &self.rot_imgs,
-                tooltip_manager,
-                &self.item_imgs,
                 *sender,
                 dialogue,
                 *time,
-                self.pulse,
             )
-            .set(self.ids.quest_window, ui_widgets)
+            .set(self.ids.conversation_window, ui_widgets)
             {
-                Some(quest::Event::Dialogue(target, dialogue)) => {
+                Some(conversation::Event::Dialogue(target, dialogue)) => {
                     events.push(Event::Dialogue(target, dialogue));
                     true
                 },
-                Some(quest::Event::Close) => {
-                    self.show.quest(false);
+                Some(conversation::Event::Close) => {
+                    self.show.conversation(false);
                     if !self.show.bag {
                         self.show.want_grab = true;
                         self.force_ungrab = false;
@@ -4133,22 +3960,6 @@ impl Hud {
         } else {
             false
         };
-
-        Tutorial::new(
-            &self.show,
-            client,
-            &self.imgs,
-            &self.fonts,
-            i18n,
-            global_state,
-            &self.rot_imgs,
-            tooltip_manager,
-            &self.item_imgs,
-            self.pulse,
-            dt,
-            self.show.esc_menu,
-        )
-        .set(self.ids.tutorial_window, ui_widgets);
 
         if !dialogue_open && let Some((sender, _, dialogue)) = self.current_dialogue.take() {
             events.push(Event::Dialogue(sender, rtsim::Dialogue {
@@ -4283,7 +4094,6 @@ impl Hud {
                 &self.rot_imgs,
                 &self.world_map,
                 &self.fonts,
-                self.pulse,
                 i18n,
                 global_state,
                 tooltip_manager,
@@ -4301,9 +4111,6 @@ impl Hud {
                     },
                     map::Event::SettingsChange(settings_change) => {
                         events.push(Event::SettingsChange(settings_change.into()));
-                    },
-                    map::Event::RequestSiteInfo(id) => {
-                        events.push(Event::RequestSiteInfo(id));
                     },
                     map::Event::SetLocationMarker(pos) => {
                         events.push(Event::MapMarkerEvent(MapMarkerChange::Update(pos)));
@@ -4455,25 +4262,15 @@ impl Hud {
         }
 
         // Maintain slot manager
-        'slot_events: for event in self.slot_manager.maintain(ui_widgets) {
+        for event in self.slot_manager.maintain(ui_widgets) {
             use slots::{AbilitySlot, InventorySlot, SlotKind::*};
             let to_slot = |slot_kind| match slot_kind {
-                Inventory(
-                    i @ InventorySlot {
-                        slot: Slot::Inventory(_) | Slot::Overflow(_),
-                        ours: true,
-                        ..
-                    },
-                ) => Some(i.slot),
                 Inventory(InventorySlot {
                     slot: Slot::Equip(_),
-                    ours: true,
-                    ..
                 }) => None,
-                Inventory(InventorySlot { ours: false, .. }) => None,
+                Inventory(i) => Some(i.slot),
                 Equip(e) => Some(Slot::Equip(e)),
                 Hotbar(_) => None,
-                Trade(_) => None,
                 Ability(_) => None,
                 Crafting(_) => None,
             };
@@ -4486,13 +4283,7 @@ impl Hud {
                             slot_b: b,
                             bypass_dialog: false,
                         });
-                    } else if let (
-                        Inventory(InventorySlot {
-                            slot, ours: true, ..
-                        }),
-                        Hotbar(h),
-                    ) = (a, b)
-                    {
+                    } else if let (Inventory(InventorySlot { slot }), Hotbar(h)) = (a, b) {
                         if let Slot::Inventory(slot) = slot
                             && let Some(item) = inventories
                                 .get(info.viewpoint_entity)
@@ -4504,28 +4295,6 @@ impl Hud {
                     } else if let (Hotbar(a), Hotbar(b)) = (a, b) {
                         self.hotbar.swap(a, b);
                         events.push(Event::ChangeHotbarState(Box::new(self.hotbar.to_owned())));
-                    } else if let (Inventory(i), Trade(t)) = (a, b) {
-                        if i.ours == t.ours
-                            && let (Some(inventory), Slot::Inventory(slot)) =
-                                (inventories.get(t.entity), i.slot)
-                        {
-                            events.push(Event::TradeAction(TradeAction::AddItem {
-                                item: slot,
-                                quantity: i.amount(inventory).unwrap_or(1),
-                                ours: i.ours,
-                            }));
-                        }
-                    } else if let (Trade(t), Inventory(i)) = (a, b) {
-                        if i.ours == t.ours
-                            && let Some(inventory) = inventories.get(t.entity)
-                            && let Some(invslot) = t.invslot
-                        {
-                            events.push(Event::TradeAction(TradeAction::RemoveItem {
-                                item: invslot,
-                                quantity: t.amount(inventory).unwrap_or(1),
-                                ours: t.ours,
-                            }));
-                        }
                     } else if let (Ability(a), Ability(b)) = (a, b) {
                         match (a, b) {
                             (AbilitySlot::Ability(ability), AbilitySlot::Slot(index)) => {
@@ -4600,16 +4369,6 @@ impl Hud {
                     } else if let Hotbar(h) = from {
                         self.hotbar.clear_slot(h);
                         events.push(Event::ChangeHotbarState(Box::new(self.hotbar.to_owned())));
-                    } else if let Trade(t) = from {
-                        if let Some(inventory) = inventories.get(t.entity)
-                            && let Some(invslot) = t.invslot
-                        {
-                            events.push(Event::TradeAction(TradeAction::RemoveItem {
-                                item: invslot,
-                                quantity: t.amount(inventory).unwrap_or(1),
-                                ours: t.ours,
-                            }));
-                        }
                     } else if let Ability(AbilitySlot::Slot(index)) = from {
                         events.push(Event::ChangeAbility(index, AuxiliaryAbility::Empty));
                     } else if let Crafting(c) = from {
@@ -4648,28 +4407,6 @@ impl Hud {
                     } else if let (Hotbar(a), Hotbar(b)) = (a, b) {
                         self.hotbar.swap(a, b);
                         events.push(Event::ChangeHotbarState(Box::new(self.hotbar.to_owned())));
-                    } else if let (Inventory(i), Trade(t)) = (a, b) {
-                        if i.ours == t.ours
-                            && let (Some(inventory), Slot::Inventory(slot)) =
-                                (inventories.get(t.entity), i.slot)
-                        {
-                            events.push(Event::TradeAction(TradeAction::AddItem {
-                                item: slot,
-                                quantity: i.amount(inventory).unwrap_or(1) / 2,
-                                ours: i.ours,
-                            }));
-                        }
-                    } else if let (Trade(t), Inventory(i)) = (a, b) {
-                        if i.ours == t.ours
-                            && let Some(inventory) = inventories.get(t.entity)
-                            && let Some(invslot) = t.invslot
-                        {
-                            events.push(Event::TradeAction(TradeAction::RemoveItem {
-                                item: invslot,
-                                quantity: t.amount(inventory).unwrap_or(1) / 2,
-                                ours: t.ours,
-                            }));
-                        }
                     } else if let (Ability(a), Ability(b)) = (a, b) {
                         match (a, b) {
                             (AbilitySlot::Ability(ability), AbilitySlot::Slot(index)) => {
@@ -4750,291 +4487,9 @@ impl Hud {
                         self.show.crafting_fields.recipe_inputs.remove(&c.index);
                     }
                 },
-                slot::Event::Request {
-                    slot,
-                    auto_quantity,
-                } => {
-                    if let Some((_, trade, prices)) = client.pending_trade() {
-                        let ecs = client.state().ecs();
-                        let inventories = ecs.read_component::<comp::Inventory>();
-                        let get_inventory = |uid: Uid| {
-                            if let Some(entity) = ecs.entity_from_uid(uid) {
-                                inventories.get(entity)
-                            } else {
-                                None
-                            }
-                        };
-                        let mut r_inventories = [None, None];
-                        for (i, party) in trade.parties.iter().enumerate() {
-                            match get_inventory(*party) {
-                                Some(inventory) => {
-                                    r_inventories[i] = Some(ReducedInventory::from(inventory))
-                                },
-                                None => continue 'slot_events,
-                            };
-                        }
-                        let who = match ecs
-                            .uid_from_entity(info.viewpoint_entity)
-                            .and_then(|uid| trade.which_party(uid))
-                        {
-                            Some(who) => who,
-                            None => continue 'slot_events,
-                        };
-                        let do_auto_quantity =
-                            |inventory: &comp::Inventory,
-                             slot,
-                             ours,
-                             remove,
-                             quantity: &mut u32| {
-                                if let Some(prices) = prices
-                                    && let Some((balance0, balance1)) = prices
-                                        .balance(&trade.offers, &r_inventories, who, true)
-                                        .zip(prices.balance(
-                                            &trade.offers,
-                                            &r_inventories,
-                                            1 - who,
-                                            false,
-                                        ))
-                                    && let Some(item) = inventory.get(slot)
-                                    && let Some(materials) =
-                                        TradePricing::get_materials(&item.item_definition_id())
-                                {
-                                    let unit_price: f32 = materials
-                                        .iter()
-                                        .map(|e| {
-                                            prices.values.get(&e.1).cloned().unwrap_or_default()
-                                                * e.0
-                                        })
-                                        .sum::<f32>()
-                                        * (if ours {
-                                            TradePricing::good_from_itemdef_id(
-                                                item.item_definition_id(),
-                                            )
-                                            .sell_discount(item.quality())
-                                        } else {
-                                            1.0
-                                        });
-
-                                    let mut float_delta = if ours ^ remove {
-                                        (balance1 - balance0) / unit_price
-                                    } else {
-                                        (balance0 - balance1) / unit_price
-                                    };
-                                    if ours ^ remove {
-                                        float_delta = float_delta.ceil();
-                                    } else {
-                                        float_delta = float_delta.floor();
-                                    }
-                                    *quantity = float_delta.max(0.0) as u32;
-                                }
-                            };
-                        match slot {
-                            Inventory(i) => {
-                                if let Some(inventory) = inventories.get(i.entity)
-                                    && let Slot::Inventory(slot) = i.slot
-                                {
-                                    let mut quantity = 1;
-                                    if auto_quantity {
-                                        do_auto_quantity(
-                                            inventory,
-                                            slot,
-                                            i.ours,
-                                            false,
-                                            &mut quantity,
-                                        );
-                                        let inv_quantity = i.amount(inventory).unwrap_or(1);
-                                        quantity = quantity.min(inv_quantity);
-                                    }
-
-                                    events.push(Event::TradeAction(TradeAction::AddItem {
-                                        item: slot,
-                                        quantity,
-                                        ours: i.ours,
-                                    }));
-                                }
-                            },
-                            Trade(t) => {
-                                if let Some(inventory) = inventories.get(t.entity)
-                                    && let Some(invslot) = t.invslot
-                                {
-                                    let mut quantity = 1;
-                                    if auto_quantity {
-                                        do_auto_quantity(
-                                            inventory,
-                                            invslot,
-                                            t.ours,
-                                            true,
-                                            &mut quantity,
-                                        );
-                                        let inv_quantity = t.amount(inventory).unwrap_or(1);
-                                        quantity = quantity.min(inv_quantity);
-                                    }
-                                    events.push(Event::TradeAction(TradeAction::RemoveItem {
-                                        item: invslot,
-                                        quantity,
-                                        ours: t.ours,
-                                    }));
-                                }
-                            },
-                            _ => {},
-                        }
-                    }
-                },
             }
         }
         self.hotbar.maintain_abilities(client, &info);
-
-        // Temporary Example Quest
-        let arrow_ani = (self.pulse * 4.0/* speed factor */).cos() * 0.5 + 0.8; //Animation timer
-        let show_intro = self.show.intro; // borrow check doesn't understand closures
-        if let Some(toggle_cursor_key) = global_state
-            .settings
-            .controls
-            .get_binding(GameInput::ToggleCursor)
-            .filter(|_| !show_intro)
-        {
-            prof_span!("temporary example quest");
-            match global_state.settings.interface.intro_show {
-                Intro::Show => {
-                    if Button::image(self.imgs.button)
-                        .w_h(200.0, 60.0)
-                        .hover_image(self.imgs.button_hover)
-                        .press_image(self.imgs.button_press)
-                        .bottom_left_with_margins_on(ui_widgets.window, 350.0, 150.0)
-                        .label(&i18n.get_msg("hud-tutorial_btn"))
-                        .label_font_id(self.fonts.cyri.conrod_id)
-                        .label_font_size(self.fonts.cyri.scale(18))
-                        .label_color(TEXT_COLOR)
-                        .label_y(conrod_core::position::Relative::Scalar(2.0))
-                        .image_color(ENEMY_HP_COLOR)
-                        .set(self.ids.intro_button, ui_widgets)
-                        .was_clicked()
-                    {
-                        self.show.intro = true;
-                        self.show.want_grab = true;
-                    }
-                    let tutorial_click_msg =
-                        i18n.get_msg_ctx("hud-tutorial_click_here", &i18n::fluent_args! {
-                            "key" => toggle_cursor_key.display_string(),
-                        });
-                    Image::new(self.imgs.sp_indicator_arrow)
-                        .w_h(20.0, 11.0)
-                        .mid_top_with_margin_on(self.ids.intro_button, -20.0 + arrow_ani as f64)
-                        .color(Some(QUALITY_LEGENDARY))
-                        .set(self.ids.tut_arrow, ui_widgets);
-                    Text::new(&tutorial_click_msg)
-                        .mid_top_with_margin_on(self.ids.tut_arrow, -40.0)
-                        .font_id(self.fonts.cyri.conrod_id)
-                        .font_size(self.fonts.cyri.scale(14))
-                        .center_justify()
-                        .color(BLACK)
-                        .set(self.ids.tut_arrow_txt_bg, ui_widgets);
-                    Text::new(&tutorial_click_msg)
-                        .bottom_right_with_margins_on(self.ids.tut_arrow_txt_bg, 1.0, 1.0)
-                        .center_justify()
-                        .font_id(self.fonts.cyri.conrod_id)
-                        .font_size(self.fonts.cyri.scale(14))
-                        .color(QUALITY_LEGENDARY)
-                        .set(self.ids.tut_arrow_txt, ui_widgets);
-                },
-                Intro::Never => {
-                    self.show.intro = false;
-                },
-            }
-        }
-        // TODO: Add event/stat based tutorial system
-        if self.show.intro && !self.show.esc_menu {
-            prof_span!("intro show");
-            match global_state.settings.interface.intro_show {
-                Intro::Show => {
-                    if self.show.intro {
-                        self.show.want_grab = false;
-                        let quest_headline = i18n.get_msg("hud-temp_quest_headline");
-                        let quest_text = i18n.get_msg("hud-temp_quest_text");
-                        Image::new(self.imgs.quest_bg0)
-                            .w_h(404.0, 858.0)
-                            .middle_of(ui_widgets.window)
-                            .set(self.ids.quest_bg, ui_widgets);
-
-                        Text::new(&quest_headline)
-                            .mid_top_with_margin_on(self.ids.quest_bg, 310.0)
-                            .font_size(self.fonts.cyri.scale(30))
-                            .font_id(self.fonts.cyri.conrod_id)
-                            .color(TEXT_BG)
-                            .set(self.ids.q_headline_bg, ui_widgets);
-                        Text::new(&quest_headline)
-                            .bottom_left_with_margins_on(self.ids.q_headline_bg, 1.0, 1.0)
-                            .font_size(self.fonts.cyri.scale(30))
-                            .font_id(self.fonts.cyri.conrod_id)
-                            .color(TEXT_COLOR)
-                            .set(self.ids.q_headline, ui_widgets);
-
-                        Text::new(&quest_text)
-                            .mid_top_with_margin_on(self.ids.quest_bg, 360.0)
-                            .w(350.0)
-                            .font_size(self.fonts.cyri.scale(17))
-                            .font_id(self.fonts.cyri.conrod_id)
-                            .color(TEXT_BG)
-                            .set(self.ids.q_text_bg, ui_widgets);
-                        Text::new(&quest_text)
-                            .bottom_left_with_margins_on(self.ids.q_text_bg, 1.0, 1.0)
-                            .w(350.0)
-                            .font_size(self.fonts.cyri.scale(17))
-                            .font_id(self.fonts.cyri.conrod_id)
-                            .color(TEXT_COLOR)
-                            .set(self.ids.q_text, ui_widgets);
-
-                        if Button::image(self.imgs.button)
-                            .w_h(212.0, 52.0)
-                            .hover_image(self.imgs.button_hover)
-                            .press_image(self.imgs.button_press)
-                            .mid_bottom_with_margin_on(self.ids.q_text_bg, -80.0)
-                            .label(&i18n.get_msg("common-close"))
-                            .label_font_id(self.fonts.cyri.conrod_id)
-                            .label_font_size(self.fonts.cyri.scale(22))
-                            .label_color(TEXT_COLOR)
-                            .label_y(conrod_core::position::Relative::Scalar(2.0))
-                            .set(self.ids.accept_button, ui_widgets)
-                            .was_clicked()
-                        {
-                            self.show.intro = false;
-                            events.push(Event::SettingsChange(
-                                InterfaceChange::Intro(Intro::Never).into(),
-                            ));
-                            self.show.want_grab = true;
-                        }
-                        if !self.show.crafting && !self.show.bag {
-                            Image::new(self.imgs.sp_indicator_arrow)
-                                .w_h(20.0, 11.0)
-                                .bottom_right_with_margins_on(
-                                    ui_widgets.window,
-                                    40.0 + arrow_ani as f64,
-                                    205.0,
-                                )
-                                .color(Some(QUALITY_LEGENDARY))
-                                .set(self.ids.tut_arrow, ui_widgets);
-                            Text::new(&i18n.get_msg("hud-tutorial_elements"))
-                                .mid_top_with_margin_on(self.ids.tut_arrow, -50.0)
-                                .font_id(self.fonts.cyri.conrod_id)
-                                .font_size(self.fonts.cyri.scale(40))
-                                .color(BLACK)
-                                .floating(true)
-                                .set(self.ids.tut_arrow_txt_bg, ui_widgets);
-                            Text::new(&i18n.get_msg("hud-tutorial_elements"))
-                                .bottom_right_with_margins_on(self.ids.tut_arrow_txt_bg, 1.0, 1.0)
-                                .font_id(self.fonts.cyri.conrod_id)
-                                .font_size(self.fonts.cyri.scale(40))
-                                .color(QUALITY_LEGENDARY)
-                                .floating(true)
-                                .set(self.ids.tut_arrow_txt, ui_widgets);
-                        }
-                    }
-                },
-                Intro::Never => {
-                    self.show.intro = false;
-                },
-            }
-        }
 
         // if a menu is open, notify window so it can restrict GameInputs
         global_state.window.menu_open = !self.show.focus.is_empty();
@@ -5069,13 +4524,11 @@ impl Hud {
         sender: EcsEntity,
         player_pos: Vec3<f32>,
         dialogue: rtsim::Dialogue<true>,
-        global_state: &mut GlobalState,
     ) {
         match dialogue.kind {
             rtsim::DialogueKind::Marker(marker) => {
                 // Remove any existing markers with the same ID
                 self.extra_markers.retain(|em| !em.marker.is_same(&marker));
-                global_state.profile.tutorial.event_map_marker();
                 self.extra_markers.push(map::ExtraMarker {
                     recv_pos: player_pos.xy(),
                     marker,
@@ -5087,17 +4540,17 @@ impl Hud {
                     .take_if(|(old_sender, _, _)| *old_sender == sender)
                     .is_some()
                 {
-                    self.show.quest(false);
+                    self.show.conversation(false);
                 }
             },
             _ => {
-                if !self.show.quest
+                if !self.show.conversation
                     || self
                         .current_dialogue
                         .as_ref()
                         .is_none_or(|(old_sender, _, _)| *old_sender == sender)
                 {
-                    self.show.quest(true);
+                    self.show.conversation(true);
                     self.current_dialogue = Some((sender, Instant::now(), dialogue));
                 }
             },
@@ -5157,8 +4610,6 @@ impl Hud {
             use slots::InventorySlot;
             if let Some(slots::SlotKind::Inventory(InventorySlot {
                 slot: Slot::Inventory(i),
-                ours: true,
-                ..
             })) = slot_manager.selected()
             {
                 if let Some(item) = client_inventory.and_then(|inv| inv.get(i)) {
@@ -5300,8 +4751,6 @@ impl Hud {
                 if self.typing() {
                     self.ui.focus_widget(None);
                     self.force_chat = false;
-                } else if self.show.trade {
-                    self.events.push(Event::TradeAction(TradeAction::Decline));
                 } else {
                     // Close windows on esc
                     if self.show.bag {
@@ -5354,12 +4803,10 @@ impl Hud {
                         true
                     },
                     GameInput::Map if state => {
-                        global_state.profile.tutorial.event_open_map();
                         self.show.toggle_map();
                         true
                     },
                     GameInput::Inventory if state => {
-                        global_state.profile.tutorial.event_open_inventory();
                         let state = !self.show.bag;
                         Self::show_bag(&mut self.slot_manager, &mut self.show, state);
                         true
@@ -5369,12 +4816,10 @@ impl Hud {
                         true
                     },
                     GameInput::Crafting if state => {
-                        global_state.profile.tutorial.event_open_crafting();
                         self.show.toggle_crafting();
                         true
                     },
                     GameInput::Diary if state => {
-                        global_state.profile.tutorial.event_open_diary();
                         self.show.toggle_diary();
                         true
                     },

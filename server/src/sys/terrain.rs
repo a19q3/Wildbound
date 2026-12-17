@@ -479,10 +479,8 @@ impl SpawnEntityData {
             loot,
             // tools and skills
             skillset_asset,
-            loadout: mut loadout_builder,
+            loadout: loadout_builder,
             inventory: items,
-            make_loadout,
-            trading_information: economy,
             pets,
             rider,
             death_effects,
@@ -506,11 +504,6 @@ impl SpawnEntityData {
         };
 
         let inventory = {
-            // Evaluate lazy function for loadout creation
-            if let Some(make_loadout) = make_loadout {
-                loadout_builder =
-                    loadout_builder.with_creator(make_loadout, economy.as_ref(), None);
-            }
             let loadout = loadout_builder.build();
             let mut inventory = comp::inventory::Inventory::with_loadout(loadout, body);
             for (num, mut item) in items {
@@ -547,18 +540,10 @@ impl SpawnEntityData {
             _ => false,
         };
 
-        let trade_for_site = if matches!(agent_mark, Some(agent::Mark::Merchant)) {
-            economy.map(|e| e.id)
-        } else {
-            None
-        };
-
         let agent = has_agency.then(|| {
             let mut agent = comp::Agent::from_body(&body).with_behavior(
                 Behavior::default()
-                    .maybe_with_capabilities(can_speak.then_some(BehaviorCapability::SPEAK))
-                    .maybe_with_capabilities(trade_for_site.map(|_| BehaviorCapability::TRADE))
-                    .with_trade_site(trade_for_site),
+                    .maybe_with_capabilities(can_speak.then_some(BehaviorCapability::SPEAK)),
             );
 
             agent.mark = agent_mark;

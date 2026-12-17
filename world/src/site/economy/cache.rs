@@ -7,8 +7,8 @@ use crate::{
     util::DHashMap,
 };
 use common::{
+    economy::Good::{self, Terrain, Territory},
     terrain::BiomeKind,
-    trade::Good::{self, Terrain, Territory},
 };
 use lazy_static::lazy_static;
 use serde::{Deserialize, Serialize};

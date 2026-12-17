@@ -1,5 +1,4 @@
 hud-map-map_title = 地图
-hud-map-qlog_title = 任务
 hud-map-topo_map = 地形图
 hud-map-difficulty = 难度
 hud-map-towns = 城镇
@@ -45,7 +44,6 @@ hud-map-plaza = 城镇广场
 hud-map-workshop = 工匠作坊
 hud-map-airship_dock = 飞艇码头
 hud-map-cultist = 邪教徒地牢
-hud-map-quests = 任务
 hud-map-character = 玩家
 hud-map-character-label = { $name } 的最后已知位置
 hud-map-creature-label = { $body }的最后已知位置

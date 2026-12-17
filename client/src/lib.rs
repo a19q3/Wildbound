@@ -10,7 +10,7 @@ pub mod orun;
 // Reexports
 pub use crate::{
     error::Error,
-    init::{ClientInitStage, CredentialProvider, Credentials, StaticCredentialProvider},
+    init::{ClientInitStage, CredentialProvider, Credentials},
 };
 pub use common_net::msg::ServerInfo;
 pub use specs::{
@@ -37,7 +37,7 @@ use common::{
         skills::Skill,
         slot::{EquipSlot, InvSlotId, Slot},
     },
-    event::{EventBus, LocalEvent, PluginHash, UpdateCharacterMetadata},
+    event::{EventBus, LocalEvent, UpdateCharacterMetadata},
     grid::Grid,
     link::Is,
     lod,
@@ -53,7 +53,6 @@ use common::{
         BiomeKind, CoordinateConversions, SiteKindMeta, SpriteKind, TerrainChunk, TerrainChunkSize,
         TerrainGrid, block::Block, map::MapConfig, neighbors,
     },
-    trade::{PendingTrade, SitePrices, TradeAction, TradeId, TradeResult},
     uid::{IdMaps, Uid},
     vol::RectVolSize,
     weather::{CompressedWeather, SharedWeatherGrid, Weather, WeatherGrid},
@@ -67,15 +66,13 @@ use common_net::{
         Notification, PingMsg, PlayerInfo, PlayerListUpdate, RegisterError, ServerGeneral,
         ServerInit, ServerRegisterAnswer,
         server::ServerDescription,
-        world_msg::{EconomyInfo, PoiInfo, SiteId},
+        world_msg::{PoiInfo, SiteId},
     },
     sync::WorldSyncExt,
 };
 
 pub use common_net::msg::ClientType;
 use common_state::State;
-#[cfg(feature = "plugins")]
-use common_state::plugin::PluginMgr;
 use common_systems::add_local_systems;
 use comp::BuffKind;
 use hashbrown::{HashMap, HashSet};
@@ -91,7 +88,6 @@ use std::{
     collections::{BTreeMap, VecDeque},
     fmt::Debug,
     mem,
-    path::PathBuf,
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -115,10 +111,6 @@ pub enum Event {
         answer: InviteAnswer,
         kind: InviteKind,
     },
-    TradeComplete {
-        result: TradeResult,
-        trade: PendingTrade,
-    },
     Disconnect,
     DisconnectionNotification(u64),
     InventoryUpdated(Vec<InventoryUpdateEvent>),
@@ -132,7 +124,6 @@ pub enum Event {
     MapMarker(comp::MapMarkerUpdate),
     StartSpectate(Vec3<f32>),
     SpectatePosition(Vec3<f32>),
-    PluginDataReceived(Vec<u8>),
     Dialogue(Uid, rtsim::Dialogue<true>),
     Gizmos(Vec<Gizmos>),
 }
@@ -196,7 +187,6 @@ impl WorldData {
 
 pub struct SiteMarker {
     pub marker: Marker,
-    pub economy: Option<EconomyInfo>,
 }
 
 struct WeatherLerp {
@@ -319,8 +309,6 @@ pub struct Client {
     group_members: HashMap<Uid, group::Role>,
     // Pending invites that this client has sent out
     pending_invites: HashSet<Uid>,
-    // The pending trade the client is involved in, and it's id
-    pending_trade: Option<(TradeId, PendingTrade, Option<SitePrices>)>,
     waypoint: Option<Content>,
 
     network: Option<Network>,
@@ -355,8 +343,6 @@ pub struct Client {
     dt_adjustment: f64,
 
     connected_server_constants: ServerConstants,
-    /// Requested but not yet received plugins
-    missing_plugins: HashSet<PluginHash>,
 }
 
 /// Holds data related to the current players characters, as well as some
@@ -375,7 +361,6 @@ impl Client {
         credential_provider: &impl CredentialProvider,
         init_stage_update: &(dyn Fn(ClientInitStage) + Send + Sync),
         add_foreign_systems: impl Fn(&mut DispatcherBuilder) + Send + 'static,
-        #[cfg_attr(not(feature = "plugins"), expect(unused_variables))] config_dir: PathBuf,
         client_type: ClientType,
     ) -> Result<Self, Error> {
         let _ = rustls::crypto::ring::default_provider().install_default(); // needs to be initialized before usage
@@ -595,20 +580,16 @@ impl Client {
             ability_map,
             server_constants,
             description,
-            active_plugins: _active_plugins,
             role,
         } = loop {
             tokio::select! {
-                // Spawn in a blocking thread (leaving the network thread free).  This is mostly
-                // useful for bots.
                 res = register_stream.recv() => break res?,
                 _ = ping_interval.tick() => ping_stream.send(PingMsg::Ping)?,
             }
         };
 
         init_stage_update(ClientInitStage::StartingClient);
-        // Spawn in a blocking thread (leaving the network thread free).  This is mostly
-        // useful for bots.
+        // Build the world view without blocking the network thread.
         let mut task = tokio::task::spawn_blocking(move || {
             let map_size_lg =
                 common::terrain::MapSizeLg::new(world_map.dimensions_lg).map_err(|_| {
@@ -630,34 +611,8 @@ impl Client {
                     add_local_systems(dispatch_builder);
                     add_foreign_systems(dispatch_builder);
                 },
-                #[cfg(feature = "plugins")]
-                common_state::plugin::PluginMgr::from_asset_or_default(),
             );
 
-            #[cfg_attr(not(feature = "plugins"), expect(unused_mut))]
-            let mut missing_plugins: Vec<PluginHash> = Vec::new();
-            #[cfg(feature = "plugins")]
-            {
-                let already_present = state.ecs().read_resource::<PluginMgr>().plugin_list();
-                for hash in _active_plugins.iter() {
-                    if !already_present.contains(hash) {
-                        // look in config_dir first (cache)
-                        if let Ok(local_path) = common_state::plugin::find_cached(&config_dir, hash)
-                        {
-                            let ecs = state.ecs();
-                            if let Err(e) = ecs
-                                .write_resource::<PluginMgr>()
-                                .load_server_plugin(local_path, ecs)
-                            {
-                                tracing::error!(?e, "load local plugin");
-                            }
-                        } else {
-                            tracing::info!("Server requires plugin {hash:x?}");
-                            missing_plugins.push(*hash);
-                        }
-                    }
-                }
-            }
             // Client-only components
             state.ecs_mut().register::<comp::Last<CharacterState>>();
             let entity = state.ecs_mut().apply_entity_package(entity_package);
@@ -930,12 +885,9 @@ impl Client {
                 component_recipe_book,
                 max_group_size,
                 client_timeout,
-                missing_plugins,
                 role,
             ))
         });
-
-        init_stage_update(ClientInitStage::RequestingPlugins);
 
         let (
             state,
@@ -949,7 +901,6 @@ impl Client {
             component_recipe_book,
             max_group_size,
             client_timeout,
-            missing_plugins,
             role,
         ) = loop {
             tokio::select! {
@@ -957,10 +908,6 @@ impl Client {
                 _ = ping_interval.tick() => ping_stream.send(PingMsg::Ping)?,
             }
         };
-        let missing_plugins_set = missing_plugins.iter().cloned().collect();
-        if !missing_plugins.is_empty() {
-            stream.send(ClientGeneral::RequestPlugins(missing_plugins))?;
-        }
         ping_stream.send(PingMsg::Ping)?;
 
         debug!("Initial sync done");
@@ -994,12 +941,7 @@ impl Client {
             character_being_deleted: None,
             sites: sites
                 .iter()
-                .filter_map(|m| {
-                    Some((m.site?, SiteMarker {
-                        marker: m.clone(),
-                        economy: None,
-                    }))
-                })
+                .filter_map(|m| Some((m.site?, SiteMarker { marker: m.clone() })))
                 .collect(),
             extra_markers: sites.iter().filter(|m| m.site.is_none()).cloned().collect(),
             possible_starting_sites,
@@ -1020,7 +962,6 @@ impl Client {
             group_leader: None,
             group_members: HashMap::new(),
             pending_invites: HashSet::new(),
-            pending_trade: None,
             waypoint: None,
 
             network: Some(network),
@@ -1054,7 +995,6 @@ impl Client {
             dt_adjustment: 1.0,
 
             connected_server_constants: server_constants,
-            missing_plugins: missing_plugins_set,
         })
     }
 
@@ -1066,11 +1006,6 @@ impl Client {
         register_stream: &mut Stream,
         ping_stream: &Stream,
     ) -> Result<(), Error> {
-        // Reject legacy issuer selection before contacting the frontend.
-        if server_info.auth_provider.is_some() {
-            return Err(Error::AuthServerNotTrusted);
-        }
-
         let carriers =
             common_net::msg::orun::species::registry().map_err(|_| Error::OrunMismatch)?;
         if server_info.carrier_manifest != carriers.digest {
@@ -1183,7 +1118,6 @@ impl Client {
                     | ClientGeneral::ExitInGame
                     | ClientGeneral::PlayerPhysics { .. }
                     | ClientGeneral::UnlockSkill(_)
-                    | ClientGeneral::RequestSiteInfo(_)
                     | ClientGeneral::RequestPlayerPhysics { .. }
                     | ClientGeneral::RequestLossyTerrainCompression { .. }
                     | ClientGeneral::UpdateMapMarker(_)
@@ -1208,8 +1142,7 @@ impl Client {
                     // Always possible
                     ClientGeneral::ChatMsg(_)
                     | ClientGeneral::Command(_, _)
-                    | ClientGeneral::Terminate
-                    | ClientGeneral::RequestPlugins(_) => &mut self.general_stream,
+                    | ClientGeneral::Terminate => &mut self.general_stream,
                 };
                 #[cfg(feature = "tracy")]
                 {
@@ -1413,17 +1346,6 @@ impl Client {
         self.control_action(ControlAction::InventoryAction(InventoryAction::Sort(
             sort_order,
         )));
-    }
-
-    pub fn perform_trade_action(&mut self, action: TradeAction) {
-        if self.native_trade_available() && let Some((id, _, _)) = self.pending_trade {
-            if let TradeAction::Decline = action {
-                self.pending_trade.take();
-            }
-            self.send_msg(ClientGeneral::ControlEvent(
-                ControlEvent::PerformTradeAction(id, action),
-            ));
-        }
     }
 
     pub fn is_dead(&self) -> bool { self.current::<comp::Health>().is_some_and(|h| h.is_dead) }
@@ -1774,20 +1696,7 @@ impl Client {
 
     pub fn pending_invites(&self) -> &HashSet<Uid> { &self.pending_invites }
 
-    pub fn pending_trade(&self) -> &Option<(TradeId, PendingTrade, Option<SitePrices>)> {
-        &self.pending_trade
-    }
-
-    // The profile is checked at admission. The first terrain snapshot can
-    // arrive much later, so it must not control the available interactions.
-    pub fn native_trade_available(&self) -> bool { self.server_info.orun.is_none() }
-
-    pub fn is_trading(&self) -> bool { self.pending_trade.is_some() }
-
     pub fn send_invite(&mut self, invitee: Uid, kind: InviteKind) {
-        if kind == InviteKind::Trade && !self.native_trade_available() {
-            return;
-        }
         self.send_msg(ClientGeneral::ControlEvent(ControlEvent::InitiateInvite(
             invitee, kind,
         )))
@@ -2179,12 +2088,6 @@ impl Client {
             }
         } else {
             site.unwrap_or_default()
-        }
-    }
-
-    pub fn request_site_economy(&mut self, id: SiteId) {
-        if self.native_trade_available() {
-            self.send_msg(ClientGeneral::RequestSiteInfo(id))
         }
     }
 
@@ -2810,8 +2713,6 @@ impl Client {
                             PresenceKind::Possessor => PresenceKind::Possessor,
                         });
                     }
-                    // Clear pending trade
-                    self.pending_trade = None;
                 } else {
                     return Err(Error::Other("Failed to find entity from uid.".into()));
                 }
@@ -2862,11 +2763,6 @@ impl Client {
 
                 frontend_events.push(Event::Notification(UserNotification::WaypointUpdated));
             },
-            ServerGeneral::PluginData(d) => {
-                let plugin_len = d.len();
-                tracing::info!(?plugin_len, "plugin data");
-                frontend_events.push(Event::PluginDataReceived(d));
-            },
             ServerGeneral::SetPlayerRole(role) => {
                 debug!(?role, "Updating client role");
                 self.role = role;
@@ -2882,9 +2778,6 @@ impl Client {
         msg: ServerGeneral,
     ) -> Result<(), Error> {
         prof_span!("handle_server_in_game_msg");
-        if !self.native_trade_available() && orun::exchange_message(&msg) {
-            return Ok(());
-        }
         match msg {
             ServerGeneral::GroupUpdate(change_notification) => {
                 use comp::group::ChangeNotification::*;
@@ -2991,9 +2884,6 @@ impl Client {
                          pending invites"
                     )
                 }
-                if kind == InviteKind::Trade && !self.native_trade_available() {
-                    return Ok(());
-                }
                 frontend_events.push(Event::InviteComplete {
                     target,
                     answer,
@@ -3081,20 +2971,6 @@ impl Client {
                         entity: self.entity(),
                         impulse,
                     });
-            },
-            ServerGeneral::UpdatePendingTrade(id, trade, pricing) => {
-                trace!("UpdatePendingTrade {:?} {:?}", id, trade);
-                self.pending_trade = Some((id, trade, pricing));
-            },
-            ServerGeneral::FinishedTrade(result) => {
-                if let Some((_, trade, _)) = self.pending_trade.take() {
-                    frontend_events.push(Event::TradeComplete { result, trade })
-                }
-            },
-            ServerGeneral::SiteEconomy(economy) => {
-                if let Some(rich) = self.sites.get_mut(&economy.id) {
-                    rich.economy = Some(economy);
-                }
             },
             ServerGeneral::MapMarker(event) => {
                 frontend_events.push(Event::MapMarker(event));
@@ -3386,8 +3262,6 @@ impl Client {
         self.orun_invitation = orun::Invitation::Idle;
         self.orun_status = Default::default();
         self.orun_storage_error = None;
-        // Clear pending trade
-        self.pending_trade = None;
 
         let client_uid = self.uid().expect("Client doesn't have a Uid!!!");
 
@@ -3489,94 +3363,6 @@ impl Client {
         };
         result
     }
-
-    /// Execute a single client tick:
-    /// - handles messages from the server
-    /// - sends physics update
-    /// - requests chunks
-    ///
-    /// The game state is purposefully not simulated to reduce the overhead of
-    /// running the client. This method is for use in testing a server with
-    /// many clients connected.
-    #[cfg(feature = "tick_network")]
-    #[expect(clippy::needless_collect)] // False positive
-    pub fn tick_network(&mut self, dt: Duration) -> Result<(), Error> {
-        span!(_guard, "tick_network", "Client::tick_network");
-        // Advance state time manually since we aren't calling `State::tick`
-        self.state
-            .ecs()
-            .write_resource::<common::resources::ProgramTime>()
-            .0 += dt.as_secs_f64();
-
-        let time_scale = *self
-            .state
-            .ecs()
-            .read_resource::<common::resources::TimeScale>();
-        self.state
-            .ecs()
-            .write_resource::<common::resources::Time>()
-            .0 += dt.as_secs_f64() * time_scale.0;
-
-        // Handle new messages from the server.
-        self.handle_new_messages()?;
-
-        // 5) Terrain
-        self.tick_terrain()?;
-        let empty = Arc::new(TerrainChunk::new(
-            0,
-            Block::empty(),
-            Block::empty(),
-            common::terrain::TerrainChunkMeta::void(),
-        ));
-        let mut terrain = self.state.terrain_mut();
-        // Replace chunks with empty chunks to save memory
-        let to_clear = terrain
-            .iter()
-            .filter_map(|(key, chunk)| (chunk.sub_chunks_len() != 0).then(|| key))
-            .collect::<Vec<_>>();
-        to_clear.into_iter().for_each(|key| {
-            terrain.insert(key, Arc::clone(&empty));
-        });
-        drop(terrain);
-
-        // Send a ping to the server once every second
-        if self.state.get_program_time() - self.last_server_ping > 1. {
-            self.send_msg_err(PingMsg::Ping)?;
-            self.last_server_ping = self.state.get_program_time();
-        }
-
-        // 6) Update the server about the player's physics attributes.
-        if self.presence.is_some() {
-            if let (Some(pos), Some(vel), Some(ori)) = (
-                self.state.read_storage().get(self.entity()).cloned(),
-                self.state.read_storage().get(self.entity()).cloned(),
-                self.state.read_storage().get(self.entity()).cloned(),
-            ) {
-                self.in_game_stream.send(ClientGeneral::PlayerPhysics {
-                    pos,
-                    vel,
-                    ori,
-                    force_counter: self.force_update_counter,
-                })?;
-            }
-        }
-
-        // 7) Finish the tick, pass control back to the frontend.
-        self.tick += 1;
-
-        Ok(())
-    }
-
-    /// another plugin data received, is this the last one
-    pub fn plugin_received(&mut self, hash: PluginHash) -> usize {
-        if !self.missing_plugins.remove(&hash) {
-            tracing::warn!(?hash, "received unrequested plugin");
-        }
-        self.missing_plugins.len()
-    }
-
-    /// true if missing_plugins is not empty
-    pub fn are_plugins_missing(&self) -> bool { !self.missing_plugins.is_empty() }
 }
 
 impl Drop for Client {
@@ -3604,86 +3390,5 @@ impl Drop for Client {
         });
         //explicitly drop the network here while the runtime is still existing
         drop(self.network.take());
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use client_i18n::LocalizationHandle;
-
-    #[test]
-    /// THIS TEST VERIFIES THE CONSTANT API.
-    /// CHANGING IT WILL BREAK 3rd PARTY APPLICATIONS (please extend) which
-    /// needs to be informed (or fixed)
-    ///  - torvus: https://gitlab.com/veloren/torvus
-    ///
-    /// CONTACT @Core Developer BEFORE MERGING CHANGES TO THIS TEST
-    fn constant_api_test() {
-        use common::clock::Clock;
-        use voxygen_i18n_helpers::localize_chat_message;
-
-        const SPT: f64 = 1.0 / 60.0;
-
-        let runtime = Arc::new(Runtime::new().unwrap());
-        let runtime2 = Arc::clone(&runtime);
-        let provider = StaticCredentialProvider;
-
-        let wildbound_client: Result<Client, Error> = runtime.block_on(Client::new(
-            ConnectionArgs::Tcp {
-                hostname: "127.0.0.1:9000".to_owned(),
-                prefer_ipv6: false,
-            },
-            runtime2,
-            None,
-            &provider,
-            &|_| {},
-            |_| {},
-            PathBuf::default(),
-            ClientType::ChatOnly,
-        ));
-        let localisation = LocalizationHandle::load_expect("en");
-
-        let _ = wildbound_client.map(|mut client| {
-            //clock
-            let mut clock = Clock::new(Duration::from_secs_f64(SPT));
-
-            //tick
-            let events_result: Result<Vec<Event>, Error> =
-                client.tick(ControllerInputs::default(), clock.game_dt());
-
-            //chat functionality
-            client.send_chat("foobar".to_string());
-
-            let _ = events_result.map(|mut events| {
-                // event handling
-                if let Some(event) = events.pop() {
-                    match event {
-                        Event::Chat(msg) => {
-                            let msg: comp::ChatMsg = msg;
-                            let _s: String = localize_chat_message(
-                                &msg,
-                                &client.lookup_msg_context(&msg),
-                                &localisation.read(),
-                                true,
-                            )
-                            .1;
-                        },
-                        Event::Disconnect => {},
-                        Event::DisconnectionNotification(_) => {
-                            debug!("Will be disconnected soon! :/")
-                        },
-                        Event::Notification(notification) => {
-                            let notification: UserNotification = notification;
-                            debug!("Notification: {:?}", notification);
-                        },
-                        _ => {},
-                    }
-                };
-            });
-
-            client.cleanup();
-            clock.tick();
-        });
     }
 }

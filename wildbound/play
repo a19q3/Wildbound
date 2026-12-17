@@ -111,7 +111,6 @@ REPORT
 (
     orun: true, server_name: "Wildbound | Orun",
     gameserver_protocols: [Tcp(address:"127.0.0.1:24114")],
-    query_address: None, auth_server_address: None,
     max_players: 4, max_view_distance: Some(8),
 )
 RON

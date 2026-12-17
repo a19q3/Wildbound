@@ -4,7 +4,7 @@ use crate::{
     audio::SfxChannelSettings,
     game_input::GameInput,
     hud::{
-        AutoPressBehavior, BarNumbers, BuffPosition, ChatTab, CrosshairType, Intro, PressBehavior,
+        AutoPressBehavior, BarNumbers, BuffPosition, ChatTab, CrosshairType, PressBehavior,
         ScaleChange, ShortcutNumbers, XpBar,
     },
     render::RenderMode,
@@ -156,11 +156,9 @@ pub enum Interface {
     ToggleDraggableWindows(bool),
     ToggleTips(bool),
     ToggleBiomeChangePopups(bool),
-    ToggleHotkeyHints(bool),
 
     CrosshairTransp(f32),
     CrosshairType(CrosshairType),
-    Intro(Intro),
     ToggleXpBar(XpBar),
     ToggleHealthPrefixes(bool),
     ToggleBarNumbers(BarNumbers),
@@ -192,7 +190,6 @@ pub enum Interface {
     MapShowPeaks(bool),
     MapShowBiomes(bool),
     MapShowVoxelMap(bool),
-    MapShowQuests(bool),
     AccumExperience(bool),
     //Slots
     SlotsUsePrefixes(bool),
@@ -220,9 +217,6 @@ pub enum Networking {
         server_authoritative: bool,
     },
     ToggleLossyTerrainCompression(bool),
-
-    #[cfg(feature = "discord")]
-    ToggleDiscordIntegration(bool),
     // TODO: reset option (ensure it handles the entity/terrain vd the same as graphics reset
     // option)
 }
@@ -742,17 +736,11 @@ impl SettingsChange {
                     Interface::ToggleBiomeChangePopups(toggle_biome_change_popups) => {
                         settings.interface.toggle_biome_change_popups = toggle_biome_change_popups;
                     },
-                    Interface::ToggleHotkeyHints(toggle_hotkey_hints) => {
-                        settings.interface.toggle_hotkey_hints = toggle_hotkey_hints;
-                    },
                     Interface::CrosshairTransp(crosshair_opacity) => {
                         settings.interface.crosshair_opacity = crosshair_opacity;
                     },
                     Interface::CrosshairType(crosshair_type) => {
                         settings.interface.crosshair_type = crosshair_type;
-                    },
-                    Interface::Intro(intro_show) => {
-                        settings.interface.intro_show = intro_show;
                     },
                     Interface::ToggleXpBar(xp_bar) => {
                         settings.interface.xp_bar = xp_bar;
@@ -826,9 +814,6 @@ impl SettingsChange {
                     Interface::MapShowPeaks(map_show_peaks) => {
                         settings.interface.map_show_peaks = map_show_peaks;
                     },
-                    Interface::MapShowQuests(map_show_quests) => {
-                        settings.interface.map_show_quests = map_show_quests;
-                    },
                     Interface::MapShowBiomes(map_show_biomes) => {
                         settings.interface.map_show_biomes = map_show_biomes;
                     },
@@ -853,9 +838,7 @@ impl SettingsChange {
                     },
                     Interface::ResetInterfaceSettings => {
                         // Reset Interface Settings
-                        let tmp = settings.interface.intro_show;
                         settings.interface = InterfaceSettings::default();
-                        settings.interface.intro_show = tmp;
                         // Reset Hud Position Settings
                         settings.hud_position = HudPositionSettings::default();
                         // Update Current Scaling Mode
@@ -922,31 +905,6 @@ impl SettingsChange {
                         .client
                         .borrow_mut()
                         .request_lossy_terrain_compression(lossy_terrain_compression);
-                },
-                #[cfg(feature = "discord")]
-                Networking::ToggleDiscordIntegration(enabled) => {
-                    use crate::discord::Discord;
-
-                    settings.networking.enable_discord_integration = enabled;
-                    if enabled {
-                        global_state.discord = Discord::start(&global_state.tokio_runtime);
-
-                        #[cfg(feature = "singleplayer")]
-                        let singleplayer = global_state.singleplayer.is_running();
-                        #[cfg(not(feature = "singleplayer"))]
-                        let singleplayer = false;
-
-                        if singleplayer {
-                            global_state.discord.join_singleplayer();
-                        } else {
-                            global_state.discord.join_server(
-                                session_state.client.borrow().server_info().name.clone(),
-                            );
-                        }
-                    } else {
-                        global_state.discord.clear_activity();
-                        global_state.discord = Discord::Inactive;
-                    }
                 },
             },
             SettingsChange::Accessibility(accessibility_change) => match accessibility_change {

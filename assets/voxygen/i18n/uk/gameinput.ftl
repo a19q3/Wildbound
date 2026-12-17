@@ -34,7 +34,6 @@ gameinput-chat = Чат
 gameinput-command = Команда
 gameinput-escape = Вихід
 gameinput-map = Мапа
-gameinput-trade = Торгувати
 gameinput-social = Інші гравці
 gameinput-sit = Сісти
 gameinput-settings = Налаштування

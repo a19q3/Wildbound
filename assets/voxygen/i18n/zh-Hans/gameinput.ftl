@@ -34,7 +34,6 @@ gameinput-chat = 聊天
 gameinput-command = 指令
 gameinput-escape = 退出
 gameinput-map = 地图
-gameinput-trade = 交易
 gameinput-social = 社交
 gameinput-sit = 坐下
 gameinput-settings = 设置

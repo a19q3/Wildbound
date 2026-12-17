@@ -36,7 +36,6 @@ event_emitters! {
     pub struct AgentEvents[AgentEmitters] {
         chat: event::ChatEvent,
         sound: event::SoundEvent,
-        process_trade_action: event::ProcessTradeActionEvent,
     }
 }
 

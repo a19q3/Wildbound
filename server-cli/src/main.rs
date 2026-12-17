@@ -143,33 +143,29 @@ fn main() -> io::Result<()> {
     if let Some(command) = app.command {
         match command {
             ArgvCommand::Shared(SharedCommand::Admin { command }) => {
-                let login_provider = server::login_provider::LoginProvider::new(None, runtime);
-
                 return match command {
-                    Admin::Add { username, role } => {
+                    Admin::Add { player_id, role } => {
                         // FIXME: Currently the UUID can get returned even if the file didn't
                         // change, so this can't be relied on as an error
                         // code; moreover, we do nothing with the UUID
                         // returned in the success case.  Fix the underlying function to return
                         // enough information that we can reliably return an error code.
                         let _ = server::add_admin(
-                            &username,
+                            player_id,
                             role,
-                            &login_provider,
                             &mut editable_settings,
                             &server_data_dir,
                         );
                         Ok(())
                     },
-                    Admin::Remove { username } => {
+                    Admin::Remove { player_id } => {
                         // FIXME: Currently the UUID can get returned even if the file didn't
                         // change, so this can't be relied on as an error
                         // code; moreover, we do nothing with the UUID
                         // returned in the success case.  Fix the underlying function to return
                         // enough information that we can reliably return an error code.
                         let _ = server::remove_admin(
-                            &username,
-                            &login_provider,
+                            player_id,
                             &mut editable_settings,
                             &server_data_dir,
                         );
@@ -359,14 +355,14 @@ fn server_loop(
                     return true;
                 },
                 Message::Shared(SharedCommand::Admin {
-                    command: Admin::Add { username, role },
+                    command: Admin::Add { player_id, role },
                 }) => {
-                    server.add_admin(&username, role);
+                    server.add_admin(player_id, role);
                 },
                 Message::Shared(SharedCommand::Admin {
-                    command: Admin::Remove { username },
+                    command: Admin::Remove { player_id },
                 }) => {
-                    server.remove_admin(&username);
+                    server.remove_admin(player_id);
                 },
                 #[cfg(feature = "worldgen")]
                 Message::LoadArea { view_distance } => {

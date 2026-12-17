@@ -7,7 +7,6 @@ use crate::{
     Server, Settings, StateExt,
     client::Client,
     location::Locations,
-    login_provider::LoginProvider,
     settings::{
         BanInfo, BanOperation, BanOperationError, EditableSetting, SettingError, WhitelistInfo,
         WhitelistRecord,
@@ -460,16 +459,12 @@ fn find_uuid(ecs: &specs::World, uuid: Uuid) -> CmdResult<EcsEntity> {
         })
 }
 
-fn find_username(server: &mut Server, username: &str) -> CmdResult<Uuid> {
-    server
-        .state
-        .mut_resource::<LoginProvider>()
-        .username_to_uuid(username)
-        .map_err(|_| {
-            Content::localized_with_args("command-username-uuid-unavailable", [(
-                "username", username,
-            )])
-        })
+fn parse_player_id(username: &str) -> CmdResult<Uuid> {
+    username.parse().map_err(|_| {
+        Content::localized_with_args("command-username-uuid-unavailable", [(
+            "username", username,
+        )])
+    })
 }
 
 /// NOTE: Intended to be run only on logged-in clients.
@@ -485,18 +480,11 @@ fn uuid_to_username(
         )])
     };
     let player_storage = server.state.ecs().read_storage::<comp::Player>();
-
-    let fallback_alias = &player_storage
+    player_storage
         .get(fallback_entity)
-        .ok_or_else(make_err)?
-        .alias;
-
-    server
-        .state
-        .ecs()
-        .read_resource::<LoginProvider>()
-        .uuid_to_username(uuid, fallback_alias)
-        .map_err(|_| make_err())
+        .filter(|player| player.uuid() == uuid)
+        .map(|player| player.alias.clone())
+        .ok_or_else(make_err)
 }
 
 fn edit_setting_feedback<S: EditableSetting>(
@@ -1227,7 +1215,6 @@ fn handle_set_body_type(
                     body.body_type =
                         parse_body_type(&new_body_type, comp::crustacean::ALL_BODY_TYPES)?;
                 },
-                comp::Body::Plugin(_) => {},
             };
 
             if old_body != body {
@@ -5026,7 +5013,7 @@ fn handle_whitelist(
         let client_role = real_role(server, client_uuid, "client")?;
 
         if whitelist_action.eq_ignore_ascii_case("add") {
-            let uuid = find_username(server, &username)?;
+            let uuid = parse_player_id(&username)?;
 
             let record = WhitelistRecord {
                 date: now,
@@ -5061,7 +5048,7 @@ fn handle_whitelist(
             let client_uuid = uuid(server, client, "client")?;
             let client_role = real_role(server, client_uuid, "client")?;
 
-            let uuid = find_username(server, &username)?;
+            let uuid = parse_player_id(&username)?;
             let mut err_key = "command-whitelist-unlisted";
             let edit =
                 server
@@ -5202,7 +5189,7 @@ fn handle_ban(
     let client_uuid = uuid(server, client, "client")?;
     let ban_info = make_ban_info(server, client, client_uuid)?;
 
-    let player_uuid = find_username(server, &username)?;
+    let player_uuid = parse_player_id(&username)?;
 
     let now = Utc::now();
     let end_date = ban_end_date(now, parse_duration)?;
@@ -5387,7 +5374,7 @@ fn handle_ban_ip(
     let client_uuid = uuid(server, client, "client")?;
     let ban_info = make_ban_info(server, client, client_uuid)?;
 
-    let player_uuid = find_username(server, &username)?;
+    let player_uuid = parse_player_id(&username)?;
     let now = Utc::now();
     let end_date = ban_end_date(now, parse_duration)?;
 
@@ -5539,7 +5526,7 @@ fn handle_ban_log(
         .and_then(|i| usize::try_from(i).ok())
         .unwrap_or(10);
 
-    let player_uuid = find_username(server, &username)?;
+    let player_uuid = parse_player_id(&username)?;
 
     let display_record = |action: &BanAction,
                           username_at_ban: Option<&str>,
@@ -5717,7 +5704,7 @@ fn handle_unban(
         return Err(action.help_content());
     };
 
-    let player_uuid = find_username(server, &username)?;
+    let player_uuid = parse_player_id(&username)?;
 
     let client_uuid = uuid(server, client, "client")?;
     let ban_info = make_ban_info(server, client, client_uuid)?;
@@ -5762,7 +5749,7 @@ fn handle_unban_ip(
         return Err(action.help_content());
     };
 
-    let player_uuid = find_username(server, &username)?;
+    let player_uuid = parse_player_id(&username)?;
 
     let client_uuid = uuid(server, client, "client")?;
     let ban_info = make_ban_info(server, client, client_uuid)?;
@@ -5810,7 +5797,7 @@ fn handle_server_physics(
     action: &ServerChatCommand,
 ) -> CmdResult<()> {
     if let (Some(username), enabled_opt, reason) = parse_cmd_args!(args, String, bool, String) {
-        let uuid = find_username(server, &username)?;
+        let uuid = parse_player_id(&username)?;
         let server_force = enabled_opt.unwrap_or(true);
         let data_dir = server.data_dir();
 

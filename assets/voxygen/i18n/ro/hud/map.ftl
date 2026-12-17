@@ -1,5 +1,4 @@
 hud-map-map_title = Hartă
-hud-map-qlog_title = Misiuni
 hud-map-topo_map = Topografic
 hud-map-difficulty = Dificultate
 hud-map-towns = Comune

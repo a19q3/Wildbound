@@ -921,6 +921,3 @@ name-body-crustacean-soldier_crab =
 name-body-crustacean-karkatha =
     .fem = 卡尔卡萨
     .masc = 卡尔卡萨
-name-body-plugin-plugin =
-    .fem = 未知
-    .masc = 未知

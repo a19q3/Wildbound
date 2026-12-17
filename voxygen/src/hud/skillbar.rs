@@ -1143,7 +1143,6 @@ impl<'a> Skillbar<'a> {
                 slot.with_item_tooltip(
                     self.item_tooltip_manager,
                     core::iter::once(item as &dyn ItemDesc),
-                    &None,
                     &item_tooltip,
                 )
                 .set(entry.widget_id, ui);

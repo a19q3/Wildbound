@@ -1,6 +1,5 @@
 hud-group = 队伍
 hud-group-invite_to_join = { "[" }{ $name }]邀请你加入它们的队伍!
-hud-group-invite_to_trade = { "[" }{ $name }]希望与你进行交易.
 hud-group-invite = 邀请
 hud-group-kick = 踢出
 hud-group-assign_leader = 指定队长

@@ -239,9 +239,9 @@ fn tick(index: &mut Index, dt: f32, _env: &mut Environment) {
 mod tests {
     use crate::{sim, util::seed_expan};
     use common::{
+        economy::Good,
         store::Id,
         terrain::{BiomeKind, site::SiteKindMeta},
-        trade::Good,
     };
     use hashbrown::HashMap;
     use rand::{RngExt, SeedableRng};

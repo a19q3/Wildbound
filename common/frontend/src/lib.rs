@@ -57,7 +57,6 @@ where
 
     let default_directives = [
         "dot_vox::parser=warn",
-        "wildbound_common::trade=info",
         "wildbound_world::sim=info",
         "wildbound_world::civ=info",
         "wildbound_world::site::economy=info",
@@ -81,7 +80,6 @@ where
         "refinery_core::traits::divergent=off",
         "wildbound_server::persistence::character=info",
         "wildbound_server::settings=info",
-        "wildbound_query_server=info",
         "symphonia_format_ogg::demuxer=off",
         "symphonia_core::probe=off",
         "wgpu_hal::dx12::device=off",

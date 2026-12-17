@@ -1,6 +1,4 @@
 hud-map-map_title = Zemljevid
-hud-map-qlog_title = Naloge
-hud-map-quests = Naloge
 hud-map-topo_map = Topografski
 hud-map-difficulty = Težavnost
 hud-map-unknown = Neznano

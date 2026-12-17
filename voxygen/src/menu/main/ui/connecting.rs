@@ -240,9 +240,6 @@ impl Screen {
                         ClientInitStage::StartingClient => {
                             i18n.get_msg("hud-init-stage-client-starting-client")
                         },
-                        ClientInitStage::RequestingPlugins => {
-                            i18n.get_msg("hud-init-stage-client-requesting-plugins")
-                        },
                     },
                     DetailedInitializationStage::CreatingRenderPipeline(done, total) => i18n
                         .get_msg_ctx(

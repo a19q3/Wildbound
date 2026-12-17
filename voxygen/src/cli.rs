@@ -63,9 +63,7 @@ impl std::fmt::Display for VoxygenClientType {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "{}", match self.0 {
             ClientType::Game => "game",
-            ClientType::ChatOnly => "chat_only",
             ClientType::SilentSpectator => "silent_spectator",
-            ClientType::Bot { .. } => "bot",
         })
     }
 }

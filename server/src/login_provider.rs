@@ -56,12 +56,12 @@ pub struct LoginProvider {
 }
 
 impl LoginProvider {
-    pub fn new(campaign: Option<String>, runtime: Arc<Runtime>) -> Self {
+    pub fn new(campaign: String, runtime: Arc<Runtime>) -> Self {
         Self {
             runtime,
             scope: Scope {
                 server: Uuid::new_v4(),
-                campaign: campaign.unwrap_or_else(|| "sandbox".into()),
+                campaign,
             },
             service: Service::configured().map(Arc::new),
         }
@@ -151,14 +151,5 @@ impl LoginProvider {
             },
             Err(oneshot::error::TryRecvError::Empty) => None,
         }
-    }
-
-    // Administrative grants require an explicit permanent ID. No name-to-ID hash.
-    pub fn username_to_uuid(&self, value: &str) -> Result<Uuid, common::uuid::Error> {
-        value.parse()
-    }
-
-    pub fn uuid_to_username(&self, _id: Uuid, fallback_alias: &str) -> Result<String, ()> {
-        Ok(fallback_alias.to_string())
     }
 }

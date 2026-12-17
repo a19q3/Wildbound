@@ -11,12 +11,11 @@ use common::{
         SkillSet, Stance, Stats,
         ability::{Ability, AbilityInput, AuxiliaryAbility},
         item::tool::ToolKind,
-        slot::{InvSlotId, Slot},
+        slot::Slot,
     },
     recipe::ComponentRecipeBook,
 };
 use conrod_core::{Color, image};
-use specs::Entity as EcsEntity;
 use std::fmt::{Debug, Formatter};
 
 pub use common::comp::slot::{ArmorSlot, EquipSlot};
@@ -26,7 +25,6 @@ pub enum SlotKind {
     Inventory(InventorySlot),
     Equip(EquipSlot),
     Hotbar(HotbarSlot),
-    Trade(TradeSlot),
     Ability(AbilitySlot),
     Crafting(CraftSlot),
     /* Spellbook(SpellbookSlot), TODO */
@@ -37,8 +35,6 @@ pub type SlotManager = slot::SlotManager<SlotKind>;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct InventorySlot {
     pub slot: Slot,
-    pub entity: EcsEntity,
-    pub ours: bool,
 }
 
 impl SlotKey<Inventory, ItemImgs> for InventorySlot {
@@ -69,47 +65,6 @@ impl SlotKey<Inventory, ItemImgs> for EquipSlot {
     }
 
     fn amount(&self, _: &Inventory) -> Option<u32> { None }
-
-    fn image_ids(key: &Self::ImageKey, source: &ItemImgs) -> Vec<image::Id> {
-        source.img_ids_or_not_found_img(key.clone())
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct TradeSlot {
-    pub index: usize,
-    pub quantity: u32,
-    pub invslot: Option<InvSlotId>,
-    pub entity: EcsEntity,
-    pub ours: bool,
-}
-
-impl SlotKey<Inventory, ItemImgs> for TradeSlot {
-    type ImageKey = ItemKey;
-
-    fn image_key(&self, source: &Inventory) -> Option<(Self::ImageKey, Option<Color>)> {
-        self.invslot.and_then(|inv_id| {
-            InventorySlot {
-                slot: Slot::Inventory(inv_id),
-                ours: self.ours,
-                entity: self.entity,
-            }
-            .image_key(source)
-        })
-    }
-
-    fn amount(&self, source: &Inventory) -> Option<u32> {
-        self.invslot
-            .and_then(|inv_id| {
-                InventorySlot {
-                    slot: Slot::Inventory(inv_id),
-                    ours: self.ours,
-                    entity: self.entity,
-                }
-                .amount(source)
-            })
-            .map(|x| x.min(self.quantity))
-    }
 
     fn image_ids(key: &Self::ImageKey, source: &ItemImgs) -> Vec<image::Id> {
         source.img_ids_or_not_found_img(key.clone())
@@ -370,10 +325,6 @@ impl From<EquipSlot> for SlotKind {
 
 impl From<HotbarSlot> for SlotKind {
     fn from(hotbar: HotbarSlot) -> Self { Self::Hotbar(hotbar) }
-}
-
-impl From<TradeSlot> for SlotKind {
-    fn from(trade: TradeSlot) -> Self { Self::Trade(trade) }
 }
 
 impl From<AbilitySlot> for SlotKind {

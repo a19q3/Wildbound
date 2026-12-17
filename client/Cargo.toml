@@ -9,19 +9,7 @@ workspace = true
 
 [features]
 simd = ["vek/platform_intrinsics"]
-plugins = ["common-state/plugins"]
-bin_bot = [
-    "serde",
-    "ron",
-    "clap",
-    "rustyline",
-    "common-frontend",
-    "async-channel",
-    "voxygen-i18n-helpers",
-    "client-i18n",
-]
 tracy = ["common-base/tracy"]
-tick_network = []
 
 default = ["simd"]
 
@@ -65,23 +53,4 @@ specs = { workspace = true, features = [
 vek = { workspace = true }
 hashbrown = { workspace = true }
 
-#TODO: put bot in a different crate
-#bot only
-async-channel = { version = "2.1", optional = true }
-voxygen-i18n-helpers = { package = "wildbound-voxygen-i18n-helpers", path = "../voxygen/i18n-helpers", optional = true }
-client-i18n = { package = "wildbound-client-i18n", path = "i18n", optional = true }
 common-i18n = { package = "wildbound-common-i18n", path = "../common/i18n"}
-serde = { workspace = true, features = ["rc"], optional = true }
-ron = { workspace = true, optional = true }
-clap = { workspace = true, optional = true }
-rustyline = { version = "19", optional = true }
-## logging
-common-frontend = { package = "wildbound-common-frontend", path = "../common/frontend", optional = true }
-
-[dev-dependencies]
-voxygen-i18n-helpers = { package = "wildbound-voxygen-i18n-helpers", path = "../voxygen/i18n-helpers" }
-client-i18n = { package = "wildbound-client-i18n", path = "i18n" }
-
-[[example]]
-name = "chat_cli"
-required-features = ["bin_bot"]

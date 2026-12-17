@@ -1,17 +1,15 @@
 /// This file contains a single economy
 /// and functions to simulate it
-use crate::world_msg::EconomyInfo;
 use crate::{
     sim::SimChunk,
     site::Site,
     util::{DHashMap, DHashSet, map_array::GenericIndex},
 };
 use common::{
+    economy::{Good, SitePrices},
     store::Id,
     terrain::BiomeKind,
-    trade::{Good, SitePrices},
 };
-use hashbrown::HashMap;
 use lazy_static::lazy_static;
 use std::{cmp::Ordering::Less, convert::TryFrom};
 use tracing::{debug, info, trace, warn};
@@ -163,52 +161,6 @@ impl Economy {
     const _NATURAL_RESOURCE_SCALE: f32 = 1.0 / 9.0;
 
     pub fn population(&self) -> f32 { self.pop }
-
-    pub fn get_available_stock(&self) -> HashMap<Good, f32> {
-        self.unconsumed_stock
-            .iter()
-            .map(|(g, a)| (g.into(), *a))
-            .collect()
-    }
-
-    pub fn get_information(&self, id: Id<Site>) -> EconomyInfo {
-        EconomyInfo {
-            id: id.id(),
-            population: self.pop.floor() as u32,
-            stock: self
-                .stocks
-                .iter()
-                .map(|(g, a)| (Good::from(g), *a))
-                .collect(),
-            labor_values: self
-                .labor_values
-                .iter()
-                .filter_map(|(g, a)| a.map(|a| (Good::from(g), a)))
-                .collect(),
-            values: self
-                .values
-                .iter()
-                .filter_map(|(g, a)| a.map(|a| (Good::from(g), a)))
-                .collect(),
-            labors: self.labors.iter().map(|(_, a)| *a).collect(),
-            last_exports: self
-                .last_exports
-                .iter()
-                .map(|(g, a)| (Good::from(g), *a))
-                .collect(),
-            resources: self
-                .natural_resources
-                .chunks_per_resource
-                .iter()
-                .map(|(g, a)| {
-                    (
-                        Good::from(g),
-                        (*a) * self.natural_resources.average_yield_per_chunk[g],
-                    )
-                })
-                .collect(),
-        }
-    }
 
     pub fn cache_economy(&mut self) {
         for g in good_list() {

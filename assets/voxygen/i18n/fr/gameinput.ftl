@@ -34,7 +34,6 @@ gameinput-chat = Tchat
 gameinput-command = Commande
 gameinput-escape = Menu principal/Fermer menu
 gameinput-map = Carte
-gameinput-trade = Échanger
 gameinput-social = Social
 gameinput-sit = S'asseoir
 gameinput-settings = Paramètres

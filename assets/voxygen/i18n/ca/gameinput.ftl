@@ -33,7 +33,6 @@ gameinput-chat = Xat
 gameinput-command = Comandament
 gameinput-escape = Escapar
 gameinput-map = Mapa
-gameinput-trade = Comerciar
 gameinput-social = Social
 gameinput-sit = Seure
 gameinput-settings = Opcions

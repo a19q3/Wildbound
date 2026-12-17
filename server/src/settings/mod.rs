@@ -70,20 +70,6 @@ impl ServerBattleMode {
     }
 }
 
-impl From<ServerBattleMode> for wildbound_query_server::proto::ServerBattleMode {
-    fn from(value: ServerBattleMode) -> Self {
-        use wildbound_query_server::proto::ServerBattleMode as QueryBattleMode;
-
-        match value {
-            ServerBattleMode::Global(mode) => match mode {
-                BattleMode::PvP => QueryBattleMode::GlobalPvP,
-                BattleMode::PvE => QueryBattleMode::GlobalPvE,
-            },
-            ServerBattleMode::PerPlayer { .. } => QueryBattleMode::PerPlayer,
-        }
-    }
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum Protocol {
     Quic {
@@ -178,8 +164,6 @@ pub struct Settings {
     /// Dedicated Orun playtests require a separate save directory.
     pub orun: bool,
     pub gameserver_protocols: Vec<Protocol>,
-    pub auth_server_address: Option<String>,
-    pub query_address: Option<SocketAddr>,
     pub max_players: u16,
     pub world_seed: u32,
     pub server_name: String,
@@ -220,8 +204,6 @@ impl Default for Settings {
                     address: SocketAddr::from((Ipv4Addr::LOCALHOST, 24114)),
                 },
             ],
-            auth_server_address: None,
-            query_address: None,
             world_seed: DEFAULT_WORLD_SEED,
             server_name: "Wildbound Server".into(),
             max_players: 4,
@@ -300,17 +282,13 @@ impl Settings {
             ));
         }
         if !cfg!(feature = "worldgen")
-            || self.auth_server_address.is_some()
-            || self.query_address.is_some()
             || !(1..=4).contains(&self.max_players)
             || self.gameserver_protocols.iter().any(
                 |p| !matches!(p, Protocol::Tcp { address } if address.ip().is_loopback()),
             )
         {
             return Err(Other(
-                "Orun requires worldgen, loopback TCP, 1–4 JoyID accounts, no public query or \
-                 auth server"
-                    .into(),
+                "Orun requires worldgen, loopback TCP and 1–4 JoyID accounts.".into(),
             ));
         }
         Ok(())

@@ -31,7 +31,6 @@ gameinput-chat = Csevegés
 gameinput-command = Parancs
 gameinput-escape = Kilépés
 gameinput-map = Térkép
-gameinput-trade = Üzletelés
 gameinput-social = Közösségi
 gameinput-sit = Leülés
 gameinput-settings = Beállítások

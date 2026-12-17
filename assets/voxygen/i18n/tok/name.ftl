@@ -65,6 +65,3 @@ name-custom-calendar-halloween-aggressive-trickster =
     .masc = jan nasa
 name-custom-village-dummy =
     .neut = jan ilo utala
-name-body-plugin-plugin =
-    .fem = sona ala
-    .masc = sona ala

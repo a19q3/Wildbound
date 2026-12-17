@@ -1,5 +1,4 @@
 hud-map-map_title = lipu ma
-hud-map-qlog_title = alasa
 hud-map-towns = ma tomo
 hud-map-castles = tomo suli
 hud-map-dungeons = tomo utala
@@ -16,7 +15,6 @@ hud-map-bridges = nasin lon telo
 hud-map-glider_course = nasin pi ilo waso
 hud-map-glider_courses = nasin pi ilo waso
 hud-map-dungeon = tomo utala
-hud-map-quests = alasa
 hud-map-df_mine = tomo lupa
 hud-map-plaza = insa pi ma tomo
 hud-map-workshop = tomo pali

@@ -9,15 +9,12 @@ pub use common::event::{
     InitializeCharacterEvent, InitializeSpectatorEvent, InitiateInviteEvent, InventoryManipEvent,
     InviteResponseEvent, KillEvent, KnockbackEvent, LandOnGroundEvent, MakeAdminEvent,
     MineBlockEvent, MountEvent, NpcInteractEvent, ParryHookEvent, PoiseChangeEvent, PossessEvent,
-    ProcessTradeActionEvent, RegrowHeadEvent, RemoveLightEmitterEvent, RequestSiteInfoEvent,
-    RespawnEvent, SetBattleModeEvent, SetLanternEvent, SetPetStayEvent, ShockwaveEvent, ShootEvent,
-    SoundEvent, StartInteractionEvent, StartTeleportingEvent, SummonBeamPillarsEvent, TamePetEvent,
-    TeleportToEvent, TeleportToPositionEvent, ThrowEvent, ToggleSpriteLightEvent, TransformEvent,
+    RegrowHeadEvent, RemoveLightEmitterEvent, RespawnEvent, SetBattleModeEvent, SetLanternEvent,
+    SetPetStayEvent, ShockwaveEvent, ShootEvent, SoundEvent, StartInteractionEvent,
+    StartTeleportingEvent, SummonBeamPillarsEvent, TamePetEvent, TeleportToEvent,
+    TeleportToPositionEvent, ThrowEvent, ToggleSpriteLightEvent, TransformEvent,
     UpdateCharacterDataEvent, UpdateMapMarkerEvent,
 };
-
-#[cfg(feature = "plugins")]
-pub use common::event::RequestPluginsEvent;
 
 /// X-macro that provides list of server events to the macro this is called
 /// with.
@@ -56,7 +53,6 @@ macro_rules! server_events {
             DialogueEvent
             InviteResponseEvent
             InitiateInviteEvent
-            ProcessTradeActionEvent
             MountEvent
             SetPetStayEvent
             PossessEvent
@@ -69,7 +65,6 @@ macro_rules! server_events {
             EnergyChangeEvent
             ComboChangeEvent
             ParryHookEvent
-            RequestSiteInfoEvent
             MineBlockEvent
             TeleportToEvent
             SoundEvent
@@ -94,11 +89,6 @@ macro_rules! server_events {
             SummonBeamPillarsEvent
             ArcingEvent
             CreatePoolEvent
-        }
-
-        #[cfg(feature = "plugins")]
-        $macro! {
-            RequestPluginsEvent
         }
     };
 }

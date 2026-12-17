@@ -113,8 +113,6 @@ command-weather_zone-desc = Vytvoř zónu s počasím
 command-whitelist-desc = Přidá/odstraní uživatele z whitelistu
 command-world-desc = Pošli zprávu všem na serveru
 command-wiki-desc = Otevři wiki nebo hledej téma
-command-reset_tutorial-desc = Resetuj tutoriál na začátek
-command-reset_tutorial-success = Resetuj stav tutoriálu.
 players-list-header =
     { $count ->
         [1]

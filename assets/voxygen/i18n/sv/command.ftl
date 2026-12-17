@@ -53,7 +53,6 @@ command-clear-desc = Rensar alla meddelanden i chatten. Påverkar alla chattflik
 command-experimental_shader-desc = Sätter en experimentell shader på eller av.
 command-help-desc = Visa information om kommandon
 command-mute-desc = Tystnar chattmeddelanden från en spelare.
-command-reset_tutorial-desc = Nollställer nybörjartipsen till dess startläge.
 command-unmute-desc = Otystnar en spelare som tystnades med ”mute”-kommandot.
 command-mute-cannot-mute-self = Du kan inte tystna dig själv
 command-mute-success = Tystnade framgångsrikt { $player }

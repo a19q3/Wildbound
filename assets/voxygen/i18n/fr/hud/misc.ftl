@@ -1,5 +1,4 @@
 hud-show_tips = Voir les astuces
-hud-quests = Quêtes
 hud-you_died = Vous êtes mort
 hud-waypoint_saved = Repère sauvegardé
 hud-sp_arrow_txt = PC
@@ -11,22 +10,6 @@ hud-press_key_to_show_debug_info_fmt = Appuyer sur { $key } pour afficher les in
 hud-press_key_to_toggle_keybindings_fmt = Appuyer sur { $key } pour afficher les contrôles
 hud-press_key_to_toggle_debug_info_fmt = Appuyer sur { $key } pour activer les informations de débogage
 hud-press_key_to_respawn = Appuyez sur { $key } pour réapparaitre au dernier feu de camp visité.
-hud-tutorial_btn = Tutoriel
-hud-tutorial_click_here = Appuyez sur [ { $key } ] pour libérer votre souris et cliquez sur ce bouton !
-hud-tutorial_elements = Artisanat
-hud-temp_quest_headline = Salutations voyageur !
-hud-temp_quest_text =
-    Pour commencer votre voyage, vous pourriez commencer par explorer ce village et rassembler quelques provisions.
-
-    Vous êtes invités à prendre tout ce dont vous avez besoin pour votre voyage !
-
-    Regardez en bas à droite de l'écran pour trouver diverses choses comme votre sac, le menu d'artisanat et la carte.
-
-    Le menu d'artisanat vous permet de créer des armures, des armes, de la nourriture et bien plus encore !
-
-    Les animaux sauvages tout autour de la ville sont une excellente source de peaux pour vous protéger contre les dangers du monde.
-
-    Dès que vous vous sentez prêt, essayez d'obtenir un équipement encore meilleur grâce aux nombreux défis marqués sur votre carte !
 hud-spell = Sorts
 hud-diary = Journal
 hud-free_look_indicator =
@@ -53,7 +36,6 @@ hud-mine-needs_pickaxe = Nécessite une pioche
 hud-mine-needs_shovel = Nécessite une pelle
 hud-mine-needs_unhandled_case = Nécessite ???
 hud-talk = Parler
-hud-trade = Échanger
 hud-mount = Chevaucher
 hud-follow = Suivre
 hud-stay = Rester
@@ -114,4 +96,3 @@ hud-rest = Repos
 hud-waypoint_interact = Définir Repère
 hud-steal-consumes = Utiliser { $item } pour voler
 hud-steal-requires = Voler avec { $item }
-hud-tutorial-disable = Désactiver définitivement les aides tutorielles

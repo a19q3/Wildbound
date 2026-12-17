@@ -215,7 +215,6 @@ impl Widget for LootScroller<'_> {
             || self.show.map
             || self.show.open_windows != Windows::None
             || self.show.social
-            || self.show.trade
         {
             if state.last_hover_pulse.is_some() || state.last_auto_show_pulse.is_some() {
                 state.update(|s| {
@@ -365,7 +364,6 @@ impl Widget for LootScroller<'_> {
                 .with_item_tooltip(
                     self.item_tooltip_manager,
                     core::iter::once(item as &dyn ItemDesc),
-                    &None,
                     &item_tooltip,
                 )
                 .set(state.ids.message_icons[i], ui);

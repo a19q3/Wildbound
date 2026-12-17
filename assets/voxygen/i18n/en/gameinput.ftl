@@ -40,7 +40,6 @@ gameinput-command = Command
 gameinput-escape = Escape
 gameinput-map = Map
 gameinput-inventory = Inventory
-gameinput-trade = Trade
 gameinput-social = Social
 gameinput-sit = Sit
 gameinput-crawl = Crawl

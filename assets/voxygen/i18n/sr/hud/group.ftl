@@ -1,6 +1,5 @@
 hud-group = Група
 hud-group-invite_to_join = [{ $name }] те је позвао/ла у групу!
-hud-group-invite_to_trade = [{ $name }] жели да се трампи са тобом.
 hud-group-invite = Позови
 hud-group-kick = Избаци
 hud-group-assign_leader = Постави за Вођу

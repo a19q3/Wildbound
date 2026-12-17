@@ -30,7 +30,6 @@ gameinput-chat = Chat
 gameinput-command = Příkaz
 gameinput-escape = Nabídka
 gameinput-map = Mapa
-gameinput-trade = Obchod
 gameinput-social = Společnost
 gameinput-sit = Sednout
 gameinput-settings = Nastavení

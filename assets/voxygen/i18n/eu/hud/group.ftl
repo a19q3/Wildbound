@@ -1,6 +1,5 @@
 hud-group = Taldea
 hud-group-invite_to_join = [{ $name }](e)k taldera gonbidatu zaitu!
-hud-group-invite_to_trade = [{ $name }](e)k zurekin zerbait trukatu nahi du!.
 hud-group-invite = Gonbidatu
 hud-group-kick = Kanporatu
 hud-group-assign_leader = Aukeratu liderra

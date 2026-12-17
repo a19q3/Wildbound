@@ -12,7 +12,6 @@ pub struct KeyState {
     pub fly: bool,
     pub auto_walk: bool,
     pub speed_mul: f32,
-    pub trade: bool,
     pub give_up: Option<f32>,
     pub analog_matrix: Vec2<f32>,
 }
@@ -29,7 +28,6 @@ impl Default for KeyState {
             fly: false,
             auto_walk: false,
             speed_mul: 1.0,
-            trade: false,
             give_up: None,
             analog_matrix: Vec2::zero(),
         }

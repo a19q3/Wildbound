@@ -10,7 +10,6 @@ use crate::{
     },
     mounting::VolumePos,
     rtsim,
-    trade::{TradeAction, TradeId},
     uid::Uid,
     util::Dir,
 };
@@ -151,7 +150,6 @@ pub enum ControlEvent {
     Interact(Uid),
     InitiateInvite(Uid, InviteKind),
     InviteResponse(InviteResponse),
-    PerformTradeAction(TradeId, TradeAction),
     Mount(Uid),
     MountVolume(VolumePos),
     Unmount,

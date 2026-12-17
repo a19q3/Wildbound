@@ -822,12 +822,6 @@ impl Widget for Group<'_> {
                         "name" => name,
                     },
                 ),
-                InviteKind::Trade => self.localized_strings.get_msg_ctx(
-                    "hud-group-invite_to_trade",
-                    &i18n::fluent_args! {
-                        "name" => &name,
-                    },
-                ),
             };
             Text::new(&invite_text)
                 .mid_top_with_margin_on(state.ids.bg, 5.0)

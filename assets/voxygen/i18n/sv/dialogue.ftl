@@ -2,9 +2,6 @@ dialogue-question-site =
     .a0 = Var är jag?
     .a1 = Var är vi?
     .a2 = Vad är det här för ställe?
-dialogue-question-hire =
-    .a0 = Kan jag anställa dig?
-    .a1 = Jag kan erbjuda dig arbete.
 dialogue-question-self =
     .a0 = Vem är du?
     .a1 = Berätta om dig själv.
@@ -14,14 +11,6 @@ dialogue-question-sentiment =
 dialogue-question-directions = Kan du ge mig en vägbeskrivning?
 dialogue-cancel_hire = Jag vill sluta anställa dig.
 dialogue-me = Mig
-dialogue-buy_hire_days =
-    .day = En dag
-    .week = En vecka
-    .unknown =
-        { $days ->
-            [one] { $days } dag
-           *[other] { $days } dagar
-        }
 dialogue-cancel_interaction = Jag har ändrat mig.
 dialogue-accept =
     .a0 = Visst!
@@ -47,12 +36,6 @@ dialogue-direction-plaza = Det närmaste torget
 dialogue-finish = Hejdå
 dialogue-direction-airship_dock = Luftskeppsdockan
 dialogue-direction-actor = Var är { $name }?
-dialogue-question-quest_req =
-    .a0 = Har du arbete för mig?
-    .a1 = Finns det några jobb på gång?
-dialogue-question-quest-escort-where = Var är vi på väg?
-dialogue-question-quest-slay-where = Var är { TAIL($body) }?
-dialogue-question-quest-slay-claim = Monstret har besegrats!
 dialogue-play_game = Vi spelar ett spel
 dialogue-game-what_game =
     .a0 = Vilket spel vill du köra?

@@ -71,5 +71,4 @@ hud-context-menu-drop = Soltar
 hud-context-menu-use = Usar
 hud-bag-gear-tab = Equipamiento
 hud-bag-ingredients-tab = Ingredientes
-hud-bag-quest-items-tab = Objetos de Misión
 hud-bag-toggle-expanded-window = Mostrar u ocultar la ventana expandida

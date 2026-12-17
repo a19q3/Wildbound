@@ -10,7 +10,6 @@ workspace = true
 [features]
 worldgen = ["server-agent/worldgen"]
 simd = ["vek/platform_intrinsics"]
-plugins = ["common-state/plugins", "common-systems/plugins", "common/plugins"]
 persistent_world = []
 hot-reloading = ["common/hot-reloading"]
 hot-agent = ["server-agent/use-dyn-lib"]
@@ -23,9 +22,6 @@ postgres = "0.19.12"
 sha2 = { workspace = true }
 common = { package = "wildbound-common", path = "../common" }
 common-base = { package = "wildbound-common-base", path = "../common/base" }
-wildbound-query-server = { package = "wildbound-query-server", path = "../common/query_server", default-features = false, features = [
-    "server",
-] }
 common-ecs = { package = "wildbound-common-ecs", path = "../common/ecs" }
 common-state = { package = "wildbound-common-state", path = "../common/state" }
 common-systems = { package = "wildbound-common-systems", path = "../common/systems" }

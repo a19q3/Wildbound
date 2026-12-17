@@ -16,7 +16,6 @@
 //! - Sites, populations, migration, and territories
 //! - Economics, industry, trade, transport
 //! - Wildlife populations (both flora & fauna), natural disasters, climate
-//! - Architected events such as quests and emergent narratives
 //!
 //! Rtsim is explicitly *not* intended to handle the fine details of day-to-day
 //! gameplay. It deliberately does not handle low-level gameplay elements like
@@ -176,9 +175,7 @@ type EventHandlersOf<E> = Vec<
 >;
 
 impl RtState {
-    pub fn new(mut data: Data) -> Self {
-        data.prepare();
-
+    pub fn new(data: Data) -> Self {
         let mut this = Self {
             resources: SendSyncAnyMap::new(),
             rules: SendSyncAnyMap::new(),

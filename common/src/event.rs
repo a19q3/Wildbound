@@ -19,7 +19,6 @@ use crate::{
     rtsim,
     states::basic_summon::BeamPillarIndicatorSpecifier,
     terrain::SpriteKind,
-    trade::{TradeAction, TradeId},
     uid::Uid,
     util::Dir,
 };
@@ -28,10 +27,6 @@ use specs::Entity as EcsEntity;
 use std::{collections::VecDeque, sync::Mutex, time::Duration};
 use uuid::Uuid;
 use vek::*;
-
-pub type SiteId = u64;
-/// Plugin identifier (sha256)
-pub type PluginHash = [u8; 32];
 
 pub enum LocalEvent {
     /// Applies upward force to entity's `Vel`
@@ -247,11 +242,6 @@ pub struct ExitIngameEvent {
     pub entity: EcsEntity,
 }
 
-pub struct RequestSiteInfoEvent {
-    pub entity: EcsEntity,
-    pub id: SiteId,
-}
-
 pub struct TamePetEvent {
     pub pet_entity: EcsEntity,
     pub owner_entity: EcsEntity,
@@ -277,12 +267,6 @@ pub struct DeleteCharacterEvent {
 pub struct TeleportToPositionEvent {
     pub entity: EcsEntity,
     pub position: Vec3<f32>,
-}
-
-#[cfg(feature = "plugins")]
-pub struct RequestPluginsEvent {
-    pub entity: EcsEntity,
-    pub plugins: Vec<PluginHash>,
 }
 
 pub struct SetBattleModeEvent {
@@ -433,8 +417,6 @@ pub struct DialogueEvent(pub EcsEntity, pub EcsEntity, pub rtsim::Dialogue);
 pub struct InviteResponseEvent(pub EcsEntity, pub InviteResponse);
 
 pub struct InitiateInviteEvent(pub EcsEntity, pub Uid, pub InviteKind);
-
-pub struct ProcessTradeActionEvent(pub EcsEntity, pub TradeId, pub TradeAction);
 
 pub enum MountEvent {
     MountEntity(EcsEntity, EcsEntity),

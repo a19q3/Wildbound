@@ -72,7 +72,6 @@ pub enum EntityInteraction {
     Pet,
     Talk,
     CampfireSit,
-    Trade,
     StayFollow,
     Mount,
 }
@@ -241,7 +240,7 @@ pub(super) fn get_interactables(
         .filter(|&entity| entity != player_entity)
         .filter_map(|entity| entity_data.get(entity, &entities))
         .flat_map(
-            |(entity, _, uid, interpolated, body, mass, char_state, health, alignment, has_item)| {
+            |(entity, _, _, interpolated, body, mass, char_state, health, alignment, has_item)| {
                 // If an entity is downed, the only allowed interaction is HelpDowned
                 let is_downed = comp::is_downed(health, char_state);
 
@@ -266,18 +265,6 @@ pub(super) fn get_interactables(
                 let sit =
                     (body.is_campfire() && !is_downed).then_some(EntityInteraction::CampfireSit);
 
-                // Interaction using [`GameInput::Trade`]
-                // TODO: Remove this once we have a better way do determine whether an entity
-                // can be traded with not based on alignment.
-                let trade = (client.native_trade_available()
-                    && !is_downed
-                    && alignment.is_some_and(|alignment| match alignment {
-                        Alignment::Npc => true,
-                        Alignment::Owned(other_uid) => other_uid == uid || player_uid == *other_uid,
-                        _ => false,
-                    }))
-                .then_some(EntityInteraction::Trade);
-
                 // Interaction using [`GameInput::Mount`]
                 let mount = (matches!(alignment, Some(Alignment::Owned(other_uid)) if player_uid == *other_uid)
                     && pet::is_mountable(body, mass, player_body, player_mass)
@@ -297,7 +284,7 @@ pub(super) fn get_interactables(
                 // Roughly filter out entities farther than interaction distance
                 let distance_squared = player_pos.distance_squared(interpolated.pos);
 
-                    [interaction, sit, trade, mount, stayfollow].into_iter().flatten()
+                    [interaction, sit, mount, stayfollow].into_iter().flatten()
                         .filter_map(move |interaction| {
                             (distance_squared <= interaction.range().powi(2)).then_some((
                                 interaction,
@@ -533,7 +520,6 @@ impl Interactable {
             // These interactions have dedicated keybinds already, no need to prioritize them
             Self::Block  { interaction: BlockInteraction::Mine(_), .. }          => 0,
             Self::Entity { interaction: EntityInteraction::StayFollow, .. }      => 0,
-            Self::Entity { interaction: EntityInteraction::Trade, .. }           => 0,
             Self::Entity { interaction: EntityInteraction::CampfireSit, .. }     => 0,
         }
     }
@@ -548,7 +534,6 @@ impl EntityInteraction {
             | EntityInteraction::Pet
             | EntityInteraction::Talk => GameInput::Interact,
             EntityInteraction::StayFollow => GameInput::StayFollow,
-            EntityInteraction::Trade => GameInput::Trade,
             EntityInteraction::Mount => GameInput::Mount,
             EntityInteraction::CampfireSit => GameInput::Sit,
         }
@@ -557,7 +542,6 @@ impl EntityInteraction {
     fn range(&self) -> f32 {
         // Update `max_range` below when editing this.
         match self {
-            Self::Trade => consts::MAX_TRADE_RANGE,
             Self::Mount | Self::Pet => consts::MAX_MOUNT_RANGE,
             Self::PickupItem => consts::MAX_PICKUP_RANGE,
             Self::Talk => consts::MAX_NPCINTERACT_RANGE,
@@ -568,8 +552,7 @@ impl EntityInteraction {
     }
 
     fn max_range() -> f32 {
-        consts::MAX_TRADE_RANGE
-            .max(consts::MAX_MOUNT_RANGE)
+        consts::MAX_MOUNT_RANGE
             .max(consts::MAX_PICKUP_RANGE)
             .max(consts::MAX_NPCINTERACT_RANGE)
             .max(consts::MAX_CAMPFIRE_RANGE)

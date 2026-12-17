@@ -1,6 +1,5 @@
 hud-group = Группа
 hud-group-invite_to_join = { "[" }{ $name }] пригласил вас в свою группу!
-hud-group-invite_to_trade = { "[" }{ $name }] предлагает вам поторговать.
 hud-group-invite = Пригласить
 hud-group-kick = Выгнать
 hud-group-assign_leader = Назначить лидером

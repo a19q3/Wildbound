@@ -1,5 +1,4 @@
 hud-show_tips = Tipps anzeigen
-hud-quests = Aufgaben
 hud-you_died = Du bist gestorben
 hud-waypoint_saved = Wegpunkt gespeichert
 hud-sp_arrow_txt = SP
@@ -11,22 +10,6 @@ hud-press_key_to_show_debug_info_fmt = Drücke { $key }, um die Debug-Info anzuz
 hud-press_key_to_toggle_keybindings_fmt = Drücke { $key }, um die Tastenbelegungen umzuschalten
 hud-press_key_to_toggle_debug_info_fmt = Drücke { $key }, um die Debug-Info umzuschalten
 hud-press_key_to_respawn = Drücke { $key }, um am letzten Lagerfeuer wieder einzusteigen.
-hud-tutorial_btn = Einführung
-hud-tutorial_click_here = Drücke [ { $key } ], um den Mauszeiger frei zu bewegen und klicke auf diese Schaltfläche!
-hud-tutorial_elements = Herstellung
-hud-temp_quest_headline = Sei gegrüßt, Reisender!
-hud-temp_quest_text =
-    Um deine Reise zu beginnen, könntest du im Dorf nach nützlichen Gegenständen suchen. 
-
-    Dir steht es frei, mitzunehmen, was auch immer du auf deiner Reise findest!
-
-    An der unteren rechten Ecke des Bildschirms findest du verschiedene Dinge, wie deinen Beutel, das Herstellungsmenü und die Karte.
-
-    Im Herstellungsmenü kannst du dir eine Rüstung, verschiedene Waffen, Nahrung und noch vieles mehr herstellen!
-
-    Für den Anfang stellen die wilden Tiere rund um das Dorf eine verlässliche Quelle für Lederstreifen dar, mit denen du dir eine leichte Rüstung gegen die Gefahren dieser Welt herstellen kannst.
-
-    Sobald du dich bereit dafür fühlst, kannst du versuchen, dich den zahlreichen, auf der Karte markierten, Herausforderungen zu stellen, um immer bessere Ausrüstungsgegenstände zu erhalten!
 hud-spell = Zaubersprüche
 hud-diary = Tagebuch
 hud-free_look_indicator = Freie Sicht aktiv. Drücke { $key } zum deaktivieren.
@@ -41,7 +24,6 @@ hud-open = Öffnen
 hud-use = Benutzen
 hud-mine = Abbauen
 hud-talk = Reden
-hud-trade = Handeln
 hud-mount = Reiten
 hud-sit = Sitzen
 hud-init-stage-server-starting = { "[" }{ -server }]: Starte Server...

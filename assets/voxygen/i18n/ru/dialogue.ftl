@@ -5,9 +5,6 @@ dialogue-question-site =
 dialogue-question-self =
     .a0 = Кто ты?
     .a1 = Расскажи о себе
-dialogue-question-hire =
-    .a0 = Можно тебя нанять?
-    .a1 = Я могу предложить тебе работу.
 dialogue-question-directions = Можешь подсказать куда идти?
 dialogue-question-sentiment =
     .a0 = Что вы думаете о...
@@ -26,22 +23,7 @@ dialogue-decline =
     .a2 = Прости, не сейчас.
 dialogue-direction-airship_dock = Причал для дирижаблей
 dialogue-finish = До свидания
-dialogue-buy_hire_days =
-    .day = Один день
-    .week = Одну неделю
-    .unknown =
-        { $days ->
-            [one] { $days } день
-            [few] { $days } дня
-            [many] { $days } дней
-           *[other] { $days } дня
-        }
 dialogue-direction-actor = Где { $name }?
-dialogue-question-quest_req =
-    .a0 = У вас есть для меня работа?
-    .a1 = Есть ли у вас какие-нибудь вакансии?
-dialogue-question-quest-escort-where = Куда мы направляемся?
-dialogue-question-quest-slay-claim = Монстр был убит!
 dialogue-play_game = Давайте поиграем в игру
 dialogue-game-what_game =
     .a0 = В какую игру вы хотите поиграть?

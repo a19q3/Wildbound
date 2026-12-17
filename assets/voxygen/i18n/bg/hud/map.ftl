@@ -1,6 +1,5 @@
 ## Map and Questlog
 hud-map-map_title = Карта
-hud-map-qlog_title = Мисии
 hud-map-topo_map = Topographic
 hud-map-difficulty = Трудност
 hud-map-towns = Градове

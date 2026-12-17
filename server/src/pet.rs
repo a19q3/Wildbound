@@ -1,9 +1,6 @@
 use crate::{client::Client, events::shared::update_map_markers};
 use common::{
-    comp::{
-        self, Agent, Alignment, Behavior, BehaviorCapability, Pet, TradingBehavior, anchor::Anchor,
-        group::GroupManager,
-    },
+    comp::{self, Agent, Alignment, Pet, anchor::Anchor, group::GroupManager},
     uid::Uid,
 };
 use common_net::msg::ServerGeneral;
@@ -74,11 +71,7 @@ fn tame_pet_internal(ecs: &specs::World, pet_entity: Entity, owner: Entity, pet:
 
     // Create an agent for this entity using its body
     if let Some(body) = ecs.read_storage().get(pet_entity) {
-        // Pets can trade with their owner
-        let mut agent = Agent::from_body(body).with_behavior(
-            Behavior::default().maybe_with_capabilities(Some(BehaviorCapability::TRADE)),
-        );
-        agent.behavior.trading_behavior = TradingBehavior::AcceptFood;
+        let mut agent = Agent::from_body(body);
         // Pets shouldn't wander too far from their owner
         agent.psyche.idle_wander_factor = 0.25;
         agent.psyche.aggro_range_multiplier = 0.25;

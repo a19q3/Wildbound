@@ -5,7 +5,6 @@ use crate::{
     },
     path::Chaser,
     rtsim::{self, NpcInput, RtSimController},
-    trade::{PendingTrade, ReducedInventory, SiteId, SitePrices, TradeId, TradeResult},
     uid::Uid,
 };
 use enum_map::EnumMap;
@@ -17,7 +16,6 @@ use vek::*;
 use super::{Group, Pos};
 
 pub const DEFAULT_INTERACTION_TIME: f32 = 3.0;
-pub const TRADE_INTERACTION_TIME: f32 = 300.0;
 const SECONDS_BEFORE_FORGET_SOUNDS: f64 = 180.0;
 
 //intentionally very few concurrent action state variables are allowed. This is
@@ -61,7 +59,6 @@ pub enum Alignment {
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum Mark {
-    Merchant,
     Guard,
 }
 
@@ -134,37 +131,8 @@ bitflags::bitflags! {
     #[derive(Clone, Copy, Debug, Default)]
     pub struct BehaviorCapability: u8 {
         const SPEAK = 0b00000001;
-        const TRADE = 0b00000010;
     }
 }
-bitflags::bitflags! {
-    #[derive(Clone, Copy, Debug, Default)]
-    pub struct BehaviorState: u8 {
-        const TRADING        = 0b00000001;
-        const TRADING_ISSUER = 0b00000010;
-    }
-}
-
-#[derive(Default, Copy, Clone, Debug)]
-pub enum TradingBehavior {
-    #[default]
-    None,
-    RequireBalanced {
-        trade_site: SiteId,
-    },
-    AcceptFood,
-}
-
-impl TradingBehavior {
-    fn can_trade(&self, alignment: Option<Alignment>, counterparty: Uid) -> bool {
-        match self {
-            TradingBehavior::RequireBalanced { .. } => true,
-            TradingBehavior::AcceptFood => alignment == Some(Alignment::Owned(counterparty)),
-            TradingBehavior::None => false,
-        }
-    }
-}
-
 /// # Behavior Component
 /// This component allow an Entity to register one or more behavior tags.
 /// These tags act as flags of what an Entity can do, or what it is doing.
@@ -173,18 +141,10 @@ impl TradingBehavior {
 #[derive(Default, Copy, Clone, Debug)]
 pub struct Behavior {
     capabilities: BehaviorCapability,
-    state: BehaviorState,
-    pub trading_behavior: TradingBehavior,
 }
 
 impl From<BehaviorCapability> for Behavior {
-    fn from(capabilities: BehaviorCapability) -> Self {
-        Behavior {
-            capabilities,
-            state: BehaviorState::default(),
-            trading_behavior: TradingBehavior::None,
-        }
-    }
+    fn from(capabilities: BehaviorCapability) -> Self { Behavior { capabilities } }
 }
 
 impl Behavior {
@@ -197,16 +157,6 @@ impl Behavior {
     ) -> Self {
         if let Some(capabilities) = maybe_capabilities {
             self.allow(capabilities)
-        }
-        self
-    }
-
-    /// Builder function
-    /// Set trade_site if Option is Some
-    #[must_use]
-    pub fn with_trade_site(mut self, trade_site: Option<SiteId>) -> Self {
-        if let Some(trade_site) = trade_site {
-            self.trading_behavior = TradingBehavior::RequireBalanced { trade_site };
         }
         self
     }
@@ -224,29 +174,6 @@ impl Behavior {
     /// Check if the Behavior is able to do something
     pub fn can(&self, capabilities: BehaviorCapability) -> bool {
         self.capabilities.contains(capabilities)
-    }
-
-    /// Check if the Behavior is able to trade
-    pub fn can_trade(&self, alignment: Option<Alignment>, counterparty: Uid) -> bool {
-        self.trading_behavior.can_trade(alignment, counterparty)
-    }
-
-    /// Set a state to the Behavior
-    pub fn set(&mut self, state: BehaviorState) { self.state.set(state, true) }
-
-    /// Unset a state to the Behavior
-    pub fn unset(&mut self, state: BehaviorState) { self.state.set(state, false) }
-
-    /// Check if the Behavior has a specific state
-    pub fn is(&self, state: BehaviorState) -> bool { self.state.contains(state) }
-
-    /// Get the trade site at which this behavior evaluates prices, if it does
-    pub fn trade_site(&self) -> Option<SiteId> {
-        if let TradingBehavior::RequireBalanced { trade_site } = self.trading_behavior {
-            Some(trade_site)
-        } else {
-            None
-        }
     }
 }
 
@@ -429,7 +356,6 @@ impl<'a> From<&'a Body> for Psyche {
                 Body::Dragon(_) => 0.0,
                 Body::Arthropod(_) => 0.0,
                 Body::Crustacean(_) => 0.0,
-                Body::Plugin(body) => body.flee_health(),
             },
             sight_dist: match body {
                 Body::BirdLarge(_) => 250.0,
@@ -476,18 +402,6 @@ impl Psyche {
 pub enum AgentEvent {
     /// Engage in conversation with entity with Uid
     Talk(Uid),
-    TradeInvite(Uid),
-    TradeAccepted(Uid),
-    FinishedTrade(TradeResult),
-    UpdatePendingTrade(
-        // This data structure is large so box it to keep AgentEvent small
-        Box<(
-            TradeId,
-            PendingTrade,
-            SitePrices,
-            [Option<ReducedInventory>; 2],
-        )>,
-    ),
     ServerSound(Sound),
     Hurt,
     Dialogue(Uid, rtsim::Dialogue<true>),
@@ -841,7 +755,7 @@ impl Component for Agent {
 
 #[cfg(test)]
 mod tests {
-    use super::{Agent, Behavior, BehaviorCapability, BehaviorState, Body, humanoid};
+    use super::{Agent, Behavior, BehaviorCapability, Body, humanoid};
 
     /// Test to verify that Behavior is working correctly at its most basic
     /// usages
@@ -854,12 +768,6 @@ mod tests {
         assert!(b.can(BehaviorCapability::SPEAK));
         b.deny(BehaviorCapability::SPEAK);
         assert!(!b.can(BehaviorCapability::SPEAK));
-        // test states
-        assert!(!b.is(BehaviorState::TRADING));
-        b.set(BehaviorState::TRADING);
-        assert!(b.is(BehaviorState::TRADING));
-        b.unset(BehaviorState::TRADING);
-        assert!(!b.is(BehaviorState::TRADING));
         // test `from`
         let b = Behavior::from(BehaviorCapability::SPEAK);
         assert!(b.can(BehaviorCapability::SPEAK));

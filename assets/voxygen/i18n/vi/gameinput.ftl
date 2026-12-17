@@ -33,7 +33,6 @@ gameinput-chat = Trò Chuyện
 gameinput-command = Lệnh
 gameinput-escape = Thoát
 gameinput-map = Bản Đồ
-gameinput-trade = Giao Dịch
 gameinput-social = Xã Hội
 gameinput-sit = Ngồi
 gameinput-settings = Cài Đặt

@@ -1,6 +1,5 @@
 hud-group = Grup
 hud-group-invite_to_join = { "[" }{ $name }] te-a invitat în grupul lor!
-hud-group-invite_to_trade = { "[" }{ $name }] ar vrea să negocieze cu tine.
 hud-group-invite = Invită
 hud-group-kick = Dă afară
 hud-group-assign_leader = Desemnează lider

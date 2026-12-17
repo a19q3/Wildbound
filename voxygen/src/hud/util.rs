@@ -2,19 +2,16 @@ use super::img_ids;
 use common::{
     comp::{
         BuffData, BuffKind,
-        inventory::trade_pricing::TradePricing,
         item::{
-            Effects, Item, ItemDefinitionId, ItemDesc, ItemI18n, ItemKind, MaterialKind,
-            MaterialStatManifest, Quality,
+            Effects, Item, ItemDesc, ItemI18n, ItemKind, MaterialKind, MaterialStatManifest,
             armor::{Armor, ArmorKind, Protection},
             tool::{Hands, Tool, ToolKind},
         },
     },
     effect::Effect,
-    trade::{Good, SitePrices},
 };
 use conrod_core::image;
-use i18n::{FluentValue, Localization, fluent_args};
+use i18n::{FluentValue, Localization};
 use std::{
     borrow::Cow,
     fmt::{Display, Write},
@@ -38,52 +35,6 @@ pub fn formatted_float_signed<F: num_traits::Float + Display>(f: F, dec: usize) 
         .trim_end_matches('0')
         .trim_end_matches('.')
         .to_string()
-}
-
-pub fn price_desc<'a>(
-    prices: &Option<SitePrices>,
-    item_definition_id: ItemDefinitionId<'_>,
-    quality: Quality,
-    i18n: &'a Localization,
-) -> Option<(Cow<'a, str>, Cow<'a, str>, f32)> {
-    let prices = prices.as_ref()?;
-    let materials = TradePricing::get_materials(&item_definition_id)?;
-    let coinprice = prices.values.get(&Good::Coin).cloned().unwrap_or(1.0);
-    let buyprice: f32 = materials
-        .iter()
-        .map(|e| prices.values.get(&e.1).cloned().unwrap_or_default() * e.0)
-        .sum();
-    let sellprice = materials
-        .iter()
-        .map(|e| prices.values.get(&e.1).cloned().unwrap_or_default() * e.0)
-        .sum::<f32>()
-        * TradePricing::good_from_itemdef_id(item_definition_id).sell_discount(quality);
-
-    let deal_goodness: f32 = materials
-        .iter()
-        .map(|e| prices.values.get(&e.1).cloned().unwrap_or(0.0))
-        .sum::<f32>()
-        / prices.values.get(&Good::Coin).cloned().unwrap_or(1.0)
-        / (materials.len() as f32);
-    let deal_goodness = deal_goodness.log(2.0);
-
-    let buy_string = i18n.get_msg_ctx("hud-trade-buy", &fluent_args! {
-        "coin_num" => buyprice / coinprice,
-        "coin_formatted" => format!("{:0.1}", buyprice / coinprice),
-    });
-    let sell_string = i18n.get_msg_ctx("hud-trade-sell", &fluent_args! {
-        "coin_num" => sellprice / coinprice,
-        "coin_formatted" => format!("{:0.1}", sellprice / coinprice),
-    });
-
-    let deal_goodness = match deal_goodness {
-        x if x < -2.5 => 0.0,
-        x if x < -1.05 => 0.25,
-        x if x < -0.95 => 0.5,
-        x if x < 0.0 => 0.75,
-        _ => 1.0,
-    };
-    Some((buy_string, sell_string, deal_goodness))
 }
 
 pub fn item_text<'a, I: ItemDesc + ?Sized>(

@@ -1,5 +1,4 @@
 hud-map-map_title = Mapa
-hud-map-qlog_title = Úkoly
 hud-map-topo_map = Topografická
 hud-map-difficulty = Obtížnost
 hud-map-towns = Města
@@ -49,7 +48,6 @@ hud-map-unknown = Neznámé
 hud-map-plaza = Náměstí
 hud-map-workshop = Dílna
 hud-map-airship_dock = Dok vzducholodí
-hud-map-quests = Úkoly
 hud-map-character = Postava
 hud-map-character-label = Poslední známá lokace { $name }
 hud-map-creature-label = Poslední známá lokace { $body }

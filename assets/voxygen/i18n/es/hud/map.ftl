@@ -1,5 +1,4 @@
 hud-map-map_title = Mapa
-hud-map-qlog_title = Misiones
 hud-map-topo_map = Topografia
 hud-map-difficulty = Dificultad
 hud-map-towns = Aldeas
@@ -43,7 +42,6 @@ hud-map-unknown = Desconocido
 hud-map-bridges = Puentes
 hud-map-cultist = Mazmorra de los Cultistas
 hud-map-sahagin = Isla Sahagin
-hud-map-quests = Misiones
 hud-map-plaza = Plaza del pueblo
 hud-map-workshop = Taller
 hud-map-character = Personaje

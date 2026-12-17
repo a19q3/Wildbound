@@ -1,6 +1,6 @@
 use common::{
+    economy::{Good, SitePrices},
     terrain::BiomeKind,
-    trade::{Good, SitePrices},
 };
 use rayon::ThreadPoolBuilder;
 use rusqlite::{Connection, ToSql};

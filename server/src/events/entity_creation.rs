@@ -6,8 +6,8 @@ use common::{
     CachedSpatialGrid,
     combat::AttackTarget,
     comp::{
-        self, Alignment, BehaviorCapability, Body, Group, Inventory, ItemDrops, LightEmitter,
-        Object, Ori, Pos, ThrownItem, TradingBehavior, Vel, WaypointArea,
+        self, Alignment, Body, Group, Inventory, ItemDrops, LightEmitter, Object, Ori, Pos,
+        ThrownItem, Vel, WaypointArea,
         aura::{Aura, AuraKind, AuraTarget},
         body,
         buff::{BuffCategory, BuffChange, BuffData, BuffKind, BuffSource},
@@ -120,7 +120,7 @@ pub fn handle_create_npc(server: &mut Server, ev: CreateNpcEvent) -> EcsEntity {
         poise,
         inventory,
         body,
-        mut agent,
+        agent,
         alignment,
         scale,
         anchor,
@@ -141,13 +141,6 @@ pub fn handle_create_npc(server: &mut Server, ev: CreateNpcEvent) -> EcsEntity {
         .maybe_with(heads)
         .maybe_with(death_effects)
         .maybe_with(rider_effects);
-
-    if let Some(agent) = &mut agent
-        && let Alignment::Owned(_) = &alignment
-    {
-        agent.behavior.allow(BehaviorCapability::TRADE);
-        agent.behavior.trading_behavior = TradingBehavior::AcceptFood;
-    }
 
     let entity = entity.with(alignment);
 

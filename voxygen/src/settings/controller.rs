@@ -9,12 +9,14 @@ use strum::{EnumIter, IntoEnumIterator};
 #[serde(default)]
 struct ControllerSettingsSerde {
     // save as a delta against defaults for efficiency
+    #[serde(deserialize_with = "super::control::active_bindings")]
     game_button_map: HashMap<GameInput, Option<Button>>,
     menu_button_map: HashMap<MenuInput, Option<Button>>,
     game_analog_button_map: HashMap<AnalogButtonGameAction, AnalogButton>,
     menu_analog_button_map: HashMap<AnalogButtonMenuAction, AnalogButton>,
     game_axis_map: HashMap<AxisGameAction, Axis>,
     menu_axis_map: HashMap<AxisMenuAction, Axis>,
+    #[serde(deserialize_with = "super::control::active_bindings")]
     layer_button_map: HashMap<GameInput, Option<LayerEntry>>,
     modifier_buttons: Vec<Button>,
 
@@ -292,10 +294,6 @@ impl ControllerSettings {
     }
 
     pub fn modify_button_binding(&mut self, game_input: GameInput, button: Button) {
-        if game_input == GameInput::Trade {
-            self.game_button_map.insert(game_input, Some(button));
-            return;
-        }
         // for the Button->GameInput hashmap, we first need to remove the GameInput from
         // the old binding
         if let Some(old_binding) = self.get_game_button_binding(game_input) {
@@ -314,10 +312,6 @@ impl ControllerSettings {
     }
 
     pub fn modify_layer_binding(&mut self, game_input: GameInput, layers: LayerEntry) {
-        if game_input == GameInput::Trade {
-            self.layer_button_map.insert(game_input, Some(layers));
-            return;
-        }
         // for the LayerEntry->GameInput hashmap, we first need to remove the GameInput
         // from the old binding
         if let Some(old_binding) = self.get_layer_button_binding(game_input) {
@@ -478,7 +472,6 @@ impl ControllerSettings {
             GameInput::Escape => Some(Button::Simple(GilButton::Start)),
             GameInput::Map => Some(Button::Simple(GilButton::Select)),
             GameInput::Inventory => Some(Button::Simple(GilButton::DPadRight)),
-            GameInput::Trade => None,
             GameInput::Social => Some(Button::Simple(GilButton::DPadLeft)),
             GameInput::Crafting => Some(Button::Simple(GilButton::Unknown)),
             GameInput::Diary => Some(Button::Simple(GilButton::Unknown)),
@@ -729,7 +722,6 @@ impl ControllerSettings {
                 mod1: Button::Simple(GilButton::Unknown),
                 mod2: Button::Simple(GilButton::Unknown),
             }),
-            GameInput::Trade => None,
             GameInput::Social => Some(LayerEntry {
                 button: Button::Simple(GilButton::Unknown),
                 mod1: Button::Simple(GilButton::Unknown),

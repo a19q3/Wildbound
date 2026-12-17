@@ -11,22 +11,11 @@ dialogue-question-where-ship-going =
 dialogue-question-self =
     .a0 = ¿Quién eres?
     .a1 = Háblame de ti
-dialogue-question-hire =
-    .a0 = ¿Puedo contratarte?
-    .a1 = Puedo ofrecerte trabajo.
 dialogue-question-sentiment =
     .a0 = ¿Cómo te sientes acerca de...
     .a1 = ¿Qué piensas de...
 dialogue-cancel_hire = Quiero dejar de contratarte.
 dialogue-me = Mí
-dialogue-buy_hire_days =
-    .day = Un día
-    .week = Una semana
-    .unknown =
-        { $days ->
-            [one] { $days } día
-           *[other] { $days } días
-        }
 dialogue-cancel_interaction = He cambiado de opinión.
 dialogue-question-directions = Puedes darme indicaciones?
 dialogue-direction-tavern = La taberna local
@@ -34,12 +23,6 @@ dialogue-direction-plaza = La plaza más cercana
 dialogue-direction-workshop = Un taller
 dialogue-direction-airship_dock = El muelle de dirigibles
 dialogue-direction-actor = ¿Dónde está { $name }?
-dialogue-question-quest_req =
-    .a0 = ¿No tendrás algún trabajo para mí?
-    .a1 = ¿Hay algún trabajo disponible?
-dialogue-question-quest-escort-where = ¿A dónde vamos?
-dialogue-question-quest-slay-where = ¿Dónde está el { TAIL($body) }?
-dialogue-question-quest-slay-claim = ¡El monstruo ha sido abatido!
 dialogue-play_game = Juguemos un juego
 dialogue-game-what_game =
     .a0 = ¿Qué quieres jugar?

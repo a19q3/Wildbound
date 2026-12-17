@@ -1,5 +1,4 @@
 hud-show_tips = Mostrar consejos
-hud-quests = Misiones
 hud-you_died = Has muerto
 hud-waypoint_saved = Punto de control guardado
 hud-sp_arrow_txt = PH
@@ -11,22 +10,6 @@ hud-press_key_to_show_debug_info_fmt = Pulsa { $key } para mostrar la informaci�
 hud-press_key_to_toggle_keybindings_fmt = Pulsa { $key } para alternar atajos de teclado
 hud-press_key_to_toggle_debug_info_fmt = Pulsa { $key } para alternar la información de depuración
 hud-press_key_to_respawn = Pulsa { $key } para reaparecer en la última hoguera que hayas visitado.
-hud-tutorial_btn = Tutorial
-hud-tutorial_click_here = ¡Pulsa [ { $key } ] para liberar tu cursor y hacer click sobre este botón!
-hud-tutorial_elements = Fabricación
-hud-temp_quest_headline = ¡Saludos, viajero!
-hud-temp_quest_text =
-    Para comenzar tu viaje puedes empezar por explorar esta aldea y recoger suministros.
-
-    ¡Puedes llevarte todo lo que necesites para tu viaje!
-
-    En la parte inferior derecha de la pantalla encontrarás cosas como tu bolsa, el menú de fabricación y el mapa.
-
-    El menú de fabricación te permite crear armaduras, armas, comida, ¡y mucho más!
-
-    Los animales salvajes que rodean la aldea son una buena fuente de pieles, que te permiten crear armaduras para defenderte de los peligros del mundo.
-
-    Cuando te sientas preparado, ¡intenta conseguir equipamiento aún mejor dentro de las mazmorras y las cuevas marcadas en tu mapa!
 hud-spell = Conjuros
 hud-diary = Diario
 hud-free_look_indicator =
@@ -46,7 +29,6 @@ hud-use = Usar
 hud-mine = Picar
 hud-mine-needs_pickaxe = Se necesita un pico
 hud-talk = Hablar
-hud-trade = Comerciar
 hud-mount = Montar
 hud-sit = Sentarse
 hud-mine-needs_shovel = Requiere una pala
@@ -114,4 +96,3 @@ hud-init-stage-client-authentication = { "[" }{ -client }]: Iniciando sesión...
 hud-init-stage-client-load-init-data = { "[" }{ -client }]: Cargando datos de inicialización desde el servidor...
 hud-init-stage-client-starting-client = { "[" }{ -client }]: Preparando al cliente...
 hud-init-stage-render-pipeline = Creando tubería de renderizado ({ $done }/{ $total })
-hud-tutorial-disable = Desactivar permanentemente las sugerencias del tutorial

@@ -76,8 +76,6 @@ command-set-build-mode-on-persistent = Se ha activado el modo de construcción. 
 command-server-no-experimental-terrain-persistence = El servidor se compiló sin la persistencia del terreno habilitada
 command-spot-world_feature = Para ejecutar este comando, es necesario habilitar la función `worldgen`.
 command-wiki-success = Éxito del comando de Wiki
-command-reset_tutorial-desc = Restablecer el tutorial del juego a su estado inicial
-command-reset_tutorial-success = Restablecer el estado del tutorial.
 command-naga-desc = Cambiar el uso de Naga en el procesamiento inicial del sombreador (no se guarda)
 players-list-header =
     { $count ->

@@ -90,7 +90,6 @@ pub struct State {
 static SORTED_GAMEINPUTS: LazyLock<Vec<GameInput>> = LazyLock::new(|| {
     // Keep the serialized key identifier readable in older settings.
     let mut bindings_vec: Vec<GameInput> = GameInput::iter()
-        .filter(|key| *key != GameInput::Trade)
         .filter(|key| cfg!(debug_assertions) || *key != GameInput::ToggleDebug)
         .collect();
     bindings_vec.sort();
@@ -832,50 +831,5 @@ impl Widget for Controls<'_> {
         }
 
         events
-    }
-}
-
-#[test]
-fn old_trade_bindings_round_trip_without_claiming_keys_or_buttons() {
-    use crate::{
-        settings::{Button, ControlSettings, ControllerSettings, controller::LayerEntry},
-        window::KeyMouse,
-    };
-    use gilrs::Button as Pad;
-    use winit::keyboard::Key;
-
-    assert!(!SORTED_GAMEINPUTS.contains(&GameInput::Trade));
-    for key in [GameInput::Interact, GameInput::Inventory, GameInput::AcceptGroupInvite] {
-        assert!(SORTED_GAMEINPUTS.contains(&key));
-    }
-    let key = KeyMouse::Key(Key::Character("T".into()));
-    let mut keys = ControlSettings::default();
-    assert!(keys.get_binding(GameInput::Trade).is_none());
-    keys.modify_binding(GameInput::Trade, key.clone());
-    keys.modify_binding(GameInput::Interact, key.clone());
-    let keys: ControlSettings = ron::from_str(&ron::to_string(&keys).unwrap()).unwrap();
-    assert_eq!(keys.get_binding(GameInput::Trade), Some(key.clone()));
-    let inputs = keys.get_associated_game_inputs(&key).unwrap();
-    assert!(inputs.contains(&GameInput::Interact));
-    assert!(!inputs.contains(&GameInput::Trade));
-
-    let button = Button::Simple(Pad::North);
-    let layer = LayerEntry {
-        button,
-        mod1: Button::Simple(Pad::RightTrigger),
-        ..Default::default()
-    };
-    let mut pad = ControllerSettings::default();
-    assert!(pad.get_layer_button_binding(GameInput::Trade).is_none());
-    pad.modify_button_binding(GameInput::Trade, button);
-    pad.modify_layer_binding(GameInput::Trade, layer);
-    let pad: ControllerSettings = ron::from_str(&ron::to_string(&pad).unwrap()).unwrap();
-    assert_eq!(pad.get_game_button_binding(GameInput::Trade), Some(button));
-    assert_eq!(pad.get_layer_button_binding(GameInput::Trade), Some(layer));
-    for inputs in [
-        pad.get_associated_game_button_inputs(&button),
-        pad.get_associated_game_layer_inputs(&layer),
-    ] {
-        assert!(inputs.is_none_or(|set| !set.contains(&GameInput::Trade)));
     }
 }

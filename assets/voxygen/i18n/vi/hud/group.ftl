@@ -1,6 +1,5 @@
 hud-group = Nhóm
 hud-group-invite_to_join = [{ $name }] đã mời bạn vào nhóm!
-hud-group-invite_to_trade = [{ $name }] muốn giao dịch với bạn.
 hud-group-invite = Mời
 hud-group-kick = Đuổi
 hud-group-assign_leader = Trưởng Nhóm

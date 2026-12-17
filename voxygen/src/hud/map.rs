@@ -10,16 +10,15 @@ use crate::{
     ui::{ImageFrame, Tooltip, TooltipManager, Tooltipable, fonts::Fonts, img_ids},
     window::KeyMouse,
 };
-use client::{self, Client, SiteMarker};
+use client::{self, Client};
 use common::{
     comp,
     comp::group::Role,
-    map::{Marker, MarkerFlags, MarkerKind},
+    map::{Marker, MarkerKind},
     terrain::{CoordinateConversions, TerrainChunkSize},
-    trade::Good,
     vol::RectVolSize,
 };
-use common_net::msg::world_msg::{PoiKind, SiteId};
+use common_net::msg::world_msg::PoiKind;
 use conrod_core::{
     Color, Colorable, Labelable, Positionable, Sizeable, UiCell, Widget, WidgetCommon, color,
     input::MouseButton as ConrodMouseButton,
@@ -40,12 +39,9 @@ widget_ids! {
         icon,
         close,
         map_align,
-        qlog_align,
-        //location_name,
         indicator,
         map_layers[],
         map_title,
-        qlog_title,
         mmap_site_icons[],
         mmap_poi_icons[],
         mmap_poi_title_bgs[],
@@ -84,9 +80,6 @@ widget_ids! {
         show_glider_courses_img,
         show_glider_courses_box,
         show_glider_courses_text,
-        show_quests_img,
-        show_quests_box,
-        show_quests_text,
         show_voxel_map_img,
         show_voxel_map_box,
         show_voxel_map_text,
@@ -108,8 +101,6 @@ widget_ids! {
     }
 }
 
-const SHOW_ECONOMY: bool = false; // turn this display off (for 0.9) until we have an improved look
-
 pub struct ExtraMarker {
     pub recv_pos: Vec2<f32>,
     pub marker: Marker,
@@ -123,7 +114,6 @@ pub struct Map<'a> {
     fonts: &'a Fonts,
     #[conrod(common_builder)]
     common: widget::CommonBuilder,
-    pulse: f32,
     localized_strings: &'a Localization,
     global_state: &'a GlobalState,
     rot_imgs: &'a ImgsRot,
@@ -139,7 +129,6 @@ impl<'a> Map<'a> {
         rot_imgs: &'a ImgsRot,
         world_map: &'a (Vec<img_ids::Rotations>, Vec2<u32>),
         fonts: &'a Fonts,
-        pulse: f32,
         localized_strings: &'a Localization,
         global_state: &'a GlobalState,
         tooltip_manager: &'a mut TooltipManager,
@@ -154,7 +143,6 @@ impl<'a> Map<'a> {
             client,
             fonts,
             common: widget::CommonBuilder::default(),
-            pulse,
             localized_strings,
             global_state,
             tooltip_manager,
@@ -172,42 +160,9 @@ pub struct State {
 pub enum Event {
     SettingsChange(InterfaceChange),
     Close,
-    RequestSiteInfo(SiteId),
     SetLocationMarker(Vec2<i32>),
     MapDrag(Vec2<f64>),
     RemoveMarker,
-}
-
-fn get_site_economy(site: &SiteMarker) -> String {
-    if SHOW_ECONOMY {
-        if let Some(economy) = &site.economy {
-            use common::trade::Good::{Armor, Coin, Food, Ingredients, Potions, Tools};
-            let mut result = format!("\n\nPopulation {:?}", economy.population);
-            result += "\nStock";
-            for i in [Food, Potions, Ingredients, Coin, Tools, Armor].iter() {
-                result += &format!("\n  {:?}={:.3}", *i, *economy.stock.get(i).unwrap_or(&0.0));
-            }
-            result += "\nPrice";
-            for i in [Food, Potions, Ingredients, Coin, Tools, Armor].iter() {
-                result += &format!("\n  {:?}={:.3}", *i, *economy.values.get(i).unwrap_or(&0.0));
-            }
-
-            let mut trade_sorted: Vec<(&Good, &f32)> = economy.last_exports.iter().collect();
-            trade_sorted.sort_unstable_by(|a, b| a.1.partial_cmp(b.1).unwrap());
-            if !trade_sorted.is_empty() {
-                result += &format!("\nTrade {:.1} ", *(trade_sorted.first().unwrap().1));
-                for i in trade_sorted.iter().filter(|x| *x.1 != 0.0) {
-                    result += &format!("{:?} ", i.0);
-                }
-                result += &format!("{:.3}", *(trade_sorted.last().unwrap().1));
-            }
-            result
-        } else {
-            format!("\nloading economy for\n{:?}", site.marker.site)
-        }
-    } else {
-        "".into()
-    }
 }
 
 impl From<&KeyMouse> for ConrodMouseButton {
@@ -259,7 +214,6 @@ impl Widget for Map<'_> {
         let show_peaks = self.global_state.settings.interface.map_show_peaks;
         let show_biomes = self.global_state.settings.interface.map_show_biomes;
         let show_glider_courses = self.global_state.settings.interface.map_show_glider_courses;
-        let show_quests = self.global_state.settings.interface.map_show_quests;
         let show_voxel_map = self.global_state.settings.interface.map_show_voxel_map;
         let show_topo_map = self.global_state.settings.interface.map_show_topo_map;
         let location_marker_binding = self
@@ -309,11 +263,6 @@ impl Widget for Map<'_> {
             .top_left_with_margins_on(state.ids.frame, 46.0, 240.0)
             .set(state.ids.map_align, ui);
 
-        // Questlog Content Alignment
-        Rectangle::fill_with([232.0, 814.0], color::TRANSPARENT)
-            .top_left_with_margins_on(state.ids.frame, 44.0, 2.0)
-            .set(state.ids.qlog_align, ui);
-
         // Icon
         Image::new(self.imgs.map_icon)
             .w_h(30.0, 30.0)
@@ -328,30 +277,6 @@ impl Widget for Map<'_> {
             .color(TEXT_COLOR)
             .set(state.ids.map_title, ui);
 
-        // Questlog Title
-        Text::new(&i18n.get_msg("hud-map-qlog_title"))
-            .mid_top_with_margin_on(state.ids.qlog_align, 6.0)
-            .font_id(self.fonts.cyri.conrod_id)
-            .font_size(self.fonts.cyri.scale(21))
-            .color(TEXT_COLOR)
-            .set(state.ids.qlog_title, ui);
-
-        // Location Name
-        /*match self.client.current_chunk() {
-            Some(chunk) => Text::new(chunk.meta().name())
-                .mid_top_with_margin_on(state.ids.bg, 55.0)
-                .font_size(self.fonts.alkhemi.scale(60))
-                .color(TEXT_COLOR)
-                .font_id(self.fonts.alkhemi.conrod_id)
-                .parent(state.ids.frame)
-                .set(state.ids.location_name, ui),
-            None => Text::new(" ")
-                .mid_top_with_margin_on(state.ids.bg, 3.0)
-                .font_size(self.fonts.alkhemi.scale(40))
-                .font_id(self.fonts.alkhemi.conrod_id)
-                .color(TEXT_COLOR)
-                .set(state.ids.location_name, ui),
-        }*/
         // Map Layers
         // It is assumed that there is at least one layer
         if state.ids.map_layers.len() < self.world_map.0.len() {
@@ -855,40 +780,6 @@ impl Widget for Map<'_> {
             .graphics_for(state.ids.show_glider_courses_box)
             .color(TEXT_COLOR)
             .set(state.ids.show_glider_courses_text, ui);
-        // Quests
-        Image::new(self.imgs.mmap_unknown)
-            .down_from(state.ids.show_glider_courses_img, 10.0)
-            .w_h(20.0, 20.0)
-            .set(state.ids.show_quests_img, ui);
-        if Button::image(if show_quests {
-            self.imgs.checkbox_checked
-        } else {
-            self.imgs.checkbox
-        })
-        .w_h(18.0, 18.0)
-        .hover_image(if show_quests {
-            self.imgs.checkbox_checked_mo
-        } else {
-            self.imgs.checkbox_mo
-        })
-        .press_image(if show_quests {
-            self.imgs.checkbox_checked
-        } else {
-            self.imgs.checkbox_press
-        })
-        .right_from(state.ids.show_quests_img, 10.0)
-        .set(state.ids.show_quests_box, ui)
-        .was_clicked()
-        {
-            events.push(Event::SettingsChange(MapShowQuests(!show_quests)));
-        }
-        Text::new(&i18n.get_msg("hud-map-quests"))
-            .right_from(state.ids.show_quests_box, 10.0)
-            .font_size(self.fonts.cyri.scale(14))
-            .font_id(self.fonts.cyri.conrod_id)
-            .graphics_for(state.ids.show_quests_box)
-            .color(TEXT_COLOR)
-            .set(state.ids.show_quests_text, ui);
 
         const EXPOSE_VOXEL_MAP_TOGGLE_IN_UI: bool = false;
         if EXPOSE_VOXEL_MAP_TOGGLE_IN_UI {
@@ -1051,13 +942,6 @@ impl Widget for Map<'_> {
                 MarkerKind::VampireCastle => (Some(3), i18n.get_msg("hud-map-vampire_castle")),
                 MarkerKind::Character => (None, i18n.get_msg("hud-map-character")),
             };
-            let desc = if let Some(site_id) = marker.site
-                && let Some(site) = self.client.sites().get(&site_id)
-            {
-                desc.into_owned() + &get_site_economy(site)
-            } else {
-                desc.into_owned()
-            };
             let site_btn = Button::image(match &marker.kind {
                 MarkerKind::Unknown => self.imgs.mmap_unknown,
                 MarkerKind::Town => self.imgs.mmap_site_town,
@@ -1105,11 +989,7 @@ impl Widget for Map<'_> {
                 MarkerKind::GliderCourse => self.imgs.mmap_site_glider_course_hover,
                 MarkerKind::Character => self.imgs.mmap_character_hover,
             });
-            let site_btn = if let Some(color) = marker_color(marker, self.pulse) {
-                site_btn.image_color(color.alpha(fade))
-            } else {
-                site_btn.image_color(UI_HIGHLIGHT_0.alpha(fade))
-            };
+            let site_btn = site_btn.image_color(UI_HIGHLIGHT_0.alpha(fade));
             let site_btn = site_btn.with_tooltip(
                 self.tooltip_manager,
                 &title,
@@ -1147,7 +1027,6 @@ impl Widget for Map<'_> {
 
             // Only display sites that are toggled on
             let show_site = match &marker.kind {
-                _ if marker.flags.contains(MarkerFlags::IS_QUEST) => show_quests,
                 MarkerKind::Unknown => true,
                 MarkerKind::Town => show_towns,
                 MarkerKind::Gnarling
@@ -1165,19 +1044,10 @@ impl Widget for Map<'_> {
                 MarkerKind::Tree => show_trees,
                 MarkerKind::Bridge => show_bridges,
                 MarkerKind::GliderCourse => show_glider_courses,
-                MarkerKind::Character => true, // TODO: Toggle for quest markers?
+                MarkerKind::Character => true,
             };
             if show_site {
-                let tooltip_visible = site_btn.set_ext(state.ids.mmap_site_icons[i], ui).1;
-
-                if SHOW_ECONOMY
-                    && tooltip_visible
-                    && let Some(site_id) = marker.site
-                    && let Some(site) = self.client.sites().get(&site_id)
-                    && site.economy.is_none()
-                {
-                    events.push(Event::RequestSiteInfo(site_id));
-                }
+                site_btn.set(state.ids.mmap_site_icons[i], ui);
             }
 
             // Difficulty from 0-6
@@ -1732,18 +1602,5 @@ impl Widget for Map<'_> {
             .set(state.ids.minimap_mode_overlay, ui);
 
         events
-    }
-}
-
-pub fn marker_color(marker: &Marker, pulse: f32) -> Option<Color> {
-    if marker.flags.contains(MarkerFlags::IS_QUEST) {
-        Some(Color::Rgba(
-            0.3,
-            1.0,
-            0.85,
-            0.75 + (pulse * 4.0).sin() * 0.25,
-        ))
-    } else {
-        None
     }
 }

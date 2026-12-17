@@ -2,7 +2,6 @@
 pub const MAX_PICKUP_RANGE: f32 = 5.0;
 pub const MAX_MOUNT_RANGE: f32 = 5.0;
 pub const MAX_SPRITE_MOUNT_RANGE: f32 = 2.0;
-pub const MAX_TRADE_RANGE: f32 = 5.0;
 pub const MAX_NPCINTERACT_RANGE: f32 = 8.0;
 pub const MAX_INTERACT_RANGE: f32 = 5.0;
 pub const MAX_WAYPOINT_RANGE: f32 = 4.0;

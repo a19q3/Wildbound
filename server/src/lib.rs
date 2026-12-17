@@ -114,7 +114,7 @@ use specs::{
 };
 use std::{
     ops::{Deref, DerefMut},
-    sync::{Arc, Mutex},
+    sync::Arc,
     time::{Duration, Instant},
 };
 #[cfg(not(feature = "worldgen"))]
@@ -122,7 +122,6 @@ use test_world::{IndexOwned, World};
 use tokio::runtime::Runtime;
 use tracing::{debug, error, info, trace, warn};
 use vek::*;
-use wildbound_query_server::server::QueryServer;
 pub use world::{WorldGenerateStage, civ::WorldCivStage, sim::WorldSimStage};
 
 use crate::{
@@ -133,12 +132,6 @@ use hashbrown::HashMap;
 use std::sync::RwLock;
 
 use crate::settings::Protocol;
-
-#[cfg(feature = "plugins")]
-use {
-    common::uid::IdMaps,
-    common_state::plugin::{PluginMgr, memory_manager::EcsWorld},
-};
 
 use crate::{chat::ChatCache, persistence::character_loader::CharacterScreenResponseKind};
 use common::comp::Anchor;
@@ -267,12 +260,6 @@ impl Server {
     ) -> Result<Self, Error> {
         prof_span!("Server::new");
         info!("Server data dir is: {}", data_dir.display());
-        if settings.auth_server_address.is_some() {
-            return Err(Error::Other(
-                "Legacy authentication is unsupported. Configure Wildbound JoyID sign-in.".into(),
-            ));
-        }
-
         // Fence the campaign before opening character saves or generating
         // terrain. An incompatible world package must leave both stores alone.
         let room = orun::Room::open(&settings)?;
@@ -320,15 +307,10 @@ impl Server {
         let physics_metrics = PhysicsMetrics::new(&registry).unwrap();
         let server_event_metrics = metrics::ServerEventMetrics::new(&registry).unwrap();
         let gameplay_metrics = GameplayMetrics::new(&registry).unwrap();
-        let query_server_metrics = metrics::QueryServerMetrics::new(&registry).unwrap();
 
         let battlemode_buffer = BattleModeBuffer::default();
 
         let pools = State::pools(GameMode::Server);
-
-        // Load plugins before generating the world.
-        #[cfg(feature = "plugins")]
-        let plugin_mgr = PluginMgr::from_asset_or_default();
 
         let generation = common_base::startup::phase("world");
         debug!("Generating world, seed: {}", settings.world_seed);
@@ -387,8 +369,6 @@ impl Server {
                     weather::add_server_systems(dispatcher_builder);
                 }
             },
-            #[cfg(feature = "plugins")]
-            plugin_mgr,
         );
         events::register_event_busses(state.ecs_mut());
         state.ecs_mut().insert(battlemode_buffer);
@@ -409,7 +389,9 @@ impl Server {
             .ecs()
             .read_resource::<orun::Room>()
             .profile()
-            .map(|p| p.campaign.clone());
+            .ok_or_else(|| Error::Other("Missing Orun admission profile".into()))?
+            .campaign
+            .clone();
         state
             .ecs_mut()
             .insert(LoginProvider::new(campaign, Arc::clone(&runtime)));
@@ -430,7 +412,6 @@ impl Server {
         state.ecs_mut().insert(physics_metrics);
         state.ecs_mut().insert(server_event_metrics);
         state.ecs_mut().insert(gameplay_metrics);
-        state.ecs_mut().insert(query_server_metrics);
         if settings.experimental_terrain_persistence {
             #[cfg(feature = "persistent_world")]
             {
@@ -672,33 +653,6 @@ impl Server {
             }
         }
 
-        if let Some(addr) = settings.query_address {
-            use wildbound_query_server::proto::ServerInfo;
-
-            const QUERY_SERVER_RATELIMIT: u16 = 120;
-
-            let (query_server_info_tx, query_server_info_rx) =
-                tokio::sync::watch::channel(ServerInfo {
-                    git_hash: *common::util::GIT_HASH,
-                    git_timestamp: *common::util::GIT_TIMESTAMP,
-                    players_count: 0,
-                    player_cap: settings.max_players,
-                    battlemode: settings.gameplay.battle_mode.into(),
-                });
-            let mut query_server =
-                QueryServer::new(addr, query_server_info_rx, QUERY_SERVER_RATELIMIT);
-            let query_server_metrics = Arc::new(Mutex::new(
-                wildbound_query_server::server::Metrics::default(),
-            ));
-            let query_server_metrics2 = Arc::clone(&query_server_metrics);
-            runtime.spawn(async move {
-                let err = query_server.run(query_server_metrics2).await.err();
-                error!(?err, "Query server stopped unexpectedly");
-            });
-            state.ecs_mut().insert(query_server_info_tx);
-            state.ecs_mut().insert(query_server_metrics);
-        }
-
         runtime.block_on(network.listen(ListenAddr::Mpsc(14004)))?;
 
         let connection_handler = ConnectionHandler::new(network, &runtime);
@@ -769,7 +723,6 @@ impl Server {
             name: settings.server_name.clone(),
             git_hash: *common::util::GIT_HASH,
             git_timestamp: *common::util::GIT_TIMESTAMP,
-            auth_provider: settings.auth_server_address.clone(),
         }
     }
 
@@ -1462,92 +1415,6 @@ impl Server {
         // Find the command object and run its handler.
         if let Ok(command) = name.parse::<ServerChatCommand>() {
             command.execute(self, entity, args);
-        } else {
-            #[cfg(feature = "plugins")]
-            {
-                let mut plugin_manager = self.state.ecs().write_resource::<PluginMgr>();
-                let ecs_world = EcsWorld {
-                    entities: &self.state.ecs().entities(),
-                    health: self.state.ecs().read_component().into(),
-                    uid: self.state.ecs().read_component().into(),
-                    id_maps: &self.state.ecs().read_resource::<IdMaps>().into(),
-                    player: self.state.ecs().read_component().into(),
-                };
-                let uid = if let Some(uid) = ecs_world.uid.get(entity).copied() {
-                    uid
-                } else {
-                    self.notify_client(
-                        entity,
-                        ServerGeneral::server_msg(
-                            comp::ChatType::CommandError,
-                            common::comp::Content::Plain(
-                                "Can't get player UUID (player may be disconnected?)".to_string(),
-                            ),
-                        ),
-                    );
-                    return;
-                };
-                let event_result =
-                    plugin_manager.command_event(&ecs_world, &name, args.as_slice(), uid);
-                // deliver messages from command to players
-                for (player, text) in plugin_manager.take_pending_messages() {
-                    if let Some(player) = ecs_world.id_maps.uid_entity(player) {
-                        self.notify_client(
-                            player,
-                            ServerGeneral::server_msg(
-                                comp::ChatType::CommandInfo,
-                                common::comp::Content::Plain(text),
-                            ),
-                        );
-                    }
-                }
-                match event_result {
-                    Err(common_state::plugin::CommandResults::UnknownCommand) => self
-                        .notify_client(
-                            entity,
-                            ServerGeneral::server_msg(
-                                comp::ChatType::CommandError,
-                                common::comp::Content::Plain(format!(
-                                    "Unknown command '/{name}'.\nType '/help' for available \
-                                     commands",
-                                )),
-                            ),
-                        ),
-                    Ok(value) => {
-                        self.notify_client(
-                            entity,
-                            ServerGeneral::server_msg(
-                                comp::ChatType::CommandInfo,
-                                common::comp::Content::Plain(value.join("\n")),
-                            ),
-                        );
-                    },
-                    Err(common_state::plugin::CommandResults::PluginError(err)) => {
-                        self.notify_client(
-                            entity,
-                            ServerGeneral::server_msg(
-                                comp::ChatType::CommandError,
-                                common::comp::Content::Plain(format!(
-                                    "Error occurred while executing command '/{name}'.\n{err}"
-                                )),
-                            ),
-                        );
-                    },
-                    Err(common_state::plugin::CommandResults::HostError(err)) => {
-                        error!(?err, ?name, ?args, "Can't execute command");
-                        self.notify_client(
-                            entity,
-                            ServerGeneral::server_msg(
-                                comp::ChatType::CommandError,
-                                common::comp::Content::Plain(format!(
-                                    "Internal error {err:?} while executing '/{name}'.\nContact \
-                                     the server administrator",
-                                )),
-                            ),
-                        );
-                    },
-                }
-            }
         }
     }
 
@@ -1563,28 +1430,22 @@ impl Server {
 
     /// NOTE: Do *not* allow this to be called from any command that doesn't go
     /// through the CLI!
-    pub fn add_admin(&mut self, username: &str, role: comp::AdminRole) {
+    pub fn add_admin(&mut self, player_id: Uuid, role: comp::AdminRole) {
         let mut editable_settings = self.editable_settings_mut();
-        let login_provider = self.state.ecs().fetch::<LoginProvider>();
         let data_dir = self.data_dir();
-        if let Some(entity) = add_admin(
-            username,
-            role,
-            &login_provider,
-            &mut editable_settings,
-            &data_dir.path,
-        )
-        .and_then(|uuid| {
-            let state = &self.state;
-            (
-                &state.ecs().entities(),
-                &state.read_storage::<comp::Player>(),
-            )
-                .join()
-                .find(|(_, player)| player.uuid() == uuid)
-                .map(|(e, _)| e)
-        }) {
-            drop((data_dir, login_provider, editable_settings));
+        if let Some(entity) = add_admin(player_id, role, &mut editable_settings, &data_dir.path)
+            .and_then(|uuid| {
+                let state = &self.state;
+                (
+                    &state.ecs().entities(),
+                    &state.read_storage::<comp::Player>(),
+                )
+                    .join()
+                    .find(|(_, player)| player.uuid() == uuid)
+                    .map(|(e, _)| e)
+            })
+        {
+            drop((data_dir, editable_settings));
             // Add admin component if the player is ingame; if they are not, we can ignore
             // the write failure.
             self.state
@@ -1594,26 +1455,21 @@ impl Server {
 
     /// NOTE: Do *not* allow this to be called from any command that doesn't go
     /// through the CLI!
-    pub fn remove_admin(&self, username: &str) {
+    pub fn remove_admin(&self, player_id: Uuid) {
         let mut editable_settings = self.editable_settings_mut();
-        let login_provider = self.state.ecs().fetch::<LoginProvider>();
         let data_dir = self.data_dir();
-        if let Some(entity) = remove_admin(
-            username,
-            &login_provider,
-            &mut editable_settings,
-            &data_dir.path,
-        )
-        .and_then(|uuid| {
-            let state = &self.state;
-            (
-                &state.ecs().entities(),
-                &state.read_storage::<comp::Player>(),
-            )
-                .join()
-                .find(|(_, player)| player.uuid() == uuid)
-                .map(|(e, _)| e)
-        }) {
+        if let Some(entity) = remove_admin(player_id, &mut editable_settings, &data_dir.path)
+            .and_then(|uuid| {
+                let state = &self.state;
+                (
+                    &state.ecs().entities(),
+                    &state.read_storage::<comp::Player>(),
+                )
+                    .join()
+                    .find(|(_, player)| player.uuid() == uuid)
+                    .map(|(e, _)| e)
+            })
+        {
             // Remove admin component if the player is ingame
             self.state
                 .ecs()
@@ -1927,89 +1783,50 @@ pub fn handle_edit<T, S: settings::EditableSetting>(
     }
 }
 
-/// If successful returns the Some(uuid) of the added admin
-///
-/// NOTE: Do *not* allow this to be called from any command that doesn't go
-/// through the CLI!
+/// Assign a role by permanent player ID. Only called by the server CLI.
 #[must_use]
 pub fn add_admin(
-    username: &str,
+    player_id: Uuid,
     role: comp::AdminRole,
-    login_provider: &LoginProvider,
     editable_settings: &mut EditableSettings,
     data_dir: &std::path::Path,
-) -> Option<common::uuid::Uuid> {
+) -> Option<Uuid> {
     use crate::settings::EditableSetting;
-    let role_ = role.into();
-    match login_provider.username_to_uuid(username) {
-        Ok(uuid) => handle_edit(
-            uuid,
-            editable_settings.admins.edit(data_dir, |admins| {
-                match admins.insert(uuid, settings::AdminRecord {
-                    username_when_admined: Some(username.into()),
-                    date: chrono::Utc::now(),
-                    role: role_,
-                }) {
-                    None => Some(format!(
-                        "Successfully added {} ({}) as {:?}!",
-                        username, uuid, role
-                    )),
-                    Some(old_admin) if old_admin.role == role_ => {
-                        info!("{} ({}) already has role: {:?}!", username, uuid, role);
-                        None
-                    },
-                    Some(old_admin) => Some(format!(
-                        "{} ({}) role changed from {:?} to {:?}!",
-                        username, uuid, old_admin.role, role
-                    )),
-                }
-            }),
-        ),
-        Err(err) => {
-            error!(
-                ?err,
-                "Could not find uuid for this name; either the user does not exist or there was \
-                 an error communicating with the auth server."
-            );
-            None
-        },
-    }
+    let assigned = role.into();
+    handle_edit(
+        player_id,
+        editable_settings.admins.edit(data_dir, |admins| {
+            if admins.get(&player_id).is_some_and(|admin| admin.role == assigned) {
+                info!("{player_id} already has role {role:?}");
+                return None;
+            }
+            admins.insert(player_id, settings::AdminRecord {
+                username_when_admined: None,
+                date: chrono::Utc::now(),
+                role: assigned,
+            });
+            Some(format!("Assigned {role:?} to {player_id}"))
+        }),
+    )
 }
 
-/// If successful returns the Some(uuid) of the removed admin
-///
-/// NOTE: Do *not* allow this to be called from any command that doesn't go
-/// through the CLI!
+/// Revoke a role by permanent player ID. Only called by the server CLI.
 #[must_use]
 pub fn remove_admin(
-    username: &str,
-    login_provider: &LoginProvider,
+    player_id: Uuid,
     editable_settings: &mut EditableSettings,
     data_dir: &std::path::Path,
-) -> Option<common::uuid::Uuid> {
+) -> Option<Uuid> {
     use crate::settings::EditableSetting;
-    match login_provider.username_to_uuid(username) {
-        Ok(uuid) => handle_edit(
-            uuid,
-            editable_settings.admins.edit(data_dir, |admins| {
-                if let Some(admin) = admins.remove(&uuid) {
-                    Some(format!(
-                        "Successfully removed {} ({}) with role {:?} from the admins list",
-                        username, uuid, admin.role,
-                    ))
-                } else {
-                    info!("{} ({}) is not an admin!", username, uuid);
-                    None
-                }
-            }),
-        ),
-        Err(err) => {
-            error!(
-                ?err,
-                "Could not find uuid for this name; either the user does not exist or there was \
-                 an error communicating with the auth server."
-            );
-            None
-        },
-    }
+    handle_edit(
+        player_id,
+        editable_settings.admins.edit(data_dir, |admins| {
+            if let Some(admin) = admins.remove(&player_id) {
+                Some(format!("Removed {:?} from {player_id}", admin.role))
+            } else {
+                info!("{player_id} has no admin role");
+                None
+            }
+        }),
+    )
 }

@@ -1,17 +1,9 @@
 #[cfg(feature = "worldgen")]
 use crate::rtsim::RtSim;
 use crate::{
-    BattleModeBuffer, SpawnPoint,
-    automod::AutoMod,
-    chat::ChatExporter,
-    client::Client,
-    events::{self, shared::update_map_markers},
-    persistence::PersistedComponents,
-    pet::restore_pet,
-    presence::RepositionToFreeSpace,
-    settings::Settings,
-    sys::sentinel::DeletedEntities,
-    wiring,
+    BattleModeBuffer, SpawnPoint, automod::AutoMod, chat::ChatExporter, client::Client,
+    events::shared::update_map_markers, persistence::PersistedComponents, pet::restore_pet,
+    presence::RepositionToFreeSpace, settings::Settings, sys::sentinel::DeletedEntities, wiring,
 };
 use common::{
     LoadoutBuilder, ViewDistances,
@@ -1252,9 +1244,6 @@ impl StateExt for State {
                 },
             );
         }
-
-        // Cancel extant trades
-        events::shared::cancel_trades_for(self, entity);
 
         // NOTE: We expect that these 3 components are never removed from an entity (nor
         // mutated) (at least not without updating the relevant mappings)!

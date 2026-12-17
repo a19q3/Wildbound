@@ -1,5 +1,4 @@
 hud-map-map_title = 地圖
-hud-map-qlog_title = 任務
 hud-map-topo_map = 地形圖
 hud-map-difficulty = 難度
 hud-map-towns = 城鎮

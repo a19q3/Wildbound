@@ -1,4 +1,3 @@
-use super::Show;
 use crate::{GlobalState, ui::fonts::Fonts};
 use client::{self, Client, UserNotification};
 use conrod_core::{
@@ -28,19 +27,16 @@ pub struct Popup<'a> {
     fonts: &'a Fonts,
     #[conrod(common_builder)]
     common: widget::CommonBuilder,
-    show: &'a Show,
     global_state: &'a GlobalState,
 }
 
-/// Popup notifications for messages such as <Chunk Name>, Waypoint Saved,
-/// Dungeon Cleared (TODO), and Quest Completed (TODO)
+/// Popup notifications for location names and saved waypoints.
 impl<'a> Popup<'a> {
     pub fn new(
         i18n: &'a Localization,
         client: &'a Client,
         new_notifications: &'a VecDeque<UserNotification>,
         fonts: &'a Fonts,
-        show: &'a Show,
         global_state: &'a GlobalState,
     ) -> Self {
         Self {
@@ -49,7 +45,6 @@ impl<'a> Popup<'a> {
             new_notifications,
             fonts,
             common: widget::CommonBuilder::default(),
-            show,
             global_state,
         }
     }
@@ -189,9 +184,7 @@ impl Widget for Popup<'_> {
         }
 
         // Display info as popup
-        if !self.show.intro
-            && let Some(info) = state.infos.front()
-        {
+        if let Some(info) = state.infos.front() {
             let seconds = state.last_info_update.elapsed().as_secs_f32();
             let fade = if seconds < FADE_IN {
                 seconds / FADE_IN
@@ -226,9 +219,7 @@ impl Widget for Popup<'_> {
         }
 
         // Display message as popup
-        if !self.show.intro
-            && let Some(message) = state.messages.front()
-        {
+        if let Some(message) = state.messages.front() {
             let seconds = state.last_message_update.elapsed().as_secs_f32();
             let fade = if seconds < FADE_IN {
                 seconds / FADE_IN

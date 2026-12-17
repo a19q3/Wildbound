@@ -1,6 +1,6 @@
-use common::{grid::Grid, map::Marker, terrain::TerrainChunk, trade::Good};
+use common::{grid::Grid, map::Marker, terrain::TerrainChunk};
 use serde::{Deserialize, Serialize};
-use std::{collections::HashMap, sync::Arc};
+use std::sync::Arc;
 use vek::*;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -129,19 +129,7 @@ pub struct WorldMapMsg {
     pub default_chunk: Arc<TerrainChunk>,
 }
 
-pub type SiteId = common::trade::SiteId;
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct EconomyInfo {
-    pub id: SiteId,
-    pub population: u32,
-    pub stock: HashMap<Good, f32>,
-    pub labor_values: HashMap<Good, f32>,
-    pub values: HashMap<Good, f32>,
-    pub labors: Vec<f32>,
-    pub last_exports: HashMap<Good, f32>,
-    pub resources: HashMap<Good, f32>,
-}
+pub type SiteId = common::economy::SiteId;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PoiInfo {
