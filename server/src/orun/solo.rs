@@ -221,7 +221,8 @@ mod tests {
         let session = room.0.as_mut().unwrap();
         assert!(session.state.felled);
         assert_eq!((session.state.revision, session.state.logs), (1, 1));
-        session.online = true;
+        use specs::WorldExt;
+        session.connection = Some(specs::World::new().entities().create());
         session.phase = Some(Phase::Active);
         session.published = true;
         session.valid_until = Instant::now() + LEASE;

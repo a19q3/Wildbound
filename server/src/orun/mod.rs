@@ -20,7 +20,7 @@ use common::{
     uuid::Uuid,
     vol::ReadVol,
 };
-use common_net::msg::{OrunInvite, OrunInviteResult, OrunStatus, ServerGeneral};
+use common_net::msg::{OrunInvite, OrunInviteResult, OrunStatus, OrunTread, ServerGeneral};
 use common_state::State;
 use ledger::Phase;
 use parking_lot::Mutex;
@@ -43,6 +43,7 @@ use world::orun as district;
 struct Published {
     state: Option<Snapshot>,
     status: Option<OrunStatus>,
+    builder: Option<Option<Uuid>>,
 }
 
 /// The disconnect event is handled after the room publishes this tick.
@@ -70,7 +71,8 @@ struct Session {
     state: Snapshot,
     sent: HashMap<Entity, Published>,
     acknowledgements: Vec<(Entity, Uuid, Receipt)>,
-    online: bool,
+    connection: Option<Entity>,
+    builder: Option<Uuid>,
     phase: Option<Phase>,
     published: bool,
     presence_changed: Instant,
@@ -108,7 +110,8 @@ impl Session {
             state,
             sent: HashMap::new(),
             acknowledgements: vec![],
-            online: false,
+            connection: None,
+            builder: None,
             phase: None,
             published: false,
             presence_changed: now,
@@ -132,8 +135,8 @@ impl Session {
             return OrunStatus::Recovering;
         }
         match self.phase {
-            Some(Phase::Active) if self.online => OrunStatus::Active,
-            Some(Phase::Grace(remaining)) if !self.online => {
+            Some(Phase::Active) if self.connection.is_some() => OrunStatus::Active,
+            Some(Phase::Grace(remaining)) if self.connection.is_none() => {
                 // Start at the observed pulse, never the time it left the queue.
                 let deadline = self.valid_until - LEASE + remaining;
                 let left = deadline.saturating_duration_since(now);
@@ -148,7 +151,7 @@ impl Session {
 
     /// Ordinary commits and a recovered baseline must change exactly the
     /// same loaded blocks before the next collision/route check.
-    fn project(&mut self, snapshot: Snapshot, state: &State, tick: u64) {
+    fn project(&mut self, mut snapshot: Snapshot, state: &State, tick: u64) {
         if snapshot.revision > self.state.revision {
             if snapshot.felled && !self.state.felled {
                 district::tree_voxels(|p, _| state.set_block(p, Block::empty()));
@@ -215,9 +218,18 @@ impl Session {
                     "orun water changed"
                 );
             }
+            if snapshot.planked {
+                self.builder = None;
+            }
+            // Only the tree can change the orchard route. A reservation
+            // must not put the room into recovery until the next path check.
+            if snapshot.felled == self.state.felled {
+                snapshot.route_mm = self.state.route_mm;
+            } else {
+                self.dirty = true;
+            }
             self.state = snapshot;
             self.published = false;
-            self.dirty = true;
         }
     }
 }
@@ -327,6 +339,19 @@ impl Room {
             .invite(r.host, actor, r.live(), r.state.epoch, request)
     }
 
+    pub(crate) fn assign_tread(&self, actor: Uuid, request: OrunTread) {
+        if let Some(r) = &self.0
+            && actor == r.host
+            && r.live()
+            && !common_net::msg::orun::is_solo(&r.profile.campaign)
+            && request.epoch == r.state.epoch
+            && request.expected == r.state.revision
+            && request.builder.is_none_or(|guest| r.guests.contains(guest))
+        {
+            let _ = r.jobs.try_send(Job::Assign(request));
+        }
+    }
+
     pub fn overlay(&self) -> district::Overlay {
         district::Overlay {
             felled: self.0.as_ref().is_some_and(|r| r.state.felled),
@@ -380,6 +405,8 @@ impl Room {
         let target = match request.intent {
             Intent::FellOrchardTree => orun::trunk(),
             Intent::Spill => return reject(Outcome::Unavailable),
+            // Replays must reach the saved receipt even after the grant is spent.
+            Intent::SetPlank { fitted: true } => orun::plank_rim(),
             _ if actor != r.host => {
                 return reject(Outcome::HostOnly);
             },
@@ -450,17 +477,20 @@ impl Room {
         let ecs = state.ecs();
         let players = ecs.read_storage::<Player>();
         let clients = ecs.read_storage::<Client>();
-        let online = (&players, &clients).join().any(|(p, _)| p.uuid() == r.host);
+        let connection = (&ecs.entities(), &players, &clients)
+            .join()
+            .find_map(|(e, p, _)| (p.uuid() == r.host).then_some(e));
         let now = Instant::now();
-        if online != r.online {
-            r.online = online;
+        if connection != r.connection {
+            r.connection = connection;
+            r.builder = None;
             r.phase = None;
             r.presence_changed = now;
         }
         if r.pulse < r.presence_changed || r.pulse.elapsed() >= Duration::from_secs(1) {
             if r.jobs
                 .try_send(Job::Heartbeat {
-                    online,
+                    connection,
                     tick: tick as i64,
                     sent: now,
                 })
@@ -473,7 +503,16 @@ impl Room {
         }
         loop {
             match r.done.get_mut().try_recv() {
+                Ok(Completion::Builder(snapshot, builder, connection)) => {
+                    if snapshot.epoch == r.state.epoch {
+                        r.project(snapshot, state, tick);
+                        if r.connection == connection {
+                            r.builder = builder;
+                        }
+                    }
+                },
                 Ok(Completion::Unavailable) => {
+                    r.builder = None;
                     r.phase = None;
                     r.published = false;
                 },
@@ -492,6 +531,9 @@ impl Room {
                     // The host can return just after the grace deadline but
                     // before the next heartbeat reports suspension.
                     let expired = phase == Phase::Suspended || epoch != r.state.epoch;
+                    if expired || restored.is_some() || phase != Phase::Active {
+                        r.builder = None;
+                    }
                     if expired {
                         r.guests.clear_session();
                         for (entity, _, p) in (&ecs.entities(), &clients, &players).join() {
@@ -662,6 +704,10 @@ impl Room {
                     continue;
                 }
                 last.state = Some(r.state);
+            }
+            let builder = r.builder.filter(|id| p.uuid() == r.host || p.uuid() == *id);
+            if last.builder != Some(builder) && c.send(ServerGeneral::OrunBuilder(builder)).is_ok() {
+                last.builder = Some(builder);
             }
             if last.status != Some(status) && c.send(ServerGeneral::OrunStatus(status)).is_ok() {
                 last.status = Some(status);

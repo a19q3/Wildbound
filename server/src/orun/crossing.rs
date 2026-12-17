@@ -1,6 +1,6 @@
 //! A post-admission exercise. Two native transports talk to the same room
 //! worker through the game and terrain streams. There is no login endpoint
-//! in this test. The separate two-person JoyID playtest is still required.
+//! in this test.
 use super::{Client, Room, district, ledger::Result};
 use common::{
     ViewDistances,
@@ -170,6 +170,7 @@ impl Wire {
             checks: vec![],
             snapshot: None,
             status: OrunStatus::Recovering,
+            builder: None,
             receipts: vec![],
         })
     }
@@ -188,6 +189,7 @@ struct Peer {
     checks: Vec<Check>,
     snapshot: Option<Snapshot>,
     status: OrunStatus,
+    builder: Option<Uuid>,
     receipts: Vec<Receipt>,
 }
 
@@ -232,6 +234,7 @@ impl Peer {
                 assert!(valid_plan(&checks));
                 self.checks = checks;
             },
+            ServerGeneral::OrunBuilder(builder) => self.builder = builder,
             ServerGeneral::OrunStatus(status) => {
                 self.events
                     .borrow_mut()
@@ -263,7 +266,7 @@ impl Peer {
         let r = self.receipts.remove(0);
         assert_eq!(
             (r.id, r.revision, r.outcome, r.replay),
-            (cmd.id, 1, result, replay)
+            (cmd.id, cmd.expected + 1, result, replay)
         );
     }
 
@@ -389,6 +392,99 @@ fn replies(room: &mut Room, state: &State, tick: u64, id: Uuid) {
             .any(|(_, _, ack)| ack.id == id)
             .then_some(())
     });
+}
+
+#[test]
+#[ignore = "requires ORUN_TEST_DATABASE for an isolated wildbound_test database"]
+fn visitor_fits_reserved_tread_over_two_native_streams() -> Result<()> {
+    use common_net::msg::OrunTread;
+    let dsn = std::env::var("ORUN_TEST_DATABASE")?;
+    assert!(
+        dsn.parse::<postgres::Config>()?
+            .get_dbname()
+            .is_some_and(|s| s.starts_with("wildbound_test"))
+    );
+    let host = Uuid::new_v4();
+    let guest = Uuid::new_v4();
+    let profile = common_net::msg::orun_profile(format!("tread-{host}"));
+    let mut wire = Wire::listen()?;
+    let (mut state, mut room, mut a, mut b) = enter(&mut wire, &profile, &dsn, host, guest)?;
+    let epoch = a.snapshot.unwrap().epoch;
+    let cut = Command {
+        id: Uuid::new_v4(),
+        expected: 0,
+        intent: Intent::FellOrchardTree,
+    };
+    b.send(cut);
+    b.submit(&state, &room);
+    replies(&mut room, &state, 7, cut.id);
+    state.apply_terrain_changes(|_, _| {});
+    room.publish(&state, 8);
+    b.expect_receipt(cut, Outcome::Felled, false);
+    a.synced(&room);
+    let request = OrunTread {
+        epoch,
+        expected: 1,
+        builder: Some(guest),
+    };
+    room.assign_tread(guest, request);
+    room.assign_tread(host, OrunTread {
+        builder: Some(Uuid::new_v4()),
+        ..request
+    });
+    a.game.send(ClientGeneral::OrunTread(request))?;
+    {
+        let mut clients = state.ecs().write_storage::<Client>();
+        let client = clients.get_mut(a.entity).unwrap();
+        let ClientGeneral::OrunTread(received) = wait_for("assignment", || client.recv(2).unwrap())
+        else {
+            panic!("unexpected host input")
+        };
+        room.assign_tread(host, received);
+    }
+    wait_for("reserve", || {
+        room.drain(&state, 9);
+        (room.0.as_ref()?.builder == Some(guest)).then_some(())
+    });
+    room.publish(&state, 9);
+    for peer in [&mut a, &mut b] {
+        peer.synced(&room);
+        peer.next();
+        assert_eq!(peer.builder, Some(guest));
+        assert_eq!(peer.snapshot.unwrap().logs, 1);
+    }
+    let arch = district::arch::key();
+    state.insert_chunk(
+        arch,
+        Arc::new(district::generate(arch, room.overlay()).unwrap()),
+    );
+    state
+        .ecs()
+        .write_storage::<Pos>()
+        .get_mut(b.entity)
+        .unwrap()
+        .0 = orun::feet(orun::PLANK) + Vec3::unit_x() * 2.;
+    let fit = Command {
+        id: Uuid::new_v4(),
+        expected: 2,
+        intent: Intent::SetPlank { fitted: true },
+    };
+    b.send(fit);
+    b.submit(&state, &room);
+    replies(&mut room, &state, 10, fit.id);
+    state.apply_terrain_changes(|_, _| {});
+    room.publish(&state, 11);
+    b.expect_receipt(fit, Outcome::Fitted, false);
+    assert!(b.builder.is_none());
+    assert!(district::arch::matches(true, |p| state.get_block(p)));
+    assert_eq!(b.snapshot.unwrap().logs, 0);
+    b.send(fit);
+    b.submit(&state, &room);
+    replies(&mut room, &state, 12, fit.id);
+    room.publish(&state, 12);
+    b.expect_receipt(fit, Outcome::Fitted, true);
+    room.stop(13);
+    Ok(())
 }
 
 #[test]

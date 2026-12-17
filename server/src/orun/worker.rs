@@ -6,6 +6,7 @@ use common::{
     orun::{Command, Outcome, Profile, Receipt, Snapshot},
     uuid::Uuid,
 };
+use common_net::msg::OrunTread;
 use specs::Entity;
 use std::{
     sync::mpsc::{Receiver, SyncSender},
@@ -17,11 +18,12 @@ pub(super) const LEASE: Duration = Duration::from_secs(6);
 
 pub(super) enum Job {
     Heartbeat {
-        online: bool,
+        connection: Option<Entity>,
         tick: i64,
         sent: Instant,
     },
     Action(Entity, Uuid, i64, Command, Option<Outcome>),
+    Assign(OrunTread),
     Stop(i64),
 }
 pub(super) enum Completion {
@@ -31,6 +33,7 @@ pub(super) enum Completion {
         sent: Instant,
         restored: Option<Snapshot>,
     },
+    Builder(Snapshot, Option<Uuid>, Option<Entity>),
     Unavailable,
     Action(Entity, Uuid, Snapshot, Receipt),
 }
@@ -41,6 +44,7 @@ struct Worker {
     host: Uuid,
     publisher: Uuid,
     store: Option<Ledger>,
+    connection: Option<Entity>,
     last_pulse: Option<Instant>,
     active_epoch: Option<i64>,
     failed_at: Option<Instant>,
@@ -56,6 +60,7 @@ impl Worker {
                 host,
                 publisher: store.publisher,
                 store: Some(store),
+                connection: None,
                 last_pulse: None,
                 active_epoch: None,
                 failed_at: None,
@@ -72,7 +77,11 @@ impl Worker {
 
     fn handle(&mut self, job: Job) -> Result<Option<Completion>> {
         match job {
-            Job::Heartbeat { online, tick, sent } => {
+            Job::Heartbeat {
+                connection,
+                tick,
+                sent,
+            } => {
                 // Heartbeats already in the queue when the connection died
                 // cannot reopen a session on behalf of a departed host.
                 if self.failed_at.is_some_and(|at| sent <= at) || sent.elapsed() >= LEASE {
@@ -89,7 +98,12 @@ impl Worker {
                 if sent.elapsed() >= LEASE {
                     return Err("stale recovery heartbeat".into());
                 }
-                let (epoch, phase) = self.store.as_mut().unwrap().heartbeat(online, tick)?;
+                let store = self.store.as_mut().unwrap();
+                if self.connection != connection {
+                    store.builder = None;
+                    self.connection = connection;
+                }
+                let (epoch, phase) = store.heartbeat(connection.is_some(), tick)?;
                 if let Some(state) = &mut restored {
                     state.epoch = epoch;
                     info!(epoch, revision = state.revision, "orun ledger recovered");
@@ -103,6 +117,19 @@ impl Worker {
                     sent,
                     restored,
                 }))
+            },
+            Job::Assign(request) => {
+                if self.active_epoch != Some(request.epoch)
+                    || self.last_pulse.is_none_or(|at| at.elapsed() >= LEASE)
+                {
+                    return Ok(None);
+                }
+                Ok(self
+                    .store
+                    .as_mut()
+                    .unwrap()
+                    .assign_tread(self.host, request)?
+                    .map(|(state, builder)| Completion::Builder(state, builder, self.connection)))
             },
             Job::Action(entity, actor, epoch, command, denial) => {
                 if self.active_epoch != Some(epoch)
@@ -242,8 +269,8 @@ mod tests {
             |felled| district::crossing(felled, |pos| state.terrain().get(pos).ok().copied());
         assert_eq!(route(false), Some(31796));
         let (mut worker, baseline) = Worker::open(dsn, profile.clone(), host)?;
-        let pulse = |online, tick| Job::Heartbeat {
-            online,
+        let pulse = |online: bool, tick| Job::Heartbeat {
+            connection: online.then_some(entity),
             tick,
             sent: Instant::now(),
         };
@@ -267,28 +294,31 @@ mod tests {
         };
         let fit = Command {
             id: Uuid::new_v4(),
-            expected: 2,
+            expected: 3,
             intent: Intent::SetPlank { fitted: true },
         };
         let draw = Command {
             id: Uuid::new_v4(),
-            expected: 3,
+            expected: 4,
             intent: Intent::DrawWater,
         };
         let pour = Command {
             id: Uuid::new_v4(),
-            expected: 4,
+            expected: 5,
             intent: Intent::WaterHerbs,
         };
         let dig = Command {
             id: Uuid::new_v4(),
-            expected: 5,
-            intent: Intent::Gallery(orun::gallery::Edit { index: 19, dig: true }),
+            expected: 6,
+            intent: Intent::Gallery(orun::gallery::Edit {
+                index: 19,
+                dig: true,
+            }),
         };
         let commands = [
             (guest, cut),
             (host, gate),
-            (host, fit),
+            (guest, fit),
             (host, draw),
             (host, pour),
             (host, dig),
@@ -296,6 +326,17 @@ mod tests {
         // Lose all completions after PostgreSQL commits, before the server
         // thread gets a chance to project any change onto loaded chunks.
         for (actor, command) in commands {
+            if command == fit {
+                let request = OrunTread {
+                    epoch,
+                    expected: 2,
+                    builder: Some(guest),
+                };
+                assert!(matches!(
+                    worker.process(Job::Assign(request)),
+                    Some(Completion::Builder(s, Some(id), _)) if s.revision == 3 && id == guest
+                ));
+            }
             let Some(Completion::Action(_, _, _, ack)) =
                 worker.process(Job::Action(entity, actor, epoch, command, None))
             else {
@@ -344,12 +385,15 @@ mod tests {
                 room_state.logs,
                 room_state.crop_flow
             ),
-            (epoch, 6, 0, 2)
+            (epoch, 7, 0, 2)
         );
         assert!(room_state.planked);
         let face = orun::gallery::cell(19).unwrap();
         assert_eq!(room_state.gallery, 1 << 19);
-        assert_eq!(state.get_block(face), Some(district::gallery::block(19, false)));
+        assert_eq!(
+            state.get_block(face),
+            Some(district::gallery::block(19, false))
+        );
         assert_eq!((room_state.jug.watered, room_state.jug.remaining()), (2, 1));
         for key in district::terrace::keys() {
             assert!(district::terrace::matches(key, baseline.jug, |p| state.get_block(p)));
@@ -361,7 +405,10 @@ mod tests {
         room.publish(&state, 5);
         let restored = room.0.as_ref().unwrap();
         assert!(restored.published);
-        assert_eq!(state.get_block(face), Some(district::gallery::block(19, true)));
+        assert_eq!(
+            state.get_block(face),
+            Some(district::gallery::block(19, true))
+        );
         use common_net::msg::OrunStatus;
         let sent = restored.valid_until - LEASE;
         let OrunStatus::HostAway { seconds } = restored.status(sent) else {
@@ -406,7 +453,7 @@ mod tests {
             assert_eq!(ack.revision, command.expected + 1);
             assert_eq!(
                 (current.revision, current.logs, current.crop_flow),
-                (6, 0, 2)
+                (7, 0, 2)
             );
         }
         worker.store.as_mut().unwrap().fail_writes()?;
@@ -418,7 +465,7 @@ mod tests {
         assert_eq!(last.heartbeat(false, 8)?, (epoch, Phase::Suspended));
         assert_eq!(
             (final_state.revision, final_state.logs, final_state.planked),
-            (6, 0, true)
+            (7, 0, true)
         );
         Ok(())
     }

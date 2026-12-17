@@ -27,6 +27,7 @@ widget_ids! {
         guest_search,
         guest_confirm,
         guest_reset,
+        guest_work,
         terrain_vd_text,
         terrain_vd_slider,
         terrain_vd_value,
@@ -423,7 +424,7 @@ impl Widget for Networking<'_> {
                     &i18n::fluent_args! { "name" => name.as_str(), "id" => format!("{:08x}", id.as_fields().0) },
                 ),
                 Invitation::Sending(..) => text.get_msg("orun-visitor-sending"),
-                Invitation::Allowed(name) => text.get_msg_ctx(
+                Invitation::Allowed(_, name) => text.get_msg_ctx(
                     "orun-visitor-allowed",
                     &i18n::fluent_args! { "name" => name.as_str() },
                 ),
@@ -446,6 +447,29 @@ impl Widget for Networking<'_> {
                     .label_color(TEXT_COLOR)
                     .label_font_id(font.conrod_id)
             };
+            if let Some(builder) = self.client.orun_builder {
+                let label = text.get_msg_ctx(
+                    "orun-work-revoke",
+                    &i18n::fluent_args! { "id" => format!("{:08x}", builder.as_fields().0) },
+                );
+                if button().w(256.)
+                    .right_from(state.ids.guest_title, 16.)
+                    .label(&label)
+                    .set(state.ids.guest_work, ui)
+                    .was_clicked()
+                {
+                    events.push(OrunVisitor(InviteAction::AssignTread(None)));
+                }
+            } else if let Invitation::Allowed(id, _) = invite
+                && self.client.orun.is_some_and(|s| s.logs > 0 && !s.planked)
+                && button().w(256.)
+                    .right_from(state.ids.guest_title, 16.)
+                    .label(&text.get_msg("orun-work-assign"))
+                    .set(state.ids.guest_work, ui)
+                    .was_clicked()
+            {
+                events.push(OrunVisitor(InviteAction::AssignTread(Some(*id))));
+            }
             if matches!(invite, Invitation::Idle | Invitation::Missing) {
                 Rectangle::fill([300.0, 30.0])
                     .down_from(state.ids.guest_help, 10.0)

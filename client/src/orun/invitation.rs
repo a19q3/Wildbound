@@ -10,6 +10,7 @@ use tokio::sync::oneshot::{self, error::TryRecvError};
 pub enum InviteAction {
     Search(String),
     Confirm(Uuid),
+    AssignTread(Option<Uuid>),
     Reset,
 }
 
@@ -21,7 +22,7 @@ pub enum Invitation {
     Missing,
     Review(Uuid, String),
     Sending(OrunInvite, String, Instant),
-    Allowed(String),
+    Allowed(Uuid, String),
     Full,
     Retry,
 }
@@ -58,7 +59,7 @@ impl Invitation {
             && *expected == request
         {
             *self = match result {
-                OrunInviteResult::Allowed => Self::Allowed(std::mem::take(name)),
+                OrunInviteResult::Allowed => Self::Allowed(request.guest, std::mem::take(name)),
                 OrunInviteResult::Full => Self::Full,
                 OrunInviteResult::Denied => Self::Retry,
             };
@@ -110,6 +111,26 @@ impl Client {
                     self.orun_invitation = Invitation::Retry;
                 }
             },
+            InviteAction::AssignTread(builder) => {
+                let Some(state) = self.orun else { return };
+                let allowed = match builder {
+                    Some(id) => {
+                        matches!(invitation, Invitation::Allowed(guest, _) if *guest == id)
+                            && self.orun_builder.is_none()
+                            && !state.planked
+                            && state.logs > 0
+                    },
+                    None => self.orun_builder.is_some(),
+                };
+                if allowed {
+                    let _ =
+                        self.send_msg_err(ClientGeneral::OrunTread(common_net::msg::OrunTread {
+                            epoch: state.epoch,
+                            expected: state.revision,
+                            builder,
+                        }));
+                }
+            },
             InviteAction::Reset if !matches!(invitation, Invitation::Sending(..)) => {
                 self.orun_invitation = Invitation::Idle;
             },
@@ -143,7 +164,7 @@ mod tests {
         );
         assert!(matches!(panel, Invitation::Sending(..)));
         panel.receive(req, OrunInviteResult::Allowed);
-        assert!(matches!(panel, Invitation::Allowed(s) if s == "栗子树"));
+        assert!(matches!(panel, Invitation::Allowed(guest, s) if guest == id && s == "栗子树"));
     }
 
     #[test]

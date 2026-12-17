@@ -43,11 +43,19 @@ pub enum OrunInviteResult {
     Denied,
 }
 
+/// Reserve the single step at B for one admitted visitor. None releases it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OrunTread {
+    pub epoch: i64,
+    pub expected: i64,
+    pub builder: Option<common::uuid::Uuid>,
+}
+
 /// The room wire version can change independently of the terrain package,
 /// stored receipts and the digest of a pending command.
 pub fn orun_profile(campaign: String) -> common::orun::Profile {
     common::orun::Profile {
-        protocol: 7,
+        protocol: 8,
         ..common::orun::Profile::new(campaign)
     }
 }

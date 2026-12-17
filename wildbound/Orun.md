@@ -18,7 +18,7 @@ The pump remains at local (112, 398), world (1136, 1137), chunk (35, 35). At vie
 
 ## Terrain recovery
 
-Room protocol 7 sends a verification plan on entry and after ledger recovery. For the version 6 map it covers 59 sets of cells in 19 chunks and takes 9,082 bytes before transport compression. Each settlement snapshot selects the expected SHA-256 digest for each set. These chunks use lossless terrain encoding so the client can check paint as well as collision. All changes still arrive through native block or chunk messages.
+Room protocol 8 sends a verification plan on entry and after ledger recovery. For the version 6 map it covers 59 sets of cells in 19 chunks and takes 9,082 bytes before transport compression. Each settlement snapshot selects the expected SHA-256 digest for each set. These chunks use lossless terrain encoding so the client can check paint as well as collision. All changes still arrive through native block or chunk messages.
 
 A mismatch pauses new settlement edits. Normal block updates have 400 ms to catch up. If a nearby loaded chunk is still wrong, the client requests it again. One repair can use one of the two request slots per tick, subject to the usual limit of twelve pending chunks. A failed request can retry after three seconds. Unloaded chunks use normal streaming. At the orchard both sides of the crossing and the route must be available. Operating the spring requires its handle and all nearby loaded reaches to match.
 
@@ -39,7 +39,7 @@ This test starts at the room boundary after admission. Two test players use sepa
 
 Each successful run writes a new JSON file in `target/orun-evidence/orun/crossing/`. The report identifies the build, seed, package, commands in server receive order, peer observations and database totals. `publish_us` measures the room publication that opens the route. Full tick timings come from the dedicated server.
 
-For a live check, use a fresh campaign and two separate JoyID accounts. Start the debug server with `ORUN_TEST_DROP_GUEST=1` and tracing enabled. Both players should see 31.796 m before cutting. Have both players use Interact at the standing tree. The fault fires only if a visitor wins. Look for `orun fault: disconnect visitor before ack`. Keep the host online and reconnect the visitor with the original player directory. Compare the original command ID with the replayed `orun receipt` on the visitor. A server `orun receipt queued` event only confirms that the send was queued.
+An optional live reproduction uses a fresh campaign and two separate JoyID accounts. Start the debug server with `ORUN_TEST_DROP_GUEST=1` and tracing enabled. Both players should see 31.796 m before cutting. Have both players use Interact at the standing tree. The fault fires only if a visitor wins. Look for `orun fault: disconnect visitor before ack`. Keep the host online and reconnect the visitor with the original player directory. Compare the original command ID with the replayed `orun receipt` on the visitor. A server `orun receipt queued` event only confirms that the send was queued.
 
 Walk both characters through the opening. Move far enough away for `orun chunk unloaded` to appear for both keys on the server. Return and check for both `orun chunk restored` events. Shut down normally, reopen the same campaign and repeat the crossing. Both players should see one timber and a 26 m route after each return. Save both clients' traces and the server's `orun tick` and `orun route` records with the screenshots. The loopback exercise does not cover sign-in, walking, streaming distance or rendering.
 
@@ -54,6 +54,12 @@ Run `./wildbound/play walk` to drive the native humanoid over both levels. The e
 Run `./wildbound/play gallery` on Linux with X11 and Vulkan to generate a fixed-camera study at `target/orun-evidence/orun/gallery/index.html`. The command writes the comparison page and six PNGs. Voxygen meshes the central nine chunks with their neighbours, then draws the terrain, water and sky passes. The camera records the wall, the narrow passage, the upper stair, the flooded and drained pocket, and the restored wall. It applies successive terrain overlays offline. There is no character, HUD, distant terrain or interactive room in this study.
 
 ## Broken Arch
+
+After a harvest, the host can use Network → Invite a visitor to find and admit a builder. Select **Assign step at B** beside the invitation after confirming the player. Repeating the search for an admitted visitor uses the same slot. The name identifies the search result. The room binds the job to that player’s permanent ID. The host can revoke it from the same panel, including after starting another search.
+
+The store shows total timber. One reserved log remains in the store until the designated visitor presses Interact beside the three sockets. The reservation covers just this installation. Salvage, hand watering, excavation and the stop board stay with the host. Losing the host connection, recovering the ledger or ending the session releases unused timber. A completed step stays in the save. Retrying an acknowledged job returns the original receipt even after the reservation ends.
+
+The server tests `visitor_fits_reserved_tread_over_two_native_streams` and `one_tread_grant_expires_without_duplicating_the_reserve` exercise the room and ledger with a disposable PostgreSQL campaign. The recovery test also fits the step and excavates a gallery cell in one save.
 
 On the pool side of B, the trail rises from 27 to 28 metres. The three seats at east 179, south 336–338 share one room edit. The fitted tread is six voxels high at eleven voxels per metre. It splits a one-metre climb into rises of 545 and 455 millimetres. The probe checks both directions with two and three blocks of clearance. It compares each installation and removal against fresh chunk generation. The walk test samples actual foot heights on six passes. It does not simulate a companion or water loss.
 
@@ -104,4 +110,4 @@ Run `python3 wildbound/test_walk.py` on Linux after `./wildbound/play walk` to v
 
 The probe reports world-space voxel coordinates. For horizontal coordinates use east = x − 1024 and south = 1535 − y. Height above the shore is z − 140. The view samples use an eye height of 1.5 blocks. The ring is viewed six metres east of the spawn to clear the orchard crown. A visible sample must hit the intended surface first. The garden sample is hidden from the pump, pool and near side of the bend.
 
-Four controlled changes must fail in every configuration. A wall cuts the B–C fallback, a raised bed reverses a level channel reach, timber blocks the arch view, and the night carrier loses its intake. The probe restores the original blocks and reruns the affected checks. Voxygen playtests with JoyID are still needed to review landmark recognition, dusk visibility and two-player recovery.
+Four controlled changes must fail in every configuration. A wall cuts the B–C fallback, a raised bed reverses a level channel reach, timber blocks the arch view, and the night carrier loses its intake. The probe restores the original blocks and reruns the affected checks. Landmark recognition and dusk visibility still need visual review in Voxygen.

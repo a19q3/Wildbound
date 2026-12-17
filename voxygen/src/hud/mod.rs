@@ -1648,7 +1648,9 @@ impl Hud {
                     };
                     let ink = tint(INK, 1.);
                     let paper = tint(PAPER, 0.97);
-                    let status = if stock.felled {
+                    let status = if client.orun_builder.is_some() && !stock.planked {
+                        if client.orun_is_host { "orun-work-held" } else { "orun-work-yours" }
+                    } else if stock.felled {
                         "orun-cleared"
                     } else {
                         "orun-standing"
@@ -1793,7 +1795,9 @@ impl Hud {
                             "orun-fill"
                         })
                     } else if client.at_plank() {
-                        Some(if !client.orun_is_host {
+                        Some(if !stock.planked && client.orun_builder.is_some() && client.orun_is_host {
+                            "orun-work-held"
+                        } else if !client.orun_is_host && (stock.planked || !client.can_fit_tread()) {
                             if stock.planked { "orun-plank-ready" } else { "orun-plank-host" }
                         } else if stock.planked {
                             "orun-plank-remove"

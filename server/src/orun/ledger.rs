@@ -8,6 +8,7 @@ use common::{
     terrain::CoordinateConversions,
     uuid::Uuid,
 };
+use common_net::msg::OrunTread;
 use postgres::{Client, GenericClient, NoTls};
 use std::time::Duration;
 use vek::Vec2;
@@ -19,6 +20,9 @@ pub struct Ledger {
     id: String,
     epoch: i64,
     pub(super) publisher: Uuid,
+    // The sole publisher serializes every spend. Keep one log earmarked
+    // until fitting. Losing this connection releases it without a refund.
+    pub(super) builder: Option<Uuid>,
 }
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
@@ -57,6 +61,28 @@ fn snapshot(db: &mut impl GenericClient, id: &str) -> Result<Snapshot> {
         },
         route_mm: None,
     })
+}
+
+fn record_edit(
+    tx: &mut postgres::Transaction<'_>,
+    id: &str,
+    actor: &str,
+    epoch: i64,
+    current: i64,
+    resource: &str,
+    key: &str,
+) -> Result<i64> {
+    let revision = current.checked_add(1).ok_or("revision exhausted")?;
+    tx.query_one(
+        "UPDATE orun_rooms SET revision=$2 WHERE campaign=$1 AND epoch=$3 RETURNING revision",
+        &[&id, &revision, &epoch],
+    )?;
+    tx.execute(
+        "INSERT INTO orun_edits(campaign,revision,resource,actor,command_id,epoch)
+         VALUES($1,$2,$3,$4,$5,$6)",
+        &[&id, &revision, &resource, &actor, &key, &epoch],
+    )?;
+    Ok(revision)
 }
 
 impl Ledger {
@@ -151,6 +177,7 @@ impl Ledger {
                 db,
                 id,
                 epoch: state.epoch,
+                builder: None,
                 publisher,
             },
             state,
@@ -187,6 +214,9 @@ impl Ledger {
                 &self.publisher.to_string(),
             ],
         )?;
+        if !host_online || self.epoch != row.get::<_, i64>(0) {
+            self.builder = None;
+        }
         self.epoch = row.get(0);
         let phase = match row.get::<_, &str>(1) {
             "active" => Phase::Active,
@@ -200,6 +230,7 @@ impl Ledger {
     }
 
     pub fn close(&mut self, tick: i64) -> Result<()> {
+        self.builder = None;
         if self.db.execute(
             "UPDATE orun_rooms SET state='suspended', suspended_at=LEAST(grace_end,now()),
             grace_end=NULL,last_tick=$3 WHERE campaign=$1 AND epoch=$2 AND publisher=$4
@@ -210,6 +241,53 @@ impl Ledger {
             tracing::info!(epoch = self.epoch, tick, "orun suspended");
         }
         Ok(())
+    }
+
+    // Advance the revision even for a revocation. An old preview cannot
+    // spend a fresh grant, including after a reconnect in the same epoch.
+    pub(super) fn assign_tread(
+        &mut self,
+        host: Uuid,
+        request: OrunTread,
+    ) -> Result<Option<(Snapshot, Option<Uuid>)>> {
+        let id = &self.id;
+        let mut tx = self.db.transaction()?;
+        let actor = host.to_string();
+        let Some(row) = tx.query_opt(
+            "SELECT revision FROM orun_rooms WHERE campaign=$1 AND epoch=$2
+             AND publisher=$3 AND host=$4 AND state='active'
+             AND heartbeat>now()-interval '8 s' FOR UPDATE",
+            &[id, &request.epoch, &self.publisher.to_string(), &actor],
+        )?
+        else {
+            return Ok(None);
+        };
+        if row.get::<_, i64>(0) != request.expected
+            || self.builder.is_some() == request.builder.is_some()
+            || request.builder.is_some_and(|id| id.is_nil() || id == host)
+        {
+            return Ok(None);
+        }
+        let mut state = snapshot(&mut tx, id)?;
+        if request.builder.is_some() && (state.planked || state.logs < 1) {
+            return Ok(None);
+        }
+        let resource = match request.builder {
+            Some(guest) => format!("{PLANK_ID}.assign.{guest}"),
+            None => format!("{PLANK_ID}.release"),
+        };
+        state.revision = record_edit(
+            &mut tx,
+            id,
+            &actor,
+            request.epoch,
+            request.expected,
+            &resource,
+            &Uuid::new_v4().to_string(),
+        )?;
+        tx.commit()?;
+        self.builder = request.builder;
+        Ok(Some((state, self.builder)))
     }
 
     pub fn execute(
@@ -228,6 +306,8 @@ impl Ledger {
         )?;
         let current: i64 = row.get(0);
         let owner: &str = row.get(1);
+        let fitting = matches!(request.intent, Intent::SetPlank { fitted: true });
+        let assigned = fitting && self.builder == Some(actor);
         let actor = actor.to_string();
         let key = request.id.to_string();
         let digest = request.digest();
@@ -263,8 +343,10 @@ impl Ledger {
                     _ => return Err("invalid saved receipt".into()),
                 };
             }
-        } else if request.intent != Intent::FellOrchardTree && actor != owner {
+        } else if request.intent != Intent::FellOrchardTree && actor != owner && !assigned {
             ack.outcome = Outcome::HostOnly;
+        } else if fitting && self.builder.is_some() && !assigned {
+            ack.outcome = Outcome::NeedTimber;
         } else if let Some(reason) = denial {
             ack.outcome = reason;
         } else {
@@ -272,7 +354,14 @@ impl Ledger {
             let transfer = previous.jug.change(request.intent);
             let change = match request.intent {
                 Intent::Gallery(edit) => edit.apply(previous.gallery).map(|_| {
-                    (orun::gallery::ID, if edit.dig { Outcome::Dug } else { Outcome::Backfilled })
+                    (
+                        orun::gallery::ID,
+                        if edit.dig {
+                            Outcome::Dug
+                        } else {
+                            Outcome::Backfilled
+                        },
+                    )
                 }),
                 Intent::DrawWater => transfer.map(|(_, outcome)| (jug::DRAW_ID, outcome)),
                 Intent::WaterHerbs => transfer.map(|(_, outcome)| (jug::POUR_ID, outcome)),
@@ -303,18 +392,8 @@ impl Ledger {
             if request.expected == current
                 && let Some((resource, outcome)) = change
             {
-                ack.revision = current.checked_add(1).ok_or("revision exhausted")?;
+                ack.revision = record_edit(&mut tx, id, &actor, epoch, current, resource, &key)?;
                 ack.outcome = outcome;
-                tx.query_one(
-                    "UPDATE orun_rooms SET revision=$2 WHERE campaign=$1 AND epoch=$3 RETURNING \
-                     revision",
-                    &[id, &ack.revision, &epoch],
-                )?;
-                tx.execute(
-                    "INSERT INTO orun_edits(campaign,revision,resource,actor,command_id,epoch)
-                    VALUES($1,$2,$3,$4,$5,$6)",
-                    &[id, &ack.revision, &resource, &actor, &key, &epoch],
-                )?;
                 let tree = orun::world(orun::TREE);
                 let tree_chunks = [tree.wpos_to_cpos(), (tree + Vec2::unit_y()).wpos_to_cpos()];
                 let arch_chunks = [arch::key()];
@@ -451,6 +530,9 @@ impl Ledger {
         }
         let state = snapshot(&mut tx, id)?;
         tx.commit()?;
+        if !ack.replay && ack.outcome == Outcome::Fitted {
+            self.builder = None;
+        }
         Ok((state, ack))
     }
 }
@@ -581,8 +663,9 @@ mod tests {
         let mut incompatible = profile.clone();
         // Version 4 at 5e600dc249, before the Ancient relief was introduced.
         incompatible.package = [
-            0xd1, 0xd1, 0xe2, 0x47, 0x63, 0x54, 0xc5, 0xd4, 0x52, 0xe6, 0x1e, 0xca, 0x09, 0xde, 0xc2, 0xd6,
-            0x93, 0xa7, 0xf1, 0x69, 0x9e, 0xbb, 0xa1, 0x25, 0xc2, 0xd0, 0xe0, 0x04, 0xf7, 0xfa, 0x9c, 0x35,
+            0xd1, 0xd1, 0xe2, 0x47, 0x63, 0x54, 0xc5, 0xd4, 0x52, 0xe6, 0x1e, 0xca, 0x09, 0xde,
+            0xc2, 0xd6, 0x93, 0xa7, 0xf1, 0x69, 0x9e, 0xbb, 0xa1, 0x25, 0xc2, 0xd0, 0xe0, 0x04,
+            0xf7, 0xfa, 0x9c, 0x35,
         ];
         let Err(err) = Ledger::open(&dsn, &incompatible, host) else {
             panic!("mismatched package admitted");
@@ -794,8 +877,11 @@ mod tests {
     fn gallery_survives_reopen_and_backfill_without_creating_stock() -> Result<()> {
         use orun::gallery::{self, Edit};
         let dsn = std::env::var("ORUN_TEST_DATABASE")?;
-        assert!(dsn.parse::<postgres::Config>()?.get_dbname()
-            .is_some_and(|n| n.starts_with("wildbound_test")));
+        assert!(
+            dsn.parse::<postgres::Config>()?
+                .get_dbname()
+                .is_some_and(|n| n.starts_with("wildbound_test"))
+        );
         let host = Uuid::new_v4();
         let profile = Profile::new(format!("gallery-{host}"));
         let (mut ledger, initial) = Ledger::open(&dsn, &profile, host)?;
@@ -811,42 +897,164 @@ mod tests {
         let (_, denied) = ledger.execute(host, epoch, first, Some(Outcome::Obstructed))?;
         assert_eq!(denied.outcome, Outcome::Obstructed);
         let mut mask = 0;
-        for (n, index) in [19,7,31,18,6,30,16,4,28,17,5,29].into_iter().enumerate() {
-            let edit = if n == 0 { first } else { command(n as i64, index, true) };
+        for (n, index) in [19, 7, 31, 18, 6, 30, 16, 4, 28, 17, 5, 29]
+            .into_iter()
+            .enumerate()
+        {
+            let edit = if n == 0 {
+                first
+            } else {
+                command(n as i64, index, true)
+            };
             let (s, ack) = ledger.execute(host, epoch, edit, None)?;
             mask |= 1u64 << index;
-            assert_eq!((s.gallery, ack.outcome, ack.replay), (mask, Outcome::Dug, false));
+            assert_eq!(
+                (s.gallery, ack.outcome, ack.replay),
+                (mask, Outcome::Dug, false)
+            );
         }
         let (_, stale) = ledger.execute(host, epoch, command(12, 19, true), None)?;
         assert_eq!(stale.outcome, Outcome::Stale);
-        let (_, conflict) = ledger.execute(host, epoch, Command {
-            id: first.id, ..command(0, 7, true)
-        }, None)?;
+        let (_, conflict) = ledger.execute(
+            host,
+            epoch,
+            Command {
+                id: first.id,
+                ..command(0, 7, true)
+            },
+            None,
+        )?;
         assert_eq!(conflict.outcome, Outcome::IdConflict);
         ledger.close(2)?;
         drop(ledger);
         let (mut ledger, saved) = Ledger::open(&dsn, &profile, host)?;
-        assert_eq!((saved.revision, saved.gallery, saved.logs), (12, mask, initial.logs));
+        assert_eq!(
+            (saved.revision, saved.gallery, saved.logs),
+            (12, mask, initial.logs)
+        );
         let (epoch, _) = ledger.heartbeat(true, 3)?;
         let (_, replay) = ledger.execute(host, epoch, first, Some(Outcome::OutOfReach))?;
-        assert_eq!((replay.revision, replay.outcome, replay.replay), (1, Outcome::Dug, true));
+        assert_eq!(
+            (replay.revision, replay.outcome, replay.replay),
+            (1, Outcome::Dug, true)
+        );
         let fill = command(12, 7, false);
         let (s, denied) = ledger.execute(host, epoch, fill, Some(Outcome::GalleryOccupied))?;
-        assert_eq!((s.gallery, denied.outcome), (mask, Outcome::GalleryOccupied));
+        assert_eq!(
+            (s.gallery, denied.outcome),
+            (mask, Outcome::GalleryOccupied)
+        );
         let (s, ack) = ledger.execute(host, epoch, fill, None)?;
-        assert_eq!((s.revision, s.gallery, ack.outcome), (13, mask ^ (1 << 7), Outcome::Backfilled));
+        assert_eq!(
+            (s.revision, s.gallery, ack.outcome),
+            (13, mask ^ (1 << 7), Outcome::Backfilled)
+        );
         let (same, replay) = ledger.execute(host, epoch, fill, None)?;
-        assert_eq!((same, replay.replay, replay.outcome), (s, true, Outcome::Backfilled));
+        assert_eq!(
+            (same, replay.replay, replay.outcome),
+            (s, true, Outcome::Backfilled)
+        );
         let k = gallery::key();
         let row = ledger.db.query_one(
-            "SELECT count(*), (SELECT revision FROM orun_chunks WHERE campaign=$1 AND x=$2 AND y=$3)
-             FROM orun_gallery_edits WHERE campaign=$1", &[&profile.campaign, &k.x, &k.y],
+            "SELECT count(*), (SELECT revision FROM orun_chunks WHERE campaign=$1 AND x=$2 AND \
+             y=$3)
+             FROM orun_gallery_edits WHERE campaign=$1",
+            &[&profile.campaign, &k.x, &k.y],
         )?;
-        assert_eq!((row.get::<_,i64>(0), row.get::<_,i64>(1)), (13, 13));
+        assert_eq!((row.get::<_, i64>(0), row.get::<_, i64>(1)), (13, 13));
         ledger.close(4)?;
         drop(ledger);
         let (_, restored) = Ledger::open(&dsn, &profile, host)?;
-        assert_eq!((restored.gallery, restored.logs, restored.jug), (s.gallery, initial.logs, initial.jug));
+        assert_eq!(
+            (restored.gallery, restored.logs, restored.jug),
+            (s.gallery, initial.logs, initial.jug)
+        );
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requires ORUN_TEST_DATABASE for an isolated wildbound_test database"]
+    fn one_tread_grant_expires_without_duplicating_the_reserve() -> Result<()> {
+        let dsn = std::env::var("ORUN_TEST_DATABASE")?;
+        assert!(
+            dsn.parse::<postgres::Config>()?
+                .get_dbname()
+                .is_some_and(|s| s.starts_with("wildbound_test"))
+        );
+        let host = Uuid::new_v4();
+        let guest = Uuid::new_v4();
+        let profile = Profile::new(format!("grant-{host}"));
+        let (mut db, _) = Ledger::open(&dsn, &profile, host)?;
+        let (epoch, _) = db.heartbeat(true, 1)?;
+        let assign = |expected| OrunTread {
+            epoch,
+            expected,
+            builder: Some(guest),
+        };
+        let cmd = |expected, intent| Command {
+            id: Uuid::new_v4(),
+            expected,
+            intent,
+        };
+        let fit = |r| cmd(r, Intent::SetPlank { fitted: true });
+        assert!(db.assign_tread(host, assign(0))?.is_none());
+        db.execute(guest, epoch, cmd(0, Intent::FellOrchardTree), None)?;
+        assert!(db.assign_tread(guest, assign(1))?.is_none());
+        assert!(db.assign_tread(host, assign(1))?.is_some());
+        assert!(db.assign_tread(host, assign(1))?.is_none());
+        assert!(db.assign_tread(host, assign(2))?.is_none());
+        assert_eq!(
+            db.execute(host, epoch, fit(2), None)?.1.outcome,
+            Outcome::NeedTimber
+        );
+        assert_eq!(
+            db.execute(Uuid::new_v4(), epoch, fit(2), None)?.1.outcome,
+            Outcome::HostOnly
+        );
+        assert_eq!(
+            db.execute(
+                guest,
+                epoch,
+                cmd(2, Intent::SetSluice { diverted: true }),
+                None
+            )?
+            .1
+            .outcome,
+            Outcome::HostOnly
+        );
+        let release = OrunTread {
+            builder: None,
+            ..assign(2)
+        };
+        assert_eq!(db.assign_tread(host, release)?.unwrap().0.logs, 1);
+        assert_eq!(
+            db.execute(guest, epoch, fit(2), None)?.1.outcome,
+            Outcome::HostOnly
+        );
+        assert!(db.assign_tread(host, assign(3))?.is_some());
+        assert_eq!(
+            db.execute(guest, epoch, fit(2), None)?.1.outcome,
+            Outcome::Stale
+        );
+        db.heartbeat(false, 2)?;
+        assert_eq!(db.heartbeat(true, 3)?.0, epoch);
+        assert_eq!(
+            db.execute(guest, epoch, fit(4), None)?.1.outcome,
+            Outcome::HostOnly
+        );
+        assert!(db.assign_tread(host, assign(4))?.is_some());
+        let (state, blocked) = db.execute(guest, epoch, fit(5), Some(Outcome::Occupied))?;
+        assert_eq!((state.logs, blocked.outcome), (1, Outcome::Occupied));
+        let publisher = db.publisher;
+        drop(db);
+        let (mut db, _) = Ledger::recover(&dsn, &profile, host, publisher)?;
+        db.heartbeat(true, 4)?;
+        assert_eq!(
+            db.execute(guest, epoch, fit(5), None)?.1.outcome,
+            Outcome::HostOnly
+        );
+        let (state, ack) = db.execute(host, epoch, fit(5), None)?;
+        assert_eq!((state.logs, ack.outcome), (0, Outcome::Fitted));
         Ok(())
     }
 

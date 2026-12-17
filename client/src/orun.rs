@@ -304,6 +304,15 @@ impl Client {
         self.in_reach(edit.target()?).then_some(edit)
     }
 
+    /// The room only discloses the reservation to the owner and its builder.
+    pub fn can_fit_tread(&self) -> bool {
+        match self.orun_builder {
+            None => self.orun_is_host,
+            Some(builder) => self.uid().and_then(|uid| self.player_list.get(&uid))
+                .is_some_and(|player| player.uuid == builder),
+        }
+    }
+
     pub fn orun_interact(&mut self, target: Option<orun::gallery::Edit>) -> bool {
         let Some(snapshot) = self.orun else {
             return false;
@@ -324,12 +333,12 @@ impl Client {
             // Deliberate salvage. An extra tap of Interact after fitting
             // must not remove the new crossing.
             let ready = if snapshot.planked {
-                self.current::<CharacterState>()
+                self.orun_is_host && self.current::<CharacterState>()
                     .is_some_and(|s| s.is_stealthy())
             } else {
-                snapshot.logs > 0
+                self.can_fit_tread() && snapshot.logs > 0
             };
-            if !self.orun_is_host || !ready {
+            if !ready {
                 return true;
             }
             Intent::SetPlank {

@@ -163,6 +163,13 @@ impl Sys {
                     *player_physics = Some((pos, vel, ori));
                 }
             },
+            ClientGeneral::OrunTread(request) => {
+                if presence.kind.controlling_char()
+                    && let Some(actor) = actor
+                {
+                    orun.assign_tread(actor.uuid(), request);
+                }
+            },
             ClientGeneral::OrunInvite(request) => {
                 if presence.kind.controlling_char()
                     && let Some(actor) = actor
