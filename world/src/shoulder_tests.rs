@@ -15,6 +15,9 @@ fn verify(world: &World, index: &IndexOwned, pool: &rayon::ThreadPool, reverse: 
     let sim = world.sim();
     assert!(sim.orun);
     assert_eq!(sim.get_size(), Vec2::broadcast(1024));
+    if reverse {
+        sweep(world, index, pool);
+    }
     let map = world.get_map_data(index.as_index_ref(), pool);
     assert_eq!(map.sites.len(), orun::SITES.len());
     assert_eq!(map.dimensions_lg, Vec2::broadcast(10));
@@ -164,4 +167,132 @@ fn campaign_reproduces_native_map() {
     assert_eq!(err.kind(), io::ErrorKind::InvalidData);
     assert_eq!(fs::read(path).unwrap(), bytes);
     fs::remove_dir_all(dir).unwrap();
+}
+
+// Full streaming sweep, independent of the distance of the camera from the
+// pump. Release each chunk after sampling so this does not keep a region live.
+fn sweep(world: &World, index: &IndexOwned, pool: &rayon::ThreadPool) {
+    use common::terrain::{TerrainChunkSize, exploration};
+    use rayon::prelude::*;
+    let start = exploration::MIN.wpos_to_cpos();
+    let end = (exploration::MIN + exploration::SIDE).wpos_to_cpos();
+    assert_eq!(end - start, Vec2::broadcast(64));
+    let cells = pool.install(|| {
+        (start.y..end.y)
+            .into_par_iter()
+            .flat_map_iter(|y| {
+                (start.x..end.x).map(move |x| {
+                    let k = Vec2::new(x, y);
+                    let c = world.sim().get(k).unwrap();
+                    let (chunk, _) = world
+                        .generate_chunk(index.as_index_ref(), k, None, || false, None)
+                        .unwrap();
+                    let centre = TerrainChunkSize::center_wpos(k);
+                    let local = centre - k.cpos_to_wpos();
+                    let inside = orun::inside(orun::local(centre));
+                    assert!(chunk.get(local.with_z(chunk.get_min_z())).is_ok());
+                    assert!(chunk.get_max_z() > chunk.get_min_z(), "empty {k:?}");
+                    (inside, c.river.is_ocean(), c.alt > SEA as f32 + 80.)
+                })
+            })
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(cells.len(), 4096);
+    let core = cells.iter().filter(|v| v.0).count();
+    let sea = cells.iter().filter(|v| v.1).count();
+    let high = cells.iter().filter(|v| v.2).count();
+    assert_eq!(core, 256);
+    // Both placements include the ridge. Keep every high point while
+    // exchanging open ocean for the lower slopes on the inland side.
+    let original = (8..72).flat_map(|y| (8..72).map(move |x| Vec2::new(x, y)));
+    let mut offshore = 0;
+    for k in original {
+        let c = world.sim().get(k).unwrap();
+        offshore += usize::from(c.river.is_ocean());
+        if c.alt > SEA as f32 + 80. {
+            assert!(k.x >= start.x && k.y >= start.y && k.x < end.x && k.y < end.y);
+        }
+    }
+    assert_eq!(offshore, 2956);
+    assert!(sea > 0 && sea < offshore, "ocean cells {sea}");
+    assert!(high >= 37, "ridge cells {high}");
+    chart(world, start, end, sea);
+    println!(
+        "exploration chunks={} district={core} ocean={sea} upland={high}",
+        cells.len()
+    );
+}
+
+/// Draw the actual 32 m samples from the campaign. The larger survey is a
+/// different, unstamped version of Orun and cannot show these travel limits.
+fn chart(world: &World, start: Vec2<i32>, end: Vec2<i32>, sea: usize) {
+    use std::fmt::Write;
+    let Some(dir) = std::env::var_os("ORUN_INLET_DIR") else {
+        return;
+    };
+    let dir = Path::new(&dir);
+    fs::create_dir_all(dir).unwrap();
+    let mut svg = String::from(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="900" viewBox="0 0 1160 900">
+<rect width="1160" height="900" fill="#111f29"/>
+<g transform="translate(32 30)" font-family="system-ui,sans-serif" fill="#f3eedc">"##,
+    );
+    for y in 8..end.y {
+        for x in 8..end.x {
+            let c = world.sim().get(Vec2::new(x, y)).unwrap();
+            let colour = if c.river.is_ocean() {
+                "#235370"
+            } else if c.river.near_water() {
+                "#56b4c9"
+            } else if c.alt > SEA as f32 + 80. {
+                "#ebd09a"
+            } else if c.alt > SEA as f32 + 40. {
+                "#a9b673"
+            } else {
+                "#578c71"
+            };
+            let px = (x - 8) * 10;
+            let py = (end.y - y - 1) * 10;
+            write!(svg,r#"<rect x="{px}" y="{py}" width="10" height="10" fill="{colour}"><title>({x}, {y}) · {:.0} m</title></rect>"#,c.alt-SEA as f32).unwrap();
+        }
+    }
+    for (x, y, n, stroke, dash) in [
+        (8, 8, 64, "#a7c5d8", "5 6"),
+        (start.x, start.y, end.x - start.x, "#f7cc72", "none"),
+        (32, 32, 16, "#ffffff", "none"),
+        (30, 30, 11, "#e6876e", "3 2"),
+    ] {
+        let left = (x - 8) * 10;
+        let top = (end.y - y - n) * 10;
+        let w = n * 10;
+        write!(svg,r#"<rect x="{left}" y="{top}" width="{w}" height="{w}" stroke="{stroke}" stroke-width="2" stroke-dasharray="{dash}" fill="none"/>"#).unwrap();
+    }
+    let mut labels = String::new();
+    for (id, (name, p)) in ('A'..='G').zip(orun::SITES) {
+        let w = orun::world(p.xy()).as_::<f32>() / 32.;
+        let x = (w.x - 8.) * 10.;
+        let y = (end.y as f32 - w.y) * 10.;
+        let row = 367 + (id as i32 - 'A' as i32) * 31;
+        write!(svg,r##"<circle cx="{x}" cy="{y}" r="9" fill="#111f29"/><text x="{x}" y="{y}" text-anchor="middle" dy="4" font-size="11">{id}</text>"##).unwrap();
+        write!(labels, r#"<text y="{row}">{id}　{name}</text>"#).unwrap();
+    }
+    write!(
+        svg,
+        r##"<g transform="translate(862 0)" font-size="17">
+<text y="24" fill="#edba71" font-size="13" letter-spacing="2">WILDBOUND / 05</text>
+<text y="81" font-family="Georgia,serif" font-size="50">Orun</text>
+<text y="122">东北内陆 · 4.19 km²</text>
+<text y="181" fill="#f7cc72">金框　探索范围</text>
+<text y="214" fill="#a7c5d8">虚线　原居中方案</text>
+<text y="247" fill="#ffffff">白框　七地点核心区</text>
+<text y="280" fill="#e6876e">红框　泵房视距 5</text>
+{labels}
+<text y="637">全区 4,096 个区块</text>
+<text y="670">海洋格 2,956 → {sea}</text>
+<text y="728" fill="#a7c5d8">北朝上 · 每格 32 m</text>
+<path d="M0 785v8h100v-8" stroke="#f3eedc" stroke-width="2" fill="none"/>
+<text y="820">320 m</text></g></g></svg>"##
+    )
+    .unwrap();
+    fs::write(dir.join("inlet.svg"), svg).unwrap();
 }

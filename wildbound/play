@@ -24,6 +24,9 @@ case "${1:-}" in
     export ORUN_RELIEF_DIR="$PWD/target/orun-evidence/relief"
     export WILDBOUND_STARTUP_TRACE=1
     exec cargo test --locked -p wildbound-world --lib sim::ancient:: -- --nocapture ;;
+ inlet)
+    export ORUN_INLET_DIR="$PWD/target/orun-evidence/orun"
+    exec cargo test --locked -p wildbound-world --lib campaign_reproduces -- --nocapture ;;
  family)
     export ORUN_SURVEY_DIR="$PWD/target/orun-evidence/family"
     export WGPU_BACKEND=vulkan
@@ -84,5 +87,5 @@ RON
       printf '(graphics: (terrain_view_distance: 5, entity_view_distance: 5))\n' >"$cfg"
     fi
     exec "$bin/wildbound" --server 127.0.0.1:24114 ;;
- *) echo 'Usage: wildbound/play {build|probe|walk|relief|family|startup|crossing|account|solo|server|host|visitor}' >&2; exit 2 ;;
+ *) echo 'Usage: wildbound/play {build|probe|walk|relief|inlet|family|startup|crossing|account|solo|server|host|visitor}' >&2; exit 2 ;;
 esac

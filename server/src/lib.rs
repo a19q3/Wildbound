@@ -953,6 +953,9 @@ impl Server {
         // events so that changes made by server events will be immediately
         // visible to client synchronization systems, minimizing the latency of
         // `ServerEvent` mediated effects
+        if self.state.ecs().read_resource::<orun::Room>().profile().is_some() {
+            orun::constrain_keepers(self.state.ecs());
+        }
         self.update_region_map();
         // NOTE: apply_terrain_changes sends the *new* value since it is not being
         // synchronized during the tick.

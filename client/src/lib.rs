@@ -2462,6 +2462,22 @@ impl Client {
     /// Removes old terrain chunks outside the view distance.
     /// Sends requests for missing chunks within the view distance.
     fn tick_terrain(&mut self) -> Result<(), Error> {
+        // Match the room's travel boundary before requesting chunks or
+        // sending predicted movement. Remote players are server-controlled.
+        if self.server_info.orun.is_some()
+            && matches!(self.presence, Some(PresenceKind::Character(_)))
+        {
+            let ecs = self.state.ecs();
+            let mut positions = ecs.write_storage::<comp::Pos>();
+            let mut velocities = ecs.write_storage::<comp::Vel>();
+            if let (Some(pos), Some(vel)) = (
+                positions.get_mut(self.entity()),
+                velocities.get_mut(self.entity()),
+            ) {
+                common::terrain::exploration::constrain(pos, vel);
+            }
+        }
+
         let pos = self
             .state
             .read_storage::<comp::Pos>()

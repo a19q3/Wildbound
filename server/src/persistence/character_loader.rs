@@ -131,6 +131,7 @@ impl CharacterLoader {
             response_kind: match kind {
                 CharacterLoaderRequestKind::LoadCharacterList { player_uuid } => {
                     debug!(?player_uuid, "Loading character list");
+                    let _timer = common_base::startup::phase("character_list");
                     CharacterScreenResponseKind::CharacterList(load_character_list(
                         &player_uuid,
                         connection,
@@ -141,6 +142,7 @@ impl CharacterLoader {
                     character_id,
                 } => {
                     debug!(?player_uuid, ?character_id, "Loading character data");
+                    let _timer = common_base::startup::phase("character_restore");
                     let result = load_character_data(player_uuid, character_id, connection);
                     if result.is_err() {
                         error!(
