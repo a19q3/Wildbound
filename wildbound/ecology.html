@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="zh-Hans" data-native="off">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Wildbound · 露囊兽迁徙手记</title>
+<style>
+*{box-sizing:border-box}
+body{background:#faf4e5;color:#163e3c;margin:0;font:16px/1.65 system-ui,sans-serif}
+main{max-width:1030px;padding:24px 4vw;margin:auto}
+header,footer,section,.legend,.summary{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+header{font:bold 15px Georgia,serif;letter-spacing:.2em;border-bottom:2px solid;padding-bottom:14px}
+small,footer,label{color:#50695f;font-size:13px;letter-spacing:.03em}
+h1{font:600 clamp(25px,4vw,39px)/1.35 Georgia,"Noto Serif CJK SC",serif;margin:22px 0 4px}
+p{margin:0 0 16px}
+.summary{background:#113e3b;color:#fbefd7;padding:16px 4%;font-size:15px}
+.summary b{font:27px Georgia,serif;margin-left:7px;color:#aee2d6}
+.summary span:nth-child(2) b{color:#fadb90}
+svg{display:block;width:100%;background:#fffaf0}
+text{font:15px system-ui,sans-serif;fill:#4c655d}
+.legend{font-size:14px;background:#fffaf0;padding:7px 4% 14px}
+.legend b{font-weight:600}
+#readout{color:#954520}
+input{width:100%;accent-color:#146b61;cursor:ew-resize;margin:18px 0}
+nav{display:flex;gap:7px;flex-wrap:wrap}
+button{font:inherit;border:1px solid #b7b8a5;color:inherit;padding:5px 13px;cursor:pointer;background:transparent}
+button:hover,button[aria-pressed=true]{color:#fffaf0;background:#175d54;border-color:#175d54}
+#play{background:#8f4025;color:white;border-color:#8f4025;min-width:79px}
+article{border-left:4px solid #bf693d;padding:0 0 0 15px;margin:16px 0;min-height:65px}
+article strong{font-size:18px} article p{margin:0}
+footer{border-top:1px solid #9eaa99;padding-top:13px}
+#native{display:none}
+[data-native=on] #native{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:16px 0}
+figure{margin:0;background:#fffaf0}
+img{width:100%;display:block;aspect-ratio:4/3}
+figcaption{font-size:14px;padding:8px 12px}
+@media(max-width:600px){body{font-size:14px}main{padding-top:15px}.summary{font-size:13px;gap:3px}.summary b{font-size:20px;margin-left:4px}.legend{font-size:12px}button{padding:5px 9px}header{letter-spacing:.09em}header small{font-size:11px}svg{min-height:160px}text{font-size:21px}article{min-height:94px}}
+</style>
+<main>
+<header>WILDBOUND <small>ORUN　/　A　·　泵房</small></header>
+<section><h1>露囊兽迁徙手记</h1><b id="readout"></b></section>
+<p>水箱存着四格水。剩下三格流向哪边，六只露囊兽会跟过去吗？</p>
+<div class="summary"><span>内槽 <b id="inside"></b></span><span>途中 <b id="moving"></b></span><span>南槽 <b id="outside"></b></span><span>总计 <b id="total"></b></span></div>
+<svg viewBox="0 0 800 285" role="img" aria-label="六只露囊兽的迁徙记录。每行是一只，绿色走内槽，橙色走南槽，金色表示在途中。">
+<g id="lanes"></g>
+<path d="M 319 22 v225" stroke="#766452" stroke-width="2" stroke-dasharray="4 4"/>
+<g id="cursor"><path d="M0 16 V246" stroke="#112f2d" stroke-width="3"/><path d="M-6 8 H6 L0 18Z" fill="#112f2d"/></g>
+</svg>
+<div class="legend"><b style="color:#146b61">● 内槽</b><b style="color:#936113">● 迁移</b><b style="color:#9d4226">● 南槽</b><span id="wet"></span></div>
+<label for="beat">拖动查看每秒记录，方向键逐拍移动</label>
+<input id="beat" type="range" min="0" max="102" value="9">
+<nav><button id="play">播放</button><button data-t="0">注水</button><button data-t="9">首批迁出</button><button data-t="36">全到南槽</button><button data-t="37">加支撑</button><button data-t="54">开始回流</button><button data-t="93">全部返回</button></nav>
+<article aria-live="polite"><strong id="title"></strong><p id="note"></p></article>
+<footer><span id="control"></span><span>RTSim 受控回放 · 一拍一秒 · 三拍一轮</span></footer>
+<div id="native"></div>
+</main>
+<script>
+const rows=__SAMPLES__
+const $=id=>document.getElementById(id)
+if(document.documentElement.dataset.native==='on'){
+ for(const [name,label] of [['01-inside','第 0 拍 · 内槽缺水'],['02-south','第 36 拍 · 南槽会合'],['03-moving','第 55 拍 · 穿门回流'],['04-return','第 93 拍 · 再聚内槽']]){
+   const f=document.createElement('figure'),pic=document.createElement('img'),cap=document.createElement('figcaption')
+   pic.src=name+'.png'
+   pic.alt=label
+   cap.textContent=label
+   f.append(pic,cap)
+   $('native').append(f)
+ }
+}
+const pop=n=>n.toString(2).split('1').length-1
+const x=t=>68+7*t
+const lanes=[]
+for(let i=0;i<6;i++){
+  const top=29+i*36
+  lanes.push('<text x="20" y="'+(top+20)+'">0'+(i+1)+'</text>')
+  for(const r of rows){
+    const mask=1<<i
+    const colour=r.moving&mask?'#e8b84d':r.banks[0]&mask?'#207e70':'#c36944'
+    lanes.push('<rect x="'+(x(r.beat)-3.5)+'" y="'+top+'" height="27" width="7.4" fill="'+colour+'"/>')
+  }
+}
+for(const t of [0,9,18,27,36,45,54,63,72,81,90,102])lanes.push('<text x="'+x(t)+'" text-anchor="middle" y="267">'+t+'</text>')
+$('lanes').innerHTML=lanes.join('')
+const marks=[...document.querySelectorAll('[data-t]')]
+let timer
+function stop(){clearInterval(timer);timer=undefined;$('play').textContent='播放'}
+function show(t){
+ const r=rows[t]
+ $('beat').value=t
+ $('readout').textContent='第 '+t+' 拍　/　单肋负荷 '+r.load
+ $('cursor').setAttribute('transform','translate('+x(t)+' 0)')
+ const a=pop(r.banks[0]),b=pop(r.banks[1]),m=pop(r.moving)
+ $('inside').textContent=a;$('outside').textContent=b;$('moving').textContent=m;$('total').textContent=a+b+m
+ $('wet').textContent='水量　内槽 '+r.supply[0]+'　南槽 '+r.supply[1]
+ $('control').textContent='独立对照栖息地　'+pop(r.control[0])+' 只常驻　·　当前迁徙事件 '+r.event
+ const ids=Array.from({length:6},(_,i)=>r.moving&(1<<i)?'0'+(i+1):'').filter(Boolean).join('、')
+ const [title,note]=m?[r.toSouth?'首尾相随，向南槽走':'沿东门往回走',ids+' 正在途中。它们已从出发地扣除，到达后才计入目的地。'+(t===9?' 此处保存并恢复了迁徙记录。':'')]:
+ t<9?['满箱压低承重板','单肋负荷为 6，超过限值 5。内槽失水，兽群先等三轮。']:
+ t<=36?[a?'在南槽会合':'六只都到了南槽','每批最多两只，过门需要三拍。再加一道支撑，就能把水送回内槽。']:
+ t<54?['内槽已复水','两条肋骨各承担 3。恢复供水后，兽群要等六轮才会回头。']:
+ b?['陆续回到内槽','兽群分批返回。始终有六只，独立对照栖息地不受水箱影响。']:
+ ['六只全部回到内槽','三批迁出，三批返回。每次出发和到达各记一次，共 12 次。']
+ $('title').textContent=title;$('note').textContent=note
+ marks.forEach(el=>el.setAttribute('aria-pressed',String(+el.dataset.t===t)))
+ if(t===rows.length-1)stop()
+}
+$('beat').oninput=e=>{stop();show(+e.target.value)}
+marks.forEach(el=>el.onclick=()=>{stop();show(+el.dataset.t)})
+$('play').onclick=()=>{if(timer){stop();return}if(+$('beat').value===rows.length-1)show(0);$('play').textContent='暂停';timer=setInterval(()=>show(+$('beat').value+1),220)}
+show(9)
+</script>
+</html>

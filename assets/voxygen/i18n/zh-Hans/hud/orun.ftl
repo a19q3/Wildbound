@@ -157,3 +157,12 @@ orun-dew-haul = 正运水去 A 点 · 相对东 { $east }　南 { $south }
 orun-dew-wait-jug = 留了水给你 · 先把壶里的水浇到 A 点
 orun-dew-wait-bed = 两排草药都喝饱了 · 等它们再干一些
 orun-dew-stopped = 休息中 · 靠近后可以让它接着干活
+
+orun-colony-count = 露囊兽手记　内槽 { $inner }　途中 { $moving }　南槽 { $outer }
+orun-colony-out = 听见短鸣了！它们正穿过东门去南槽
+orun-colony-back = 又有脚印了，它们正沿原路返回
+orun-colony-dry = 内槽缺水，观察三轮敲击后的变化
+orun-colony-wait = 水回来了。让内槽保持湿润，等它们回来
+orun-colony-returned = 已记录往返 · 水流先变，兽群随后才动
+orun-colony-south = 脚印止于南槽 · 加支撑或排空水箱可复水
+orun-colony-watch = 在泵房里给水箱注水，观察东门

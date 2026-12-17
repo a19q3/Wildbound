@@ -20,6 +20,21 @@ def check(graph):
                 if "bin" in units[i]["target"]["kind"]}
     if products != {"wildbound", "wildbound-server"}:
         raise SystemExit(f"Unexpected product binaries {sorted(products)}")
+    # The union of Cargo units can hide a missing simulator in one binary.
+    for root in graph["roots"]:
+        target = units[root]["target"]
+        if "bin" not in target["kind"]:
+            continue
+        visited = set()
+        queue = [root]
+        while queue:
+            index = queue.pop()
+            if index in visited:
+                continue
+            visited.add(index)
+            queue.extend(dep["index"] for dep in units[index]["dependencies"])
+        if not any(units[i]["target"]["name"] == "wildbound_rtsim" for i in visited):
+            raise SystemExit(f"Missing RTSim in {target['name']}")
     native = set()
     for unit in units:
         name = unit["target"]["name"]

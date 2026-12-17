@@ -78,10 +78,40 @@ type View = (
     Option<common_net::msg::orun::pump::Plate>,
 );
 fn capture(dir: &Path, key: Vec2<i32>, focus: Vec3<f32>, views: &[View]) {
-    study(dir, key, focus, views, &[]);
+    study(dir, key, focus, views, &[], &[]);
 }
 
-use common_net::msg::orun::dew::{Action, Dew};
+use common_net::msg::orun::{
+    dew::{Action, Dew},
+    pump::Pulse,
+};
+
+#[test]
+#[ignore = "requires an X11 Vulkan display and ORUN_ECO_DIR"]
+fn photograph_colony() {
+    let output = std::env::var_os("ORUN_ECO_DIR").unwrap();
+    let dir = Path::new(&output);
+    let samples: Vec<Pulse> =
+        ron::from_str(&fs::read_to_string(dir.join("samples.ron")).unwrap()).unwrap();
+    assert_eq!(samples.len(), 4);
+    assert_eq!(samples[1].colony.banks[1].count_ones(), 6);
+    assert_eq!(samples[3].colony.banks[0].count_ones(), 6);
+    let origin = common::orun::feet(Vec3::new(109, 395, 24)).map(f32::floor);
+    let views = ["01-inside", "02-south", "03-moving", "04-return"]
+        .into_iter()
+        .zip(&samples)
+        .enumerate()
+        .map(|(i, (name, pulse))| {
+            let (eye, at) = if i == 0 || i == 3 {
+                (Vec3::new(-3.5, -1.7, 2.55), Vec3::new(-3.5, 1.8, 0.32))
+            } else {
+                (Vec3::new(1.1, -2.6, 2.38), Vec3::new(0.1, 1., 0.45))
+            };
+            (name, 0, false, eye, at, Some(pulse.plate))
+        })
+        .collect::<Vec<_>>();
+    study(dir, world::orun_plate::key(), origin, &views, &[], &samples);
+}
 
 #[test]
 #[ignore = "requires an X11 Vulkan display and ORUN_DEW_DIR"]
@@ -190,7 +220,14 @@ fn photograph_dewgullet() {
             hour,
         });
     }
-    study(output, world::orun_plate::key(), focus, &views, &animals);
+    study(
+        output,
+        world::orun_plate::key(),
+        focus,
+        &views,
+        &animals,
+        &[],
+    );
 }
 
 #[derive(Clone)]
@@ -201,7 +238,14 @@ struct StudyFrame {
     hour: f64,
 }
 
-fn study(dir: &Path, key: Vec2<i32>, focus: Vec3<f32>, views: &[View], animals: &[StudyFrame]) {
+fn study(
+    dir: &Path,
+    key: Vec2<i32>,
+    focus: Vec3<f32>,
+    views: &[View],
+    animals: &[StudyFrame],
+    colonies: &[Pulse],
+) {
     fs::create_dir_all(dir).unwrap();
     let (_events, _runtime, mut renderer, mut data) = studio();
     let r = &mut renderer;
@@ -241,6 +285,17 @@ fn study(dir: &Path, key: Vec2<i32>, focus: Vec3<f32>, views: &[View], animals: 
             model.update(r, d, 1.85, false);
             model
         });
+        let mut colony=crate::scene::dewgullet::Colony::default();
+        let mut shadows=usize::from(animal.is_some());
+        if let Some(&pulse)=colonies.get(i) {
+            use common_net::msg::orun::species;
+            let base=crate::scene::dewgullet::Carrier::new(r,species::registry().unwrap().get(species::DEWGULLET).unwrap());
+            colony.update(r,&base,pulse,1.85);
+            let marks=(0..6).map(|slot|Shadow::new(pulse.wild(slot).unwrap().0,0.7)).collect::<Vec<_>>();
+            shadows=marks.len();
+            r.update_consts(&mut data.shadows,&marks);
+            assert_eq!(colony.visible().count(),6);
+        }
         let overlay = frame.map(|f| f.ground).unwrap_or(Overlay {
             gallery: mask,
             diverted,
@@ -328,12 +383,12 @@ fn study(dir: &Path, key: Vec2<i32>, focus: Vec3<f32>, views: &[View], animals: 
             r.internal_resolution().as_(),
             Vec2::new(SHADOW_NEAR, SHADOW_FAR),
             0,
-            usize::from(animal.is_some()),
+            shadows,
             NUM_DIRECTED_LIGHTS,
             BlockKind::Air,
             None,
             0.90,
-            if animal.is_some() { -0.50 } else { 0.28 },
+            if shadows!=0 { -0.50 } else { 0.28 },
             (Vec3::zero(), -1000.),
             Vec2::zero(),
             0.5,
@@ -355,6 +410,9 @@ fn study(dir: &Path, key: Vec2<i32>, focus: Vec3<f32>, views: &[View], animals: 
                 }
                 if let Some(animal) = &animal {
                     animal.draw(&mut pass.draw_figures());
+                }
+                for member in colony.visible(){
+                    member.draw(&mut pass.draw_figures());
                 }
                 pass.draw_skybox(&sky);
                 let mut fluid = pass.draw_fluid();

@@ -100,6 +100,7 @@ pub struct SessionState {
     scene: Scene,
     orun_sound: Option<(i64, bool)>,
     dew_voice: Option<i64>,
+    migration: Option<i64>,
     pub(crate) client: Rc<RefCell<Client>>,
     metadata: UpdateCharacterMetadata,
     pub(crate) hud: Hud,
@@ -186,6 +187,7 @@ impl SessionState {
             walk_right_dir,
             orun_sound: None,
             dew_voice: None,
+            migration: None,
             free_look: false,
             freecam_pos: Vec3::zero(),
             auto_walk: false,
@@ -1806,6 +1808,11 @@ impl PlayState for SessionState {
                     }
                 }
                 if let Some(pulse) = client.orun_pulse() {
+                    if self.migration.replace(pulse.colony.event).is_some_and(|old|old<pulse.colony.event)
+                        && pulse.colony.live!=0 && pulse.colony.moving!=0 {
+                        global_state.audio.emit_sfx(sfx_triggers.0.get_key_value(&SfxEvent::DewCall),
+                            pump::doorway(),Some(0.60),SfxTag::Interaction);
+                    }
                     let bowl = client.at_pump();
                     let warm = bowl && pulse.warm();
                     let beat = pulse.beat();

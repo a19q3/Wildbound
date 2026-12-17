@@ -157,3 +157,12 @@ orun-dew-haul = Carrying water to A · E { $east }   S { $south }
 orun-dew-wait-jug = Waiting · Empty your jug on the beds at A
 orun-dew-wait-bed = Both rows are wet · Waiting for dry soil
 orun-dew-stopped = Resting · Come closer to resume work
+
+orun-colony-count = Dewgullet   ·   Inside { $inner }   /   Moving { $moving }   /   South { $outer }
+orun-colony-out = A call! Watch the east door as they head south
+orun-colony-back = Fresh tracks · They are coming back
+orun-colony-dry = The inner ledge is dry. Watch for three cycles
+orun-colony-wait = Keep the ledge wet to draw them home
+orun-colony-returned = Return recorded · Water moves first, animals follow
+orun-colony-south = Tracks end outside · Brace or drain the tank
+orun-colony-watch = Fill the tank inside and watch the east door

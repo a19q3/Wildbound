@@ -85,6 +85,7 @@ pub struct Pulse {
     pub stage: Stage,
     pub notes: i32,
     pub plate: Plate,
+    pub colony: Observation,
 }
 
 impl Pulse {
@@ -98,5 +99,58 @@ impl Pulse {
         !matches!(self.stage, Stage::Running | Stage::Still)
             && self.beat() % 3 == 2
             && self.beat() * BEAT_MS >= self.since
+    }
+}
+
+/// Six stable slots belong to the pump-house colony. Observers share one
+/// reservation mask. No player equipment or carrier cargo is represented.
+#[derive(Default, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Observation {
+    pub banks: [u8; 2],
+    pub moving: u8,
+    pub southbound: bool,
+    pub due: i64,
+    pub event: i64,
+    pub overflow: [u8; 3],
+    pub notes: u8,
+    pub live: u8,
+}
+
+/// Feet positions from the buffer ledge, through the pump door, to the
+/// outside groove. The world verifies these same cells in both load states.
+pub fn bank(slot: u8, south: bool) -> Vec3<f32> {
+    let x = if south { 108 } else { 104 };
+    let y = if south { 394 } else { 393 };
+    orun::feet(Vec3::new(
+        x + i32::from(slot % 3),
+        y + i32::from(slot / 3),
+        24,
+    ))
+}
+
+pub fn doorway() -> Vec3<f32> { orun::feet(Vec3::new(107, 395, 24)) }
+
+impl Pulse {
+    pub fn wild(self, slot: u8) -> Option<(Vec3<f32>, f32, bool)> {
+        if slot >= 6 || self.colony.live & (1 << slot) == 0 {
+            return None;
+        }
+        let c = self.colony;
+        let south = c.banks[1] & (1 << slot) != 0;
+        if c.moving & (1 << slot) == 0 {
+            let p = bank(slot, south);
+            return Some((p, 0., false));
+        }
+        let start = bank(slot, !c.southbound);
+        let end = bank(slot, c.southbound);
+        let t = (1. - ((c.due * BEAT_MS - self.ms) as f32 / (3 * BEAT_MS) as f32)).clamp(0., 1.);
+        let door = doorway() + Vec3::unit_y() * if slot % 2 == 0 { 0.22 } else { -0.22 };
+        let (a, b, u) = if t < 0.5 {
+            (start, door, t * 2.)
+        } else {
+            (door, end, (t - 0.5) * 2.)
+        };
+        let d = b - a;
+        Some((a + d * u, (-d.x).atan2(d.y), true))
     }
 }

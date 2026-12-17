@@ -125,6 +125,7 @@ pub struct Scene {
     figure_mgr: FigureMgr,
     dew: Option<dewgullet::Carrier>,
     dew_visible: bool,
+    colony: dewgullet::Colony,
     tether_mgr: TetherMgr,
     pub sfx_mgr: SfxMgr,
     pub music_mgr: MusicMgr,
@@ -372,6 +373,7 @@ impl Scene {
             figure_mgr: FigureMgr::new(renderer),
             dew: None,
             dew_visible: false,
+            colony: Default::default(),
             tether_mgr: TetherMgr::new(renderer),
             sfx_mgr: SfxMgr::default(),
             music_mgr: MusicMgr::new(&calendar),
@@ -926,6 +928,15 @@ impl Scene {
         {
             shadows.push(Shadow::new(dew.pos, 1.42));
         }
+        if let Some(pulse) = scene_data.client.orun_pulse() {
+            for slot in 0..6 {
+                if let Some((pos, _, _)) = pulse.wild(slot)
+                    && pos.distance(viewpoint_pos) < SHADOW_MAX_DIST
+                {
+                    shadows.push(Shadow::new(pos, 0.7));
+                }
+            }
+        }
         shadows.sort_by_key(|shadow| shadow.get_pos().distance_squared(viewpoint_pos) as i32);
         shadows.truncate(MAX_SHADOW_COUNT);
         renderer.update_consts(&mut self.data.shadows, &shadows);
@@ -1076,6 +1087,27 @@ impl Scene {
                 .is_some_and(|pulse| pulse.beat() % 3 == 1 && pulse.ms % 1000 > 720);
             carrier.update(renderer, animal, scene_data.state.get_time() as f32, cue);
             self.dew_visible = true;
+        }
+        self.colony.hide();
+        if let Some(pulse) = scene_data.client.orun_pulse()
+            && pulse.colony.live != 0
+            && scene_data
+                .state
+                .get_block(
+                    (common_net::msg::orun::pump::doorway() - Vec3::unit_z())
+                        .map(|v| v.floor() as i32),
+                )
+                .is_some()
+        {
+            let base = self.dew.get_or_insert_with(|| {
+                use common_net::msg::orun::species;
+                let def = species::registry()
+                    .and_then(|r| r.get(species::DEWGULLET))
+                    .expect("validated colony");
+                dewgullet::Carrier::new(renderer, def)
+            });
+            self.colony
+                .update(renderer, base, pulse, scene_data.state.get_time() as f32);
         }
         let _figure_bounds = self.figure_mgr.maintain(
             renderer,
@@ -1545,6 +1577,9 @@ impl Scene {
                     if self.dew_visible && let Some(dew) = &self.dew {
                         dew.shadow(&mut shadow_pass.draw_figure_shadows());
                     }
+                    for animal in self.colony.visible() {
+                        animal.shadow(&mut shadow_pass.draw_figure_shadows());
+                    }
                     // Render figure directed shadows.
                     self.figure_mgr.render_shadows(
                         &mut shadow_pass.draw_figure_shadows(),
@@ -1597,6 +1632,9 @@ impl Scene {
 
             if self.dew_visible && let Some(dew) = &self.dew {
                 dew.draw(&mut first_pass.draw_figures());
+            }
+            for animal in self.colony.visible() {
+                animal.draw(&mut first_pass.draw_figures());
             }
             self.figure_mgr.render(
                 &mut first_pass.draw_figures(),

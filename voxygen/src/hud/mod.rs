@@ -268,6 +268,8 @@ widget_ids! {
         pump_reading,
         pump_action,
         pump_notes,
+        habitat_count,
+        habitat_note,
         // Crosshair
         crosshair_inner,
         crosshair_outer,

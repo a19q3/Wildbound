@@ -165,7 +165,41 @@ impl Session {
         }
     }
 
+    fn tracks(pump: Pulse) -> impl Iterator<Item = (Vec3<i32>, Block)> {
+        // Keep two distinct pairs of prints. Each pair is revealed by
+        // a recorded departure, including when the chunk loads later.
+        let south = pump.colony.notes & 2 != 0 || pump.colony.southbound;
+        let home =
+            pump.colony.notes & 1 != 0 || (pump.colony.moving != 0 && !pump.colony.southbound);
+        [
+            (106, 395, home),
+            (107, 395, home),
+            (108, 394, south),
+            (109, 394, south),
+        ]
+        .into_iter()
+        .map(|(x, y, seen)| {
+            let p = orun::world(vek::Vec2::new(x, y)).with_z(orun::SEA + 24);
+            (
+                p,
+                if seen {
+                    Block::air(common::terrain::SpriteKind::OrunTrack)
+                } else {
+                    Block::empty()
+                },
+            )
+        })
+    }
+
     fn project_pump(&mut self, pump: Pulse, state: &State) {
+        if self.pump.colony.event != pump.colony.event
+            && state.terrain().contains_key_real(world::orun_plate::key())
+        {
+            for (p, b) in Self::tracks(pump) {
+                state.set_block(p, b);
+            }
+            self.plate_dirty = true;
+        }
         if self.pump.plate != pump.plate && state.terrain().contains_key_real(world::orun_plate::key()) {
             for (p, block) in world::orun_plate::updates(pump.plate) {
                 state.set_block(p, block);
@@ -451,6 +485,10 @@ impl Room {
     pub(crate) fn restore_plate(&self, key: vek::Vec2<i32>, chunk: &mut TerrainChunk) {
         if key == world::orun_plate::key() && let Some(r) = &self.0 {
             world::orun_plate::restore(chunk, r.pump.plate);
+            use common::vol::WriteVol;
+            for (p,b) in Session::tracks(r.pump) {
+                chunk.set(p-key.cpos_to_wpos().with_z(0),b).expect("pump path");
+            }
         }
     }
 
@@ -792,12 +830,27 @@ impl Room {
                 .all(|(pos, b)| terrain.get(pos).ok() == Some(&b));
         if r.plate_dirty {
             r.plate_dirty = terrain.contains_key_real(world::orun_plate::key())
-                && !world::orun_plate::updates(r.pump.plate).all(|(p,b)| terrain.get(p).ok() == Some(&b));
+                && !world::orun_plate::updates(r.pump.plate).chain(Session::tracks(r.pump)).all(|(p,b)| terrain.get(p).ok() == Some(&b));
         }
         r.published = arch_ready && gallery_ready && !r.terrace_dirty && !r.water_dirty
             && !r.plate_dirty && !(loaded && r.dirty);
         let mut keeper = None;
         let status = r.status(Instant::now());
+        // RTSim owns one materialization shared by every observer. An
+        // unloaded ledge is still advanced by the campaign pulse.
+        #[cfg(feature = "worldgen")]
+        if let Some(sim) = ecs.try_fetch::<crate::rtsim::RtSim>() {
+            let nearest = (&presences, &positions, &players)
+                .join()
+                .map(|(_, pos, _)| pos.0.distance(pump::doorway()))
+                .min_by(f32::total_cmp);
+            let active =
+                status == OrunStatus::Active && terrain.contains_key_real(world::orun_plate::key());
+            let c = &mut r.pump.colony;
+            c.live = sim
+                .state()
+                .observe_orun(nearest, active, c.banks[0] | c.banks[1] | c.moving);
+        }
         for (e, c, p, _, pos) in
             (&ecs.entities(), &clients, &players, &presences, &positions).join()
         {

@@ -21,8 +21,18 @@ use common_net::msg::orun::{
 };
 use vek::*;
 
+struct Pose {
+    pos: Vec3<f32>,
+    yaw: f32,
+    action: common_net::msg::orun::dew::Action,
+    pouch: u8,
+    sleeping: bool,
+    size: f32,
+    moving: bool,
+}
+
 pub struct Carrier {
-    model: FigureModelEntry<1>,
+    model: std::sync::Arc<FigureModelEntry<1>>,
     locals: BoundLocals,
     pitch: f32,
     yaw: f32,
@@ -67,7 +77,7 @@ impl Carrier {
         tracing::info!(grid, faces = n / 4, "Dewgullet figure");
         Self {
             species: definition.id,
-            model,
+            model: std::sync::Arc::new(model),
             locals,
             pitch: 0.,
             yaw: 0.,
@@ -78,8 +88,40 @@ impl Carrier {
     }
 
     pub fn update(&mut self, renderer: &mut Renderer, d: Dew, time: f32, ear_cue: bool) {
-        let walking =
-            matches!(d.action, Haul | Return) && !d.sleeping && (d.owner.is_none() || d.working);
+        self.pose(
+            renderer,
+            Pose {
+                pos: d.pos,
+                yaw: d.yaw,
+                action: d.action,
+                pouch: d.pouch,
+                sleeping: d.sleeping,
+                size: 1.,
+                moving: d.owner.is_none() || d.working,
+            },
+            time,
+            ear_cue,
+        );
+    }
+
+    fn instance(&self, renderer: &mut Renderer) -> Self {
+        Self {
+            model: self.model.clone(),
+            species: self.species,
+            grid: self.grid,
+            locals: renderer.create_figure_bound_locals(
+                &[FigureLocals::default()],
+                &[FigureBoneData::default(); 16],
+            ),
+            pitch: 0.,
+            yaw: 0.,
+            last: None,
+            stride: 0.,
+        }
+    }
+
+    fn pose(&mut self, renderer: &mut Renderer, d: Pose, time: f32, ear_cue: bool) {
+        let walking = matches!(d.action, Haul | Return) && !d.sleeping && d.moving;
         if let Some((pos, then)) = self.last
             && time >= then
             && time - then < 0.5
@@ -203,7 +245,7 @@ impl Carrier {
         if d.action == Offer {
             bones[14] = head;
         }
-        let scale = Mat4::scaling_3d(Vec3::broadcast(2. / self.grid as f32));
+        let scale = Mat4::scaling_3d(Vec3::broadcast(2. * d.size / self.grid as f32));
         let data = bones.map(|m| FigureBoneData::new(m * scale, m.map_cols(Vec4::normalized)));
         renderer.update_consts(&mut self.locals.0, &[FigureLocals::new(
             root,
@@ -227,5 +269,72 @@ impl Carrier {
         if let Some(mesh) = self.model.lod_model(0) {
             drawer.draw(mesh, &self.locals, self.model.atlas_textures());
         }
+    }
+}
+
+/// Six local poses share the first carrier's atlas and geometry. A slot can
+/// only be drawn once, whether it is at a bank or moving through the doorway.
+#[derive(Default)]
+pub struct Colony {
+    members: [Option<Carrier>; 6],
+    mask: u8,
+}
+
+impl Colony {
+    pub fn update(
+        &mut self,
+        renderer: &mut Renderer,
+        base: &Carrier,
+        pulse: common_net::msg::orun::pump::Pulse,
+        time: f32,
+    ) {
+        self.mask = pulse.colony.live;
+        for (index, member) in self.members.iter_mut().enumerate() {
+            let Some((pos, yaw, moving)) = pulse.wild(index as u8) else {
+                continue;
+            };
+            // Individual idle poses stay inside the verified footprint.
+            // Blend into the exact route at departure and arrival.
+            let phase = pulse.ms as f32 / 1000.;
+            let sway = (phase * 0.64 + index as f32 * 2.13).sin();
+            let gaze = [-1.05, 0.28, 1.46, 2.42, -2.86, -1.82][index];
+            let offset = Vec3::new(
+                [-0.09, -0.14, 0.09, -0.06, 0.12, 0.04][index],
+                [0.06, -0.15, 0.13, -0.14, -0.02, 0.16][index],
+                0.,
+            );
+            let settle = if moving {
+                let remaining = (pulse.colony.due * 1000 - pulse.ms) as f32 / 3000.;
+                (2. * remaining.clamp(0., 1.) - 1.).abs().powi(4)
+            } else {
+                1.
+            };
+            let pose = Pose {
+                pos: pos + offset * settle,
+                yaw: if moving { yaw } else { gaze + 0.34 * sway },
+                action: if moving { Haul } else { Home },
+                pouch: 0,
+                sleeping: false,
+                size: [0.42, 0.36, 0.45, 0.39, 0.47, 0.40][index],
+                moving,
+            };
+            let animal = member.get_or_insert_with(|| base.instance(renderer));
+            animal.pose(
+                renderer,
+                pose,
+                time + index as f32 * 0.7,
+                !moving && sway > 0.86,
+            );
+        }
+    }
+
+    pub fn hide(&mut self) { self.mask = 0; }
+
+    pub fn visible(&self) -> impl Iterator<Item = &Carrier> {
+        self.members
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| self.mask & (1 << *i) != 0)
+            .filter_map(|(_, m)| m.as_ref())
     }
 }

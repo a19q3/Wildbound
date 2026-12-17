@@ -11,6 +11,8 @@ Use the pinned Rust toolchain, PostgreSQL, LLD, CMake, a C++ compiler, Python 3,
 python3 -B wildbound/features.py
 ./wildbound/play probe
 ./wildbound/play walk
+./wildbound/play ecology
+python3 -B wildbound/foundry/dewgullet.py --check
 python3 wildbound/foundry/arch.py --check
 python3 -B wildbound/foundry/terrace.py --check
 cargo test --locked -p wildbound-client --lib
@@ -28,6 +30,12 @@ WILDBOUND_TEST_DB=wildbound_test_signin npm test
 The district probe measures three-dimensional steps against native terrain, including the northeast pool exit in both directions. The ledger test uses a new campaign in a disposable database. It exercises competing commands, a lost reply, replay, worker restart and grace expiry without opening a game session. Run [the orchard crossing test](wildbound/Orun.md#two-players-at-the-orchard) to archive a two-peer loopback run with a lost visitor reply.
 
 The [walking test](wildbound/Orun.md) drives a humanoid through the native character and physics systems. Open `target/orun-evidence/orun/walk.html` for a self-contained replay of the first circuit, the reverse journey after harvest, the stairs, the sluice and six crossings at Broken Arch.
+
+### Follow Dewgullet on Orun
+
+Watch the first carrier attempt the bare step at B. Fit the timber, accept the bowl at A, then ask it to irrigate. At night, try the spring diversion. The pump-house ledges have a separate wild population. Fill the unsupported tank, watch the east door and brace the tank to bring the group back. See [Orun](wildbound/Orun.md) for controls and repeatable checks.
+
+Run `./wildbound/play ecology` for the interactive pulse record. With X11 and Vulkan, `./wildbound/play colony` adds four Voxygen views to that record, and `./wildbound/play dew` captures the first delivery. Both reports are under `target/orun-evidence/orun/`.
 
 ### Check product features
 

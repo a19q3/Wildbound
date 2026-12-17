@@ -1,6 +1,7 @@
 //! Exclusively owned by the room's blocking worker. Each command holds one
 //! campaign row lock until both the settlement credit and receipt are durable.
 pub(super) mod dew;
+mod ecology;
 mod pump;
 use common::{
     orun::{
@@ -27,6 +28,7 @@ pub struct Ledger {
     pub(super) builder: Option<Uuid>,
     pub(super) pump: Pulse,
     dew: dew::Carrier,
+    colony: rtsim::rule::orun::Colony,
     active_at: Option<std::time::Instant>,
 }
 
@@ -156,7 +158,7 @@ impl Ledger {
             return Err("saved package or host mismatch, migration required".into());
         }
         let saved = tx.query_one(
-            "SELECT dew,carrier_manifest FROM orun_rooms WHERE campaign=$1",
+            "SELECT dew,carrier_manifest,habitat FROM orun_rooms WHERE campaign=$1",
             &[&id],
         )?;
         let dew: dew::Carrier = match (
@@ -197,7 +199,10 @@ impl Ledger {
             &[&id],
         )?;
         let state = snapshot(&mut tx, &id)?;
-        let pump = pump::load(&mut tx, &id)?;
+        let mut pump = pump::load(&mut tx, &id)?;
+        let colony = ecology::read(saved.get(2), pump.ms)?;
+        pump.colony = ecology::view(colony);
+        ecology::supply(pump.plate)?;
         tx.commit()?;
         Ok((
             Self {
@@ -207,6 +212,7 @@ impl Ledger {
                 builder: None,
                 pump,
                 dew,
+                colony,
                 active_at: None,
                 publisher,
             },
@@ -233,9 +239,10 @@ impl Ledger {
         sent: std::time::Instant,
     ) -> Result<(i64, Phase)> {
         let ms = self.pump_time(sent);
+        let colony = self.colony_at(ms)?;
         let row = self.db.query_one(
             "UPDATE orun_rooms SET
-          dew=$7, pulse_ms=$6, epoch=epoch+CASE WHEN $2 AND (state='suspended' OR
+          habitat=$8, dew=$7, pulse_ms=$6, epoch=epoch+CASE WHEN $2 AND (state='suspended' OR
              (state='grace' AND grace_end<=now())) THEN 1 ELSE 0 END,
           state=CASE WHEN $2 THEN 'active' WHEN state='active' THEN 'grace'
              WHEN state='grace' AND grace_end<=now() THEN 'suspended' ELSE state END,
@@ -255,8 +262,11 @@ impl Ledger {
                 &self.publisher.to_string(),
                 &ms,
                 &serde_json::to_string(&self.dew)?,
+                &serde_json::to_string(&colony)?,
             ],
         )?;
+        self.colony = colony;
+        self.pump.colony = ecology::view(colony);
         self.pump.ms = ms;
         self.active_at = host_online.then_some(sent);
         if !host_online || self.epoch != row.get::<_, i64>(0) {
@@ -277,10 +287,11 @@ impl Ledger {
     pub fn close(&mut self, tick: i64) -> Result<()> {
         self.builder = None;
         let ms = self.pump_time(std::time::Instant::now());
+        let colony = self.colony_at(ms)?;
         self.active_at = None;
         if self.db.execute(
             "UPDATE orun_rooms SET state='suspended', suspended_at=LEAST(grace_end,now()),
-            grace_end=NULL,last_tick=$3,pulse_ms=$5,dew=$6 WHERE campaign=$1 AND epoch=$2 AND publisher=$4
+            grace_end=NULL,last_tick=$3,pulse_ms=$5,dew=$6,habitat=$7 WHERE campaign=$1 AND epoch=$2 AND publisher=$4
             AND state<>'suspended'",
             &[
                 &self.id,
@@ -289,9 +300,11 @@ impl Ledger {
                 &self.publisher.to_string(),
                 &ms,
                 &serde_json::to_string(&self.dew)?,
+                &serde_json::to_string(&colony)?,
             ],
         )? == 1
         {
+            self.colony = colony;
             tracing::info!(epoch = self.epoch, tick, "orun suspended");
         }
         Ok(())

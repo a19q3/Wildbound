@@ -111,7 +111,7 @@ pub(super) fn instrument(
         Color::Rgba(0.10, 0.65, 0.66, 1.)
     };
     let anchor = ids.orchard_paper;
-    Rectangle::fill([342., 160.])
+    Rectangle::fill([354., 204.])
         .color(paper)
         .mid_top_with_margin_on(ui.window, 24.)
         .set(anchor, ui);
@@ -119,7 +119,7 @@ pub(super) fn instrument(
         return;
     };
     let [x, y] = rect.xy();
-    let centres = [[x - 97., y + 20.], [x, y + 20.], [x + 97., y + 20.]];
+    let centres = [[x - 97., y + 42.], [x, y + 42.], [x + 97., y + 42.]];
     let [wheel, bowl, tap] = centres;
     let mut dials = vec![];
     let mut face = vec![];
@@ -222,7 +222,31 @@ pub(super) fn instrument(
     let title = i18n.get_msg(if !plate { "orun-pump-title" }
         else if pulse.plate.tilted() { "orun-plate-spill" }
         else { "orun-plate-steady" });
+    let colony = pulse.colony;
+    let count = i18n.get_msg_ctx("orun-colony-count", &i18n::fluent_args! {
+        "inner" => colony.banks[0].count_ones() as i32,
+        "moving" => colony.moving.count_ones() as i32,
+        "outer" => colony.banks[1].count_ones() as i32,
+    });
+    let observation = i18n.get_msg(
+        match (
+            colony.moving != 0,
+            colony.southbound,
+            colony.notes,
+            pulse.plate.tilted(),
+        ) {
+            (true, true, _, _) => "orun-colony-out",
+            (true, false, _, _) => "orun-colony-back",
+            (_, _, _, true) if colony.banks[0] != 0 => "orun-colony-dry",
+            (_, _, _, false) if colony.banks[1] != 0 => "orun-colony-wait",
+            (_, _, 3, false) => "orun-colony-returned",
+            (_, _, _, true) => "orun-colony-south",
+            _ => "orun-colony-watch",
+        },
+    );
     for (id, line, top, size, colour) in [
+        (ids.habitat_count,count,158.,14,ink),
+        (ids.habitat_note,observation,179.,12,copper),
         (ids.pump_title, title, 6., 15, ink),
         (ids.pump_reading, status, 90., 13, ink),
         (ids.pump_action, prompt, 111., 15, copper),

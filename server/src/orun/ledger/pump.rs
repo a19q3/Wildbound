@@ -30,6 +30,7 @@ pub(super) fn load(tx: &mut postgres::Transaction<'_>, id: &str) -> Result<Pulse
         stage,
         notes: row.get(3),
         plate: Plate { full: row.get(4), braced: row.get(5) },
+        colony:Default::default(),
     };
     if pulse.since < 0 || pulse.ms < pulse.since || pulse.notes < 0 {
         return Err("invalid pump reading".into());
@@ -84,6 +85,9 @@ impl Ledger {
                 next = changed;
             },
         }
+        let colony = self.colony_at(next.ms)?;
+        super::ecology::supply(next.plate)?;
+        next.colony = super::ecology::view(colony);
         let mut tx = self.db.transaction()?;
         let actor = host.to_string();
         let id = &self.id;
@@ -132,12 +136,13 @@ impl Ledger {
         }
         tx.execute(
             "UPDATE orun_rooms SET pulse_ms=$2,pump_since=$5,pump_stage=$3,pump_notes=$4,
-             tank_full=$6,tank_braced=$7
+             tank_full=$6,tank_braced=$7,habitat=$8
              WHERE campaign=$1",
-            &[id, &next.ms, &stage, &next.notes, &next.since, &next.plate.full, &next.plate.braced],
+            &[id, &next.ms, &stage, &next.notes, &next.since, &next.plate.full, &next.plate.braced, &serde_json::to_string(&colony)?],
         )?;
         let state = snapshot(&mut tx, id)?;
         tx.commit()?;
+        self.colony = colony;
         self.pump = next;
         self.active_at = Some(sent);
         Ok(Some((state, next)))
