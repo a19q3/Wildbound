@@ -1,7 +1,8 @@
 """Bind the three native survey exports into a portable comparison sheet."""
 from base64 import b64encode
-from csv import DictReader
+from csv import DictReader, reader
 from hashlib import sha256
+from math import isfinite
 from pathlib import Path
 from struct import unpack
 import sys
@@ -20,7 +21,24 @@ LAYERS = [
 ]
 
 
+def check_grid(path):
+    fields = ("x y elevation_m water_m downhill_x downhill_y flux humidity "
+              "temperature trees biome heat").split()
+    with path.open(newline="") as f:
+        rows = reader(f)
+        if next(rows, None) != fields:
+            raise ValueError(f"Invalid survey header in {path}")
+        for i in range(256 * 256):
+            row = next(rows, [])
+            if (len(row) != len(fields) or (int(row[0]), int(row[1])) != (i % 256, i // 256)
+                    or not row[10] or not all(isfinite(float(v)) for v in row[2:10] + row[11:])):
+                raise ValueError(f"Invalid survey cell {i} in {path}")
+        if next(rows, None) is not None:
+            raise ValueError(f"Unexpected trailing cells in {path}")
+
+
 def metrics(key):
+    check_grid(ROOT / f"{key}-cells.csv")
     with (ROOT / f"{key}-metrics.csv").open() as f:
         row, = DictReader(f)
     if len(bytes.fromhex(row.pop("sha256"))) != 32:

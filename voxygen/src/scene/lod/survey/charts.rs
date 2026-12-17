@@ -24,10 +24,11 @@ pub(super) fn export(sample: Specimen, sim: &WorldSim, digest: [u8; 32], dir: &P
     let mut max = 0f32;
     let mut humidity = 0f32;
     let mut forest = 0f32;
-    let mut rows = String::from(
-        "x,y,elevation_m,water_m,downhill_x,downhill_y,flux,humidity,temperature,trees,biome,heat\\
-         n",
-    );
+    let mut rows = String::from(concat!(
+        "x,y,elevation_m,water_m,downhill_x,downhill_y,",
+        "flux,humidity,temperature,trees,biome,heat",
+    ));
+    rows.push('\n');
     for y in 0..SIDE {
         for x in 0..SIDE {
             let k = Vec2::new(x, y);
