@@ -217,6 +217,7 @@ mod tests {
 
     fn trial() -> Snapshot {
         Snapshot {
+            yard: None,
             epoch: 1,
             revision: 0,
             felled: false,

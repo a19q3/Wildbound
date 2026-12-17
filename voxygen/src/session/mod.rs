@@ -782,6 +782,12 @@ impl PlayState for SessionState {
                                                 .sample_work(hit.position_int()));
                                         }
                                     },
+                                    GameInput::Interact => {
+                                        let mut client = self.client.borrow_mut();
+                                        if let Some(order) = client.crew_control(tile, chalk_edit(tile)).1 {
+                                            client.order_crew(order);
+                                        }
+                                    },
                                     _ => {
                                         if let Some(edit) = chalk_edit(tile) {
                                             self.client.borrow_mut().do_work(edit);

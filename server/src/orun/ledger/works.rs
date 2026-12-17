@@ -121,6 +121,12 @@ pub(super) fn commit(
             )?;
         }
     }
+    record(tx, id, edit, revision, delta)
+}
+
+pub(super) fn record(
+    tx: &mut Transaction<'_>, id: &str, edit: Edit, revision: i64, delta: (i64, i64),
+) -> Result<()> {
     let p = edit.pos;
     tx.execute(
         "INSERT INTO orun_work(campaign,revision,x,y,z,tile,fill_delta,log_delta)

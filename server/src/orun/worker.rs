@@ -34,6 +34,7 @@ pub(super) enum Job {
     Dew(i64, Duration, bool, Option<f32>),
     Talk(i64, Entity, Uuid, Talk, bool, vek::Vec3<f32>),
     Assign(OrunTread),
+    Step(Snapshot, super::crew::Step),
     Pump(Operate, Instant),
     Stop(i64),
 }
@@ -51,6 +52,7 @@ pub(super) enum Completion {
     Talk(Entity, Uuid, Reply, Option<(Snapshot, Dew)>),
     Pump(Snapshot, Pulse),
     Builder(Snapshot, Option<Uuid>, Option<Entity>),
+    Step(Option<(Snapshot, Option<common::orun::work::Edit>)>),
     Unavailable,
     Action(Entity, Uuid, Snapshot, Receipt, Option<common::orun::work::Edit>),
 }
@@ -72,7 +74,8 @@ struct Worker {
 
 impl Worker {
     fn open(dsn: String, profile: Profile, host: Uuid) -> Result<(Self, Snapshot)> {
-        let (store, snapshot) = Ledger::open(&dsn, &profile, host)?;
+        let (mut store, snapshot) = Ledger::open(&dsn, &profile, host)?;
+        let snapshot = store.expire_grant(host)?.unwrap_or(snapshot);
         Ok((
             Self {
                 dsn,
@@ -121,10 +124,16 @@ impl Worker {
                 }
                 let store = self.store.as_mut().unwrap();
                 if self.connection != connection {
+                    if let Some(expired) = store.expire_grant(self.host)? {
+                        restored = Some(expired);
+                    }
                     store.builder = None;
                     self.connection = connection;
                 }
                 let (epoch, phase) = store.heartbeat_at(connection.is_some(), tick, sent)?;
+                if self.committed.epoch != epoch && let Some(expired) = store.expire_grant(self.host)? {
+                    restored = Some(expired);
+                }
                 if let Some(state) = &mut restored {
                     state.epoch = epoch;
                     info!(epoch, revision = state.revision, "orun ledger recovered");
@@ -194,6 +203,14 @@ impl Worker {
                     .assign_tread(self.host, request)?
                     .map(|(state, builder)| Completion::Builder(state, builder, self.connection)))
             },
+            Job::Step(expected, step) => {
+                let applied = if self.active_epoch == Some(expected.epoch)
+                    && self.last_pulse.is_some_and(|at| at.elapsed() < LEASE)
+                {
+                    self.store.as_mut().unwrap().progress(expected, step)?
+                } else { None };
+                Ok(Some(Completion::Step(applied)))
+            },
             Job::Action(entity, actor, epoch, command, denial) => {
                 if self.active_epoch != Some(epoch)
                     || self.last_pulse.is_none_or(|at| at.elapsed() >= LEASE)
@@ -237,7 +254,7 @@ impl Worker {
                         self.committed = nursery.map(|(s, _)| s).or(*restored).unwrap_or(self.committed);
                         self.committed.epoch = *epoch;
                     },
-                    Some(Completion::Dew(s, _) | Completion::Pump(s, _)
+                    Some(Completion::Step(Some((s, _))) | Completion::Dew(s, _) | Completion::Pump(s, _)
                         | Completion::Builder(s, _, _) | Completion::Action(_, _, s, _, _)
                         | Completion::Talk(_, _, _, Some((s, _)))) => self.committed = *s,
                     _ => {},

@@ -49,10 +49,18 @@ impl Session {
         feet: Vec3<f32>,
         keepers: &[Vec3<f32>],
     ) -> Option<Outcome> {
+        if self.state.yard.is_some_and(|y| y.held(edit.pos)) {
+            return Some(Outcome::Reserved);
+        }
+        self.footing_denial(edit, grid, feet, keepers, self.state.fill)
+    }
+
+    pub(super) fn footing_denial(&self, edit: Edit, grid: &TerrainGrid, feet: Vec3<f32>,
+        keepers: &[Vec3<f32>], fill: i64) -> Option<Outcome> {
         if let Err(reason) = edit.check(
             grid,
             feet,
-            self.state.fill,
+            fill,
             self.state.logs - i64::from(self.builder.is_some()),
             |p| self.works.get(&address(p))?.tile(p),
             |p| self.checks.iter().any(|c| c.covers(p)),

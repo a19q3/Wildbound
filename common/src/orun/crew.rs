@@ -1,0 +1,130 @@
+//! The chalk pile bounds a single construction crew. Material in either
+//! phase of a job is already absent from available campaign stock.
+use super::work::{self, Edit, Tile};
+use crate::uuid::Uuid;
+use serde::{Deserialize, Serialize};
+use vek::Vec3;
+
+pub const RADIUS: i32 = 8;
+pub const HEIGHT: i32 = 3;
+pub const STEP_MS: u64 = 360;
+pub const TAPS: u8 = 3;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Order {
+    Pitch(Vec3<i32>),
+    Grant(Option<Uuid>),
+    Brace(Vec3<i32>),
+    Cancel,
+    Adopt,
+    Pack,
+}
+
+impl Order {
+    pub fn digest(self, hash: &mut sha2::Sha256) {
+        use sha2::Digest;
+        hash.update([match self {
+            Self::Pitch(_) => 0,
+            Self::Grant(None) => 1,
+            Self::Grant(Some(_)) => 2,
+            Self::Brace(_) => 3,
+            Self::Cancel => 4,
+            Self::Adopt => 5,
+            Self::Pack => 6,
+        }]);
+        match self {
+            Self::Pitch(p) | Self::Brace(p) => {
+                for v in p.into_array() {
+                    hash.update(v.to_le_bytes());
+                }
+            },
+            Self::Grant(Some(id)) => hash.update(id.as_bytes()),
+            _ => {},
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Grant {
+    pub builder: Uuid,
+    pub footing: bool,
+    pub deck: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Pause {
+    Permission,
+    Unloaded,
+    Obstacle,
+    Occupied,
+    Bearing,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Haul {
+    pub id: Uuid,
+    pub actor: Uuid,
+    pub target: Vec3<i32>,
+    pub epoch: i64,
+    pub route_revision: i64,
+    pub cursor: u32,
+    pub carrying: bool,
+    pub taps: u8,
+    pub pause: Option<Pause>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Yard {
+    pub source: Vec3<i32>,
+    pub worker: Uuid,
+    pub feet: Vec3<i32>,
+    pub grant: Option<Grant>,
+    pub job: Option<Haul>,
+}
+
+pub fn centre(p: Vec3<i32>) -> Vec3<f32> { p.as_::<f32>() + Vec3::new(0.5, 0.5, 0.) }
+
+impl Yard {
+    pub fn contains(self, p: Vec3<i32>) -> bool {
+        self.source.x.abs_diff(p.x) <= RADIUS as u32
+            && self.source.y.abs_diff(p.y) <= RADIUS as u32
+            && self.source.z.abs_diff(p.z) <= HEIGHT as u32
+    }
+
+    pub fn permits(self, actor: Uuid, edit: Edit) -> bool {
+        self.contains(edit.pos)
+            && self.grant.is_some_and(|g| {
+                g.builder == actor
+                    && match edit.tile {
+                        Tile::Footing => g.footing,
+                        Tile::Deck => g.deck,
+                        _ => false,
+                    }
+            })
+    }
+
+    pub fn held(self, p: Vec3<i32>) -> bool {
+        work::occupied(p, centre(self.feet))
+            || work::occupied(p, centre(self.source))
+            || self
+                .job
+                .is_some_and(|j| p == j.target || p == j.target - Vec3::unit_z())
+    }
+
+    pub fn valid(self) -> bool {
+        !self.worker.is_nil()
+            && !work::reserved(self.source)
+            && self.contains(self.feet)
+            && self.grant.is_none_or(|g| !g.builder.is_nil())
+            && self.job.is_none_or(|j| {
+                !j.id.is_nil()
+                    && !j.actor.is_nil()
+                    && self.contains(j.target)
+                    && !work::reserved(j.target)
+                    && j.epoch > 0
+                    && j.route_revision >= 0
+                    && j.taps <= TAPS
+                    && (j.carrying || j.taps == 0)
+            })
+    }
+}

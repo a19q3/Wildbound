@@ -1,0 +1,104 @@
+use super::{CharacterState, Client, Feedback, Uuid};
+use common::orun::{
+    Intent,
+    crew::Order,
+    work::{Edit, Tile},
+};
+
+impl Client {
+    pub(super) fn crew_player(&self) -> Option<Uuid> {
+        self.player_list.get(&self.uid()?).map(|p| p.uuid)
+    }
+
+    pub fn crew_member(&self) -> bool {
+        self.orun_is_host
+            || self
+                .orun
+                .and_then(|s| s.yard?.grant)
+                .is_some_and(|g| Some(g.builder) == self.crew_player())
+    }
+
+    pub fn order_crew(&mut self, order: Order) {
+        if let Some(s) = self.orun
+            && matches!(self.orun_feedback(), None | Some(Feedback::Result(_)))
+        {
+            self.stage_intent(
+                Intent::Crew {
+                    epoch: s.epoch,
+                    order,
+                },
+                s.revision,
+            );
+        }
+    }
+
+    /// Interact operates the pile. Primary always keeps the hand tool.
+    pub fn crew_control(&self, tile: Tile, edit: Option<Edit>) -> (&'static str, Option<Order>) {
+        let host = self.orun_is_host;
+        let sneak = self
+            .current::<CharacterState>()
+            .is_some_and(|s| s.is_stealthy());
+        let Some(y) = self.orun.and_then(|s| s.yard) else {
+            return if host && tile == Tile::Cut {
+                (
+                    "orun-crew-pitch",
+                    edit.and_then(|e| {
+                        e.pos
+                            .z
+                            .checked_add(1)
+                            .map(|z| Order::Pitch(e.pos.with_z(z)))
+                    }),
+                )
+            } else {
+                ("orun-crew-no-yard", None)
+            };
+        };
+        if !self.crew_member() {
+            return ("orun-crew-watch", None);
+        }
+        if let Some(j) = y.job {
+            let mine = Some(j.actor) == self.crew_player();
+            if sneak && (host || mine) {
+                return ("orun-crew-cancel", Some(Order::Cancel));
+            }
+            if host && !mine {
+                return ("orun-crew-adopt", Some(Order::Adopt));
+            }
+            if mine {
+                return ("orun-crew-pause", None);
+            }
+            return ("orun-crew-watch", None);
+        }
+        if host && sneak {
+            return ("orun-crew-pack", Some(Order::Pack));
+        }
+        if !host
+            && let Some(g) = y.grant
+            && !g.footing
+        {
+            return (
+                if g.deck {
+                    "orun-crew-deck"
+                } else {
+                    "orun-crew-spent"
+                },
+                None,
+            );
+        }
+        if tile == Tile::Footing && edit.is_some_and(|e| !y.contains(e.pos)) {
+            return ("orun-crew-limits", None);
+        }
+        if tile == Tile::Footing {
+            return (
+                "orun-crew-order",
+                edit.filter(|e| self.work_preview(*e).is_ok())
+                    .map(|e| Order::Brace(e.pos)),
+            );
+        }
+        if host {
+            ("orun-crew-select", None)
+        } else {
+            ("orun-crew-select-guest", None)
+        }
+    }
+}

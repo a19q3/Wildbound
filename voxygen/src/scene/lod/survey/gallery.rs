@@ -78,7 +78,7 @@ type View = (
     Option<common_net::msg::orun::pump::Plate>,
 );
 fn capture(dir: &Path, key: Vec2<i32>, focus: Vec3<f32>, views: &[View]) {
-    study(dir, key, focus, views, &[], &[], &[]);
+    study(dir, key, focus, views, &[], &[], &[], None);
 }
 
 use common_net::msg::orun::{
@@ -110,7 +110,7 @@ fn photograph_colony() {
             (name, 0, false, eye, at, Some(pulse.plate))
         })
         .collect::<Vec<_>>();
-    study(dir, world::orun_plate::key(), origin, &views, &[], &samples, &[]);
+    study(dir, world::orun_plate::key(), origin, &views, &[], &samples, &[], None);
 }
 
 #[test]
@@ -234,6 +234,7 @@ fn photograph_dewgullet() {
         &animals,
         &[],
         &[],
+        None,
     );
 }
 
@@ -264,7 +265,7 @@ fn photograph_work() {
         "06-deck", "07-bearing", "08-remove", "09-recover", "10-cleared",
     ].map(|name| (name, 0, false, Vec3::new(-2.75, -1.85, 3.85),
         Vec3::new(0.5, -0.36, 0.30), None));
-    study(dir, origin.xy().wpos_to_cpos(), origin.as_(), &views, &[], &[], &steps);
+    study(dir, origin.xy().wpos_to_cpos(), origin.as_(), &views, &[], &[], &steps, None);
 }
 
 #[test]
@@ -301,7 +302,42 @@ fn photograph_nursery() {
         if i == 3 { ground.jug.watered = 2; }
         frames.push(StudyFrame { animal: family[i], focus, ground, hour: 5.99 * 3600. });
     }
-    study(dir, world::orun_nursery::bench_key(), anchor, &views, &frames, &[], &[]);
+    study(dir, world::orun_nursery::bench_key(), anchor, &views, &frames, &[], &[], None);
+}
+
+type CrewTrace = (Vec<common::orun::Snapshot>, [common::orun::work::Edit; 4]);
+
+#[test]
+#[ignore = "requires Vulkan and a completed Orun crew trace"]
+fn photograph_crew() {
+    use common::orun::crew::centre;
+    let output = std::env::var_os("ORUN_CREW_DIR").unwrap();
+    let dir = Path::new(&output);
+    let trace: CrewTrace =
+        ron::from_str(&fs::read_to_string(dir.join("crew.ron")).unwrap()).unwrap();
+    let frames = &trace.0;
+    assert_eq!(frames.len(), 6);
+    let yard = |i: usize| frames[i].yard.unwrap();
+    assert!(!yard(1).job.unwrap().carrying);
+    assert!(yard(2).job.unwrap().carrying);
+    assert_eq!(yard(3).job.unwrap().taps, 2);
+    assert!(yard(4).job.is_none());
+    assert_eq!(frames[5].logs, 0);
+    let anchor = yard(0).source.as_::<f32>();
+    let pile = centre(yard(0).source) - anchor;
+    let pier = centre(yard(3).feet) - anchor;
+    let mut views = vec![];
+    for (i, name) in ["01-pile", "02-order", "03-load", "04-hammer", "05-brace", "06-deck"]
+        .into_iter().enumerate()
+    {
+        let (eye, look) = match i {
+            0 => (pile + Vec3::new(1.02, 2.09, 1.27), pile + Vec3::unit_z() * 0.7),
+            1 | 2 => (pile + Vec3::new(-1.46, -2.63, 2.31), pile + Vec3::new(0.78, 0., 0.61)),
+            _ => (pier + Vec3::new(-0.64, -3.19, 2.57), pier + Vec3::new(0.43, 0., 0.78)),
+        };
+        views.push((name, 0, false, eye, look, None));
+    }
+    study(dir, yard(0).source.xy().wpos_to_cpos(), anchor, &views, &[], &[], &[], Some(&trace));
 }
 
 fn study(
@@ -312,6 +348,7 @@ fn study(
     animals: &[StudyFrame],
     colonies: &[Pulse],
     work: &[WorkStep],
+    crew: Option<&CrewTrace>,
 ) {
     fs::create_dir_all(dir).unwrap();
     let (_events, _runtime, mut renderer, mut data) = studio();
@@ -378,7 +415,7 @@ fn study(
             assert_eq!(colony.visible().count(),6);
         }
         let overlay = frame.map(|f| f.ground).unwrap_or(Overlay {
-            felled: !work.is_empty(),
+            felled: !work.is_empty() || crew.is_some(),
             gallery: mask,
             diverted,
             ..Overlay::default()
@@ -410,6 +447,24 @@ fn study(
             && result != Outcome::Bearing
         {
             grid.set(edit.pos, edit.tile.block()).unwrap();
+        }
+        let mut builder = crate::scene::dewgullet::Builder::default();
+        if let Some((samples, edits)) = crew {
+            for edit in &edits[..2 + i.saturating_sub(3)] {
+                grid.set(edit.pos, edit.tile.block()).unwrap();
+            }
+            let yard = samples[i].yard.unwrap();
+            // Sample the middle of the second stroke, with the same
+            // time offset and transition as the live animation.
+            if i == 3 {
+                let mut previous = yard;
+                previous.job.as_mut().unwrap().taps -= 1;
+                builder.update(r, Some(previous), 1.66);
+            }
+            builder.update(r, Some(yard), 1.67);
+            builder.update(r, Some(yard), 1.85);
+            r.update_consts(&mut data.shadows, &[Shadow::new(common::orun::crew::centre(yard.feet), 1.1)]);
+            shadows = 1;
         }
         let target = work.get(i);
         let mut models = Vec::new();
@@ -458,7 +513,7 @@ fn study(
         }
         let view = Mat4::look_at_rh(eye, look, Vec3::unit_z());
         let proj = perspective_rh_zo_general(
-            (if work.is_empty() { 68_f32 } else { 52_f32 }).to_radians(),
+            (if work.is_empty() && crew.is_none() { 68_f32 } else { 52_f32 }).to_radians(),
             size.x as f32 / size.y as f32,
             1. / FAR_PLANE,
             1. / NEAR_PLANE,
@@ -509,7 +564,7 @@ fn study(
                 if let Some(animal) = &animal {
                     animal.draw(&mut pass.draw_figures());
                 }
-                for member in colony.visible().chain(family.visible()) {
+                for member in colony.visible().chain(family.visible()).chain(builder.visible()) {
                     member.draw(&mut pass.draw_figures());
                 }
                 pass.draw_skybox(&sky);

@@ -4,6 +4,7 @@ pub(super) mod dew;
 mod ecology;
 mod pump;
 mod works;
+mod crew;
 use common::{
     orun::{
         self, Command, Intent, Outcome, PLANK_ID, Profile, Receipt, SLUICE_ID, Snapshot, TREE_ID,
@@ -19,6 +20,30 @@ use vek::Vec2;
 use world::orun::{arch, terrace, water};
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
+// Only outcomes with a durable room decision belong here. Preflight
+// refusals such as an occupied target may be retried after moving.
+const RECEIPTS: &[(&str, Outcome)] = &[
+    ("ordered", Outcome::Ordered),
+    ("felled", Outcome::Felled),
+    ("opened", Outcome::Opened),
+    ("closed", Outcome::Closed),
+    ("stale", Outcome::Stale),
+    ("filled", Outcome::Filled),
+    ("watered", Outcome::Watered),
+    ("excavated", Outcome::Excavated),
+    ("packed", Outcome::Packed),
+    ("founded", Outcome::Founded),
+    ("decked", Outcome::Decked),
+    ("reclaimed", Outcome::Reclaimed),
+    ("need_fill", Outcome::NeedFill),
+    ("dug", Outcome::Dug),
+    ("backfilled", Outcome::Backfilled),
+    ("spilled", Outcome::Spilled),
+    ("fitted", Outcome::Fitted),
+    ("salvaged", Outcome::Salvaged),
+    ("need_timber", Outcome::NeedTimber),
+];
+
 pub struct Ledger {
     db: Client,
     id: String,
@@ -50,7 +75,7 @@ fn snapshot(db: &mut impl GenericClient, id: &str) -> Result<Snapshot> {
       EXISTS(SELECT FROM orun_plank WHERE campaign=$1),
       j.carried, j.watered, j.spilled,
       COALESCE((SELECT openings FROM orun_gallery WHERE campaign=$1),0),
-      COALESCE((SELECT quantity FROM orun_stock WHERE campaign=$1 AND item='fill'),0)
+      COALESCE((SELECT quantity FROM orun_stock WHERE campaign=$1 AND item='fill'),0),r.yard
       FROM orun_rooms r LEFT JOIN orun_jug j USING (campaign) WHERE campaign=$1",
         &[&id, &TREE_ID],
     )?;
@@ -60,6 +85,7 @@ fn snapshot(db: &mut impl GenericClient, id: &str) -> Result<Snapshot> {
         felled: row.get(2),
         logs: row.get(3),
         fill: row.get(11),
+        yard: crew::read(row.get(12))?,
         diverted: row.get(4),
         crop_flow: row.get(5),
         planked: row.get(6),
@@ -380,6 +406,7 @@ impl Ledger {
         let current: i64 = row.get(0);
         let owner: &str = row.get(1);
         let fitting = matches!(request.intent, Intent::SetPlank { fitted: true });
+        let actor_id = actor;
         let assigned = fitting && self.builder == Some(actor);
         let actor = actor.to_string();
         let key = request.id.to_string();
@@ -400,29 +427,19 @@ impl Ledger {
             } else {
                 ack.replay = true;
                 ack.revision = row.get(1);
-                ack.outcome = match row.get::<_, &str>(2) {
-                    "felled" => Outcome::Felled,
-                    "opened" => Outcome::Opened,
-                    "closed" => Outcome::Closed,
-                    "stale" => Outcome::Stale,
-                    "filled" => Outcome::Filled,
-                    "watered" => Outcome::Watered,
-                    "excavated" => Outcome::Excavated,
-                    "packed" => Outcome::Packed,
-                    "founded" => Outcome::Founded,
-                    "decked" => Outcome::Decked,
-                    "reclaimed" => Outcome::Reclaimed,
-                    "need_fill" => Outcome::NeedFill,
-                    "dug" => Outcome::Dug,
-                    "backfilled" => Outcome::Backfilled,
-                    "spilled" => Outcome::Spilled,
-                    "fitted" => Outcome::Fitted,
-                    "salvaged" => Outcome::Salvaged,
-                    "need_timber" => Outcome::NeedTimber,
-                    _ => return Err("invalid saved receipt".into()),
-                };
+                let result = row.get::<_, &str>(2);
+                ack.outcome = RECEIPTS.iter()
+                    .find_map(|&(name, outcome)| (name == result).then_some(outcome))
+                    .ok_or("invalid saved receipt")?;
             }
-        } else if request.intent != Intent::FellOrchardTree && actor != owner && !assigned {
+        } else if matches!(request.intent, Intent::Crew { .. }) {
+            ack.outcome = crew::order(&mut tx, id, actor_id, owner, request, denial, &mut ack)?;
+        } else if matches!(request.intent, Intent::Work(_)) && request.expected != current {
+            ack.outcome = Outcome::Stale;
+        } else if request.intent != Intent::FellOrchardTree && actor != owner && !assigned
+            && !matches!(request.intent, Intent::Work(e)
+                if snapshot(&mut tx,id)?.yard.is_some_and(|y|y.permits(actor_id,e)))
+        {
             ack.outcome = Outcome::HostOnly;
         } else if fitting && self.builder.is_some() && !assigned {
             ack.outcome = Outcome::NeedTimber;
@@ -440,6 +457,10 @@ impl Ledger {
             let transfer = reserve.change(request.intent);
             let mut bill = (0, 0);
             let change = match request.intent {
+                Intent::Work(e) if previous.yard.is_some_and(|y| y.held(e.pos)) => {
+                    ack.outcome = Outcome::Stale;
+                    None
+                },
                 Intent::Work(edit) if request.expected == current => {
                     let (result, delta) = works::price(&mut tx, id, edit, previous, self.builder.is_some())?;
                     bill = delta;
@@ -497,8 +518,12 @@ impl Ledger {
                 let transfer_chunk;
                 let renewed_chunks;
                 let chunks = match request.intent {
+                    Intent::Crew { .. } => unreachable!(),
                     Intent::Work(edit) => {
                         works::commit(&mut tx, id, edit, ack.revision, bill)?;
+                        if actor != owner {
+                            crew::spend(&mut tx, id, previous, actor_id, edit)?;
+                        }
                         transfer_chunk = [edit.pos.xy().wpos_to_cpos()];
                         &transfer_chunk[..]
                     },
@@ -615,27 +640,12 @@ impl Ledger {
                     &[id, &ack.revision, &xs, &ys],
                 )?;
             }
-            let result = match ack.outcome {
-                Outcome::Felled => "felled",
-                Outcome::Opened => "opened",
-                Outcome::Closed => "closed",
-                Outcome::Stale => "stale",
-                Outcome::Filled => "filled",
-                Outcome::Spilled => "spilled",
-                Outcome::Watered => "watered",
-                Outcome::Excavated => "excavated",
-                Outcome::Packed => "packed",
-                Outcome::Founded => "founded",
-                Outcome::Decked => "decked",
-                Outcome::Reclaimed => "reclaimed",
-                Outcome::NeedFill => "need_fill",
-                Outcome::Dug => "dug",
-                Outcome::Backfilled => "backfilled",
-                Outcome::Fitted => "fitted",
-                Outcome::Salvaged => "salvaged",
-                Outcome::NeedTimber => "need_timber",
-                _ => return Err("invalid durable outcome".into()),
-            };
+        }
+        // Persist the loser of a same-revision race too. A reconnect must
+        // replay the original decision, even if the budget has since changed.
+        if !ack.replay
+            && let Some((result, _)) = RECEIPTS.iter().find(|(_, outcome)| *outcome == ack.outcome)
+        {
             tx.execute(
                 "INSERT INTO orun_receipts(campaign,actor,command_id,digest,revision,result)
                 VALUES($1,$2,$3,$4,$5,$6)",

@@ -20,6 +20,10 @@ pub(super) fn label(feedback: Feedback) -> &'static str {
 
 fn outcome(result: Outcome, replay: bool) -> &'static str {
     match result {
+        Outcome::Ordered => "orun-crew-done",
+        Outcome::OutsideYard => "orun-crew-limits",
+        Outcome::Reserved => "orun-crew-reserved",
+        Outcome::NoApproach => "orun-crew-path",
         Outcome::Protected => "orun-chalk-protected",
         Outcome::WorkOccupied => "orun-chalk-occupied",
         Outcome::Bearing => "orun-chalk-bearing",
@@ -337,6 +341,7 @@ pub(super) fn work_card(
     ui: &mut UiCell<'_>, ids: &super::Ids, fonts: &super::Fonts, i18n: &i18n::Localization,
     room: common::orun::Snapshot, tile: common::orun::work::Tile,
     preview: Option<(common::orun::work::Edit, Result<(), Outcome>)>,
+    crew_hint: &'static str,
     feedback: Option<Feedback>, key: impl Fn(super::GameInput) -> String,
 ) {
     use common::orun::{local, work::Tile};
@@ -374,8 +379,39 @@ pub(super) fn work_card(
             i18n.get_msg_ctx(label(f), &i18n::fluent_args! {"seconds" => seconds}).to_string(),
         _ => i18n.get_msg(label(f)).to_string(),
     }).unwrap_or_default();
-    let h = if reply.is_empty() { 104. } else { 126. };
-    Rectangle::fill([390., h]).rgba(0.96, 0.92, 0.81, 0.98)
+    let args = i18n::fluent_args! {
+        "order" => key(GameInput::Interact), "sneak" => key(GameInput::Sneak)
+    };
+    let hint = i18n.get_msg_ctx(crew_hint, &args);
+    let site = room.yard.map(|y| {
+        use common::orun::crew::Pause;
+        let p = local(y.source.xy());
+        let dst = local(y.job.map_or(y.feet, |j| j.target).xy());
+        let status = match y.job {
+            Some(j) => match j.pause {
+                Some(Pause::Unloaded) => "orun-crew-unloaded",
+                Some(Pause::Obstacle) => "orun-crew-path",
+                Some(Pause::Occupied) => "orun-crew-occupied",
+                Some(Pause::Permission) => "orun-crew-permission",
+                Some(Pause::Bearing) => "orun-chalk-bearing",
+                None if !j.carrying => "orun-crew-fetch",
+                None if j.taps>0 => "orun-crew-tap",
+                None => "orun-crew-carry",
+            },
+            None if y.grant.is_some() => "orun-crew-allowance",
+            None => "orun-crew-ready",
+        };
+        let args = i18n::fluent_args! {
+            "x" => p.x, "y" => p.y, "east" => dst.x, "south" => dst.y,
+            "taps" => i32::from(y.job.map_or(0, |j|j.taps)),
+            "foot" => i32::from(y.grant.is_some_and(|g|g.footing)),
+            "deck" => i32::from(y.grant.is_some_and(|g|g.deck))
+        };
+        i18n.get_msg_ctx(status, &args).to_string()
+    }).unwrap_or_default();
+    let end = if site.is_empty() {123.} else {145.};
+    let h = end + if reply.is_empty() { 0. } else { 22. };
+    Rectangle::fill([452., h]).rgba(0.96, 0.92, 0.81, 0.98)
         .mid_top_with_margin_on(ui.window, 24.).set(ids.orchard_paper, ui);
     Rectangle::fill([5., h]).color(accent).top_left_of(ids.orchard_paper)
         .graphics_for(ids.orchard_paper).set(ids.orchard_tab, ui);
@@ -384,7 +420,9 @@ pub(super) fn work_card(
         (ids.orchard_route, stock.as_ref(), 31., 14, ink),
         (ids.orchard_water, &target, 53., 14, accent),
         (ids.orchard_prompt, controls.as_ref(), 76., 13, ink),
-        (ids.orchard_feedback, &reply, 98., 13, ink),
+        (ids.pump_action, hint.as_ref(), 98., 14, ink),
+        (ids.pump_reading, &site, 120., 14, Color::Rgba(0.03,0.38,0.33,1.)),
+        (ids.orchard_feedback, &reply, end - 3., 13, ink),
     ] {
         Text::new(line).font_id(fonts.cyri.conrod_id).font_size(fonts.cyri.scale(size))
             .color(color).top_left_with_margins_on(ids.orchard_paper, y, 16.)

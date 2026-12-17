@@ -2905,7 +2905,12 @@ impl Client {
                 self.orun_sync.install(checks)?;
             },
             ServerGeneral::OrunWork(patch) => self.orun_sync.install_work(patch)?,
-            ServerGeneral::Orun(update) => self.receive_orun(update),
+            ServerGeneral::Orun(update) => {
+                if update.state.yard.is_some_and(|y| !y.valid()) {
+                    return Err(Error::OrunMismatch);
+                }
+                self.receive_orun(update);
+            },
             ServerGeneral::OrunDewReceipt(reply) => self.receive_carrier_reply(reply),
             ServerGeneral::OrunDew(dew) => {
                 let registry = common_net::msg::orun::species::registry().map_err(|_| Error::OrunMismatch)?;

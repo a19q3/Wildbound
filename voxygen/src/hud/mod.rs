@@ -1574,6 +1574,7 @@ impl Hud {
                         .map(|key| key.display_string()).unwrap_or_default();
                     orun::work_card(ui_widgets, &self.ids, &self.fonts, i18n, stock, tile,
                         self.chalk_target.map(|edit| (edit, client.work_preview(edit))),
+                        client.crew_control(tile, self.chalk_target).0,
                         client.orun_feedback(), binding);
                 } else if !self.show.map && !self.show.bag
                     && let Some(card) = client.nursery_card(self.trays)
@@ -1822,7 +1823,7 @@ impl Hud {
                         })
                     } else if !stock.felled && client.at_orchard() {
                         Some("orun-chop")
-                    } else if client.orun_is_host {
+                    } else if client.crew_member() {
                         Some("orun-chalk-hint")
                     } else {
                         None

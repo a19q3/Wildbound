@@ -655,6 +655,7 @@ mod tests {
     #[test]
     fn a_full_jug_cannot_be_spent_by_the_carrier() {
         let mut s = Snapshot {
+            yard: None,
             epoch: 1,
             revision: 0,
             felled: true,
@@ -695,6 +696,7 @@ mod tests {
         use common::{consts::DAY_LENGTH_DEFAULT, resources::TimeOfDay};
         let owner = Uuid::new_v4();
         let mut s = Snapshot {
+            yard: None,
             epoch: 1,
             revision: 0,
             felled: false,

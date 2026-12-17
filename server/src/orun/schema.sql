@@ -18,6 +18,8 @@ ALTER TABLE orun_rooms ADD COLUMN IF NOT EXISTS publisher text;
 -- Retain the last active beat across a host restart. The stage changes
 -- and its matching room event commit in the same transaction.
 ALTER TABLE orun_rooms
+    ADD COLUMN IF NOT EXISTS yard text,
+    ADD COLUMN IF NOT EXISTS wedge_id text,
     ADD COLUMN IF NOT EXISTS habitat text,
     ADD COLUMN IF NOT EXISTS dew text,
     ADD COLUMN IF NOT EXISTS carrier_manifest bytea,
@@ -60,7 +62,7 @@ CREATE TABLE IF NOT EXISTS orun_receipts (
     command_id text NOT NULL,
     digest bytea NOT NULL,
     revision bigint NOT NULL,
-    result text NOT NULL CHECK (result IN ('felled','stale','opened','closed','fitted','salvaged','need_timber','filled','spilled','watered','dug','backfilled','excavated','packed','founded','decked','reclaimed','need_fill')),
+    result text NOT NULL CHECK (result IN ('felled','stale','opened','closed','fitted','salvaged','need_timber','filled','spilled','watered','dug','backfilled','excavated','packed','founded','decked','reclaimed','need_fill','ordered')),
     PRIMARY KEY (campaign, actor, command_id)
 );
 
@@ -68,9 +70,9 @@ CREATE TABLE IF NOT EXISTS orun_receipts (
 DO $$ BEGIN
     IF EXISTS (SELECT FROM pg_constraint WHERE conrelid='orun_receipts'::regclass
           AND conname='orun_receipts_result_check'
-          AND position('excavated' in pg_get_constraintdef(oid))=0) THEN
+          AND position('ordered' in pg_get_constraintdef(oid))=0) THEN
         ALTER TABLE orun_receipts DROP CONSTRAINT orun_receipts_result_check,
-            ADD CONSTRAINT orun_receipts_result_check CHECK (result IN ('felled','stale','opened','closed','fitted','salvaged','need_timber','filled','spilled','watered','dug','backfilled','excavated','packed','founded','decked','reclaimed','need_fill'));
+            ADD CONSTRAINT orun_receipts_result_check CHECK (result IN ('felled','stale','opened','closed','fitted','salvaged','need_timber','filled','spilled','watered','dug','backfilled','excavated','packed','founded','decked','reclaimed','need_fill','ordered'));
     END IF;
 END $$;
 
@@ -178,3 +180,23 @@ CREATE TABLE IF NOT EXISTS orun_births (
     FOREIGN KEY (campaign,job) REFERENCES orun_incubations,
     FOREIGN KEY (campaign,revision) REFERENCES orun_edits
 );
+
+-- A work order has one prepayment and one terminal ledger entry. Its
+-- pickup moves the same material into cargo held by the worker.
+CREATE TABLE IF NOT EXISTS orun_braces (
+    campaign text NOT NULL REFERENCES orun_rooms,
+    unit text NOT NULL,
+    worker text NOT NULL,
+    ordered bigint NOT NULL,
+    picked_up boolean NOT NULL DEFAULT false,
+    settled bigint,
+    installed boolean,
+    PRIMARY KEY (campaign,unit),
+    UNIQUE (campaign,ordered),
+    UNIQUE (campaign,settled),
+    FOREIGN KEY (campaign,ordered) REFERENCES orun_edits,
+    FOREIGN KEY (campaign,settled) REFERENCES orun_edits,
+    CHECK ((settled IS NULL) = (installed IS NULL)),
+    CHECK (installed IS NOT TRUE OR picked_up)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS orun_active_brace ON orun_braces (campaign) WHERE settled IS NULL;

@@ -2,6 +2,7 @@
 //! happen on the game thread. PostgreSQL never runs on a simulation thread.
 mod carry;
 mod checks;
+mod crew;
 mod works;
 #[cfg(test)] mod crossing;
 mod irrigation;
@@ -88,6 +89,8 @@ struct Session {
     pump: Pulse,
     dew: Option<Dew>,
     dew_dt: Duration,
+    crew_time: Duration,
+    crew_pending: bool,
     nearest_carrier: Option<f32>,
     phase: Option<Phase>,
     published: bool,
@@ -134,6 +137,8 @@ impl Session {
             pump: Pulse::default(),
             dew: None,
             dew_dt: Duration::ZERO,
+            crew_time: Duration::ZERO,
+            crew_pending: false,
             nearest_carrier: None,
             phase: None,
             published: false,
@@ -437,7 +442,14 @@ impl Room {
         let Some(r) = &mut self.0 else { return };
         if !r.live() {
             r.dew_dt = Duration::ZERO;
+            r.crew_time = Duration::ZERO;
             return;
+        }
+        if r.state.yard.is_some_and(|y| y.job.is_some()) {
+            r.crew_time = (r.crew_time + dt.min(Duration::from_millis(200)))
+                .min(Duration::from_millis(orun::crew::STEP_MS));
+        } else {
+            r.crew_time = Duration::ZERO;
         }
         r.dew_dt = (r.dew_dt + dt).min(Duration::from_millis(200));
         // A warm reconnect can retain both the epoch and a distant wake
@@ -598,10 +610,16 @@ impl Room {
             Intent::Spill => return reject(Outcome::Unavailable),
             // Replays must reach the saved receipt even after the grant is spent.
             Intent::SetPlank { fitted: true } => orun::plank_rim(),
+            Intent::Work(edit) => edit.target(),
+            Intent::Crew { order, .. } => match order {
+                orun::crew::Order::Pitch(p) | orun::crew::Order::Brace(p) =>
+                    orun::crew::centre(p) + Vec3::unit_z() * 0.5,
+                orun::crew::Order::Pack => r.state.yard.map_or(eye, |y| orun::crew::centre(y.source)),
+                _ => eye,
+            },
             _ if actor != r.host => {
                 return reject(Outcome::HostOnly);
             },
-            Intent::Work(edit) => edit.target(),
             Intent::DrawWater => orun::jug::pool(),
             Intent::WaterHerbs if r.crossing.pending() => return reject(Outcome::Busy),
             Intent::WaterHerbs => orun::jug::bed(),
@@ -619,6 +637,10 @@ impl Room {
             Some(Outcome::OutOfReach)
         } else {
             match request.intent {
+                Intent::Crew { epoch, order } =>
+                    r.order_denial(actor, epoch, order, terrain, position, keepers),
+                Intent::Work(e) if actor != r.host && !r.state.yard.is_some_and(|y|y.permits(actor,e)) =>
+                    Some(Outcome::HostOnly),
                 Intent::Work(_) if request.expected != r.state.revision => Some(Outcome::Stale),
                 Intent::Work(edit) => r.work_denial(edit, terrain, position, keepers),
                 Intent::DrawWater | Intent::WaterHerbs
@@ -697,6 +719,18 @@ impl Room {
         }
         loop {
             match r.done.get_mut().try_recv() {
+                Ok(Completion::Step(result)) => {
+                    r.crew_pending = false;
+                    if let Some((snapshot, installed)) = result && snapshot.epoch == r.state.epoch {
+                        if let Some(edit) = installed {
+                            r.put_work(edit, snapshot.revision, Some(state));
+                        }
+                        if snapshot.revision == r.state.revision {
+                            r.state.yard = snapshot.yard;
+                        }
+                        r.project(snapshot, state, tick);
+                    }
+                },
                 Ok(Completion::Talk(entity,actor,reply,changed)) => {
                     if let Some((snapshot,dew)) = changed && snapshot.epoch == r.state.epoch {
                         r.project(snapshot,state,tick);
@@ -725,6 +759,7 @@ impl Room {
                     }
                 },
                 Ok(Completion::Unavailable) => {
+                    r.crew_pending = false;
                     r.dew = None;
                     r.builder = None;
                     r.phase = None;
@@ -904,6 +939,11 @@ impl Room {
             || world::orun_nursery::blind().all(|(p,b)| terrain.get(p).ok() == Some(&b));
         r.published = shade_ready && work_ready && arch_ready && gallery_ready && !r.terrace_dirty && !r.water_dirty
             && !r.plate_dirty && !(loaded && r.dirty);
+        if r.state.yard.is_some_and(|y|y.job.is_some()) && r.crew_time >= Duration::from_millis(orun::crew::STEP_MS) {
+            let (feet, actors): (Vec<_>, Vec<_>) = (&clients, &presences, &positions, &players)
+                .join().map(|(_, _, p, player)| (p.0, player.uuid())).unzip();
+            r.advance_crew(&terrain, &feet, &actors);
+        }
         let mut keeper = None;
         let status = r.status(Instant::now());
         r.nearest_carrier = r.dew.and_then(|dew| {

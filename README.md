@@ -13,6 +13,7 @@ python3 -B wildbound/features.py
 ./wildbound/play walk
 ./wildbound/play ecology
 python3 -B wildbound/foundry/dewgullet.py --check
+python3 -B wildbound/foundry/wedgeknuckle.py --check
 python3 wildbound/foundry/arch.py --check
 python3 -B wildbound/foundry/terrace.py --check
 cargo test --locked -p wildbound-client --lib
@@ -96,9 +97,11 @@ At D, face the ochre rock west of the sluice and press Interact on individual bl
 
 As the host, press **Z** to take out the chalk. Aim at the ground and left-click to dig, right-click to cycle tools, or middle-click to sample a material. The chalk marks the working face and shows the shared supply. Press **Z** again to put it away. See [free construction](wildbound/Orun.md#free-construction) for a short route, controls and a restart test.
 
+With the chalk out, the host can press **E** on open ground in dig mode to call Wedgeknuckle. Switch to footing and press **E** at the destination to send it with two loads of soil. Left-click still builds by hand. The host can share a small work site with one invited visitor. See [Building together](wildbound/Orun.md#building-together) for permissions, cancellation and the two-client replay.
+
 ### Room compatibility
 
-Build both ends for room protocol 16. It adds the nursery, family poses and care receipts to the construction protocol. Existing version 6 campaigns keep their terrain, soil, animals and pending actions. On first open the room records the garden encounter and one starter pod. The exchange, plugin and site-price messages remain removed. Old keyboard and controller settings discard the retired trade binding. RTSim clears retired jobs when restoring named saves. Group invitations, equipment, crafting, NPC conversations and the campaign ledger remain available. The server CLI accepts a permanent player UUID for admin changes.
+Build both ends for room protocol 17. It adds the work site, crew orders and progress to the family and construction messages. Existing version 6 campaigns keep their terrain, soil, animals and pending actions. On first open the room records the garden encounter and one starter pod. The exchange, plugin and site-price messages remain removed. Old keyboard and controller settings discard the retired trade binding. RTSim clears retired jobs when restoring named saves. Group invitations, equipment, crafting, NPC conversations and the campaign ledger remain available. The server CLI accepts a permanent player UUID for admin changes.
 
 The world profile is chosen before generation. Orun retains the native site index, routes and resource inputs. It skips the economic history that creates orders and deliveries, and loads ordinary NPC equipment without a trader stock generator. Existing background actors and their routes remain in RTSim. The native reference example checks that its own economic simulation still advances.
 

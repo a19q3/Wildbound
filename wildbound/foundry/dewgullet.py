@@ -2,10 +2,9 @@
 Each VOX model is a rigid part, ordered as in scene/dewgullet.rs.
 """
 from pathlib import Path
-from struct import pack
 from math import sin, pi
 import sys
-from arch import chunk
+from figure import encode
 
 DEST = Path(__file__).resolve().parents[2] / "assets/voxygen/voxel/orun"
 PAINT = {
@@ -115,31 +114,11 @@ def paint(x,y,z):
         if r<edge and (r>edge-.049 or z<.582):
             yield 14,"pine" if .633<z<.69 else "bowl" if z<.71 else "cream"
 
-def encode(grid):
-    paint_ids = {key: i+16 for i,key in enumerate(PAINT)}
-    palette = bytearray(1024)
-    for key,i in paint_ids.items():
-        palette[i*4:i*4+4] = bytes.fromhex(PAINT[key]+"ff")
-    parts = [{} for _ in range(15)]
-    for x in range(grid):
-        for y in range(grid):
-            for z in range(grid):
-                for bone,c in paint((2*x+1)/grid-1,(2*y+1)/grid-1,(2*z+1)/grid):
-                    parts[bone][x,y,z]=paint_ids[c]+1
-    data = chunk(b"PACK", pack("<I",len(parts)))
-    for part in parts:
-        assert part
-        cells=b"".join(bytes((*p,c)) for p,c in part.items())
-        data+=chunk(b"SIZE",pack("<III",grid,grid,grid))
-        data+=chunk(b"XYZI",pack("<I",len(part))+cells)
-    data+=chunk(b"RGBA",palette)
-    return b"VOX "+pack("<I",150)+chunk(b"MAIN",b"",data)
-
 if __name__ == "__main__":
     DEST.mkdir(exist_ok=True)
     for grid in (32,48):
         path=DEST/f"dewgullet{grid}.vox"
-        content=encode(grid)
+        content=encode(grid, paint, PAINT, 15)
         if "--check" in sys.argv:
             if content != path.read_bytes(): raise SystemExit(f"Stale model {path}")
         else: path.write_bytes(content)

@@ -28,6 +28,7 @@ widget_ids! {
         guest_confirm,
         guest_reset,
         guest_work,
+        guest_crew,
         terrain_vd_text,
         terrain_vd_slider,
         terrain_vd_value,
@@ -405,6 +406,24 @@ impl Widget for Networking<'_> {
                     .was_clicked()
             {
                 events.push(OrunVisitor(InviteAction::AssignTread(Some(*id))));
+            }
+            if let Some(yard) = self.client.orun.and_then(|s|s.yard)
+                && let Some((builder, id, label)) = (match (yard.grant, invite) {
+                    (Some(g), _) => Some((None, g.builder, "orun-crew-revoke")),
+                    (None, Invitation::Allowed(id, _)) => Some((Some(*id), *id, "orun-crew-grant")),
+                    _ => None,
+                })
+            {
+                let p = common::orun::local(yard.source.xy());
+                let title = text.get_msg_ctx(label, &i18n::fluent_args! {
+                    "id" => format!("{:08x}", id.as_fields().0), "x" => p.x, "y" => p.y,
+                });
+                if button().w((args.rect.w() - 40.).min(490.))
+                    .down_from(state.ids.guest_help, 52.).label(&title)
+                    .set(state.ids.guest_crew, ui).was_clicked()
+                {
+                    events.push(OrunVisitor(InviteAction::AssignCrew(builder)));
+                }
             }
             if matches!(invite, Invitation::Idle | Invitation::Missing) {
                 Rectangle::fill([300.0, 30.0])

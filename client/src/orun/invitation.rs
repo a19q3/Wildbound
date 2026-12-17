@@ -11,6 +11,7 @@ pub enum InviteAction {
     Search(String),
     Confirm(Uuid),
     AssignTread(Option<Uuid>),
+    AssignCrew(Option<Uuid>),
     Reset,
 }
 
@@ -109,6 +110,11 @@ impl Client {
                         .is_err()
                 {
                     self.orun_invitation = Invitation::Retry;
+                }
+            },
+            InviteAction::AssignCrew(builder) => {
+                if builder.is_none_or(|id| matches!(invitation, Invitation::Allowed(guest, _) if *guest == id)) {
+                    self.order_crew(common::orun::crew::Order::Grant(builder));
                 }
             },
             InviteAction::AssignTread(builder) => {

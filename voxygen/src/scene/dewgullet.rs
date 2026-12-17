@@ -22,6 +22,9 @@ use common_net::msg::orun::{
 };
 use vek::*;
 
+mod builder;
+pub use builder::Builder;
+
 struct Pose {
     pos: Vec3<f32>,
     yaw: f32,
@@ -60,6 +63,10 @@ impl Carrier {
                 else { segment.map_rgb(|rgb| coat(look.palette, rgb)) }
             })
             .collect::<Vec<_>>();
+        Self::from_segments(renderer, parts, grid, definition.id)
+    }
+
+    fn from_segments(renderer: &mut Renderer, parts: Vec<Segment>, grid: u32, species: species::Id) -> Self {
         let mut greedy = FigureModel::make_greedy();
         let mut mesh = Mesh::<TerrainVertex>::new();
         let size = grid as f32;
@@ -83,9 +90,9 @@ impl Carrier {
             &[FigureLocals::default()],
             &[FigureBoneData::default(); 16],
         );
-        tracing::info!(grid, faces = n / 4, "Dewgullet figure");
+        tracing::info!(grid, faces = n / 4, species = %species, "Orun figure");
         Self {
-            species: definition.id,
+            species,
             model: std::sync::Arc::new(model),
             locals,
             pitch: 0.,

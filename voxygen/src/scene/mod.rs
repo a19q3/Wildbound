@@ -128,6 +128,7 @@ pub struct Scene {
     dew_visible: bool,
     colony: dewgullet::Colony,
     family: dewgullet::FamilyFigures,
+    builder: dewgullet::Builder,
     tether_mgr: TetherMgr,
     pub sfx_mgr: SfxMgr,
     pub music_mgr: MusicMgr,
@@ -378,6 +379,7 @@ impl Scene {
             dew_visible: false,
             colony: Default::default(),
             family: Default::default(),
+            builder: Default::default(),
             tether_mgr: TetherMgr::new(renderer),
             sfx_mgr: SfxMgr::default(),
             music_mgr: MusicMgr::new(&calendar),
@@ -940,6 +942,12 @@ impl Scene {
                 )
             })
             .collect::<Vec<_>>();
+        if let Some(y) = scene_data.client.orun.and_then(|s| s.yard) {
+            let p = common::orun::crew::centre(y.feet);
+            if p.distance(viewpoint_pos) < SHADOW_MAX_DIST {
+                shadows.push(Shadow::new(p, 1.1));
+            }
+        }
         if let Some(dew) = scene_data.client.dewgullet()
             && dew.pos.distance(viewpoint_pos) < SHADOW_MAX_DIST
         {
@@ -1113,6 +1121,11 @@ impl Scene {
             self.dew_visible = true;
         }
         self.colony.hide();
+        let yard = scene_data.client.orun.and_then(|s| s.yard).filter(|y| {
+            common::orun::crew::centre(y.feet).distance(self.camera.get_focus_pos()) <= 125.
+                && scene_data.state.get_block(y.feet - Vec3::unit_z()).is_some()
+        });
+        self.builder.update(renderer, yard, scene_data.state.get_time() as f32);
         self.family.update(renderer, scene_data.client.dewgullet().and_then(|d| d.family),
             scene_data.state.get_time() as f32, |p| {
                 p.distance(self.camera.get_focus_pos()) <= 125.
@@ -1607,7 +1620,7 @@ impl Scene {
                     if self.dew_visible && let Some(dew) = &self.dew {
                         dew.shadow(&mut shadow_pass.draw_figure_shadows());
                     }
-                    for animal in self.colony.visible().chain(self.family.visible()) {
+                    for animal in self.colony.visible().chain(self.family.visible()).chain(self.builder.visible()) {
                         animal.shadow(&mut shadow_pass.draw_figure_shadows());
                     }
                     // Render figure directed shadows.
@@ -1663,7 +1676,7 @@ impl Scene {
             if self.dew_visible && let Some(dew) = &self.dew {
                 dew.draw(&mut first_pass.draw_figures());
             }
-            for animal in self.colony.visible().chain(self.family.visible()) {
+            for animal in self.colony.visible().chain(self.family.visible()).chain(self.builder.visible()) {
                 animal.draw(&mut first_pass.draw_figures());
             }
             self.figure_mgr.render(

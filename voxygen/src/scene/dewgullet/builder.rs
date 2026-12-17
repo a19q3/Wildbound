@@ -1,0 +1,151 @@
+//! Display only committed crew steps. The pile stays anchored while cargo
+//! changes parent on pickup, and a paused order never loops the last strike.
+use super::*;
+use common::orun::crew::{STEP_MS, Yard, centre};
+
+#[derive(Default)]
+pub struct Builder {
+    cached: Option<Carrier>,
+    sample: Option<Yard>,
+    from: Vec3<f32>,
+    moved: f32,
+    hit: Option<f32>,
+}
+
+impl Builder {
+    pub fn visible(&self) -> impl Iterator<Item = &Carrier> {
+        self.cached.iter().filter(|_| self.sample.is_some())
+    }
+
+    pub fn update(&mut self, renderer: &mut Renderer, yard: Option<Yard>, time: f32) {
+        let Some(y) = yard else {
+            self.sample = None;
+            self.hit = None;
+            return;
+        };
+        let model = self.cached.get_or_insert_with(|| {
+            let asset = DotVox::load_expect("voxygen.voxel.orun.wedgeknuckle");
+            let vox = asset.read();
+            assert_eq!(vox.0.models.len(), 10);
+            let parts = (0..10)
+                .map(|i| Segment::from_vox_model_index(&vox.0, i, None))
+                .collect();
+            Carrier::from_segments(
+                renderer,
+                parts,
+                48,
+                "wildbound:wedgeknuckle".parse().unwrap(),
+            )
+        });
+        let old = self
+            .sample
+            .replace(y)
+            .filter(|s| s.worker == y.worker && s.source == y.source);
+        let dest = centre(y.feet);
+        if old.is_none_or(|s| s.feet != y.feet) {
+            self.from = old
+                .filter(|s| centre(s.feet).distance(dest) < 1.5)
+                .map_or(dest, |s| centre(s.feet));
+            self.moved = time;
+        }
+        let interval = STEP_MS as f32 * 0.001;
+        let t = ((time - self.moved) / interval).clamp(0., 1.);
+        let delta = dest - self.from;
+        let pos = self.from + delta * t;
+        let stride = if delta != Vec3::zero() && t < 1. {
+            (t * std::f32::consts::TAU).sin()
+        } else {
+            0.
+        };
+        let tap = y.job.filter(|j| j.pause.is_none() && j.taps > 0);
+        if let Some(j) = tap {
+            if old
+                .and_then(|s| s.job)
+                .is_some_and(|prev| prev.id == j.id && prev.taps < j.taps)
+            {
+                self.hit = Some(time);
+            }
+        } else {
+            self.hit = None;
+        }
+        let swing = self.hit.map_or(0., |start| {
+            let u = ((time - start) / interval).clamp(0., 1.);
+            (u * std::f32::consts::PI).sin().powi(2)
+        });
+        let face = if t < 1. && delta != Vec3::zero() {
+            delta
+        } else if let Some(j) = y.job {
+            centre(if j.carrying { j.target } else { y.source }) - pos
+        } else if y.feet != y.source {
+            centre(y.source) - pos
+        } else {
+            Vec3::unit_y()
+        };
+        if face.xy() != Vec2::zero() {
+            model.yaw = (-face.x).atan2(face.y);
+        }
+        let root = Mat4::<f32>::rotation_z(model.yaw);
+        let tr = Mat4::<f32>::translation_3d;
+        let pivot = |at: Vec3<f32>, m: Mat4<f32>| tr(at) * m * tr(-at);
+        let breath = (time * 3.8).sin();
+        let torso =
+            root * tr(Vec3::new(
+                0.,
+                0.,
+                0.012 * breath + 0.044 * stride.abs() - 0.052 * swing,
+            )) * pivot(
+                Vec3::new(0., 0., 0.48),
+                Mat4::rotation_y(0.068 * stride) * Mat4::rotation_x(-0.17 * swing),
+            );
+        let mut bones = [Mat4::scaling_3d(Vec3::broadcast(0.00001)); 16];
+        bones[0] = torso;
+        bones[1] = torso
+            * pivot(
+                Vec3::new(0., 0.1, 0.83),
+                Mat4::rotation_x(0.05 * breath - 0.12 * swing),
+            );
+        if time.rem_euclid(3.89) > 0.12 {
+            bones[7] = bones[1];
+        }
+        for (i, sign) in [-1., 1.].into_iter().enumerate() {
+            let wave = stride * sign;
+            bones[2 + i] = root * tr(Vec3::new(0., 0.15 * wave, 0.134 * wave.max(0.)));
+            let strike = if i == 1 { swing } else { 0. };
+            bones[4 + i] = torso
+                * tr(Vec3::new(-0.145 * strike, 0.105 * strike, 0.))
+                * pivot(
+                    Vec3::new(sign * 0.42, 0., 0.65),
+                    Mat4::rotation_x(1.15 * strike - 0.23 * wave),
+                );
+        }
+        let pile = tr(centre(y.source) - pos);
+        bones[8] = pile;
+        if let Some(j) = y.job {
+            // A layer of loose spoil marks the striking surface. Only the
+            // committed footing in TerrainGrid can support a deck.
+            if j.taps > 0 {
+                let height = 0.65 + 0.15 * f32::from(j.taps);
+                bones[9] = tr(centre(j.target) - pos) * Mat4::scaling_3d(Vec3::new(1., 1., height));
+            }
+            bones[6] = if j.taps > 0 {
+                Mat4::scaling_3d(Vec3::broadcast(0.00001))
+            } else if j.carrying {
+                torso
+            } else {
+                pile * tr(Vec3::new(0., -0.23, -0.437))
+            };
+        }
+        let scale = Mat4::scaling_3d(Vec3::broadcast(2. / model.grid as f32));
+        let data = bones.map(|m| FigureBoneData::new(m * scale, m.map_cols(Vec4::normalized)));
+        renderer.update_consts(&mut model.locals.0, &[FigureLocals::new(
+            root,
+            Rgb::one(),
+            pos,
+            Vec2::zero(),
+            false,
+            1.,
+            (Vec3::zero(), 0.),
+        )]);
+        renderer.update_consts(&mut model.locals.1, &data);
+    }
+}

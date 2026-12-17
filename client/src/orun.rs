@@ -3,6 +3,7 @@
 //! far from the original target. Only the server can resolve its outcome.
 mod invitation;
 mod care;
+mod crew;
 pub use care::NurseryCard;
 mod terrain;
 use crate::{Client, joyid};
@@ -464,7 +465,14 @@ impl Client {
 
     pub fn work_preview(&self, edit: orun::work::Edit) -> Result<(), Outcome> {
         let room = self.orun.ok_or(Outcome::Unavailable)?;
-        if !self.orun_is_host { return Err(Outcome::HostOnly); }
+        if !self.orun_is_host {
+            let Some(y) = room.yard else {return Err(Outcome::HostOnly)};
+            if !y.contains(edit.pos) { return Err(Outcome::OutsideYard); }
+            if !self.crew_player().is_some_and(|id| y.permits(id, edit)) {
+                return Err(Outcome::HostOnly);
+            }
+        }
+        if room.yard.is_some_and(|y| y.held(edit.pos)) { return Err(Outcome::Reserved); }
         if !matches!(self.orun_feedback(), None | Some(Feedback::Result(_))) {
             return Err(Outcome::Busy);
         }

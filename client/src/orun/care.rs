@@ -159,6 +159,7 @@ mod tests {
             child: None,
         };
         let room = Snapshot {
+            yard: None,
             epoch: 1,
             revision: 10,
             felled: true,

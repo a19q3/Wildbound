@@ -1,6 +1,7 @@
 //! A post-admission exercise. Two native transports talk to the same room
 //! worker through the game and terrain streams. There is no login endpoint
 //! in this test.
+mod crew;
 use super::{Client, Room, district, ledger::Result};
 use common::{
     ViewDistances,
@@ -1289,6 +1290,8 @@ fn free_work_across_native_chunks_reopens_and_salvages_once() -> Result<()> {
     let first = work(1, 383, 23, Cut);
     b.send(first);
     b.submit(&state, &room);
+    replies(&mut room, &state, 8, first.id);
+    room.publish(&state, 8);
     while b.receipts.is_empty() {
         b.next();
     }
