@@ -168,12 +168,13 @@ impl World {
         report_stage: &(dyn Fn(WorldGenerateStage) + Send + Sync),
     ) -> std::io::Result<(Self, IndexOwned)> {
         threadpool.install(|| {
-            let index = Index::new(common::orun::SEED);
+            let seeds = sim::ancient::family::CAMPAIGN.seeds;
+            let index = Index::new(seeds.ecology);
             let mut sim = sim::ancient::Plan::campaign(dir, threadpool, &|stage| {
                 report_stage(WorldGenerateStage::WorldSimGenerate(stage))
             })?;
             sim.calendar = calendar;
-            Ok(Self::populate(WorldProfile::Orun, common::orun::SETTLEMENT_SEED, index, sim, report_stage))
+            Ok(Self::populate(WorldProfile::Orun, seeds.settlement, index, sim, report_stage))
         })
     }
 

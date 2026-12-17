@@ -9,7 +9,7 @@ use std::{collections::VecDeque, io};
 use vek::Vec2;
 
 pub const DISTRICT: usize = 16;
-const VERSION: u32 = 1;
+pub(super) const VERSION: u32 = 1;
 
 fn invalid(message: &'static str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message)

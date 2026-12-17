@@ -1,13 +1,14 @@
 //! An ordered cross chooses which survey contributes the dominant spine
 //! and which contributes the shell. No save, site or overlay is a parent.
 use super::{Body, IRIA, ORUN, Shell, Specimen, Spine};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 pub const REVISION: u32 = 1;
 type Id = [u8; 16];
 
-#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Seeds {
     pub terrain: u32,
     pub climate: u32,
@@ -52,12 +53,7 @@ impl Specimen {
 
     pub fn seeds(self) -> Seeds {
         match self {
-            Self::Orun | Self::Iria | Self::Juvenile => Seeds {
-                terrain: common::orun::TERRAIN_SEED,
-                climate: common::orun::CLIMATE_SEED,
-                ecology: common::orun::SEED,
-                settlement: common::orun::SETTLEMENT_SEED,
-            },
+            Self::Orun | Self::Iria | Self::Juvenile => super::CAMPAIGN.seeds,
             Self::Control(_) | Self::Born(_) => {
                 let fields = draw(b"fields", &self.id());
                 Seeds {
@@ -81,6 +77,10 @@ impl Specimen {
     /// A birth number is local to the same ordered pair. Repeating an event
     /// reproduces the identity, linked traits and all four field seeds.
     pub fn cross(self, shell_parent: Self, birth: u64) -> Option<Self> {
+        self.inherit(shell_parent, birth, self.body(), shell_parent.body())
+    }
+
+    fn inherit(self, shell_parent: Self, birth: u64, a: Body, b: Body) -> Option<Self> {
         let parents = [self.id(), shell_parent.id()];
         if parents[0] == parents[1] {
             return None;
@@ -96,8 +96,6 @@ impl Specimen {
         let blend = |a: f64, b: f64, t: f64| a + (b - a) * t;
         let s = 0.04 + 0.18 * weight(0);
         let p = 0.04 + 0.18 * weight(1);
-        let a = self.body();
-        let b = shell_parent.body();
         let spine = Spine {
             length: blend(a.spine.length, b.spine.length, s),
             bend: blend(a.spine.bend, b.spine.bend, s),
@@ -162,6 +160,107 @@ impl Specimen {
     }
 }
 
+// Only immutable generation inputs travel with a birth. The saved body is
+// authoritative for its own traits. The caller supplies the expected family
+// and birth number so replacing a record with a sibling still fails.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Identity {
+    revision: u32,
+    id: Id,
+    parents: Option<[Id; 2]>,
+    birth: Option<u64>,
+    body: Body,
+    moisture: f32,
+    seeds: Seeds,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Archive {
+    identity: Identity,
+    relief: [u8; 32],
+    binding: Option<Binding>,
+}
+
+#[derive(Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+struct Binding {
+    generator: u32,
+    drainage: u32,
+    checksum: [u8; 32],
+}
+
+impl Binding {
+    fn new(identity: &serde_json::Value, relief: [u8; 32]) -> std::io::Result<Self> {
+        let generator = super::super::REVISION;
+        let drainage = super::super::drainage::VERSION;
+        let data = serde_json::to_vec(&(generator, drainage, identity, relief))?;
+        Ok(Self {
+            generator,
+            drainage,
+            checksum: draw(b"body-record", &data),
+        })
+    }
+}
+
+impl Specimen {
+    /// Keep the original human-readable body.json layout. Bind its exact
+    /// numeric inputs and source relief to both deterministic passes.
+    pub fn archive(self, relief: [u8; 32]) -> std::io::Result<Vec<u8>> {
+        let identity = self.record();
+        let binding = Binding::new(&identity, relief)?;
+        Ok(serde_json::to_vec_pretty(&serde_json::json!({
+            "identity":identity, "relief":relief, "binding":binding
+        }))?)
+    }
+
+    pub fn reopen(self, data: &[u8]) -> std::io::Result<(Self, [u8; 32])> {
+        let invalid =
+            || std::io::Error::new(std::io::ErrorKind::InvalidData, "incompatible body record");
+        let Archive {
+            identity,
+            relief,
+            binding,
+        } = serde_json::from_slice(data)?;
+        if identity.revision != REVISION
+            || identity.id != self.id()
+            || identity.parents != self.parents()
+            || identity.seeds != self.seeds()
+            || !identity.body.valid()
+            || !(-1.0..=1.0).contains(&identity.moisture)
+        {
+            return Err(invalid());
+        }
+        let restored = match self {
+            Self::Born(child) if identity.birth == Some(child.birth) => Self::Born(Child {
+                body: identity.body,
+                moisture: identity.moisture,
+                ..child
+            }),
+            Self::Born(_) => return Err(invalid()),
+            _ if identity.birth.is_none() => self,
+            _ => return Err(invalid()),
+        };
+        if let Some(binding) = binding {
+            if identity.body != restored.body()
+                || identity.moisture != restored.moisture()
+                || binding != Binding::new(&restored.record(), relief)?
+            {
+                return Err(invalid());
+            }
+        } else {
+            // Unbound v1 studies require their exact original provenance.
+            // Never silently re-sign or overwrite an older study.
+            let old = serde_json::json!({"identity":self.record(),"relief":relief});
+            if data != serde_json::to_vec_pretty(&old)? {
+                return Err(invalid());
+            }
+        }
+        Ok((restored, relief))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -194,6 +293,106 @@ mod tests {
             assert_eq!(next.parents().unwrap()[0], c.id());
             assert_ne!(next.body().spine, body.spine);
         }
+    }
+
+    #[test]
+    fn saved_child_outlives_a_parent_template_change() {
+        use crate::sim::ancient::drainage::{DISTRICT, Drainage};
+        let pool = rayon::ThreadPoolBuilder::new()
+            .num_threads(8)
+            .build()
+            .unwrap();
+        let (a, b) = (Specimen::Orun, Specimen::Iria);
+        let child = a.cross(b, 42).unwrap();
+        let root =
+            std::env::temp_dir().join(format!("wildbound-family-{:016x}", rand::random::<u64>()));
+        fs::create_dir(&root).unwrap();
+        let dir = root.join("child");
+        let (original, pin) = child.plan().fresh(&pool, &dir).unwrap();
+        let json = child.archive(pin).unwrap();
+        fs::write(dir.join("body.json"), &json).unwrap();
+
+        // A new parental template changes one plate parameter. District
+        // (6,8) crosses the western ribs just off the equatorial spine.
+        let mut template = b.body();
+        template.shell.ribs += 4.;
+        let revised = a.inherit(b, 42, a.body(), template).unwrap();
+        assert_eq!(child.seeds(), revised.seeds());
+        assert_eq!(child.id(), revised.id());
+        let mut control = revised.body();
+        assert_ne!(control.shell.ribs, child.body().shell.ribs);
+        control.shell.ribs = child.body().shell.ribs;
+        assert_eq!(control, child.body());
+        let (changed, _) = revised.plan().fresh(&pool, &root.join("variant")).unwrap();
+        let bytes = fs::read(dir.join("body.json")).unwrap();
+        let (frozen, relief) = revised.reopen(&bytes).unwrap();
+        assert_eq!((frozen, relief), (child, pin));
+        // Regenerate independently, then verify the original native cache.
+        let (again, hash) = frozen.plan().fresh(&pool, &root.join("rebuilt")).unwrap();
+        assert_eq!(pin, hash);
+        let cached = frozen.plan().restore(&pool, &dir, hash).unwrap();
+        let outlets = |sim| Drainage::build(sim).unwrap().outlets().collect::<Vec<_>>();
+        let baseline = outlets(&original);
+        assert_eq!(outlets(&again), baseline);
+        assert_eq!(outlets(&cached), baseline);
+        let district = |sim| {
+            outlets(sim)
+                .into_iter()
+                .filter(|o| o.from.map(|n| n / DISTRICT) == [6, 8])
+                .collect::<Vec<_>>()
+        };
+        let (old, new) = (district(&original), district(&changed));
+        assert_ne!(old, new);
+        let profile = |sim: &crate::sim::WorldSim, key| {
+            let c = sim.get(key).unwrap();
+            (
+                c.alt,
+                c.downhill,
+                c.get_biome(),
+                c.tree_density,
+                c.is_underwater(),
+                c.near_cliffs(),
+            )
+        };
+        let (mut habitat, mut passage) = (0, 0);
+        for y in 0..SIDE {
+            for x in 0..SIDE {
+                let k = vek::Vec2::new(x, y);
+                let initial = profile(&original, k);
+                assert_eq!(initial, profile(&again, k));
+                assert_eq!(initial, profile(&cached, k));
+                if (x / DISTRICT as i32, y / DISTRICT as i32) == (6, 8) {
+                    let v = profile(&changed, k);
+                    habitat += usize::from(initial.2 != v.2);
+                    passage += usize::from((initial.4, initial.5) != (v.4, v.5));
+                }
+            }
+        }
+        println!(
+            "Orun x Iria 42 ribs {} -> {} district (6,8) outlets {} -> {} biome_changes={habitat} \
+             water_or_cliff_changes={passage}",
+            child.body().shell.ribs,
+            revised.body().shell.ribs,
+            old.len(),
+            new.len()
+        );
+        assert!(habitat > 0 && passage > 0);
+        assert!(a.cross(b, 43).unwrap().reopen(&bytes).is_err());
+        for field in ["identity", "binding", "relief"] {
+            let mut v: serde_json::Value = serde_json::from_slice(&json).unwrap();
+            match field {
+                "identity" => v["identity"]["body"]["shell"]["ribs"] = 7.into(),
+                "binding" => v["binding"]["drainage"] = 100.into(),
+                _ => v["relief"][0] = (pin[0] ^ 1).into(),
+            }
+            assert!(
+                child
+                    .reopen(&serde_json::to_vec_pretty(&v).unwrap())
+                    .is_err()
+            );
+        }
+        assert_eq!(fs::read(dir.join("body.json")).unwrap(), bytes);
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

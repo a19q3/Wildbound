@@ -34,7 +34,8 @@ default = ["simd"]
 
 [dependencies]
 sha2 = { workspace = true }
-serde_json = { workspace = true }
+# A saved linked trait must round-trip to the same f64 before erosion.
+serde_json = { workspace = true, features = ["float_roundtrip"] }
 common = { package = "wildbound-common", path = "../common" }
 common_base = { package = "wildbound-common-base", path = "../common/base" }
 common-net = { package = "wildbound-common-net", path = "../common/net" }

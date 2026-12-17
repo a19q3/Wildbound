@@ -3,7 +3,7 @@
 pub mod lineage;
 use super::{GenOpts, Plan, Shape};
 use noise::{NoiseFn, SuperSimplex};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::sync::LazyLock;
 use vek::Vec2;
 
@@ -18,7 +18,8 @@ pub enum Specimen {
     Control(u64),
 }
 
-#[derive(Clone, Copy, PartialEq, Debug, Serialize)]
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Spine {
     length: f64,
     bend: f64,
@@ -26,7 +27,8 @@ struct Spine {
     inlet: bool,
 }
 
-#[derive(Clone, Copy, PartialEq, Debug, Serialize)]
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Shell {
     width: f64,
     ribs: f64,
@@ -35,27 +37,74 @@ struct Shell {
     heat: f64,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Body {
     spine: Spine,
     shell: Shell,
 }
 
+// Calibration of generation revision 1. Old offspring must not rescale
+// their permeability or crest height when a founder template changes.
+const UPLIFT_SCALE: f64 = 0.23;
+const FRACTURE_SCALE: f64 = 0.10;
+
 const ORUN: Body = Body {
     spine: Spine {
         length: 0.88,
         bend: 0.07,
-        uplift: 0.23,
+        uplift: UPLIFT_SCALE,
         inlet: true,
     },
     shell: Shell {
         width: 0.67,
         ribs: 17.,
         strength: 1.,
-        fracture: 0.10,
+        fracture: FRACTURE_SCALE,
         heat: 0.09,
     },
 };
+
+/// The live district keeps its original v6 terrain and authored coordinates.
+/// Neither a room overlay nor a future child is allowed to replace this pin.
+pub(crate) struct Campaign {
+    pub version: u32,
+    pub relief: [u8; 32],
+    pub seeds: lineage::Seeds,
+    pub sites: &'static [(&'static str, vek::Vec3<i32>)],
+    anatomy: Body,
+}
+
+pub(crate) const CAMPAIGN: Campaign = Campaign {
+    version: common::orun::VERSION,
+    relief: common::orun::RELIEF,
+    seeds: lineage::Seeds {
+        terrain: common::orun::TERRAIN_SEED,
+        climate: common::orun::CLIMATE_SEED,
+        ecology: common::orun::SEED,
+        settlement: common::orun::SETTLEMENT_SEED,
+    },
+    sites: &common::orun::SITES,
+    anatomy: ORUN,
+};
+
+impl Campaign {
+    pub(super) fn validate(&self) -> std::io::Result<()> {
+        let mut sites = std::collections::HashSet::new();
+        if !self.anatomy.valid()
+            || self.sites.len() != 7
+            || !self.sites.iter().all(|(name, p)| {
+                !name.is_empty() && common::orun::inside(p.xy()) && sites.insert(p.xy())
+            })
+        {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "invalid Orun definition",
+            ));
+        }
+        Ok(())
+    }
+}
 
 const IRIA: Body = Body {
     spine: Spine {
@@ -89,6 +138,19 @@ fn folded(key: Vec2<i32>, terrain: u32) -> Vec2<f64> {
 }
 
 impl Body {
+    fn valid(self) -> bool {
+        let Self { spine, shell } = self;
+        [spine.length, shell.width]
+            .into_iter()
+            .all(|x| x > 0. && x <= 1.)
+            && (-1.0..=1.0).contains(&spine.bend)
+            && [spine.uplift, shell.strength, shell.fracture, shell.heat]
+                .into_iter()
+                .all(|x| (0.0..=1.0).contains(&x))
+            && (1.0..=64.0).contains(&shell.ribs)
+            && shell.ribs.fract() == 0.
+    }
+
     fn section(self, p: Vec2<f64>) -> (f64, f64, f64) {
         let along = p.y / self.spine.length;
         let x = p.x - self.spine.bend * (along * 3.).sin();
@@ -151,7 +213,7 @@ impl Specimen {
         let Body { spine, shell } = self.body();
         let (_, flank, _) = self.body().section(folded(key, terrain));
         let backbone = (-12. * flank * flank).exp();
-        shell.strength + (1. - shell.strength) * backbone * (spine.uplift / ORUN.spine.uplift)
+        shell.strength + (1. - shell.strength) * backbone * (spine.uplift / UPLIFT_SCALE)
     }
 
     /// Fracture response on the same warped plate boundaries used by relief.
@@ -160,7 +222,7 @@ impl Specimen {
         let body = self.body();
         let (_, _, joint) = body.section(folded(key, self.seeds().terrain));
         let seam = (-150. * joint.min(1. - joint).powi(2)).exp();
-        (seam * body.shell.fracture / ORUN.shell.fracture) as f32
+        (seam * body.shell.fracture / FRACTURE_SCALE) as f32
     }
 
     // Geothermal potential along shell joints. The hotspots influence
@@ -192,7 +254,7 @@ impl Specimen {
 
 pub(super) fn relief(shape: Shape, key: Vec2<i32>, natural: f64, terrain: u32) -> f64 {
     let (side, body) = match shape {
-        Shape::Orun => (1024, ORUN),
+        Shape::Orun => (1024, CAMPAIGN.anatomy),
         Shape::Study(sample) => (SIDE, sample.body()),
         Shape::Long | Shape::Broad => {
             let (width, length, ribs, bend) = if matches!(shape, Shape::Long) {

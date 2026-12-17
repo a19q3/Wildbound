@@ -59,6 +59,10 @@ The offline camera draws the native LOD mesh with the simulation's colour, altit
 
 For independently seeded offspring, `Specimen::cross` takes the spine donor, shell donor and a birth number. Replay that ordered triple to reproduce the same identity. Each offspring receives independent terrain, climate, ecology and settlement seeds. The settlement seed is reserved for later use. The juvenile study places no inherited buildings. The linked trait weights are prototype tuning values. The original matched-seed survey remains available as a control.
 
+New watershed records freeze the child's anatomy and moisture at birth. The record binds those values to the ordered parents, four seeds, generator and drainage versions and relief checksum. Opening a study verifies the expected family and birth number before using the saved traits. Old records still require an exact match to the earlier writer. Neither path imports dam state from a parent or changes the live Orun terrain version.
+
+Run `cargo test --locked -p wildbound-world --lib saved_child_outlives_a_parent_template_change -- --nocapture` for a controlled change to the shell donor’s rib count. It compares district (6, 8) outlets, biomes and water or cliff flags. It also regenerates and reloads all 65,536 cells of the original offspring. Those flags describe terrain. The movement exercise runs on the live Orun profile.
+
 ### Trace a watershed
 
 Run `./wildbound/play watershed 0` and open `target/orun-evidence/watershed/v1-0/index.html`. Change the number to generate a different group. Each offline page compares two independent births from Orun and Iria with an unrelated control. Trace ridges, mark prospective springs and record a guess before revealing the identities. The page can export observations as JSON. Nothing is uploaded. The stored answer is hidden in the interface only.

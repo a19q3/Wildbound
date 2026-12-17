@@ -120,27 +120,17 @@ fn survey(
     pool: &ThreadPool,
     fresh: bool,
 ) -> io::Result<(Value, Vec<bool>)> {
-    let plan = sample.plan();
     let record = path.join("body.json");
     let dam_file = path.join("dam.json");
-    let (sim, hash) = if fresh {
-        let (sim, hash) = plan.fresh(pool, path)?;
-        fs::write(
-            &record,
-            serde_json::to_vec_pretty(&json!({"identity":sample.record(),"relief":hash}))?,
-        )?;
-        (sim, hash)
+    let (sample, sim, hash) = if fresh {
+        let (sim, hash) = sample.plan().fresh(pool, path)?;
+        fs::write(&record, sample.archive(hash)?)?;
+        (sample, sim, hash)
     } else {
-        let saved = fs::read(record)?;
-        let value: Value = serde_json::from_slice(&saved)?;
-        let hash: [u8; 32] = serde_json::from_value(value["relief"].clone())?;
-        // Compare the canonical writer bytes. Parsing floats back through
-        // Value can round a linked trait by one ULP.
-        if saved != serde_json::to_vec_pretty(&json!({"identity":sample.record(),"relief":hash}))? {
-            return Err(invalid("incompatible lineage"));
-        }
-        (plan.restore(pool, path, hash)?, hash)
+        let (frozen, hash) = sample.reopen(&fs::read(record)?)?;
+        (frozen, frozen.plan().restore(pool, path, hash)?, hash)
     };
+    let plan = sample.plan();
     let graph = Drainage::build(&sim)?;
     let gate = select_gate(&graph)?;
     let mut dam = graph.dam(gate.id, gate.units * 3 / 2)?;

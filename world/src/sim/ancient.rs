@@ -32,9 +32,9 @@ pub struct Plan {
 impl Plan {
     pub const ORUN: Self = Self {
         shape: Shape::Orun,
-        terrain: common::orun::TERRAIN_SEED,
-        climate: common::orun::CLIMATE_SEED,
-        ecology: common::orun::SEED,
+        terrain: family::CAMPAIGN.seeds.terrain,
+        climate: family::CAMPAIGN.seeds.climate,
+        ecology: family::CAMPAIGN.seeds.ecology,
     };
 
     pub(super) fn study(&self) -> Option<(family::Specimen, u32)> {
@@ -200,11 +200,12 @@ impl Plan {
         pool: &ThreadPool,
         stage: &(dyn Fn(super::WorldSimStage) + Send + Sync),
     ) -> io::Result<WorldSim> {
+        family::CAMPAIGN.validate()?;
         let plan = Self::ORUN;
-        let target = dir.join(format!("orun-relief-v{}", common::orun::VERSION));
+        let target = dir.join(format!("orun-relief-v{}", family::CAMPAIGN.version));
         if target.try_exists()? {
             let _read = common_base::startup::phase("relief_read");
-            let map = plan.read_cache(&target, common::orun::RELIEF)?;
+            let map = plan.read_cache(&target, family::CAMPAIGN.relief)?;
             drop(_read);
             return Ok(plan.run(pool, FileOpts::Generate(plan.options()), Some(map), stage));
         }
@@ -221,7 +222,7 @@ impl Plan {
         let _publish = common_base::startup::phase("relief_publish");
         let result = (|| {
             let bytes = fs::read(&path)?;
-            if plan.fingerprint(&bytes) != common::orun::RELIEF {
+            if plan.fingerprint(&bytes) != family::CAMPAIGN.relief {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidData,
                     "fresh Orun relief differs from the approved package",

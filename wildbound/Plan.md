@@ -7,7 +7,7 @@ Work on `main` and push each tested increment. Keep the room playable while addi
 | Area | Working path | Boundary |
 | --- | --- | --- |
 | Admission | JoyID and persistent player IDs, embedded and dedicated entry points | Names are optional. Login and payment have separate lifecycles. |
-| Terrain | Seven authored sites and a seeded 2,048 m square district in WorldSim | Related landforms and dam tests run offline. |
+| Terrain | Seven authored sites and a seeded 2,048 m square district in WorldSim | Independent offspring records, landforms and dam tests run offline. |
 | Room | PostgreSQL room lease, edit receipts, reconnect, limited construction delegation | The host controls terrain and the planting bay. Automated peers enter after admission. |
 | Companion | On-foot delivery, failed climb, repair, bonding, irrigation, sleep and surplus storage | One tracked carrier. The day-cycle test scripts player actions. |
 | Ecology | RTSim catchment, six wild individuals, overflow migration and delayed return | Food and shelter use a controlled fixture. The wild group is separate from the companion. |
@@ -15,7 +15,7 @@ Work on `main` and push each tested increment. Keep the room playable while addi
 
 ## Implementation order
 
-1. **Preserve world identity.** Give each Ancient a versioned definition. Bind the campaign to its existing terrain digest and authored coordinates. Freeze offspring anatomy, climatic inputs, generation rules and drainage identity at birth. Reopen without evaluating the current parents. Hold seeds fixed when testing a single inherited change.
+1. **Preserve world identity.** The live Orun definition pins the original relief, seeds and seven sites. New studies preserve offspring anatomy and rainfall inputs across changes to parent templates. Extend those definitions with stable seam, catchment and corridor identifiers before sharing them with live ecology.
 2. **Make settlement consequences persistent.** Carry the pump pulse into local wash, irritation and load. Account for each withdrawal once. Connect work and crop timers to grace and bounded suspension. Keep wild movement paused while suspended. A return should explain the change in the journal.
 3. **Finish the night choice.** Add the night population, a visible work and rest trade-off, shared food, a nursery and inheritance. Track both parents and one hatch deadline. Reuse the current carrier and keep storage and manual watering viable. Extend population rules through seasonal reproduction, competition and then predator pressure.
 4. **Broaden cooperation.** Extend delegated work to terrain and channels across chunk boundaries, then companion defence. Replay edits, claim races, reconnects and host changes using scripted clients. Exercise four players and report frame time, traffic and correction separately from rule timings.
