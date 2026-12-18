@@ -41,6 +41,30 @@ impl Room {
         let station = req.action.station();
         let target = station.pos() + Vec3::unit_z();
         let eye = pos + Vec3::unit_z();
+        if matches!(req.action, Action::FollowInk | Action::ReadInk | Action::EastLatch) {
+            use common_net::msg::orun::voyage::{CENTRE, SHORE_DROP, SHORE_SPAN};
+            // Both approaches must be loaded. A sighting from another flood
+            // teaches the rigging, but cannot stand in for water here today.
+            let block = |q: Vec3<i32>| {
+                if !grid.contains_key_real(q.xy().wpos_to_cpos()) { return None; }
+                grid.get(q).ok().copied()
+            };
+            let deck = orun::SEA + 1;
+            let surface = deck - i32::from(SHORE_DROP);
+            let water = (14..14 + i32::from(SHORE_SPAN)).all(|x| {
+                let q = (CENTRE + Vec2::new(x, 17)).with_z(surface);
+                block(q).is_some_and(|b| b.kind() == common::terrain::BlockKind::Water)
+                    && (1..=2).all(|i| block(q + Vec3::unit_z() * i).is_some_and(|b| b.kind().is_air()))
+            });
+            if !water || (pos.z - station.pos().z).abs() > 0.8
+                || [13, 17].into_iter().any(|x| {
+                    let p = (CENTRE + Vec2::new(x, 17)).with_z(deck);
+                    !block(p).is_some_and(|b| b.is_solid())
+                })
+            {
+                return false;
+            }
+        }
         if let Action::FitDeck(install) = req.action {
             let pier = TreadPlan::pier();
             let walk = r.chart.walk();

@@ -26,6 +26,8 @@ mod builder;
 mod channel;
 mod pollen;
 mod copperfin;
+mod shellscript;
+pub use shellscript::Shellscript;
 pub use copperfin::{Copperfin, Run as FishRun};
 mod terrace;
 mod spring;

@@ -3,7 +3,7 @@
 use super::{CharacterState, Client, ClientGeneral, DewAction, Uuid};
 use common::orun::work::{Edit, Tile};
 use common_net::msg::orun::voyage::{
-    self, Action, Branch, Chart, Intake, Kit, Port, Request, Site, Station, TreadPlan, Walk, Yield,
+    self, Action, Branch, Chart, Intake, Kit, Port, Request, Shore, Site, Station, TreadPlan, Walk, Yield,
 };
 use vek::Vec3;
 
@@ -14,6 +14,7 @@ pub struct VoyageCard {
     pub seconds: i64,
     pub next: i64,
     pub flow: i64,
+    pub trail: i64,
     pub packed: usize,
     pub total: usize,
     pub soil: i64,
@@ -92,6 +93,7 @@ impl VoyageCard {
                 } - now,
             ),
             flow: seconds(chart.latch_until.unwrap_or(now) - now),
+            trail: 0,
             packed: trip.map_or(0, |t| t.crew.iter().filter(|s| s.kit.is_some()).count()),
             total: trip.map_or(0, |t| t.crew.len()),
             soil,
@@ -186,11 +188,20 @@ impl VoyageCard {
             } else {
                 Station::Latch
             };
+            let shore = chart.shore(now);
+            let goal = match shore {
+                Some(Shore::Crossing(_) | Shore::East) if !rescued => Station::East,
+                Some(Shore::Learned) if goal == Station::Latch
+                    && pos.distance(Station::East.pos()) < pos.distance(Station::Latch.pos()) => Station::East,
+                _ => goal,
+            };
             let diff = goal.pos() - pos;
             card.east = diff.x.round() as i32;
             card.north = diff.y.round() as i32;
             card.route = match goal {
                 Station::Nursery => "orun-sail-flow",
+                Station::East if shore == Some(Shore::Learned) => "orun-ink-near",
+                Station::East => "orun-ink-cross",
                 Station::Ferry if !rescued => "orun-sail-closed",
                 Station::Ferry => "orun-sail-safe",
                 _ => "orun-sail-dry",
@@ -222,6 +233,45 @@ impl VoyageCard {
                     _ => {},
                 }
             }
+            if let Some(phase) = shore {
+                match phase {
+                    Shore::West if now + voyage::TRAIL_MS < close => {
+                        if station == Some(Station::Pier) {
+                            card.action = Some(Action::FollowInk);
+                            card.hint = "orun-ink-call";
+                            if !packed { card.notes = "orun-ink-purpose"; }
+                            return Some(card);
+                        }
+                        if !rescued && (!packed || station == Some(Station::East)) {
+                            card.notes = "orun-ink-west";
+                        }
+                    },
+                    Shore::Crossing(elapsed) => {
+                        card.trail = seconds(voyage::TRAIL_MS - elapsed);
+                        card.notes = "orun-ink-moving";
+                    },
+                    Shore::East => {
+                        card.notes = "orun-ink-east";
+                        if station == Some(Station::East) {
+                            card.hint = "orun-ink-read";
+                            card.action = Some(Action::ReadInk);
+                            return Some(card);
+                        }
+                    },
+                    Shore::Learned if !chart.flowing(now) => {
+                        card.notes = "orun-ink-available";
+                        if station == Some(Station::East) {
+                            card.hint = if long { "orun-ink-long" } else { "orun-ink-pull" };
+                            card.action = Some(Action::EastLatch);
+                            return Some(card);
+                        }
+                    },
+                    Shore::Learned if station == Some(Station::East) => {
+                        card.notes = "orun-ink-known";
+                    },
+                    _ => {},
+                }
+            }
             (card.hint, card.action) = match station {
                 Some(Station::Intake) if chart.can_set(now) => {
                     let draw = cistern.is_some_and(|n| n < common::orun::tank::CAPACITY);
@@ -238,13 +288,13 @@ impl VoyageCard {
                     ("orun-sail-fish", action)
                 },
                 Some(Station::Intake) if goal == Station::Latch => ("orun-sail-first", None),
-                Some(Station::Latch) if goal == Station::Latch && long => {
+                Some(Station::Latch) if !chart.flowing(now) && now < close && long => {
                     ("orun-sail-long", Some(Action::Latch))
                 },
-                Some(Station::Latch) if goal == Station::Latch => {
+                Some(Station::Latch) if !chart.flowing(now) && now < close => {
                     ("orun-sail-latch", Some(Action::Latch))
                 },
-                Some(Station::Nursery) if goal == Station::Nursery => {
+                Some(Station::Nursery) if chart.flowing(now) && !rescued && now < close => {
                     ("orun-sail-sample", Some(Action::Sample))
                 },
                 Some(Station::Ferry) if !host && !captain_away => ("orun-sail-captain", None),
@@ -508,6 +558,46 @@ mod tests {
         );
         chart.site = Site::Salvaged;
         assert_eq!(tool(&chart, Station::Pier, 0, 0, true).action, None);
+    }
+
+    #[test]
+    fn a_survey_follows_the_high_water_crossing_without_stealing_the_original_latch() {
+        let who = Uuid::new_v4();
+        let mut c = Chart {
+            port: Port::Pelagos,
+            first_landing: Some(1),
+            passage: Some(Passage {
+                id: who, encounter: 2, opens: 0, packages: [[0; 32], voyage::package()],
+                flooded: true, deck: None, crew: vec![],
+            }),
+            ..Default::default()
+        };
+        let card = |c: &Chart, station: Station, now| VoyageCard::preview(
+            c, now, who, true, false, station.pos(), 0, 0, false, None, false, None,
+        ).unwrap();
+        assert_eq!(card(&c, Station::Pier, 0).action, Some(Action::FollowInk));
+        assert_eq!(card(&c, Station::East, 0).action, None);
+        assert_eq!(card(&c, Station::Pier, voyage::CONTACT - 100).action, None);
+        c.ink = Some(voyage::Ink { voyage: who, encounter: 2, west: who, start_ms: 0, reading: None });
+        assert_eq!(card(&c, Station::East, 4000).trail, 4);
+        assert_eq!(card(&c, Station::East, 7999).action, None);
+        assert_eq!(card(&c, Station::East, 8000).action, Some(Action::ReadInk));
+        assert_eq!(card(&c, Station::Latch, 8000).action, Some(Action::Latch));
+        c.ink.as_mut().unwrap().reading = Some(voyage::Reading {
+            east: who, active_ms: 8000, revision: 123, span: 3, drop: 1,
+        });
+        assert_eq!(card(&c, Station::East, 9000).action, Some(Action::EastLatch));
+        c.latch_until = Some(54000);
+        assert_eq!(card(&c, Station::East, 9000).action, None);
+        assert_eq!(card(&c, Station::Nursery, 9000).action, Some(Action::Sample));
+        assert_eq!(card(&c, Station::East, voyage::CONTACT).action, None);
+        let trip = c.passage.as_mut().unwrap();
+        trip.packages[1] = voyage::ARCHES;
+        assert_eq!(card(&c, Station::East, 54000).action, None);
+        let trip = c.passage.as_mut().unwrap();
+        trip.flooded = false;
+        trip.encounter = 3;
+        assert_eq!(c.intake(), Intake::Exposed);
     }
 
     #[test]

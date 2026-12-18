@@ -528,7 +528,9 @@ fn sockets(count: usize) -> Result<()> {
             (0, LoadDeck(true)),
             (0, Depart),
             (1, FitDeck(true)),
-            (0, Latch),
+            (0, FollowInk),
+            (2, ReadInk),
+            (1, EastLatch),
             (3, Sample),
             (2, FitDeck(false)),
             (0, Return),
@@ -537,6 +539,21 @@ fn sockets(count: usize) -> Result<()> {
         steps.extend([(0, Depart), (0, Latch), (count - 1, Sample), (0, Return)]);
     }
     for (idx, action) in steps {
+        if action == ReadInk {
+            // Follow the same active clock as a live publisher. No sleep or
+            // mock survey. The receivers remain on opposite sides of the gap.
+            let r = room.0.as_mut().unwrap();
+            let (tx, rx) = std::sync::mpsc::sync_channel(1);
+            r.pulse = Instant::now() + Duration::from_millis(voyage::TRAIL_MS as u64 + 500);
+            r.jobs.send(crate::orun::worker::Job::Heartbeat {
+                crew: crew.to_vec(), connection: r.connection, present: Vec::new(), tick: 10, sent: r.pulse,
+            }).unwrap();
+            r.jobs.send(crate::orun::worker::Job::Flush(tx)).unwrap();
+            rx.recv_timeout(Duration::from_secs(5))?;
+            room.drain(&state, 10);
+            state.apply_terrain_changes(|_, _| {});
+            room.publish(&state, 10);
+        }
         let (p, actor) = (&mut peers[idx], crew[idx]);
         let pos = action.station().pos();
         state
@@ -579,6 +596,15 @@ fn sockets(count: usize) -> Result<()> {
                 .unwrap()
                 .is_solid()
         );
+        if matches!(action, FollowInk | ReadInk | EastLatch) {
+            let opposite = if action == FollowInk { Station::East } else { Station::Pier };
+            assert!(!room.voyage(actor, opposite.pos(), &state.terrain(), crew, &[], req));
+            let key = opposite.pos().xy().as_::<i32>().wpos_to_cpos();
+            let far = state.terrain().get_key_arc_real(key).unwrap().clone();
+            assert!(state.remove_chunk(key));
+            assert!(!room.voyage(actor, pos, &state.terrain(), crew, &[], req));
+            state.insert_chunk(key, far);
+        }
         if matches!(action, FitDeck(_)) {
             assert!(!room.voyage(
                 actor,
@@ -666,7 +692,7 @@ fn sockets(count: usize) -> Result<()> {
                     }
                 }
                 if count == 4 {
-                    let bridged = matches!(action, FitDeck(true) | Latch | Sample);
+                    let bridged = matches!(action, FitDeck(true) | FollowInk | ReadInk | EastLatch | Sample);
                     for cell in TreadPlan::cells().into_iter().chain([TreadPlan::pier()]) {
                         assert_eq!(p.view.get(cell).unwrap().is_solid(), bridged);
                     }
@@ -675,6 +701,12 @@ fn sockets(count: usize) -> Result<()> {
         }
     }
     assert!(peers.iter().all(|p| p.chart.filter));
+    if count == 4 {
+        for p in &peers {
+            let ink = p.chart.ink.unwrap();
+            assert_eq!((ink.west, ink.reading.unwrap().east), (crew[0], crew[2]));
+        }
+    }
     if count == 3 {
         for peer in &peers {
             let mark = peer.chart.sounding.unwrap();
@@ -902,7 +934,14 @@ fn the_twin_arch_valve_belongs_to_the_tide_and_the_return_carries_its_effect() -
         db.heartbeat_at(true, 2, flood)?;
         sail(&mut db, &mut s, flood)?;
         assert_eq!(db.chart.intake(), Intake::Hidden);
-        assert!(op(&mut db, &mut s, &crew, host, flood, Latch)?);
+        assert!(op(&mut db, &mut s, &crew, h.guest, flood, FollowInk)?);
+        let flood = flood + Duration::from_millis(voyage::TRAIL_MS as u64);
+        assert!(op(&mut db, &mut s, &crew, host, flood, ReadInk)?);
+        assert!(op(&mut db, &mut s, &crew, h.guest, flood, EastLatch)?);
+        let line = db.chart.ink.unwrap().reading.unwrap();
+        let window = if branch == Fish { 2 * voyage::FLOW } else { voyage::FLOW };
+        assert_eq!(db.chart.latch_until, Some(line.active_ms + window));
+        assert!(!op(&mut db, &mut s, &crew, host, flood, Latch)?);
         assert!(!op(&mut db, &mut s, &crew, host, flood, set)?);
         let later = flood + Duration::from_secs(55);
         db.heartbeat_at(true, 3, later)?;
@@ -915,4 +954,97 @@ fn the_twin_arch_valve_belongs_to_the_tide_and_the_return_carries_its_effect() -
         db.close(4)?;
     }
     Ok(())
+}
+
+#[test]
+#[ignore = "needs disposable ORUN_TEST_DATABASE"]
+fn ink_crossing_survives_a_restart_and_only_powers_the_high_water_pull() -> Result<()> {
+    use voyage::{Shore, TRAIL_MS, INTERVAL};
+    let mut h = Home::new()?;
+    let a = h.admin;
+    let (mut db, mut s, _) = stable::founder(&mut h)?;
+    let at = second_contact(&mut db, &mut s, a)?;
+    let call = |db: &mut Ledger, s: &mut Snapshot, now, action| op(db, s, &[a], a, now, action);
+    let sail = |db: &mut Ledger, s: &mut Snapshot, now| -> Result<()> {
+        for action in [Open, Pack(Kit::Pot), Depart] {
+            assert!(call(db, s, now, action)?);
+        }
+        Ok(())
+    };
+    sail(&mut db, &mut s, at)?;
+    assert_eq!(db.chart.shore(db.pump.ms), Some(Shore::West));
+    assert!(!call(&mut db, &mut s, at, EastLatch)?);
+    assert!(!call(&mut db, &mut s, at, ReadInk)?);
+    db.interrupt_settlement = true;
+    assert!(call(&mut db, &mut s, at, FollowInk).is_err());
+    assert_eq!(db.chart.ink, None);
+    assert!(call(&mut db, &mut s, at, FollowInk)?);
+    assert!(!call(&mut db, &mut s, at, FollowInk)?);
+    let start = db.chart.ink.unwrap();
+    assert!(!call(&mut db, &mut s, at + Duration::from_millis(TRAIL_MS as u64 - 1), ReadInk)?);
+    db.heartbeat_at(true, 4, at + Duration::from_secs(3))?;
+    db.close(5)?;
+    drop(db);
+    let (mut db, mut s) = resume(&mut h)?;
+    assert_eq!(db.chart.ink, Some(start));
+    assert!(matches!(db.chart.shore(db.pump.ms), Some(Shore::Crossing(_))));
+    let now = Instant::now() + Duration::from_secs(6);
+    db.heartbeat_at(true, 6, now)?;
+    db.interrupt_settlement = true;
+    assert!(call(&mut db, &mut s, now, ReadInk).is_err());
+    assert_eq!(db.chart.shore(db.pump.ms), Some(Shore::East));
+    assert!(call(&mut db, &mut s, now, ReadInk)?);
+    let evidence = db.chart.ink.unwrap();
+    let line = evidence.reading.unwrap();
+    assert_eq!((line.span, line.drop, line.east, line.revision), (3, 1, a, s.revision));
+    assert!(!call(&mut db, &mut s, now, ReadInk)?);
+    assert!(call(&mut db, &mut s, now, EastLatch)?);
+    assert!(!call(&mut db, &mut s, now, Latch)?);
+    assert_eq!(db.chart.latch_until, Some(line.active_ms + voyage::FLOW));
+    assert!(call(&mut db, &mut s, now, Sample)?);
+    assert!(call(&mut db, &mut s, now, Return)?);
+    assert_eq!((s.fill, s.logs), (2, 1));
+    db.close(7)?;
+    drop(db);
+    let (mut db, mut s) = resume(&mut h)?;
+    assert_eq!(db.chart.ink, Some(evidence));
+    let origin = Instant::now();
+    for tide in [1, 2] {
+        let at = origin + Duration::from_millis((tide * INTERVAL) as u64);
+        db.heartbeat_at(true, 7 + tide, at)?;
+        sail(&mut db, &mut s, at)?;
+        assert_eq!(db.chart.ink, Some(evidence));
+        assert!(!call(&mut db, &mut s, at, FollowInk)?);
+        assert_eq!(call(&mut db, &mut s, at, EastLatch)?, tide == 2);
+        assert!(call(&mut db, &mut s, at, Return)?);
+    }
+    assert_eq!((s.fill, s.logs), (0, 1));
+    db.close(10)
+}
+
+#[test]
+#[ignore = "needs disposable ORUN_TEST_DATABASE"]
+fn ink_left_midway_never_teaches_the_eastern_pull() -> Result<()> {
+    let mut h = Home::new()?;
+    let a = h.admin;
+    let (mut db, mut s, _) = stable::founder(&mut h)?;
+    let at = second_contact(&mut db, &mut s, a)?;
+    for action in [Open, Pack(Kit::Pot), Depart, FollowInk, Return] {
+        assert!(op(&mut db, &mut s, &[a], a, at, action)?);
+    }
+    assert!(db.chart.ink.is_none());
+    db.close(4)?;
+    drop(db);
+    let (mut db, mut s) = resume(&mut h)?;
+    let at = Instant::now();
+    for action in [Open, Pack(Kit::Pot), Depart] {
+        assert!(op(&mut db, &mut s, &[a], a, at, action)?);
+    }
+    assert!(!op(&mut db, &mut s, &[a], a, at, EastLatch)?);
+    assert!(op(&mut db, &mut s, &[a], a, at, FollowInk)?);
+    let closed = at + Duration::from_millis(voyage::CONTACT as u64);
+    assert!(!op(&mut db, &mut s, &[a], a, closed, ReadInk)?);
+    assert!(op(&mut db, &mut s, &[a], a, closed + Duration::from_secs(31), Return)?);
+    assert_eq!(db.chart.ink, None);
+    db.close(5)
 }

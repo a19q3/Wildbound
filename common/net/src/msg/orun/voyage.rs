@@ -32,6 +32,44 @@ pub const TREAD: [u8; 32] = [
     0xdf, 0xbc, 0xf6, 0x98, 0x33, 0xd8, 0x29, 0xb8, 0x8d, 0x17, 0x90, 0x22, 0x10, 0xfa, 0xf6, 0xb2,
 ];
 
+/// Twin arches predate the east pull. Keep the intake available until return.
+pub const ARCHES: [u8; 32] = [
+    0x42, 0x79, 0x9d, 0x53, 0xd8, 0x3b, 0xf7, 0x98, 0x89, 0xa3, 0x08, 0xcf, 0x0e, 0x92, 0x56, 0x80,
+    0xdb, 0xc4, 0xd2, 0xfb, 0xf8, 0x24, 0x5d, 0x91, 0x70, 0x58, 0xc8, 0xf1, 0xbe, 0xf9, 0x8d, 0x00,
+];
+
+pub const TRAIL_MS: i64 = 8_000;
+pub const SHORE_SPAN: u8 = 3;
+pub const SHORE_DROP: u8 = 1;
+
+/// Shellscript follows the exposed southern edge of the flooded gap.
+/// Observation time is measured by the room, even across a publisher change.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Ink {
+    pub voyage: Uuid,
+    pub encounter: i64,
+    pub west: Uuid,
+    pub start_ms: i64,
+    pub reading: Option<Reading>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Reading {
+    pub east: Uuid,
+    pub active_ms: i64,
+    pub revision: i64,
+    pub span: u8,
+    pub drop: u8,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shore {
+    West,
+    Crossing(i64),
+    East,
+    Learned,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Branch {
     Fish,
@@ -261,6 +299,8 @@ pub struct Chart {
     pub screen: Option<Screen>,
     #[serde(default)]
     pub sounding: Option<Sounding>,
+    #[serde(default)]
+    pub ink: Option<Ink>,
 }
 
 impl Chart {
@@ -278,12 +318,29 @@ impl Chart {
         let Some(t) = self.passage.as_ref() else {
             return Intake::Hidden;
         };
-        if self.port != Port::Pelagos || t.packages[1] != package() || !self.ebb(t.encounter) {
+        if self.port != Port::Pelagos || (t.packages[1] != package() && t.packages[1] != ARCHES) || !self.ebb(t.encounter) {
             return Intake::Hidden;
         }
         match self.sounding.filter(|s| s.encounter == t.encounter) {
             Some(s) => Intake::Set(s.branch),
             None => Intake::Exposed,
+        }
+    }
+
+    pub fn shore(&self, now: i64) -> Option<Shore> {
+        let t = self.passage.as_ref()?;
+        if self.port != Port::Pelagos || !t.flooded || t.packages[1] != package()
+            || !(t.opens..t.closes()).contains(&now) {
+            return None;
+        }
+        match self.ink {
+            None => Some(Shore::West),
+            Some(ink) if ink.reading.is_some() => Some(Shore::Learned),
+            Some(ink) if ink.voyage == t.id => {
+                let elapsed = now.saturating_sub(ink.start_ms).max(0);
+                Some(if elapsed >= TRAIL_MS { Shore::East } else { Shore::Crossing(elapsed) })
+            },
+            _ => None,
         }
     }
 
@@ -362,6 +419,7 @@ impl Chart {
                 Station::Latch,
                 Station::Nursery,
                 Station::Pier,
+                Station::East,
             ][..],
             Port::Pelagos if self.intake() != Intake::Hidden => &[
                 Station::Ferry,
@@ -386,6 +444,7 @@ pub enum Station {
     Latch,
     Nursery,
     Pier,
+    East,
     Intake,
 }
 
@@ -398,6 +457,7 @@ impl Station {
             Self::Latch => delta(0, 18),
             Self::Nursery => delta(24, 18),
             Self::Pier => delta(12, 18),
+            Self::East => delta(18, 18),
             Self::Intake => delta(14, 8),
         }
     }
@@ -415,6 +475,9 @@ pub enum Action {
     LoadDeck(bool),
     FitDeck(bool),
     SetIntake(Branch),
+    FollowInk,
+    ReadInk,
+    EastLatch,
 }
 impl Action {
     pub fn station(self) -> Station {
@@ -423,7 +486,8 @@ impl Action {
             Self::Latch => Station::Latch,
             Self::Sample => Station::Nursery,
             Self::Return => Station::Ferry,
-            Self::FitDeck(_) => Station::Pier,
+            Self::FitDeck(_) | Self::FollowInk => Station::Pier,
+            Self::ReadInk | Self::EastLatch => Station::East,
             Self::SetIntake(_) => Station::Intake,
             _ => Station::Board,
         }

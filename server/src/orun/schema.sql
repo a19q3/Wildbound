@@ -313,3 +313,21 @@ CREATE TABLE IF NOT EXISTS orun_intakes (
 
 -- A shared observation and its per-cause cooldown use active room time.
 ALTER TABLE orun_rooms ADD COLUMN IF NOT EXISTS director text;
+
+-- A voyage can leave a partial line. Only a joined pair teaches the east pull.
+CREATE TABLE IF NOT EXISTS orun_shore (
+    campaign text NOT NULL,
+    voyage text NOT NULL,
+    west bigint NOT NULL,
+    started bigint NOT NULL,
+    east bigint,
+    finished bigint,
+    span smallint CHECK (span BETWEEN 1 AND 255),
+    drop_m smallint CHECK (drop_m BETWEEN 1 AND 255),
+    PRIMARY KEY(campaign, voyage),
+    FOREIGN KEY(campaign,west) REFERENCES orun_edits ON DELETE CASCADE,
+    FOREIGN KEY(campaign,east) REFERENCES orun_edits ON DELETE CASCADE,
+    CHECK (num_nonnulls(east, finished, span, drop_m) IN (0, 4)),
+    CHECK (east > west AND finished > started)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS orun_east_pull ON orun_shore(campaign) WHERE east IS NOT NULL;

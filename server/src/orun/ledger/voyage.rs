@@ -3,7 +3,7 @@
 use super::{Ledger, Result, Snapshot, Uuid, dew::Carrier, home, record_edit, snapshot, works};
 use common_net::msg::orun::voyage::{
     self, Action, Branch, Chart, Kit, Passage, Port, Request, Screen, Seat, Site, Sounding,
-    TreadPlan, Yield,
+    Ink, Reading, Shore, TreadPlan, Yield,
 };
 use postgres::Transaction;
 use std::time::Instant;
@@ -71,6 +71,43 @@ fn first_screen(tx: &mut Transaction<'_>, id: &str) -> Result<Option<Screen>> {
     .transpose()
 }
 
+// Reconstruct both authors and the contact from the committed departure
+// and edit receipts. An unfinished line is local to one manifest.
+fn shore(tx: &mut Transaction<'_>, id: &str, chart: &Chart) -> Result<Option<Ink>> {
+    let live = chart.passage.as_ref().filter(|_| chart.port == Port::Pelagos)
+        .map(|t| t.id.to_string());
+    let Some(row) = tx.query_opt(
+        "SELECT p.manifest,w.actor,w.resource,i.started,e.actor,e.resource,i.finished,i.east,p.active_ms,i.span,i.drop_m
+         FROM orun_shore i JOIN orun_passages p ON p.campaign=i.campaign AND p.voyage=i.voyage AND p.origin='orun'
+         JOIN orun_edits w ON w.campaign=i.campaign AND w.revision=i.west
+         LEFT JOIN orun_edits e ON e.campaign=i.campaign AND e.revision=i.east
+         WHERE i.campaign=$1 AND (i.east IS NOT NULL OR i.voyage=$2)",
+        &[&id, &live],
+    )? else { return Ok(None) };
+    let trip: Passage = serde_json::from_str(row.get(0))?;
+    let west = row.get::<_, &str>(1).parse()?;
+    let start_ms: i64 = row.get(3);
+    let aboard = |keeper| trip.seat(keeper).is_some_and(|s| s.cargo.is_some());
+    if !trip.flooded || !aboard(west) || row.get::<_, &str>(2) != "orun.voyage.trace"
+        || !(row.get::<_, i64>(8)..trip.closes()).contains(&start_ms) {
+        return Err("inconsistent western tide mark".into());
+    }
+    let reading = if let Some(revision) = row.get::<_, Option<i64>>(7) {
+        let east = row.get::<_, &str>(4).parse()?;
+        let active_ms: i64 = row.get(6);
+        if !aboard(east) || row.get::<_, &str>(5) != "orun.voyage.read"
+            || !(start_ms + voyage::TRAIL_MS..trip.closes()).contains(&active_ms) {
+            return Err("inconsistent eastern tide mark".into());
+        }
+        Some(Reading {
+            east, active_ms, revision,
+            span: row.get::<_, i16>(9).try_into()?,
+            drop: row.get::<_, i16>(10).try_into()?,
+        })
+    } else { None };
+    Ok(Some(Ink { voyage: trip.id, encounter: trip.encounter, west, start_ms, reading }))
+}
+
 pub(super) fn restore(
     tx: &mut Transaction<'_>,
     id: &str,
@@ -134,6 +171,7 @@ pub(super) fn restore(
         || chart.screen.is_some() && chart.screen != screen
         || chart.filter != screen.is_some()
         || chart.sounding != sounding
+        || chart.ink != shore(tx, id, &chart)?
         || chart.plan.is_some() && chart.plan != plan(tx, id)?
     {
         return Err("voyage journal mismatch".into());
@@ -184,6 +222,7 @@ pub(super) fn restore(
             let legacy = trip.packages == [package, voyage::ORIGINAL];
             if (!legacy
                 && trip.packages != [package, voyage::TREAD]
+                && trip.packages != [package, voyage::ARCHES]
                 && trip.packages != [package, voyage::package()])
                 || trip.flooded != (!legacy && chart.high_tide(trip.encounter))
                 || (loaded && (!trip.flooded || trip.deck != chart.plan))
@@ -554,8 +593,24 @@ impl Ledger {
                 };
                 if install { "fit" } else { "salvage" }
             },
-            Action::Latch
-                if chart.port == Port::Pelagos
+            Action::FollowInk if chart.shore(now) == Some(Shore::West) => {
+                let t = chart.passage.as_ref().unwrap();
+                if now + voyage::TRAIL_MS >= t.closes() { return Ok(None); }
+                chart.ink = Some(Ink {
+                    voyage: t.id, encounter: t.encounter, west: actor, start_ms: now, reading: None,
+                });
+                "trace"
+            },
+            Action::ReadInk if chart.shore(now) == Some(Shore::East) => {
+                chart.ink.as_mut().unwrap().reading = Some(Reading {
+                    east: actor, active_ms: now, revision: s.revision.checked_add(1).ok_or("room revision overflow")?,
+                    span: voyage::SHORE_SPAN, drop: voyage::SHORE_DROP,
+                });
+                "read"
+            },
+            Action::Latch | Action::EastLatch
+                if (action == Action::Latch || chart.shore(now) == Some(Shore::Learned))
+                    && chart.port == Port::Pelagos
                     && !chart.flowing(now)
                     && chart.passage.as_ref().is_some_and(|t| now < t.closes()) =>
             {
@@ -565,7 +620,7 @@ impl Ledger {
                         .sounding
                         .is_some_and(|s| s.voyage == t.id && s.branch == Branch::Fish);
                 chart.latch_until = Some(now + if long { 2 * voyage::FLOW } else { voyage::FLOW });
-                "latch"
+                if action == Action::EastLatch { "east" } else { "latch" }
             },
             Action::SetIntake(branch) if chart.can_set(now) => {
                 let t = chart.passage.as_ref().unwrap();
@@ -642,6 +697,7 @@ impl Ledger {
                     .map(|s| s.keeper)
                     .collect();
                 chart.port = Port::Orun;
+                chart.ink = chart.ink.filter(|i| i.reading.is_some());
                 chart.latch_until = None;
                 "return"
             },
@@ -656,6 +712,22 @@ impl Ledger {
             &format!("orun.voyage.{name}"),
             &format!("chart:{}", chart.sequence),
         )?;
+        if matches!(action, Action::FollowInk | Action::ReadInk) {
+            let ink = chart.ink.unwrap();
+            let voyage = ink.voyage.to_string();
+            if let Some(line) = ink.reading {
+                tx.query_one(
+                    "UPDATE orun_shore SET east=$3,finished=$4,span=$5,drop_m=$6
+                     WHERE campaign=$1 AND voyage=$2 AND east IS NULL RETURNING east",
+                    &[id, &voyage, &revision, &now, &i16::from(line.span), &i16::from(line.drop)],
+                )?;
+            } else {
+                tx.execute(
+                    "INSERT INTO orun_shore(campaign,voyage,west,started) VALUES($1,$2,$3,$4)",
+                    &[id, &voyage, &revision, &now],
+                )?;
+            }
+        }
         if let Action::SetIntake(_) = action {
             let reading = chart.sounding.unwrap();
             tx.execute(
@@ -707,6 +779,7 @@ impl Ledger {
         if matches!(
             action,
             Action::Depart | Action::Return | Action::FitDeck(_) | Action::SetIntake(_)
+                | Action::FollowInk | Action::ReadInk | Action::EastLatch
         ) && std::mem::take(&mut self.interrupt_settlement)
         {
             return Err("test interrupted voyage before commit".into());

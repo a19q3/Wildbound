@@ -523,7 +523,7 @@ pub(super) fn voyage_card(
         "key" => key(GameInput::Interact), "sneak" => key(GameInput::Sneak),
         "chalk" => key(GameInput::Chalk), "pick" => key(GameInput::Primary),
         "stamp" => card.stamp.as_str(),
-        "seconds" => card.seconds, "next" => card.next, "flow" => card.flow,
+        "seconds" => card.seconds, "next" => card.next, "flow" => card.flow, "trail" => card.trail,
         "packed" => card.packed as i32, "total" => card.total as i32, "soil" => card.soil,
         "east" => card.east, "north" => card.north
     };

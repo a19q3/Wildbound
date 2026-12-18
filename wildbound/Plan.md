@@ -12,7 +12,7 @@ Develop and push on `main`. Spend at least 60% of development effort on gameplay
 | Companion | On-foot delivery, failed climb, repair, bonding, irrigation, sleep and surplus storage | One Wedgeknuckle carries prepaid soil to a chosen footing. Its construction claim stays with the worksite. |
 | Nursery | One day parent, one night parent, a timed cross, a teachable night worker and two seed varieties | One child slot per home. Hosted parents and offspring can move independently through the global stable. Local campaigns stay isolated. |
 | Ecology | RTSim catchment, six capturable ledge founders and one wild Pleatwing, overflow migration, delayed return and a living seam at Spring Cut | The seam reacts to local digging, wash and support. Food and shelter use a controlled fixture. The wild group is separate from the companion. |
-| Travel | Pelagos contact, flooded span, deck, packet, reed screen, twin intake and shared voyage log | One expedition at a time. Mordane is a chart preview. |
+| Travel | Pelagos contact, flooded span, deck, packet, reed screen, twin intake, Shellscript and shared voyage log | One expedition at a time. Mordane is a chart preview. |
 | Presentation | Voxygen, Foundry voxel parts, pose studies, in-world terrain changes and bilingual guidance | Captures use the renderer offline. The first full journal and scalable art workflow still need work. |
 
 ## Catchment decisions
@@ -30,6 +30,8 @@ The first return now records the original cutting and stamps the chart and fixed
 The next contact floods one edge. The 42 m southern walk and the 24 m temporary crossing share the original posts and timer. The sailing ledger keeps the Broken Arch design, kit, fitting, salvage and return together across publisher changes. Automated solo and four-seat returns cover a missed boat, administrator loss, repeated delivery, interrupted settlement and restart during closure. The old landing remains available for a previously accepted manifest.
 
 The field journal now pairs the original cutting with the latest shared intake observation. On a later ebb, keepers can send one measure home or open the fish run. Copperfin surface at the twin arches and move to the flowing reed channel on the next flood after a successful return. Only one portable design and one prepared worksite are available. Cross-home sales stay independent of travel.
+
+[066 Shellscript](Orun.md#follow-shellscript) leaves an eight-second ink trail beside the flooded span. Reading both ends teaches the whole crew an eastern sluice pull. The live marker follows active room time and disappears when contact ends. The completed survey persists alongside the cutting and twin-arch record. This Pelagos observation is separate from the twelve personal Orun pages.
 
 ## Rainstep Terraces and Veilmist Vale
 

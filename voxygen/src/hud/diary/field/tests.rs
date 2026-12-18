@@ -67,6 +67,22 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
                     },
                 });
                 chart.latch_until = Some(5000);
+                if matches!(mode, 3 | 4) {
+                    chart.latch_until = None;
+                    chart.ink = Some(voyage::Ink {
+                        voyage: case,
+                        encounter,
+                        west: chart.sounding.unwrap().keeper,
+                        start_ms: 4000,
+                        reading: (mode == 4).then_some(voyage::Reading {
+                            east: "23f2409a-545b-4501-9471-ee7e8a9aac12".parse().unwrap(),
+                            active_ms: 12100,
+                            revision: 61,
+                            span: voyage::SHORE_SPAN,
+                            drop: voyage::SHORE_DROP,
+                        }),
+                    });
+                }
                 if mode == 4 {
                     chart.site = Site::Installed;
                     assert_eq!(chart.walk(), Walk::Bridged);
@@ -122,7 +138,7 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
                 }),
                 expedition: (1..=5).contains(&mode).then(|| expedition::Log {
                     chart: &chart,
-                    now: 123,
+                    now: match mode { 3 => 8000, 4 => 13000, _ => 123 },
                     location: Some(voyage::delta(9, 8)),
                     source: (mode >= 2).then(|| "P1 · 102s · #9acc08a2".to_owned()),
                 }),

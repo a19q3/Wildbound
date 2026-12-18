@@ -1,6 +1,6 @@
 //! The brass rail, inlet and diary all read the same campaign chart.
 use super::*;
-use common_net::msg::orun::voyage::{Branch, Chart, Intake, Port, Station, Walk, Yield};
+use common_net::msg::orun::voyage::{Branch, Chart, Intake, Port, Shore, Station, TRAIL_MS, Walk, Yield};
 
 pub(super) struct Log<'a> {
     pub chart: &'a Chart,
@@ -48,10 +48,19 @@ impl Log<'_> {
             _ if ebb => "orun-log-ebb",
             _ => "orun-log-dry",
         };
+        let shore = chart.shore(self.now);
         let next = if !away {
             "orun-log-home"
         } else if chart.sample.is_some() || !open {
             "orun-log-return"
+        } else if matches!(shore, Some(Shore::Crossing(_) | Shore::East)) {
+            "orun-log-read"
+        } else if shore == Some(Shore::West) && !chart.flowing(self.now)
+            && chart.passage.as_ref().is_some_and(|t| self.now + TRAIL_MS < t.closes())
+        {
+            "orun-log-trace"
+        } else if shore == Some(Shore::Learned) && !chart.flowing(self.now) {
+            "orun-log-pull"
         } else if !chart.flowing(self.now) {
             "orun-log-start"
         } else if ebb && !turned {
@@ -66,7 +75,7 @@ impl Log<'_> {
             let r = p - Station::Ferry.pos();
             (627. + 15. * f64::from(r.x), 372. - 10. * f64::from(r.y))
         };
-        let mut shapes = ids[..36].iter().copied();
+        let mut shapes = ids[..42].iter().copied();
         let mut rect = |x, y, w, h, c| {
             Rectangle::fill_with([w, h], c)
                 .top_left_with_margins_on(root, y, x)
@@ -123,6 +132,24 @@ impl Log<'_> {
             rect(x - 12., y - 12., 24., 24., PAPER);
             rect(x - 8., y - 8., 16., 16., colour);
         }
+        let plum = Color::Rgba(0.33, 0.14, 0.44, 1.);
+        if let Some(phase) = shore {
+            let t = match phase {
+                Shore::West => 0.,
+                Shore::Crossing(ms) => ms as f64 / TRAIL_MS as f64,
+                Shore::East | Shore::Learned => 1.,
+            };
+            let (x, y) = on_sheet(Station::Pier.pos());
+            let (end, _) = on_sheet(Station::East.pos());
+            rect(x - 3., y + 6., 6., 19., plum);
+            rect(end - 3., y + 6., 6., 19., plum);
+            if t > 0. {
+                rect(x, y + 16., (end - x) * t, 4., plum);
+            }
+            let at = x + (end - x) * t;
+            rect(at - 7., y + 11., 14., 14., plum);
+            rect(at - 4., y + 14., 8., 8., sun);
+        }
         // Hide the live marker outside this small survey, including while
         // waiting for destination prediction to move a returning character.
         if away && let Some(p) = self.location {
@@ -134,7 +161,7 @@ impl Log<'_> {
         }
         rect(510., 501., 618., 2., LEAF);
         rect(510., 637., 618., 2., LEAF);
-        let mut words = ids[36..].iter().copied();
+        let mut words = ids[42..].iter().copied();
         let mut line = |x, y, w, size, color, s: &str| {
             Text::new(s)
                 .w(w)
@@ -174,6 +201,24 @@ impl Log<'_> {
         line(646., 361., 160., 17, INK, &lang.get_msg("orun-log-ferry"));
         if ebb {
             line(765., 316., 258., 17, RUST, &lang.get_msg("orun-log-arches"));
+        }
+        if shore.is_some() {
+            line(774., 228., 177., 17, plum, &lang.get_msg("orun-log-shell"));
+            if let Some(p) = self.location {
+                let target = if shore == Some(Shore::West) { Station::Pier } else { Station::East };
+                line(774., 254., 177., 16, INK, &bearing(lang, target.pos() - p));
+            }
+        }
+        if let Some(ink) = chart.ink && let Some(reading) = ink.reading {
+            let record = format!(
+                "P{} · {}s    /    #{:08x} + #{:08x}",
+                ink.encounter, reading.active_ms / 1000, ink.west.as_fields().0, reading.east.as_fields().0,
+            );
+            let dimensions = i18n::fluent_args! {
+                "span" => i32::from(reading.span), "drop" => i32::from(reading.drop)
+            };
+            line(779., 351., 340., 16, plum, &lang.get_msg_ctx("orun-log-line", &dimensions));
+            line(779., 377., 340., 15, INK, &record);
         }
         line(510., 429., 608., 19, INK, &lang.get_msg(next));
         line(510., 521., 610., 18, RUST, &lang.get_msg("orun-log-screen"));
