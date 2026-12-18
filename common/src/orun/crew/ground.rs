@@ -99,6 +99,32 @@ impl Ground<'_> {
         Some(route.get(1).copied().unwrap_or(y.feet))
     }
 
+    /// Keep the construction column out of both walks. The last approach
+    /// is also traversable after the piece becomes solid.
+    pub fn assembly(&self, y: Yard, site: Option<Cell>) -> Option<Trail> {
+        let avoid = |p: Cell| site.is_some_and(|t| p.xy() == t.xy());
+        if self.taken(y.feet) || avoid(y.feet) {
+            return None;
+        }
+        let loaded = match site {
+            Some(p) => self.find(y, |q| at_rack(q, p), avoid)?,
+            None => vec![y.feet],
+        };
+        let home = self.find(
+            Yard {
+                feet: *loaded.last()?,
+                ..y
+            },
+            |q| q == y.source,
+            avoid,
+        )?;
+        Some(Trail {
+            approach: vec![y.feet],
+            loaded,
+            home,
+        })
+    }
+
     // Keep the beam column clear on every leg, even before construction.
     // This keeps the selected working face connected to the flag after the
     // final tap. Live occupancy and support are rechecked by the room.

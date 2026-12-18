@@ -82,6 +82,13 @@ impl Client {
         }
         if let Some(j) = y.job {
             let mine = Some(j.actor) == self.crew_player();
+            if j.assembly.is_some() {
+                if !host { return ("orun-crew-watch", None); }
+                let hint = if matches!(j.recall(), Order::Receive { .. }) {
+                    "orun-haul-receive"
+                } else { "orun-crew-cancel" };
+                return (hint, sneak.then(|| j.recall()));
+            }
             if j.pause == Some(common::orun::crew::Pause::StoreFull) && (host || mine) {
                 return ("orun-crew-return", Some(Order::Cancel));
             }

@@ -90,6 +90,13 @@ if(nursery){
   document.querySelector('header small').textContent='ORUN  /  A · F  ·  NURSERY'
   document.querySelector('footer').textContent='PostgreSQL records supply the hatching and delivery poses. Voxygen replays them under fixed lighting without players, HUD or plant sprites.'
 }
+const assembly=document.documentElement.dataset.field==='assembly'
+if(assembly){
+  document.title='Wildbound · One load at a time'
+  document.querySelector('h1').textContent='One load at a time'
+  document.querySelector('header small').textContent='ORUN  /  A  ·  WEDGEKNUCKLE'
+  document.querySelector('footer').textContent='Six Voxygen views of the same work flag. The workshop records and pack positions come from two local clients and a restarted PostgreSQL world. Players and HUD are omitted.'
+}
 const drawing=document.documentElement.dataset.field==='drawing'
 if(drawing){
   document.title='Wildbound · The second press'
@@ -141,6 +148,12 @@ const views=voyage?[
   ['Shellscript',null,'14-shell','','West blue post','On the first flood, put the chalk away and interact beside the violet marks. Shellscript dips its brush feet and sets off.'],
   ['Ink trail',null,'15-ink','','High-water line','Three strokes cross the open water in eight seconds. The banks carry quarter-metre marks. Go round the south loop or have a friend wait on the other bank.'],
   ['East pull',null,'16-reading','','East blue post','Read the line together or alone. Use the eastern pull to open the nursery sluice on this and later floods. The temporary tread leaves the ink lane clear.']
+]:assembly?[
+  ['The order','01-wait','02-earth','Waiting','Soil on the move','The flag starts empty. Salvage the old walkway. Wedgeknuckle skips the occupied site and carries two soil to the other footing. Purple straps mark the paid part.'],
+  ['Share the work','02-earth','03-hammer','First load','Second tap','One keeper fits the other footing while the pack is in transit. After a restart Wedgeknuckle still has the original load. The yellow-green arrow shows a possible hand placement.'],
+  ['Next trip','03-hammer','04-deck','Earth','Timber','The first brace now bears weight. The worker returns to the flag for one log. An amber trail leads to the deck, a green trail leads home.'],
+  ['Finish','04-deck','05-return','On the way','Installed','The writer stopped before the last strike committed. Reopening the world and completing that strike placed one deck and consumed just one log in total.'],
+  ['Return','05-return','06-home','Empty pack','Back at the flag','Both clients see the same three parts. The flag is ready for the next job once Wedgeknuckle returns.']
 ]:drawing?[
   ['Trace','01-source','02-outline','Three parts','Empty store','The blue edges mark the source. Rotate it half a turn. Amber outlines mark the unfunded copy across the chunk boundary.'],
   ['Restart','02-outline','03-resume','No soil','One footing','Recover the original press and fit the first footing. After reopening the world, reclaim the remaining two bases. The green arrow marks a reachable part.'],

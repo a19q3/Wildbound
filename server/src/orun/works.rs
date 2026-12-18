@@ -84,6 +84,10 @@ impl Session {
         survey
     }
 
+    pub(super) fn work_tile(&self, p: Vec3<i32>) -> Option<work::Tile> {
+        self.works.get(&address(p))?.tile(p)
+    }
+
     pub(super) fn work_clock(&self, p: Vec3<i32>) -> Option<work::Cycle> {
         self.works.get(&address(p))?.cycle(p)
     }

@@ -23,6 +23,7 @@ pub enum Order {
     Supply { rack: Vec3<i32>, product: Product },
     Receive { job: Uuid, cursor: u32 },
     Frame { rack: Vec3<i32>, beam: Vec3<i32> },
+    Assemble,
 }
 
 impl Order {
@@ -39,6 +40,7 @@ impl Order {
             Self::Supply { .. } => 7,
             Self::Receive { .. } => 8,
             Self::Frame { .. } => 9,
+            Self::Assemble => 10,
         }]);
         match self {
             Self::Frame { rack, beam } => {
@@ -85,6 +87,39 @@ pub enum Pause {
     /// The order was cancelled. The named unit can only be returned.
     StoreFull,
     Rack,
+    Supplies,
+}
+
+/// One bit per selected structural part of the pinned plan. A cleared
+/// bit cannot become a new order if somebody later dismantles the part.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Assembly {
+    pub remaining: u32,
+    /// One paid kit at most. A cancelled kit travels back to the flag.
+    pub load: Option<Tile>,
+}
+
+impl Assembly {
+    pub fn structural(tile: Tile) -> bool {
+        use Tile::*;
+        matches!(
+            tile,
+            Footing | Deck | Pier | Lintel | Roof | Post | Panel | Beam | Stair | Floor
+        )
+    }
+
+    pub fn parts(self, sheet: &work::plan::Sheet) -> impl Iterator<Item = (u32, Edit)> {
+        // The indices are stable under rotation and across restarts.
+        sheet
+            .pin
+            .into_iter()
+            .flat_map(|site| sheet.edits(site))
+            .enumerate()
+            .filter_map(move |(i, e)| {
+                let bit = 1u32 << i;
+                (bit & self.remaining != 0 && Self::structural(e.tile)).then_some((bit, e))
+            })
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -111,13 +146,17 @@ pub struct Haul {
     pub pause: Option<Pause>,
     #[serde(default)]
     pub freight: Option<Freight>,
+    #[serde(default)]
+    pub assembly: Option<Assembly>,
 }
 
 impl Haul {
     // Walking advances the cursor without advancing the room revision.
     // A receipt belongs to the exact step the keeper could reach.
     pub fn recall(self) -> Order {
-        if self.freight.is_some() && self.carrying {
+        if self.carrying
+            && (self.freight.is_some() || self.assembly.is_some_and(|a| a.remaining == 0))
+        {
             Order::Receive {
                 job: self.id,
                 cursor: self.cursor,
@@ -165,6 +204,9 @@ impl Yard {
                 if j.pause == Some(Pause::StoreFull) || j.freight.is_some_and(|f| f.trips == 0) {
                     return false;
                 }
+                if let Some(a) = j.assembly {
+                    return j.carrying && a.remaining != 0 && p == j.target;
+                }
                 p == j.target
                     || p == j.target - Vec3::unit_z()
                     || j.freight.and_then(|f| f.beam) == Some(p)
@@ -185,6 +227,16 @@ impl Yard {
                     && j.route_revision >= 0
                     && j.taps <= TAPS
                     && (j.carrying || j.taps == 0)
+                    && j.assembly.is_none_or(|a| {
+                        j.freight.is_none()
+                            && a.load.is_some() == j.carrying
+                            && a.load.is_none_or(Assembly::structural)
+                            && (j.carrying || j.target == self.source)
+                            && (a.remaining != 0 || j.taps == 0)
+                            && (j.pause != Some(Pause::StoreFull)
+                                || (a.remaining == 0 && j.carrying))
+                    })
+                    && (j.pause != Some(Pause::Supplies) || j.assembly.is_some() && !j.carrying)
                     && match j.freight {
                         None => j.pause != Some(Pause::Rack),
                         Some(f) => {

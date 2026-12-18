@@ -3,7 +3,28 @@
 use super::*;
 use crate::hud::{Fonts, GameInput, Ids};
 use client::orun::drawing::{Phase, View};
-use common::orun::{Snapshot, work::Bill};
+use common::orun::{
+    Snapshot,
+    crew::{Haul, Order, Pause},
+    work::Bill,
+};
+
+pub(super) fn status(j: Haul) -> &'static str {
+    match j.pause {
+        Some(Pause::Supplies) => "orun-plan-supplies",
+        Some(Pause::StoreFull) => "orun-crew-held",
+        Some(Pause::Occupied) => "orun-crew-occupied",
+        Some(Pause::NoExit) => "orun-chalk-exit",
+        Some(Pause::Unloaded) => "orun-crew-unloaded",
+        Some(Pause::Permission) => "orun-crew-permission",
+        Some(Pause::Bearing) => "orun-chalk-bearing",
+        Some(_) => "orun-crew-path",
+        None if j.assembly.is_some_and(|a| a.remaining == 0) && j.carrying => "orun-plan-refund",
+        None if j.taps > 0 => "orun-plan-hammer",
+        None if j.carrying => "orun-plan-loaded",
+        None => "orun-plan-fetch",
+    }
+}
 
 pub(in crate::hud) fn card(
     ui: &mut UiCell<'_>,
@@ -31,6 +52,10 @@ pub(in crate::hud) fn card(
         v.total,
         90 * i32::from(v.turn)
     );
+    let assigned = stock
+        .yard
+        .and_then(|y| y.job)
+        .filter(|j| j.assembly.is_some());
     let complete = v.total > 0 && v.done == v.total;
     let info = i18n.get_msg(match (v.issue, v.phase) {
         (Some(e), _) => outcome(e, false),
@@ -38,6 +63,7 @@ pub(in crate::hud) fn card(
         (_, Phase::Corner) if v.saved => "orun-plan-replace",
         (_, Phase::Corner) => "orun-plan-last",
         _ if complete => "orun-plan-done",
+        (_, Phase::Build) if v.next.is_none() && v.assigned.is_some() => "orun-plan-paid",
         (_, Phase::Preview) if v.marks.is_empty() => "orun-plan-aim",
         (_, Phase::Preview) => "orun-plan-unpaid",
         (_, Phase::Build) => v.next.map_or("orun-plan-aim", |e| placement_tool(e.tile)),
@@ -48,6 +74,15 @@ pub(in crate::hud) fn card(
     };
     let keys = i18n.get_msg_ctx(
         match v.phase {
+            Phase::Build if v.order == Some(Order::Assemble) => "orun-plan-assign",
+            Phase::Build if matches!(v.order, Some(Order::Receive { .. })) => "orun-plan-unload",
+            Phase::Build
+                if v.order == Some(Order::Cancel)
+                    && assigned.is_some_and(|j| j.assembly.unwrap().remaining == 0) =>
+            {
+                "orun-plan-release"
+            },
+            Phase::Build if v.order == Some(Order::Cancel) => "orun-plan-recall",
             Phase::Build if !v.manage => "orun-plan-help",
             Phase::Build if complete => "orun-plan-finish",
             Phase::Build => "orun-plan-install",
@@ -101,7 +136,12 @@ pub(in crate::hud) fn card(
         Some(Feedback::Result(receipt))
             if matches!(
                 receipt.outcome,
-                Outcome::PlanSaved
+                Outcome::PlanNoFrame
+                    | Outcome::OutsideYard
+                    | Outcome::OutOfReach
+                    | Outcome::Reserved
+                    | Outcome::StoreFull
+                    | Outcome::PlanSaved
                     | Outcome::PlanPinned
                     | Outcome::PlanLifted
                     | Outcome::NoExit
@@ -115,6 +155,16 @@ pub(in crate::hud) fn card(
         },
         Some(Feedback::HostAway(_)) => "orun-room-recovering",
         Some(f) if !matches!(f, Feedback::Result(_)) => label(f),
+        _ if assigned.is_some_and(|j| j.pause == Some(Pause::Supplies))
+            && v.bill.logs > 0
+            && hand.logs == 1
+            && stock.joinery.reserves.spendable(hand).logs == 0 =>
+        {
+            "orun-plan-reserve"
+        },
+        _ if let Some(j) = assigned => status(j),
+        _ if v.order == Some(Order::Assemble) => "orun-plan-how",
+        _ if v.phase == Phase::Build && stock.yard.is_none() && !complete => "orun-plan-flag",
         _ if matches!(v.phase, Phase::Build | Phase::Preview) => "orun-plan-legend",
         _ => "orun-plan-copy",
     };

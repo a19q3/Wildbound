@@ -540,6 +540,30 @@ fn photograph_drawing() {
     });
 }
 
+#[test]
+#[ignore = "requires Vulkan and the two-peer assembly trace"]
+fn photograph_assembly() {
+    use common::orun::{crew::Pause, work::Tile};
+    let dir = std::path::PathBuf::from(std::env::var_os("ORUN_ASSEMBLY_DIR").unwrap());
+    let trace: WorkshopTrace = ron::from_str(&fs::read_to_string(dir.join("assembly.ron")).unwrap()).unwrap();
+    assert_eq!(trace.len(), 6);
+    let yard = |i:usize| trace[i].0.yard.unwrap();
+    let job = |i:usize| yard(i).job.unwrap();
+    assert_eq!(job(0).pause, Some(Pause::Supplies));
+    assert_eq!(job(1).assembly.unwrap().load, Some(Tile::Footing));
+    assert_eq!(job(2).taps, 2);
+    assert_eq!(job(3).assembly.unwrap().load, Some(Tile::Deck));
+    assert!(!job(4).carrying && yard(4).feet != yard(4).source);
+    assert!(yard(5).job.is_none() && yard(5).feet == yard(5).source);
+    let site = trace[0].0.joinery.drawing.unwrap().pin.unwrap();
+    let views = ["01-wait", "02-earth", "03-hammer", "04-deck", "05-return", "06-home"].map(|name|
+        (name, 0, false, Vec3::new(-3.8, -4.9, 4.7), Vec3::new(-1.0, 1.4, 0.8), None));
+    study(&dir, site.anchor.xy().wpos_to_cpos(), site.anchor.as_(), &views, Subjects {
+        drawing: Some(&trace),
+        ..Default::default()
+    });
+}
+
 type WorkshopTrace = Vec<(common::orun::Snapshot, Vec<common::orun::work::Edit>)>;
 
 #[test]
@@ -1396,13 +1420,41 @@ fn study(
                 let at = |p| edits.iter().find(|e| e.pos == p).map(|e| e.tile);
                 let mut view = DrawingView::default();
                 view.phase = Phase::Build;
+                if let Some(y) = s.yard {
+                    use common::orun::crew::Ground;
+                    if let Some(j) = y.job {
+                        view.assigned = j.assembly.and_then(|a|a.load).map(|tile|
+                            common::orun::work::Edit {pos:j.target,tile});
+                        let mut chalk = crate::scene::freight::Chalk::default();
+                        let route = chalk.trace(y, y.source, j.carrying, None, Ground {grid:&grid,actors:&[]});
+                        assert!(route.trail.is_ok());
+                        chalk.draw(&mut marks, Some(route));
+                        marks.maintain(r);
+                        if j.taps > 0 {
+                            let mut previous = y;
+                            previous.job.as_mut().unwrap().taps -= 1;
+                            builder.update(r, Some(previous), 1.66);
+                        }
+                    }
+                    builder.update(r, Some(y), 1.67);
+                    builder.update(r, Some(y), 1.85);
+                    r.update_consts(&mut data.shadows, &[Shadow::new(centre(y.feet), 1.1)]);
+                    shadows = 1;
+                }
                 let feet = centre(pin.anchor + Vec3::new(-2, 1, 0));
                 view.project(sheet.edits(pin).collect(), at, |e| {
                     e.check(&grid, feet, Bill::available(*s,false), None, at, |_| false)
                 });
-                assert_eq!(view.done, i-1);
-                assert_eq!(view.bill.fill, 2 * (4-i) as i64);
-                assert_eq!(view.next.is_some(), matches!(i,2|3));
+                if s.yard.is_some() {
+                    assert_eq!(view.done, [0,0,1,2,3,3][i]);
+                    assert_eq!(view.bill.fill, [4,2,0,0,0,0][i]);
+                    assert_eq!(view.bill.logs, i64::from(i<3));
+                    assert_eq!(view.marks.iter().any(|(_,ink)| *ink==Ink::Assigned), (1..=3).contains(&i));
+                } else {
+                    assert_eq!(view.done, i-1);
+                    assert_eq!(view.bill.fill, 2 * (4-i) as i64);
+                    assert_eq!(view.next.is_some(), matches!(i,2|3));
+                }
                 view.marks
             } else {
                 assert_eq!(i,0);

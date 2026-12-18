@@ -822,6 +822,8 @@ impl Room {
                 orun::crew::Order::Supply { rack: p, .. } |
                 orun::crew::Order::Pitch(p) | orun::crew::Order::Brace(p) =>
                     orun::crew::centre(p) + Vec3::unit_z() * 0.5,
+                orun::crew::Order::Assemble => r.state.joinery.drawing.and_then(|s| s.pin)
+                    .map_or(eye, |site| orun::crew::centre(site.anchor) + Vec3::unit_z() * 0.5),
                 orun::crew::Order::Pack => r.state.yard.map_or(eye, |y| orun::crew::centre(y.source)),
                 _ => eye,
             },

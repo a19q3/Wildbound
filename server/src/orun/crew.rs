@@ -1,5 +1,6 @@
 //! The game thread owns collision and occupancy. Resolve one edge from
 //! the last committed feet every time, including after a map edit.
+mod assembly;
 use super::{Job, Room, Session, district};
 use common::{
     orun::{
@@ -14,10 +15,17 @@ use std::time::Duration;
 use vek::{Vec2, Vec3};
 
 // Cover the search square and the exit check on every side of the target.
-// Their union spans at most two chunks per axis. Rendering never requests
-// these chunks on behalf of the worker.
+// During selection any position in the yard may be next. Rendering never
+// requests these chunks on behalf of the worker.
 pub(super) fn footprint(y: Yard, j: Haul) -> impl Iterator<Item = Vec2<i32>> {
-    let radius = Vec2::broadcast(orun::crew::RADIUS);
+    let radius = Vec2::broadcast(
+        orun::crew::RADIUS
+            + if j.assembly.is_some() && !j.carrying {
+                work::EXIT_RADIUS
+            } else {
+                0
+            },
+    );
     let exit = Vec2::broadcast(work::EXIT_RADIUS);
     let site = j.freight.and_then(|f| f.beam).unwrap_or(j.target);
     let lo = (y.source.xy() - radius)
@@ -49,6 +57,7 @@ impl Room {
 pub(super) enum Step {
     Walk(Vec3<i32>),
     Pick,
+    Load(Edit),
     Tap,
     Deliver,
     Home,
@@ -198,6 +207,9 @@ impl Session {
         let target = j.target;
         if footprint(y, j).any(|key| !ground.grid.contains_key_real(key)) {
             return Step::Wait(Pause::Unloaded);
+        }
+        if let Some(a) = j.assembly {
+            return self.assemble(y, j, a, ground);
         }
         if let Some(freight) = j.freight {
             if !j.carrying && freight.trips > 0 {
@@ -402,7 +414,7 @@ impl Session {
                     },
                     None => Edit {
                         pos: j.target,
-                        tile: Tile::Footing,
+                        tile: j.assembly.and_then(|a| a.load).unwrap_or(Tile::Footing),
                     },
                 },
                 grid,

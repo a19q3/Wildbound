@@ -115,6 +115,7 @@ pub struct Scene {
     pub debug: Debug,
     freight: freight::Chalk,
     drawing: Option<DebugShapeId>,
+    drawing_open: bool,
     frame_preview: bool,
     pub lod: Lod,
     loaded_distance: f32,
@@ -382,6 +383,7 @@ impl Scene {
             debug: Debug::new(),
             freight: freight::Chalk::default(),
             drawing: None,
+            drawing_open: false,
             frame_preview: false,
             lod,
             loaded_distance: 0.0,
@@ -469,7 +471,9 @@ impl Scene {
         self.work_mode = target.map(|(_, allowed)| (true, allowed));
     }
 
-    pub fn set_drawing(&mut self, marks: &[(Vec3<i32>, client::orun::drawing::Ink)]) {
+    pub fn set_drawing(&mut self, marks: Option<&[(Vec3<i32>, client::orun::drawing::Ink)]>) {
+        self.drawing_open = marks.is_some();
+        let marks = marks.unwrap_or_default();
         if let Some(id) = self.drawing {
             if matches!(self.debug.get_shape(id), Some(DebugShape::Drawing(old)) if old == marks) {
                 return;
@@ -1187,7 +1191,7 @@ impl Scene {
         self.tether_mgr.maintain(renderer, client, focus_pos);
 
         let aim = self.select_pos.filter(|_| self.work_mode.is_some() && self.tank_turn.is_none());
-        self.freight.update(&mut self.debug, scene_data, aim, self.frame_preview);
+        self.freight.update(&mut self.debug, scene_data, aim, self.frame_preview, self.drawing_open);
         self.debug.maintain(renderer);
 
         // Maintain the terrain.

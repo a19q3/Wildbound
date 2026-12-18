@@ -146,6 +146,7 @@ impl DebugShape {
                         Ink::Ready => ([0.14, 0.96, 0.71, 0.8], 0.025),
                         Ink::Waiting => ([1., 0.54, 0.08, 0.8], 0.024),
                         Ink::Blocked => ([1., 0.085, 0.045, 0.94], 0.037),
+                        Ink::Assigned => ([0.48, 0.35, 1., 1.], 0.044),
                         Ink::Next => ([0.74, 1., 0.1, 1.], 0.06),
                     };
                     let centre = p.as_::<f32>() + Vec3::broadcast(0.5);
@@ -166,7 +167,12 @@ impl DebugShape {
                     }
                     // The next work face and a clash also have distinct
                     // marks for keepers who cannot rely on colour alone.
-                    if ink == Ink::Blocked {
+                    if ink == Ink::Assigned {
+                        // Two straps distinguish paid cargo from a hand target.
+                        for x in [-0.24, 0.24] {
+                            stroke(Vec3::new(x,-0.49,0.51), Vec3::new(x,0.49,0.51));
+                        }
+                    } else if ink == Ink::Blocked {
                         for sign in [-1.,1.] {
                             stroke(Vec3::new(-0.49,sign*0.49,0.52),Vec3::new(0.49,-sign*0.49,0.52));
                         }

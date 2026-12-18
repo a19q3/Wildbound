@@ -961,9 +961,8 @@ impl Ledger {
                     Intent::Work(edit) => {
                         works::commit(&mut tx, id, edit, ack.revision, bill, now, survey, outcome)?;
                         tank::after_work(&mut tx, id, previous.tank, ack.revision, bill, outcome)?;
-                        if actor != owner && !shared_work {
-                            crew::spend(&mut tx, id, previous, actor_id, edit)?;
-                        }
+                        crew::hand_work(&mut tx, id, previous,
+                            (actor != owner && !shared_work).then_some(actor_id), edit)?;
                         transfer_chunk = [edit.pos.xy().wpos_to_cpos()];
                         &transfer_chunk[..]
                     },

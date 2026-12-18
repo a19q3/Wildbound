@@ -1,5 +1,6 @@
 //! The room row serialises hand edits, supply reservations and worker
 //! progress. A brace prepays soil. Freight is paid out only on delivery.
+mod assembly;
 use super::{
     Command, Intent, Ledger, Outcome, Receipt, Result, Snapshot, Uuid, freight, record_edit,
     snapshot, works,
@@ -50,16 +51,34 @@ fn debit(y: &mut Yard, actor: Uuid, edit: Edit) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn spend(
+/// Consume the one-shot allowance and cross off the matching drawing
+/// part in the same edit. Dismantling it later must not reorder it.
+pub(super) fn hand_work(
     tx: &mut Transaction<'_>,
     id: &str,
     s: Snapshot,
-    actor: Uuid,
+    grant: Option<Uuid>,
     edit: Edit,
 ) -> Result<()> {
-    let mut y = s.yard.ok_or("missing grant")?;
-    debit(&mut y, actor, edit)?;
-    save(tx, id, Some(y))
+    let mut yard = s.yard;
+    let mut changed = false;
+    if let Some(actor) = grant {
+        debit(yard.as_mut().ok_or("missing grant")?, actor, edit)?;
+        changed = true;
+    }
+    if let Some(a) = yard
+        .as_mut()
+        .and_then(|y| y.job.as_mut()?.assembly.as_mut())
+        && let Some(sheet) = s.joinery.drawing
+        && let Some((bit, _)) = a.parts(&sheet).find(|(_, e)| *e == edit)
+    {
+        a.remaining &= !bit;
+        changed = true;
+    }
+    if changed {
+        save(tx, id, yard)?;
+    }
+    Ok(())
 }
 
 fn settle(
@@ -162,6 +181,14 @@ pub(super) fn order(
             }
             "grant"
         },
+        (Order::Assemble, Some(y)) if y.job.is_none() => {
+            if let Some(reason) = assembly::assign(tx, id, s, y, actor)? {
+                return Ok(reason);
+            }
+            "assemble"
+        },
+        (Order::Assemble, None) => return Ok(Outcome::OutsideYard),
+        (Order::Assemble, _) => return Ok(Outcome::Reserved),
         (Order::Brace(pos), Some(y)) if y.job.is_none() => {
             let edit = Edit {
                 pos,
@@ -191,6 +218,7 @@ pub(super) fn order(
                 route_revision: s.revision,
                 cursor: 0,
                 carrying: false,
+                assembly: None,
                 freight: None,
                 taps: 0,
                 pause: None,
@@ -237,11 +265,40 @@ pub(super) fn order(
                 route_revision: s.revision,
                 cursor: 0,
                 carrying: false,
+                assembly: None,
                 freight: Some(load),
                 taps: 0,
                 pause: None,
             });
             "dispatch"
+        },
+        (Order::Cancel | Order::Receive { .. }, Some(y))
+            if y.job.is_some_and(|j| j.assembly.is_some()) =>
+        {
+            if !host {
+                return Ok(Outcome::HostOnly);
+            }
+            let mut j = y.job.take().unwrap();
+            if j.recall() != order {
+                return Ok(Outcome::Stale);
+            }
+            let a = j.assembly.as_mut().unwrap();
+            if a.remaining != 0 {
+                a.remaining = 0;
+                j.taps = 0;
+                j.pause = None;
+                if j.carrying || y.feet != y.source {
+                    y.job = Some(j);
+                }
+                "recall_kit"
+            } else if let Some(tile) = a.load {
+                if !assembly::repay(tx, id, tile)? {
+                    return Ok(Outcome::StoreFull);
+                }
+                "receive_kit"
+            } else {
+                "release"
+            }
         },
         (Order::Cancel | Order::Receive { .. }, Some(y))
             if y.job.is_some_and(|j| j.freight.is_some()) =>
@@ -398,7 +455,7 @@ impl Ledger {
             return Ok(None);
         }
         if j.actor.to_string() != row.get::<_, &str>(0)
-            && y.grant.is_none_or(|g| g.builder != j.actor)
+            && (j.assembly.is_some() || y.grant.is_none_or(|g| g.builder != j.actor))
         {
             return Ok(None);
         }
@@ -417,6 +474,14 @@ impl Ledger {
                 y.feet = p;
                 j.cursor = j.cursor.checked_add(1).ok_or("work cursor exhausted")?;
                 j.taps = 0;
+            },
+            Step::Load(edit) if j.assembly.is_some() && !j.carrying && y.feet == y.source => {
+                if !assembly::load(&mut tx, id, s, &mut j, edit, self.builder.is_some(), now)? {
+                    return Ok(None);
+                }
+            },
+            Step::Home if j.assembly.is_some() && y.feet == y.source => {
+                completed = assembly::home(&mut tx, id, s, &mut j)?;
             },
             Step::Pick
                 if !j.carrying
@@ -465,7 +530,12 @@ impl Ledger {
                     j.freight.as_mut().unwrap().trips -= 1;
                 }
             },
-            Step::Pick if j.freight.is_none() && !j.carrying && y.feet == y.source => {
+            Step::Pick
+                if j.assembly.is_none()
+                    && j.freight.is_none()
+                    && !j.carrying
+                    && y.feet == y.source =>
+            {
                 tx.query_one(
                     "UPDATE orun_braces SET picked_up=true WHERE campaign=$1 AND unit=$2 AND
                      worker=$3 AND NOT picked_up AND settled IS NULL RETURNING ordered",
@@ -474,14 +544,26 @@ impl Ledger {
                 j.carrying = true;
             },
             Step::Tap if j.carrying => {
-                let (edit, paid, kind) = match j.freight {
+                let (edit, kind) = match j.freight {
+                    None if j.assembly.is_some() => {
+                        let Some((bit, edit)) = assembly::slot(s, j) else {
+                            return Ok(None);
+                        };
+                        if !common::orun::crew::at_rack(y.feet, edit.pos)
+                            || s.tank.is_some_and(|t| t.plan.holds(edit.pos))
+                            || works::installed(&mut tx, id, edit.pos)?
+                                .is_some_and(|t| t != Tile::Cut)
+                        {
+                            return Ok(None);
+                        }
+                        (edit, format!("part:{bit}"))
+                    },
                     None if crate::orun::crew::at_face(y.feet, j.target) => (
                         Edit {
                             pos: j.target,
                             tile: Tile::Footing,
                         },
-                        Snapshot { fill: 2, ..s },
-                        "brace",
+                        "brace".to_owned(),
                     ),
                     Some(f)
                         if f.beam
@@ -492,8 +574,7 @@ impl Ledger {
                                 pos: f.beam.unwrap(),
                                 tile: Tile::Beam,
                             },
-                            with_boards(s),
-                            "beam",
+                            "beam".to_owned(),
                         )
                     },
                     _ => return Ok(None),
@@ -501,7 +582,7 @@ impl Ledger {
                 if j.taps < TAPS {
                     j.taps += 1;
                 } else {
-                    let (outcome, bill) = works::price(&mut tx, id, edit, paid, false, now)?;
+                    let (outcome, bill) = works::quote(&mut tx, id, edit, edit.tile.cost(), now)?;
                     if bill != -edit.tile.cost() {
                         return Ok(None);
                     }
@@ -514,7 +595,15 @@ impl Ledger {
                         "orun.002.install",
                         &format!("{kind}:{}", j.id),
                     )?;
-                    if j.freight.is_some() {
+                    if let Some(mut a) = j.assembly {
+                        let (bit, _) = assembly::slot(s, j).unwrap();
+                        a.remaining &= !bit;
+                        a.load = None;
+                        j.assembly = Some(a);
+                        j.target = y.source;
+                        j.carrying = false;
+                        j.taps = 0;
+                    } else if j.freight.is_some() {
                         freight::arrive(&mut tx, id, y, j, rev)?;
                         j.freight.as_mut().unwrap().trips = 0;
                         j.carrying = false;

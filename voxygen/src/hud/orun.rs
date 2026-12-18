@@ -60,6 +60,7 @@ fn outcome(result: Outcome, replay: bool) -> &'static str {
         Outcome::PlanSaved => "orun-plan-saved",
         Outcome::PlanPinned => "orun-plan-pinned",
         Outcome::PlanLifted => "orun-plan-lifted",
+        Outcome::PlanNoFrame => "orun-plan-no-frame",
         Outcome::PriorityChanged => "orun-order-priority",
         Outcome::ReservesChanged => "orun-order-protection",
         Outcome::Queued => "orun-order-queued",
@@ -842,6 +843,7 @@ pub(super) fn work_card(
         let frame = cargo.and_then(|f| f.beam).map(|b| local(b.xy()));
         let status = match y.job {
             Some(j) => match j.pause {
+                Some(Pause::Supplies) => "orun-plan-supplies",
                 Some(Pause::Rack) => "orun-haul-wait",
                 Some(Pause::Bearing) if frame.is_some() => "orun-frame-post",
                 Some(Pause::Obstacle) if frame.is_some() => "orun-frame-path",
@@ -855,6 +857,7 @@ pub(super) fn work_card(
                 Some(Pause::NoExit) => "orun-chalk-exit",
                 Some(Pause::Bearing) => "orun-chalk-bearing",
                 None if cargo.is_some_and(|f| f.trips == 0) => "orun-frame-home",
+                None if j.assembly.is_some() => drawing::status(j),
                 None if frame.is_some() && j.taps > 0 => "orun-frame-tap",
                 None if frame.is_some() && j.carrying => "orun-frame-load",
                 None if j.freight.is_some() && j.carrying => "orun-haul-back",

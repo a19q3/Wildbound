@@ -91,7 +91,44 @@ fn competing_kilns_wait_for_timber_and_release_each_rack_once() -> Result<()> {
     // A manual build can use that last log and return it.
     t.submit(true, work(site(387), Deck), Decked);
     assert_eq!(t.snapshot().logs, 0);
-    t.submit(true, work(site(387), Cut), Reclaimed);
+    // The same reserve keeps the carrier from taking the last log.
+    // Completing the unit by hand crosses it off, even if removed before
+    // the next crew tick.
+    use orun::crew::{Order as CrewOrder, Pause};
+    let deck = site(387);
+    t.submit(
+        true,
+        Intent::Drawing(Drawing::Trace {
+            first: deck,
+            last: deck,
+        }),
+        PlanSaved,
+    );
+    t.submit(true, work(deck, Cut), Reclaimed);
+    t.submit(
+        true,
+        Intent::Drawing(Drawing::Pin(Site {
+            anchor: deck,
+            turn: 0,
+        })),
+        PlanPinned,
+    );
+    t.stand(true, cell(122, 384));
+    t.order(true, CrewOrder::Pitch(cell(121, 382)));
+    t.stand(true, cell(122, 387));
+    t.order(true, CrewOrder::Assemble);
+    t.step();
+    assert_eq!(
+        t.snapshot().yard.unwrap().job.unwrap().pause,
+        Some(Pause::Supplies)
+    );
+    assert_eq!(t.snapshot().logs, 1);
+    t.submit(true, work(deck, Deck), Decked);
+    t.submit(true, work(deck, Cut), Reclaimed);
+    t.step();
+    assert!(t.snapshot().yard.unwrap().job.is_none());
+    assert_eq!(t.snapshot().logs, 1);
+    t.submit(true, Intent::Drawing(Drawing::Lift), PlanLifted);
     t.stop();
     let mut t = start(&mut wire)?;
     let saved = t.snapshot();

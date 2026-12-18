@@ -82,7 +82,7 @@ impl Builder {
             let next = match j.freight {
                 Some(f) if j.carrying => f.beam.unwrap_or(y.source),
                 Some(f) if f.trips == 0 => y.source,
-                None if !j.carrying => y.source,
+                None if !j.carrying || j.assembly.is_some_and(|a| a.remaining == 0) => y.source,
                 _ => j.target,
             };
             centre(next) - pos
@@ -133,7 +133,11 @@ impl Builder {
         if let Some(j) = y.job {
             // A layer of loose spoil marks the striking surface. Only the
             // committed footing in TerrainGrid can support a deck.
-            if j.taps > 0 && j.freight.is_none() {
+            let wood = j.assembly.and_then(|a| a.load).is_some_and(|tile| {
+                let cost = tile.cost();
+                cost.boards > 0 || cost.logs > 0
+            });
+            if j.taps > 0 && j.freight.is_none() && !wood {
                 let height = 0.65 + 0.15 * f32::from(j.taps);
                 bones[9] = tr(centre(j.target) - pos) * Mat4::scaling_3d(Vec3::new(1., 1., height));
             }
@@ -155,6 +159,14 @@ impl Builder {
                         torso * tr(Vec3::new(0., -0.456, 0.53))
                     };
                 }
+            } else if wood {
+                bones[10] = if j.taps == 0 {
+                    torso * tr(Vec3::new(0., -0.456, 0.53))
+                } else {
+                    let lift = 0.08 * f32::from(crew::TAPS - j.taps);
+                    tr(centre(j.target) - pos + Vec3::unit_z() * lift)
+                        * Mat4::scaling_3d(Vec3::new(0.81, 1.36, 1.0))
+                };
             } else if j.taps == 0 {
                 bones[6] = if j.carrying {
                     torso

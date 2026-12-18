@@ -110,8 +110,8 @@ Follow the construction and working settlement sections of the architecture, §1
 | Workshop deliveries · available | One work flag and a nearby station with an order | [Dispatch Wedgeknuckle](Orun.md#haul-to-the-flag) for one or two trips. Mark both directions with chalk, keep the lane open and take a stranded load by hand. |
 | Copper · available | Green seams at Spring Cut, charcoal and a vented kiln | [Bend a second elbow or isolate a branch](Orun.md#copper-and-isolation-valves). Share a pouch across a raised tank and the fixed trough. |
 | Building services · planned | Shelter, heat and measured flow | Add cross ventilation, weatherproofing, heat and power connections. |
-| Crew production · in progress | Work flag, ordered bench and a reachable support | One reserved pair, a visible working face and an empty return walk. Linked bins, worker shifts and delegation across sites remain open. |
-| Shared plans · in progress | A built assembly within reach | [Trace, rotate and share one drawing](Orun.md#shared-workshop-drawing). Reuse matching parts and fund each new piece independently. Multi-design libraries, automated assembly and transactional relocation remain open. |
+| Crew production · in progress | Work flag, ordered bench and a reachable support | One reserved pair, a visible working face and an empty return walk. [Build a shared walkway](Orun.md#build-a-walkway-together) from a flag, one load at a time. Linked bins, worker shifts and delegation across sites remain open. |
+| Shared plans · in progress | A built assembly within reach | [Trace, rotate and share one drawing](Orun.md#shared-workshop-drawing). Reuse matching parts and fund each new piece independently. Assign the missing structure to Wedgeknuckle and split the work with another keeper. Machines and water lines still need hand fitting. Multi-design libraries, parameterised spans, cross-island copies and transactional relocation remain open. |
 
 ## Implementation order
 

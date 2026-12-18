@@ -70,6 +70,9 @@ pub(super) fn apply(
             (sheet, site, Outcome::PlanPinned)
         },
         Request::Lift => {
+            if s.yard.and_then(|y| y.job?.assembly).is_some() {
+                return Ok(Outcome::Reserved);
+            }
             let Some(mut sheet) = old else {
                 return Ok(Outcome::PlanEmpty);
             };

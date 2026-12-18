@@ -38,48 +38,59 @@ impl Chalk {
         scene: &SceneData<'_>,
         aim: Option<Cell>,
         frame: bool,
+        drawing: bool,
     ) {
-        let next = aim.and_then(|p| {
-            let client = scene.client;
-            let y = client.orun?.yard?;
-            let (rack, loaded, beam) = if let Some(j) = y.job {
-                (j.target, j.carrying, j.freight?.beam)
-            } else if frame {
-                let common::orun::crew::Order::Frame { rack, beam } = client.frame_order(Edit {
-                    pos: p,
-                    tile: Tile::Beam,
-                })?
-                else {
-                    return None;
+        let active = scene
+            .client
+            .orun
+            .and_then(|s| s.yard?.job)
+            .filter(|j| j.assembly.is_some());
+        let next = aim
+            .or_else(|| active.filter(|_| drawing).map(|j| j.target))
+            .and_then(|p| {
+                let client = scene.client;
+                let y = client.orun?.yard?;
+                let (rack, loaded, beam) = if let Some(j) = active {
+                    (y.source, j.carrying, None)
+                } else if let Some(j) = y.job {
+                    (j.target, j.carrying, j.freight?.beam)
+                } else if frame {
+                    let common::orun::crew::Order::Frame { rack, beam } =
+                        client.frame_order(Edit {
+                            pos: p,
+                            tile: Tile::Beam,
+                        })?
+                    else {
+                        return None;
+                    };
+                    (rack, false, Some(beam))
+                } else {
+                    if !client.orun_is_host || !y.contains(p) {
+                        return None;
+                    }
+                    let tile = client.sample_work(p);
+                    if !matches!(tile, Tile::Kiln | Tile::Bench) {
+                        return None;
+                    }
+                    client.work_cycle(Edit { pos: p, tile })?.1.order?;
+                    (p, false, None)
                 };
-                (rack, false, Some(beam))
-            } else {
-                if !client.orun_is_host || !y.contains(p) {
-                    return None;
-                }
-                let tile = client.sample_work(p);
-                if !matches!(tile, Tile::Kiln | Tile::Bench) {
-                    return None;
-                }
-                client.work_cycle(Edit { pos: p, tile })?.1.order?;
-                (p, false, None)
-            };
-            let terrain = scene.state.terrain();
-            let positions = scene.state.ecs().read_storage::<Pos>();
-            let players = scene.state.ecs().read_storage::<Player>();
-            let dew = client.dewgullet();
-            let actors: Vec<_> = (&positions, &players)
-                .join()
-                .map(|(p, _)| p.0)
-                .chain(dew.map(|d| d.pos))
-                .chain(dew.and_then(|d| d.family?.child).map(|c| c.pos))
-                .collect();
-            let ground = Ground {
-                grid: &terrain,
-                actors: &actors,
-            };
-            Some(self.trace(y, rack, loaded, beam, ground))
-        });
+                let terrain = scene.state.terrain();
+                let positions = scene.state.ecs().read_storage::<Pos>();
+                let players = scene.state.ecs().read_storage::<Player>();
+                let dew = client.dewgullet();
+                let actors: Vec<_> = (&positions, &players)
+                    .join()
+                    .map(|(p, _)| p.0)
+                    .chain(dew.map(|d| d.pos))
+                    .chain(dew.and_then(|d| d.family?.child).map(|c| c.pos))
+                    .collect();
+                let ground = Ground {
+                    grid: &terrain,
+                    actors: &actors,
+                };
+                Some(self.trace(y, rack, loaded, beam, ground))
+            });
         self.draw(debug, next);
     }
 
@@ -91,6 +102,20 @@ impl Chalk {
         beam: Option<Cell>,
         ground: Ground<'_>,
     ) -> Route {
+        if let Some(j) = y.job.filter(|j| j.assembly.is_some()) {
+            let a = j.assembly.unwrap();
+            let site = (a.remaining != 0 && j.carrying).then_some(j.target);
+            let trail = ground
+                .assembly(y, site)
+                .filter(|_| j.pause.is_none() || site.is_none())
+                .ok_or(site.unwrap_or(y.feet));
+            return Route {
+                flag: y.source,
+                rack: y.source,
+                beam: None,
+                trail,
+            };
+        }
         let returning = y.job.and_then(|j| j.freight).is_some_and(|f| f.trips == 0);
         let route = |g: &Ground<'_>| match beam {
             Some(p) => g.frame(y, rack, p, loaded, returning),

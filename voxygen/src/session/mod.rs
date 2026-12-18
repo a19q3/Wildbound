@@ -699,9 +699,9 @@ impl PlayState for SessionState {
             }
             if let Some(tool) = self.hud.drawing.as_mut() {
                 tool.update(&client, terrain_target.map(|t| (t.position_int(), t.kind.0)));
-                self.scene.set_drawing(&tool.view.marks);
+                self.scene.set_drawing(Some(&tool.view.marks));
             } else {
-                self.scene.set_drawing(&[]);
+                self.scene.set_drawing(None);
             }
             if self.hud.chalk.is_some() || !client.nursery_card(0).is_some_and(|c| c.trays) {
                 self.hud.trays = 0;

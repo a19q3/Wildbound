@@ -1,3 +1,4 @@
+mod assembly;
 mod freight;
 mod recovery;
 use super::*;
@@ -11,7 +12,7 @@ fn point(x: i32, y: i32) -> Vec3<i32> { orun::world(Vec2::new(x, y)).with_z(orun
 impl Trial {
     fn yard(&self) -> Yard { self.snapshot().yard.unwrap() }
 
-    fn order(&mut self, host: bool, order: Order) -> Command {
+    pub(super) fn order(&mut self, host: bool, order: Order) -> Command {
         self.submit(
             host,
             Intent::Crew {
@@ -31,7 +32,7 @@ impl Trial {
         self.room.publish(&self.state, 10);
     }
 
-    fn step(&mut self) {
+    pub(super) fn step(&mut self) {
         self.queue_step();
         wait_for("crew step", || {
             self.room.drain(&self.state, 10);
@@ -88,6 +89,7 @@ fn grant_haul_pause_rejoin_and_race_the_last_log() -> Result<()> {
     // A saved construction job from before rack deliveries has no cargo field.
     let mut legacy = serde_json::to_value(t.yard())?;
     legacy["job"].as_object_mut().unwrap().remove("freight");
+    legacy["job"].as_object_mut().unwrap().remove("assembly");
     assert_eq!(serde_json::from_value::<Yard>(legacy)?, t.yard());
     let cancel = t.order(true, Order::Cancel);
     t.send(true, cancel);

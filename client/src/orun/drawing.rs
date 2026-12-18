@@ -3,6 +3,7 @@
 use super::{Client, Feedback};
 use common::orun::{
     Intent, Outcome, REACH,
+    crew::{Assembly, Order},
     work::{
         Bill, Edit, Tile,
         plan::{self, Request, Sheet, Site},
@@ -27,6 +28,7 @@ pub enum Ink {
     Ready,
     Waiting,
     Blocked,
+    Assigned,
     Next,
 }
 
@@ -40,6 +42,8 @@ pub struct View {
     pub marks: Vec<(Cell, Ink)>,
     pub issue: Option<Outcome>,
     pub next: Option<Edit>,
+    pub order: Option<Order>,
+    pub assigned: Option<Edit>,
     pub manage: bool,
     pub revision: i64,
     pub saved: bool,
@@ -76,6 +80,15 @@ impl Tool {
             Press::Rotate if v.phase == Phase::Preview => {
                 self.turn = (self.turn + 1) % 4;
                 return;
+            },
+            Press::Back if v.phase == Phase::Build => {
+                let (Some(order), Some(s)) = (v.order, client.orun) else {
+                    return;
+                };
+                Intent::Crew {
+                    epoch: s.epoch,
+                    order,
+                }
             },
             Press::Lift if v.manage && v.phase == Phase::Build => Intent::Drawing(Request::Lift),
             Press::Primary if v.phase == Phase::Start => {
@@ -147,6 +160,27 @@ impl Tool {
                     edits.sort_by_key(|e| (e.pos - face).magnitude_squared());
                 }
                 v.manage &= edits.iter().all(|&e| permitted(e));
+                if v.phase == Phase::Build {
+                    let job = room.yard.and_then(|y| y.job);
+                    if let Some(j) = job.filter(|j| j.assembly.is_some()) {
+                        v.manage = false;
+                        v.order = client.orun_is_host.then(|| j.recall());
+                        if let Some(a) = j.assembly.filter(|a| a.remaining != 0) {
+                            v.assigned = a.load.map(|tile| Edit {
+                                pos: j.target,
+                                tile,
+                            });
+                        }
+                    } else if client.orun_is_host
+                        && job.is_none()
+                        && room.yard.is_some()
+                        && edits
+                            .iter()
+                            .any(|e| Assembly::structural(e.tile) && at(e.pos) != Some(e.tile))
+                    {
+                        v.order = Some(Order::Assemble);
+                    }
+                }
                 if v.phase == Phase::Preview {
                     if !v.manage {
                         v.issue = Some(Outcome::HostOnly);
@@ -225,6 +259,10 @@ impl View {
                 self.done += 1;
                 continue;
             }
+            if self.assigned == Some(edit) {
+                self.marks.push((edit.pos, Ink::Assigned));
+                continue;
+            }
             missing.push(edit);
             let result = if tile.is_some_and(|t| t != Tile::Cut) {
                 Err(Outcome::Obstructed)
@@ -260,6 +298,37 @@ impl View {
             self.issue = reason;
         }
     }
+}
+
+#[test]
+fn a_paid_kit_is_visible_but_does_not_charge_or_offer_a_second_hand_placement() {
+    let part = Edit {
+        pos: Cell::zero(),
+        tile: Tile::Footing,
+    };
+    let other = Edit {
+        pos: Cell::unit_x(),
+        ..part
+    };
+    let mut v = View {
+        phase: Phase::Build,
+        assigned: Some(part),
+        ..View::default()
+    };
+    v.project(
+        vec![part, other],
+        |_| None,
+        |edit| {
+            assert_eq!(edit, other);
+            Ok(())
+        },
+    );
+    assert_eq!(v.marks, vec![
+        (part.pos, Ink::Assigned),
+        (other.pos, Ink::Next)
+    ]);
+    assert_eq!(v.command, Some(Intent::FitPart(other)));
+    assert_eq!(v.bill.fill, 2);
 }
 
 #[test]

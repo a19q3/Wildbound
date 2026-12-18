@@ -345,6 +345,7 @@ pub enum Outcome {
     PlanSaved,
     PlanPinned,
     PlanLifted,
+    PlanNoFrame,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]

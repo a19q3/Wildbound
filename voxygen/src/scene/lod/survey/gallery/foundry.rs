@@ -76,6 +76,7 @@ impl Stage {
                         cursor: 1,
                         carrying: true,
                         taps: u8::from(work),
+                        assembly: None,
                         freight: product.map(|product| crew::Freight { product, trips: 1, beam: None }),
                         pause: None,
                     }),

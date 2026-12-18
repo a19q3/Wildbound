@@ -94,6 +94,14 @@ pub(super) fn price(
     held: bool,
     now: i64,
 ) -> Result<(Outcome, Bill)> {
+    quote(tx, id, e, Bill::available(state, held), now)
+}
+
+// A kit in transit is already paid. Reinspect the live support and cell
+// using only that kit, without charging the stockroom again.
+pub(super) fn quote(
+    tx: &mut Transaction<'_>, id: &str, e: Edit, stock: Bill, now: i64,
+) -> Result<(Outcome, Bill)> {
     if work::reserved(e.pos) {
         return Ok((Outcome::Stale, Bill::default()));
     }
@@ -116,7 +124,7 @@ pub(super) fn price(
     if e.tile.growing() && local.get(&e.pos) == Some(&e.tile) && cycle.is_none() {
         return Err("missing growth clock".into());
     }
-    match e.quote(Bill::available(state, held), cycle, |q| {
+    match e.quote(stock, cycle, |q| {
         local.get(&q).copied()
     }) {
         Err(reason) => Ok((reason, Bill::default())),
