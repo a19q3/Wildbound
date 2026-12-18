@@ -504,9 +504,10 @@ impl Client {
                     .values()
                     .any(|p| p.uuid == c.keeper && p.is_online && p.character.is_some())
             });
-        VoyageCard::preview(
+        let now = self.orun_pulse()?.ms;
+        let mut card = VoyageCard::preview(
             &self.orun_chart,
-            self.orun_pulse()?.ms,
+            now,
             actor,
             self.orun_is_host,
             captain_away,
@@ -519,7 +520,31 @@ impl Client {
             self.orun_dew
                 .as_ref()
                 .and_then(|track| track.current.cistern),
-        )
+        )?;
+        if let Some(kiln) = self.kiln()
+            && let Some(trip) = self.orun_chart.passage.as_ref()
+            && trip.destination() == Port::Mordane && now < trip.closes()
+        {
+            if kiln.smith.is_some_and(|s| s.aboard == Some(trip.id)) {
+                card.notes = "orun-temper-aboard";
+            } else if kiln.taken || kiln.smith.is_some() {
+                if card.hint == "orun-kiln-count" { card.hint = "orun-temper-empty"; }
+            } else {
+                if self.orun_chart.port == Port::Orun && matches!(card.station, Some(Station::Locker | Station::Board)) {
+                    card.notes = "orun-temper-pot";
+                } else if self.orun_chart.strike.is_some_and(|s| s.voyage == trip.id
+                    && s.finish.is_some_and(|e| e.choice == Choice::Vent)) {
+                    let pot = trip.seat(actor).is_some_and(|s| s.kit == Some(Kit::Pot));
+                    card.notes = if pot { "orun-temper-call" } else { "orun-temper-pot" };
+                    if card.station == Some(Station::Vent) && pot {
+                        card.hint = if kiln.bond(&self.orun_chart, now, actor).is_some() {
+                            "orun-temper-now"
+                        } else { "orun-temper-wait" };
+                    }
+                }
+            }
+        }
+        Some(card)
     }
 
     pub fn voyage_card(&self) -> Option<VoyageCard> {

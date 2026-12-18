@@ -88,11 +88,23 @@ def paint(x, y, z):
         yield 9, "steam"
     if .516 < a < .589 and .891 < y < .958 and .24 < z < .395:
         yield 9, "lemon"
+    # A sloped ceramic seal with a brass liner and four indexing notches.
+    # Show this layer only while the settlement holds a finished spare.
+    h = z-.284
+    radius = math.hypot(x,h)
+    depth = y-.86+.22*h
+    if .125 < radius < .287 and abs(depth) < .078:
+        c = "glaze" if depth > 0 else "blue"
+        if radius < .165:
+            c = "brass"
+        elif min(a,abs(h)) < .044 or radius > .25:
+            c = "steam" if h < -.03 else "frost"
+        yield 10, c
 
 
 if __name__ == "__main__":
     path = Path(__file__).resolve().parents[2] / "assets/voxygen/voxel/orun/tempertoe.vox"
-    data = encode(48, paint, DYES, 10)
+    data = encode(48, paint, DYES, 11)
     if "--check" in sys.argv:
         if data != path.read_bytes():
             sys.exit("Tempertoe needs a fresh bake")

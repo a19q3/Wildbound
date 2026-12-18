@@ -31,7 +31,7 @@ export async function move(db,player,{ticket,asset,expected,destination},verifie
   if(destination!==null)await role(db,await lock(db,destination),player)
   const {rows:[a]}=await db.query(`SELECT world,purpose,kind,spore FROM wb_assignment JOIN wb_origin USING(asset)
     WHERE asset=$1 AND principal=$2 AND generation=$3 AND reservation IS NULL FOR UPDATE OF wb_assignment`,[asset,player,expected])
-  check(a&&['home','work','stable'].includes(a.purpose)&&['day','mist','young','ledge','wing'].includes(a.kind))
+  check(a&&['home','work','stable'].includes(a.purpose)&&['day','mist','young','ledge','wing','temper'].includes(a.kind))
   check(a.world!==destination)
   // Bound individuals can always be recalled. Dispatch requires the
   // registry worker to recheck both live cells under the assignment lock.

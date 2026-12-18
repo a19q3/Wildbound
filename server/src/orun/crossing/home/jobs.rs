@@ -11,7 +11,7 @@ use common_net::msg::orun::{
     pump::{Control, Operate},
 };
 
-fn command(db: &mut Ledger, host: Uuid, s: Snapshot, intent: Intent) -> Result<Snapshot> {
+pub(super) fn command(db: &mut Ledger, host: Uuid, s: Snapshot, intent: Intent) -> Result<Snapshot> {
     let (next, _) = db.execute(
         host,
         s.epoch,
@@ -26,7 +26,7 @@ fn command(db: &mut Ledger, host: Uuid, s: Snapshot, intent: Intent) -> Result<S
     Ok(next)
 }
 
-fn plate(db: &mut Ledger, host: Uuid, s: Snapshot, control: Control) -> Result<Snapshot> {
+pub(super) fn plate(db: &mut Ledger, host: Uuid, s: Snapshot, control: Control) -> Result<Snapshot> {
     let op = Operate {
         epoch: s.epoch,
         expected: s.revision,

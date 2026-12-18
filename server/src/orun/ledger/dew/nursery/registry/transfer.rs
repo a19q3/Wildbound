@@ -6,6 +6,12 @@ impl Carrier {
     fn detach(&mut self, claim: &Claim, s: Snapshot) -> Result<u8> {
         let n = self.nest.as_mut().ok_or("missing nursery")?;
         let water = match claim.body {
+            Portable::Temper { .. } => {
+                if n.kiln.smith.take().is_none_or(|s| s.id != claim.asset || s.aboard.is_some()) {
+                    return Err("missing resident Tempertoe".into());
+                }
+                0
+            },
             Portable::Wing { .. } => {
                 if n.grove.courier.take().is_none_or(|c| c.id != claim.asset) {
                     return Err("missing Pleatwing".into());
@@ -55,10 +61,15 @@ impl Carrier {
 
     fn receive(&mut self, claim: Claim, s: Snapshot) -> Result<bool> {
         let n = self.nest.as_mut().ok_or("missing nursery")?;
-        if n.egg.is_some() && !matches!(claim.body,Portable::Ledge { .. } | Portable::Wing { .. }) {
+        if n.egg.is_some() && !matches!(claim.body,Portable::Ledge { .. } | Portable::Wing { .. } | Portable::Temper { .. }) {
             return Ok(false);
         }
         match claim.body {
+            Portable::Temper { forged } if n.kiln.smith.is_none() => {
+                n.kiln.smith = Some(common_net::msg::orun::temper::Smith {
+                    id: claim.asset, keeper: claim.keeper, forged, aboard: None,
+                });
+            },
             Portable::Wing {first,trips,pollen} if n.grove.courier.is_none() && !n.grove.active() => {
                 n.grove.courier = Some(Courier {id:claim.asset,keeper:claim.keeper,first,trips,pollen});
                 if !n.grove.valid() { return Err("invalid Pleatwing cargo".into()); }
@@ -176,7 +187,11 @@ impl Ledger {
             let claim = next.claims().into_iter().find(|c| {
                 c.asset == asset && c.keeper == keeper && matches!(c.purpose, "home" | "work")
             });
-            let Some(claim) = claim.filter(|c| (matches!(c.body, Portable::Ledge{..} | Portable::Wing {..}) || !next.reserved()) && !(next.passage.is_some() && next.individual == asset)) else {
+            let Some(claim) = claim.filter(|c| match c.body {
+                Portable::Temper { .. } => c.purpose == "home",
+                Portable::Ledge { .. } | Portable::Wing { .. } => true,
+                _ => !next.reserved() && !(next.passage.is_some() && next.individual == asset),
+            }) else {
                 reject(tx, ticket, "unavailable")?;
                 return Ok(None);
             };
@@ -240,6 +255,7 @@ impl Ledger {
                     )?
                     .is_some();
             if !allowed
+                || matches!(body, Portable::Temper { .. }) && self.chart.port != common_net::msg::orun::voyage::Port::Orun
                 || !next.receive(
                     Claim {
                         asset,

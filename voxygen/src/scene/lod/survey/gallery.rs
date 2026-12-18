@@ -600,6 +600,12 @@ fn photograph_channel() {
             + Vec3::unit_z() * [0.80, 0.48, 0.82][id];
         views.push((name, mask, diverted, target + offset, target, Some(p)));
     }
+    for (name, i) in [("bank-smith", 1), ("bank-fired", 0)] {
+        let (mask, diverted, p) = frames[i];
+        let target = crate::scene::dewgullet::Tapping::smith(0, true, false).position() - focus
+            + Vec3::new(-0.07, -0.17, 0.72);
+        views.push((name, mask, diverted, target + Vec3::new(0.18, -2.72, 0.57), target, Some(p)));
+    }
     let lip = common::orun::sill::brush_target() - focus;
     for (i, name) in ["bank-wet", "bank-cured"].into_iter().enumerate() {
         let (mask, diverted, p) = frames[i + 2];
@@ -887,13 +893,20 @@ fn study(
             3 => Face::Cut(Choice::Vent),
             _ => Face::Crust,
         };
-        let tapping = world::mordane::contains(key).then(|| {
+        let tapping = if matches!(name, "bank-smith" | "bank-fired") {
+            Some(Tapping::smith(2130, pulse.unwrap().joint.bank.ridge, name == "bank-fired"))
+        } else { world::mordane::contains(key).then(|| {
             Tapping::at(face, if name == "31-tempertoe" { 2130 } else { 1760 })
-        });
+        }) };
         tempertoe.update(r, tapping);
         if let Some(cue) = tapping {
-            shadows = 1;
-            r.update_consts(&mut data.shadows, &[Shadow::new(Tapping::rail(), 0.94)]);
+            let mut marks = vec![Shadow::new(cue.position(), 0.94)];
+            if name.starts_with("bank-") {
+                marks.extend(crate::scene::dewgullet::ChannelFigures::positions(pulse.unwrap().joint)
+                    .map(|pos| Shadow::new(pos, 0.82)));
+            }
+            shadows = marks.len();
+            r.update_consts(&mut data.shadows, &marks);
             let glow = cue.lights();
             lights = glow.len();
             r.update_consts(&mut data.lights, &glow);

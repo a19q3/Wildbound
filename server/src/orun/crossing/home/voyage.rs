@@ -214,7 +214,7 @@ fn an_uncommitted_crossing_does_not_survive_a_missing_keeper_or_publisher() -> R
 #[ignore = "needs disposable ORUN_TEST_DATABASE"]
 fn two_and_four_sockets_round_trip_when_the_home_chunks_unload() -> Result<()> {
     for count in [2, 4] {
-        sockets(count, false)?;
+        sockets(count, None)?;
     }
     Ok(())
 }
@@ -445,9 +445,11 @@ fn an_original_manifest_keeps_its_old_landing_until_return() -> Result<()> {
 
 #[test]
 #[ignore = "needs disposable ORUN_TEST_DATABASE"]
-fn three_sockets_share_a_fish_run_across_the_chunk_seam() -> Result<()> { sockets(3, false) }
+fn three_sockets_share_a_fish_run_across_the_chunk_seam() -> Result<()> { sockets(3, None) }
 
-fn sockets(count: usize, furnace: bool) -> Result<()> {
+fn sockets(count: usize, choice: Option<voyage::furnace::Choice>) -> Result<()> {
+    use voyage::furnace::Choice;
+    let furnace = choice.is_some();
     use common::comp::{ForceUpdate, Vel};
     let mut h = Home::new()?;
     let crew = &four_seats(&mut h)?[..count];
@@ -515,8 +517,8 @@ fn sockets(count: usize, furnace: bool) -> Result<()> {
     for idx in 0..count {
         steps.push((idx, Pack(Kit::Pot)));
     }
-    if furnace {
-        steps.extend([(0, Depart), (0, Chip), (1, Finish(voyage::furnace::Choice::Mine)), (0, Return)]);
+    if let Some(choice) = choice {
+        steps.extend([(0, Depart), (0, Chip), (1, Finish(choice)), (0, Return)]);
     } else if count == 3 {
         steps.extend([
             (0, Depart),
@@ -543,6 +545,59 @@ fn sockets(count: usize, furnace: bool) -> Result<()> {
     let mine_keys = || world::mordane::face_cells(voyage::furnace::Face::Crust)
         .map(|(p, _)| p.xy().wpos_to_cpos()).collect::<std::collections::HashSet<_>>();
     for (idx, action) in steps {
+        if matches!(action, Finish(Choice::Vent)) || action == Return && choice == Some(Choice::Vent) {
+            // A voyage can move the clock between two heartbeat samples.
+            // Get a fresh anchor before advancing to the double strike.
+            for anchor in [true, false] {
+                let r = room.0.as_mut().unwrap();
+                r.scripted_pulse = true;
+                let (tx, rx) = std::sync::mpsc::sync_channel(1);
+                r.pulse += if anchor { Duration::from_secs(3) } else {
+                    Duration::from_millis((2300 - r.pump.ms).rem_euclid(3000) as u64)
+                };
+                r.jobs.send(crate::orun::worker::Job::Heartbeat {
+                    crew: crew.to_vec(), connection: r.connection, present: Vec::new(), tick: 10, sent: r.pulse,
+                }).unwrap();
+                r.jobs.send(crate::orun::worker::Job::Flush(tx)).unwrap();
+                rx.recv_timeout(Duration::from_secs(5))?;
+                room.drain(&state, 10);
+                state.apply_terrain_changes(|_, _| {});
+                room.publish(&state, 10);
+            }
+            let r = room.0.as_ref().unwrap();
+            assert_eq!(voyage::furnace::beat(r.pump.ms), 3);
+            if action == Return {
+                use common_net::msg::orun::{dew::Talk, nursery::Care, temper};
+                let p = &mut peers[1];
+                let dew = r.dew.unwrap();
+                let task = dew.family.unwrap().kiln.bond(&r.chart, r.pump.ms, crew[1]).unwrap();
+                let request = Talk {
+                    id: Uuid::new_v4(), individual: temper::identity(&h.profile.campaign),
+                    epoch: r.state.epoch, sequence: dew.sequence,
+                    install: None, care: Some(Care::Temper(task)),
+                };
+                p.game.send(ClientGeneral::OrunDew(request))?;
+                let mut clients = state.ecs().write_storage::<Client>();
+                let c = clients.get_mut(p.entity).unwrap();
+                let ClientGeneral::OrunDew(req) = wait_for("vent invitation", || c.recv(2).unwrap())
+                else { panic!("wrong stream") };
+                drop(clients);
+                assert_eq!(request, req);
+                room.talk(p.entity, crew[1], Station::Vent.pos(), &state.terrain(), req, &[]);
+                wait_for("invitation", || {
+                    room.drain(&state, 11);
+                    state.apply_terrain_changes(|_, _| {});
+                    room.publish(&state, 11);
+                    room.0.as_ref()?.dew?.family?.kiln.smith
+                });
+                for peer in &mut peers {
+                    peer.synced(&room);
+                    let smith = peer.dew.unwrap().family.unwrap().kiln.smith.unwrap();
+                    assert_eq!(smith.id, request.individual);
+                    assert_eq!(smith.aboard, peer.chart.passage.as_ref().map(|p|p.id));
+                }
+            }
+        }
         if action == ReadInk {
             // Follow the same active clock as a live publisher. No sleep or
             // mock survey. The receivers remain on opposite sides of the gap.
@@ -735,7 +790,12 @@ fn sockets(count: usize, furnace: bool) -> Result<()> {
             }
         }
     }
-    if furnace {
+    if choice == Some(Choice::Vent) {
+        for p in &peers {
+            let smith = p.dew.unwrap().family.unwrap().kiln.smith.unwrap();
+            assert!(p.chart.tools.timing && smith.aboard.is_none() && smith.keeper == crew[1]);
+        }
+    } else if furnace {
         assert!(peers.iter().all(|p| p.chart.tools.collar && !p.chart.filter && p.chart.first_landing.is_none()));
     } else {
         assert!(peers.iter().all(|p| p.chart.filter));

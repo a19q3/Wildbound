@@ -16,6 +16,7 @@ pub struct Tempertoe {
 #[derive(Clone, Copy)]
 pub struct Tapping {
     face: Face,
+    home: bool,
     phase: f32,
     beat: i64,
 }
@@ -27,10 +28,60 @@ impl Tapping {
             .then(|| Self::at(chart.face(), ms))
     }
 
+    pub fn resident(
+        chart: &Chart,
+        ms: i64,
+        kiln: common_net::msg::orun::temper::Kiln,
+        ridge: bool,
+    ) -> Option<Self> {
+        if chart.port == Port::Orun {
+            return kiln
+                .smith
+                .filter(|s| s.aboard.is_none())
+                .map(|_| Self::smith(ms, ridge, kiln.spare));
+        }
+        let mut cue = Self::current(chart, ms)?;
+        let voyage = chart.passage.as_ref()?.id;
+        if kiln.smith.is_some_and(|s| s.aboard == Some(voyage)) {
+            return Some(cue);
+        }
+        if kiln.taken || kiln.smith.is_some() {
+            return None;
+        }
+        if cue.face == Face::Cut(Choice::Vent) && chart.strike.is_some_and(|s| s.voyage == voyage) {
+            // Repeat the double strike until a keeper answers.
+            cue.face = Face::Split;
+        }
+        Some(cue)
+    }
+
+    pub fn smith(ms: i64, ridge: bool, spare: bool) -> Self {
+        let face = if spare {
+            Face::Cut(Choice::Vent)
+        } else if ridge {
+            Face::Split
+        } else {
+            Face::Crust
+        };
+        Self {
+            home: true,
+            ..Self::at(face, ms)
+        }
+    }
+
+    pub fn position(self) -> Vec3<f32> {
+        if self.home {
+            common::orun::sill::ridge_target() + Vec3::new(2.54, 0.32, -0.5)
+        } else {
+            Self::rail()
+        }
+    }
+
     pub fn at(face: Face, ms: i64) -> Self {
         let period = common::orun::BEAT_MS;
         Self {
             face,
+            home: false,
             beat: furnace::beat(ms),
             phase: ms.rem_euclid(period) as f32 / period as f32,
         }
@@ -49,9 +100,17 @@ impl Tapping {
             _ => (Rgb::new(1., 0.78, 0.55), 3.4),
         };
         [
-            Light::new(Self::rail() + Vec3::new(0.97, -1.08, 1.69), colour, power),
             Light::new(
-                furnace::furnace(16, 17) + Vec3::new(-1., 0., 2.2),
+                self.position() + Vec3::new(0.97, -1.08, 1.69),
+                colour,
+                power,
+            ),
+            Light::new(
+                if self.home {
+                    self.position() + Vec3::new(-0.6, -0.7, 1.1)
+                } else {
+                    furnace::furnace(16, 17) + Vec3::new(-1., 0., 2.2)
+                },
                 Rgb::new(1., 0.55, 0.24),
                 3.2,
             ),
@@ -90,10 +149,10 @@ impl Tempertoe {
         let Some(cue) = cue else { return };
         let model = self
             .model
-            .get_or_insert_with(|| pollen::build(r, "tempertoe", 10));
+            .get_or_insert_with(|| pollen::build(r, "tempertoe", 11));
         let tr = Mat4::<f32>::translation_3d;
         let pivot = |p: Vec3<f32>, m: Mat4<f32>| tr(p) * m * tr(-p);
-        let yaw = PI + 0.52;
+        let yaw = if cue.home { 2.76 } else { PI + 0.52 };
         let root = Mat4::rotation_z(yaw);
         let swing = (TAU * cue.phase).sin();
         let mut bones = [pollen::hidden(); 16];
@@ -137,7 +196,10 @@ impl Tempertoe {
             let t = cue.phase;
             bones[9] = root * tr(Vec3::new(0., 0., 2.8 * t - 4.9 * t * t));
         }
-        model.upload(r, Tapping::rail(), root, bones);
+        if cue.home && cue.face == Face::Cut(Choice::Vent) {
+            bones[10] = root;
+        }
+        model.upload(r, cue.position(), root, bones);
     }
 }
 
@@ -180,6 +242,42 @@ fn both_hammers_drop_on_the_same_beat_as_the_vent() {
         assert!(!Tapping::at(Face::Cut(choice), 2000).quench());
     }
     assert!(Tapping::current(&chart, chart.passage.as_ref().unwrap().closes()).is_none());
+    use common_net::msg::orun::temper::{Kiln, Smith};
+    let mut kiln = Kiln {
+        taken: true,
+        ..Default::default()
+    };
+    assert!(Tapping::resident(&chart, 2000, kiln, false).is_none());
+    kiln.smith = Some(Smith {
+        id,
+        keeper: id,
+        forged: 0,
+        aboard: Some(id),
+    });
+    assert_eq!(
+        Tapping::resident(&chart, 2000, kiln, false)
+            .unwrap()
+            .position(),
+        Tapping::rail()
+    );
+    chart.port = Port::Orun;
+    assert!(Tapping::resident(&chart, 2000, kiln, false).is_none());
+    kiln.smith.as_mut().unwrap().aboard = None;
+    let smith = Tapping::resident(&chart, 2000, kiln, true).unwrap();
+    assert!(smith.quench());
+    for ridge in [true, false] {
+        let mut joint = common_net::msg::orun::pump::Joint::default();
+        joint.bank.ridge = ridge;
+        for p in super::ChannelFigures::positions(joint) {
+            assert!(smith.position().distance(p) > 1.5);
+        }
+    }
+    kiln.spare = true;
+    assert!(
+        !Tapping::resident(&chart, 2000, kiln, true)
+            .unwrap()
+            .quench()
+    );
     chart.port = Port::Pelagos;
     assert!(Tapping::current(&chart, 2000).is_none());
 }

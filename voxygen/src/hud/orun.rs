@@ -304,10 +304,12 @@ pub(super) fn spring_card(
     joint: client::orun::pump::Joint,
     tools: common_net::msg::orun::voyage::furnace::Tools,
     ms: i64,
+    kiln: Option<&'static str>,
 ) {
     use common::orun::sill::Seal;
     let wash = joint.wash();
-    let hint = if joint.exposed || tools == Default::default() {
+    let hint = if let Some(key) = kiln { key }
+    else if joint.exposed || tools == Default::default() {
         spring_hint(joint)
     } else if tools.shock(ms) == 0 { "orun-kiln-safe" }
     else if tools.timing { "orun-kiln-wait" }

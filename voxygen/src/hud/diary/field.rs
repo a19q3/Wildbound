@@ -81,6 +81,7 @@ pub(super) fn draw(ui: &mut UiCell<'_>, root: Id, ids: &[Id], diary: Diary<'_>) 
             now: diary.client.orun_pulse().map_or(0, |p| p.ms),
             location: diary.client.position(),
             source: diary.client.reed_stamp(),
+            kiln: diary.client.kiln().unwrap_or_default(),
         }),
         delta: diary.client.field_bearing(current),
         current,

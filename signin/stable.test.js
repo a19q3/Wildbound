@@ -63,6 +63,18 @@ export async function stableTest(pool,api,campaign,owner,admin,removed){
   assert.equal((await api.move(flight,session)).status,'transit')
   assert.equal((await api.cancel(flight,session)).status,'stable')
   assert.deepEqual((await pool.query('SELECT state FROM wb_assignment WHERE asset=$1',[wing])).rows[0].state,cargo)
+  const smith=randomUUID()
+  const tools={Temper:{forged:4}}
+  await pool.query(`INSERT INTO wb_origin(asset,kind,species,issuer,event,rules,lineage,commitment)
+    VALUES($1,'temper','wildbound:tempertoe',$2,$3,1,'{}',sha256(convert_to('{}','UTF8')))`,
+    [smith,campaign,'capture:'+smith])
+  await pool.query(`INSERT INTO wb_assignment(asset,principal,purpose,generation,revision,receipt,state)
+    VALUES($1,$2,'stable',1,1,'deposit',$3)`,[smith,owner.player,tools])
+  const trip={ticket:randomUUID(),asset:smith,expected:'1',destination:campaign}
+  await assert.rejects(api.move(trip,admin.session))
+  assert.equal((await api.move(trip,session)).status,'transit')
+  assert.equal((await api.cancel(trip,session)).status,'stable')
+  assert.deepEqual((await pool.query('SELECT state FROM wb_assignment WHERE asset=$1',[smith])).rows[0].state,tools)
   // A removed visitor can recall from a closed world without being able
   // to start a game there. The host cannot cancel that recall.
   const guest=await deposit(pool,removed,campaign)

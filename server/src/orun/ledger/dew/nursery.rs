@@ -29,6 +29,8 @@ pub(super) struct Nest {
     #[serde(default)]
     pub(super) grove: common_net::msg::orun::wing::Grove,
     #[serde(default)]
+    pub(super) kiln: common_net::msg::orun::temper::Kiln,
+    #[serde(default)]
     pub(super) survey: common_net::msg::orun::spring::Survey,
     #[serde(default)]
     pub(super) lane: Lane,
@@ -52,6 +54,7 @@ impl Default for Nest {
             lane: Default::default(),
             shoal: Default::default(),
             grove: Default::default(),
+            kiln: Default::default(),
             egg: None,
             young: None,
             now_ms: 0,
@@ -140,6 +143,7 @@ impl Carrier {
             lane: n.lane,
             shoal: n.shoal,
             grove: n.grove,
+            kiln: n.kiln,
             night: self.night,
             egg: n.egg,
             child: n.young.and_then(|y| y.view(&self.routes, state)),
@@ -561,6 +565,7 @@ impl Carrier {
             || !n.lane.valid(n.shaded, n.egg.is_some())
             || !n.shoal.valid()
             || !n.grove.valid()
+            || !n.kiln.valid()
             || n.keeper.is_some_and(|p| !n.shaded || p.is_nil() || (!hosted && self.owner != Some(p)))
             || (n.young.is_some() && n.egg.is_some())
         {

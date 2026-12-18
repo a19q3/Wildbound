@@ -933,7 +933,8 @@ impl Scene {
                 .filter(|l| l.get_pos().distance_squared(viewpoint_pos) < max_light_dist));
         }
         let tapping = scene_data.client.orun_pulse().and_then(|pulse|
-            dewgullet::Tapping::current(scene_data.client.expedition_chart(), pulse.ms));
+            dewgullet::Tapping::resident(scene_data.client.expedition_chart(), pulse.ms,
+                scene_data.client.kiln()?, pulse.joint.bank.ridge));
         if let Some(cue) = tapping {
             lights.extend(cue.lights().into_iter()
                 .filter(|l| l.get_pos().distance_squared(viewpoint_pos) < max_light_dist));
@@ -985,8 +986,8 @@ impl Scene {
         {
             shadows.push(Shadow::new(dew.pos, 1.42));
         }
-        if tapping.is_some() && dewgullet::Tapping::rail().distance(viewpoint_pos) < SHADOW_MAX_DIST {
-            shadows.push(Shadow::new(dewgullet::Tapping::rail(), 0.94));
+        if let Some(cue) = tapping && cue.position().distance(viewpoint_pos) < SHADOW_MAX_DIST {
+            shadows.push(Shadow::new(cue.position(), 0.94));
         }
         if let Some(f) = scene_data.client.dewgullet().and_then(|d| d.family) {
             for (p, size) in dewgullet::family_shadows(f).chain(dewgullet::Pollinator::shadows(f.plot))
@@ -1214,7 +1215,7 @@ impl Scene {
             && chart.port == common_net::msg::orun::voyage::Port::Orun && d.cistern.is_some()
             && nearby(common_net::msg::orun::dew::tap())).map(|d| d.crust);
         self.saltspoon.update(renderer, jaw, inlet, scene_data.state.get_time() as f32);
-        self.tempertoe.update(renderer, tapping.filter(|_| nearby(dewgullet::Tapping::rail())));
+        self.tempertoe.update(renderer, tapping.filter(|cue| nearby(cue.position())));
         let spring = scene_data.client.dewgullet().and_then(|d| d.family).filter(|_| {
             let p = common_net::msg::orun::spring::bank();
             p.distance(self.camera.get_focus_pos()) <= 72.

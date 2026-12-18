@@ -17,6 +17,7 @@ enum Portable {
         spills: u32,
     },
     Ledge { origin: u8, south: bool, drops: u32, full: bool },
+    Temper { forged: u32 },
     Wing { first: Seed, trips: u32, pollen: Option<Seed> },
     Mist,
     Young {
@@ -61,6 +62,13 @@ impl Carrier {
             });
         }
         if let Some(n) = self.nest {
+            if let Some(s) = n.kiln.smith {
+                out.push(Claim {
+                    asset: s.id, keeper: s.keeper,
+                    purpose: if s.aboard.is_some() { "work" } else { "home" },
+                    body: Portable::Temper { forged: s.forged },
+                });
+            }
             if let Some(c) = n.grove.courier {
                 out.push(Claim {
                     asset: c.id, keeper: c.keeper,
@@ -117,6 +125,7 @@ impl Claim {
         match self.body {
             Portable::Day { .. } => ("day", species, json!({"rhythm":[0,0]})),
             Portable::Ledge { origin,south,.. } => ("ledge", species, json!({"slot":origin,"south":south})),
+            Portable::Temper { .. } => ("temper", "wildbound:tempertoe", json!({})),
             Portable::Wing {first,..} => ("wing", "wildbound:pleatwing", json!({"first":first})),
             Portable::Mist => ("mist", "wildbound:veilmist", json!({"rhythm":[1,1]})),
             Portable::Young { birth, .. } => ("young", species, json!(birth)),
@@ -131,6 +140,19 @@ impl Claim {
         let key = self.asset.to_string();
         let keeper = self.keeper.to_string();
         match self.body {
+            Portable::Temper { .. } => {
+                use common_net::msg::orun::temper;
+                let row = tx.query_one(
+                    "SELECT revision,carrier_request FROM orun_edits WHERE campaign=$1
+                     AND actor=$2 AND resource='orun.083.tempertoe' AND carrier_request::jsonb->>'individual'=$3",
+                    &[&id, &keeper, &key],
+                )?;
+                let saved: Talk = serde_json::from_str(row.get(1))?;
+                if self.asset != temper::identity(id) || !matches!(saved.care, Some(Care::Temper(temper::Task::Bond { .. }))) {
+                    return Err("missing original vent capture".into());
+                }
+                Ok(format!("capture:{}", row.get::<_, i64>(0)))
+            },
             Portable::Wing {first,..} => {
                 let row = tx.query_one(
                     "SELECT revision,carrier_request FROM orun_edits WHERE campaign=$1

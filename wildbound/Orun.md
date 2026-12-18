@@ -128,7 +128,7 @@ The first two runs keep the crossing loaded. The first resolves every carrier ti
 
 The Spring Cut silt ridge loads from the room joint. Builds `2d40154dbd` through `29fc6958cf` included the ridge overlay code in the terrain digest. Protocol 25 clients and servers on current main read both version 6 save identifiers, including pending actions. A restored room keeps its recorded identifier for existing voyages. Peers still compare the exact advertised package and protocol on login.
 
-Room protocol 37 retains the verification plan introduced in version 13. The server sends it on entry and after ledger recovery. For the version 6 map it covers 59 sets of cells in 19 chunks and takes 9,082 bytes before transport compression. Each settlement snapshot selects the expected SHA-256 digest for each set. These chunks use lossless terrain encoding so the client can check paint as well as collision. All changes still arrive through native block or chunk messages.
+Room protocol 38 retains the verification plan introduced in version 13. The server sends it on entry and after ledger recovery. For the version 6 map it covers 59 sets of cells in 19 chunks and takes 9,082 bytes before transport compression. Each settlement snapshot selects the expected SHA-256 digest for each set. These chunks use lossless terrain encoding so the client can check paint as well as collision. All changes still arrive through native block or chunk messages.
 
 A free edit adds a separate record for a four-cell-high band of its chunk. The latest material at each changed coordinate, including empty air, is checked against the native terrain. The room restores these cells after generation and terrain persistence, and advances visible revisions after loaded collision agrees. The campaign ledger stores signed soil and timber changes with each operation. Opening an older version 6 save starts with zero soil and no free edits.
 
@@ -257,7 +257,7 @@ Run `./wildbound/play wash` with the disposable `ORUN_TEST_DATABASE` and an X11 
 
 ## Channel companions at Spring Cut
 
-Three wild helpers live on the east landing at D. Expose the joint as above. Stand in the passage at east 344, south 246 and aim at the chalk floor just inside the opening to the north. **Interact** brushes by hand. **Sneak + Interact** calls the helper shown in the prompt. The host directs the work. Other keepers see the same repair and flow.
+Three wild helpers live on the east landing at D. Expose the joint as above. Stand in the passage at east 344, south 246 and aim at the chalk floor just inside the opening to the north. **Interact** brushes by hand. **Sneak + Interact** calls the helper shown in the prompt. The host directs the three wild helpers. A keeper who brought [Tempertoe](#the-mordane-whistle) home can also use a raked ridge to fire a pump seal.
 
 1. Divert the spring at the board. Wait for two dry cycles. Call Rillcomb to rake two layers of crust into a single ridge. Brushing instead discards the loose material. The ridge occupies a full block at east 346, south 246 on the threshold. Keep the landing clear while raking. Walk around it, press the mud into the lip or point directly at the ridge and use **Interact** to shovel it away. Shovelling reopens the entrance but loses the clay.
 2. Choose a water source for Claypalm. Restore the spring, return to the lip, press the wet ridge and divert again before the fourth wet cycle ends. Alternatively bring an unspilled jug from Reed Pool and press while dry. That spends one measure from the same reserve as emergency watering. No trip to the board is needed to wet the clay.
@@ -449,9 +449,9 @@ After bonding, filling the indoor tank without a brace or removing the brace und
 
 1. At A (103, 395), use **Sneak + Interact** to brace the plate or **Interact** to drain the tank. Leave the plate level.
 2. [Pitch a pile](#building-together) for Wedgeknuckle. Finish or cancel any footing in progress. A pending repair never takes soil, interrupts construction or sends the worker across the map.
-3. Put away the chalk. As host, use **Interact** at the copper tap (117, 402) to request a new seal. An idle Wedgeknuckle makes it at the pile for one pod. The worker, failed pump and meal are checked together. Regular service at the tap resumes after the repair.
+3. Put away the chalk. As host, use **Interact** at the copper tap (117, 402) to request a new seal. An idle Wedgeknuckle uses the settlement's fired seal first. With no seal in stock, it makes one at the pile for one pod. The worker, failed pump and supply are checked together. Regular service at the tap resumes after the repair.
 4. If the pantry is empty, [hand-water](#emergency-watering) both rows from C. Use **Sneak + Interact** at the nursery (119, 396) to harvest three pods. During a fault with an empty pantry the host can do this even if a visitor owns the carrier. A pending repair takes one pod and irrigation resumes on the next eligible shift.
-5. For immediate recovery with an empty pantry, use **Sneak + Interact** at the tap with the builder idle. This uses the settlement’s single spare meal. Feeding, breeding and automatic work cannot spend it.
+5. For immediate recovery with an empty pantry and no fired seal, use **Sneak + Interact** at the tap with the builder idle. This uses the settlement’s single spare meal. Feeding, breeding and automatic work cannot spend it.
 
 To see the cycle, use the starter pod to bond with Veilmist, leave the beds dry and assign daytime irrigation. Tip the plate, restore support and order a repair. The pump needs a seal, the builder needs food and the crop needs irrigation. After 30 seconds without progress the room drops the unstarted repair request. Queue it again at the tap or use the spare. A blocked path calls for a dry two-cell-high route. Clearing it restarts the wait. Water carried by a keeper, an occupied builder and committed parents cannot be released by the timer.
 
@@ -517,7 +517,13 @@ At the brass rail just south of the Pump House (110, 405), put the chalk away. W
 | Go 16 m east. **Interact** at the amber vein to take ore. The west vent turns red. | A heatproof collar reduces the initial shock from 5 to 2 on every new exposure. The east end of the brass rail glows amber. |
 | Leave the ore in place. Go 16 m west and **Interact** at the blue vent on the hollow third beat. Water cools the rock. | Follow the same sound and the local beat display. Uncovering the sill on beat 3 adds zero irritation. The west end of the rail glows turquoise. |
 
-At the blue vent, watch **083 Tempertoe**. It taps the copper rail with alternating claws. Both rise together just before the third beat. Press **Interact** when the two pale rings flash at ground contact. The vent stays available for that entire beat. The animal draws its feet up when a keeper cuts the hot vein, or rests them on the cooled track if the vent opens. It lives on this shore and cannot be packed in a sling.
+At the blue vent, watch **083 Tempertoe**. It taps the copper rail with alternating claws. Both rise together just before the third beat. Press **Interact** when the two pale rings flash at ground contact. The vent stays available for that entire beat. The animal draws its feet up when a keeper cuts the hot vein. Cooling the vent lets it tap again.
+
+**A second double strike.** A passenger with a covered specimen pot can stay by the open vent. On a later third beat during this voyage, press **Interact** to invite Tempertoe. The first accepted invitation wins, even if another keeper opened the vent. A sling passenger can still open the vent. The original case and tool return with the crew. Ignore the invitation to sail home with just the reading.
+
+**One ridge, two repairs.** At D, uncover the sill, divert the spring and have the host call Rillcomb to rake two layers of dry mineral. Claypalm can press the ridge into a patch here. Alternatively, the keeper of Tempertoe can aim at the ridge at (346, 246) and use **Sneak + Interact** to fire one ceramic pump seal. Plain **Interact** by the host still discards the ridge. Firing clears the entrance immediately. A turquoise ring between the claws means the pump has a spare. The voyage log tracks the smith's lifetime output.
+
+**Send the smith onward.** Each home has one place for a smith and one seal in stock. Wait until the crew has landed to transfer the animal through Global Stable. Its production count travels with it. A finished seal stays at the old pump, and an exported native never reappears at the vent. A visiting smith occupies the same place while resident.
 
 At Spring Cut the living sill is the low north cell at east 344, south 245. The beat follows the active room clock. Missing a beat at the vent leaves both choices open. Missing it on an actual cut applies the ordinary shock, or 2 with a collar. Both discoveries persist for the home and can be combined across contacts. Neither removes existing irritation or prevents strain from a dry or overloaded joint.
 
@@ -550,7 +556,7 @@ The voyage log records the tide, time and observer. A clean jaw means a crew has
 
 At A, fit the fixed cistern at (117, 402) and divert Spring Cut. When the screen catches the second measure at night, a white crust builds on the copper inlet. It stays there even if both rows drink the water. During the day, leave the spring diverted and check that the pump is working. When the cistern is empty, the host can press **Interact** to scrape the screen. The fresh flow supplies one measure. Leave it for dusk or use **Interact** to water a row now. **Sneak + Interact** still packs an empty liner. Crust does not stack. Another night catch can restore it. The jug stays untouched.
 
-Room protocol 37 keeps the landing of an expedition already at sea. The skimmer appears on newly accepted voyages. Existing home terrain and reed screens remain usable.
+Room protocol 38 keeps the landing of an expedition already at sea. The skimmer appears on newly accepted voyages. Existing home terrain and reed screens remain usable.
 
 ## Return at high water
 

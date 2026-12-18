@@ -10,6 +10,7 @@ mod voyage;
 mod spring;
 mod mist;
 pub use mist::MistCard;
+mod temper;
 mod wing;
 pub use wing::WingCard;
 mod wild;
@@ -581,7 +582,7 @@ impl Client {
             return false;
         };
         let sneak = self.current::<CharacterState>().is_some_and(|s| s.is_stealthy());
-        if self.sail_if_near(sneak) { return true; }
+        if self.tend_kiln(sneak, sill_hit) || self.sail_if_near(sneak) { return true; }
         let at_tap = self.at_cistern();
         if let Some(dew) = self.dewgullet()
             && (at_tap || (self.handle_dew(dew) && (!dew.working || sneak)))

@@ -7,6 +7,7 @@ pub(super) struct Log<'a> {
     pub now: i64,
     pub location: Option<Vec3<f32>>,
     pub source: Option<String>,
+    pub kiln: common_net::msg::orun::temper::Kiln,
 }
 
 impl Log<'_> {
@@ -259,6 +260,9 @@ impl Log<'_> {
         } else if jaw.is_some() {
             line(510., 775., 610., 17, INK, &lang.get_msg("orun-salt-discover"));
         }
+        if let Some(record) = self.smith_record(lang) {
+            line(510., 618., 610., 17, JADE, &record);
+        }
         line(510., 658., 610., 18, RUST, &lang.get_msg("orun-log-last"));
         if let Some(s) = survey {
             let key = if s.branch == Branch::Fish {
@@ -290,6 +294,17 @@ impl Log<'_> {
 }
 
 impl Log<'_> {
+    fn smith_record(&self, lang: &Localization) -> Option<String> {
+        if let Some(s) = self.kiln.smith {
+            let key = if s.aboard.is_some() { "orun-temper-aboard" }
+                else if self.kiln.spare { "orun-temper-ready-log" }
+                else { "orun-temper-log" };
+            Some(lang.get_msg_ctx(key, &i18n::fluent_args!{"count"=>s.forged.to_string()}).into_owned())
+        } else {
+            self.kiln.spare.then(|| lang.get_msg("orun-temper-stock").into_owned())
+        }
+    }
+
     fn tool_key(&self) -> Option<&'static str> {
         match (self.chart.tools.collar, self.chart.tools.timing) {
             (true,true) => Some("orun-kiln-both"),
@@ -372,11 +387,17 @@ impl Log<'_> {
         let hint = if chart.port == Port::Orun { "orun-kiln-road" }
             else if matches!(face, Face::Cut(_)) || self.now >= trip.closes() { "orun-kiln-back" }
             else if face == Face::Crust { "orun-kiln-follow" }
+            else if self.kiln.taken || self.kiln.smith.is_some() { "orun-temper-empty" }
             else { "orun-kiln-count" };
         line(510.,472.,610.,17,JADE,&lang.get_msg_ctx(hint,&i18n::fluent_args!{"beat"=>beat}));
         line(510.,525.,610.,18,RUST,&lang.get_msg("orun-kiln-options"));
         line(510.,569.,610.,18,JADE,&lang.get_msg("orun-kiln-west-log"));
         line(510.,622.,610.,18,INK,&lang.get_msg("orun-kiln-east-log"));
+        if let Some(record) = self.smith_record(lang) {
+            line(510.,665.,610.,17,JADE,&record);
+        } else if !self.kiln.taken {
+            line(510.,665.,610.,17,JADE,&lang.get_msg("orun-temper-pot"));
+        }
         line(510.,710.,610.,17,JADE,&lang.get_msg(self.tool_key().unwrap_or("orun-kiln-none")));
         if let Some(s) = chart.strike && let Some(f) = s.finish {
             let site = if f.choice == Choice::Vent { "orun-kiln-west" } else { "orun-kiln-east" };

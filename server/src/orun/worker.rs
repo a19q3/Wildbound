@@ -65,7 +65,7 @@ pub(super) enum Completion {
         chart: common_net::msg::orun::voyage::Chart,
     },
     Dew(Snapshot, Dew),
-    Talk(Entity, Uuid, Reply, Option<(Snapshot, Dew)>, Option<common_net::msg::orun::pump::Observation>),
+    Talk(Entity, Uuid, Reply, Option<(Snapshot, Dew)>, Option<common_net::msg::orun::pump::Observation>, Option<common_net::msg::orun::pump::Joint>),
     Pump(Snapshot, Pulse),
     Voyage(Snapshot, common_net::msg::orun::voyage::Chart, Option<Dew>),
     Builder(Snapshot, Option<Uuid>, Option<Entity>),
@@ -132,7 +132,7 @@ impl Worker {
     fn handle(&mut self, job: Job) -> Result<Option<Completion>> {
         // A home input may still be queued directly behind a departure.
         // Worker ticks and committed labour keep running, player edits do not.
-        if matches!(job, Job::Talk(..) | Job::Pump(..) | Job::Assign(..) | Job::Action(..))
+        if matches!(job, Job::Pump(..) | Job::Assign(..) | Job::Action(..))
             && self.store.as_ref().is_some_and(|s|s.chart.port != common_net::msg::orun::voyage::Port::Orun)
         {
             return Ok(None);
@@ -229,7 +229,10 @@ impl Worker {
                 let colony = (ack.result == common_net::msg::orun::dew::Decision::Captured
                     && matches!(request.care, Some(common_net::msg::orun::nursery::Care::Wild(_))))
                     .then_some(store.pump.colony);
-                Ok(Some(Completion::Talk(entity,actor,ack,changed,colony)))
+                let joint = matches!(request.care, Some(common_net::msg::orun::nursery::Care::Temper(
+                    common_net::msg::orun::temper::Task::Fire { .. }
+                ))).then_some(store.pump.joint);
+                Ok(Some(Completion::Talk(entity,actor,ack,changed,colony,joint)))
             },
             Job::Ground(epoch, revision, grid) => {
                 if self.active_epoch == Some(epoch) && self.committed.revision == revision {
@@ -358,7 +361,7 @@ impl Worker {
                     },
                     Some(Completion::Voyage(s, _, _) | Completion::Step(Some((s, _))) | Completion::Dew(s, _) | Completion::Pump(s, _)
                         | Completion::Builder(s, _, _) | Completion::Action(_, _, s, _, _, _)
-                        | Completion::Talk(_, _, _, Some((s, _)), _)) => self.committed = *s,
+                        | Completion::Talk(_, _, _, Some((s, _)), _, _)) => self.committed = *s,
                     _ => {},
                 }
                 result

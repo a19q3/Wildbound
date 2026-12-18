@@ -1869,7 +1869,7 @@ impl Hud {
                     let mut handling = false;
                     if let Some((_, joint)) = client.spring_sill() {
                         orun::spring_card(ui_widgets, &self.ids, &self.fonts, i18n, joint,
-                            client.expedition_chart().tools, client.orun_pulse().map_or(0, |p| p.ms));
+                            client.expedition_chart().tools, client.orun_pulse().map_or(0, |p| p.ms), client.kiln_hint());
                     } else if let Some(d) = client.dewgullet() && let Some(pos) = client.position() {
                         let close = client.handle_dew(d);
                         handling = client.at_cistern() || (close && !d.working);
@@ -1940,6 +1940,8 @@ impl Hud {
                     } else if let Some(hit) = self.sill_hit {
                         use common::orun::{Intent, sill::Task};
                         client.sill_action(hit).map(|action| match action {
+                            Intent::TendSill { task: Task::Scatter, .. } if client.can_fire() =>
+                                if client.orun_is_host { "orun-temper-fire" } else { "orun-temper-guest" },
                             _ if !client.orun_is_host => "orun-gallery-host",
                             Intent::TendSill { task, .. } => match task {
                                 Task::Prime => "orun-bank-prime",
@@ -2014,7 +2016,11 @@ impl Hud {
                             } else { GameInput::Interact })
                     {
                         let prompt = i18n
-                            .get_msg_ctx(action, &i18n::fluent_args! {"key"=>key.display_string()});
+                            .get_msg_ctx(action, &i18n::fluent_args! {
+                                "key"=>key.display_string(),
+                                "sneak"=>global_state.settings.controls.get_binding(GameInput::Sneak)
+                                    .map(|b| b.display_string()).unwrap_or_default()
+                            });
                         Text::new(&prompt)
                             .font_id(self.fonts.cyri.conrod_id)
                             .font_size(self.fonts.cyri.scale(19))

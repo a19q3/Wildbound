@@ -166,6 +166,20 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
                 }),
                 expedition: ((1..=5).contains(&mode) || mode >= 15).then(|| expedition::Log {
                     chart: &chart,
+                    kiln: {
+                        use common_net::msg::orun::temper::{Kiln, Smith};
+                        let mut kiln = Kiln::default();
+                        if mode == 16 || mode == 3 {
+                            let id = chart.passage.as_ref().unwrap().id;
+                            kiln.taken = true;
+                            kiln.smith = Some(Smith {
+                                id, keeper: id, forged: if mode == 3 { 12 } else { 0 },
+                                aboard: (mode == 16).then_some(id),
+                            });
+                            kiln.spare = mode == 3;
+                        }
+                        kiln
+                    },
                     now: match mode { 3 => 8000, 4 => 13000, 15 | 16 => 2310, _ => 123 },
                     location: Some(if mode >= 15 { voyage::furnace::furnace(-9, 16) } else { voyage::delta(9, 8) }),
                     source: (mode >= 2).then(|| "P1 · 102s · #9acc08a2".to_owned()),

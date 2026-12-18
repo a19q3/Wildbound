@@ -1,9 +1,16 @@
 use super::*;
+mod temper;
 use voyage::furnace::{self, Choice::*, Face, Tools};
 
 #[test]
 #[ignore = "requires disposable ORUN_TEST_DATABASE"]
-fn two_peers_share_the_seam_and_carry_a_collar_home() -> Result<()> { sockets(2, true) }
+fn two_peers_share_the_seam_and_carry_a_collar_home() -> Result<()> { sockets(2, Some(Mine)) }
+
+#[test]
+#[ignore = "requires disposable ORUN_TEST_DATABASE"]
+fn both_peers_see_the_guest_bond_at_the_live_vent_and_disembark() -> Result<()> {
+    sockets(2, Some(Vent))
+}
 
 // Make the active clock deterministic even if the OS deschedules the writer.
 fn beat(db: &mut Ledger, tick: i64, now: Instant, n: i64) -> Result<Instant> {

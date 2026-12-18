@@ -24,19 +24,22 @@ button[aria-pressed=true]::after{content:"●";margin-left:auto;color:#ebbe76}bu
 <h2>Repair sequence</h2><nav aria-label="Repair sequence"></nav>
 <h2>At the lip</h2><nav aria-label="Clay detail"></nav>
 <h2>Field guide</h2><nav aria-label="Field guide"></nav>
+<h2>From Mordane</h2><nav aria-label="From Mordane"></nav>
 </aside></main>
 <footer><span>Voxygen · Vulkan · 1440 × 1080</span><span>__SOURCE__ · Fixed views</span></footer>
 <script>
 const views = [
  ['01','blocked','A choked sill','Divert the spring. The exposed stone contracts as chalk builds up. Leave the two supporting columns intact.'],
- ['02','ridge','A silt ridge','Rillcomb piles two layers of silt across the east entrance. Press the clay to repair the lip or shovel it away to reopen the path.'],
+ ['02','ridge','A silt ridge','Rillcomb piles two layers of silt across the east entrance. Press the clay into the lip, fire a pump seal or shovel it away.'],
  ['03','patch','Wet clay','Claypalm presses the ridge into the lip. Divert the spring before four wet cycles pass. Keep the clay dry for two cycles.'],
  ['04','flow','Return flow','Restore the spring once the clay sets. Spoutail sends a second leaking unit back through the joint. The branch still carries just three units.'],
  ['A','wet','Fresh print','A wet palm print marks the repaired rim. The inner ring still pulses. Divert the spring to dry the print before running water carries it away.'],
  ['B','cured','Dry ochre','When the mark turns ochre the seal can take pressure. One unit that would spill now rinses the stone.'],
  ['005','spoutail','Spoutail','Its hooked tail primes from a leaking stream over one cycle. The siphon breaks if the intake runs dry or the opening is filled.'],
  ['007','rillcomb','Rillcomb','The teeth beneath its chin comb dry crust into one ridge at a time. Give the exposed sill two dry cycles to collect enough.'],
- ['008','claypalm','Claypalm','Those broad palms need wet silt. Carry one measure in an unspilled jug to keep the spring diverted throughout the repair.']
+ ['008','claypalm','Claypalm','Those broad palms need wet silt. Carry one measure in an unspilled jug to keep the spring diverted throughout the repair.'],
+ ['083','smith','Tempertoe','Open the blue vent with a pot in your kit. Answer the next double strike to bring a smith home to the ridge.'],
+ ['D → A','fired','A fired seal','Aim at the ridge and use Sneak + Interact. The blue ceramic ring saves a pod on the next pump repair, even if the smith moves away.']
 ];
 const nav = document.querySelectorAll('nav');
 const buttons = views.map(([id,key,title,caption],i) => {
@@ -44,13 +47,14 @@ const buttons = views.map(([id,key,title,caption],i) => {
  const tag = document.createElement('small');
  tag.textContent = id;
  button.append(tag,title);
- nav[i < 4 ? 0 : i < 6 ? 1 : 2].append(button);
+ nav[i < 4 ? 0 : i < 6 ? 1 : i < 9 ? 2 : 3].append(button);
  button.onclick = () => {
   buttons.forEach(b => b.setAttribute('aria-pressed',String(b===button)));
   document.querySelector('h1').textContent = title;
   document.querySelector('p').textContent = caption;
   const image = document.querySelector('img');
   image.src = image.parentElement.href = 'bank-'+key+'.png';
+  document.querySelector("footer span:last-child").textContent = (i >= 9 ? "Pose study" : "__SOURCE__")+" · Fixed views";
   image.alt = title+' at Spring Cut, east landing';
  };
  return button;

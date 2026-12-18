@@ -158,7 +158,7 @@ impl Carrier {
                 match self.pump.phase {
                     Phase::Released => External(Wait::Released),
                     Phase::Pending(worker) if worker == yard.worker => {
-                        if self.has_feed() {
+                        if self.has_feed() || self.nest.is_some_and(|n| n.kiln.spare) {
                             Ready
                         } else {
                             Job(Task::Harvest)
@@ -221,7 +221,8 @@ impl Carrier {
             {
                 self.pump.set(Phase::Pending(id));
             },
-            Care::Ration(id) if id == yard.worker && !self.has_feed() && !self.pump.spent => {
+            Care::Ration(id) if id == yard.worker && !self.has_feed()
+                && !self.nest.is_some_and(|n| n.kiln.spare) && !self.pump.spent => {
                 self.pump.spent = true;
                 self.pump.set(Phase::Sound);
             },
@@ -239,7 +240,10 @@ impl Carrier {
             Wait::Ready => {
                 // The input, idle worker and failed destination were checked
                 // on this same snapshot. Publish all three or none of them.
-                self.nest.as_mut()?.pods -= 1;
+                let nest = self.nest.as_mut()?;
+                if !std::mem::take(&mut nest.kiln.spare) {
+                    nest.pods = nest.pods.checked_sub(1)?;
+                }
                 self.pump.set(Phase::Sound);
                 self.sequence += 1;
                 Some("repair")
@@ -367,6 +371,21 @@ mod tests {
         assert_eq!(c.step(&mut s, 2., false), Some("pour"));
         assert_eq!(s.jug.watered, 2);
         assert_eq!(c.service(&s).unwrap().wait, Wait::Crop);
+
+        // A fired seal can break the dependency cycle before the harvest,
+        // and takes priority even if a pod arrives on the same tick.
+        for pods in [0, 1] {
+            let mut saved = c.clone();
+            let n = saved.nest.as_mut().unwrap();
+            n.pods = pods;
+            n.kiln.spare = true;
+            assert_eq!(saved.service(&s).unwrap().wait, Wait::Ready);
+            assert_eq!(saved.dispatch(Care::Ration(worker), &s), None);
+            assert_eq!(saved.work_order(&s, 0.1), Some("repair"));
+            assert_eq!(saved.work_order(&s, 0.1), None);
+            assert_eq!(saved.nest.unwrap().pods, pods);
+            assert!(!saved.nest.unwrap().kiln.spare);
+        }
         Ok(())
     }
 }

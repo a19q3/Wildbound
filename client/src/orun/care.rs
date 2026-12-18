@@ -53,7 +53,8 @@ impl PumpCard {
             Wait::Ready => ("orun-job-ready", "orun-job-resume"),
             wait => {
                 let dispatch = matches!(wait, Wait::Dispatch | Wait::Released);
-                let reserve = service.ration && d.family.is_some_and(|f| f.pods == 0);
+                let fired = d.family.is_some_and(|f| f.kiln.spare);
+                let reserve = !fired && service.ration && d.family.is_some_and(|f| f.pods == 0);
                 let (title, remedy) = match wait {
                     Wait::Released => ("orun-job-released", "orun-job-tap"),
                     Wait::Cycle(left) => {
@@ -75,7 +76,9 @@ impl PumpCard {
                     "orun-job-ration"
                 } else if tap && dispatch {
                     action = worker.map(Care::Repair);
-                    if reserve {
+                    if fired {
+                        "orun-temper-repair"
+                    } else if reserve {
                         "orun-job-choice"
                     } else {
                         "orun-job-dispatch"
@@ -555,6 +558,7 @@ mod tests {
             survey: Default::default(),
             shoal: Default::default(),
             grove: Default::default(),
+            kiln: Default::default(),
             lane: Default::default(),
             veilmist: Uuid::new_v4(),
             keeper: None,
@@ -746,6 +750,11 @@ mod tests {
         assert_eq!(action(d, true, false, true), None);
         assert_eq!(action(d, true, true, false), Some(Care::Repair(worker)));
         assert_eq!(action(d, true, true, true), Some(Care::Ration(worker)));
+        d.family.as_mut().unwrap().kiln.spare = true;
+        let seal = PumpCard::preview(d, s, true, true, true, false).unwrap();
+        assert_eq!(seal.action, Some(Care::Repair(worker)));
+        assert_eq!(seal.hint, "orun-temper-repair");
+        d.family.as_mut().unwrap().kiln.spare = false;
         d.service.as_mut().unwrap().wait = Wait::Cycle(9);
         assert_eq!(action(d, true, true, false), None);
         assert_eq!(

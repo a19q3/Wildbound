@@ -836,6 +836,7 @@ impl Ledger {
                     && mark.voyage == t.id && mark.choice == SaltUse::Study {
                     chart.lesson = Some(mark);
                 }
+                dew.land_smith(t.id);
                 chart.filter |= chart.sample.is_some();
                 dew.reed_filter = chart.filter;
                 if let Some(end) = chart.strike.filter(|s| s.voyage == t.id).and_then(|s| s.finish) {

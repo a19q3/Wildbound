@@ -2,6 +2,7 @@
 //! district even when one end is outside every player's streaming radius.
 mod jobs;
 pub(super) mod wild;
+mod temper;
 mod wing;
 mod route;
 pub(in crate::orun) mod away;
@@ -691,6 +692,10 @@ impl Ledger {
         let mut next = self.dew.clone();
         let before = state.jug;
         let event = if let Some((actor, request)) = talk {
+            use common_net::msg::orun::{nursery::Care, temper::Task, voyage::Port};
+            if self.chart.port != Port::Orun && !matches!(request.care, Some(Care::Temper(Task::Bond { .. }))) {
+                return Ok(None);
+            }
             if request.install.is_some() {
                 next.settle()?;
             } else {
@@ -700,6 +705,9 @@ impl Ledger {
                 next.encounter(&self.id, self.pump, actor, request, &state, call)
             } else if let Some(common_net::msg::orun::nursery::Care::Wing(task)) = request.care {
                 next.visit(&self.id, actor, request, &mut state, task)
+            } else if let Some(Care::Temper(task)) = request.care {
+                next.temper(&self.id, actor, request, &state, task, &self.chart,
+                    self.pump_time(std::time::Instant::now()), self.pump.joint)
             } else if let Some(care) = request.care {
                 if care == common_net::msg::orun::nursery::Care::Skim
                     && (self.chart.lesson.is_none() || self.chart.port != common_net::msg::orun::voyage::Port::Orun)
@@ -794,6 +802,19 @@ impl Ledger {
                 &format!("orun.{species}.{event}"),
                 &key,
             )?;
+            let fired = if let Some(Care::Temper(common_net::msg::orun::temper::Task::Fire { event })) =
+                talk.and_then(|(_, t)| t.care)
+            {
+                let Some(seam) = self.sill.tended(rev, event, common::orun::sill::Task::Scatter, state.jug)
+                else { return Ok(None); };
+                tx.execute("UPDATE orun_rooms SET spring_sill=$2 WHERE campaign=$1",
+                    &[id, &serde_json::to_string(&seam)?])?;
+                let key = common::orun::gallery::key();
+                tx.execute("INSERT INTO orun_chunks(campaign,x,y,revision) VALUES($1,$2,$3,$4)
+                    ON CONFLICT(campaign,x,y) DO UPDATE SET revision=excluded.revision",
+                    &[id, &key.x, &key.y, &rev])?;
+                Some(seam)
+            } else { None };
             if let Some((_, request)) = talk {
                 if let Some(care) = request.care { next.reserve(&mut tx, id, rev, care)?; }
                 tx.execute(
@@ -811,6 +832,10 @@ impl Ledger {
             next.observe_shift(&mut tx, id, rev, event, state.jug.watered - before.watered, state.planked)?;
             state = snapshot(&mut tx, id)?;
             tx.commit()?;
+            if let Some(seam) = fired {
+                self.sill = seam;
+                self.pump.joint = super::wash::view(seam);
+            }
             if colony != self.colony {
                 self.colony = colony;
                 self.pump.colony = super::ecology::view(colony);

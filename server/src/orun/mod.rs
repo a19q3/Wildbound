@@ -671,7 +671,7 @@ impl Room {
         keepers: &[Vec3<f32>],
     ) {
         let Some(r) = &self.0 else { return };
-        if !r.live() || !self.admitted(actor) || r.chart.port != common_net::msg::orun::voyage::Port::Orun {
+        if !r.live() || !self.admitted(actor) {
             return;
         }
         let Some(dew) = r.dew else {
@@ -681,6 +681,22 @@ impl Room {
         let (near, target) = if request.at_tap() {
             use common_net::msg::orun::dew::{by_tap, tap};
             (r.host == actor && by_tap(pos), tap())
+        } else if let Some(care @ Care::Temper(task)) = request.care {
+            use common_net::msg::orun::{temper::Task, voyage::Station};
+            let point = care.target();
+            let loaded = match task {
+                Task::Bond { .. } => {
+                    let water = point.floor().as_::<i32>() + Vec3::new(0, 3, 1);
+                    r.chart.at(pos) == Some(Station::Vent)
+                        && (pos.z - point.z).abs() <= 0.8
+                        && terrain.contains_key_real(water.xy().wpos_to_cpos())
+                        && terrain.get(water).is_ok_and(|b| b.kind() == common::terrain::BlockKind::Water)
+                },
+                Task::Fire { .. } => r.pump.joint.bank.ridge
+                    && clear_sill_target(terrain, pos + Vec3::unit_z(), point),
+            };
+            (loaded && common_net::msg::orun::nursery::near(point, pos),
+                point + Vec3::unit_z() * 0.85)
         } else if let Some(care @ Care::Wing(task)) = request.care {
             (r.flower_watch.wing(entity, pos, task, Instant::now()), care.target() + Vec3::unit_z() * 0.8)
         } else if let Some(Care::Wild(call)) = request.care {
@@ -966,8 +982,12 @@ impl Room {
                         r.project(snapshot, state, tick);
                     }
                 },
-                Ok(Completion::Talk(entity,actor,reply,changed,colony)) => {
+                Ok(Completion::Talk(entity,actor,reply,changed,colony,joint)) => {
                     if let Some((snapshot,dew)) = changed && snapshot.epoch == r.state.epoch {
+                        if let Some(joint) = joint {
+                            r.project_ridge(joint.bank.ridge, state);
+                            r.pump.joint = joint;
+                        }
                         if let Some(mut c) = colony {
                             c.live = r.pump.colony.live & (c.banks[0] | c.banks[1] | c.moving);
                             r.pump.colony = c;

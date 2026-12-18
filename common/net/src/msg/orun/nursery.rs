@@ -35,6 +35,7 @@ pub enum Care {
     Trail(super::mist::Task),
     FirstLight(super::firstlight::Order),
     Skim,
+    Temper(super::temper::Task),
 }
 
 impl Care {
@@ -56,6 +57,7 @@ impl Care {
         match self {
             Self::Flower(_) | Self::Wing(_) => "003",
             Self::Skim => "061",
+            Self::Temper(_) => "083",
             Self::Terrace(job) => job.species(),
             Self::Survey(find) => find.species(),
             _ => "001",
@@ -64,6 +66,7 @@ impl Care {
 
     pub fn target(self) -> Vec3<f32> {
         match self {
+            Self::Temper(task) => task.target(),
             Self::Wing(task) => super::wing::root(task.station()),
             Self::Wild(call) => call.target(),
             Self::Terrace(job) => job.spot().feet(),
@@ -95,7 +98,8 @@ impl Care {
                     Send => Decision::Dispatched,
                 }
             },
-            Self::Terrace(_) => Decision::Tended,
+            Self::Temper(super::temper::Task::Bond { .. }) => Decision::Captured,
+            Self::Temper(_) | Self::Terrace(_) => Decision::Tended,
             Self::Flower(_) => Decision::Pollination,
             Self::Trail(super::mist::Task::Pick) => Decision::Harvested,
             Self::Trail(super::mist::Task::Weave) => Decision::Shaded,
@@ -117,6 +121,7 @@ impl Care {
     pub fn event(self) -> &'static str {
         match self {
             Self::Wing(task) => task.event(),
+            Self::Temper(task) => task.event(),
             Self::Wild(call) => call.event(),
             Self::Terrace(job) => job.event(),
             Self::Flower(task) => task.event(),
@@ -219,6 +224,8 @@ pub struct Family {
     #[serde(default)]
     pub grove: super::wing::Grove,
     #[serde(default)]
+    pub kiln: super::temper::Kiln,
+    #[serde(default)]
     pub lane: super::mist::Lane,
     pub night: bool,
     pub egg: Option<Egg>,
@@ -244,6 +251,7 @@ impl Family {
             && self.survey.valid()
             && self.shoal.valid()
             && self.grove.valid()
+            && self.kiln.valid()
             && self.lane.valid(self.shaded, self.egg.is_some())
             && self
                 .keeper
