@@ -33,7 +33,7 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
         use common_net::msg::orun::voyage::{
             self, Branch, Chart, Passage, Port, Site, Sounding, Walk, Yield,
         };
-        for (i, current) in PAGES.into_iter().chain([Page::Pleatwing; 16]).enumerate() {
+        for (i, current) in PAGES.into_iter().chain([Page::Pleatwing; 19]).enumerate() {
             let mode = i.saturating_sub(PAGES.len() - 1);
             let encounter = [1, 1, 3, 4, 4, 5][mode.min(5)];
             let mut chart = Chart::default();
@@ -128,6 +128,22 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
                 font,
                 current,
                 notes: &notes,
+                home: true,
+                nell: (mode>=17).then(|| {
+                    use client::orun::nell::{Card, Ink, Stop};
+                    nell::Page{
+                        card: Card {
+                            lines: ["hand","step","fill","flower","pulse","roof"].map(|clue| Ink {
+                                clue, delta: Vec3::new(-189.,134.,0.), done: mode==19,
+                            }),
+                            next: (mode!=19).then_some(Stop::Wheel),
+                            answered: mode==19, heard:false, quiet:false, guest:mode==18,
+                            runner: (mode!=17).then_some((common::uuid::Uuid::nil(),"Pepper")),
+                            count: if mode == 18 {3} else {1},
+                        },
+                        paw:0, draft:None,
+                    }
+                }),
                 catchment: (6..=14).contains(&mode).then(|| {
                     use common::orun::watch::{Cause::*, Notice, Recovery, Watch};
                     let (cause, initial, remaining) = match mode {
@@ -164,7 +180,7 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
                         position: Some(common::orun::feet(common::orun::SITES[0].1)),
                     }
                 }),
-                expedition: ((1..=5).contains(&mode) || mode >= 15).then(|| expedition::Log {
+                expedition: ((1..=5).contains(&mode) || (15..=16).contains(&mode)).then(|| expedition::Log {
                     chart: &chart,
                     kiln: {
                         use common_net::msg::orun::temper::{Kiln, Smith};
@@ -229,7 +245,7 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
                                         && bb.max.x <= 1198
                                         && bb.max.y <= 838
                                 );
-                                if mode >= 6 && p.rect.left() > 180. && p.rect.top() > 328. {
+                                if (6..=16).contains(&mode) && p.rect.left() > 180. && p.rect.top() > 328. {
                                     assert!(bb.max.y < 108 && bb.max.x < 1172,
                                         "{locale} water forecast outside header");
                                 }
@@ -265,9 +281,24 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
             if mode > 0 {
                 if let Some(dir) = std::env::var_os("ORUN_FIELD_DIR") {
                     image
-                        .save(std::path::Path::new(&dir).join(format!("{}-{mode}-{locale}.png", if (6..=14).contains(&mode) { "watch" } else { "log" })))
+                        .save(std::path::Path::new(&dir).join(format!("{}-{mode}-{locale}.png", if mode>=17 {"nell"} else if (6..=14).contains(&mode) { "watch" } else { "log" })))
                         .unwrap();
                 }
+            }
+            if mode >= 17 {
+                let mut click = |x: f64, y: f64| {
+                    ui.handle_event(Input::Motion(Motion::MouseCursor { x: x - 599., y: 419. - y }));
+                    ui.handle_event(Input::Press(Mouse::Mouse(MouseButton::Left)));
+                    ui.handle_event(Input::Release(Mouse::Mouse(MouseButton::Left)));
+                    draw(&mut ui)
+                };
+                use client::orun::nell::Pencil;
+                assert!(matches!(click(590., 754.), Some(Event::Mark(Pencil::Quiet(true)))));
+                if mode == 18 {
+                    assert!(matches!(click(675., 170.), Some(Event::Paw(1))));
+                    assert!(matches!(click(1050., 205.), Some(Event::Mark(Pencil::Name(_, s))) if s == "Pepper"));
+                }
+                assert_eq!(matches!(click(880., 755.), Some(Event::Listen)), mode == 19);
             }
             if current == Page::Pleatwing && mode == 0 {
                 if let Some(dir) = std::env::var_os("ORUN_FIELD_DIR") {
@@ -293,6 +324,7 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
                     click(950., 734.),
                     Some(Event::Inspect(Page::Pleatwing, 1))
                 ));
+                assert!(matches!(click(106., 762.), Some(Event::Nell)));
                 assert!(matches!(click(224., 762.), Some(Event::Expedition)));
                 assert!(matches!(click(332., 762.), Some(Event::Catchment)));
                 assert!(matches!(

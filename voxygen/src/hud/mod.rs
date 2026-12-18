@@ -235,6 +235,9 @@ widget_ids! {
         orchard_paper,
         field_pin,
         field_distance,
+        nell_clue,
+        nell_shadow,
+        nell_word,
         orchard_tab,
         orchard_stock,
         orchard_route,
@@ -680,6 +683,7 @@ pub struct HudInfo<'a> {
 
 #[derive(Clone)]
 pub enum Event {
+    Nell(client::orun::nell::Pencil),
     SendMessage(String),
     SendCommand(String, Vec<String>),
 
@@ -902,6 +906,7 @@ pub struct Show {
     diary_fields: diary::DiaryShow,
     field_guide: bool,
     watch_hint: bool,
+    nell_hint: bool,
     tracked: Option<client::orun::field::Page>,
     crafting_fields: crafting::CraftingShow,
     social_search_key: Option<String>,
@@ -942,6 +947,7 @@ impl Show {
             diary_fields: diary::DiaryShow::default(),
             field_guide: false,
             watch_hint: false,
+            nell_hint: false,
             tracked: None,
             crafting_fields: crafting::CraftingShow::default(),
             social_search_key: None,
@@ -1063,6 +1069,8 @@ impl Show {
                 self.diary_fields.section = diary::DiarySection::Field;
                 if let Some(page) = self.tracked {
                     self.diary_fields.selected = page;
+                } else if self.nell_hint {
+                    self.diary_fields.view = diary::FieldView::Nell;
                 } else if self.watch_hint {
                     self.diary_fields.view = diary::FieldView::Catchment;
                 }
@@ -1297,6 +1305,7 @@ pub struct Hud {
     world_map: (/* Id */ Vec<Rotations>, Vec2<u32>),
     imgs: Imgs,
     port_looks: Option<[conrod_core::image::Id; 4]>,
+    answer: diary::field::nell::Answer,
     field_looks: [Option<conrod_core::image::Id>; client::orun::field::PAGES.len()],
     item_imgs: ItemImgs,
     item_i18n: ItemI18n,
@@ -1414,6 +1423,7 @@ impl Hud {
             ui,
             imgs,
             port_looks,
+            answer: Default::default(),
             field_looks: Default::default(),
             world_map,
             rot_imgs,
@@ -1463,6 +1473,10 @@ impl Hud {
         }
     }
 
+    pub(crate) fn nell_sound(&mut self) -> Option<Option<usize>> {
+        self.answer.active().then(|| self.answer.cue.take())
+    }
+
     pub fn clear_chat(&mut self) { self.clear_chat = true; }
 
     pub fn set_prompt_dialog(&mut self, prompt_dialog: PromptDialogSettings) {
@@ -1507,6 +1521,11 @@ impl Hud {
         }
         let scale = self.ui.scale();
         self.show.watch_hint = false;
+        self.show.nell_hint = false;
+        let nell = client.nell(0);
+        if self.answer.active() && !nell.as_ref().is_some_and(|card|card.answered) {
+            self.answer = Default::default();
+        }
         let field_look = if self.show.diary && self.show.diary_fields.section == diary::DiarySection::Field
             && self.show.diary_fields.view == diary::FieldView::Species {
             let page = self.show.diary_fields.selected;
@@ -1617,11 +1636,27 @@ impl Hud {
                     .mid_top_with_margin_on(ui_widgets.window, 2.0)
                     .set(self.ids.version, ui_widgets);
 
-                if let Some(page) = self.show.tracked
+                if self.answer.active() {
+                    if !self.show.map && !self.show.bag && !self.show.diary && !self.show.esc_menu {
+                        if self.answer.advance(dt.as_secs_f32()) {
+                            events.push(Event::Nell(client::orun::nell::Pencil::Heard));
+                        }
+                        self.answer.draw(ui_widgets, &self.ids, &self.fonts, i18n);
+                    }
+                } else if let Some(page) = self.show.tracked
                     && !self.show.map && !self.show.bag && !self.show.diary
                     && let Some(direction) = client.field_bearing(page)
                 {
                     diary::field::pin(ui_widgets, &self.ids, &self.fonts, i18n, page, direction);
+                } else if self.show.field_guide && !self.show.diary && !self.show.map && !self.show.bag
+                    && self.show.tracked.is_none() && self.chalk.is_none()
+                    && client.expedition_chart().port == common_net::msg::orun::voyage::Port::Orun
+                    && let Some(card) = nell.as_ref().filter(|c| !c.quiet && !c.heard)
+                    && (card.answered || client.orun_pulse().is_none_or(|p| p.watch.current.is_none()))
+                    && let Some(key) = global_state.settings.controls.get_binding(GameInput::Diary)
+                {
+                    self.show.nell_hint = true;
+                    diary::field::nell::hint(ui_widgets, &self.ids, &self.fonts, i18n, card, &key.display_string());
                 } else if self.show.field_guide && !self.show.diary && !self.show.map && !self.show.bag
                     && self.show.tracked.is_none() && self.chalk.is_none()
                     && client.expedition_chart().port == common_net::msg::orun::voyage::Port::Orun
@@ -1633,7 +1668,7 @@ impl Hud {
                     diary::field::catchment::hint(ui_widgets, &self.ids, &self.fonts, i18n,
                         alert, pos, &key.display_string());
                 } else if self.show.field_guide && !self.show.diary && !self.show.map && !self.show.bag
-                    && self.show.tracked.is_none() && client.field_notes().is_empty()
+                    && self.show.tracked.is_none() && client.field_notes().is_empty() && nell.is_none()
                     && client.orun.is_some() && self.chalk.is_none()
                     && client.position().is_some_and(|p| p.distance(common::orun::feet(common::orun::SITES[0].1)) < 4.)
                     && let Some(key) = global_state.settings.controls.get_binding(GameInput::Diary)
@@ -1679,7 +1714,7 @@ impl Hud {
                 {
                     let binding = global_state.settings.controls.get_binding(GameInput::Interact)
                         .map(|key| key.display_string()).unwrap_or_default();
-                    orun::wild_card(ui_widgets, &self.ids, &self.fonts, i18n, card,
+                    orun::wild_card(ui_widgets, &self.ids, &self.fonts, i18n, client.runner_name(&card), card,
                         client.orun_feedback(), binding);
                 } else if !self.show.map && !self.show.bag
                     && let Some(card) = client.wing_card()
@@ -1905,6 +1940,7 @@ impl Hud {
                             "hatch" => i32::from(d.family.map_or(0, |f| f.seconds)),
                             "pods" => i32::from(d.family.map_or(0, |f| f.pods)),
                             "haul" => i32::from(d.family.and_then(|f| f.child).map_or(0, |y| y.pouch)),
+                            "pet" => client.nickname(d.individual).unwrap_or_default(),
                             "distance" => distance, "water" => i32::from(d.pouch),
                             "trips" => d.deliveries as i32, "tank" => i32::from(d.cistern.unwrap_or(0)),
                             "east" => there.x - here.x, "south" => there.y - here.y,
@@ -1916,7 +1952,8 @@ impl Hud {
                             "orun-cistern-screen"
                         } else if d.cistern.is_some() {
                             "orun-cistern-title"
-                        } else { "orun-dew-title" }, &args);
+                        } else if client.nickname(d.individual).is_some() { "orun-nell-carrier" }
+                        else { "orun-dew-title" }, &args);
                         let guide = i18n.get_msg_ctx(hint, &args);
                         let accent = if service.is_some() { [243, 182, 77] } else { FLOW };
                         Rectangle::fill([354., 64.])
@@ -4315,6 +4352,24 @@ impl Hud {
                             self.show.open_skill_tree(tree_sel)
                         },
                         diary::Event::UnlockSkill(skill) => events.push(Event::UnlockSkill(skill)),
+                        diary::Event::Nell => self.show.diary_fields.view = diary::FieldView::Nell,
+                        diary::Event::Edit(id, name) => self.show.diary_fields.draft = Some((id,name)),
+                        diary::Event::Paw(paw) => {
+                            self.show.diary_fields.paw = paw;
+                            self.show.diary_fields.draft = None;
+                        },
+                        diary::Event::Mark(mark) => {
+                            self.show.diary_fields.draft = None;
+                            events.push(Event::Nell(mark));
+                        },
+                        diary::Event::Listen => {
+                            if nell.as_ref().is_some_and(|c| c.answered) {
+                                self.answer.start();
+                                self.show.diary(false);
+                                self.show.want_grab = true;
+                                self.force_ungrab = false;
+                            }
+                        },
                         diary::Event::Expedition => self.show.diary_fields.view = diary::FieldView::Expedition,
                         diary::Event::Catchment => self.show.diary_fields.view = diary::FieldView::Catchment,
                         diary::Event::Inspect(page, index) => {

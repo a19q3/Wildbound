@@ -6,6 +6,19 @@ The spring outlet at D has a head of 42 metres. Its lined channel descends to th
 
 A publication check samples the inside of each channel cell and the faces on either side of it. At a drop the upper and lower water cells must touch. The gauge reports the number of wet voxels, which measures covered volume separately from discharge per round. The probe compares an in-place switch in each direction with regeneration from the same overlay.
 
+## Nell's repairs
+
+At the pump house, open **P** (Diary) to read the slip from Nell. The six prints under Pump No. 1 belong to the ledge family. Her note suggests a route and gives live bearings to all six stops. The smaller slip follows your current lead. You can put it away, use a species pin instead, or open **Nell** at the foot of Field notes to bring it back. A water alert takes priority during ordinary work.
+
+1. Stand on the copper ring just south of spawn. Call with **Interact** and step onto blue when the ears fold. Follow a successful shot back to the ledge. Offer a hand or let the animal stay wild.
+2. In the book, replace Pump No. 1 with up to 14 characters and select **Write**. Use **Next paw** to turn to another runner. The same name appears at its roost. Clearing the field and writing again restores the label. Names belong to this local keeper and campaign, keyed by individual. They have no effect on the Stable, ownership or trade.
+3. Try the orchard and Broken Arch or bring water up another way. With water in the jug, the slip points to the beds. Both rows must be wet together once. You can spend the water on seeds afterwards.
+4. Watch the flowers south of the pump. Wait on a petal, invite Pleatwing and give it time to open its wings. Send it for pollen and watch the middle bell.
+5. Stop the wheel at the bowl, try the one-beat valve and visit the broken ring. The three [shared readings](#a-second-heartbeat) work in any order. A visitor can read the same evidence. The arch, names, catches and pollen are optional.
+6. Open Nell's last page and select **Close the book and listen**. Face southwest if you like. Listen for three taps underfoot and a fourth from the sea. Movement and camera control stay live. The title fades, the slip retires and the book keeps a replay button.
+
+Only local annotations, slip visibility and the completed playback flag live in the adjacent `.nell.json` file. Losing that file leaves the shared observations intact.
+
 ## Field notes
 
 Open the diary with **P**. In Orun it opens your field notes. Choose one of twelve species. **Track this species** adds a compass bearing and horizontal distance to the HUD when you close the diary. Open it again to change targets or stop tracking. Skill shortcuts still open their own trees.

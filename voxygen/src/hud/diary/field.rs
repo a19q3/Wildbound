@@ -10,8 +10,9 @@ use vek::Vec3;
 
 pub(in crate::hud) mod catchment;
 mod expedition;
+pub(in crate::hud) mod nell;
 
-pub(super) const WIDGETS: usize = 136;
+pub(super) const WIDGETS: usize = 194;
 const INK: Color = Color::Rgba(0.11, 0.19, 0.19, 1.);
 const JADE: Color = Color::Rgba(0.06, 0.34, 0.30, 1.);
 const RUST: Color = Color::Rgba(0.57, 0.23, 0.11, 1.);
@@ -70,6 +71,12 @@ pub(super) fn draw(ui: &mut UiCell<'_>, root: Id, ids: &[Id], diary: Diary<'_>) 
         portrait: diary.field_look,
         font: diary.fonts.cyri.conrod_id,
         notes: diary.client.field_notes(),
+        nell: (diary.show.diary_fields.view == FieldView::Nell).then(||
+            diary.client.nell(diary.show.diary_fields.paw).map(|card|nell::Page {
+                card, paw: diary.show.diary_fields.paw,
+                draft: diary.show.diary_fields.draft.as_ref(),
+            })).flatten(),
+        home: diary.client.expedition_chart().port == common_net::msg::orun::voyage::Port::Orun,
         catchment: (diary.show.diary_fields.view == FieldView::Catchment).then(|| catchment::Reading {
             pulse: diary.client.orun_pulse(),
             forecast: diary.client.night_plan(),
@@ -96,6 +103,8 @@ struct Sheet<'a> {
     portrait: Option<conrod_core::image::Id>,
     font: conrod_core::text::font::Id,
     notes: &'a [client::orun::field::Note],
+    nell: Option<nell::Page<'a>>,
+    home: bool,
     catchment: Option<catchment::Reading>,
     expedition: Option<expedition::Log<'a>>,
     delta: Option<Vec3<f32>>,
@@ -109,6 +118,8 @@ impl Sheet<'_> {
         let Self {
             lang,
             portrait,
+            ref nell,
+            home,
             ref expedition,
             ref catchment,
             font,
@@ -171,22 +182,28 @@ impl Sheet<'_> {
                 105. + 53. * i as f64,
                 394.,
                 &row,
-                expedition.is_none() && catchment.is_none() && p == current,
+                nell.is_none() && expedition.is_none() && catchment.is_none() && p == current,
                 checked,
             ) {
                 out = Some(Event::Inspect(p, 0));
             }
         }
+        if home && button(ui, ids[136], 48., 744., 124., &lang.get_msg("orun-nell-tab"), nell.is_some(), true) {
+            out = Some(Event::Nell);
+        }
         let title = lang.get_msg("orun-log-book");
-        if button(ui, id(), 48., 744., 192., &title, expedition.is_some(), true) {
+        if button(ui, id(), if home {183.} else {48.}, 744., if home {124.} else {192.}, &title, expedition.is_some(), true) {
             out = Some(Event::Expedition);
         }
         let title = lang.get_msg("orun-watch-book");
-        if button(ui, id(), 250., 744., 192., &title, catchment.is_some(), true) {
+        if button(ui, id(), if home {318.} else {250.}, 744., if home {124.} else {192.}, &title, catchment.is_some(), true) {
             out = Some(Event::Catchment);
         }
+        if let Some(page) = nell {
+            return page.paint(ui,root,&ids[137..],lang,font,found).or(out);
+        }
         if let Some(reading) = catchment {
-            reading.paint(ui, root, &ids[104..], lang, font, found);
+            reading.paint(ui, root, &ids[104..136], lang, font, found);
             return out;
         }
         if let Some(log) = expedition {

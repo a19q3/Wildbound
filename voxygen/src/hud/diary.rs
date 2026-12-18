@@ -227,6 +227,7 @@ pub enum FieldView {
     Species,
     Expedition,
     Catchment,
+    Nell,
 }
 
 pub struct DiaryShow {
@@ -235,6 +236,8 @@ pub struct DiaryShow {
     pub selected: client::orun::field::Page,
     pub entry: usize,
     pub view: FieldView,
+    pub paw: usize,
+    pub draft: Option<(common::uuid::Uuid, String)>,
 }
 
 impl Default for DiaryShow {
@@ -245,6 +248,8 @@ impl Default for DiaryShow {
             selected: client::orun::field::Page::Pleatwing,
             entry: 0,
             view: FieldView::Species,
+            paw: 0,
+            draft: None,
         }
     }
 }
@@ -329,6 +334,11 @@ pub enum Event {
     Inspect(client::orun::field::Page, usize),
     Expedition,
     Catchment,
+    Nell,
+    Edit(common::uuid::Uuid, String),
+    Paw(usize),
+    Mark(client::orun::nell::Pencil),
+    Listen,
     Track(Option<client::orun::field::Page>),
     SelectExpBar(Option<SkillGroupKind>),
 }

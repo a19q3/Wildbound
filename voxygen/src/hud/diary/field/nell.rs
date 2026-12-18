@@ -1,0 +1,351 @@
+//! A loose maintenance slip. The keeper can ignore it or come back to it.
+use super::{Event, INK, JADE, LEAF, PAPER, RUST, bearing};
+use client::orun::nell::{Card, Pencil, STOPS};
+use common::uuid::Uuid;
+use conrod_core::{
+    Borderable, Color, Colorable, Labelable, Positionable, Sizeable, UiCell, Widget,
+    widget::{Button, Id, Rectangle, Text, TextEdit},
+};
+use i18n::Localization;
+
+pub(super) struct Page<'a> {
+    pub card: Card<'a>,
+    pub paw: usize,
+    pub draft: Option<&'a (Uuid, String)>,
+}
+
+impl Page<'_> {
+    pub(super) fn paint(
+        &self,
+        ui: &mut UiCell<'_>,
+        root: Id,
+        ids: &[Id],
+        lang: &Localization,
+        font: conrod_core::text::font::Id,
+        found: usize,
+    ) -> Option<Event> {
+        let mut out = None;
+        let card = &self.card;
+        let label = |key: &str| lang.get_msg(&format!("orun-nell-{key}")).into_owned();
+        let text = |ui: &mut UiCell<'_>, i: usize, x, y, w, size, color, s: &str| {
+            Text::new(s)
+                .w(w)
+                .font_size(size)
+                .font_id(font)
+                .color(color)
+                .top_left_with_margins_on(root, y, x)
+                .set(ids[i], ui);
+        };
+        let button = |ui: &mut UiCell<'_>, i: usize, x, y, w, key| {
+            Button::new()
+                .w_h(w, 37.)
+                .border(0.)
+                .color(JADE)
+                .label_color(PAPER)
+                .label_font_size(17)
+                .label_font_id(font)
+                .label(&label(key))
+                .top_left_with_margins_on(root, y, x)
+                .set(ids[i], ui)
+                .was_clicked()
+        };
+        text(
+            ui,
+            0,
+            52.,
+            54.,
+            390.,
+            23,
+            JADE,
+            &format!("{}     {found} / 12", lang.get_msg("orun-field")),
+        );
+        text(ui, 1, 504., 46., 600., 27, JADE, &label("list"));
+        text(ui, 2, 504., 89., 624., 18, INK, &label("note"));
+        Rectangle::fill_with([634., 91.], LEAF)
+            .top_left_with_margins_on(root, 145., 501.)
+            .set(ids[3], ui);
+        text(ui, 4, 518., 158., 242., 18, JADE, &label("pump"));
+        // Six uneven prints on the original card, regardless of who took the animals
+        // home.
+        for (i, dy) in [2., -3., 4., -1., 3., -4.].into_iter().enumerate() {
+            for (j, (x, y, w)) in [(0., 0., 10.), (-4., -7., 4.), (2., -10., 4.), (8., -8., 4.)]
+                .into_iter()
+                .enumerate()
+            {
+                Rectangle::fill_with([w, w], if i % 3 == 1 { RUST } else { JADE })
+                    .top_left_with_margins_on(root, 207. + dy + y, 524. + i as f64 * 30. + x)
+                    .set(ids[5 + i * 4 + j], ui);
+            }
+        }
+        if let Some((id, saved)) = card.runner {
+            if !saved.is_empty() {
+                Rectangle::fill_with([116., 2.], RUST)
+                    .top_left_with_margins_on(root, 168., 517.)
+                    .set(ids[29], ui);
+            }
+            let name = self
+                .draft
+                .filter(|(who, _)| id == *who)
+                .map_or(saved, |(_, s)| s);
+            let line = if card.count > 1 {
+                format!(
+                    "{}   {}/{}",
+                    label("names"),
+                    self.paw % card.count + 1,
+                    card.count
+                )
+            } else {
+                label("name")
+            };
+            text(ui, 30, 738., 154., 385., 16, JADE, &line);
+            Rectangle::fill_with([252., 35.], PAPER)
+                .top_left_with_margins_on(root, 185., 738.)
+                .set(ids[31], ui);
+            if let Some(name) = TextEdit::new(name)
+                .w_h(236., 24.)
+                .middle_of(ids[31])
+                .font_id(font)
+                .font_size(16)
+                .color(INK)
+                .set(ids[32], ui)
+                && client::orun::nell::fits(&name)
+            {
+                out = Some(Event::Edit(id, name));
+            }
+            if button(ui, 33, 998., 184., 119., "write") {
+                out = Some(Event::Mark(Pencil::Name(id, name.to_owned())));
+            }
+            if card.count > 1 && button(ui, 34, 635., 152., 92., "next") {
+                out = Some(Event::Paw((self.paw + 1) % card.count));
+            }
+        } else {
+            text(ui, 35, 737., 164., 375., 17, INK, &label("paws"));
+        }
+        for (i, stop) in STOPS.into_iter().enumerate() {
+            let row = card.lines[i];
+            let top = 256. + i as f64 * 67.;
+            let here = Some(stop) == card.next;
+            let color = if row.done {
+                JADE
+            } else if here {
+                RUST
+            } else {
+                INK
+            };
+            let tick = if row.done {
+                "[x]"
+            } else if here {
+                ">"
+            } else {
+                "[  ]"
+            };
+            text(
+                ui,
+                36 + i * 3,
+                507.,
+                top,
+                448.,
+                19,
+                color,
+                &format!("{tick}    {}", label(&format!("row-{i}"))),
+            );
+            text(
+                ui,
+                37 + i * 3,
+                970.,
+                top,
+                179.,
+                17,
+                color,
+                &bearing(lang, row.delta),
+            );
+            text(
+                ui,
+                38 + i * 3,
+                536.,
+                top + 26.,
+                605.,
+                16,
+                INK,
+                &label(row.clue),
+            );
+        }
+        let footer = if card.answered {
+            "quote"
+        } else if card.guest {
+            "guest"
+        } else {
+            "margin"
+        };
+        text(ui, 54, 505., 671., 626., 19, RUST, &label(footer));
+        if button(
+            ui,
+            55,
+            505.,
+            740.,
+            283.,
+            if card.quiet { "show" } else { "hide" },
+        ) {
+            out = Some(Event::Mark(Pencil::Quiet(!card.quiet)));
+        }
+        if card.answered
+            && button(
+                ui,
+                56,
+                800.,
+                740.,
+                330.,
+                if card.heard { "again" } else { "listen" },
+            )
+        {
+            out = Some(Event::Listen);
+        }
+        out
+    }
+}
+
+pub(in crate::hud) fn hint(
+    ui: &mut UiCell<'_>,
+    ids: &crate::hud::Ids,
+    fonts: &crate::hud::Fonts,
+    lang: &Localization,
+    card: &Card<'_>,
+    key: &str,
+) {
+    let (head, clue) = if let Some(s) = card.next {
+        let i = s as usize;
+        let line = card.lines[i];
+        (
+            format!(
+                "{}    /    {}",
+                lang.get_msg(&format!("orun-nell-row-{i}")),
+                bearing(lang, line.delta)
+            ),
+            lang.get_msg(&format!("orun-nell-{}", line.clue))
+                .into_owned(),
+        )
+    } else {
+        (
+            lang.get_msg("orun-nell-last").into_owned(),
+            lang.get_msg("orun-nell-read").into_owned(),
+        )
+    };
+    let head = format!("[{key}]  {}   ·   {head}", lang.get_msg("orun-nell-tab"));
+    Rectangle::fill_with([376., 74.], PAPER)
+        .top_left_with_margins_on(ui.window, 102., 18.)
+        .set(ids.field_pin, ui);
+    for (id, y, s, color) in [
+        (ids.field_distance, 8., head, RUST),
+        (ids.nell_clue, 31., clue, INK),
+    ] {
+        Text::new(&s)
+            .w(350.)
+            .font_id(fonts.cyri.conrod_id)
+            .font_size(fonts.cyri.scale(15))
+            .color(color)
+            .top_left_with_margins_on(ids.field_pin, y, 13.)
+            .graphics_for(ids.field_pin)
+            .set(id, ui);
+    }
+}
+
+// The fourth tap comes from across the water. Never collapse missing frames
+// into simultaneous taps, or let a menu consume the silence before the reply.
+#[derive(Default)]
+pub(in crate::hud) struct Answer {
+    elapsed: Option<f32>,
+    count: usize,
+    pub(in crate::hud) cue: Option<usize>,
+}
+impl Answer {
+    pub(in crate::hud) fn start(&mut self) {
+        *self = Self {
+            elapsed: Some(0.),
+            ..Self::default()
+        };
+    }
+
+    pub(in crate::hud) fn active(&self) -> bool { self.elapsed.is_some() }
+
+    pub(in crate::hud) fn advance(&mut self, dt: f32) -> bool {
+        self.cue = None;
+        let Some(t) = &mut self.elapsed else {
+            return false;
+        };
+        *t += dt.clamp(0., 0.2);
+        if [1.6, 2.45, 3.3, 5.9]
+            .get(self.count)
+            .is_some_and(|at| *t >= *at)
+        {
+            self.count += 1;
+            self.cue = Some(self.count);
+        }
+        if *t >= 10.7 {
+            self.elapsed = None;
+            return true;
+        }
+        false
+    }
+
+    pub(in crate::hud) fn draw(
+        &self,
+        ui: &mut UiCell<'_>,
+        ids: &crate::hud::Ids,
+        fonts: &crate::hud::Fonts,
+        lang: &Localization,
+    ) {
+        let Some(t) = self.elapsed else {
+            return;
+        };
+        let (s, alpha, size) = if t < 4.9 {
+            (
+                lang.get_msg("orun-nell-quote").into_owned(),
+                (t * 2.).min((4.9 - t) * 2.),
+                23,
+            )
+        } else if t < 6.55 {
+            if self.count < 4 {
+                return;
+            }
+            (lang.get_msg("orun-nell-fourth").into_owned(), 1., 20)
+        } else {
+            (
+                "W I L D B O U N D".into(),
+                ((t - 6.55) * 1.6).min(10.7 - t),
+                43,
+            )
+        };
+        let a = alpha.clamp(0., 1.);
+        for (id, y, color) in [
+            (ids.nell_shadow, -82., Color::Rgba(0.03, 0.09, 0.10, a)),
+            (ids.nell_word, -80., Color::Rgba(1., 0.97, 0.85, a)),
+        ] {
+            Text::new(&s)
+                .font_id(fonts.cyri.conrod_id)
+                .font_size(fonts.cyri.scale(size))
+                .color(color)
+                .middle_of(ui.window)
+                .y_relative_to(ui.window, y)
+                .set(id, ui);
+        }
+    }
+}
+
+#[test]
+fn fourth_knock_precedes_title_even_after_a_stall() {
+    let mut scene = Answer::default();
+    scene.start();
+    let mut beats = vec![];
+    for _ in 0..70 {
+        if scene.advance(5.) {
+            break;
+        }
+        if let Some(n) = scene.cue {
+            beats.push(n);
+            assert!(scene.elapsed.unwrap() < 6.55);
+        }
+    }
+    assert_eq!(beats, [1, 2, 3, 4]);
+    assert!(!scene.active());
+    assert!(!scene.advance(10.));
+}

@@ -1268,7 +1268,7 @@ pub(super) fn tank_card(
 
 pub(super) fn wild_card(
     ui: &mut UiCell<'_>, ids: &super::Ids, fonts: &super::Fonts, i18n: &i18n::Localization,
-    card: client::orun::WildCard, feedback: Option<Feedback>, key: String,
+    pet: Option<&str>, card: client::orun::WildCard, feedback: Option<Feedback>, key: String,
 ) {
     let prompt = match feedback {
         Some(status) if !matches!(status, Feedback::Result(_) | Feedback::Declined) => label(status),
@@ -1277,7 +1277,7 @@ pub(super) fn wild_card(
     let args = i18n::fluent_args! {
         "key" => key, "number" => i32::from(card.slot)+1,
         "count" => card.count as i32, "seconds" => i32::from(card.seconds),
-        "drops" => card.drops as i64
+        "pet" => pet.unwrap_or_default(), "drops" => card.drops as i64
     };
     let ink = Color::Rgba(0.12,0.20,0.22,1.);
     let jade = Color::Rgba(0.04,0.39,0.34,1.);
@@ -1305,7 +1305,7 @@ pub(super) fn wild_card(
         _ => "orun-wild-work",
     };
     for (id,name,top,size,color) in [
-        (ids.orchard_stock,card.title,16.,16,ink),
+        (ids.orchard_stock,if pet.is_some() && card.title == "orun-wild-roost" { "orun-nell-runner" } else {card.title},16.,16,ink),
         (ids.orchard_prompt,prompt,53.,15,if card.action.is_some(){jade}else{clay}),
         (ids.orchard_feedback,hint,83.,13,ink),
     ] {

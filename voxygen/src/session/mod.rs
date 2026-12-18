@@ -1893,7 +1893,15 @@ impl PlayState for SessionState {
                         let tap = if beat % 4 == 0 { SfxEvent::OrunTap } else { SfxEvent::OrunHollow };
                         (feet.distance(pos) < 3.0).then_some((pos, tap, 0.42))
                     } else { None };
-                    let sound = if west {
+                    let sound = if let Some(cue) = self.hud.nell_sound() {
+                        cue.zip(client.position()).map(|(n, feet)| {
+                            if n == 4 {
+                                (feet + Vec3::new(-7., -8., 2.), SfxEvent::OrunHollow, 1.0)
+                            } else {
+                                (feet - Vec3::unit_z(), SfxEvent::OrunTap, 0.62)
+                            }
+                        })
+                    } else if west {
                         crate::scene::post_impact(pulse)
                             .filter(|&hit| self.post_sound.replace(hit) != Some(hit))
                             .map(|(_, echo)| {
@@ -1952,6 +1960,7 @@ impl PlayState for SessionState {
             // Maintain the UI.
             for event in hud_events {
                 match event {
+                    HudEvent::Nell(mark) => self.client.borrow_mut().mark_nell(mark),
                     HudEvent::SendMessage(msg) => {
                         // TODO: Handle result
                         self.client.borrow_mut().send_chat(msg);

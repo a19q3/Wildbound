@@ -2,6 +2,7 @@
 //! A reconnect restores the exact command, even if the new character spawns
 //! far from the original target. Only the server can resolve its outcome.
 pub mod field;
+pub mod nell;
 mod invitation;
 mod care;
 mod crew;
@@ -128,6 +129,7 @@ impl Pending {
 
 pub(crate) struct Journal {
     book: field::Book,
+    margin: nell::Margin,
     path: PathBuf,
     package: [u8; 32],
     pending: Option<Pending>,
@@ -152,6 +154,7 @@ impl Journal {
         let path = root.join(format!("orun-{campaign}-{actor}.pending"));
         let mut journal = Self {
             book: field::Book::load(&path),
+            margin: nell::Margin::load(&path),
             path,
             package: profile.package,
             pending: None,
