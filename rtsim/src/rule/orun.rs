@@ -53,9 +53,6 @@ pub struct Colony {
     pub pressure: [u8; 2],
     pub overflow: [u8; 3],
     pub last_arrival: Option<usize>,
-    /// One learned passage for each destination. Only landings count.
-    #[serde(default)]
-    pub routes: [common::ancient::Memory<usize>; 2],
     pub notes: u8,
 }
 
@@ -83,7 +80,6 @@ impl Colony {
             pressure: [0; 2],
             overflow: [0; 3],
             last_arrival: None,
-            routes: Default::default(),
             notes: 0,
         }
     }
@@ -94,9 +90,6 @@ impl Colony {
         self.rules == 1
             && self.beat >= 0
             && self.cursor >= 0
-            && self.routes.iter().enumerate().all(|(i, route)| {
-                route.valid(self.cursor) && route.cue().is_none_or(|destination| destination == i)
-            })
             && a & b == 0
             && (a | b) & moving == 0
             && (a | b | moving) & self.captured == 0
@@ -109,14 +102,6 @@ impl Colony {
                     && t.slots.count_ones() <= 2
             })
             && self.overflow.iter().all(|v| *v <= 3)
-    }
-
-    fn dwell(self, from: usize) -> u8 {
-        // Familiar ground shortens the decision by one cycle. Travel,
-        // capacity and a connected route are still required.
-        let path = self.routes[1 - from];
-        let saved = if path.familiar() && path.misses() == 0 { 3 } else { 0 };
-        [SHORTAGE, RECOVERY][from] - saved
     }
 
     /// One pulse samples committed water. Group movement is only considered
@@ -153,7 +138,6 @@ impl Colony {
                 } else {
                     return;
                 };
-                self.routes[dest].resolve(t.event, (next == dest).then_some(dest));
                 self.residents[next] |= t.slots;
                 self.last_arrival = Some(next);
                 self.notes |= 1 << next;
@@ -163,7 +147,7 @@ impl Colony {
             return;
         }
         for from in 0..2 {
-            if self.pressure[from] < self.dwell(from) {
+            if self.pressure[from] < [SHORTAGE, RECOVERY][from] {
                 continue;
             }
             let dest = 1 - from;
@@ -206,7 +190,7 @@ impl Colony {
                             && self.residents[1 - i].count_ones()
                                 < u32::from(supply.capacity(1 - i))
                     })
-                    .map(|i| i64::from(self.dwell(i).saturating_sub(self.pressure[i])))
+                    .map(|i| i64::from([SHORTAGE, RECOVERY][i].saturating_sub(self.pressure[i])))
                     .min()
                     .unwrap_or(target - self.beat)
             };
@@ -278,34 +262,6 @@ mod tests {
             shelter: [6, 6],
             route: true,
         }
-    }
-
-    #[test]
-    fn learned_passage_only_changes_the_departure_and_a_diversion_weakens_it() {
-        let mut c = Colony::new(0);
-        c.advance(9, flow(true));
-        assert_eq!(c.routes[1].strength(), 0);
-        let closed = Supply { route: false, ..flow(true) };
-        c.advance(15, closed);
-        assert_eq!(c.routes[1].strength(), 0);
-        c.advance(42, flow(true));
-        assert_eq!(c.residents, [0, FOUNDERS]);
-        assert_eq!(c.routes.map(|m| m.strength()), [0, 3]);
-        let bytes = rmp_serde::to_vec_named(&c).unwrap();
-        let mut restored: Colony = rmp_serde::from_slice(&bytes).unwrap();
-        c.advance(105, flow(false));
-        for beat in 43..=105 { restored.advance(beat, flow(false)); }
-        assert_eq!(restored, c);
-        assert_eq!(c.residents, [FOUNDERS, 0]);
-        c.advance(110, flow(true));
-        assert!(c.flight.is_none());
-        c.advance(111, flow(true));
-        assert_eq!(c.flight.unwrap().due, 114);
-        c.advance(114, flow(false));
-        assert_eq!(c.residents, [FOUNDERS, 0]);
-        assert_eq!(c.routes[1].misses(), 1);
-        assert_eq!(c.dwell(0), SHORTAGE);
-        assert!(c.valid());
     }
 
     #[test]

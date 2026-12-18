@@ -939,7 +939,7 @@ impl Room {
         if r.live() && r.chart.port == common_net::msg::orun::voyage::Port::Orun {
             let ground = ecs.read_storage::<comp::PhysicsState>();
             let hp = ecs.read_storage::<comp::Health>();
-            r.step_watch.sample(now, r.pump, r.sun.and_then(|s| s.morning()),
+            r.step_watch.sample(now, r.pump,
                 r.dew.and_then(|dew| dew.family.map(|f| f.shoal)),
                 (&ecs.entities(), &players, &clients, &ecs.read_storage::<Presence>(), &ecs.read_storage::<Pos>())
                     .join().filter(|(e, _, _, presence, _)| {

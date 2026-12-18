@@ -186,7 +186,6 @@ mod tests {
         p.joint.step.last = Some(common::orun::step::Wait {
             crest,
             direction: common::orun::step::Direction::East,
-            early: true,
             crossed: false,
         });
         // An expected wait has no footprint until the actual missing splash.

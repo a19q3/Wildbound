@@ -174,7 +174,6 @@ mod tests {
             Some(Wait {
                 crest,
                 direction: Direction::East,
-                early: false,
                 crossed: true,
             })
         };

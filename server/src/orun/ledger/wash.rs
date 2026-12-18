@@ -28,6 +28,33 @@ pub(super) fn inputs(s: Snapshot) -> Result<(bool, bool)> {
     Ok((gallery::is_open(s.gallery, SILL), wet))
 }
 
+// Old saves can contain a scheduled hold without contact or a pending
+// automatic prime. Keep committed water, fittings and real contact intact.
+fn decode_sill(data: &str) -> Result<Seam> {
+    let mut saved: serde_json::Value = serde_json::from_str(data)?;
+    let mut pending = false;
+    if let Some(root) = saved.as_object_mut() {
+        let legacy = root.remove("knows_intake");
+        let relations = root.remove("memory");
+        pending = legacy.is_some_and(|flag| flag == true)
+            || relations.is_some_and(|v| v["intake"]["cue"] == "Flowing");
+        if let Some(step) = root.get_mut("step").and_then(|v| v.as_object_mut()) {
+            step.remove("habit");
+            step.remove("walked_day");
+            if step.get("last").is_some_and(|w| w["early"] == true) {
+                step.remove("last");
+            }
+        }
+    }
+    let mut sill: Seam = serde_json::from_value(saved)?;
+    // A legacy pending prime at a previously used intake had no source tag.
+    // Require a fresh call in this ambiguous case. Running siphons stay live.
+    if pending && sill.bank.siphon == sill::Siphon::Filling {
+        sill.bank.siphon = sill::Siphon::Empty;
+    }
+    Ok(sill)
+}
+
 pub(super) fn read(raw: Option<&str>, ms: i64, s: Snapshot) -> Result<Seam> {
     let (open, wet) = inputs(s)?;
     let cycle = ms / CYCLE;
@@ -41,7 +68,7 @@ pub(super) fn read(raw: Option<&str>, ms: i64, s: Snapshot) -> Result<Seam> {
             sill::rib_load(s.gallery),
         ));
     };
-    let sill: Seam = serde_json::from_str(data)?;
+    let sill = decode_sill(data)?;
     if sill.trial.last_ms > ms
         || !sill.valid(cycle, s.revision, open, wet, sill::rib_load(s.gallery))
     {
@@ -54,7 +81,6 @@ pub(super) fn view(c: Seam) -> Joint {
     Joint {
         bank: c.bank,
         step: c.step,
-        memory: c.memory.reading(),
         trial: c.trial,
         clutch: c.clutch,
         supplied: c.supplied,
@@ -91,6 +117,35 @@ mod tests {
         vol::ReadVol,
     };
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn retired_fields_cannot_schedule_spills_or_prime_an_intake() -> Result<()> {
+        use serde_json::json;
+        let mut seam = Seam::new(0, 0, true, true, 6);
+        seam.advance(12);
+        let mut old = serde_json::to_value(seam)?;
+        old["step"]["habit"] = json!({"mornings":3});
+        old["step"]["walked_day"] = json!(9);
+        old["step"]["last"] = json!({"crest":38,"direction":"East","early":true,"crossed":false});
+        old["bank"]["siphon"] = json!("Filling");
+        old["knows_intake"] = json!(true);
+        assert_eq!(decode_sill(&old.to_string())?, seam);
+        old["knows_intake"] = json!(false);
+        old["memory"] = json!({"intake":{"cue":"Flowing"}});
+        assert_eq!(decode_sill(&old.to_string())?, seam);
+        old["step"]["last"]["early"] = json!(false);
+        old["bank"]["siphon"] = json!("Running");
+        let restored = decode_sill(&old.to_string())?;
+        assert_eq!(restored.bank.siphon, sill::Siphon::Running);
+        assert_eq!(restored.step.last.unwrap().crest, 38);
+        let clean = serde_json::to_value(restored)?;
+        assert!(clean.get("memory").is_none() && clean.get("knows_intake").is_none());
+        assert!(clean["step"].get("habit").is_none());
+        assert!(clean["step"]["last"].get("early").is_none());
+        old["unexpected"] = json!(true);
+        assert!(decode_sill(&old.to_string()).is_err());
+        Ok(())
+    }
 
     #[test]
     fn old_sills_load_without_a_fitting_and_preserve_their_water() -> Result<()> {

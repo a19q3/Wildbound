@@ -307,25 +307,9 @@ impl Page<'_> {
             p.answered(),
             print.map(|w| w.direction),
         );
-        let memory = p.joint.memory;
-        let [inside, outside] = p.colony.routes;
-        if memory != Default::default() || inside != 0 || outside != 0 {
-            let note = lang.get_msg_ctx("orun-body-memory", &i18n::fluent_args! {
-                "trust" => memory.trust.to_string(),
-                "support" => memory.support.to_string(),
-                "water" => memory.intake.to_string(),
-                "inside" => inside.to_string(),
-                "outside" => outside.to_string(),
-            });
-            line(ui, 690., 294., 436., 15, INK, &note);
-        }
         line(ui, 945., 50., 192., 19, JADE, &stamp(p.ms));
         let caption = if trace == Trace::Stair {
-            match p.joint.step.habit.map(|h| (h.mornings, h.misses)) {
-                Some((3, 1)) => "orun-step-miss",
-                Some((3, _)) => "orun-step-early",
-                _ => "orun-step-nell",
-            }
+            "orun-step-nell"
         } else {
             "orun-vane-key"
         };
@@ -347,18 +331,7 @@ impl Page<'_> {
         };
         let date = t.map_or_else(String::new, |ms| format!("    {}", stamp(ms)));
         line(ui, 510., 347., 410., 18, RUST, &format!("{previous}{date}"));
-        if trace == Trace::Stair && !self.fitted {
-            let n = p.joint.step.habit.map_or(0, |h| h.mornings);
-            line(
-                ui,
-                945.,
-                347.,
-                190.,
-                18,
-                JADE,
-                &format!("{}  {n}/3", msg("orun-step-days")),
-            );
-        } else if known {
+        if known && (trace != Trace::Stair || self.fitted) {
             let d = (current - historic) as f32 * METRES_PER_TOOTH / 1000.;
             let direction = if d.abs() < 0.05 {
                 "orun-vane-still"
@@ -575,7 +548,6 @@ pub(in crate::hud) fn step(
     };
     let flow = p.door_flow();
     let key = match flow {
-        Flow::Waiting if p.joint.step.last.is_some_and(|w| w.early) => "orun-step-empty",
         Flow::Waiting => "orun-step-pause",
         Flow::Release => "orun-step-release",
         Flow::Backwater => "orun-step-over",

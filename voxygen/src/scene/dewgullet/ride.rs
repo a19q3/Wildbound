@@ -266,7 +266,6 @@ fn a_witness_catches_the_next_splash_but_yields_to_work_or_a_keeper() {
             crest,
             direction: Direction::East,
             crossed: offset >= 1000,
-            early: false,
         });
         let mut rides = Rides::default();
         sip.apply(shoal, &mut rides, Some(p), || taken);

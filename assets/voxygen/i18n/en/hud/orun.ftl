@@ -699,14 +699,14 @@ orun-bank-scatter = [{ $key }] Shovel the ridge away · lose the clay
 orun-bank-rake = [{ $key }] Rillcomb · rake two layers into a ridge
 orun-bank-press = [{ $key }] Claypalm · patch with wet silt, then divert the spring
 orun-bank-haul = [{ $key }] Claypalm · use one jug measure to wet the patch
-orun-bank-prime = [{ $key }] Spoutail · prime once to teach this intake
+orun-bank-prime = [{ $key }] Spoutail · prime the siphon
 orun-bank-drain = Divert now. Cycles to washout · { $cycles }
 orun-bank-dry = Keep dry. Cycles to set · { $cycles }
 orun-bank-ridge = Bring a jug or restore flow for Claypalm.
 orun-bank-ready = Sneak at the lip to press the wet clay.
 orun-bank-silt = Sneak to rake. Brushing discards the silt.
 orun-bank-vent = Sneak at the lip to prime Spoutail’s siphon.
-orun-bank-flow = Finish priming and Spoutail will restart on future leaks.
+orun-bank-flow = Call Spoutail again if the intake runs dry.
 orun-bank-set = Clay set. Restore the spring to rinse.
 
 orun-pollen-sun = Sun cup

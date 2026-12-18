@@ -1,7 +1,6 @@
 //! A single living joint on the sill of the Spring Cut wash pocket.
 //! A cycle is three room beats. Only a committed change of exposure
 //! counts as a strike. Neither a camera nor an unrelated dig can hurt it.
-use crate::rule::ancient::{Relations, Support};
 use common::orun::sill::{self, Bank, Seal, Siphon, Task};
 use serde::{Deserialize, Serialize};
 
@@ -34,11 +33,6 @@ pub struct Seam {
     pub trial: common::orun::warning::Trial,
     #[serde(default)]
     pub clutch: common::orun::clutch::Clutch,
-    #[serde(default)]
-    pub memory: Relations,
-    // Imported once on the next pulse in a pre-memory save.
-    #[serde(default)]
-    knows_intake: bool,
 }
 
 impl Seam {
@@ -66,8 +60,6 @@ impl Seam {
             step: Default::default(),
             trial: Default::default(),
             clutch: Default::default(),
-            memory: Relations::default(),
-            knows_intake: false,
         }
     }
 
@@ -85,7 +77,6 @@ impl Seam {
             && self.irritation <= 9
             && self.dwell <= 2
             && self.events >= 0
-            && self.memory.valid(self.events)
             && self.clutch.valid()
             && self.step.valid(cycle)
             && (self.trial.rack.head != common::orun::sounding::Head::Traced || self.clutch.taught())
@@ -108,9 +99,6 @@ impl Seam {
         }
         if !self.exposed && exposed && !self.clutch.taught() {
             self.irritation = (self.irritation + shock.min(5)).min(9);
-            if shock >= 5 {
-                self.memory.care(self.events + 1, false);
-            }
         }
         self.revision = revision;
         self.exposed = exposed;
@@ -120,9 +108,6 @@ impl Seam {
         }
         if rinsed && self.bank.seal == Seal::Drying {
             self.bank.seal = Seal::Bare;
-        }
-        if !exposed {
-            self.memory.bearing(self.events + 1, false, false, false, Support::Stone);
         }
         self.load = load;
         self.last_warning = self.last_warning.max(self.irritation);
@@ -222,26 +207,10 @@ impl Seam {
         Some(self)
     }
 
-    fn pulse(&mut self, present: bool, returned: u8, leaking: bool) {
+    fn pulse(&mut self, present: bool, returned: u8) {
         let before = self.bank;
-        if std::mem::take(&mut self.knows_intake) {
-            self.memory.primed(self.events);
-        }
         if self.bank.siphon == Siphon::Filling {
             self.bank.siphon = Siphon::Running;
-            self.memory.primed(self.events + 1);
-        } else if present
-            && self.memory.recognises_intake()
-            && self.exposed
-            && self.rinsed
-            && leaking
-            && self.bank.siphon == Siphon::Empty
-            && !self.bank.ridge
-            && matches!(self.bank.seal, Seal::Bare | Seal::Set)
-        {
-            // Observe a leaking cycle, then use the same priming delay as a
-            // manual call. The cycle just metered cannot be credited again.
-            self.bank.siphon = Siphon::Filling;
         }
         self.bank.seal = match self.bank.seal {
             Seal::Wet(_) if !self.rinsed && present => Seal::Drying,
@@ -252,18 +221,8 @@ impl Seam {
         };
         if self.bank != before {
             self.events += 1;
-            match (before.seal, self.bank.seal) {
-                (Seal::Drying, Seal::Set) => self.memory.care(self.events, true),
-                (Seal::Wet(_), Seal::Bare) => self.memory.care(self.events, false),
-                _ => {},
-            }
         }
-        let effective = self.trial.load(self.load);
-        let strained = effective > sill::LIMIT;
-        let support = if effective < self.load { Support::Brace } else { Support::Stone };
-        if present {
-            self.memory.bearing(self.events, self.exposed, self.rinsed, strained, support);
-        }
+        let strained = self.trial.load(self.load) > sill::LIMIT;
         if self.rinsed {
             // Even a blocked vent gets surface wash. Internal circulation
             // resumes as the deposit thins. Load has to be relieved first.
@@ -285,11 +244,7 @@ impl Seam {
             present && self.irritation >= 6
         };
         self.dwell = if change { self.dwell + 1 } else { 0 };
-        let settle = if self.flex && !self.memory.settles_early(support) { 3 } else { 2 };
-        if self.dwell >= settle {
-            if self.flex && present && self.exposed {
-                self.memory.care(self.events + 1, true);
-            }
+        if self.dwell >= if self.flex { 3 } else { 2 } {
             self.recovered |= self.flex;
             self.flex = !self.flex;
             self.dwell = 0;
@@ -328,7 +283,7 @@ impl Seam {
                     old.trial.cut == common::orun::warning::Cut::Groove,
                 );
             }
-            self.pulse(present, raw.vent - flow.vent, flow.vent > 0);
+            self.pulse(present, raw.vent - flow.vent);
             let n = if *self == old { count } else { 1 };
             if old.rinsed {
                 self.supplied += u64::from(sill::FEED) * n;
@@ -425,42 +380,6 @@ mod tests {
     }
 
     #[test]
-    fn the_joint_recalls_completed_repairs_but_never_ignores_load_or_a_dry_channel() {
-        let mut s = Seam::new(0, 0, true, true, 3);
-        for revision in 1..=3 {
-            s.edit(2 * revision - 1, true, true, 6);
-            s.advance(s.cycle + 9);
-            assert!(s.flex);
-            s.edit(2 * revision, true, true, 3);
-            s.advance(s.cycle + 10);
-            assert!(!s.flex);
-            let reading = s.memory.reading();
-            assert_eq!((reading.trust, reading.support), (revision as u8, revision as u8));
-        }
-        let mut s: Seam = rmp_serde::from_slice(&rmp_serde::to_vec_named(&s).unwrap()).unwrap();
-        s.edit(7, true, true, 6);
-        s.advance(s.cycle + 30);
-        assert!(s.flex);
-        s.edit(8, true, false, 3);
-        s.advance(s.cycle + 10);
-        assert!(s.flex);
-        s.edit(9, true, true, 3);
-        let mut naive = s;
-        naive.memory = Relations::default();
-        while s.irritation > 2 {
-            s.advance(s.cycle + 1);
-            naive.advance(naive.cycle + 1);
-        }
-        assert!(s.flex && naive.flex);
-        s.advance(s.cycle + 1);
-        naive.advance(naive.cycle + 1);
-        assert!(!s.flex && naive.flex);
-        assert_eq!(s.supplied, naive.supplied);
-        assert_eq!(s.vented + s.rinsed_units, s.supplied);
-        assert!(s.valid(s.cycle, 9, true, true, 3));
-    }
-
-    #[test]
     fn overload_needs_support_and_cannot_injure_an_absent_keeper() {
         let mut c = Seam::new(0, 0, false, true, 2);
         c.edit(1, true, true, 6);
@@ -524,7 +443,7 @@ mod bank_tests {
     use common::orun::jug::Jug;
 
     #[test]
-    fn learned_intake_survives_reload_and_only_restarts_in_an_active_room() {
+    fn a_dried_intake_requires_a_new_manual_prime_even_after_reload() {
         let mut s = Seam::new(0, 0, true, true, 6);
         s.advance(1);
         assert_eq!(s.bank.siphon, Siphon::Empty);
@@ -541,29 +460,14 @@ mod bank_tests {
         s = rmp_serde::from_slice(&rmp_serde::to_vec_named(&s).unwrap()).unwrap();
         s.rinse_away(30_000);
         assert_eq!(s.bank.siphon, Siphon::Empty);
-        let mut batched = s;
-        let mut pending_patch = s;
-        pending_patch.bank.ridge = true;
-        pending_patch.advance(4);
-        assert_eq!(pending_patch.bank.siphon, Siphon::Empty);
-        let mut no_leak = s;
-        no_leak.edit(4, true, true, 2);
-        no_leak.advance(4);
-        assert_eq!(no_leak.bank.siphon, Siphon::Empty);
-
-        let event = s.events;
         let vented = s.vented;
-        s.advance(3);
+        s.advance(12);
+        assert_eq!(s.bank.siphon, Siphon::Empty);
+        assert!(s.vented > vented);
+        s = s.tended(12, s.events, Task::Prime, Jug::default()).unwrap();
         assert_eq!(s.bank.siphon, Siphon::Filling);
-        assert_eq!(s.vented, vented + 1);
-        assert!(s.tended(4, event, Task::Prime, Jug::default()).is_none());
-        s.advance(4);
+        s.advance(13);
         assert_eq!(s.bank.siphon, Siphon::Running);
-        assert_eq!(s.vented, vented + 2);
-        s.advance(5);
-        assert_eq!(s.vented, vented + 2);
-        batched.advance(5);
-        assert_eq!(s, batched);
         assert_eq!(s.supplied, s.rinsed_units + s.vented);
     }
 

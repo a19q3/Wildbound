@@ -288,18 +288,6 @@ Run `./wildbound/play ecology` to open the same experiment offline in `target/or
 
 The server test `interrupted_transfer_resumes_once_and_returns_after_bracing` uses a disposable database, drops the publisher during the first transfer and verifies the distribution and unchanged jug after recovery. The automated rule timings cover the catchment alone. They do not measure four-player server frame time.
 
-### What the island remembers
-
-The compass adds a line beneath the moving coast as the island learns. Each mark counts confirmed outcomes up to three. The two route counts refer to the inside bank and the outside groove. A reading belongs to this body and place. Changing keepers leaves it intact.
-
-- **Habit.** The stair remembers a direction and hour from completed crossings. Two unanswered predictions clear the pattern.
-- **Trust.** Cured clay and a joint that relaxes under active care count as help. A hard first strike or a patch washed away breaks the early response. Two consecutive setbacks erase trust.
-- **Support.** The joint must feel an overload, then bear a safe load under running water. Natural stone and a fitted brace leave different impressions. After three matching repairs and three acts of care, the same support can shorten the final relaxation by one cycle. The rock still needs water, acceptable weight and low irritation.
-- **Migration.** Three successful arrivals at the same bank shorten the next departure decision by three beats. The route, water, food, shelter and travel time still matter. A diversion back to the starting bank removes the timing advantage.
-- **Intake.** The first completed prime lets Spoutail recognise a leaking intake. Subsequent primes leave marks. The wheel must be active to start an automatic response. A ridge or wet patch can still obstruct it.
-
-[Shared memory](../common/src/ancient.rs) accepts an ordered observation once. The [joint](../rtsim/src/rule/orun/seam.rs), [colony](../rtsim/src/rule/orun.rs) and [stair](../common/src/orun/step.rs) decide when the outcome physically occurred. An empty tick, a forecast or a repeated network message earns no credit.
-
 ### The step that waits
 
 Stand just south of the pump door at east 107, south 395. Watch the brass crescent. The small pipe fills on the second beat and the bottom step floods on the third. The smallest wild ledge runner may come out, put a foot on the crescent and shake an ear. Listen for two close knocks where the splash used to be. Watch the water come through a beat late.
@@ -308,9 +296,9 @@ Try walking across from either bank. On beat two stop briefly on the crescent, t
 
 A keeper weighs two units and a small runner weighs one in this experiment. They share the plate's five units of bearing capacity. A stationary load counts against it. One of the three circulating parcels moves from the active ledge to the tread and back. The other six stay in place. The roof, solid footing and escape route never move. Without a fitting, the entire splash returns to the ledge. The ferry and the rest of the room keep their own time.
 
-Pass in the same direction during the same hour on three different mornings (04:00–12:00 by the server sun). A completed passage after the pause counts once each morning. The stair can then wait once in that hour before anyone steps on it. After two missed mornings it forgets. The first local visit can draw out the little runner at any hour. Later outings need a new morning, an observer and the original wild resident at the inside bank. A captured animal stays with its keeper.
+Only a pause with weight on the lip can delay a splash. Opposing directions in the same sample contribute weight but cannot trigger a hold. The original wild resident can repeat its outing after 180 active beats with a nearby observer. A captured animal stays with its keeper.
 
-Open **P** by the lip after a pause to see the mark in the journal. With the sighting vane, **Compare next trace** also reconstructs the shoreline at the last pause. The runner cannot teach the instrument a survey or change a sailing time. The room saves the last wait and morning pattern alongside the seam. Partial foot movements expire on disconnect.
+Open **P** by the lip after a pause to see the mark in the journal. With the sighting vane, **Compare next trace** also reconstructs the shoreline at the last pause. The runner cannot teach the instrument a survey or change a sailing time. The room saves the latest physical hold alongside the seam for the journal and any outstanding release. Partial foot movements expire on disconnect.
 
 If an idle companion sees the stair wait, stand clear for one more cycle. It watches the bead, flinches when the water breaks and hops under the next ordinary splash with its bill open. The first nearby resident in roost order gets the spot, whether on a strap or a perch. A trip, wheel call, change of keeper or occupied landing cancels the hop. This gesture never fills a pouch. Turning off flashing lights keeps the marks and captions and skips the hop.
 
@@ -448,7 +436,7 @@ Three wild helpers live on the east landing at D. Expose the joint as above. Sta
 1. Divert the spring at the board. Wait for two dry cycles. Call Rillcomb to rake two layers of crust into a single ridge. Brushing instead discards the loose material. The ridge occupies a full block at east 346, south 246 on the threshold. Keep the landing clear while raking. Walk around it, press the mud into the lip or point directly at the ridge and use **Interact** to shovel it away. Shovelling reopens the entrance but loses the clay.
 2. Choose a water source for Claypalm. Restore the spring, return to the lip, press the wet ridge and divert again before the fourth wet cycle ends. Alternatively bring an unspilled jug from Reed Pool and press while dry. That spends one measure from the same reserve as emergency watering. No trip to the board is needed to wet the clay.
 3. Keep the joint dry for two active cycles. The display counts down. Flooding the drying patch or leaving fresh clay under running water for four cycles washes it away. The ridge and water stay spent. A dry repair waits while the room sleeps. Wet flow continues during credited absence.
-4. Restore the spring. Set clay redirects one leaking unit. If the joint is still venting, call Spoutail. Its tail primes for one cycle and redirects one more unit until the intake dries or the opening is filled. Each recovered unit clears an extra layer and helps the clean, supported joint relax sooner. The branch still receives three units. After one completed prime, Spoutail remembers this intake across saves. On a later leak it watches one active cycle and primes over the next. A waiting ridge or uncured patch takes priority. An empty room never starts a new siphon. This is a local habit, shared by the home. The repair cannot create irrigation water or support an overloaded roof.
+4. Restore the spring. Set clay redirects one leaking unit. If the joint is still venting, call Spoutail. Its tail primes for one cycle and redirects one more unit until the intake dries or the opening is filled. Each recovered unit clears an extra layer and helps the clean, supported joint relax sooner. The branch still receives three units. Call Spoutail again to restart a dry siphon after restoring flow. The repair cannot create irrigation water or support an overloaded roof.
 
 The crew works at fixed stations. Rillcomb perches on the ridge. A glossy palm print on the lip dries to ochre. The mud has terrain collision and survives reload. The helpers do not yet roam or enter the stable.
 

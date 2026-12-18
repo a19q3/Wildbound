@@ -1,6 +1,6 @@
 //! Read contacts on the simulation thread. The worker receives the recent
 //! load and direction, never the position, identity or a client gesture.
-use common::orun::step::{Direction, Feet, Morning};
+use common::orun::step::{Direction, Feet};
 use common_net::msg::orun::{
     pump::{self, Pulse},
     wild::{Shoal, Signal},
@@ -48,6 +48,7 @@ impl Track {
                 && from != dir
                 && now.duration_since(start).as_secs_f32() < 3.0
             {
+                read.opposed |= read.crossed.is_some_and(|d| d != from);
                 read.crossed = Some(from);
             }
             self.from = Some((dir, now));
@@ -66,6 +67,7 @@ impl Track {
             if p.distance(d) > 0.11 {
                 self.settled = Some((d, now));
             } else if now.duration_since(since).as_millis() >= 160 {
+                read.opposed |= read.paused.is_some_and(|d| d != dir);
                 read.paused = Some(dir);
             }
         } else {
@@ -88,7 +90,6 @@ impl Watch {
         &mut self,
         now: Instant,
         mut pulse: Pulse,
-        morning: Option<Morning>,
         shoal: Option<Shoal>,
         players: impl Iterator<Item = (Entity, Vec3<f32>)>,
     ) {
@@ -100,8 +101,9 @@ impl Watch {
         }
         let mut read = Feet {
             clear: true,
-            morning,
             crossed: self.sample.crossed,
+            paused: self.sample.paused,
+            opposed: self.sample.opposed,
             ..Feet::default()
         };
         let mut weigh = |key, pos: Vec3<f32>, weight, read: &mut Feet| {
@@ -143,7 +145,11 @@ impl Watch {
         // The pause may be shorter than the heartbeat. Keep simultaneous
         // peak weight, never the sum of visits across separate frames.
         read.load = read.load.max(self.sample.load);
-        read.paused = read.paused.or(self.sample.paused);
+        read.opposed |= matches!((read.paused,read.crossed),(Some(a),Some(b)) if a != b);
+        if read.opposed {
+            read.paused = None;
+            read.crossed = None;
+        }
         self.sample = read;
     }
 }
@@ -161,9 +167,7 @@ mod tests {
             p.colony.banks[0] = 63;
             p.colony.live = 63;
             let mut step = Step::default();
-            let morning = Some(Morning { day: 8, hour: 6 });
             step.observe(1, 2, true, Feet {
-                morning,
                 visitors: true,
                 runner: true,
                 ..Default::default()
@@ -178,7 +182,6 @@ mod tests {
                 watch.sample(
                     now + Duration::from_millis(ms as u64),
                     p,
-                    morning,
                     Some(Shoal::default()),
                     std::iter::empty(),
                 );
@@ -189,7 +192,31 @@ mod tests {
             }
             assert_eq!(step.flow(5, true, false), Flow::Waiting, "offset {start}");
             assert!(step.last.unwrap().crossed, "offset {start}");
-            assert_eq!(step.habit.unwrap().mornings, 1);
+        }
+    }
+
+    #[test]
+    fn opposing_groups_share_one_neutral_sample_in_both_iteration_orders() {
+        use specs::{Builder, World, WorldExt};
+        let mut world = World::new();
+        let a = world.create_entity().build();
+        let b = world.create_entity().build();
+        let base = Instant::now();
+        for order in [1., -1.] {
+            let mut w = Watch::default();
+            for (ms, x) in [(0, -1.), (100, 0.), (290, 0.), (390, 0.85)] {
+                let offset = Vec3::<f32>::unit_x() * x * order;
+                let lip = pump::doorway();
+                w.sample(
+                    base + Duration::from_millis(ms),
+                    Pulse::default(),
+                    None,
+                    [(a, lip + offset), (b, lip - offset)].into_iter(),
+                );
+            }
+            let f = w.take();
+            assert_eq!(f.load, 4);
+            assert!(f.opposed && f.paused.is_none() && f.crossed.is_none());
         }
     }
 

@@ -699,14 +699,14 @@ orun-bank-scatter = [{ $key }] 铲平泥垄，丢弃泥料
 orun-bank-rake = [{ $key }] 耙颚兽 · 耙出两层沉积物，堆成泥垄
 orun-bank-press = [{ $key }] 赤掌兽 · 湿泥补漏，随后引开泉水
 orun-bank-haul = [{ $key }] 赤掌兽 · 用壶中一份水和泥补漏
-orun-bank-prime = [{ $key }] 弯管尾 · 完成一次虹吸教学
+orun-bank-prime = [{ $key }] 弯管尾 · 启动虹吸
 orun-bank-drain = 快引开泉水，湿泥再过 { $cycles } 个周期就会被冲走。
 orun-bank-dry = 保持干燥，泥层还需 { $cycles } 个周期固化。
 orun-bank-ready = 泥垄已浸湿，潜行靠近甲缝请赤掌兽补漏。
 orun-bank-ridge = 赤掌兽需要水。带水壶潜行靠近甲缝，或恢复水流。
 orun-bank-silt = 潜行靠近甲缝请耙颚兽清淤。手动刮除会丢弃泥料。
 orun-bank-vent = 潜行靠近甲缝，请弯管尾引回漏水。
-orun-bank-flow = 引水成功后，弯管尾会记住这里，下次漏水时自行启动虹吸。
+orun-bank-flow = 进水口干涸后，等水流恢复再呼叫弯管尾。
 orun-bank-set = 泥层已经固化，恢复泉水能增强冲洗。
 
 orun-pollen-sun = 日盏花

@@ -104,7 +104,6 @@ pub(super) fn view(c: Colony) -> Observation {
         due: c.flight.map_or(0, |t| t.due),
         overflow: c.overflow,
         notes: c.notes,
-        routes: c.routes.map(|r| r.strength()),
         live: 0,
     }
 }
@@ -137,6 +136,17 @@ mod tests {
                 assert_eq!(measured.wet, if full && !braced { [0, 3] } else { [3, 0] });
             }
         }
+    }
+
+    #[test]
+    fn a_legacy_route_does_not_change_a_colony_or_survive_resaving() -> Result<()> {
+        let colony = Colony::new(0);
+        let mut old = serde_json::to_value(colony)?;
+        old["routes"] = serde_json::json!([{"cue":0,"strength":3},null]);
+        let restored = read(Some(&old.to_string()), 0)?;
+        assert_eq!(restored, colony);
+        assert!(serde_json::to_value(restored)?.get("routes").is_none());
+        Ok(())
     }
 
     #[test]

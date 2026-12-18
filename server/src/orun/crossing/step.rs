@@ -1,6 +1,6 @@
 use super::*;
 use crate::orun::{footing::Watch, worker::Job};
-use common::orun::step::{Direction, Flow, Morning};
+use common::orun::step::{Direction, Flow};
 use common_net::msg::orun::pump;
 
 pub(super) fn check(peer: &Peer, pulse: pump::Pulse) {
@@ -80,7 +80,6 @@ fn the_stair_waits_on_two_streams_and_reopens_during_the_release() -> Result<()>
             watch.sample(
                 now - Duration::from_millis(50 * (20 - i)),
                 pulse,
-                Some(Morning { day: 0, hour: 7 }),
                 None,
                 std::iter::once((t.a.entity, pump::doorway() + Vec3::unit_x() * at)),
             );
@@ -115,7 +114,7 @@ fn the_stair_waits_on_two_streams_and_reopens_during_the_release() -> Result<()>
         Flow::Release
     ]);
     let prior = pulse.joint.step;
-    assert_eq!(prior.habit.unwrap().direction, Direction::East);
+    assert_eq!(prior.last.unwrap().direction, Direction::East);
     assert!(prior.last.unwrap().crossed);
     t.stop();
     let mut t = Trial::start(&mut wire, &profile, &dsn, host, guest)?;
