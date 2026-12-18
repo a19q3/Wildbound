@@ -1,5 +1,6 @@
 """Exercise MORPHMX2 on a private chain and reopen a signed archive offline."""
 
+from contextlib import nullcontext
 import copy
 import hashlib
 import json
@@ -77,6 +78,14 @@ class Growth(Chain):
     resale = False
     passkeys = os.environ.get("WILDBOUND_PAIR_JOYID") == "1"
 
+    def operate(self):
+        if self.passkeys and os.environ.get("WILDBOUND_PAIR_SCHEMA"):
+            from operator_fixture import Operator
+            if not hasattr(self, "worker_log"):
+                self.worker_log = []
+            return Operator(self)
+        return nullcontext()
+
     def sign(self, label, tx, coins):
         if not self.passkeys or self.wallets is WALLET or label == "growth_terms":
             return super().sign(label, tx, coins)
@@ -86,6 +95,12 @@ class Growth(Chain):
         step = self.registered_step(label)
         if step in ("mint", "fund", "rest"):
             signed = registry("wallet", step=step, body=tx, funding=self.sources(tx))
+        elif self.operator and step == "sale":
+            fee = tx["inputs"][3]["previous_output"]
+            plan = self.operator.command("close", fee=fee)
+            check(plan["witnessIndexes"] == [3] and plan["body"] == tx, "closing terms changed")
+            signed = joyid.driver("sign", tx=plan["body"], groups=groups[::-1] if self.resale else groups)
+            check(signed["id"] == plan["txid"], "closing outpoint changed")
         else:
             # Fee-only exits, recovery and unregistered assets must work
             # without an active registry or a session with the other party.
@@ -135,8 +150,18 @@ class Growth(Chain):
 
     def before_sign(self, label, tx):
         if self.registered_step(label) == "fund":
-            result = registry("pin", step="fund", receipt=self.observation(self.source),
-                              match=self.match, body=tx, funding=self.sources(tx))
+            args = dict(step="fund", receipt=self.observation(self.source),
+                        match=self.match, body=tx, funding=self.sources(tx))
+            if self.operator:
+                check(registry("beforePin", **args) == "ready", "funding preflight")
+                seller, buyer, _, _, fee = [i["previous_output"] for i in tx["inputs"]]
+                self.operator.command("fund", seller=buyer, buyer=seller, fee=fee, reject=True)
+                self.operator.command("fund", seller=seller, buyer=buyer, fee=fee, body=tx, reject=True)
+                args["tx"] = self.operator.command("fund", seller=seller, buyer=buyer, fee=fee)
+                check(args["tx"] == self.operator.command("fund", seller=seller, buyer=buyer, fee=fee),
+                      "different proposal after lost funding reply")
+                self.operator.command("fund", seller=seller, buyer=buyer, fee=buyer, reject=True)
+            result = registry("pin", **args)
             check(result.startswith("0x"), "funding is not reserved")
             self.pinned = result
 
@@ -144,6 +169,16 @@ class Growth(Chain):
         funding = self.sources(tx)
         if step == "fund":
             check(txid == self.pinned, "different funding transaction after signing")
+            if self.operator:
+                self.operator.drop = True
+        if self.operator and step == "sale" and os.environ["WILDBOUND_PAIR_SALE"] != "final":
+            fee = tx["inputs"][3]["previous_output"]
+            self.operator.command("seal", fee=fee, txid=txid, witness="0x01", reject=True)
+            for _ in range(2):
+                check(self.operator.command("seal", fee=fee, txid=txid, witness=tx["witnesses"][3]) == txid,
+                      "wrong closing fee witness")
+            self.operator.command("seal", fee=fee, txid=txid, witness="0x01", reject=True)
+            self.operator.command("close", fee=fee, reject=True)
         op = "settle" if step == "sale" else "prepare"
         check(registry(op, step=step, tx=txid, body=tx, funding=funding) == txid,
               "missing signed growth reservation")
@@ -301,7 +336,13 @@ class Growth(Chain):
         registered = self.registered_step(kind + "_fund")
         if registered:
             buyer = "alice" if self.resale else "bob"
-            check(registry("prepare", step="sale", body=load(directory / (buyer + ".json"))).startswith("0x"),
+            records = load(directory / (buyer + ".json"))
+            if self.operator:
+                self.operator.command("stage", records=records[:-1], reject=True)
+                reference = self.operator.command("stage", records=records)
+                check(reference == self.operator.command("stage", records=records), "history changed on retry")
+            commitment = registry("prepare", step="sale", body=records)
+            check(commitment.startswith("0x") and (not self.operator or commitment == reference),
                   "unapproved signed trade")
             # The dispute and subsequent updates require only buyer fee cells.
             self.coin, self.buyer_fee = self.buyer_fee, self.coin
@@ -309,6 +350,8 @@ class Growth(Chain):
         if registered and force:
             # Use only the buyer's retained signatures and fee wallet from
             # this point. No operator RPC or issuer approval until inclusion.
+            if self.operator:
+                self.operator.stop()
             os.environ["WILDBOUND_PAIR_OFFLINE"] = "1"
             anchor, versions = recover(directory, buyer)
             first, learned, sold, latest = versions
@@ -351,8 +394,15 @@ class Growth(Chain):
             del os.environ["WILDBOUND_PAIR_OFFLINE"]
             row = self.committed[-1]
             receipt = self.observation(row)
+            if self.operator:
+                self.operator.start()
+                self.operator.command("observe", txid=self.committed[-2]["tx"], reject=True)
+                check(self.operator.command("observe", txid=row["tx"]) == row["tx"], "missing observed exit")
+                self.operator.wait("confirmed", row["tx"])
+                check(self.operator.command("observe", txid=row["tx"]) == row["tx"], "lost exit receipt")
+                check(row["tx"] not in self.operator.sent, "operator rebroadcast independent settlement")
             self.prepare_step("sale", row["tx"], receipt["body"])
-            check(registry("confirm", step="sale", receipt=receipt) == "confirmed",
+            check(registry("confirm", step="sale", receipt=receipt) == ("duplicate" if self.operator else "confirmed"),
                   "operator did not reconcile the buyer's independent exit")
         self.recover([kind + "_" + step])
         check([self.cell(p) for p in paid] == outputs, "changed settlement on replay")
@@ -679,7 +729,7 @@ def main():
         (directory / kind).mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".growth-", dir=Path.home()) as tmp:
         net = Growth(Path(tmp))
-        with net.start():
+        with net.start(), net.operate():
             assets = [net.exercise(k, directory / k) for k in KINDS]
             evidence = dict(schema=SCHEMA, genesis=net.genesis, network="dev", assets=assets,
                             transactions=net.committed, rejected=net.rejected, reorgs=net.reorgs,
@@ -691,7 +741,7 @@ def main():
                 evidence["wallet"] = dict(program=joyid.CODE, testnet_source=joyid.GROUP,
                                           locks=net.wallets, credentials="public-p256-fixtures")
             save(report, evidence)
-        with running([os.environ["CKB_BIN"], "-C", net.root / "node", "run"], net.root / "restart.log") as proc:
+        with running([os.environ["CKB_BIN"], "-C", net.root / "node", "run"], net.root / "restart.log") as proc, net.operate():
             ready(proc, lambda: net.rpc("get_tip_header"))
             restored = load(report)
             audit(net, restored, directory)
@@ -699,7 +749,7 @@ def main():
             for asset in restored["assets"]:
                 asset["rested"] = rest(net, asset, directory / asset["kind"])
             restored.update(transactions=net.committed, rejected=net.rejected, tip=net.rpc("get_tip_header")["hash"])
-        with running([os.environ["CKB_BIN"], "-C", net.root / "node", "run"], net.root / "rest.log") as proc:
+        with running([os.environ["CKB_BIN"], "-C", net.root / "node", "run"], net.root / "rest.log") as proc, net.operate():
             ready(proc, lambda: net.rpc("get_tip_header"))
             check(net.rpc("get_tip_header")["hash"] == restored["tip"], "rest changed after restart")
             for asset in restored["assets"]:
@@ -721,6 +771,11 @@ def main():
             with running([os.environ["CKB_BIN"], "-C", net.root / "node", "run"], net.root / "resale.log") as proc:
                 ready(proc, lambda: net.rpc("get_tip_header"))
                 verify_resale(net, restored, directory)
+    if hasattr(net, "worker_log"):
+        for event in ("recovered_lost_reply", "quarantined", "reconciled"):
+            check(sum(r["status"] == event for r in net.worker_log) == 1 + int(net.resale),
+                  "missing worker recovery " + event)
+        restored["operator"] = net.worker_log
     for asset in restored["assets"]:
         folder = directory / asset["kind"]
         proof = load(folder / "settlement.json")

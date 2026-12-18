@@ -5,35 +5,13 @@ import { isDeepStrictEqual as same } from 'node:util'
 import { check, hash, lockIdentity, token } from '../identity.js'
 import { playerSession } from '../service.js'
 import { one, record } from './custody.js'
+import { devnet } from './devnet.js'
 import { uuid } from './freeport.js'
 
 const fields=(body,names)=>check(same(Object.keys(body).sort(),names.sort()))
 
 function observer(pool,url) {
-  check(/^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/.test(url) && new URL(url).origin===url)
-  async function rpc(method,...params) {
-    const response=await fetch(url,{method:'POST',redirect:'error',signal:AbortSignal.timeout(3000),
-      headers:{'Content-Type':'application/json'},body:JSON.stringify({id:1,jsonrpc:'2.0',method,params})})
-    check(response.ok)
-    const reply=await response.json()
-    check(reply.id===1 && !reply.error && reply.result)
-    return reply.result
-  }
-  async function confirmed({txid,body,block_hash,height},indices) {
-    check(block_hash && height)
-    const {transaction:tx,tx_status:status}=await rpc('get_transaction',txid)
-    check(status.status==='committed' && status.block_hash===block_hash &&
-      tx.hash===txid && Object.keys(body).every(k=>same(tx[k],body[k])))
-    for(const i of indices){
-      const {cell,status}=await rpc('get_live_cell',{tx_hash:txid,index:'0x'+i.toString(16)},true)
-      check(status==='live' && same(cell.output,body.outputs[i]) && cell.data.content===body.outputs_data[i])
-    }
-    check(await rpc('get_block_hash','0x'+BigInt(height).toString(16))===block_hash)
-  }
-  async function network(genesis) {
-    check((await rpc('get_blockchain_info')).chain.toLowerCase().includes('dev') &&
-      await rpc('get_block_hash','0x0')===genesis)
-  }
+  const {rpc,confirmed,network}=devnet(url)
   async function review(ref,player) {
     const r=await one(pool,`SELECT p.genesis,p.asset,r.phase,r.body,r.sources
       FROM wb_channel_review r JOIN wb_listing l ON l.id=r.listing JOIN wb_pair p USING(asset)

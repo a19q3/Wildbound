@@ -184,6 +184,29 @@ cargo test --locked -p wildbound-voxygen --no-default-features \
 
 The test lays out the real Conrod widgets with the game fonts and a portrait assembled from the carrier's voxel parts and birth palette. It rasterises the content area to `journal-1.en.png` and `journal-1.zh-Hans.png` beside the input. It also renders the Stable, Market and My orders pages for both cycles. It clicks each row, tab, review button and Refresh, then checks that expired offers lose their action. For both cycles it renders each matched phase from both sides, checks the action and verifies font coverage. The client test reconstructs the six order requests and twelve channel reviews and reproduces the message signatures with the corresponding fixture adapter. To repeat with a cooperative exit, use the sample under `growth-joyid-cooperate-resale-frames` after that run. These tests replay captured data. They do not drive a live browser or a running game.
 
+### Private Freeport operator
+
+The [operator](../../signin/spore/run-operator.js) shares the private issuer's PostgreSQL schema. It handles the JoyID MORPHMX2 development profile only. The two resale commands below run the full exercise with two competing worker processes. For a separate operator, point the standard PostgreSQL environment and search path at an existing private registry with the pair, consent and Freeport tables. Use the same issuer origin, local development RPC and absolute `REPLAY` path as the [desktop service](../../signin/README.md#testnet-asset-approval). Set `JOYID_NETWORK=testnet` and pin `WILDBOUND_FREEPORT_GENESIS` to the trusted development genesis hash.
+
+```sh
+node signin/spore/run-operator.js
+node signin/spore/run-operator.js --request < command.json
+```
+
+The first command follows the database continuously and accepts one JSON object per line on stdin. Closing stdin leaves the watcher active. Send SIGTERM to stop it. The second command submits one local request while a watcher runs. Only the local operator may supply commands. Each has an `op` and the winning signed hold digest in `match`. Use CKB JSON outpoints with `tx_hash` and hexadecimal `index`. A response with `result` acknowledges the request. State changes arrive separately with a `status` and transaction hash.
+
+| Operation | Other fields | Result |
+| --- | --- | --- |
+| `fund` | `seller`, `buyer` and `fee` outpoints | Resolve the 600 and 1600 test CKB contributions, seller fee cell and current pair. Derive the market Type ID and opening from the order. Pin the unsigned body for both wallets. Retrying with different coins fails. |
+| `stage` | `records` | Check the confirmed opening and the four signed growth records. Stage the sale in My orders. |
+| `close` | `fee` outpoint | After both sale reviews, return the cooperative transaction, transaction ID and the buyer's fee group at input 3. Review and sign in the fee wallet. |
+| `seal` | `fee`, `txid`, `witness` | Rebuild the same cooperative exit, check the returned fee witness and persist the signed transaction. |
+| `observe` | `txid` | After an independent disputed exit, resolve its canonical transaction and inputs from the node. Verify the winning publication, payment and pair against the agreement. |
+
+The [watcher](../../signin/spore/worker.js) follows the signed mint, funding, sale and rest steps. A PostgreSQL advisory lock serializes workers per animal. An unknown transaction can be submitted only with the original witnesses and matching live sources. Pending or proposed transactions wait. Rejections leave the reservation intact. One canonical inclusion suffices for this development exercise. The watcher checks the transaction body, witnesses, block hash and live assets before advancing the stable. It monitors the latest receipt while the animal is deposited. On a rollback it quarantines the assignment and resumes the saved spend after the predecessor and inputs are available. A disputed finalization also waits for the 24-block delay.
+
+The [test relay](operator_fixture.py) drops the opening response after the node accepts the transaction. It kills both workers, restarts them and checks that the pending transaction was submitted once. For a disputed exit both workers stop before publication and remain offline through finalization. The `operator` array in the report records the recovery events. The exercise supplies the selected wallet coins, signed work records and fee signature. The live diary still needs those wallet and work-history connections. Continuous checking of working animals and reconstruction across multiple missing predecessors remain open.
+
 ### Resale after recovery
 
 Use the same private PostgreSQL and CKB setup as the registry exercise. Choose one of the following routes.

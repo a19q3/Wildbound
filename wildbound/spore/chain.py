@@ -269,8 +269,16 @@ class Chain(Network):
         self.coin = point(signed["id"], len(outputs))
         return [point(signed["id"], i) for i in range(len(outputs))]
 
+    operator = None
+
     def broadcast(self, label, tx, expected, cycles):
-        tid = self.rpc("send_transaction", tx, "passthrough")
+        step = self.registered_step(label)
+        worker = self.operator if step else None
+        if worker:
+            check(registry("pending", step=step, tx=expected) == tx, "missing signed step")
+            tid = worker.broadcast(label, expected)
+        else:
+            tid = self.rpc("send_transaction", tx, "passthrough")
         check(tid == expected, "transaction ID changed")
         for _ in range(28):
             self.mine(1)
@@ -289,8 +297,12 @@ class Chain(Network):
             check(self.rpc("get_live_cell", spent, False)["status"] != "live", "unspent input")
         self.committed.append({"step": label, "tx": tid, "block": status["block_hash"],
                                "height": int(status["block_number"], 16), "fee": FEE, "cycles": int(cycles, 16)})
-        step = self.registered_step(label)
-        if step:
+        if worker:
+            replay = any(r["tx"] == tid and r["status"] == "quarantined" for r in self.worker_log)
+            worker.wait("reconciled" if replay else "confirmed", tid)
+            check(registry("confirm", step=step, receipt=self.observation(self.committed[-1])) == "duplicate",
+                  "worker did not commit exactly once")
+        elif step:
             # Simulate losing the submission reply. Recover by the persisted
             # transaction identity in a new process without signing again.
             check(registry("pending", step=step, tx=tid) == tx, "missing pending body")
@@ -317,6 +329,8 @@ class Chain(Network):
             check(not status or status["tx_status"]["status"] != "committed", "old confirmation survived")
             step = self.registered_step(r["step"])
             if step:
+                if self.operator:
+                    self.operator.wait("quarantined", r["tx"])
                 check(registry("orphan", step=step, receipt=old[r["tx"]]) == "quarantined",
                       "lost confirmation still grants play")
         self.mine(1)

@@ -16,6 +16,8 @@ import { exerciseBook } from './freeport-fixture.js'
 import { reviewChannel } from './channel-fixture.js'
 import { checkJournal, withJournal } from './journal-fixture.js'
 import { growthSteps } from './growth.js'
+import { record } from './custody.js'
+import { verifyStep } from './worker.js'
 import { identity, steps } from './pair.js'
 
 // JoyID SDK 1.1.4 prints its witness template during challenge creation.
@@ -107,7 +109,7 @@ async function run({op,network,step,tx,body,receipt,funding,buyer,match}) {
       signTerms,item,game,request,post})
     return native?withJournal({issuer,database,schema,actions:true},run):run()
   }
-  if(op==='pin'){
+  if(op==='beforePin' || op==='pin' && !native){
     await assert.rejects(ledger.quote(asset,step,body,funding))
     await assert.rejects(ledger.pin(asset,'wrong',receipt,body,funding))
     await assert.rejects(ledger.pin(asset,match,{...receipt,genesis:'foreign'},body,funding))
@@ -123,7 +125,10 @@ async function run({op,network,step,tx,body,receipt,funding,buyer,match}) {
       stale.inputs[3].previous_output={tx_hash:receipt.spore,index:'0x3'}
       await assert.rejects(ledger.pin(asset,match,receipt,stale,funding.with(3,funding[2])))
     }
-    const txid=await ledger.pin(asset,match,receipt,body,funding)
+    if(op==='beforePin')return 'ready'
+  }
+  if(op==='pin'){
+    const txid=native?tx:await ledger.pin(asset,match,receipt,body,funding)
     await assert.rejects(ledger.pin(asset,match,receipt,body,funding))
     await assert.rejects(ledger.resume(asset,'wrong'))
     assert.deepEqual(await registry(pool,issuer).resume(asset,match),body)
@@ -167,7 +172,8 @@ async function run({op,network,step,tx,body,receipt,funding,buyer,match}) {
     const stale=structuredClone(body)
     stale.outputs_data[3]=(await read('SELECT body FROM wb_pair_step WHERE asset=$1 AND seq=1 AND cycle=$2',[asset,cycle])).body.outputs_data[2]
     await assert.rejects(ledger.settle(asset,stale,funding))
-    assert.equal(await ledger.settle(asset,body,funding),tx)
+    if(!native)assert.equal(await ledger.settle(asset,body,funding),tx)
+    else assert.equal((await read('SELECT txid FROM wb_pair_step WHERE asset=$1 AND cycle=$2 AND seq=2',[asset,cycle])).txid,tx)
     await assert.rejects(ledger.settle(asset,body,funding))
     return tx
   }
@@ -258,7 +264,8 @@ async function run({op,network,step,tx,body,receipt,funding,buyer,match}) {
       await assert.rejects(ledger.request(asset,step,body,funding,sessions[0]))
       if(offer){
         await assert.rejects(ledger.stageSale(asset,short))
-        assert.equal((await ledger.stageSale(asset,body)).reference,tx)
+        assert.equal((await read("SELECT reference FROM wb_channel_review WHERE listing=$1 AND phase='sale'",
+          [JSON.parse(message.split('\n')[1]).order.id])).reference,tx)
         await assert.rejects(ledger.stageSale(asset,body))
       }
       await review(step,tx,message)
@@ -315,6 +322,16 @@ async function run({op,network,step,tx,body,receipt,funding,buyer,match}) {
     const signed=await read('SELECT * FROM wb_pair_step WHERE asset=$1 AND seq=$2 AND cycle=$3',[asset,seq,cycle])
     assert.equal(signed.txid,tx)
     assert.equal(signed.block_hash,null)
+    if(native){
+      const p=await binding()
+      const prev=seq?await record(pool,asset,seq-1):null
+      verifyStep(p,signed,prev)
+      assert.throws(()=>verifyStep(p,{...signed,signatures:[]},prev))
+      const corrupt=structuredClone(signed)
+      corrupt.body.witnesses[seq===2?3:0]='0x'
+      assert.throws(()=>verifyStep(p,corrupt,prev))
+      assert.throws(()=>verifyStep({...p,nonce:randomUUID()},signed,prev))
+    }
     if(paid && seq===1){
       const {order}=JSON.parse(signed.terms.split('\n')[1])
       await assert.rejects(ledger.resume(asset,order.match))
@@ -323,7 +340,8 @@ async function run({op,network,step,tx,body,receipt,funding,buyer,match}) {
     return signed.body
   }
   if(op==='orphan'){
-    await ledger.orphan(asset,receipt.tx,receipt.block)
+    if(native)assert((await binding()).quarantined)
+    else await ledger.orphan(asset,receipt.tx,receipt.block)
     const held=await snapshot()
     if(paid){
       const {id}=(await binding()).agreement.order

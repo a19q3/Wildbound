@@ -159,3 +159,48 @@ export function inspectGrowth(p,seq,tx,prev,sources,{unsigned=false}={}) {
   }
   return {...pair,progress:latest.progress,proof}
 }
+
+// Construct the two transactions from outpoints and approved terms. The
+// registry independently inspects the result before any wallet can sign.
+function draft(c,points,sources,outputs,outputs_data,witnesses) {
+  const fee=points.at(-1)
+  const coin=sources.at(-1).outputs[Number(fee.index)]
+  const change=BigInt(coin.capacity)-1_000_000n
+  check(change>=63n*unit)
+  return {version:'0x0',header_deps:[],
+    inputs:points.map(previous_output=>({previous_output,since:'0x0'})),
+    cell_deps:[c.secp,...c.dependencies.map(out_point=>({out_point,dep_type:'code'}))],
+    outputs:[...outputs,{...coin,capacity:'0x'+change.toString(16)}],
+    outputs_data:[...outputs_data,'0x'],witnesses}
+}
+
+export function buildFunding(p,points,sources) {
+  const c=p.contracts
+  const [seller]=points
+  const index=Buffer.alloc(4)
+  index.writeUInt32LE(Number(seller.index))
+  // CKB Type ID commits to the first serialized CellInput and output zero.
+  const args=digest(Buffer.concat([Buffer.alloc(8),bytes(seller.tx_hash),index,Buffer.alloc(8)]))
+  const type={code_hash:c.market,hash_type:'data2',args}
+  const id=script(type)
+  const shell={type,lock:role(c,'RNAMKT01',id),capacity:'0x'+(2200n*unit).toString(16)}
+  const lock=role(c,'RNAVLT01',id)
+  const pair=[2,3].map(i=>({...sources[i].outputs[Number(points[i].index)],lock}))
+  const data=[2,3].map(i=>sources[i].outputs_data[Number(points[i].index)])
+  const tx=draft(c,points,sources,[shell,...pair],['0x',...data],Array(5).fill('0x'))
+  tx.outputs_data[0]=replay('open',anchor(p,tx,1)).state
+  return tx
+}
+
+export function buildClose(p,fund,points,sources) {
+  const c=p.contracts
+  const {latest}=p.agreement
+  check(!c.disputed && same(agree(p,fund,p.agreement.records).latest,latest))
+  const [seller,buyer]=c.joyid
+  const pay=(amount,lock)=>({capacity:'0x'+(amount*unit).toString(16),lock,type:null})
+  const pair=fund.body.outputs.slice(1,3).map(o=>({...o,lock:buyer}))
+  const tx=draft(c,points,sources,[pay(1600n,seller),pay(600n,buyer),...pair],
+    ['0x','0x',fund.body.outputs_data[1],latest.checkpoint],[latest.close,'0x',latest.witness,'0x'])
+  inspectGrowth(p,2,tx,fund,sources,{unsigned:true})
+  return tx
+}
