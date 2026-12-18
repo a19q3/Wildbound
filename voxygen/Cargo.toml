@@ -152,6 +152,7 @@ mimalloc = { workspace = true }
 mumble-link = "0.2.0"
 
 [dev-dependencies]
+serde_json = { workspace = true }
 criterion = { workspace = true }
 world = { package = "wildbound-world", path = "../world" }
 rayon = { workspace = true }

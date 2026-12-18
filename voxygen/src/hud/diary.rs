@@ -1,3 +1,5 @@
+pub(super) mod freeport;
+
 use super::{
     BLACK, CRITICAL_HP_COLOR, HP_COLOR, Position, PositionSpecifier, Show, TEXT_COLOR,
     UI_HIGHLIGHT_0, UI_MAIN, XP_COLOR,
@@ -60,6 +62,7 @@ widget_ids! {
         content_align,
         section_imgs[],
         section_btns[],
+        freeport[],
         // Skill tree stuffs
         exp_bar_bg,
         exp_bar_frame,
@@ -194,6 +197,7 @@ pub struct Diary<'a> {
     uid: &'a Uid,
     msm: &'a MaterialStatManifest,
     imgs: &'a Imgs,
+    port_looks: Option<&'a [image::Id; 4]>,
     item_imgs: &'a ItemImgs,
     fonts: &'a Fonts,
     localized_strings: &'a Localization,
@@ -246,6 +250,7 @@ impl<'a> Diary<'a> {
         uid: &'a Uid,
         msm: &'a MaterialStatManifest,
         imgs: &'a Imgs,
+        port_looks: Option<&'a [image::Id; 4]>,
         item_imgs: &'a ItemImgs,
         fonts: &'a Fonts,
         localized_strings: &'a Localization,
@@ -274,6 +279,7 @@ impl<'a> Diary<'a> {
             uid,
             msm,
             imgs,
+            port_looks,
             item_imgs,
             fonts,
             localized_strings,
@@ -313,6 +319,7 @@ pub enum DiarySection {
     AbilitySelection,
     Character,
     Recipes,
+    Freeport,
 }
 
 impl DiarySection {
@@ -322,6 +329,7 @@ impl DiarySection {
             DiarySection::AbilitySelection => "hud-diary-sections-abilities-title",
             DiarySection::Character => "hud-diary-sections-character-title",
             DiarySection::Recipes => "hud-diary-sections-recipes-title",
+            DiarySection::Freeport => "orun-freeport",
         }
     }
 }
@@ -370,6 +378,7 @@ impl DiarySkillTree {
 
 pub struct DiaryState {
     ids: Ids,
+    journal: Option<freeport::Journal>,
     ability_page: usize,
     recipe_page: usize,
 }
@@ -382,6 +391,7 @@ impl Widget for Diary<'_> {
     fn init_state(&self, id_gen: widget::id::Generator) -> Self::State {
         DiaryState {
             ids: Ids::new(id_gen),
+            journal: None,
             ability_page: 0,
             recipe_page: 0,
         }
@@ -478,6 +488,9 @@ impl Widget for Diary<'_> {
         });
 
         for (i, section) in DiarySection::iter().enumerate() {
+            if section == DiarySection::Freeport && self.port_looks.is_none() {
+                continue;
+            }
             let section_name = self.localized_strings.get_msg(section.title_key());
 
             let btn_img = {
@@ -486,6 +499,7 @@ impl Widget for Diary<'_> {
                     DiarySection::SkillTrees => self.imgs.skilltree_ico,
                     DiarySection::Character => self.imgs.stats_ico,
                     DiarySection::Recipes => self.imgs.crafting_ico,
+                    DiarySection::Freeport => self.imgs.icon_bag,
                 };
 
                 if i == 0 {
@@ -530,7 +544,26 @@ impl Widget for Diary<'_> {
                 events.push(Event::ChangeSection(section))
             }
         }
+        if *sel_section != DiarySection::Freeport && state.journal.is_some() {
+            state.update(|s| s.journal = None);
+        }
         match self.show.diary_fields.section {
+            DiarySection::Freeport => {
+                state.update(|s| {
+                    s.ids.freeport.resize(freeport::WIDGETS, &mut ui.widget_id_generator());
+                    let journal = s.journal.get_or_insert_default();
+                    journal.show(
+                        ui,
+                        s.ids.content_align,
+                        &s.ids.freeport,
+                        self.localized_strings,
+                        self.fonts.cyri.conrod_id,
+                        self.port_looks.expect("Freeport tab enabled"),
+                        &self.global_state.tokio_runtime,
+                    );
+                });
+                events
+            },
             DiarySection::SkillTrees => {
                 // Skill Trees
                 let sel_tab = &self.show.diary_fields.skilltreetab;

@@ -19,6 +19,12 @@ const script=await file('dist/signin.js')
 const style=await file('signin.css')
 const home=(await file('index.html')).toString().replaceAll('JOYID_NETWORK',network)
 await pool.query(await file('schema.sql').then(s=>s.toString()))
+if(process.env.WILDBOUND_FREEPORT_JOURNAL==='1'){
+  check(network==='testnet')
+  const {freeport}=await import('./spore/freeport.js')
+  await pool.query('SELECT l.id,s.agreement FROM wb_listing l LEFT JOIN wb_pair_step s ON s.txid=l.settlement LIMIT 0')
+  api.freeport=freeport(pool,issuer).journal
+}
 let approvalPage,approvalScript
 if(approvals){
   check(network==='testnet')

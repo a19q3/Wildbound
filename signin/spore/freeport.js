@@ -169,25 +169,53 @@ export function freeport(pool,issuer) {
     })
   }
 
-  async function read(bearer,{id=null,after=null}={}) {
-    check((id===null || uuid(id)) && (after===null || uuid(after)))
+  async function read(bearer,{id=null,after=null,mine=false}={}) {
+    check((id===null || uuid(id)) && (after===null || uuid(after)) && typeof mine==='boolean')
+    await session(pool,bearer)
     await sweep()
     return atomic(pool,async db=>{
       const actor=await session(db,bearer)
       const {rows}=await db.query(`SELECT l.id,l.version,l.terms-'seller' AS terms,l.held_until,l.settlement,
-        CASE WHEN p.quarantined AND l.status IN ('sold','settling') THEN 'quarantined' ELSE l.status END AS status,
+        CASE WHEN p.quarantined AND (l.status='settling' OR l.settlement=s.txid AND s.cycle=p.cycle)
+          THEN 'quarantined' ELSE l.status END AS status,
+        s.agreement#>'{latest,progress}' AS delivery,(p.birth->>'look')::int AS look,
         l.seller=$1 AS selling,coalesce(l.buyer=$1,false) AS buying
         FROM wb_listing l JOIN wb_pair p USING(asset) JOIN wb_assignment a USING(asset)
+        LEFT JOIN wb_pair_step s ON s.txid=l.settlement
         WHERE ($2::uuid IS NULL OR l.id=$2) AND ($3::uuid IS NULL OR l.id>$3)
-        AND ((l.status='open' AND l.expires>clock_timestamp() AND NOT p.quarantined
+        AND ((NOT $4 AND l.status='open' AND l.expires>clock_timestamp() AND NOT p.quarantined
           AND p.head IN (0,3) AND a.reservation=p.nonce AND a.purpose='stable' AND a.principal=l.seller)
-          OR ($2 IS NOT NULL AND $1 IN (l.seller,l.buyer)))
-        ORDER BY l.id LIMIT 20`,[actor,id,after])
+          OR (($4 OR $2 IS NOT NULL) AND $1 IN (l.seller,l.buyer)))
+        ORDER BY l.id LIMIT 20`,[actor,id,after,mine])
       return rows
     })
   }
 
-  return {request,accept,sweep,read}
+  // Project historical data at listing or delivery time. A later rest or
+  // sale must not rewrite the description on an existing receipt.
+  async function journal({view,after=null},bearer) {
+    check(['market','mine'].includes(view))
+    const rows=await read(bearer,{after,mine:view==='mine'})
+    const orders=rows.slice(0,6).map(({id,version,terms:t,selling,buying,status,settlement,delivery,look,held_until})=>{
+      const snapshot=t.resume && Buffer.from(t.resume.snapshot.slice(2),'hex')
+      const revision=Buffer.from(t.checkpoint.slice(2),'hex').readBigUInt64LE()
+      const sold=status==='sold'
+      const progress=sold?delivery:{
+        revision:Number(revision),stamina:snapshot?snapshot[3]:80,
+        jobs:snapshot?snapshot.readUInt32LE(4):0,skill:snapshot?'uphill_irrigation':null,
+      }
+      check(Number.isSafeInteger(progress.revision))
+      check(look>=1 && look<=4)
+      return {id,version,status,asset:t.asset,look,role:selling?'seller':buying?'buyer':'visitor',
+        currency:t.currency,price:t.price,market_fee:t.market_fee,fund_fee:t.fund_fee,close_fee:t.close_fee,
+        disputed:t.disputed,expires:t.expires,held_until:held_until?.getTime()??null,
+        settlement:sold?settlement:null,
+        revision:progress.revision,stamina:progress.stamina,skill:progress.skill,jobs:progress.jobs}
+    })
+    return {network:'dev',view,orders,next:rows.length>6?orders.at(-1).id:null}
+  }
+
+  return {request,accept,sweep,read,journal}
 }
 
 // Called before the first CKB signature. A transaction with live inputs

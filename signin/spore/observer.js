@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { readFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import pg from 'pg'
 import { consent } from './consent.js'
 import { device, makeAccount } from '../device-fixture.js'
@@ -13,6 +13,7 @@ import { registry } from './registry.js'
 import { passkey, signGroups } from './passkey-fixture.js'
 import { freeport } from './freeport.js'
 import { exerciseBook } from './freeport-fixture.js'
+import { checkJournal } from './journal-fixture.js'
 import { growthSteps } from './growth.js'
 import { identity, steps } from './pair.js'
 
@@ -124,6 +125,8 @@ async function run({op,network,step,tx,body,receipt,funding,buyer,match}) {
     const {id,version}=await read("SELECT * FROM wb_listing WHERE status='settling'")
     await assert.rejects(market.request(sessions[0],{op:'cancel',id,asset,version},receipt))
     assert.equal((await market.read(sessions[1],{id}))[0].status,'settling')
+    const page=await market.journal({view:'mine'},sessions[1])
+    assert.equal(page.orders.find(o=>o.id===id).status,'settling')
     assert.deepEqual((await binding()).players,players)
     return txid
   }
@@ -299,6 +302,10 @@ async function run({op,network,step,tx,body,receipt,funding,buyer,match}) {
     if(paid){
       const {id}=(await binding()).agreement.order
       assert.equal((await market.read(sessions[1],{id}))[0].status,'quarantined')
+      const page=await market.journal({view:'mine'},sessions[1])
+      const pending=page.orders.find(o=>o.id===id)
+      assert.equal(pending.status,'quarantined')
+      assert.equal(pending.settlement,null)
       assert.deepEqual(await market.read(sessions[0]),[])
     }
     assert.equal((await item(1)).purpose,'reserved')
@@ -336,6 +343,28 @@ async function run({op,network,step,tx,body,receipt,funding,buyer,match}) {
   if(op==='deliver'){
     const a=await snapshot()
     if(paid){
+      const page=await market.journal({view:'mine'},sessions[1])
+      const {id}=(await binding()).agreement.order
+      const sold=page.orders.find(o=>o.id===id)
+      assert.equal(sold.status,'sold')
+      assert.equal(sold.role,'buyer')
+      assert.equal(sold.settlement,receipt.spore)
+      assert.equal(sold.revision,cycle?7:3)
+      assert.equal(sold.stamina,cycle?77:63)
+      assert.equal(page.next,null)
+      if(cycle){
+        const earlier=page.orders.find(o=>o.id!==id && o.status==='sold')
+        assert.equal(earlier.look,sold.look)
+        assert.equal(earlier.role,'seller')
+        assert.equal(earlier.revision,3)
+        assert.equal(earlier.stamina,63)
+        const after=page.orders[0].id
+        const tail=await market.journal({view:'mine',after},sessions[1])
+        assert.deepEqual(tail.orders,page.orders.slice(1))
+        if(seq===3)await checkJournal({issuer,database,schema,bearer:sessions[1],page})
+      }
+      if(process.env.WILDBOUND_PAIR_FRAMES)writeFileSync(process.env.WILDBOUND_PAIR_FRAMES+
+        '/journal-'+cycle+'.json',JSON.stringify(page))
       assert.equal(await item(0),undefined)
       assert.equal((await item(1)).purpose,'stable')
       await assert.rejects(ledger.dispatch(sessions[1],request(a.generation),{...receipt,checkpoint:'0x'}))

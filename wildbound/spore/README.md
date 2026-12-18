@@ -156,6 +156,20 @@ Keep the trusted `anchor.json`, `freeport.json`, `settlement.json` and either pa
 
 Keep this archive private. It includes test player IDs, public keys and transaction bodies. Login sessions and signing credentials stay outside it. The archive cannot prove account membership, database time, CKB script execution, canonical inclusion or present ownership. Recheck the live chain before granting use. Public listings and service-independent order discovery remain open.
 
+### Voxygen Freeport journal
+
+Set `WILDBOUND_FREEPORT_JOURNAL=1` on a private testnet issuer with the operator tables and on its Voxygen client. In the diary, open the bag tab. Market lists available offers. My orders includes your own reserved, pending and past orders. Select a row for the order version, skill, policy job count, stamina, listed or delivered RNA revision, price, fees, settlement route and receipt. Refresh reloads the page. Hold and listing deadlines are shown in UTC. A removed confirmation hides the settlement until reconciliation. These snapshots are read-only. The client fetches them directly from its configured [JoyID issuer](../../signin/README.md#testnet-asset-approval).
+
+The resale exercise builds the browser bundles and checks the authenticated HTTP route over a temporary Unix socket in the same test schema. It writes the buyer's journal pages next to the recorded nursery frames, then removes the disposable schema. To check the English and Simplified Chinese diary sheets after a disputed JoyID resale, run the following from the repository root.
+
+```sh
+export WILDBOUND_JOURNAL_SAMPLE="$PWD/target/orun-evidence/spore/growth-joyid-final-resale-frames/journal-1.json"
+cargo test --locked -p wildbound-voxygen --no-default-features \
+  --features simd,singleplayer,shaderc-from-source --lib hud::diary::freeport -- --include-ignored
+```
+
+The test lays out the real Conrod widgets with the game fonts and a portrait assembled from the carrier's voxel parts and birth palette. It rasterises the content area to `journal-1.en.png` and `journal-1.zh-Hans.png` beside the input. It clicks each order, both tabs and Refresh. These are UI test renders. The test uses a captured response and does not sign in to a running game.
+
 ### Resale after recovery
 
 Use the same private PostgreSQL and CKB setup as the registry exercise. Choose one of the following routes.

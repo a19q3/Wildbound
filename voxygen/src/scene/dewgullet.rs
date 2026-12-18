@@ -355,6 +355,29 @@ impl Colony {
     }
 }
 
+/// Use the same assembled carrier as the world with the empty pouch,
+/// open eyes and no offering bowl. The registry uses one-based looks.
+pub(crate) fn portrait(look: u8) -> image::RgbaImage {
+    use crate::ui::graphic::{SampleStrat, Transform, renderer::draw_voxes};
+    let definition = species::registry()
+        .and_then(|r| r.get(species::DEWGULLET))
+        .expect("registered carrier");
+    let asset = DotVox::load_expect(&definition.model);
+    let vox = asset.read();
+    let parts: Vec<_> = (0..=5).chain(8..=12).map(|i| {
+        let part = Segment::from_vox_model_index(&vox.0, i, None);
+        if look == 1 { part } else { part.map_rgb(|rgb| coat(look - 1, rgb)) }
+    }).collect();
+    let segments: Vec<_> = parts.iter().map(|part| (Mat4::identity(), part)).collect();
+    draw_voxes(&segments, Vec2::broadcast(160), Transform {
+        ori: Quaternion::rotation_x(-1.31) * Quaternion::rotation_z(2.12),
+        zoom: 0.92,
+        offset: Vec3::new(0., 3., 0.),
+        stretch: false,
+        ..Default::default()
+    }, SampleStrat::SuperSampling(4), Vec3::one())
+}
+
 // Only dye the mantle and dorsal plates. Keep the eyes, bowl, water line
 // and underside legible in the same light as the day carrier.
 fn coat(palette: u8, rgb: Rgb<u8>) -> Rgb<u8> {

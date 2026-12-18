@@ -14,6 +14,8 @@ use tokio::{
 };
 use url::Url;
 
+pub mod freeport;
+
 static SESSION: Mutex<Option<Session>> = Mutex::const_new(None);
 
 struct Session {

@@ -1269,6 +1269,7 @@ pub struct Hud {
     ids: Ids,
     world_map: (/* Id */ Vec<Rotations>, Vec2<u32>),
     imgs: Imgs,
+    port_looks: Option<[conrod_core::image::Id; 4]>,
     item_imgs: ItemImgs,
     item_i18n: ItemI18n,
     fonts: Fonts,
@@ -1336,6 +1337,12 @@ impl Hud {
         let world_map = (layers, client.world_data().chunk_size().map(|e| e as u32));
         // Load images.
         let imgs = Imgs::load(&mut ui).expect("Failed to load images!");
+        let port_looks = diary::freeport::enabled().then(|| {
+            [1, 2, 3, 4].map(|look| {
+                let portrait = crate::scene::dewgullet_portrait(look);
+                ui.add_graphic(crate::ui::Graphic::Image(std::sync::Arc::new(portrait.into()), None))
+            })
+        });
         // Load rotation images.
         let rot_imgs = ImgsRot::load(&mut ui).expect("Failed to load rot images!");
         // Load item images.
@@ -1378,6 +1385,7 @@ impl Hud {
             voxel_minimap: VoxelMinimap::new(&mut ui),
             ui,
             imgs,
+            port_looks,
             world_map,
             rot_imgs,
             item_imgs,
@@ -4125,6 +4133,7 @@ impl Hud {
                     uid,
                     &msm,
                     &self.imgs,
+                    self.port_looks.as_ref(),
                     &self.item_imgs,
                     &self.fonts,
                     i18n,
