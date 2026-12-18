@@ -9,15 +9,15 @@ import sys
 
 ROOT = Path(sys.argv[1])
 PROFILES = [
-    ("orun", "Orun", "年迈 · 狭长脊柱与破裂甲片"),
-    ("iria", "Iria", "新生 · 宽缓软甲与热裂隙"),
-    ("juvenile", "假想后代", "继承 Orun 脊柱和 Iria 背甲"),
+    ("orun", "Orun", "Elder · Long spine and cracked plates"),
+    ("iria", "Iria", "Young · Soft shell and thermal vents"),
+    ("juvenile", "Possible offspring", "Orun spine and Iria shell"),
 ]
 LAYERS = [
-    ("flight", "Voxygen 鸟瞰", "同一机位与日照 · 原生远景网格 · 无近景区块和聚落"),
-    ("relief", "地形", "海拔共用色标 · 海蓝 / 低地绿 / 85 m 赭黄 / 220 m 雪白"),
-    ("water", "水文", "深蓝为海洋 · 青色随汇流量增强 · 亮青为河道 · 湖蓝为湖泊"),
-    ("ecology", "生态", "深绿为森林 · 浅绿为草地 · 黄褐为干地 · 灰白为雪地 · 朱红标示地热指数 ≥ 0.6"),
+    ("flight", "Voxygen aerial view", "Fixed light and camera · Native distant mesh without local chunks or settlements"),
+    ("relief", "Relief", "Shared scale · Blue sea / green lowlands / ochre at 85 m / snow at 220 m"),
+    ("water", "Water", "Deep blue sea · Cyan brightens with runoff · Bright cyan rivers · Blue lakes"),
+    ("ecology", "Ecology", "Dark green forest · Light green grass · Ochre drylands · Grey snow · Red heat index ≥ 0.6"),
 ]
 
 
@@ -64,17 +64,17 @@ def figures():
                    f'<img alt="{name} · {label}" src="data:image/png;base64,{uri}"></button>')
         m = metrics(key)
         yield ('<dl>'
-               f'<dt>陆地投影</dt><dd>{m["land"] * 0.001024:.2f} km²</dd>'
-               f'<dt>峰顶海拔</dt><dd>{m["peak"]:.0f} m</dd>'
-               f'<dt>河流 / 湖泊格</dt><dd>{m["river"]:.0f} / {m["lakes"]:.0f}</dd>'
-               f'<dt>平均湿度</dt><dd>{m["humidity"]:.3f}</dd>'
-               f'<dt>平均树木密度</dt><dd>{m["forest"]:.3f}</dd>'
-               f'<dt>高地热格</dt><dd>{m["geothermal"]:.0f}</dd></dl></article>')
+               f'<dt>Land area</dt><dd>{m["land"] * 0.001024:.2f} km²</dd>'
+               f'<dt>Peak elevation</dt><dd>{m["peak"]:.0f} m</dd>'
+               f'<dt>River / lake cells</dt><dd>{m["river"]:.0f} / {m["lakes"]:.0f}</dd>'
+               f'<dt>Mean humidity</dt><dd>{m["humidity"]:.3f}</dd>'
+               f'<dt>Mean tree density</dt><dd>{m["forest"]:.3f}</dd>'
+               f'<dt>Hot cells</dt><dd>{m["geothermal"]:.0f}</dd></dl></article>')
 
 
-page = """<!doctype html><html lang="zh"><meta charset="utf-8">
+page = """<!doctype html><html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Wildbound · 太古种地貌图谱</title>
+<title>Wildbound · Atlas of the Ancients</title>
 <style>
 body{margin:0;background:#111f29;color:#f3eedc;font:15px/1.6 system-ui,sans-serif}
 main{max-width:1560px;margin:auto;padding:3vw 4vw}h1,h2{font-family:Georgia,serif;font-weight:500;line-height:1.15}
@@ -88,13 +88,13 @@ dd{text-align:right;margin:0}dialog{border:0;background:#111f29;padding:0;cursor
 dialog::backdrop{background:#050e17ed}footer{border-top:1px solid #49606b;padding-top:16px}
 @media(max-width:760px){section{grid-template-columns:1fr}main{padding:24px}}
 </style><main><small>WILDBOUND &nbsp; / &nbsp; WORLD SIM &nbsp; 01</small>
-<h1>太古种地貌图谱</h1><nav>"""
+<h1>Atlas of the Ancients</h1><nav>"""
 for key, label, note in LAYERS:
     page += f'<button data-id="{key}" data-note="{note}" aria-pressed="{str(key == "flight").lower()}">{label}</button>'
 page += f'</nav><p id="note">{LAYERS[0][2]}</p><section>' + "".join(figures())
-page += """</section><footer>每幅 8.192 × 8.192 km，北朝上。每格 32 m。三组使用相同噪声种子和 15 步侵蚀。
-均值仅统计非海洋、非湖泊格。地热指数是模拟输入。点击图像放大。<br>
-离线对照样本省略了泵房手工区域。假想后代用于验证参数遗传，尚未接入繁育玩法。</footer></main>
+page += """</section><footer>Each map spans 8.192 × 8.192 km with north up and 32 m cells. All three share a noise seed and 15 erosion steps.
+Averages exclude ocean and lakes. Heat is an input. Click a map to enlarge.<br>
+The offline study excludes the handmade pump district. The offspring tests inheritance outside the playable nursery.</footer></main>
 <dialog><img alt=""></dialog><script>
 const dialog=document.querySelector('dialog');
 for (const tab of document.querySelectorAll('nav button')) tab.onclick=()=>{

@@ -30,18 +30,18 @@ def captions(data, labels):
     if purchase["txid"] != sale["pair"][0]["tx_hash"]:
         raise ValueError("wrong sale")
     chapters = {
-        "parents": ("01   /   ALICE      ORUN", "Alice 让两只亲代配对，家园休眠时，蛋仍在孵化。", "90 s"),
-        "hatch": ("02   /   DEWGULLET", "幼体破壳了。它天生会在夜间活动。", "RHYTHM   0 / 1"),
-        "teach": ("03   /   ALICE      ORUN", "夜间浇灌是 Alice 教会它的。", "SKILL   01"),
-        "mint": ("04   /   SPORE V3      RNA", "Alice 召回幼体，用出生证明铸造唯一身份。", mint["txid"][:16]),
-        "channel": ("05   /   MORPH", "双方签署爬坡运水训练记录，结算时更新 RNA。", "RNA   03   /   "+settle["txid"][:10]),
-        "sale": ("06   /   SALE      CKB DEVNET", f"两个家园都在休眠。Bob 支付 {price:,} 测试 CKB 买下幼体。", f"FEE   {fee:.2f} CKB"),
-        "arrival": ("07   /   BOB      ORUN", "Bob 在自己的家园接收了它。恢复旧存档也不能让 Alice 再次召唤它。", purchase["txid"][:16]),
-        "trail": ("08   /   BOB      NIGHT SHIFT", "夜班开始，幼体自己沿小路赶往水源。", "4.8x"),
-        "spring": ("08   /   BOB      NIGHT SHIFT", "夜班开始，幼体自己沿小路赶往水源。", "4.8x"),
-        "haul": ("09   /   BOB      NIGHT SHIFT", "装满两单位水，沿修好的路返回草药田。", "4.8x"),
-        "pour": ("09   /   BOB      NIGHT SHIFT", "装满两单位水，沿修好的路返回草药田。", "4.8x"),
-        "done": ("10   /   BOB      ORUN", "两排草药都浇好了。出生记录、遗传性状和技能仍属于同一只幼体。", "WATER   2 / 2"),
+        "parents": ("01   /   ALICE      ORUN", "Alice pairs two Dewgullets. The egg grows while her home sleeps.", "90 s"),
+        "hatch": ("02   /   DEWGULLET", "The hatchling is active at night, just like one of its parents.", "RHYTHM   0 / 1"),
+        "teach": ("03   /   ALICE      ORUN", "Alice teaches it to water the herb beds.", "SKILL   01"),
+        "mint": ("04   /   SPORE V3      RNA", "The birth record now identifies a unique Spore and RNA pair.", mint["txid"][:16]),
+        "channel": ("05   /   MORPH", "Both parties sign the training record. Settlement updates RNA.", "RNA   03   /   "+settle["txid"][:10]),
+        "sale": ("06   /   SALE      CKB DEVNET", f"Both homes are asleep. Bob buys the hatchling for {price:,} test CKB.", f"FEE   {fee:.2f} CKB"),
+        "arrival": ("07   /   BOB      ORUN", "Bob takes over. Even an old save cannot give Alice control again.", purchase["txid"][:16]),
+        "trail": ("08   /   BOB      NIGHT SHIFT", "On its first night shift, the hatchling heads for the spring.", "4.8x"),
+        "spring": ("08   /   BOB      NIGHT SHIFT", "On its first night shift, the hatchling heads for the spring.", "4.8x"),
+        "haul": ("09   /   BOB      NIGHT SHIFT", "It carries two units of water uphill along the repaired path.", "4.8x"),
+        "pour": ("09   /   BOB      NIGHT SHIFT", "It carries two units of water uphill along the repaired path.", "4.8x"),
+        "done": ("10   /   BOB      ORUN", "Both rows are watered. Same hatchling, same traits, same skills.", "WATER   2 / 2"),
     }
     lines = ["""[Script Info]
 ScriptType: v4.00+
@@ -50,9 +50,9 @@ PlayResY: 900
 ScaledBorderAndShadow: yes
 [V4+ Styles]
 Format: Name,Fontname,Fontsize,PrimaryColour,SecondaryColour,OutlineColour,BackColour,Bold,Italic,Underline,StrikeOut,ScaleX,ScaleY,Spacing,Angle,BorderStyle,Outline,Shadow,Alignment,MarginL,MarginR,MarginV,Encoding
-Style: Title,Noto Sans CJK SC,46,&H00F7F8F7,&H0,&H0,&H0,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1
+Style: Title,DejaVu Sans,41,&H00F7F8F7,&H0,&H0,&H0,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1
 Style: Label,DejaVu Sans Mono,23,&H00C9E78E,&H0,&H0,&H0,-1,0,0,0,100,100,1,0,1,0,0,7,0,0,0,1
-Style: Small,Noto Sans CJK SC,31,&H00FCFBF4,&H0,&H500B1716,&H0,-1,0,0,0,100,100,1,0,1,1,0,7,0,0,0,1
+Style: Small,DejaVu Sans,25,&H00FCFBF4,&H0,&H500B1716,&H0,-1,0,0,0,100,100,1,0,1,1,0,7,0,0,0,1
 [Events]
 Format: Layer,Start,End,Style,Name,MarginL,MarginR,MarginV,Effect,Text"""]
 
@@ -60,7 +60,7 @@ Format: Layer,Start,End,Style,Name,MarginL,MarginR,MarginV,Effect,Text"""]
         lines.append(f"Dialogue: 0,{stamp(start)},{stamp(end)},{style},,0,0,0,,{{{position}}}{text}")
 
     line(0, len(labels), "Small", r"\pos(48,32)\fsp4", "WILDBOUND")
-    line(0, len(labels), "Small", r"\an9\pos(1392,32)", "开发链自动回放    /    "+str(ident)[:8].upper())
+    line(0, len(labels), "Small", r"\an9\pos(1392,32)", "AUTOMATED DEVNET REPLAY    /    "+str(ident)[:8].upper())
     start = 0
     for name, items in groupby(labels):
         end = start + len(list(items))

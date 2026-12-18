@@ -1,8 +1,8 @@
 <!doctype html>
-<html lang="zh-CN" data-field="gallery">
+<html lang="en-US" data-field="gallery">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Wildbound · 泉口侧道</title>
+<title>Wildbound · Spring Cut</title>
 <style>
 *{box-sizing:border-box}
 body{margin:0;background:#102125;color:#eee9d9;font:16px/1.6 system-ui,sans-serif}
@@ -19,7 +19,7 @@ figcaption{position:absolute;top:14px;left:14px;right:14px;display:flex;justify-
 figcaption span{background:#0e2025db;padding:4px 10px;border-radius:3px;font-size:14px}
 input{position:absolute;inset:0;width:100%;height:100%;margin:0;cursor:ew-resize;opacity:0;touch-action:pan-y}
 figure:focus-within{outline:3px solid #f7c57d}
-h1{font:normal 38px/1.4 Georgia,"Noto Serif CJK SC",serif;margin:6px 0 8px}
+h1{font:normal 38px/1.4 Georgia,serif;margin:6px 0 8px}
 p{margin:0 0 1.5em;color:#cad7d1}
 strong{color:#f2c17e;font:14px/1.5 monospace;letter-spacing:.07em}
 nav{display:grid;border-block:1px solid #496061;padding:10px 0;gap:5px;margin:18px 0}
@@ -31,110 +31,110 @@ footer{border-top:1px solid #517075;padding-top:14px}
 @media(max-width:920px){article{display:flex;flex-direction:column;gap:12px;padding:14px 0}aside{display:contents}figure{width:100%;order:3}h1{font-size:28px;margin:0}nav{order:2;display:flex;flex-wrap:wrap;margin:0;border:0;padding:0;gap:3px}button{padding:6px 8px;font-size:14px}p{order:4;margin-bottom:.3em}aside small{order:5}strong{display:none}main{padding:14px 0}}
 </style>
 <main>
-<header>WILDBOUND <small>ORUN　/　D　·　SPRING CUT</small></header>
+<header>WILDBOUND <small>ORUN  /  D  ·  SPRING CUT</small></header>
 <article>
 <figure>
 <img id="after" alt=""><img id="before" alt="">
 <figcaption><span id="left"></span><span id="right"></span></figcaption>
 <div id="rule"></div>
-<input id="cut" aria-label="移动分界线对比两张截图" type="range" min="0" max="100" value="52">
+<input id="cut" aria-label="Slide to compare the two captures" type="range" min="0" max="100" value="52">
 </figure>
 <aside>
-<strong>VOXYGEN　/　1440 × 1080</strong>
-<h1>泉口侧道</h1>
-<nav aria-label="选择观察位置"></nav>
+<strong>VOXYGEN  /  1440 × 1080</strong>
+<h1>Spring Cut</h1>
+<nav aria-label="Choose a viewpoint"></nav>
 <p id="note" aria-live="polite"></p>
-<small id="tip">拖动分界线，或用方向键比较同一机位的两次渲染。</small>
+<small id="tip">Drag the divider or press the arrow keys to compare two passes from the same camera.</small>
 </aside>
 </article>
-<footer>使用原生区块、碰撞层对应的地形网格和水面渲染。离线取景不含玩家、HUD、植被精灵和远景地形。</footer>
+<footer>Native chunks, collision terrain and water. Offline captures omit the player, HUD, plant sprites and distant terrain.</footer>
 </main>
 <script>
 const plate=document.documentElement.dataset.field==='plate'
 if(plate){
-  document.title='Wildbound · 泵房承重试验'
-  document.querySelector('h1').textContent='泵房承重试验'
-  document.querySelector('header small').textContent='ORUN　/　A　·　PUMP HOUSE'
+  document.title='Wildbound · Pump house load test'
+  document.querySelector('h1').textContent='Pump house load test'
+  document.querySelector('header small').textContent='ORUN  /  A  ·  PUMP HOUSE'
 }
 const dew=document.documentElement.dataset.field==='dew'
 if(dew){
-  document.title='Wildbound · 露囊兽'
-  document.querySelector('h1').textContent='露囊兽'
-  document.querySelector('header small').textContent='ORUN　/　001　·　DEWGULLET'
-  document.querySelector('footer').textContent='Voxygen 固定机位离线取景。前六项取自服务端一小时加速模拟，其余为泵房外同机位的姿势对照。离线取景不含角色、植物精灵、HUD、音效或水花。'
+  document.title='Wildbound · Dewgullet'
+  document.querySelector('h1').textContent='Dewgullet'
+  document.querySelector('header small').textContent='ORUN  /  001  ·  DEWGULLET'
+  document.querySelector('footer').textContent='Voxygen captures use fixed cameras. The first six pairs follow an accelerated hour of server time. The others compare poses outside the pump house. Players, plant sprites, HUD, audio and splashes are omitted.'
 }
 const work=document.documentElement.dataset.field==='work'
 if(work){
-  document.title='Wildbound · 果园施工记录'
-  document.querySelector('h1').textContent='果园施工记录'
-  document.querySelector('header small').textContent='ORUN　/　A　·　ORCHARD'
-  document.querySelector('footer').textContent='两端通过本地 TCP 完成施工和读档。Voxygen 按房间回执重放地形，固定机位离线渲染。画面不含玩家和 HUD。'
+  document.title='Wildbound · Orchard construction'
+  document.querySelector('h1').textContent='Orchard construction'
+  document.querySelector('header small').textContent='ORUN  /  A  ·  ORCHARD'
+  document.querySelector('footer').textContent='Two clients built and reloaded the room over local TCP. Voxygen replays the terrain from room receipts with a fixed camera and no player or HUD.'
 }
 const nursery=document.documentElement.dataset.field==='nursery'
 if(nursery){
-  document.title='Wildbound · 夜班育幼记录'
-  document.querySelector('h1').textContent='夜班育幼记录'
-  document.querySelector('header small').textContent='ORUN　/　A・F　·　NURSERY'
-  document.querySelector('footer').textContent='姿势来自 PostgreSQL 孵化和运水记录。Voxygen 在固定光照下离线重放，未加载玩家、HUD 和植物精灵。'
+  document.title='Wildbound · Night nursery'
+  document.querySelector('h1').textContent='Night nursery'
+  document.querySelector('header small').textContent='ORUN  /  A · F  ·  NURSERY'
+  document.querySelector('footer').textContent='PostgreSQL records supply the hatching and delivery poses. Voxygen replays them under fixed lighting without players, HUD or plant sprites.'
 }
 const crew=document.documentElement.dataset.field==='crew'
 if(crew){
-  document.title='Wildbound · 楔拳兽的工地'
-  document.querySelector('h1').textContent='楔拳兽的工地'
-  document.querySelector('header small').textContent='ORUN　/　A　·　WORKSITE'
-  document.querySelector('footer').textContent='双客户端在本地通过 TCP 施工。Voxygen 从房间记录重放楔拳兽和地形，画面不含玩家、HUD 和植被精灵。'
+  document.title='Wildbound · Wedgeknuckle at work'
+  document.querySelector('h1').textContent='Wedgeknuckle at work'
+  document.querySelector('header small').textContent='ORUN  /  A  ·  WORKSITE'
+  document.querySelector('footer').textContent='Two local clients built over TCP. Voxygen replays Wedgeknuckle and the terrain from the room record without players, HUD or plant sprites.'
 }
 const voyage=document.documentElement.dataset.field==='voyage'
 if(voyage){
-  document.title='Wildbound · 苇迷三角洲'
-  document.querySelector('h1').textContent='苇迷三角洲'
-  document.querySelector('header small').textContent='PELAGOS　/　01　·　REEDMAZE DELTA'
-  document.querySelector('footer').textContent='Voxygen 固定机位离线取景。使用游戏中的地形生成器、水面和闸门状态，不含玩家、HUD 或远景。'
+  document.title='Wildbound · Reed delta'
+  document.querySelector('h1').textContent='Reed delta'
+  document.querySelector('header small').textContent='PELAGOS  /  01  ·  REEDMAZE DELTA'
+  document.querySelector('footer').textContent='Voxygen captures use the game terrain generator, water and gate state. Players, HUD and distant scenery are omitted.'
 }
 const views=voyage?[
-  ['靠岸',null,'01-landing','','佩拉戈斯 · 渡口','从珊瑚色船帆出发，沿栈道向北走到橙色灯柱，再向东走到黄色灯柱。一人可以独自开闸，两人可以分头行动。'],
-  ['返航点',null,'02-ferry','','青灯 · 班船','青灯标出回程渡口。直航结束后等待 30 秒即可搭班船，去程缴纳的一份填土已含返程。'],
-  ['开闸','03-dry','04-flow','水渠干涸','水闸开启','在橙灯旁扣住闸门，水流会维持 45 秒。沿木栈道向东走 24 米到育幼床。超时可以回去再开闸。'],
-  ['救护','04-flow','05-rescue','育幼床等待放水','芦苇返青','在黄灯处放水并收取样本。两端灯柱转绿，芦苇在渠边生长。带回的滤网让奥伦的固定蓄水池接住第二份泉水。']
+  ['Landfall',null,'01-landing','','Pelagos ferry','From the coral sail, follow the walkway north to the orange post, then east to the yellow one. Open the gate alone or split up.'],
+  ['Return',null,'02-ferry','','Blue ferry light','The blue light marks the return dock. If the direct crossing closes, wait 30 seconds for the ferry. Your outbound soil fare covers the return.'],
+  ['Open gate','03-dry','04-flow','Dry channel','Gate open','Latch the gate at the orange light for 45 seconds of flow. Walk 24 m east to the nursery bed. You can reopen the gate if time runs out.'],
+  ['Rescue','04-flow','05-rescue','Nursery awaiting water','Reeds return','Release water at the yellow light and collect a sample. Both posts turn green and reeds grow along the bank. The screen lets the fixed Orun cistern collect a second unit of spring water.']
 ]:crew?[
-  ['召集',null,'01-pile','','A · 果园工地','用粉笔选中挖取，瞄准果园的空地并交互。青旗标出料堆，楔拳兽在这里等候。'],
-  ['提料','02-order','03-load','两包土料已预留','背起土料出发','访客选中地基，瞄准另一侧的空地并交互。两包土料在委托时从库存扣除，提料时随楔拳兽一起离开。'],
-  ['跨区施工','04-hammer','05-brace','第二次敲击','地基已就位','房主中途收回权限，楔拳兽背着土料停下。重开后，恢复授权，等待工位让开、地形重新加载。房主接管原工单，楔拳兽走到旁边敲击三次。'],
-  ['最后一根木材','05-brace','06-deck','地基','木平台','两名玩家同时在地基上搭平台。访客先成交，房主收到旧版本回执。重开房间后，双方看到同一座平台，库存为零。']
+  ['Call the crew',null,'01-pile','','A · Orchard site','Select Dig with the chalk, aim at a clear patch in the orchard and interact. Wedgeknuckle waits at the stockpile by the blue flag.'],
+  ['Pickup','02-order','03-load','Two soil bags reserved','Haul begins','The visitor selects a footing and targets clear ground across the boundary. The order reserves two bags. Wedgeknuckle takes them at pickup.'],
+  ['Across chunks','04-hammer','05-brace','Second tap','Footing installed','The host revokes the grant mid-haul. Wedgeknuckle stops with the soil. After restart, restore access, clear the site and reload the terrain. The host takes over the order and the worker taps three times.'],
+  ['Last log','05-brace','06-deck','Footing','Timber deck','Both players build on the same footing. The visitor wins. The host receives a stale revision. After restart both see one deck and no spare timber.']
 ]:nursery?[
-  ['夜花园',null,'01-mist','','F · 雾夜种','在东 199、南 130 的花柱旁，用一份土固定遮阴帘。入夜后，用一枚豆荚和雾夜种结伴。'],
-  ['幼体出生','02-parents','03-hatch','孵化中','幼体出生','同一位饲主在 A 选定双亲，消耗两枚豆荚。关房期间 90 秒的计时继续走。重开时，幼体已在日班伙伴身边，雾夜种仍留在 F。'],
-  ['第一次夜班',null,'04-drink','','C · 满囊启程','夜行习性来自双亲，运水需要单独教。幼体出发前吃掉最后一枚豆荚，在芦苇池装满两份水。这里再次重开房间。'],
-  ['送水前后','03-hatch','05-irrigate','幼体刚出生','两排田已浇湿','比较田埂颜色。幼体完成了一趟灌溉。粮仓已空，下一次田地变干时它留在家里。趁两排草药湿润，在育幼台潜行并交互，采收三枚豆荚。']
+  ['Night garden',null,'01-mist','','F · Veilmist','Spend one soil to secure the shade screen at the flower post (199 east, 130 south). Offer a pod after dark to bond with Veilmist.'],
+  ['Hatching','02-parents','03-hatch','Incubating','Hatching','The keeper chooses both parents at A and spends two pods. Incubation continues for 90 seconds while the room sleeps. The hatchling appears beside the day worker. Veilmist stays at F.'],
+  ['First night shift',null,'04-drink','','C · Full pouch','The young inherit night activity and learn irrigation separately. This one eats the last pod and fills up at Reed Pool. Restart the room here.'],
+  ['Delivery','03-hatch','05-irrigate','Newly hatched','Both rows wet','Watch the soil change colour. The young will stay home on the next dry cycle without food. Sneak and interact at the nursery while both rows are wet to harvest three pods.']
 ]:work?[
-  ['开挖','01-dig','02-fill','地表','取走一份土料','果园东侧，瞄准地面。按 Z 取出粉笔，左键挖开青色轮廓内的地块。右键切到回填，新的轮廓标出另一处落点。'],
-  ['异地回填','02-fill','03-reclaim','空地','夯土','把挖出的土搬到旁边。回填消耗一份土料，拆掉这块夯土可以取回同样的数量。'],
-  ['跨区块','04-seam','05-footing','单格土坑','两格相连','两个相邻地块分属不同区块。第二次开挖后，库存刚好够在坑边筑一座地基。'],
-  ['铺设地基','05-footing','06-deck','选定位置','地基落成','两份土料夯成一格地基。青色轮廓移到地基顶面，这里能铺一块木平台。'],
-  ['承重保护','07-bearing','08-remove','阻止拆除','选中木平台','平台消耗一份木材。直接挖地基会被拒绝，红色轮廓指出承重点。两张画面中的结构保持一致，右图已改为拆除上方木平台。'],
-  ['拆除回收','09-recover','10-cleared','先拆木平台','再拆地基','重开房间后先回收木材，再拆除地基。重复发送拆除指令后，公共库存仍为两份土料、一份木材。两格土坑保留。']
+  ['Excavate','01-dig','02-fill','Topsoil','One soil removed','Aim at the ground east of the orchard. Press Z for chalk, then left-click to dig the outlined cell. Right-click to switch to fill and aim at another spot.'],
+  ['Move soil','02-fill','03-reclaim','Open ground','Packed earth','Move the soil to a nearby cell. Packing costs one soil. Removing it returns the same amount.'],
+  ['Chunk edge','04-seam','05-footing','One hole','Two connected holes','The two adjacent cells belong to different chunks. The second dig supplies just enough soil for a footing on the rim.'],
+  ['Lay footing','05-footing','06-deck','Target selected','Footing ready','Two soil make one footing. The blue outline moves to the top where a deck can sit.'],
+  ['Support','07-bearing','08-remove','Removal blocked','Deck selected','The deck costs one log. A red outline marks the support when digging is refused. The structure stays intact as the target switches to the deck.'],
+  ['Salvage','09-recover','10-cleared','Deck first','Footing next','After restart, recover the log and then the footing. Repeating the removal leaves two soil and one log in shared stock. Both holes remain.']
 ]:dew?[
-  ['断阶前后','09-bare','10-tread','裸阶 · 剩一格','铺阶 · 剩两格','在同一侧拍摄跨过断阶的瞬间。第一次只剩半囊水，第二次踩上木阶后满囊通过。模拟中玩家在它第一次洒水后修好台阶。'],
-  ['草药田','11-dry','12-watered','准备浇水','两排湿土','留意药田边沿和土壤颜色。送水后，它转身朝向泵房，叼起空碗。在游戏中，靠近后按交互键接碗。'],
-  ['芦苇池',null,'08-pool','','C · 第一口水','它在芦苇池的北岸俯身取水。这条路线经过断拱，再穿过果园，最后到达泵房旁的草药田。'],
-  ['第一晚',null,'13-dusk','','入夜 · 停工','第一晚没有改道。露囊兽在原地睡着，两排草药重新缺水。次日早晨，玩家在田南安装蓄水池。'],
-  ['白天蓄水','14-empty','15-full','空池 · 0 格','满池 · 4 格','与它结伴后，房主在 A 点田南（117，402）按交互键装上木衬和铜接头。露囊兽先浇田，再将多运的水存起来。池空时潜行并按交互键可恢复种植格。'],
-  ['第二晚','15-full','16-release','白天 · 4 格','入夜 · 剩 2 格','入夜时蓄水池用两格水浇了两排草药。随后模拟玩家打开 D 点水闸，低畦由水渠供水，高畦每轮消耗一格存水。最后一轮只剩低畦有水。'],
-  ['洒了一半','02-study48','03-spill','满囊 · 两格','洒水 · 一格','从芦苇池往上走，它总在断拱的高台阶前洒水。看它垂下耳扇，扭头吸气。把一根公共木材铺在 B 点，等它再试一次。'],
-  ['接过空碗','03-spill','04-offer','折耳','递碗','爬上木阶后，它会把水送到 A 点的两排药草。靠近接碗，再按一次交互键，就能请它照看草药田。'],
-  ['取水与浇灌','05-drink','07-pour','低头取水','满囊浇灌','低头时喉囊可以单独转动。对照下颌和前足之间的空隙，检查装满水后的轮廓。'],
-  ['入夜',null,'06-sleep','','收耳入睡','天黑后它会停在原地，带着剩下的水睡着。此时可以自己去提水，也可以去 D 点改道，给低畦供水。'],
-  ['模型密度','01-study32','02-study48','32 格 · 对照','48 格 · 游戏内','两份模型占据相同的空间，共用小型四足动物的步态。观察耳扇的锯齿、眼睛的高光和喉囊的边界。']
+  ['Arch step','09-bare','10-tread','Bare step · 1 left','Timber step · 2 left','Both shots catch the same crossing. The worker spills half its load on the first climb. The player repairs the step and the next load arrives intact.'],
+  ['Herb beds','11-dry','12-watered','Ready to water','Two wet rows','Watch the soil at the edge. After delivery, the worker turns to the pump house and picks up an empty bowl. Approach and interact to take it.'],
+  ['Reed Pool',null,'08-pool','','C · First drink','The worker drinks on the north bank, crosses the broken arch and follows the orchard path to the beds beside the pump house.'],
+  ['First night',null,'13-dusk','','Asleep','The gate stays closed. Dewgullet sleeps and both rows dry out. Next morning the player installs a cistern south of the beds.'],
+  ['Day storage','14-empty','15-full','Empty · 0','Full · 4','After bonding, interact south of A at (117, 402) to fit the lining and copper joint. Dewgullet waters first and stores the surplus. Sneak and interact with an empty cistern to restore the planting bay.'],
+  ['Second night','15-full','16-release','Day · 4','Night · 2 left','Two units water both rows at dusk. The player then opens D. The channel supplies the lower row while the upper row draws one unit each cycle. Only the lower row stays wet in the last cycle.'],
+  ['Half spilled','02-study48','03-spill','Full · 2','Spill · 1','On the climb from Reed Pool, the tall step makes Dewgullet spill. Watch its ears droop as it turns to breathe. Fit one shared log at B and wait for the next attempt.'],
+  ['Take the bowl','03-spill','04-offer','Ears down','Offering bowl','After climbing the timber step it waters both rows at A. Take the bowl, then interact again to assign irrigation.'],
+  ['Water route','05-drink','07-pour','Drinking','Watering','The throat pouch rotates as the head dips. Compare the gap between the jaw and forefeet when the pouch fills.'],
+  ['Dusk',null,'06-sleep','','Ears folded','At night it sleeps in place with the remaining water. Carry water by hand or divert the spring at D to supply the lower row.'],
+  ['Voxel density','01-study32','02-study48','32 cells · study','48 cells · in game','Both models share a scale and small quadruped gait. Compare the edges of the ears, eye highlights and pouch outline.']
 ]:plate?[
-  ['注水与溢流','01-level','02-overflow','空箱 · 单肋 2','满箱 · 单肋 6','从东侧看泵房。注水后，北侧的四格水进入室内蓄水箱。承重板超过限值 5，另外三格水流入南槽。'],
-  ['分担负荷','02-overflow','03-supported','单肋 6 · 溢流','双肋各 3 · 回流','保持满箱，潜行时按交互键增加第二道支撑。每条肋骨承受的重量减半，承重板回正，南槽排空。'],
-  ['蓄水箱','04-empty','05-full','空箱','满箱','从东门进屋，在铜边水箱旁按交互键注水或排水。四个水格在进水槽与蓄水箱之间移动。'],
-  ['支撑与回水','05-full','06-braced','单肋过载','双肋承重','第二道支撑启用后，承重点变为青色，水箱仍满。外侧南槽的三格水回到屋内缓冲槽。']
+  ['Fill and spill','01-level','02-overflow','Empty · load 2','Full · load 6','View from the east. Four units move from the north into the indoor tank. The plate exceeds its limit of five and three units spill into the south trough.'],
+  ['Share the load','02-overflow','03-supported','One rib · 6','Two ribs · 3 each','Keep the tank full. Sneak and interact to add a support. The load per rib halves, the plate levels and the south trough drains.'],
+  ['Storage tank','04-empty','05-full','Empty','Full','Enter from the east. Interact beside the copper rim to fill or drain the tank. Four units move between the intake and the tank.'],
+  ['Return flow','05-full','06-braced','Overloaded rib','Two supports','With a second support the bearing turns blue. The tank stays full as three units return from the south trough to the indoor buffer.']
 ]:[
-  ['破壁','01-wall','02-passage','开挖前','开挖后','从闸板向西看。瞄准两根木柱间的赭色岩块，按交互键逐块开挖。中间一列打通后，两个落脚点相距七米。'],
-  ['上层干路',null,'03-roof','','岩脊上方','沿西侧台阶越过泉口。石阶与下方侧道交叉，脚下仍有完整的承重石板。南侧的岩峰从芦苇池就能看到。'],
-  ['涨落','04-wash','05-drained','旧道有水','引水后','从侧道往北再挖一排，露出浅水槽。调整 D 点闸板，水槽随旧道排空。水位回升时仍低于侧道地面。'],
-  ['回填','02-passage','06-backfill','侧道贯通','原石归位','退出下层通道，潜行时瞄准洞口旁的实心面，按交互键回填原石。有人留在下层时，服务器会拒绝回填。']
+  ['Open the wall','01-wall','02-passage','Before digging','After digging','Face west from the gate. Aim between the posts and remove the ochre blocks one by one. Clearing the middle column joins two footholds seven metres apart.'],
+  ['Upper trail',null,'03-roof','','Above the ridge','Cross the spring via the western steps. A solid slab supports the stairs over the lower passage. The southern peak is visible from Reed Pool.'],
+  ['Waterline','04-wash','05-drained','Flooded trail','After diversion','Dig one row north of the passage to expose the shallow trough. Adjust D to drain it with the old trail. Rising water stays below the passage.'],
+  ['Backfill','02-passage','06-backfill','Passage clear','Stone restored','Leave the lower tunnel. Sneak, aim at a solid face beside the opening and interact to replace the stone. The server refuses while anyone remains below.']
 ]
 const $=id=>document.getElementById(id)
 const buttons=views.map(([title],i)=>{

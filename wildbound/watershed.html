@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en-US">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Wildbound · 分水岭调查</title>
+<title>Wildbound · Watershed survey</title>
 <style>
 :root{--paper:#f7f5ee;--ink:#1a302e;--rust:#a83b1b;--line:#c6cbc0;--muted:#50645e;--blue:#146193;--teal:#006d58}
 *{box-sizing:border-box}
@@ -17,7 +17,7 @@ header{border-bottom:2px solid;padding:19px 0 14px}
 small,footer,.notes,.legend,.readings{color:var(--muted);font-size:13px}
 .mono,.readings,big{font-family:ui-monospace,monospace;font-variant-numeric:tabular-nums}
 h1,h2,p,figure{margin:0}
-h1,h2{font-family:Georgia,"Noto Serif CJK SC",serif}
+h1,h2{font-family:Georgia,serif}
 h1{font-size:clamp(28px,3vw,45px);line-height:1.3;letter-spacing:.045em}
 h2{font-size:23px}
 .intro{margin:22px 0 18px}
@@ -81,43 +81,43 @@ footer{padding:16px 0;border-top:1px solid var(--line)}
   <small id="folio" class="mono"></small>
 </header>
 <section class="intro bar">
-  <div><h1>哪两座大陆是同胞？</h1><p>沿高地描出分水岭，在山谷标一处可能出水的泉眼。观察脊线和海岸，共同的形状藏在哪里？</p></div>
-  <div id="tools" class="tools" role="group" aria-label="图上标记">
-    <button aria-pressed="true" id="pin">＋ 标泉点</button><button aria-pressed="false" id="draw">⌁ 描脊线</button>
-    <button id="undo" disabled>撤销</button>
+  <div><h1>Which continents are siblings?</h1><p>Trace a divide along high ground and mark a likely spring in a valley. Look for shared shapes in ridges and coasts.</p></div>
+  <div id="tools" class="tools" role="group" aria-label="Map tools">
+    <button aria-pressed="true" id="pin">＋ Spring</button><button aria-pressed="false" id="draw">⌁ Ridge</button>
+    <button id="undo" disabled>Undo</button>
   </div>
 </section>
 <div class="maps" id="maps"></div>
 <div class="bar">
-  <div class="legend"><span>低 <i class="ramp"></i> 高</span><span>同一高程标尺 · 等高距 25 m</span><span style="color:var(--rust)">✛ 推测泉点　〰 手绘脊线</span></div>
-  <small id="hint" aria-live="polite">点击陆地标记。键盘可用方向键移动，空格键落笔。</small>
+  <div class="legend"><span>Low <i class="ramp"></i> High</span><span>Shared scale · 25 m contours</span><span style="color:var(--rust)">✛ Spring estimate   〰 Ridge sketch</span></div>
+  <small id="hint" aria-live="polite">Click land to mark it. Use arrow keys to move and space to draw.</small>
 </div>
 <section class="section row" id="vote">
-  <div class="tools" id="pick" role="group" aria-label="同胞组合"><span>我的判断</span></div>
-  <input id="reason" aria-label="亲缘特征" placeholder="记下相似之处（选填）" maxlength="240">
-  <button id="reveal" class="primary">揭晓亲缘与水系 ↗</button>
+  <div class="tools" id="pick" role="group" aria-label="Sibling pair"><span>My choice</span></div>
+  <input id="reason" aria-label="Family resemblance" placeholder="Shared features (optional)" maxlength="240">
+  <button id="reveal" class="primary">Reveal family and water ↗</button>
 </section>
 <section id="answer" hidden>
   <div class="bar">
     <h2 tabindex="-1" id="result"></h2>
-    <div class="legend"><span style="color:var(--blue)">━ 河湖</span><span style="color:var(--teal)">● 候选泉点</span><span style="color:#78356a">◆ 水闸及入海路径</span></div>
+    <div class="legend"><span style="color:var(--blue)">━ Rivers and lakes</span><span style="color:var(--teal)">● Spring candidates</span><span style="color:#78356a">◆ Gate and sea route</span></div>
   </div>
   <p id="comparison"></p>
-  <p class="notes">候选泉点按裂隙渗透、湿度、汇流和地热筛选。距离取最近候选点，只供选址参考。模型没有在此新增水量。</p>
+  <p class="notes">Candidates depend on permeability, humidity, runoff and heat. Distance to the nearest candidate guides siting. The model adds no water here.</p>
   <section id="water">
     <div class="bar">
-      <div class="row"><h2>开闸之后</h2><div class="tools" id="choose" role="group" aria-label="选择大陆"></div></div>
-      <div class="tools" id="steps" role="group" aria-label="降雨轮次"></div>
+      <div class="row"><h2>After opening</h2><div class="tools" id="choose" role="group" aria-label="Continent"></div></div>
+      <div class="tools" id="steps" role="group" aria-label="Rain cycle"></div>
     </div>
     <p class="notes" id="gate"></p>
-    <div id="chart"><meter min="0" id="reservoir" aria-label="蓄水量"></meter><span id="fill"></span></div>
+    <div id="chart"><meter min="0" id="reservoir" aria-label="Storage"></meter><span id="fill"></span></div>
     <div id="budget" aria-live="polite"></div>
     <p id="balance"></p><p id="transfer" class="notes"></p>
   </section>
 </section>
 <footer>
-  <span>每格 32 m · 图幅 8.192 × 8.192 km · 本地调查，标记仅在当前页面保留</span>
-  <button id="save">导出调查记录 ↓</button>
+  <span>32 m cells · 8.192 × 8.192 km · Marks last only on this page</span>
+  <button id="save">Export survey ↓</button>
 </footer>
 </main>
 <script type="application/json" id="study">__WATERSHED_DATA__</script>
@@ -125,10 +125,10 @@ footer{padding:16px 0;border-top:1px solid var(--line)}
 'use strict'
 const $=id=>document.getElementById(id), data=JSON.parse($('study').textContent)
 const names=['A','B','C'], pairs=['A + B','A + C','B + C'], N=256, scale=3, W=N*scale
-const fmt=n=>n.toLocaleString('zh-CN'), peak=data.samples.reduce((m,d)=>d.height.reduce((a,b)=>Math.max(a,b),m),1)
+const fmt=n=>n.toLocaleString('en-US'), peak=data.samples.reduce((m,d)=>d.height.reduce((a,b)=>Math.max(a,b),m),1)
 const ink='#a83b1b', marks=data.samples.map(()=>({pin:null,paths:[]})), undo=[], views=[]
 let mode='pin',choice=-1,revealed=false,body=0,step=0
-$('folio').textContent='FIELD NOTES　/　分水岭调查　·　'+String(data.seed).padStart(3,'0')
+$('folio').textContent='FIELD NOTES  /  Watershed survey ·  '+String(data.seed).padStart(3,'0')
 const pos=([x,y])=>[(x+.5)*scale,(N-y-.5)*scale]
 function relief(d){
   const map=document.createElement('canvas')
@@ -179,7 +179,7 @@ function render(i){
     const [x,y]=pos(d.gate.from)
     g.save();g.translate(x,y);g.rotate(Math.PI/4);g.fillStyle='#78356a'
     g.fillRect(-9,-9,18,18);g.strokeStyle='white';g.lineWidth=2;g.strokeRect(-9,-9,18,18);g.restore()
-    caption.textContent=pairs[data.pair].includes(names[i])?'Orun × Iria · 同胞':'无亲缘对照'
+    caption.textContent=pairs[data.pair].includes(names[i])?'Orun × Iria · Siblings':'Unrelated control'
   }
   for(const line of mark.paths){stroke(line,8,'#fff');stroke(line,4,ink)}
   if(mark.pin){
@@ -187,15 +187,15 @@ function render(i){
     g.strokeStyle='white';g.lineWidth=9;g.beginPath();g.moveTo(x-14,y);g.lineTo(x+14,y);g.moveTo(x,y-14);g.lineTo(x,y+14);g.stroke()
     g.strokeStyle=ink;g.lineWidth=5;g.stroke()
     const distance=Math.min(...d.springs.map(([[u,v]])=>Math.hypot(u-mark.pin[0],v-mark.pin[1])))
-    note.textContent=revealed?'最近候选点 '+Math.round(distance*32)+' m':'泉点 '+mark.pin.join(', ')
-  }else note.textContent=mark.paths.length?'脊线 × '+mark.paths.length:''
+    note.textContent=revealed?'Nearest candidate '+Math.round(distance*32)+' m':'Spring '+mark.pin.join(', ')
+  }else note.textContent=mark.paths.length?'Ridge × '+mark.paths.length:''
   if(focus){
     g.strokeStyle='#152e2c';g.lineWidth=3;g.beginPath();g.arc(...pos(cursor),12,0,2*Math.PI);g.stroke()
   }
 }
 function locate(i,p){
   const [x,y]=p,h=data.samples[i].height[y*N+x]
-  views[i].readout.textContent=x+', '+y+'　'+(h<0?'海面':(h/10).toFixed(1)+' m')
+  views[i].readout.textContent=x+', '+y+'  '+(h<0?'Sea':(h/10).toFixed(1)+' m')
   views[i].cursor=p
   return h>=0
 }
@@ -216,9 +216,9 @@ function follow(i,p){
 }
 function panel(d,i){
   const figure=document.createElement('figure')
-  figure.innerHTML='<figcaption class="label"><b>'+names[i]+'</b><small>地形样本</small></figcaption>'+
-    '<canvas width="768" height="768" tabindex="0" aria-label="样本 '+names[i]+' 地形，方向键移动，空格标记"></canvas>'+
-    '<div class="readings"><span>坐标 · 海拔</span><span></span></div>'
+  figure.innerHTML='<figcaption class="label"><b>'+names[i]+'</b><small>Terrain sample</small></figcaption>'+
+    '<canvas width="768" height="768" tabindex="0" aria-label="Sample '+names[i]+' terrain, arrow keys move and space marks"></canvas>'+
+    '<div class="readings"><span>Coordinates · elevation</span><span></span></div>'
   $('maps').append(figure)
   const canvas=figure.querySelector('canvas'), v={canvas,base:relief(d),caption:figure.querySelector('small'),
     readout:figure.querySelector('span'),note:figure.querySelector('span:last-child'),cursor:[128,128]}
@@ -257,7 +257,7 @@ for(const key of ['pin','draw'])$(key).onclick=()=>{
   for(const v of views)v.drawing=false
   for(const k of ['pin','draw'])$(k).setAttribute('aria-pressed',String(k===mode))
   $('maps').classList.toggle('trace',key==='draw')
-  $('hint').textContent=key==='draw'?'按住拖动描线，或用空格键开始和结束，方向键移动。':'点击陆地标记。键盘可用方向键移动，空格键落笔。'
+  $('hint').textContent=key==='draw'?'Drag to trace or press space to start and finish. Use arrows to move.':'Click land to mark it. Use arrow keys to move and space to draw.'
 }
 $('undo').onclick=()=>{
   const {i,pin,paths}=undo.pop()
@@ -275,23 +275,23 @@ function group(id,labels,selected,onchange){
 }
 group('pick',pairs,choice,i=>choice=i)
 group('choose',names,body,i=>{body=i;water()})
-group('steps',['① 关闸','② 溢流','③ 开闸','④ 稳流'],step,i=>{step=i;water()})
+group('steps',['① Closed','② Spill','③ Open','④ Steady'],step,i=>{step=i;water()})
 function water(){
   const d=data.samples[body],g=d.gate,p=d.pulses[step],capacity=Math.floor(g.units*1.5)
-  const fields=[['原有蓄水',p.before],['本轮入库',p.input],['放流',p.release],['溢流',p.spill],['剩余蓄水',p.after]]
-  $('gate').textContent=names[body]+' 图　跨区出口 #'+g.id+'　'+g.from.join(', ')+' → '+g.to.join(', ')+
-    '　落差 '+((g.source_cm-g.receiving_cm)/100).toFixed(2)+' m　·　每轮施加同一场降雨，数值为模拟水量单位。'
+  const fields=[['Prior storage',p.before],['Inflow',p.input],['Release',p.release],['Spill',p.spill],['Remaining',p.after]]
+  $('gate').textContent=names[body]+' map · district outlet #'+g.id+'  '+g.from.join(', ')+' → '+g.to.join(', ')+
+    '  drop '+((g.source_cm-g.receiving_cm)/100).toFixed(2)+' m  ·  Each cycle repeats the same rain in simulation units.'
   $('reservoir').max=capacity;$('reservoir').value=p.after
-  $('fill').textContent='蓄水 '+(p.after*100/capacity).toFixed(1)+'%　/　库容 '+fmt(capacity)
+  $('fill').textContent='Storage '+(p.after*100/capacity).toFixed(1)+'%  /  Capacity '+fmt(capacity)
   $('budget').replaceChildren(...fields.map(([label,n])=>{
     const item=document.createElement('div'),val=document.createElement('big')
     item.textContent=label;val.textContent=fmt(n);item.append(val);return item
   }))
-  $('balance').textContent='全岛降雨 '+fmt(p.rain)+' ＋ 原有蓄水 '+fmt(p.before)+' ＝ 入海 '+fmt(p.sea)+
-    ' ＋ 剩余蓄水 '+fmt(p.after)+'　·　差额 '+fmt(p.rain+p.before-p.sea-p.after)
-  $('transfer').textContent='与无坝时相比，'+fmt(d.outlets)+' 个跨区出口中有 '+p.changes.length+' 个流量改变。'+
-    (p.changes.length?' 沿程流量 '+p.changes.map(o=>'#'+o.id+' · '+fmt(o.units)).join(' → ')+'。 ':' ')+
-    (step===0?'此轮结束时保存水坝。':'从首轮存档重载后，出流与连续推演一致。')
+  $('balance').textContent='Island rain '+fmt(p.rain)+' + Prior storage '+fmt(p.before)+' = To sea '+fmt(p.sea)+
+    ' + Remaining '+fmt(p.after)+'  ·  Difference '+fmt(p.rain+p.before-p.sea-p.after)
+  $('transfer').textContent='Compared with no dam, '+fmt(d.outlets)+'  outlets include  '+p.changes.length+'  changed flows.'+
+    (p.changes.length?' Flow by segment '+p.changes.map(o=>'#'+o.id+' · '+fmt(o.units)).join(' → ')+'.  ':' ')+
+    (step===0?'Dam saved at cycle end.':'Reloading the first cycle matches continuous outflow.')
 }
 let record
 function response(){
@@ -300,8 +300,8 @@ function response(){
 $('reveal').onclick=()=>{
   record=response();revealed=true
   $('answer').hidden=false;$('vote').hidden=true
-  $('result').textContent=pairs[data.pair]+' 是同胞'+(choice<0?'':choice===data.pair?'　·　判断一致':'　·　你的选择为 '+pairs[choice])
-  $('comparison').textContent='逐格比较海陆归属，'+pairs.map((pair,i)=>pair+' 相差 '+fmt(data.distances[i])+' 格').join('，')+'。'
+  $('result').textContent=pairs[data.pair]+'  are siblings'+(choice<0?'':choice===data.pair?'  ·  Correct':'  ·  Your choice '+pairs[choice])
+  $('comparison').textContent='Land and sea comparison, '+pairs.map((pair,i)=>pair+'  differ by  '+fmt(data.distances[i])+' cells').join(', ')+'. '
   views.forEach((_,i)=>render(i));water()
   $('result').focus({preventScroll:true})
   $('answer').scrollIntoView({block:'nearest'})

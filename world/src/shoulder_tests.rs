@@ -274,22 +274,22 @@ fn chart(world: &World, start: Vec2<i32>, end: Vec2<i32>, sea: usize) {
         let y = (end.y as f32 - w.y) * 10.;
         let row = 367 + (id as i32 - 'A' as i32) * 31;
         write!(svg,r##"<circle cx="{x}" cy="{y}" r="9" fill="#111f29"/><text x="{x}" y="{y}" text-anchor="middle" dy="4" font-size="11">{id}</text>"##).unwrap();
-        write!(labels, r#"<text y="{row}">{id}　{name}</text>"#).unwrap();
+        write!(labels, r#"<text y="{row}">{id}   {name}</text>"#).unwrap();
     }
     write!(
         svg,
         r##"<g transform="translate(862 0)" font-size="17">
 <text y="24" fill="#edba71" font-size="13" letter-spacing="2">WILDBOUND / 05</text>
 <text y="81" font-family="Georgia,serif" font-size="50">Orun</text>
-<text y="122">东北内陆 · 4.19 km²</text>
-<text y="181" fill="#f7cc72">金框　探索范围</text>
-<text y="214" fill="#a7c5d8">虚线　原居中方案</text>
-<text y="247" fill="#ffffff">白框　七地点核心区</text>
-<text y="280" fill="#e6876e">红框　泵房视距 5</text>
+<text y="122">NE uplands · 4.19 km²</text>
+<text y="181" fill="#f7cc72">Gold   Explorable area</text>
+<text y="214" fill="#a7c5d8">Dashes   Prior bounds</text>
+<text y="247" fill="#ffffff">White   Seven sites</text>
+<text y="280" fill="#e6876e">Red   Pump view (5)</text>
 {labels}
-<text y="637">全区 4,096 个区块</text>
-<text y="670">海洋格 2,956 → {sea}</text>
-<text y="728" fill="#a7c5d8">北朝上 · 每格 32 m</text>
+<text y="637">4,096 chunks</text>
+<text y="670">Sea cells 2,956 → {sea}</text>
+<text y="728" fill="#a7c5d8">North up · 32 m cells</text>
 <path d="M0 785v8h100v-8" stroke="#f3eedc" stroke-width="2" fill="none"/>
 <text y="820">320 m</text></g></g></svg>"##
     )

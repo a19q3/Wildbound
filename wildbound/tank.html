@@ -1,8 +1,8 @@
 <!doctype html>
-<html lang="zh-Hans">
+<html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>泵房蓄水池试验 · Wildbound</title>
+<title>Cistern trials · Wildbound</title>
 <style>
 :root { color-scheme:light; --paper:#f6f3e9; --ink:#162f30; --sea:#006d66; --muted:#526760; --line:#cdd2c4; --rust:#9c4623 }
 * { box-sizing:border-box }
@@ -57,50 +57,50 @@ footer a { white-space:nowrap }
 }
 </style>
 <main>
-<header><span>WILDBOUND　/　ORUN</span><span>泵房 A　·　试验 01</span></header>
-<h1>抬高一米，水能多浇几排？</h1>
-<p>池体配方固定为 1 根木材、2 份土和 1 个铜弯头。分两趟从芦苇池提 4 份水，观察开阀后的两排草药。</p>
-<nav aria-label="试验组别">
-<button>低位 · 单座</button><button>高位 · 单座</button><button>高位 · 加固</button><button>反向 · 断开</button>
+<header><span>WILDBOUND  /  ORUN</span><span>Pump A · Trial 01</span></header>
+<h1>One metre higher. How many rows?</h1>
+<p>Each tank costs a log, two soil and a copper elbow. Carry four units from Reed Pool in two trips. Open the valve and watch both rows.</p>
+<nav aria-label="Trial">
+<button>Low</button><button>Raised</button><button>Braced</button><button>Reversed</button>
 </nav>
 <div class="show">
 <figure>
-<div class="switch" role="group" aria-label="查看画面">
-<button>注水后</button><button>开阀后</button><button>低位放样</button>
+<div class="switch" role="group" aria-label="Compare">
+<button>Filled</button><button>Released</button><button>Low layout</button>
 </div>
-<a id="full" title="打开原图"><img id="shot" alt=""></a>
-<figcaption class="cap"><span id="caption"></span><span>Voxygen　·　离线渲染</span></figcaption>
+<a id="full" title="Full image"><img id="shot" alt=""></a>
+<figcaption class="cap"><span id="caption"></span><span>Voxygen  ·  Offline render</span></figcaption>
 </figure>
 <section aria-live="polite">
 <div class="info"><h2 id="where"></h2><span id="feed"></span></div>
 <div id="result"></div>
 <p id="why"></p>
 <dl>
-<div><dt>有效水头</dt><dd id="head"></dd></div>
-<div><dt>每座峰值负载</dt><dd id="load"></dd></div>
-<div><dt>入池留存 / 设计容量</dt><dd id="stored"></dd></div>
-<div><dt>开阀后剩余</dt><dd id="rem"></dd></div>
+<div><dt>Head</dt><dd id="head"></dd></div>
+<div><dt>Peak load per support</dt><dd id="load"></dd></div>
+<div><dt>Retained / capacity</dt><dd id="stored"></dd></div>
+<div><dt>Remaining</dt><dd id="rem"></dd></div>
 </dl>
 <h2 id="read"></h2>
 <div id="units" aria-hidden="true"></div>
 <div class="keys">
-<span><i class="use"></i>浇灌 <b id="use"></b></span>
-<span><i class="drain"></i>排出 <b id="drain"></b></span>
-<span><i class="spill"></i>溢流 <b id="spill"></b></span>
+<span><i class="use"></i>Irrigation <b id="use"></b></span>
+<span><i class="drain"></i>Drain <b id="drain"></b></span>
+<span><i class="spill"></i>Spill <b id="spill"></b></span>
 </div>
 <p id="stock"></p>
 </section>
 </div>
-<footer><p>每组由两个自动客户端连接同一房间。切换组别可用相同视角比较水位和湿土。平台土料单独核算，普通高台用 16 份，加固高台用 17 份。每组都经过卸载、重启、排空、拆除、原址重建和旧回执重试。</p><a href="balance.json">查看原始水量账 ↗</a></footer>
+<footer><p>Each test uses two automated clients in one room. Compare water and soil from a fixed camera. The raised pad costs 16 soil, or 17 with a brace. Every trial includes unload, restart, drainage, salvage, rebuilding and receipt replay.</p><a href="balance.json">Water ledger ↗</a></footer>
 </main>
 <script>
 const trials = __TRIALS__
 const names = ['low','high','brace','off']
 const reasons = [
-  '出水口只够到低排。单个支座达到承重上限，第四份水从进水口溢出。',
-  '抬高后能供到上排。单个支座仍然只能安全存下三份水。',
-  '进水口下的支脚分担重量。第四份水留在池中，浇完后还有两份。',
-  '原地转半圈后，出水口与铜接头错开。池里有水，两排地都保持干燥。'
+  'The outlet reaches only the lower row. At the support limit, the fourth unit spills.',
+  'Raising the outlet reaches both rows. One support still holds only three units.',
+  'A brace under the inlet shares the load. All four units fit and two remain after watering.',
+  'Turning the tank around disconnects the copper joint. Both beds stay dry.'
 ]
 const get = id => document.getElementById(id)
 const set = (id,text) => {get(id).textContent = text}
@@ -113,21 +113,21 @@ function render() {
   groups.forEach((button,i)=>button.setAttribute('aria-pressed', i === group))
   views.forEach((button,i)=>button.setAttribute('aria-pressed', i === frame))
   const file = [names[group]+'.png',names[group]+'-bed.png','plan.png'][frame]
-  const port = t.connected ? '蓝绿色出口接通铜接头。' : '出水口落在远侧，与近侧铜接头错开。'
-  const fill = t.full.braced ? '加固后进水口保持橙色。' : '进水口变红，支座已满载。'
-  const label = [port+fill,'深色土壤表示已经浇灌。','共用低位示例。蓝口出水，橙口进水，白框是操作位。'][frame]
+  const port = t.connected ? 'The teal outlet meets the copper joint.' : 'The outlet faces away from the joint.'
+  const fill = t.full.braced ? 'With a brace the inlet stays orange.' : 'Red means full load.'
+  const label = [port+' '+fill,'Dark soil marks wet beds.','The low layout shows the blue outlet, orange inlet and white interaction area.'][frame]
   get('full').href = get('shot').src = file
-  get('shot').alt = frame === 2 ? label : groups[group].textContent + '，' + views[frame].textContent + '。' + label
+  get('shot').alt = frame === 2 ? label : groups[group].textContent + ', ' + views[frame].textContent + '. ' + label
   set('caption',label)
-  set('where', '池底 '+t.elevation+' 米 · '+(t.full.braced?'双座':'单座'))
-  set('feed', t.connected?'已接入泵房':'出水口断开')
-  set('result','浇到 '+t.rows+' / 2 排草药')
+  set('where', 'Base '+t.elevation+' m · '+(t.full.braced?'Braced':'Single'))
+  set('feed', t.connected?'Connected':'Disconnected')
+  set('result','Watered '+t.rows+' / 2 rows')
   set('why',reasons[group])
-  set('head', t.connected ? t.head+' 米' : '无供水')
+  set('head', t.connected ? t.head+' m' : 'No flow')
   set('load',t.peak_load+' / 5')
   set('stored',t.full.water+' / 4')
-  set('rem',t.after.water+' 份')
-  set('read','提水 '+input+' 份 · 结余 '+(input-out)+' 份')
+  set('rem',t.after.water+' units')
+  set('read','Hauled '+input+' units · balance '+(input-out)+' units')
   get('units').replaceChildren()
   for (const [key,n] of [['use',e.used],['drain',e.drained],['spill',e.spill]]) {
     set(key,n)
@@ -137,7 +137,7 @@ function render() {
       get('units').append(mark)
     }
   }
-  set('stock','拆除后收回 '+t.returned_logs+' 根木材、'+t.returned_soil+' 份土')
+  set('stock','Salvaged '+t.returned_logs+' log, '+t.returned_soil+' soil')
 }
 groups.forEach((button,i)=>button.onclick=()=>{ group=i; if(frame===2) frame=0; render() })
 views.forEach((button,i)=>button.onclick=()=>{ frame=i; render() })

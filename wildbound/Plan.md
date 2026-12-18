@@ -15,6 +15,27 @@ Work on `main` and push each tested increment. Keep the room playable while addi
 | Travel | One Pelagos landing, a timed reed channel, shared return fare, fallback packet and cistern upgrade | One expedition at a time. Mordane is a chart preview. |
 | Presentation | Voxygen, Foundry voxel parts, pose studies, in-world terrain changes and bilingual guidance | Captures use the renderer offline. The first full journal and scalable art workflow still need work. |
 
+## Next playable district
+
+The next content target is ten hours across several visits to Orun. Keep the three-species pilot available for comparison. Rainstep Terraces and Veilmist Vale share water, labour and food with the underground channel at Spring Cut. Each batch should change a decision a player can make.
+
+| Batch | Field Guide candidates | Decision to observe |
+| --- | --- | --- |
+| A | 001 Dewgullet, 002 Wedgeknuckle, 003 Pleatwing | Invest in a better route, reschedule water or use the labour for seed production. |
+| B | 005 Spoutail, 007 Rillcomb, 008 Claypalm | Divert a channel for repairs or haul water past the works. Deposited silt can obstruct the path. |
+| C | 004 Thimbleroot, 013 Dapplelid, 026 Beadwalker | Balance planting density, shade, pollinator access and the width of the loaded trail. |
+| D | 022 Sighstep, 033 Moonseam, 034 Palesleeve | Locate an existing spring by tracking, returning at night or restoring the survey lens. |
+
+Start with the missing pollination and seed loop. Keep manual watering and emergency food available. Compare a first water route, a night shortage, a redesign after a habitat change and a return with an inherited worker. The first, third, sixth and tenth hours are observation windows. Players can solve problems earlier. At twelve species, compare alternate solutions, changes of worker, recovered failures and voluntary returns with the pilot before widening the catalogue.
+
+Foundry definitions describe a visible cue, conditions, a supported action, costs and the outcome. Resolve references and translations in a versioned manifest. Verify compatible rigs, route clearance and resource balances. Use native server reservations, release on interruption and replay committed observations across reload. RTSim can surface one incident at a time from measured flow, access, seam wash, habitat pressure or flower visits. A clue cannot create stock. Share existing capabilities first. Trial at most one new rule per batch with two distinct uses. Track authoring time, save changes, replay failures and actual choices.
+
+## Asset work alongside the district
+
+Preserve the two-home sale and rollback test as the content grows. First connect wallet-controlled CKB inputs and independent recovery of the learned route. Then add signed listings and buyer reservations. A paid channel trade must settle consideration and title together on both cooperative and disputed exits. Keep the in-game market unavailable until then.
+
+Routine work and experience use server records. Evaluate bounded, expiring grants for batches of permanent lessons. Keep evolution, breeding rights, sale and exit under explicit approval. Measure locked pair capacity, refundable state capacity and fees separately before comparing shared custody and delayed minting. Ordinary deposits and withdrawals remain lower priority.
+
 ## Implementation order
 
 1. **Free construction.** The first increment covers individual cells, shared materials, host permissions, support checks and recovery across a chunk seam. Keep the orchard and gallery as optional lessons. Continue with movable stair runs and support paths.
@@ -28,6 +49,7 @@ Work on `main` and push each tested increment. Keep the room playable while addi
 
 ## Evidence
 
+- Use `./wildbound/play spore-film` after a matching registry run to render the English Voxygen replay. Keep the MP4 outside source control.
 - Use [`./wildbound/play spore-registry`](spore/README.md#two-home-registry-exercise) for a native hatch, two operator homes, stable reservations, approvals, rollback and post-sale caretaker rights.
 - Use [`./wildbound/play spore-chain`](spore/README.md#ckb-development-chain) to verify native Type IDs, cooperative and disputed settlement, exact transaction replay after reorganisations and both owners after a node restart.
 - Use [`./wildbound/play spore`](spore/README.md) for both individual handovers, independent signature replay, lineage checks and paired exit derivation.

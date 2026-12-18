@@ -155,7 +155,7 @@ mod tests {
         let mut panel = Invitation::Searching(rx);
         let id = Uuid::from_u128(17);
         assert!(panel.confirm(1, id).is_none());
-        tx.send(Some((id, "栗子树".into()))).unwrap();
+        tx.send(Some((id, "Châtaignier".into()))).unwrap();
         panel.poll(Instant::now());
         assert!(panel.confirm(1, Uuid::from_u128(18)).is_none());
         let req = panel.confirm(1, id).unwrap();
@@ -170,7 +170,7 @@ mod tests {
         );
         assert!(matches!(panel, Invitation::Sending(..)));
         panel.receive(req, OrunInviteResult::Allowed);
-        assert!(matches!(panel, Invitation::Allowed(guest, s) if guest == id && s == "栗子树"));
+        assert!(matches!(panel, Invitation::Allowed(guest, s) if guest == id && s == "Châtaignier"));
     }
 
     #[test]

@@ -1,8 +1,8 @@
 <!doctype html>
-<html lang="zh-Hans" data-native="off">
+<html lang="en" data-native="off">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Wildbound · 露囊兽迁徙手记</title>
+<title>Wildbound · Dewgullet migration</title>
 <style>
 *{box-sizing:border-box}
 body{background:#faf4e5;color:#163e3c;margin:0;font:16px/1.65 system-ui,sans-serif}
@@ -10,7 +10,7 @@ main{max-width:1030px;padding:24px 4vw;margin:auto}
 header,footer,section,.legend,.summary{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
 header{font:bold 15px Georgia,serif;letter-spacing:.2em;border-bottom:2px solid;padding-bottom:14px}
 small,footer,label{color:#50695f;font-size:13px;letter-spacing:.03em}
-h1{font:600 clamp(25px,4vw,39px)/1.35 Georgia,"Noto Serif CJK SC",serif;margin:22px 0 4px}
+h1{font:600 clamp(25px,4vw,39px)/1.35 Georgia,serif;margin:22px 0 4px}
 p{margin:0 0 16px}
 .summary{background:#113e3b;color:#fbefd7;padding:16px 4%;font-size:15px}
 .summary b{font:27px Georgia,serif;margin-left:7px;color:#aee2d6}
@@ -36,28 +36,28 @@ figcaption{font-size:14px;padding:8px 12px}
 @media(max-width:600px){body{font-size:14px}main{padding-top:15px}.summary{font-size:13px;gap:3px}.summary b{font-size:20px;margin-left:4px}.legend{font-size:12px}button{padding:5px 9px}header{letter-spacing:.09em}header small{font-size:11px}svg{min-height:160px}text{font-size:21px}article{min-height:94px}}
 </style>
 <main>
-<header>WILDBOUND <small>ORUN　/　A　·　泵房</small></header>
-<section><h1>露囊兽迁徙手记</h1><b id="readout"></b></section>
-<p>水箱存着四格水。剩下三格流向哪边，六只露囊兽会跟过去吗？</p>
-<div class="summary"><span>内槽 <b id="inside"></b></span><span>途中 <b id="moving"></b></span><span>南槽 <b id="outside"></b></span><span>总计 <b id="total"></b></span></div>
-<svg viewBox="0 0 800 285" role="img" aria-label="六只露囊兽的迁徙记录。每行是一只，绿色走内槽，橙色走南槽，金色表示在途中。">
+<header>WILDBOUND <small>ORUN  /  A  ·  Pump house</small></header>
+<section><h1>Dewgullet migration</h1><b id="readout"></b></section>
+<p>The tank holds four units. Will all six Dewgullets follow the other three?</p>
+<div class="summary"><span>Inner <b id="inside"></b></span><span>Moving <b id="moving"></b></span><span>South <b id="outside"></b></span><span>Total <b id="total"></b></span></div>
+<svg viewBox="0 0 800 285" role="img" aria-label="One row per Dewgullet. Green marks the inner trough, orange the south and gold the crossing.">
 <g id="lanes"></g>
 <path d="M 319 22 v225" stroke="#766452" stroke-width="2" stroke-dasharray="4 4"/>
 <g id="cursor"><path d="M0 16 V246" stroke="#112f2d" stroke-width="3"/><path d="M-6 8 H6 L0 18Z" fill="#112f2d"/></g>
 </svg>
-<div class="legend"><b style="color:#146b61">● 内槽</b><b style="color:#936113">● 迁移</b><b style="color:#9d4226">● 南槽</b><span id="wet"></span></div>
-<label for="beat">拖动查看每秒记录，方向键逐拍移动</label>
+<div class="legend"><b style="color:#146b61">● Inner</b><b style="color:#936113">● Crossing</b><b style="color:#9d4226">● South</b><span id="wet"></span></div>
+<label for="beat">Drag to seek or use the arrow keys to step</label>
 <input id="beat" type="range" min="0" max="102" value="9">
-<nav><button id="play">播放</button><button data-t="0">注水</button><button data-t="9">首批迁出</button><button data-t="36">全到南槽</button><button data-t="37">加支撑</button><button data-t="54">开始回流</button><button data-t="93">全部返回</button></nav>
+<nav><button id="play">Play</button><button data-t="0">Fill</button><button data-t="9">Depart</button><button data-t="36">South</button><button data-t="37">Brace</button><button data-t="54">Return</button><button data-t="93">Home</button></nav>
 <article aria-live="polite"><strong id="title"></strong><p id="note"></p></article>
-<footer><span id="control"></span><span>RTSim 受控回放 · 一拍一秒 · 三拍一轮</span></footer>
+<footer><span id="control"></span><span>RTSim replay · one second per tick · three ticks per cycle</span></footer>
 <div id="native"></div>
 </main>
 <script>
 const rows=__SAMPLES__
 const $=id=>document.getElementById(id)
 if(document.documentElement.dataset.native==='on'){
- for(const [name,label] of [['01-inside','第 0 拍 · 内槽缺水'],['02-south','第 36 拍 · 南槽会合'],['03-moving','第 55 拍 · 穿门回流'],['04-return','第 93 拍 · 再聚内槽']]){
+ for(const [name,label] of [['01-inside','Tick 0 · Shortage'],['02-south','Tick 36 · South'],['03-moving','Tick 55 · Return'],['04-return','Tick 93 · Home']]){
    const f=document.createElement('figure'),pic=document.createElement('img'),cap=document.createElement('figcaption')
    pic.src=name+'.png'
    pic.alt=label
@@ -82,30 +82,30 @@ for(const t of [0,9,18,27,36,45,54,63,72,81,90,102])lanes.push('<text x="'+x(t)+
 $('lanes').innerHTML=lanes.join('')
 const marks=[...document.querySelectorAll('[data-t]')]
 let timer
-function stop(){clearInterval(timer);timer=undefined;$('play').textContent='播放'}
+function stop(){clearInterval(timer);timer=undefined;$('play').textContent='Play'}
 function show(t){
  const r=rows[t]
  $('beat').value=t
- $('readout').textContent='第 '+t+' 拍　/　单肋负荷 '+r.load
+ $('readout').textContent='Tick '+t+' / Load per rib '+r.load
  $('cursor').setAttribute('transform','translate('+x(t)+' 0)')
  const a=pop(r.banks[0]),b=pop(r.banks[1]),m=pop(r.moving)
  $('inside').textContent=a;$('outside').textContent=b;$('moving').textContent=m;$('total').textContent=a+b+m
- $('wet').textContent='水量　内槽 '+r.supply[0]+'　南槽 '+r.supply[1]
- $('control').textContent='独立对照栖息地　'+pop(r.control[0])+' 只常驻　·　当前迁徙事件 '+r.event
- const ids=Array.from({length:6},(_,i)=>r.moving&(1<<i)?'0'+(i+1):'').filter(Boolean).join('、')
- const [title,note]=m?[r.toSouth?'首尾相随，向南槽走':'沿东门往回走',ids+' 正在途中。它们已从出发地扣除，到达后才计入目的地。'+(t===9?' 此处保存并恢复了迁徙记录。':'')]:
- t<9?['满箱压低承重板','单肋负荷为 6，超过限值 5。内槽失水，兽群先等三轮。']:
- t<=36?[a?'在南槽会合':'六只都到了南槽','每批最多两只，过门需要三拍。再加一道支撑，就能把水送回内槽。']:
- t<54?['内槽已复水','两条肋骨各承担 3。恢复供水后，兽群要等六轮才会回头。']:
- b?['陆续回到内槽','兽群分批返回。始终有六只，独立对照栖息地不受水箱影响。']:
- ['六只全部回到内槽','三批迁出，三批返回。每次出发和到达各记一次，共 12 次。']
+ $('wet').textContent='Water   Inner '+r.supply[0]+'  South '+r.supply[1]
+ $('control').textContent='Control habitat  '+pop(r.control[0])+' residents · event '+r.event
+ const ids=Array.from({length:6},(_,i)=>r.moving&(1<<i)?'0'+(i+1):'').filter(Boolean).join(', ')
+ const [title,note]=m?[r.toSouth?'Heading south together':'Returning via east gate',ids+' in transit. Count them at the destination only after arrival.'+(t===9?' Saved and restored here.':'')]:
+ t<9?['Full tank tips the plate','A single rib bears six, above its limit of five. The inner trough dries up. The herd waits three cycles.']:
+ t<=36?[a?'Meeting in the south':'All six arrive','Two travel at a time. Crossing takes three ticks. Add support to restore water inside.']:
+ t<54?['Water returns','Two ribs bear three each. The herd waits six cycles before turning back.']:
+ b?['Returning in pairs','The total stays at six. The control habitat is unaffected.']:
+ ['All six are home','Three groups out and three back. Departures and arrivals give twelve events.']
  $('title').textContent=title;$('note').textContent=note
  marks.forEach(el=>el.setAttribute('aria-pressed',String(+el.dataset.t===t)))
  if(t===rows.length-1)stop()
 }
 $('beat').oninput=e=>{stop();show(+e.target.value)}
 marks.forEach(el=>el.onclick=()=>{stop();show(+el.dataset.t)})
-$('play').onclick=()=>{if(timer){stop();return}if(+$('beat').value===rows.length-1)show(0);$('play').textContent='暂停';timer=setInterval(()=>show(+$('beat').value+1),220)}
+$('play').onclick=()=>{if(timer){stop();return}if(+$('beat').value===rows.length-1)show(0);$('play').textContent='Pause';timer=setInterval(()=>show(+$('beat').value+1),220)}
 show(9)
 </script>
 </html>

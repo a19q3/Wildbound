@@ -1,18 +1,18 @@
 <!doctype html>
-<html lang="zh-Hans">
+<html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Wildbound · Orun 水系与通行图</title>
+<title>Wildbound · Orun Water and routes</title>
 <style>
 *{box-sizing:border-box}
 :root{--ink:#173a37;--muted:#596b60;--clay:#a94d2f;--paper:#faf7ec;--rule:#cccdbc;--aqua:#087c83;--mono:ui-monospace,"DejaVu Sans Mono",monospace}
-body{margin:0;background:#eeeddf;color:var(--ink);font:14px/1.5 system-ui,"Noto Sans CJK SC",sans-serif}
+body{margin:0;background:#eeeddf;color:var(--ink);font:14px/1.5 system-ui,sans-serif}
 main{max-width:1320px;margin:auto;padding:0 clamp(14px,3vw,46px) 28px}
 header,.row,nav,footer,.legend,.flags{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
 header{border-bottom:1px solid var(--ink);padding:17px 0;text-transform:uppercase;letter-spacing:2px;font:12px var(--mono)}
 header strong{font:bold 16px Georgia,serif;letter-spacing:3px;display:flex;align-items:center;gap:11px}
 small,output{font:12px var(--mono);color:var(--muted)}
-h1{margin:0;font:700 clamp(26px,3vw,38px)/1.2 Georgia,"Noto Serif CJK SC",serif;letter-spacing:.02em}
+h1{margin:0;font:700 clamp(26px,3vw,38px)/1.2 Georgia,serif;letter-spacing:.02em}
 h1 i{font-weight:normal;color:var(--clay);margin-right:10px}
 nav{padding:22px 0}
 button{border:0;cursor:pointer;font:inherit;color:inherit;background:none}
@@ -66,53 +66,53 @@ footer code{white-space:normal;overflow-wrap:anywhere}
 <span>ORUN / FIELD SURVEY &nbsp; 01</span><small id="seed"></small>
 </header>
 <nav>
-<h1><i>Orun</i> 水系与通行图</h1>
-<div id="runs" hidden><button aria-pressed="true">首圈绕行</button><button aria-pressed="false">伐木后反向</button><button aria-pressed="false">石阶与水闸</button><button aria-pressed="false">断拱木阶</button></div>
+<h1><i>Orun</i> Water and routes</h1>
+<div id="runs" hidden><button aria-pressed="true">First circuit</button><button aria-pressed="false">After felling</button><button aria-pressed="false">Steps and gate</button><button aria-pressed="false">Arch step</button></div>
 <div class="flags" id="flags">
-<button id="valve" aria-pressed="true">引水入田</button>
-<button id="stairs" aria-pressed="false">开放石阶</button>
-<button id="loaded" aria-pressed="true">满载通行</button>
+<button id="valve" aria-pressed="true">Feed beds</button>
+<button id="stairs" aria-pressed="false">Open stairs</button>
+<button id="loaded" aria-pressed="true">Loaded</button>
 </div></nav>
 <section>
 <figure>
-<svg id="map" viewBox="28 55 400 400" preserveAspectRatio="xMidYMid slice" role="img" aria-label="七站通行路线、山泉和夜间花园视线图"></svg>
+<svg id="map" viewBox="28 55 400 400" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Seven stops, spring and garden sightlines"></svg>
 <figcaption id="caption"></figcaption>
-<div class="legend"><span style="--c:#fceab2">主路</span><span style="--c:#79e5ec">水路</span><span style="--c:#ffa35d">捷径</span></div>
+<div class="legend"><span style="--c:#fceab2">Path</span><span style="--c:#79e5ec">Water</span><span style="--c:#ffa35d">Shortcut</span></div>
 </figure>
 <aside>
 <div id="water">
-<div class="row"><h2>山泉至低田</h2><output id="wet"></output></div>
-<svg id="profile" viewBox="0 0 400 114" role="img" aria-label="沿渠道的水头高度"></svg>
+<div class="row"><h2>Spring to lower bed</h2><output id="wet"></output></div>
+<svg id="profile" viewBox="0 0 400 114" role="img" aria-label="Head along the channel"></svg>
 <p id="rates"></p><p id="note"></p>
 </div>
 <div id="player" hidden>
-<div class="row"><h2>原生物理步行</h2><output id="time"></output></div>
-<svg id="altitude" viewBox="0 0 400 82" role="img" aria-label="逐帧脚下海拔"></svg>
+<div class="row"><h2>Walking physics</h2><output id="time"></output></div>
+<svg id="altitude" viewBox="0 0 400 82" role="img" aria-label="Foot elevation per frame"></svg>
 <div id="controls">
-<button id="play">播放</button>
-<input type="range" id="seek" min="0" value="0" aria-label="步行进度">
-<select id="speed" aria-label="回放速度"><option value="1">1×</option><option value="4">4×</option><option value="8" selected>8×</option><option value="16">16×</option></select>
+<button id="play">Play</button>
+<input type="range" id="seek" min="0" value="0" aria-label="Walk progress">
+<select id="speed" aria-label="Playback speed"><option value="1">1×</option><option value="4">4×</option><option value="8" selected>8×</option><option value="16">16×</option></select>
 </div>
 <div id="readout"></div><p id="description"></p>
 <div id="tread" hidden>
-<div class="row"><b>断拱东侧 · 脚下高度</b><span>虚线为同方向铺板前轨迹</span></div>
-<svg id="footsteps" viewBox="0 0 400 96" role="img" aria-label="断拱东侧四米范围内的脚下高度"></svg>
+<div class="row"><b>East arch · foot height</b><span>Dashed line shows bare step</span></div>
+<svg id="footsteps" viewBox="0 0 400 96" role="img" aria-label="Foot height over four metres east of the arch"></svg>
 </div>
 </div>
-<div class="tabs"><button id="walk" aria-pressed="true">实测路径</button><button id="view" aria-pressed="false">地标视线</button><button id="replay" aria-pressed="false" hidden>行走回放</button></div>
+<div class="tabs"><button id="walk" aria-pressed="true">Paths</button><button id="view" aria-pressed="false">Views</button><button id="replay" aria-pressed="false" hidden>Replay</button></div>
 <div id="list"></div><div id="details" aria-live="polite"></div>
 </aside>
 </section>
-<footer><span>原生体素采样 · 点击列表定位，切换开关对比地形。此图不修改存档。</span><code id="digest"></code></footer>
+<footer><span>Select a row or toggle a terrain state. This voxel survey leaves the save intact.</span><code id="digest"></code></footer>
 </main>
 <script>
 const data=/*DATA*/null
 const el=id=>document.getElementById(id)
 const on=id=>el(id).getAttribute('aria-pressed')==='true'
 const set=(id,b)=>el(id).setAttribute('aria-pressed',String(b))
-const siteNames=['泵房','断拱','芦苇池','山泉','雾鞍','夜花园','环顶']
-const trails=[['A → Y','泵房至果园岔口'],['Y → B','岔口至断拱'],['B → C','断拱至芦苇池'],['C → D','芦苇池至山泉'],['D → E','山泉至雾鞍'],['E → F','雾鞍至夜花园'],['F → G','夜花园至环顶'],['G → B','环顶至断拱'],['G → Y','石阶下行'],['D → B','旧道回程']]
-const views={'arch':'断拱下的双鳍','pump-ring':'泵房东侧看高环','ring-roof':'环顶看红屋顶','pool-ridge':'芦苇池看裂脊','pump-garden':'泵房看夜花园','pool-garden':'芦苇池看夜花园','before-bend':'转弯前看夜花园','after-bend':'转弯后看夜花园'}
+const siteNames=['Pump house','Broken arch','Reed Pool','Spring','Mist saddle','Night garden','High ring']
+const trails=[['A → Y','Pump to orchard fork'],['Y → B','Fork to arch'],['B → C','Arch to pool'],['C → D','Pool to spring'],['D → E','Spring to saddle'],['E → F','Saddle to garden'],['F → G','Garden to ring'],['G → B','Ring to arch'],['G → Y','Down the stairs'],['D → B','Old trail back']]
+const views={'arch':'Twin fins under arch','pump-ring':'Ring from east pump','ring-roof':'Red roof from ring','pool-ridge':'Split ridge from pool','pump-garden':'Garden from pump','pool-garden':'Garden from pool','before-bend':'Garden before bend','after-bend':'Garden after bend'}
 const colors=[[0,45,93,99],[3,140,152,116],[16,99,138,102],[28,71,119,86],[45,126,144,100],[64,181,168,120],[85,219,210,164]]
 const rasters=new Map()
 function relief(state){
@@ -141,7 +141,7 @@ function time(t){
   const tenths=Math.round(t*10)
   return Math.floor(tenths/600)+':'+(tenths%600/10).toFixed(1).padStart(4,'0')
 }
-const siteName=c=>c==='Y'?'岔口':siteNames['ABCDEFG'.indexOf(c)]
+const siteName=c=>c==='Y'?'Fork':siteNames['ABCDEFG'.indexOf(c)]
 function selectRun(index){
   pause()
   const arch=index===3,trace=data.traces[arch?2:index===2?1:0]
@@ -167,17 +167,17 @@ function selectRun(index){
     '<polygon points="9,77 '+points(profile)+' 391,77" fill="#087c83" opacity=".11"/>'+poly(profile,'#087c83',1.6)+
     '<g fill="#455f52" font-size="10"><text x="9" y="13">60 m</text><text x="9" y="52">20 m</text></g>'+
     '<g id="cursor"><path d="M0 -6V6" stroke="#b44622" stroke-width="1.5"/><circle r="3.4" fill="#b44622" stroke="white"/></g>'
-  el('description').textContent='离线模拟 · '+tps+' Hz · 步行输入 '+trace.multiplier.toFixed(2)+' · 点击路段跳转'
+  el('description').textContent='Offline · '+tps+' Hz · walk input '+trace.multiplier.toFixed(2)+' · Select a leg to seek'
   if(arch){
     const labels=el('altitude').querySelectorAll('text')
     labels[0].textContent='28.5 m'
     labels[1].textContent='22.5 m'
-    el('description').textContent='原生物理 · '+tps+' Hz · 点击下方路段跳到踏上台阶的一帧'
+    el('description').textContent='Native physics · '+tps+' Hz · Select a pass to see the first step'
   }
   for(const [i,b] of [...el('runs').children].entries())b.setAttribute('aria-pressed',String(i===index))
 }
 const treadPoint=p=>[218+(p[0]-179)*84,79-(p[2]-27)*60]
-const phaseName=i=>['铺设前','已铺板','已拆除'][Math.floor(i/2)]
+const phaseName=i=>['Before','Fitted','Removed'][Math.floor(i/2)]
 function drawTread(leg){
   const baseline=run.legs[focusRow%2]
   el('footsteps').innerHTML='<g fill="#455f52" font-size="11"><text x="5" y="22">28 m</text><text x="5" y="82">27 m</text></g>'+
@@ -197,8 +197,8 @@ function paintFrame(){
     foot.setAttribute('visibility',Math.abs(p[0]-179)<=2?'visible':'hidden')
     foot.setAttribute('transform','translate('+treadPoint(p).join(' ')+')')
   }
-  const status=run.arch?phaseName(focusRow):leg.open?'开闸':'关闸'
-  el('readout').textContent=siteName(leg.from)+' → '+siteName(leg.to)+'　海拔 '+p[2].toFixed(run.arch?3:1)+' m　'+status
+  const status=run.arch?phaseName(focusRow):leg.open?'Open':'Closed'
+  el('readout').textContent=siteName(leg.from)+' → '+siteName(leg.to)+'  Elevation '+p[2].toFixed(run.arch?3:1)+' m  '+status
 }
 function seek(tick){
   frame=Math.min(run.track.length-1,tick)
@@ -208,7 +208,7 @@ function seek(tick){
 function pause(){
   playing=false
   cancelAnimationFrame(animation)
-  el('play').textContent='播放'
+  el('play').textContent='Play'
 }
 function advance(now){
   if(!playing)return
@@ -220,7 +220,7 @@ function advance(now){
 el('play').onclick=()=>{
   if(playing)return pause()
   if(frame>=run.track.length-1)seek(0)
-  el('play').textContent='暂停'
+  el('play').textContent='Pause'
   playing=true
   previousTime=performance.now()
   animation=requestAnimationFrame(advance)
@@ -270,13 +270,13 @@ function draw(){
   const tone=state.open?'#077b86':'#a45d36'
   el('profile').innerHTML='<g font-size="11" font-family="monospace" fill="#435c50"><path d="M15 31H384 M15 87H384" stroke="#afbcab" stroke-dasharray="3 4"/><polygon points="15,87 '+points(profile)+' 384,87" fill="'+tone+'" opacity=".12"/>'+poly(profile,tone,2.3)+'<text x="15" y="20">D · 42 m</text><text x="384" y="74" text-anchor="end">A · 24 m</text><text x="15" y="104">0 m</text><text x="384" y="104" text-anchor="end">'+length+' m</text></g>'
   el('caption').textContent='ORUN  /  '+(state.open?'DIVERTED':'CLOSED')+'  /  '+(replay?'WALK':on('loaded')?'3 m':'2 m')
-  document.querySelector('.legend span:first-child').textContent=replay?'全程轨迹':'主路'
-  document.querySelector('.legend span:last-child').textContent=replay?'当前路段':'捷径'
-  el('wet').textContent='渠内含水体素 '+state.wet
-  el('rates').textContent='每轮流入 '+state.inflow+'　冲洗 '+state.wash+'　灌溉 '+state.crops+'　溢流 '+state.spill
-  el('note').textContent=state.open?'山泉分流至低田，旧道排干。芦苇池比农田低 3 米，仍需搬运或抽水。':'低田支渠干涸，旧道积水。可经芦苇池往返断拱与泉口。'
-  const rows=replay?run.legs.map((l,i)=>[l.from+' → '+l.to,run.arch?phaseName(i)+(l.from==='C'?' · 上行':' · 下行'):siteName(l.from)+'至'+siteName(l.to),((l.end-l.begin)/run.tps).toFixed(2)+' s']):
-    survey?rays.map((r,i)=>['0'+(i+1),views[r.id],r.visible?'可见':'遮挡']):routes.map((r,i)=>{
+  document.querySelector('.legend span:first-child').textContent=replay?'Whole run':'Path'
+  document.querySelector('.legend span:last-child').textContent=replay?'Active leg':'Shortcut'
+  el('wet').textContent='Wet voxels '+state.wet
+  el('rates').textContent='Inflow '+state.inflow+'  wash '+state.wash+'  beds '+state.crops+'  spill '+state.spill
+  el('note').textContent=state.open?'The spring feeds the lower bed and drains the old trail. Reed Pool is 3 m below the beds. Carry or pump water uphill.':'The lower branch is dry. The old trail is flooded. Pass Reed Pool to reach the spring from the arch.'
+  const rows=replay?run.legs.map((l,i)=>[l.from+' → '+l.to,run.arch?phaseName(i)+(l.from==='C'?' · up':' · down'):siteName(l.from)+' to '+siteName(l.to),((l.end-l.begin)/run.tps).toFixed(2)+' s']):
+    survey?rays.map((r,i)=>['0'+(i+1),views[r.id],r.visible?'Visible':'Hidden']):routes.map((r,i)=>{
     const [tag,title]=trails[i===8&&!state.stairs?9:i]
     return [tag,title,(r.mm/1000).toFixed(1)+' m']
   })
@@ -290,7 +290,7 @@ function draw(){
     }
     return b
   }))
-  rows.forEach(([tag,title,value],i)=>{
+ rows.forEach(([tag,title,value],i)=>{
     const b=list.children[i]
     b.setAttribute('aria-pressed',String(i===focusRow))
     b.replaceChildren(...['b','span','em'].map((name,j)=>{
@@ -303,14 +303,14 @@ function draw(){
   if(replay){
     if(run.arch)drawTread(leg)
     paintFrame()
-    details.textContent='寻路距离 '+(leg.mm/1000).toFixed(3)+' m · '+(leg.end-leg.begin)+' 帧 · '+(run.arch?'断拱往返测试':leg.felled?'已伐木':'果树在位')
+    details.textContent='Path '+(leg.mm/1000).toFixed(3)+' m · '+(leg.end-leg.begin)+' frames · '+(run.arch?'Arch crossing':leg.felled?'Tree felled':'Tree standing')
   }else if(survey){
     const r=rays[Math.max(0,focusRow)]
-    details.textContent='观察点 ('+r.eye.join(', ')+') · 首次命中 ('+r.hit.join(', ')+')'
+    details.textContent='Eye ('+r.eye.join(', ')+') · first hit ('+r.hit.join(', ')+')'
   }else if(focusRow>=0){
     const path=routes[focusRow].path,alt=path.map(p=>p[2])
-    details.textContent='高度 '+Math.min(...alt)+'–'+Math.max(...alt)+' m · '+(path.length-1)+' 步 · 净高 '+(on('loaded')?3:2)+' m'
-  }else details.textContent='覆盖 '+data.chunks+' 个可变区块 · 渠道总落差 18 m'
+    details.textContent='Height '+Math.min(...alt)+'–'+Math.max(...alt)+' m · '+(path.length-1)+' steps · clearance '+(on('loaded')?3:2)+' m'
+  }else details.textContent='Surveyed '+data.chunks+' editable chunks · channel drop 18 m'
 }
 for(const id of ['valve','stairs','loaded'])el(id).onclick=()=>{
   set(id,!on(id));focusRow=on('view')?0:-1;draw()

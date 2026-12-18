@@ -1,19 +1,19 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en-US">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Wildbound · 幼体迁徙图谱</title>
+<title>Wildbound · Juvenile migration atlas</title>
 <style>
 *{box-sizing:border-box}
 :root{--ink:#183d38;--rule:#bdc3af;--paper:#f6f3e7;--red:#a54426;--soft:#50675e}
-body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.55 "Noto Sans CJK SC",sans-serif;font-variant-numeric:tabular-nums}
+body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.55 system-ui,sans-serif;font-variant-numeric:tabular-nums}
 main{width:min(1200px,93%);margin:24px auto 40px}
 header,nav,.bar,.keys,.stats,.line,.legend,.readout{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 header,.bar,.line,.legend,.readout{justify-content:space-between}
 header{border-bottom:2px solid;padding-bottom:17px}
 .brand,small,.readout,footer{font:12px/1.55 ui-monospace,monospace;color:var(--soft)}
 .brand{letter-spacing:2.3px;font-weight:bold}
-h1,h2,b,.number{font-family:"Noto Serif CJK SC",serif}
+h1,h2,b,.number{font-family:Georgia,serif}
 h1,h2,p{margin:0}
 h1{font-size:clamp(26px,3vw,36px);letter-spacing:.08em;line-height:1.4}
 h2{font-size:23px}
@@ -76,22 +76,22 @@ h2{font-size:20px}
 </style>
 <main>
 <header>
-<div><div class="brand">WILDBOUND &nbsp; / &nbsp; FIELD ATLAS &nbsp; 01</div><h1>幼体迁徙图谱</h1></div>
-<nav aria-label="切换样本"></nav>
+<div><div class="brand">WILDBOUND &nbsp; / &nbsp; FIELD ATLAS &nbsp; 01</div><h1>Juvenile migration atlas</h1></div>
+<nav aria-label="Sample"></nav>
 </header>
 <div class="bar">
 <div id="origin"></div>
 <div class="keys">
-<button id="all">全境</button><button id="local">泉岸近景</button><button id="basin">流域着色</button>
+<button id="all">District</button><button id="local">Spring bank</button><button id="basin">Catchments</button>
 </div>
 </div>
 <section>
 <figure>
-<canvas width="1452" height="1100" aria-label="地形、泉岸和可通行路线。上方为北。"></canvas>
+<canvas width="1452" height="1100" aria-label="Terrain, spring banks and routes. North up."></canvas>
 <figcaption class="legend">
-<span><i style="--c:#526d3d"></i>林地</span><span><i style="--c:#4bbfcb"></i>淡水</span>
-<span><i style="--c:#fffbe2;border:1px solid #173c37"></i>可栖泉岸</span>
-<span><i style="--c:#ecad39"></i>本群通道</span><span>✕ 封闭</span>
+<span><i style="--c:#526d3d"></i>Forest</span><span><i style="--c:#4bbfcb"></i>Water</span>
+<span><i style="--c:#fffbe2;border:1px solid #173c37"></i>Habitat</span>
+<span><i style="--c:#ecad39"></i>Route</span><span>✕ Blocked</span>
 </figcaption>
 <div class="readout" id="read"></div>
 </figure>
@@ -102,14 +102,14 @@ h2{font-size:20px}
 <p id="detail" aria-live="polite"></p>
 <div id="flight">
 <div id="where"></div>
-<table><thead><tr><th>泉岸 / 接缝</th><th>供水</th><th>食物</th><th>隐蔽</th><th>容量</th></tr></thead><tbody></tbody></table>
+<table><thead><tr><th>Bank / seam</th><th>Water</th><th>Food</th><th>Cover</th><th>Capacity</th></tr></thead><tbody></tbody></table>
 <div id="length"></div><div id="budget"></div>
 </div>
 </div>
 </aside>
 </section>
-<div id="timeline" role="group" aria-label="迁徙记录"></div>
-<footer>地表采样间距 32 米 · 每条通道最多 21 步 · 个体编号在本次观测内固定。每份水供两只，容量取供水可支持的只数、食物和隐蔽位三者的最小值。雨量按单次降水计算。仅用于离线研究。</footer>
+<div id="timeline" role="group" aria-label="Migration log"></div>
+<footer>Terrain samples every 32 m. Routes have at most 21 steps. IDs persist within each run. A unit of water sustains two residents. The smallest of water support, food and cover sets capacity. Rain covers one storm. Offline study.</footer>
 </main>
 <script>
 'use strict';
@@ -120,20 +120,20 @@ const src = document.createElement('canvas');
 const margin = Math.ceil(N*(canvas.width/canvas.height-1)/2);
 src.width = N+2*margin;
 src.height = N;
-const stages = ['基线','出发','封路','重开','迁入','等待','回程','先抵','归群'];
-const titles = ['两岸都有水','首批离开原岸','抵达时封路','首批抵达对岸','六只全部迁入','等待回迁','首批踏上归途','两只先回到原岸','六只全部归来'];
+const stages = ['Baseline','Leave','Blocked','Reopen','Settle','Wait','Return','Arrival','Home'];
+const titles = ['Water on both banks','First pair leaves','Blocked on arrival','First pair arrives','All six across','Waiting to return','First pair turns back','Two back home','All six home'];
 const notes = [
- '观察两处各能容纳六只的泉岸。下方按活动时钟记录每次变化，数字对应同一批个体。',
- '原岸所在的接缝停止取水。缺水持续九拍后，两只向对岸出发。',
- '对岸入口封闭。读档后，两只仍在途中，继续保留原来的目的地。',
- '对岸入口恢复通行，原来的两只完成迁移。',
- '原岸依旧缺水，余下四只分批抵达。每批最多两只。',
- '原岸供水恢复，对岸停止取水。缺水十七拍，尚未达到回迁要求。',
- '对岸连续缺水十八拍，首批两只开始回迁。',
- '首批个体回到原岸。其余四只继续分批返回。',
- '原来的六只都在原岸，途中没有滞留个体。'
+ 'Both banks can support six. The timeline follows the same individuals on the active clock.',
+ 'The home seam stops drawing water. Two leave after nine dry ticks.',
+ 'The far bank closes. The pair stays in transit with the same destination after reload.',
+ 'The far bank reopens and the pair arrives.',
+ 'Home stays dry. The remaining four arrive in groups of up to two.',
+ 'Home water returns. The far bank has been dry for 17 ticks, one short of the return threshold.',
+ 'After 18 dry ticks the first pair heads home.',
+ 'The first pair arrives. Four follow in stages.',
+ 'All six are home and none remain in transit.'
 ];
-const fmt = n=>n.toLocaleString('zh-CN');
+const fmt = n=>n.toLocaleString('en-US');
 const press = (b,on)=>b.setAttribute('aria-pressed',String(on));
 const xy = i=>[i%N,N-1-Math.floor(i/N)];
 let k=0, stage=0, local=false, basin=false, s, frame, pair, view;
@@ -233,32 +233,32 @@ function draw(){
 }
 function report(){
   const available=s.available[stage]||s.banks.filter(b=>b.capacity).map(b=>b.site.spring);
-  el('stats').innerHTML=[[s.banks.length,'候选泉岸'],[available.length,'当前可栖'],[s.routes.length,'地形通道']]
+  el('stats').innerHTML=[[s.banks.length,'Candidate banks'],[available.length,'Habitable'],[s.routes.length,'Routes']]
     .map(([n,t])=>'<div><b>'+fmt(n)+'</b><small>'+t+'</small></div>').join('');
   el('flight').hidden=el('timeline').hidden=!frame;
   if(!frame){
-    el('title').textContent='缺少独立避难地';
-    el('detail').textContent='没有一对相连且接缝不同的泉岸都能供养六只。本次只记录地貌与资源。';
+    el('title').textContent='No separate refuge';
+    el('detail').textContent='No two connected banks on separate seams can each sustain six. Only land and resources are recorded.';
     el('beat').textContent=el('read').textContent='';
     return;
   }
   const c=frame.colony, f=c.flight;
   el('title').textContent=titles[stage];
-  el('beat').textContent='第 '+c.beat+' 拍 / 102';
-  el('detail').textContent=notes[stage]+(stage===3&&frame.conditions.cut!==null?' 原通道内有一格封闭，改走另一条路。':'');
+  el('beat').textContent='Tick '+c.beat+' / 102';
+  el('detail').textContent=notes[stage]+(stage===3&&frame.conditions.cut!==null?' One cell is blocked. The group takes a detour.':'');
   el('where').innerHTML=[c.residents[0],f?.slots||0,c.residents[1]].map((mask,j)=>{
     const ids=Array.from({length:6},(_,i)=>mask&(1<<i)?'<i>'+(i+1)+'</i>':'').join('');
-    const name=['A 原岸',f?'前往 '+(f.destination?'B':'A'):'途中','B 对岸'][j];
+    const name=['A Home',f?'Heading to '+(f.destination?'B':'A'):'Moving','B Far bank'][j];
     return '<div><small>'+name+'</small><div class="dots'+(mask?'':' empty')+'">'+ids+'</div></div>';
   }).join('');
   document.querySelector('tbody').innerHTML=pair.map((p,j)=>{
     const stock=frame.supply[j];
     return '<tr><td><b>'+('AB'[j])+'</b>'+p.seam+'</td>'+
-      [stock.wet,stock.forage,stock.shelter,frame.capacity[j]+' 只'].map(v=>'<td>'+v+'</td>').join('')+'</tr>';
+      [stock.wet,stock.forage,stock.shelter,frame.capacity[j]+'  residents'].map(v=>'<td>'+v+'</td>').join('')+'</tr>';
   }).join('');
-  el('length').textContent=frame.path?'当前通道　'+(frame.path.length-1)*stride+' 米 · '+(frame.path.length-1)+' 步':'当前通道　对岸封闭，原地等待';
-  el('budget').textContent='降水 '+fmt(frame.rain)+' = 取水 '+fmt(frame.drawn)+' + 入海 '+fmt(frame.sea);
-  el('read').textContent='A / B 泉源　'+s.pair.join(' · ')+'　流域　'+pair.map(p=>p.basin).join(' · ');
+  el('length').textContent=frame.path?'Route  '+(frame.path.length-1)*stride+' m · '+(frame.path.length-1)+'  steps':'Route blocked · Waiting';
+  el('budget').textContent='Rain '+fmt(frame.rain)+' = Draw '+fmt(frame.drawn)+' + Outflow '+fmt(frame.sea);
+  el('read').textContent='A / B Spring  '+s.pair.join(' · ')+'  Catchment  '+pair.map(p=>p.basin).join(' · ');
 }
 
 function render(){
@@ -267,8 +267,8 @@ function render(){
   pair=s.pair?.map(i=>s.banks.find(b=>b.site.spring===i).site)||[];
   if(!frame)local=false;
   el('local').disabled=!frame;
-  const label=k<2?'Orun × Iria　幼体 #'+s.body.birth:'独立对照';
-  el('origin').textContent=label+'　/　'+s.body.body.shell.ribs+' 肋　/　种子组 '+seed;
+  const label=k<2?'Orun × Iria  Juvenile #'+s.body.birth:'Control';
+  el('origin').textContent=label+'  /  '+s.body.body.shell.ribs+'  ribs / seed group '+seed;
   press(el('local'),local);press(el('all'),!local);press(el('basin'),basin);
   document.querySelectorAll('nav button').forEach((b,i)=>press(b,i===k));
   document.querySelectorAll('#timeline button').forEach((b,i)=>press(b,i===stage));
@@ -278,7 +278,7 @@ function button(root,html,click){
   const b=document.createElement('button');b.innerHTML=html;b.onclick=click;root.append(b);
 }
 samples.forEach((body,i)=>button(document.querySelector('nav'),'<span>'+'ABC'[i]+'</span>'+
-  (i<2?'同胞 '+(i+1):'独立对照'),()=>{k=i;stage=body.frames.length?stage:0;render()}));
+  (i<2?'Sibling '+(i+1):'Control'),()=>{k=i;stage=body.frames.length?stage:0;render()}));
 const preview=samples.find(b=>b.frames.length);
 if(preview)stages.forEach((t,i)=>button(el('timeline'),'<span>'+preview.frames[i].colony.beat+'</span>'+t,
   ()=>{stage=i;local=true;render()}));
@@ -291,8 +291,8 @@ canvas.onpointermove=e=>{
   const y=N-1-Math.floor(((e.clientY-r.top)*canvas.height/r.height-view.y)/view.scale);
   if(x<0||y<0||x>=N||y>=N)return;
   const i=x+y*N;
-  el('read').textContent='('+x+', '+y+')　'+(s.mouths[i]<0?'海洋':
-    '高程 '+s.heights[i]+' m　流域 '+s.mouths[i]+'　林冠 '+Math.round(s.canopy[i]*100/255)+'%');
+  el('read').textContent='('+x+', '+y+')  '+(s.mouths[i]<0?'Ocean':
+    'Elevation '+s.heights[i]+' m  Catchment '+s.mouths[i]+'  Canopy '+Math.round(s.canopy[i]*100/255)+'%');
 };
 canvas.onpointerleave=()=>report();
 render();
