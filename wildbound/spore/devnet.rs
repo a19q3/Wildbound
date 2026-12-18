@@ -53,9 +53,23 @@ fn wallet_sign(req: &Value) -> Value {
     json!({"id":hx(id.as_slice()),"witnesses":out.iter().map(hx).collect::<Vec<_>>()})
 }
 
+// A registered birth comes from the operator's locked assignment. It is
+// supplied independently of the signed journal, including during recovery.
+fn birth(req: &Value, kind: Kind) -> Result<Birth> {
+    if req["registered"].is_null() {
+        return Ok(fixture(kind)?.identity);
+    }
+    let identity: Birth = serde_json::from_value(req["registered"].clone()).map_err(|_| "birth")?;
+    if identity.kind != kind || kind != Kind::Dewgullet || !(1..=4).contains(&identity.look) {
+        return Err("unsupported registered individual");
+    }
+    identity.commitment()?;
+    Ok(identity)
+}
+
 fn prepare(req: &Value) -> Result<Value> {
     let kind = serde_json::from_value(req["kind"].clone()).map_err(|_| "kind")?;
-    let identity = fixture(kind)?.identity;
+    let identity = birth(req, kind)?;
     let tag = SporePairTag {
         identity: Some(identity.commitment()?),
         rule_id: h(&req["rule_id"]),
@@ -106,7 +120,7 @@ fn open(req: &Value) -> Result<Value> {
     data.extend_from_slice(&frozen);
     let channel = checked(Channel::parse(&data))?;
     let room = Room {
-        identity: fixture(kind)?.identity,
+        identity: birth(req, kind)?,
         native,
         pair,
         opening,
@@ -125,20 +139,31 @@ fn open(req: &Value) -> Result<Value> {
     )
 }
 
+// In the registered sale the breeder keeps title through settlement.
+// The standalone channel exercise also covers a signed in-vault transfer.
+fn actions(req: &Value, kind: Kind) -> Vec<Event> {
+    let mut work = events(kind).to_vec();
+    if !req["registered"].is_null() {
+        work.remove(2);
+        work[2].actor = 0;
+    }
+    work
+}
+
 fn updates(req: &Value) -> Result<Value> {
     let data = raw(&req["config"]);
     let c = checked(Channel::parse(&data))?;
     let kind = serde_json::from_value(req["kind"].clone()).map_err(|_| "kind")?;
     let keys = demo_keys();
     let room = Room {
-        identity: fixture(kind)?.identity,
+        identity: birth(req, kind)?,
         native: raw(&req["native"]),
         pair: c.pair,
         opening: c.opening,
         funding: c.funding(),
         keys: keys.each_ref().map(|k| *k.verifying_key()),
     };
-    let signed = room.rehearse(&events(kind), &keys)?;
+    let signed = room.rehearse(&actions(req, kind), &keys)?;
     let mut states = vec![];
     let mut previous = vec![];
     for (i, s) in signed.iter().enumerate() {
@@ -195,7 +220,7 @@ fn audit(req: &Value) -> Result<Value> {
     let kind = serde_json::from_value(asset["kind"].clone()).map_err(|_| "kind")?;
     let trusted = fixture(kind)?;
     let room = Room {
-        identity: trusted.identity,
+        identity: birth(req, kind)?,
         native: raw(&req["native"]),
         pair: c.pair,
         opening: c.opening,
@@ -226,10 +251,11 @@ fn audit(req: &Value) -> Result<Value> {
     checked(c.authorise(&prior, None, &approval[1..]))?;
     let mut journal = vec![];
     let records = asset["updates"].as_array().ok_or("missing updates")?;
-    if records.len() != events(kind).len() {
+    let expected_work = actions(req, kind);
+    if records.len() != expected_work.len() {
         return Err("incomplete updates");
     }
-    for (i, (e, expected)) in records.iter().zip(events(kind)).enumerate() {
+    for (i, (e, expected)) in records.iter().zip(expected_work).enumerate() {
         let action: Signed =
             serde_json::from_value(e["action"].clone()).map_err(|_| "bad action")?;
         let body = raw(&e["body"]);
@@ -271,15 +297,16 @@ fn audit(req: &Value) -> Result<Value> {
             descriptor_commitment: c.digest(&prior, None),
         }),
     )?;
-    if final_state.beneficiary != 1
-        || exit["beneficiary"] != 1
+    let recipient = u8::from(req["registered"].is_null());
+    if final_state.beneficiary != recipient
+        || exit["beneficiary"] != recipient
         || after.last_settlement != h(&exit["commitment"])
         || checked(after.encode())?.as_slice() != raw(&exit["checkpoint"])
     {
         return Err("wrong settlement");
     }
     Ok(
-        json!({"recipient_lock":hx(c.owners[1]),"revision":after.game.revision,"durability":after.game.durability}),
+        json!({"recipient_lock":hx(c.owners[recipient as usize]),"revision":after.game.revision,"durability":after.game.durability}),
     )
 }
 
@@ -287,6 +314,19 @@ pub fn command() -> Result<()> {
     let req: Value = serde_json::from_reader(std::io::stdin()).map_err(|_| "input")?;
     let response = match req["op"].as_str() {
         Some("sign") => wallet_sign(&req),
+        Some("approve") => {
+            use k256::ecdsa::signature::Signer;
+            let i = req["participant"]
+                .as_u64()
+                .filter(|i| *i < 2)
+                .ok_or("participant")?;
+            let terms = req["message"].as_str().ok_or("missing approval terms")?;
+            if !terms.starts_with("wildbound.dev.spore.v1\n") {
+                return Err("wrong approval domain");
+            }
+            let sig: Signature = demo_keys()[i as usize].sign(terms.as_bytes());
+            json!(hx(sig.to_bytes()))
+        },
         Some("prepare") => prepare(&req)?,
         Some("open") => open(&req)?,
         Some("updates") => updates(&req)?,

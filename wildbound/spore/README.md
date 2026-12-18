@@ -41,4 +41,26 @@ The test starts a new loopback-only chain and redirects one development genesis 
 
 Read `target/orun-evidence/spore/devnet.json` after a successful run. It includes the build revisions, deployment hashes, 13 canonical transactions, 14 refused candidates, three replacement confirmations, the signed asset transactions, both development journals and the post-restart observations. The node directory is removed on exit. The report does not constitute an independent chain archive.
 
-Only disposable assets and synthetic births are supported. Both signers run in the test harness. The application journal is still required to restore learned skills. The production registry, player wallets and Voxygen have no issuance or sale entry point. The paid sale uses an ordinary atomic L1 transaction after the channel exit. No paid channel trade, public deployment or production custody is enabled.
+The standalone chain command uses disposable assets and synthetic births. Both signers run in the test harness. The application journal is still required to restore learned skills. The production registry, player wallets and Voxygen have no issuance or sale entry point. The paid sale uses an ordinary atomic L1 transaction after the channel exit. No paid channel trade, public deployment or production custody is enabled.
+
+## Two-home registry exercise
+
+Use the chain prerequisites above, the Wildbound server toolchain, Node 22+, the locked dependencies from `npm ci --prefix signin` and a local PostgreSQL database named `wildbound_test_*`. Its role needs permission to create temporary schemas. For example, with an existing database and a local socket, run
+
+```sh
+PGHOST=/var/run/postgresql PGPORT=5432 WILDBOUND_TEST_DB=wildbound_test_orun \
+  CKB_BIN=/path/to/ckb ./wildbound/play spore-registry
+```
+
+The runner creates a random schema and drops it on exit. The private chain, synthetic player sessions and development keys have no production authority. The normal game and issuer require neither Morph nor a chain connection.
+
+1. Alice bonds with both parents in her hosted garden. The room sleeps through the 90-second incubation. The worker restores the nursery. Alice teaches night irrigation and recalls the hatchling before requesting a mint. The registry checks the recorded egg, birth, issuer, rules and lineage against the unbound stable assignment. One of two simultaneous reservations succeeds.
+2. Bind the birth commitment to the native Spore and a single RNA successor. Sign the exact terms separately from game admission. Keep both the outgoing transaction and its witnesses in PostgreSQL before broadcast. A fresh process recovers each missing submission reply from this journal.
+3. Both channel participants sign the uphill irrigation exercises. Alice retains title through settlement. She assigns the night shift, closes the room, verifies the assignment on return and recalls the child. The immutable breeder and the current caretaker are separate fields. A room restart must preserve both and the assignment.
+4. While both homes sleep, Bob uses his separately funded input to buy the child from Alice. The atomic CKB transaction pays her 1,000 test CKB. His change covers the remaining balance after a 0.01 test CKB fee. Rewind the sale, quarantine access, reject the stale block and reconcile the original signed transaction in a new block. After the node restarts, check both live outpoints and dispatch the same child to Bob’s home. Restore Alice’s old family together with its valid checksum and require a revoked assignment error. Bob’s child must remember the training, draw two units of water and irrigate both rows at night. The old tickets keep their original principals.
+
+Inspect `target/orun-evidence/spore/registry.json`. The registry section records canonical transaction and block IDs, distinct homes and caretakers, the final assignment generation and the number of orphaned registry receipts. It omits player sessions, seeds and home credentials.
+
+With that report and its matching `frames/*.ron`, use `./wildbound/play spore-film` on an X11 Vulkan display. FFmpeg with libass and libx264, DejaVu Sans Mono and Noto Sans CJK SC are required. The output is `target/orun-evidence/spore/night-delivery.mp4`. Voxygen replays the actual recorded poses through its terrain and figure renderer. The camera moves around selected nursery states. The delivery samples play at 4.8 times simulation speed. Captions use the matching individual and transaction receipts. This is an automated replay with test wallets. It contains no live desktop or wallet footage.
+
+The trusted observer reads the local node before dispatch. One canonical inclusion is sufficient only for this exercise. It covers a rollback while the child is deposited. Continuous monitoring of a working animal, external wallet changes, arbitrary species, production issuance and a public market remain outside this runner. The signed application journal is required to interpret the skill. The registry projects it into the nursery's taught flag and grants no crops or stock.

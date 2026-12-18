@@ -48,8 +48,10 @@ if [[ ${1:-} == --devnet ]]; then
     export SPORE_SOURCE="$work/native" SPORE_TARGET="$base/$SPORE_REV"
     mkdir "$SPORE_SOURCE"
     git -C "$upstream" archive "$SPORE_REV" | tar -x -C "$SPORE_SOURCE"
-    export PAIR_REPORT="$work/devnet.json"
+    name=devnet
+    if [[ -n ${WILDBOUND_PAIR_SCHEMA:-} ]]; then name=registry; fi
+    export PAIR_REPORT="$work/$name.json"
     python3 -B "$game/wildbound/spore/chain.py"
-    mv "$PAIR_REPORT" "$output/devnet.json"
-    echo "$output/devnet.json"
+    mv "$PAIR_REPORT" "$output/$name.json"
+    echo "$output/$name.json"
 fi

@@ -79,7 +79,7 @@ impl Carrier {
                 taught,
                 deliveries,
                 spills,
-            } if n.young.is_none() && birth.id == claim.asset && birth.owner == claim.keeper => {
+            } if n.young.is_none() && birth.id == claim.asset => {
                 self.routes.arrive(1);
                 let cursor = (self
                     .routes
@@ -90,6 +90,7 @@ impl Carrier {
                     - 1) as f32;
                 n.young = Some(Shift {
                     birth,
+                    caretaker: (claim.keeper != birth.owner).then_some(claim.keeper),
                     taught,
                     deliveries,
                     spills,
@@ -187,12 +188,18 @@ impl Ledger {
             )?;
         } else {
             let locked = tx.query_one(
-                "SELECT state::text FROM wb_assignment WHERE asset=$1::text::uuid
+                "SELECT state::text,spore IS NOT NULL FROM wb_assignment JOIN wb_origin USING(asset)
+                WHERE asset=$1::text::uuid
                 AND principal=$2::text::uuid AND purpose='travel' AND generation=$3 AND receipt=$4 \
                  FOR UPDATE",
                 &[&key, &actor, &(expected + 1), &ticket],
             )?;
             let body = serde_json::from_str(locked.get(0))?;
+            if let Portable::Young { birth, .. } = body
+                && birth.owner != keeper && !locked.get::<_, bool>(1)
+            {
+                return Err("unbound child cannot change keeper".into());
+            }
             let allowed = home.members.contains(&keeper)
                 || tx
                     .query_opt(

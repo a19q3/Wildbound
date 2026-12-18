@@ -1,4 +1,5 @@
 //! Generate each individual through the real settlement ledger.
+mod spore;
 use super::*;
 use common::orun::work::{Edit, Tile};
 use common_net::msg::orun::{
@@ -44,6 +45,10 @@ pub(super) fn issue(
 }
 
 pub(super) fn founder(a: &mut Home) -> Result<(Ledger, Snapshot, Dew)> {
+    founder_as(a, a.guest)
+}
+
+fn founder_as(a: &mut Home, actor: Uuid) -> Result<(Ledger, Snapshot, Dew)> {
     let (mut db, mut s) = open(a)?;
     for intent in [
         Intent::FellOrchardTree,
@@ -70,8 +75,8 @@ pub(super) fn founder(a: &mut Home) -> Result<(Ledger, Snapshot, Dew)> {
         let d;
         (s, d) = db.dew_tick(s, 0.1, false, None)?.unwrap();
         if d.action == Action::Offer {
-            let (s, d) = issue(&mut db, s, d, a.guest, d.individual, None)?;
-            assert_eq!(d.owner, Some(a.guest));
+            let (s, d) = issue(&mut db, s, d, actor, d.individual, None)?;
+            assert_eq!(d.owner, Some(actor));
             return Ok((db, s, d));
         }
     }
@@ -157,20 +162,26 @@ fn visitor_recalls_work_once_even_after_expulsion() -> Result<()> {
     Ok(())
 }
 
+fn clutch(a: &mut Home, actor: Uuid) -> Result<(Ledger, Uuid, Uuid)> {
+    let (mut db, mut s, mut d) = founder_as(a, actor)?;
+    let day = d.individual;
+    let mist = d.family.unwrap().veilmist;
+    (s, d) = issue(&mut db, s, d, actor, day, Some(Care::Harvest))?;
+    (s, _) = issue(&mut db, s, d, actor, mist, Some(Care::Shade))?;
+    (s, d) = db.dew_tick(s, 0.1, true, None)?.unwrap();
+    (s, d) = issue(&mut db, s, d, actor, mist, Some(Care::Bond))?;
+    let (_, egg) = issue(&mut db, s, d, actor, day, Some(Care::Pair([day, mist])))?;
+    let job = egg.family.unwrap().egg.unwrap().job;
+    Ok((db, day, job))
+}
+
 #[test]
 #[ignore = "requires ORUN_TEST_DATABASE and the 90-second hatch"]
 fn family_reservations_survive_sleep_and_a_child_moves_independently() -> Result<()> {
     let mut a = Home::new()?;
     let mut b = target(a.guest)?;
-    let (mut db, mut s, mut d) = founder(&mut a)?;
-    let day = d.individual;
-    let mist = d.family.unwrap().veilmist;
-    (s, d) = issue(&mut db, s, d, a.guest, day, Some(Care::Harvest))?;
-    (s, _) = issue(&mut db, s, d, a.guest, mist, Some(Care::Shade))?;
-    (s, d) = db.dew_tick(s, 0.1, true, None)?.unwrap();
-    (s, d) = issue(&mut db, s, d, a.guest, mist, Some(Care::Bond))?;
-    let (_, egg) = issue(&mut db, s, d, a.guest, day, Some(Care::Pair([day, mist])))?;
-    let job = egg.family.unwrap().egg.unwrap().job;
+    let actor = a.guest;
+    let (mut db, day, job) = clutch(&mut a, actor)?;
     request(&mut a, day, &b)?;
     assert!(db.move_pulse()?.is_none());
     db.close(2)?;

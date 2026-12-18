@@ -1,0 +1,166 @@
+// Private operator transactions. The chain observer is trusted to resolve
+// canonical inclusion, finality, live cells and the signed work journal.
+// No browser or public API may submit an observation.
+import { isDeepStrictEqual as same } from 'node:util'
+import { check, hash } from '../identity.js'
+import { atomic, playerSession } from '../service.js'
+import { lock, role } from '../home.js'
+import { move } from '../stable.js'
+import { approval, bytes, fee, identity, inspect, steps, transactionId } from './pair.js'
+
+async function one(db,sql,args) {
+  const {rows}=await db.query(sql,args)
+  check(rows.length===1)
+  return rows[0]
+}
+const record=(db,asset,seq)=>one(db,'SELECT * FROM wb_pair_step WHERE asset=$1 AND seq=$2',[asset,seq])
+const canonical=value=>JSON.stringify(value,(_,v)=>v && typeof v==='object' && !Array.isArray(v)
+  ? Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v)
+
+async function current(db,asset) {
+  return one(db,`SELECT p.*,a.principal,a.reservation,a.generation,a.revision,o.spore FROM wb_pair p
+    JOIN wb_assignment a USING(asset) JOIN wb_origin o USING(asset)
+    WHERE asset=$1 AND a.purpose='stable' AND a.world IS NULL AND a.state#>'{Young,birth}'=o.lineage FOR UPDATE OF a,p`,[asset])
+}
+
+async function update(db,asset,holder,reservation,receipt,taught=false) {
+  await one(db,`UPDATE wb_assignment SET principal=$2,reservation=$3,receipt=$4,
+    generation=generation+1,revision=revision+1,
+    state=CASE WHEN $5 THEN jsonb_set(state,'{Young,taught}','true',false) ELSE state END
+    WHERE asset=$1 AND purpose='stable' RETURNING generation`,[asset,holder,reservation,receipt,taught])
+}
+
+export function registry(pool,issuer) {
+  const session=async(db,bearer)=>(await playerSession(db,bearer,issuer,'testnet')).id
+
+  async function reserve(asset,generation,bearers,network) {
+    return atomic(pool,async db=>{
+      const players=[]
+      for(const s of bearers)players.push(await session(db,s))
+      const {genesis,contracts,wallets}=network
+      const r=await one(db,`SELECT o.*,b.birth::jsonb AS certificate FROM wb_origin o
+        JOIN wb_assignment a USING(asset)
+        JOIN orun_births b ON b.campaign=o.issuer AND b.individual=o.asset::text AND o.event='birth:'||b.job
+        JOIN orun_rooms r ON r.campaign=o.issuer AND r.official
+        JOIN wb_assignment egg ON egg.asset=b.job::uuid AND egg.purpose='hatched'
+        WHERE a.asset=$1 AND a.generation=$2 AND a.principal=$3 AND a.purpose='stable'
+          AND o.kind='young' AND o.species='wildbound:dewgullet' AND o.rules=1 AND o.spore IS NULL
+          AND a.reservation IS NULL AND a.state#>'{Young,birth}'=o.lineage AND b.birth::jsonb=o.lineage
+          AND NOT EXISTS (SELECT FROM wb_transfer WHERE asset=a.asset AND status IN ('queued','transit'))
+        FOR UPDATE OF a,o`,[asset,generation,players[0]])
+      const b=r.certificate
+      check(b.id===asset && b.owner===players[0] && b.egg.rules===1 && b.look.resolver===1 &&
+        b.look.palette>=0 && b.look.palette<=3 && hash(canonical(b)).equals(r.commitment))
+      const birth={rules:r.rules,kind:'dewgullet',individual:[...Buffer.from(asset.replaceAll('-',''),'hex')],
+        origin:[...hash(JSON.stringify(['wildbound.origin.v1',r.issuer,r.event,r.species]))],
+        lineage:[...r.commitment],look:1+b.look.palette}
+      const p=await one(db,`INSERT INTO wb_pair(asset,genesis,contracts,birth,players,wallets)
+        VALUES($1,$2,$3,$4,$5,$6) RETURNING nonce`,[asset,genesis,contracts,birth,players,wallets])
+      await update(db,asset,players[0],p.nonce,p.nonce)
+      return birth
+    })
+  }
+
+  async function cancel(asset,bearer) {
+    return atomic(pool,async db=>{
+      const p=await current(db,asset)
+      check(p.head===-1 && p.reservation===p.nonce && p.principal===await session(db,bearer))
+      await one(db,`DELETE FROM wb_pair WHERE asset=$1 AND NOT EXISTS
+        (SELECT FROM wb_pair_step WHERE asset=$1) RETURNING asset`,[asset])
+      await update(db,asset,p.principal,null,'cancel:'+p.nonce)
+    })
+  }
+
+  async function proposal(db,asset,op,body,funding) {
+    const p=await current(db,asset)
+    const seq=steps.indexOf(op)
+    check(!p.quarantined && seq===p.head+1 && seq>=0 && p.principal===p.players[0])
+    check(seq===3?p.reservation===null:p.reservation===p.nonce)
+    const prev=seq===0?null:await record(db,asset,p.head)
+    const pair=inspect(p,seq,body,prev)
+    check(seq===0?p.spore===null:p.spore.equals(bytes(pair.spore)))
+    const txid=transactionId(body)
+    const terms='wildbound.dev.spore.v1\n'+canonical({
+      asset,op,txid,nonce:p.nonce,genesis:p.genesis,policy:p.contracts.policy,
+      generation:p.generation,revision:p.revision,players:p.players,wallets:p.wallets,
+      predecessor:prev?.txid??null,identity:identity(p.birth),...pair,
+      capacity:'75700000000',carrier:seq===1 || seq===2?'80000000000':'0',
+      witnesses:hash(canonical(body.witnesses)).toString('hex'),
+      fee:fee(p,seq,body,funding,prev),currency:'CKB-shannons',
+      price:seq===3?'100000000000':'0',payout:seq===3?p.wallets[0]:null,
+    })
+    return {p,terms,txid,seq}
+  }
+
+  async function prepare(asset,op,body,funding,bearers,signatures) {
+    return atomic(pool,async db=>{
+      const {p,terms,txid,seq}=await proposal(db,asset,op,body,funding)
+      check(signatures.length===(seq===0?1:2))
+      for(const [i,s] of signatures.entries()){
+        check(p.players[i]===await session(db,bearers[i]))
+        approval(p.wallets[i],terms,s)
+      }
+      await db.query(`INSERT INTO wb_pair_step(asset,seq,txid,body,terms,signatures)
+        VALUES($1,$2,$3,$4,$5,$6)`,[asset,seq,txid,body,terms,JSON.stringify(signatures)])
+      if(seq===3)await update(db,asset,p.principal,p.nonce,txid)
+      return txid
+    })
+  }
+
+  async function confirm(asset,receipt) {
+    return atomic(pool,async db=>{
+      const p=await current(db,asset)
+      const {tx,block,height,body,genesis}=receipt
+      const step=await one(db,'SELECT * FROM wb_pair_step WHERE asset=$1 AND txid=$2',[asset,tx])
+      const seq=step.seq
+      check(genesis===p.genesis && same(step.body,body) && transactionId(body)===tx &&
+        /^0x[0-9a-f]{64}$/.test(block) && Number.isSafeInteger(height) && height>0)
+      if(step.block_hash!==null){
+        check(step.block_hash===block && Number(step.height)===height)
+        return 'duplicate'
+      }
+      check(p.reservation===p.nonce && (p.quarantined?seq===p.head:seq===p.head+1))
+      const prev=seq===0?null:await record(db,asset,seq-1)
+      check(!prev || (prev.block_hash && Number(prev.height)<height))
+      const pair=inspect(p,seq,body,prev)
+      const spore=bytes(pair.spore)
+      if(seq===0 && !p.quarantined){
+        await one(db,'UPDATE wb_origin SET spore=$2 WHERE asset=$1 AND spore IS NULL RETURNING asset',[asset,spore])
+      }else check(p.spore.equals(spore))
+      if(seq===2)check(receipt.skill==='uphill_irrigation')
+      await one(db,`UPDATE wb_pair_step SET block_hash=$2,height=$3 WHERE txid=$1 AND NOT EXISTS
+        (SELECT FROM wb_pair_orphan WHERE txid=$1 AND block_hash=$2) RETURNING txid`,[tx,block,height])
+      await db.query('UPDATE wb_pair SET head=$2,quarantined=false WHERE asset=$1',[asset,seq])
+      await update(db,asset,p.players[seq===3?1:0],seq<2?p.nonce:null,tx,seq===2)
+      return p.quarantined?'reconciled':'confirmed'
+    })
+  }
+
+  async function orphan(asset,txid,block) {
+    return atomic(pool,async db=>{
+      const p=await current(db,asset)
+      const s=await record(db,asset,p.head)
+      check(s.txid===txid && s.block_hash===block && !p.quarantined)
+      await db.query('INSERT INTO wb_pair_orphan VALUES($1,$2,$3)',[txid,block,s.height])
+      await db.query('UPDATE wb_pair_step SET block_hash=NULL,height=NULL WHERE txid=$1',[txid])
+      await db.query('UPDATE wb_pair SET quarantined=true WHERE asset=$1',[asset])
+      await update(db,asset,p.principal,p.nonce,'orphan:'+txid)
+    })
+  }
+
+  async function dispatch(bearer,request,live) {
+    return atomic(pool,async db=>{
+      const actor=await session(db,bearer)
+      await role(db,await lock(db,request.destination),actor)
+      const p=await current(db,request.asset)
+      check(!p.quarantined && p.head>=2 && p.principal===actor && p.reservation===null)
+      const s=await record(db,p.asset,p.head)
+      check(s.block_hash && live.genesis===p.genesis && live.tx===s.txid &&
+        live.block===s.block_hash && same(live.body,s.body))
+      return move(db,actor,request,p.spore)
+    })
+  }
+
+  return {reserve,cancel,prepare,confirm,orphan,dispatch,
+    quote:(...args)=>atomic(pool,async db=>(await proposal(db,...args)).terms)}
+}

@@ -93,7 +93,7 @@ impl NurseryCard {
     ) -> Self {
         let owned = actor.is_some() && actor == d.owner;
         let picking = !garden && owned && f.keeper == actor && f.egg.is_none() && f.child.is_none();
-        let gardener = d.owner.or_else(|| f.child.map(|y| y.birth.owner));
+        let gardener = d.owner.or_else(|| f.child.map(|y| y.keeper));
         let harvest = !garden
             && actor.is_some()
             && (actor == gardener || (host && d.service.is_some() && f.pods == 0))
@@ -102,7 +102,7 @@ impl NurseryCard {
         let (hint, action) = if sneak && harvest {
             ("orun-nest-harvest", Some(Care::Harvest))
         } else if !garden && let Some(y) = f.child {
-            if Some(y.birth.owner) != actor {
+            if Some(y.keeper) != actor {
                 ("orun-nest-guest", None)
             } else if y.assigned {
                 ("orun-nest-rest", Some(Care::Rest))

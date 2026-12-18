@@ -115,6 +115,8 @@ impl Birth {
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Young {
     pub birth: Birth,
+    /// Current caretaker. The birth certificate always names the original breeder.
+    pub keeper: Uuid,
     pub taught: bool,
     pub assigned: bool,
     pub pos: Vec3<f32>,
@@ -162,7 +164,8 @@ impl Family {
             && self.child.is_none_or(|y| {
                 let b = y.birth;
                 valid_egg(b.egg)
-                    && !b.owner.is_nil() && b.id != dew.individual && b.id != self.veilmist
+                    && !y.keeper.is_nil() && !b.owner.is_nil()
+                    && b.id != dew.individual && b.id != self.veilmist
                     && !b.id.is_nil()
                     && !b.egg.parents.contains(&b.id)
                     && b.rhythm == [0, 1]

@@ -200,6 +200,23 @@ REPORT
     cargo test --locked -p wildbound-voxygen --no-default-features --features simd,singleplayer,shaderc-from-source \
       --lib scene::lod::survey::gallery::photograph_cut -- --exact --ignored --nocapture
     cp wildbound/gallery.html "$ORUN_GALLERY_DIR/index.html" ;;
+ spore-film)
+    export ORUN_PAIR_FILM="$PWD/target/orun-evidence/spore" WGPU_BACKEND=vulkan
+    test -s "$ORUN_PAIR_FILM/registry.json" || { echo 'Run wildbound/play spore-registry first' >&2; exit 2; }
+    cargo test --locked -p wildbound-voxygen --no-default-features --features simd,singleplayer,shaderc-from-source \
+      --lib scene::lod::survey::gallery::exchange::night_delivery -- --exact --ignored --nocapture
+    exec python3 -B wildbound/spore/film.py ;;
+ spore-registry)
+    [[ "${WILDBOUND_TEST_DB:-}" =~ ^wildbound_test_[a-z0-9_]+$ ]] || { echo 'Use a disposable wildbound_test_* database' >&2; exit 2; }
+    export PGHOST="${PGHOST:?Set PGHOST for the local test database}"
+    export PGPORT="${PGPORT:-5432}"
+    PAIR_SERVER=$(cargo test --locked -p wildbound-server --lib --no-run --message-format=json |
+      python3 -c 'import json,sys
+for row in map(json.loads,sys.stdin):
+    if row.get("executable") and row["target"]["name"]=="wildbound_server": print(row["executable"])
+    if row["reason"]=="compiler-message" and row["message"]["level"]=="error": print(row["message"]["rendered"],file=sys.stderr)')
+    export PAIR_SERVER
+    exec node signin/spore/exercise.js ;;
  spore-chain)
     exec ./wildbound/spore/run --devnet ;;
  spore)
@@ -305,5 +322,5 @@ RON
       printf '(graphics: (terrain_view_distance: 5, entity_view_distance: 5))\n' >"$cfg"
     fi
     exec "$bin/wildbound" --server 127.0.0.1:24114 ;;
- *) echo 'Usage: wildbound/play {build|probe|walk|relief|inlet|family|gallery|plate|dew|nursery|ecology|colony|spore|spore-chain|station|orders|station-orders|habitat [seed]|watershed [seed]|startup|crossing|work|chalk|recovery|jobs|voyage|delta|away|replay|routes|tank|wash|crew|account|home|solo|server|serve-home|settle-home|host|visitor}' >&2; exit 2 ;;
+ *) echo 'Usage: wildbound/play {build|probe|walk|relief|inlet|family|gallery|plate|dew|nursery|ecology|colony|spore|spore-chain|spore-registry|spore-film|station|orders|station-orders|habitat [seed]|watershed [seed]|startup|crossing|work|chalk|recovery|jobs|voyage|delta|away|replay|routes|tank|wash|crew|account|home|solo|server|serve-home|settle-home|host|visitor}' >&2; exit 2 ;;
 esac

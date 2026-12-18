@@ -31,6 +31,13 @@ def helper(op, **fields):
     ))
 
 
+def registry(op, **fields):
+    bridge = Path(__file__).resolve().parents[2] / "signin" / "spore" / "observer.js"
+    return json.loads(subprocess.check_output(
+        ["node", bridge], input=json.dumps(dict(op=op, **fields)), text=True, timeout=45,
+    ))
+
+
 def script(code, arg, mode="type"):
     return {"hash_type": mode, "code_hash": code, "args": hx(arg)}
 
@@ -79,6 +86,37 @@ class Chain(Network):
         self.committed = []
         self.rejected = []
         self.reorgs = []
+        self.registered = None
+        self.skill = None
+
+    def registered_step(self, label):
+        if self.registered and label.startswith("dewgullet_"):
+            return label.removeprefix("dewgullet_")
+
+    def observation(self, row):
+        # Development finality is one canonical inclusion. Re-resolve the
+        # current cells and the signed journal before each grant of play.
+        info = self.rpc("get_transaction", row["tx"])
+        status = info["tx_status"]
+        check(status["status"] == "committed" and status["block_hash"] == row["block"]
+              and self.rpc("get_block_hash", hex(row["height"])) == row["block"]
+              and self.rpc("get_block_hash", "0x0") == self.genesis, "stale inclusion")
+        tx = info["transaction"]
+        body = json.loads((self.root / (row["tx"] + ".json")).read_text())
+        check(tx["hash"] == row["tx"] and all(tx[k] == v for k, v in body.items()), "journal mismatch")
+        step = self.registered_step(row["step"])
+        first = 0 if step in ("mint", "purchase") else 1
+        for i in [first, first + 1]:
+            check(self.cell(point(row["tx"], i)) == (tx["outputs"][i], tx["outputs_data"][i]),
+                  "changed pair")
+        return dict(tx=row["tx"], block=row["block"], height=row["height"],
+                    genesis=self.genesis, body=body, skill=self.skill)
+
+    def deliver(self, row):
+        step = self.registered_step(row["step"])
+        check(registry("deliver", step=step, receipt=self.observation(row)) == "recalled",
+              "home did not return the original individual")
+        print("verified keeper, night shift and room restart after", step, flush=True)
 
     def rpc(self, method, *params):
         body = json.dumps({"id": 1, "jsonrpc": "2.0", "method": method, "params": params}).encode()
@@ -103,7 +141,7 @@ class Chain(Network):
         groups = [[i for i, c in enumerate(coins) if c["lock"] == w] for w in WALLET]
         change = sum(map(capacity, coins)) - sum(capacity(o) for o, _ in outputs) - FEE
         check(change >= 61 * CKB, "fee input exhausted")
-        result = outputs + [output(change, WALLET[0])]
+        result = outputs + [output(change, coins[-1]["lock"] if label.endswith("_purchase") else WALLET[0])]
         tx = {
             "version": "0x0", "header_deps": [],
             "inputs": [{"previous_output": p, "since": hex(since if i == 0 else 0)}
@@ -127,6 +165,11 @@ class Chain(Network):
             return
         check(not reject, "invalid candidate accepted: " + label)
         (self.root / (signed["id"] + ".json")).write_text(json.dumps(tx))
+        step = self.registered_step(label)
+        if step:
+            funding = self.rpc("get_transaction", inputs[-1 if step in ("retire", "purchase") else 0]["tx_hash"])["transaction"]
+            check(registry("prepare", step=step, tx=signed["id"], body=tx, funding=funding) == signed["id"],
+                  "reservation missing before submission")
         self.broadcast(label, tx, signed["id"], cycles)
         self.coin = point(signed["id"], len(outputs))
         return [point(signed["id"], i) for i in range(len(outputs))]
@@ -151,6 +194,15 @@ class Chain(Network):
             check(self.rpc("get_live_cell", spent, False)["status"] != "live", "unspent input")
         self.committed.append({"step": label, "tx": tid, "block": status["block_hash"],
                                "height": int(status["block_number"], 16), "fee": FEE, "cycles": int(cycles, 16)})
+        step = self.registered_step(label)
+        if step:
+            # Simulate losing the submission reply. Recover by the persisted
+            # transaction identity in a new process without signing again.
+            check(registry("pending", step=step, tx=tid) == tx, "missing pending body")
+            outcome = registry("confirm", step=step, receipt=self.observation(self.committed[-1]))
+            check(outcome in ("confirmed", "reconciled"), "receipt was not applied")
+            if step == "retire":
+                self.deliver(self.committed[-1])
         print("committed", label, tid, flush=True)
 
     def recover(self, labels):
@@ -160,6 +212,7 @@ class Chain(Network):
               "dev" in self.rpc("get_blockchain_info")["chain"].lower(), "private chain required")
         orphaned = self.committed[-len(labels):]
         check([r["step"] for r in orphaned] == labels, "unexpected rollback scope")
+        old = {r["tx"]: self.observation(r) for r in orphaned if self.registered_step(r["step"])}
         del self.committed[-len(labels):]
         predecessor = self.committed[-1]["block"]
         self.rpc("truncate", predecessor)
@@ -167,6 +220,10 @@ class Chain(Network):
         for r in orphaned:
             status = self.rpc("get_transaction", r["tx"])
             check(not status or status["tx_status"]["status"] != "committed", "old confirmation survived")
+            step = self.registered_step(r["step"])
+            if step:
+                check(registry("orphan", step=step, receipt=old[r["tx"]]) == "quarantined",
+                      "lost confirmation still grants play")
         self.mine(1)
         for r in orphaned:
             # Replay only the persisted body and witnesses. No key access.
@@ -222,7 +279,12 @@ class Chain(Network):
                   + raw(self.mutant) + ckb(raw(native[2][1])) + self.rule_id
                   + ckb(raw(rule[1])) + raw(TYPE_ID) + raw(self.state_lock) + raw(self.vault))
         self.policy = hx(ckb(policy))
-        self.deps += self.submit("pair_policy", [self.coin], [output(400 * CKB, IMMUTABLE, data=hx(policy))])
+        policy_outputs = [output(400 * CKB, IMMUTABLE, data=hx(policy))]
+        if os.environ.get("WILDBOUND_PAIR_SCHEMA"):
+            policy_outputs.append(output(1_200 * CKB, WALLET[1]))
+        deployed = self.submit("pair_policy", [self.coin], policy_outputs)
+        self.deps.append(deployed[0])
+        self.buyer_coin = deployed[-1] if len(deployed) > 1 else None
         executable_hashes = {
             role: hx(ckb(raw(buf))) for role, (_, buf) in zip(
                 ("spore", "cluster", "lifecycle", "rna", "state", "vault", "rule"),
@@ -232,7 +294,11 @@ class Chain(Network):
                      "vault": self.vault, "policy": self.policy, "rule": hx(self.rule_id), "dependencies": self.deps}
 
     def mint(self, kind):
-        prepared = helper("prepare", kind=kind, rule_id=hx(self.rule_id), policy=self.policy)
+        if kind == "dewgullet" and os.environ.get("WILDBOUND_PAIR_SCHEMA"):
+            self.registered = registry("reserve", network=dict(
+                genesis=self.genesis, contracts=dict(self.code, secp=self.secp), wallets=PUB))
+        prepared = helper("prepare", kind=kind, rule_id=hx(self.rule_id), policy=self.policy,
+                          registered=self.registered if kind == "dewgullet" else None)
         spore = script(self.spore, type_id(self.coin, 0))
         rna = script(self.rna, raw(script_hash(spore)) + raw(self.policy), "data1")
         native = output(407 * CKB, WALLET[0], spore, prepared["native"])
@@ -251,7 +317,8 @@ class Chain(Network):
         vault_args = (b"MORPHMV!" + struct.pack("<HH", 2, 0) + anchor + struct.pack("<Q", SINCE)
                       + raw(state_id) + raw(script_hash(lock)))
         vault = script(self.vault, vault_args, "data1")
-        opening = helper("open", kind=kind, network=self.genesis, native=origin, state=state_id,
+        birth = self.registered if kind == "dewgullet" else None
+        opening = helper("open", kind=kind, registered=birth, network=self.genesis, native=origin, state=state_id,
                          spore=script_hash(spore), rna=script_hash(rna), vault=script_hash(vault))
         config = opening["config"]
 
@@ -270,8 +337,10 @@ class Chain(Network):
         funded = self.submit(kind + "_enter", [self.coin, *issued], [state(), *holding], self.deps)
         current = funded[0]
         tip = self.rpc("get_tip_header")["hash"]
-        history = helper("updates", kind=kind, native=origin, config=config)
-        check(history[-1]["progress"]["beneficiary"] == 1 and history[-1]["progress"]["completed"] == 1,
+        history = helper("updates", kind=kind, registered=birth, native=origin, config=config)
+        recipient = 0 if birth else 1
+        owner, other = WALLET[recipient], WALLET[1 - recipient]
+        check(history[-1]["progress"]["beneficiary"] == recipient and history[-1]["progress"]["completed"] == 1,
               "handover or inherited work failed")
         for i in range(2):
             path = self.root / f"{kind}-{i}.json"
@@ -298,10 +367,10 @@ class Chain(Network):
             check(self.cell(p) == expected, "custody changed during updates")
         close = helper("exit", config=config, body=latest["body"], witness=latest["witness"],
                        outpoint=hx(packed(current)), cooperate=cooperative)
-        check(close["beneficiary"] == 1, "wrong recipient")
+        check(close["beneficiary"] == recipient, "wrong recipient")
         checkpoint = close["checkpoint"]
         refund = output(800 * CKB, WALLET[0])
-        paid = [refund, *pair(WALLET[1], checkpoint)]
+        paid = [refund, *pair(owner, checkpoint)]
         consumed = [current, *funded[1:], self.coin]
         since = 0 if cooperative else SINCE
         if not cooperative:
@@ -310,12 +379,20 @@ class Chain(Network):
             self.submit(kind + "_not_mature", consumed, paid, self.deps, close["witness"],
                         SINCE, reject="Immature")
             self.mine(24)
-        self.submit(kind + "_wrong_holder", consumed, [refund, *pair(WALLET[0], checkpoint)],
+        self.submit(kind + "_wrong_holder", consumed, [refund, *pair(other, checkpoint)],
                     self.deps, close["witness"], since, reject="ValidationFailure")
         wrong = bytearray(raw(checkpoint))
         wrong[-1] ^= 1
-        self.submit(kind + "_wrong_lineage", consumed, [refund, *pair(WALLET[1], hx(wrong))],
+        self.submit(kind + "_wrong_lineage", consumed, [refund, *pair(owner, hx(wrong))],
                     self.deps, close["witness"], since, reject="ValidationFailure")
+        if birth:
+            journal = dict(kind=kind, birth=birth, identity=prepared["identity"], package=opening,
+                           proof=proof, updates=history, exit=close)
+            result = helper("audit", registered=registry("birth"), asset=journal, genesis=self.genesis,
+                            spore=script_hash(spore), rna=script_hash(rna), native=origin,
+                            outpoint=hx(packed(current)))
+            check(result["recipient_lock"] == script_hash(owner), "unverified recipient")
+            self.skill = latest["progress"]["skill"]
         out = self.submit(kind + "_retire", consumed, paid, self.deps, close["witness"], since)
         if not cooperative:
             self.recover([kind + "_supersede", kind + "_retire"])
@@ -332,26 +409,30 @@ class Chain(Network):
             price = 1_000 * CKB
             moved = bytearray(raw_state)
             struct.pack_into("<Q", moved, 4, seq + 1)
-            successor = pair(WALLET[0], hx(moved))
-            transfer = [*out[1:], self.coin]
-            seller = output(price, WALLET[1])
-            self.submit(kind + "_skip_sequence", transfer, [*pair(WALLET[0], checkpoint), seller],
+            successor = pair(other, hx(moved))
+            reserve = self.coin
+            transfer = [*out[1:], self.buyer_coin or reserve]
+            seller = output(price, owner)
+            self.submit(kind + "_skip_sequence", transfer, [*pair(other, checkpoint), seller],
                         self.deps, reject="ValidationFailure")
             self.submit(kind + "_split", transfer,
-                        [successor[0], pair(WALLET[1], hx(moved))[1], seller],
+                        [successor[0], pair(owner, hx(moved))[1], seller],
                         self.deps, reject="ValidationFailure")
-            buyer_capacity = capacity(self.cell(self.coin)[0])
+            buyer_capacity = capacity(self.cell(transfer[-1])[0])
+            check(self.cell(transfer[-1])[0]["lock"] == other, "buyer funding mismatch")
             acquired = self.submit(kind + "_purchase", transfer, [*successor, seller], self.deps)
             self.recover([kind + "_purchase"])
             check(self.cell(acquired[2]) == seller and
                   capacity(self.cell(self.coin)[0]) == buyer_capacity - price - FEE,
                   "consideration did not settle")
-            sale = {"pair": acquired[:2], "seller_payment": acquired[2], "buyer": WALLET[0],
-                    "seller": WALLET[1], "shannons": price, "fee": FEE, "checkpoint": hx(moved)}
+            if self.buyer_coin:
+                self.coin = reserve
+            sale = {"pair": acquired[:2], "seller_payment": acquired[2], "buyer": other,
+                    "seller": owner, "shannons": price, "fee": FEE, "checkpoint": hx(moved)}
         return {"kind": kind, "birth": prepared["birth"], "identity": prepared["identity"],
                 "spore": spore, "rna": rna, "issued": issued, "funded": funded,
                 "package": opening, "updates": history, "proof": proof,
-                "exit": close, "returned": out[1:], "recipient": WALLET[1], "sale": sale}
+                "exit": close, "returned": out[1:], "recipient": owner, "sale": sale}
 
     def audit(self, report):
         check(self.rpc("get_block_hash", "0x0") == report["genesis"], "wrong genesis")
@@ -405,19 +486,23 @@ class Chain(Network):
                 heights = {r["tx"]: r["height"] for r in report["transactions"]}
                 check(heights[returned[0]["tx_hash"]] - heights[authority["tx_hash"]] >= 24
                       and int(close["inputs"][0]["since"], 16) == SINCE, "premature challenge exit")
-            verified = helper("audit", asset=asset, genesis=report["genesis"], spore=asset_type,
+            birth = registry("birth") if self.registered and asset["kind"] == "dewgullet" else None
+            verified = helper("audit", asset=asset, registered=birth, genesis=report["genesis"], spore=asset_type,
                               rna=rna_type, native=native, outpoint=hx(packed(authority)))
-            check(verified["recipient_lock"] == script_hash(WALLET[1])
-                  and history(returned[1]) == output(350 * CKB, WALLET[1], rna, asset["exit"]["checkpoint"]),
+            seller, buyer = WALLET if birth else reversed(WALLET)
+            check(verified["recipient_lock"] == script_hash(seller) and asset["recipient"] == seller
+                  and history(returned[1]) == output(350 * CKB, seller, rna, asset["exit"]["checkpoint"]),
                   "incorrect RNA outcome")
-            live, owner = returned, WALLET[1]
+            live, owner = returned, seller
             sale = asset["sale"]
             if sale:
-                live, owner = sale["pair"], WALLET[0]
+                live, owner = sale["pair"], buyer
                 purchase = txs[live[0]["tx_hash"]]
                 keys = [v["previous_output"] for v in purchase["inputs"]]
                 check(keys[:2] == returned and sale["seller_payment"] == point(live[0]["tx_hash"], 2)
-                      and history(sale["seller_payment"]) == output(1_000 * CKB, WALLET[1])
+                      and sale["buyer"] == buyer and sale["seller"] == seller
+                      and history(keys[2])[0]["lock"] == buyer and purchase["outputs"][3]["lock"] == buyer
+                      and history(sale["seller_payment"]) == output(1_000 * CKB, seller)
                       and capacity(history(keys[2])[0]) - capacity(purchase["outputs"][3]) == 1_000 * CKB + FEE,
                       "missing consideration")
                 after = raw(history(live[1])[1])
@@ -456,6 +541,16 @@ def main():
             ready(proc, lambda: n.rpc("get_tip_header"))
             restored = json.loads(saved.read_text())
             restored["after_restart"] = n.audit(restored)
+            if n.registered:
+                row = next(r for r in restored["transactions"] if r["step"] == "dewgullet_purchase")
+                check(registry("confirm", step="purchase", receipt=n.observation(row)) == "duplicate",
+                      "restart applied an extra delivery")
+                n.deliver(row)
+                result = registry("summary", step="purchase")
+                check(result["identity"] == restored["assets"][0]["identity"] and result["orphaned"] == 1
+                      and result["taught"] and result["purpose"] == "stable", "invalid final registry")
+                restored["registry"] = result
+                restored["schema"] = "wildbound.spore.registry.v1"
             check(n.rpc("get_tip_header")["hash"] == restored["tip"], "unexpected resubmission")
             Path(os.environ["PAIR_REPORT"]).write_text(json.dumps(restored, indent=2) + "\n")
             print("replayed both asset histories after CKB restart")

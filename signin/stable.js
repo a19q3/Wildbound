@@ -10,7 +10,7 @@ export async function stable(db,player,{after=null}) {
     CASE WHEN a.reservation IS NULL THEN a.purpose ELSE 'reserved' END AS purpose,a.world,
     a.generation,a.revision,a.receipt,t.ticket,t.status,t.destination,t.water_returned,t.reason
     FROM wb_assignment a JOIN wb_origin o USING(asset)
-    LEFT JOIN LATERAL (SELECT * FROM wb_transfer WHERE asset=a.asset
+    LEFT JOIN LATERAL (SELECT * FROM wb_transfer WHERE asset=a.asset AND principal=a.principal
       ORDER BY requested_at DESC,ticket DESC LIMIT 1) t ON true
     WHERE a.principal=$1 AND a.purpose<>'hatched' AND ($2::uuid IS NULL OR a.asset>$2) ORDER BY a.asset LIMIT 21`,[player,after])
   return {companions:rows.slice(0,20),next:rows.length>20?rows[19].asset:null}
@@ -18,7 +18,7 @@ export async function stable(db,player,{after=null}) {
 
 // Only the authenticated owner can request a change. An expelled visitor
 // keeps recall rights. The destination also checks membership on arrival.
-export async function move(db,player,{ticket,asset,expected,destination}) {
+export async function move(db,player,{ticket,asset,expected,destination},verifiedSpore=null) {
   check(uuid(ticket)&&uuid(asset)&&typeof expected==='string'&&/^[1-9][0-9]{0,18}$/.test(expected))
   check(destination===null||typeof destination==='string')
   await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,2))',[ticket])
@@ -29,10 +29,13 @@ export async function move(db,player,{ticket,asset,expected,destination}) {
     return prior
   }
   if(destination!==null)await role(db,await lock(db,destination),player)
-  const {rows:[a]}=await db.query(`SELECT world,purpose,kind FROM wb_assignment JOIN wb_origin USING(asset)
+  const {rows:[a]}=await db.query(`SELECT world,purpose,kind,spore FROM wb_assignment JOIN wb_origin USING(asset)
     WHERE asset=$1 AND principal=$2 AND generation=$3 AND reservation IS NULL FOR UPDATE OF wb_assignment`,[asset,player,expected])
   check(a&&['home','work','stable'].includes(a.purpose)&&['day','mist','young'].includes(a.kind))
   check(a.world!==destination)
+  // Bound individuals can always be recalled. Dispatch requires the
+  // registry worker to recheck both live cells under the assignment lock.
+  if(a.spore && destination!==null)check(a.world===null && a.spore.equals(verifiedSpore ?? Buffer.alloc(0)))
   const status=a.world===null?'transit':'queued'
   const {rows:[job]}=await db.query(`INSERT INTO wb_transfer(ticket,asset,principal,expected,source,destination,status)
     VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING ${fields}`,[ticket,asset,player,expected,a.world,destination,status])

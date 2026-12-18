@@ -1,5 +1,6 @@
 //! Offline inspection of the actual local terrain. Use the Voxygen chunk
 //! mesher, its light map, materials and water pass, with no player or room.
+mod exchange;
 use super::*;
 use crate::{
     mesh::terrain::generate_mesh,
@@ -70,8 +71,8 @@ fn photograph_plate() {
     ]);
 }
 
-type View = (
-    &'static str,
+type View<'a> = (
+    &'a str,
     u64,
     bool,
     Vec3<f32>,
@@ -524,19 +525,21 @@ fn study(
             }
             loaded = Some(key);
         }
+        let pose_time = name.strip_prefix("frame-")
+            .map_or(1.85, |n| n.parse::<f32>().unwrap() / 24.0);
         let animal = frame.map(|frame| {
             let d = frame.animal;
             let definition = registry.as_ref().unwrap().get(&d.species).unwrap();
             let mut model = crate::scene::dewgullet::Carrier::new(r, definition);
             r.update_consts(&mut data.shadows, &[Shadow::new(d.pos, 1.42)]);
-            model.update(r, d, 1.85, false);
+            model.update(r, d, pose_time, false);
             model
         });
         let mut colony=crate::scene::dewgullet::Colony::default();
         let mut shadows=usize::from(animal.is_some());
         let mut lights = 0;
         let relatives = frame.and_then(|f| f.animal.family);
-        family.update(r, relatives, 1.85, |p| p.distance(focus) < 65.);
+        family.update(r, relatives, pose_time, |p| p.distance(focus) < 65.);
         if let Some(f) = relatives {
             let glow = crate::scene::dewgullet::family_lights(f).collect::<Vec<_>>();
             lights = glow.len();

@@ -45,6 +45,9 @@ impl Default for Nest {
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 struct Shift {
     birth: Birth,
+    // Older rooms only recorded the original breeder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    caretaker: Option<Uuid>,
     taught: bool,
     assigned: bool,
     action: Action,
@@ -57,6 +60,8 @@ struct Shift {
 }
 
 impl Shift {
+    fn keeper(&self) -> Uuid { self.caretaker.unwrap_or(self.birth.owner) }
+
     fn exchange(&mut self, carrier: &mut Carrier) {
         use std::mem::swap;
         carrier.routes.exchange();
@@ -79,6 +84,7 @@ impl Shift {
         };
         Some(Young {
             birth: self.birth,
+            keeper: self.keeper(),
             taught: self.taught,
             assigned: self.assigned,
             pos: if self.action == Action::Home {
@@ -123,7 +129,7 @@ impl Carrier {
         if self.night && matches!(event, "feed" | "refill" | "splash" | "pour" | "store")
             && let Some(y) = self.nest.and_then(|n| n.young)
         {
-            return Some(y.birth.owner);
+            return Some(y.keeper());
         }
         self.owner
     }
@@ -131,7 +137,7 @@ impl Carrier {
     pub(super) fn hatch_deadline(&self) -> Option<i64> { Some(self.nest?.egg?.finish_ms) }
 
     pub(super) fn gardener(&self) -> Option<Uuid> {
-        self.owner.or_else(|| self.nest?.young.map(|y| y.birth.owner))
+        self.owner.or_else(|| self.nest?.young.map(|y| y.keeper()))
     }
 
     pub(super) fn has_feed(&self) -> bool { self.nest.is_some_and(|n| n.pods > 0) }
@@ -183,7 +189,7 @@ impl Carrier {
         }
         // A visiting night worker may share the beds with an unclaimed
         // day animal. Only the latter can enter the first-bond offer.
-        let day_owner = self.owner.replace(child.birth.owner);
+        let day_owner = self.owner.replace(child.keeper());
         child.exchange(self);
         let effect = self.travel(state, dt);
         child.exchange(self);
@@ -205,7 +211,7 @@ impl Carrier {
             || request.sequence != self.sequence
             || request.epoch != s.epoch
             || match care {
-                Care::Teach | Care::Rest => self.nest?.young?.birth.owner != actor,
+                Care::Teach | Care::Rest => self.nest?.young?.keeper() != actor,
                 // The room host is checked under the writer lock.
                 Care::Repair(_) | Care::Ration(_) => false,
                 Care::Harvest => self.gardener() != Some(actor)
@@ -409,7 +415,9 @@ impl Carrier {
                 let recorded: Birth = serde_json::from_str(
                     row.get::<_, Option<&str>>(4).ok_or("missing birth event")?,
                 )?;
-                if recorded != y.birth
+                if y.keeper().is_nil()
+                    || (!hosted && y.keeper() != owner)
+                    || recorded != y.birth
                     || birth != recorded
                     || y.pouch > 2
                     || y.assigned && !y.taught
@@ -462,6 +470,7 @@ impl Carrier {
                     n.egg = None;
                     n.young = Some(Shift {
                         birth,
+                        caretaker: None,
                         taught: false,
                         assigned: false,
                         action: Action::Home,

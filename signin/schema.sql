@@ -125,12 +125,31 @@ CREATE TABLE IF NOT EXISTS wb_transfer (
     water_returned smallint NOT NULL DEFAULT 0 CHECK(water_returned BETWEEN 0 AND 2),
     reason text,
     requested_at timestamptz NOT NULL DEFAULT clock_timestamp(),
-    FOREIGN KEY(asset,principal) REFERENCES wb_assignment(asset,principal),
+    FOREIGN KEY(asset) REFERENCES wb_assignment(asset),
+    FOREIGN KEY(principal) REFERENCES wb_player(id),
     CHECK (source IS DISTINCT FROM destination),
     CHECK (status<>'queued' OR source IS NOT NULL),
     CHECK (status<>'transit' OR destination IS NOT NULL),
     CHECK ((status='delivered')=(arrival IS NOT NULL))
 );
+-- A completed ticket keeps its historical owner. Only an active trip
+-- pins the current principal and blocks a title change.
+ALTER TABLE wb_transfer ADD COLUMN IF NOT EXISTS active_principal uuid
+    GENERATED ALWAYS AS (CASE WHEN status IN ('queued','transit') THEN principal END) STORED;
+DO $$
+BEGIN
+    IF EXISTS (SELECT FROM pg_constraint WHERE conrelid='wb_transfer'::regclass
+        AND conname='wb_transfer_asset_principal_fkey') THEN
+        ALTER TABLE wb_transfer DROP CONSTRAINT wb_transfer_asset_principal_fkey,
+            ADD FOREIGN KEY(asset) REFERENCES wb_assignment(asset),
+            ADD FOREIGN KEY(principal) REFERENCES wb_player(id);
+    END IF;
+    IF NOT EXISTS (SELECT FROM pg_constraint WHERE conrelid='wb_transfer'::regclass
+        AND conname='wb_active_holder') THEN
+        ALTER TABLE wb_transfer ADD CONSTRAINT wb_active_holder
+            FOREIGN KEY(asset,active_principal) REFERENCES wb_assignment(asset,principal);
+    END IF;
+END $$;
 CREATE UNIQUE INDEX IF NOT EXISTS wb_one_move ON wb_transfer(asset) WHERE status IN ('queued','transit');
 CREATE INDEX IF NOT EXISTS wb_transfer_history ON wb_transfer(asset,requested_at DESC,ticket DESC);
 CREATE INDEX IF NOT EXISTS wb_departures ON wb_transfer(source) WHERE status='queued';

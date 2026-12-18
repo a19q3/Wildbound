@@ -73,7 +73,7 @@ impl Carrier {
             if let Some(y) = n.young {
                 out.push(Claim {
                     asset: y.birth.id,
-                    keeper: y.birth.owner,
+                    keeper: y.keeper(),
                     purpose: if y.assigned { "work" } else { "home" },
                     body: Portable::Young {
                         birth: y.birth,
@@ -163,7 +163,7 @@ impl Claim {
                 return Err("companion ancestry mismatch".into());
             }
             // Travel, stable and terminal eggs cannot be resurrected by loading a save.
-            tx.query_one(
+            tx.query_opt(
                 "UPDATE wb_assignment SET epoch=$4,
                 generation=generation+CASE WHEN purpose<>$5 THEN 1 ELSE 0 END,
                 revision=revision+CASE WHEN purpose<>$5 OR state<>$6::text::jsonb THEN 1 ELSE 0 \
@@ -182,10 +182,13 @@ impl Claim {
                     &state,
                     &format!("{id}:{revision}"),
                 ],
-            )?;
+            )?.ok_or("companion assignment revoked")?;
         } else {
             let event = self.evidence(tx, id)?;
             if let Portable::Young { birth, .. } = self.body {
+                if self.keeper != birth.owner {
+                    return Err("missing original nursery entitlement".into());
+                }
                 // Pre-registry homes can already contain a hatched child.
                 // Prove its original egg before consuming the reservation.
                 let job = birth.egg.job.to_string();
