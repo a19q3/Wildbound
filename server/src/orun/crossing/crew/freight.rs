@@ -246,3 +246,190 @@ fn two_pairs_travel_to_the_flag_or_a_nearby_keeper_once() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+#[ignore = "requires a disposable ORUN_TEST_DATABASE"]
+fn a_paid_pair_goes_straight_into_a_beam_and_the_worker_walks_home() -> Result<()> {
+    let dsn = std::env::var("ORUN_TEST_DATABASE")?;
+    assert!(
+        dsn.parse::<postgres::Config>()?
+            .get_dbname()
+            .is_some_and(|s| s.starts_with("wildbound_test"))
+    );
+    let crew = [Uuid::new_v4(), Uuid::new_v4()];
+    let profile = common_net::msg::orun_profile(format!("frame-{}", crew[0]));
+    let mut wire = Wire::listen()?;
+    let start = |wire: &mut Wire| Trial::start(wire, &profile, &dsn, crew[0], crew[1]);
+    let mut t = start(&mut wire)?;
+    let flag = point(121, 382);
+    let rack = point(124, 385);
+    let post = point(124, 382);
+    let up = Vec3::unit_z();
+    let beam = point(123, 382) + up;
+    let edge = point(122, 382) + up;
+    let timber = point(124, 384);
+    let pose = point(122, 380);
+    let site = |t: &mut Trial| {
+        t.stand(true, pose);
+        t.stand(false, point(126, 380));
+    };
+    let capture = |t: &Trial| {
+        (
+            t.snapshot(),
+            t.a.works.iter().flat_map(|p| p.edits()).collect::<Vec<_>>(),
+        )
+    };
+    let frame = Order::Frame { rack, beam };
+    let cmd = |t: &Trial| Intent::Crew {
+        epoch: t.snapshot().epoch,
+        order: frame,
+    };
+    let batch = |action| {
+        Intent::Production(Request {
+            pos: rack,
+            product: Product::Boards,
+            action,
+        })
+    };
+    assert_ne!(beam.xy().wpos_to_cpos(), rack.xy().wpos_to_cpos());
+    t.material(4);
+    let tools = [
+        (384, Coppice),
+        (385, ReedBed),
+        (386, SplitBlock),
+        (387, Twister),
+    ];
+    for (y, tile) in tools {
+        t.stand(true, point(122, y));
+        t.submit(true, work(point(124, y), tile), Built);
+    }
+    advance(&mut t, crew, 46)?;
+    t.stand(true, point(122, 384));
+    t.submit(true, work(timber, Coppice), HarvestLogs);
+    t.stand(true, point(122, 385));
+    t.submit(true, work(rack, ReedBed), HarvestReeds);
+    t.submit(true, work(rack, Cut), Reclaimed);
+    t.stand(true, point(122, 387));
+    t.submit(true, work(point(124, 387), Twister), Twisted);
+    t.stand(true, point(122, 386));
+    for _ in 0..3 {
+        t.submit(true, work(point(124, 386), SplitBlock), Sawing);
+        advance(&mut t, crew, 31)?;
+        t.submit(true, work(point(124, 386), SplitBlock), BoardsReady);
+    }
+    t.stand(true, point(122, 385));
+    t.submit(true, work(rack, Bench), Built);
+    t.submit(true, batch(Action::MakeTwo), Queued);
+    assert_eq!(t.snapshot().logs, 0);
+    site(&mut t);
+    t.order(true, Order::Pitch(flag));
+    t.submit(true, cmd(&t), NeedPost);
+    t.submit(true, work(post, Post), Built);
+    t.submit(true, work(post + up, Post), Built);
+    t.submit(true, work(edge, Floor), NeedPost);
+    // Use the last two loose boards on a second column. No free boards
+    // may be needed to commission or finish a job paid from the rack.
+    let spare = point(125, 383);
+    t.stand(true, point(126, 383));
+    t.submit(true, work(spare, Post), Built);
+    t.submit(true, work(spare + up, Post), Built);
+    site(&mut t);
+    assert_eq!(t.snapshot().joinery.boards, Some(0));
+    t.submit(true, work(beam, Beam), NeedBoards);
+    t.submit(false, cmd(&t), HostOnly);
+    let order = t.order(true, frame);
+    let job = t.yard().job.unwrap();
+    t.step();
+    assert_eq!(t.yard().job.unwrap().pause, Some(Pause::Rack));
+    t.submit(true, work(beam, Beam), Reserved);
+    t.stand(true, point(122, 384));
+    t.submit(true, work(timber, Coppice), HarvestLogs);
+    advance(&mut t, crew, 1)?;
+    advance(&mut t, crew, 31)?;
+    site(&mut t);
+    let mut frames = vec![capture(&t)];
+    walk_until(&mut t, |y| y.job.unwrap().carrying);
+    assert_eq!(t.snapshot().joinery.boards, Some(0));
+    frames.push(capture(&t));
+    // Pull the bearing after pickup. Only the removed post enters stock.
+    t.submit(true, work(post + up, Cut), Reclaimed);
+    t.step();
+    assert_eq!(t.yard().job.unwrap().pause, Some(Pause::Bearing));
+    assert_eq!(t.snapshot().joinery.boards, Some(1));
+    assert!(t.yard().job.unwrap().carrying);
+    t.submit(true, work(post + up, Post), Built);
+    walk_until(&mut t, |y| y.job.unwrap().taps == 2);
+    frames.push(capture(&t));
+    t.step();
+    assert_eq!(t.yard().job.unwrap().taps, 3);
+    t.room
+        .0
+        .as_ref()
+        .unwrap()
+        .jobs
+        .send(Job::InterruptSettlement)?;
+    t.queue_step();
+    let rx = t.room.0.as_mut().unwrap().done.get_mut();
+    loop {
+        match rx.recv_timeout(Duration::from_secs(5))? {
+            Completion::Unavailable => break,
+            Completion::Step(_) => panic!("uncommitted beam escaped the writer"),
+            _ => {},
+        }
+    }
+    t.lose_writer();
+    let mut t = start(&mut wire)?;
+    site(&mut t);
+    assert_eq!(t.state.get_block(beam), Some(Block::empty()));
+    assert_eq!(t.yard().job.unwrap().taps, 3);
+    t.step();
+    assert_eq!(t.snapshot().joinery.boards, Some(0));
+    assert_eq!(t.yard().job.unwrap().freight.unwrap().trips, 0);
+    assert!(!t.yard().job.unwrap().carrying);
+    frames.push(capture(&t));
+    assert_ne!(t.yard().feet, flag);
+    t.stop();
+    let mut t = start(&mut wire)?;
+    site(&mut t);
+    t.retry(order, Ordered, order.expected + 1);
+    walk_until(&mut t, |y| y.job.is_none());
+    assert_eq!(t.yard().feet, flag);
+    t.submit(true, work(post + up, Cut), Bearing);
+    t.stand(true, point(126, 383));
+    t.submit(true, work(spare + up, Cut), Reclaimed);
+    t.submit(true, work(spare, Cut), Reclaimed);
+    site(&mut t);
+    t.submit(true, work(edge, Floor), Built);
+    t.submit(true, work(beam, Cut), Bearing);
+    frames.push(capture(&t));
+    for peer in [&mut t.a, &mut t.b] {
+        peer.refresh(&t.state);
+        assert_eq!(*peer.view.get(beam).unwrap(), Beam.block());
+        assert_eq!(*peer.view.get(edge).unwrap(), Floor.block());
+    }
+    t.submit(true, work(edge, Cut), Reclaimed);
+    let salvage = t.submit(true, work(beam, Cut), Reclaimed);
+    t.retry(salvage, Reclaimed, salvage.expected + 1);
+    assert_eq!(t.snapshot().joinery.boards, Some(4));
+    t.submit(true, work(beam, Beam), Built);
+    assert_eq!(t.snapshot().joinery.boards, Some(2));
+    let mut db = postgres::Client::connect(&dsn, postgres::NoTls)?;
+    let row = db.query_one(
+        "SELECT f.item,w.tile,w.bill->>'board', (SELECT sum(quantity)::bigint FROM orun_work_line \
+         WHERE campaign=f.campaign AND item='board') FROM orun_freight f JOIN orun_work w ON \
+         f.campaign=w.campaign AND f.delivered=w.revision WHERE f.campaign=$1 AND \
+         f.job=$2::text::uuid",
+        &[&profile.campaign, &job.id.to_string()],
+    )?;
+    assert_eq!(row.get::<_, &str>(0), "board");
+    assert_eq!(row.get::<_, i16>(1), Beam as i16);
+    assert_eq!(row.get::<_, &str>(2), "-2");
+    assert_eq!(row.get::<_, i64>(3), 2);
+    t.stop();
+    if let Some(dir) = std::env::var_os("ORUN_FRAME_DIR") {
+        let dir = std::path::PathBuf::from(dir);
+        std::fs::create_dir_all(&dir)?;
+        std::fs::write(dir.join("frame.ron"), ron::to_string(&frames)?)?;
+    }
+    Ok(())
+}

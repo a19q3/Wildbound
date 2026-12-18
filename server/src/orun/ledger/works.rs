@@ -30,6 +30,7 @@ pub(super) fn tile(code: i16) -> Result<Tile> {
         20 => Tile::Sleeve,
         21 => Tile::Valve,
         22 => Tile::ShutValve,
+        23 => Tile::Beam,
         _ => return Err("unknown Orun work material".into()),
     })
 }
@@ -196,6 +197,7 @@ pub(super) fn record(
         Outcome::OpenedValve | Outcome::ClosedValve => Some("turn-valve.v1"),
         Outcome::Charring | Outcome::Charred => Some(Fire::Coal.recipe()),
         Outcome::Firing | Outcome::Fired => Some(Fire::Ceramic.recipe()),
+        Outcome::Built if edit.tile == Tile::Beam => Some("beam.v1"),
         _ => edit.tile.recipe().map(|(id, _)| id),
     };
     insert(tx, id, edit, revision, delta, recipe)?;

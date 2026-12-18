@@ -85,6 +85,12 @@ fn settle(
     Ok(())
 }
 
+// Quote against only the reserved pair, regardless of other users' stock.
+fn with_boards(mut s: Snapshot) -> Snapshot {
+    s.joinery.boards = Some(Tile::Beam.cost().boards);
+    s
+}
+
 pub(super) fn order(
     tx: &mut Transaction<'_>,
     id: &str,
@@ -193,11 +199,36 @@ pub(super) fn order(
             reserve = Some((y.worker, j.id));
             "reserve"
         },
-        (Order::Supply { rack, product }, Some(y)) if y.job.is_none() => {
-            let load = match freight::dispatch(tx, id, *y, rack, product)? {
+        (Order::Supply { rack, .. } | Order::Frame { rack, .. }, Some(y)) if y.job.is_none() => {
+            let product = match order {
+                Order::Supply { product, .. } => product,
+                _ => work::orders::Product::Boards,
+            };
+            if s.tank.is_some_and(|t| t.plan.holds(rack)) {
+                return Ok(Outcome::Reserved);
+            }
+            let mut load = match freight::dispatch(tx, id, *y, rack, product)? {
                 Ok(load) => load,
                 Err(reason) => return Ok(reason),
             };
+            if let Order::Frame { beam, .. } = order {
+                if !y.contains(beam) {
+                    return Ok(Outcome::OutsideYard);
+                }
+                if y.held(beam) || s.tank.is_some_and(|t| t.plan.holds(beam)) {
+                    return Ok(Outcome::Reserved);
+                }
+                let edit = Edit {
+                    pos: beam,
+                    tile: Tile::Beam,
+                };
+                let (outcome, bill) = works::price(tx, id, edit, with_boards(s), false, now)?;
+                if bill != -Tile::Beam.cost() {
+                    return Ok(outcome);
+                }
+                load.beam = Some(beam);
+                load.trips = 1;
+            }
             y.job = Some(Haul {
                 id: Uuid::new_v4(),
                 actor,
@@ -389,7 +420,7 @@ impl Ledger {
             },
             Step::Pick
                 if !j.carrying
-                    && j.freight.is_some()
+                    && j.freight.is_some_and(|f| f.trips > 0)
                     && common::orun::crew::at_rack(y.feet, j.target) =>
             {
                 let Some(site) = freight::pick(&mut tx, id, s, y, j, now)? else {
@@ -398,7 +429,25 @@ impl Ledger {
                 installed = Some(site);
                 j.carrying = true;
             },
-            Step::Deliver if j.carrying && y.feet == y.source && j.freight.is_some() => {
+            Step::Home
+                if !j.carrying && y.feet == y.source && j.freight.is_some_and(|f| f.trips == 0) =>
+            {
+                record_edit(
+                    &mut tx,
+                    id,
+                    &y.worker.to_string(),
+                    s.epoch,
+                    s.revision,
+                    "orun.002.home",
+                    &format!("home:{}", j.id),
+                )?;
+                completed = true;
+            },
+            Step::Deliver
+                if j.carrying
+                    && y.feet == y.source
+                    && j.freight.is_some_and(|f| f.beam.is_none()) =>
+            {
                 let load = j.freight.unwrap();
                 let rev = record_edit(
                     &mut tx,
@@ -424,21 +473,36 @@ impl Ledger {
                 )?;
                 j.carrying = true;
             },
-            Step::Tap
-                if j.freight.is_none()
-                    && j.carrying
-                    && crate::orun::crew::at_face(y.feet, j.target) =>
-            {
+            Step::Tap if j.carrying => {
+                let (edit, paid, kind) = match j.freight {
+                    None if crate::orun::crew::at_face(y.feet, j.target) => (
+                        Edit {
+                            pos: j.target,
+                            tile: Tile::Footing,
+                        },
+                        Snapshot { fill: 2, ..s },
+                        "brace",
+                    ),
+                    Some(f)
+                        if f.beam
+                            .is_some_and(|p| common::orun::crew::at_rack(y.feet, p)) =>
+                    {
+                        (
+                            Edit {
+                                pos: f.beam.unwrap(),
+                                tile: Tile::Beam,
+                            },
+                            with_boards(s),
+                            "beam",
+                        )
+                    },
+                    _ => return Ok(None),
+                };
                 if j.taps < TAPS {
                     j.taps += 1;
                 } else {
-                    let edit = Edit {
-                        pos: j.target,
-                        tile: Tile::Footing,
-                    };
-                    let (_, bill) =
-                        works::price(&mut tx, id, edit, Snapshot { fill: 2, ..s }, false, now)?;
-                    if bill != common::orun::work::Bill::new(-2, 0, 0, 0) {
+                    let (outcome, bill) = works::price(&mut tx, id, edit, paid, false, now)?;
+                    if bill != -edit.tile.cost() {
                         return Ok(None);
                     }
                     let rev = record_edit(
@@ -448,10 +512,18 @@ impl Ledger {
                         s.epoch,
                         s.revision,
                         "orun.002.install",
-                        &format!("brace:{}", j.id),
+                        &format!("{kind}:{}", j.id),
                     )?;
-                    settle(&mut tx, id, y, j, rev, true)?;
-                    works::record(&mut tx, id, edit, rev, bill, now, survey, Outcome::Founded)?;
+                    if j.freight.is_some() {
+                        freight::arrive(&mut tx, id, y, j, rev)?;
+                        j.freight.as_mut().unwrap().trips = 0;
+                        j.carrying = false;
+                        j.taps = 0;
+                    } else {
+                        settle(&mut tx, id, y, j, rev, true)?;
+                        completed = true;
+                    }
+                    works::record(&mut tx, id, edit, rev, bill, now, survey, outcome)?;
                     let k = edit.pos.xy().wpos_to_cpos();
                     tx.execute(
                         "INSERT INTO orun_chunks(campaign,x,y,revision) VALUES($1,$2,$3,$4)
@@ -459,7 +531,6 @@ impl Ledger {
                         &[id, &k.x, &k.y, &rev],
                     )?;
                     installed = Some(edit);
-                    completed = true;
                 }
             },
             _ => return Ok(None),
@@ -474,7 +545,7 @@ impl Ledger {
             return Err("test interrupted placement before commit".into());
         }
         tx.commit()?;
-        self.route_dirty |= installed.is_some() && j.freight.is_none();
+        self.route_dirty |= installed.is_some() && step == Step::Tap;
         Ok(Some((after, installed)))
     }
 }

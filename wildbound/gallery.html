@@ -32,9 +32,10 @@ footer{border-top:1px solid #517075;padding-top:14px}
 [data-field=voyage] nav small{grid-column:1/-1;color:#e7b979;letter-spacing:.14em;padding:7px 0}
 @media(min-width:921px){
   [data-field=voyage] figure{position:sticky;top:16px}
-  [data-field=voyage] nav{grid-template-columns:1fr 1fr;margin-block:8px}
-  [data-field=voyage] button{font-size:14px;padding:6px}
-  [data-field=voyage] p{font-size:15px;margin-bottom:10px}
+  [data-field=frame] h1{font-size:29px}
+  :is([data-field=frame],[data-field=voyage]) nav{grid-template-columns:1fr 1fr;margin-block:8px}
+  :is([data-field=frame],[data-field=voyage]) button{font-size:14px;padding:6px}
+  :is([data-field=frame],[data-field=voyage]) p{font-size:15px;margin-bottom:10px}
 }
 @media(max-width:920px){
   [data-field=voyage] nav{order:5}
@@ -89,6 +90,13 @@ if(nursery){
   document.querySelector('header small').textContent='ORUN  /  A · F  ·  NURSERY'
   document.querySelector('footer').textContent='PostgreSQL records supply the hatching and delivery poses. Voxygen replays them under fixed lighting without players, HUD or plant sprites.'
 }
+const frame=document.documentElement.dataset.field==='frame'
+if(frame){
+  document.title='Wildbound · From bench to beam'
+  document.querySelector('h1').textContent='From bench to beam'
+  document.querySelector('header small').textContent='ORUN  /  A  ·  TIMBER YARD'
+  document.querySelector('footer').textContent='The building views replay two local clients and their saved work in Voxygen. The four cargo studies use a fixed Foundry pose. Players and HUD are omitted.'
+}
 const crew=document.documentElement.dataset.field==='crew'
 if(crew){
   document.title='Wildbound · Wedgeknuckle at work'
@@ -126,6 +134,15 @@ const views=voyage?[
   ['Shellscript',null,'14-shell','','West blue post','On the first flood, put the chalk away and interact beside the violet marks. Shellscript dips its brush feet and sets off.'],
   ['Ink trail',null,'15-ink','','High-water line','Three strokes cross the open water in eight seconds. The banks carry quarter-metre marks. Go round the south loop or have a friend wait on the other bank.'],
   ['East pull',null,'16-reading','','East blue post','Read the line together or alone. Use the eastern pull to open the nursery sluice on this and later floods. The temporary tread leaves the ink lane clear.']
+]:frame?[
+  ['Mark the span',null,'01-plan','','Beam plan','Order boards at a bench. With chalk out, select Beam and press E on the side of a post. Blue arrows lead to the bench, amber to the outlined beam and green back to the flag.'],
+  ['Lift the pair',null,'02-boards','','Pickup','The bench has paid for one log. Wedgeknuckle lifts the two boards from the rack. The shared board count stays at zero.'],
+  ['Fit the beam','03-fitting','04-home','Second tap','Beam fitted','The post was removed during delivery. Work resumed once it was replaced. The final tap survived an interrupted save. Slide to see the fitted beam and the empty return walk.'],
+  ['Reach farther',null,'05-span','','Upper floor','The floor reaches two cells from the post. Remove the floor before reclaiming the beam. Each comes apart for its own boards.'],
+  ['Boards',null,'guide-002-boards','','Sawn timber','Two boards travel across the saddle under green lashings. The bundle moves to the marked cell when the tapping starts.'],
+  ['Charcoal',null,'guide-002-charcoal','','Charcoal','A matching pair of woven baskets holds the charcoal away from the harness.'],
+  ['Pipes',null,'guide-002-pipes','','Fired pipe','Look for cream collars and open bores on the two fired sections.'],
+  ['Copper',null,'guide-002-copper','','Copper blanks','Two cast blanks have sloping edges and a small turquoise seal.']
 ]:crew?[
   ['Call the crew',null,'01-pile','','A · Orchard site','Select Dig with the chalk, aim at a clear patch in the orchard and interact. Wedgeknuckle waits at the stockpile by the blue flag.'],
   ['Pickup','02-order','03-load','Two soil bags reserved','Haul begins','The visitor selects a footing and targets clear ground across the boundary. The order reserves two bags. Wedgeknuckle takes them at pickup.'],

@@ -579,7 +579,8 @@ pub(super) fn work_card(
     let station = site.and_then(|s| Product::select(tile, s));
     let order = station.and_then(|_| time?.1.order);
     let dispatch = room.yard.and_then(|y| y.job).filter(|j| j.freight.is_some());
-    let assigned = dispatch.filter(|j| preview.is_some_and(|(e, _)| e.pos == j.target));
+    let assigned = dispatch.filter(|j| j.freight.is_some_and(|f| f.trips > 0)
+        && preview.is_some_and(|(e, _)| e.pos == j.target));
     let can_send = free.is_some() && order.is_some() && room.yard.is_some_and(|y| {
         y.job.is_none() && preview.is_some_and(|(e, result)| y.contains(e.pos)
             && matches!(result, Ok(()) | Err(Outcome::OrderActive)))
@@ -637,6 +638,7 @@ pub(super) fn work_card(
         Tile::SplitBlock => "orun-join-splitblock",
         Tile::Twister => "orun-join-twister",
         Tile::Post => "orun-join-post",
+        Tile::Beam => "orun-frame-tool",
         Tile::Panel => "orun-join-panel",
         Tile::Bench => "orun-join-bench",
         Tile::Stair => "orun-join-stair",
@@ -646,7 +648,7 @@ pub(super) fn work_card(
         _ if tile == Tile::Valve => "orun-copper-stock",
         _ if tile == Tile::Gutter => "orun-fire-wood",
         _ if matches!(tile, Tile::Kiln | Tile::Sleeve) => "orun-fire-pottery",
-        _ if tile.recipe().is_some() || matches!(tile, Tile::Post | Tile::Floor | Tile::Stair | Tile::Panel) => "orun-join-stock",
+        _ if tile.recipe().is_some() || matches!(tile, Tile::Post | Tile::Beam | Tile::Floor | Tile::Stair | Tile::Panel) => "orun-join-stock",
         (None, None) => "orun-mason-raw",
         (_, None) => "orun-mason-stock",
         _ => "orun-chalk-stock",
@@ -665,6 +667,8 @@ pub(super) fn work_card(
     });
     let target = match preview {
         None => i18n.get_msg("orun-chalk-aim").to_string(),
+        Some((_, Err(Outcome::NeedBoards))) if tile == Tile::Beam && crew_hint == "orun-frame-send" =>
+            i18n.get_msg("orun-frame-short").to_string(),
         Some((_, Err(Outcome::HostOnly))) if workshop.is_some() => {
             i18n.get_msg(if tile == Tile::Deck || tile.saw() {
                 "orun-mason-public-timber"
@@ -772,9 +776,13 @@ pub(super) fn work_card(
         use common::orun::crew::Pause;
         let p = local(y.source.xy());
         let dst = local(y.job.map_or(y.feet, |j| j.target).xy());
+        let cargo = dispatch.and_then(|j| j.freight);
+        let frame = cargo.and_then(|f| f.beam).map(|b| local(b.xy()));
         let status = match y.job {
             Some(j) => match j.pause {
                 Some(Pause::Rack) => "orun-haul-wait",
+                Some(Pause::Bearing) if frame.is_some() => "orun-frame-post",
+                Some(Pause::Obstacle) if frame.is_some() => "orun-frame-path",
                 Some(Pause::Obstacle) if j.freight.is_some() => "orun-haul-obstacle",
                 Some(Pause::Occupied) if j.freight.is_some() => "orun-haul-occupied",
                 Some(Pause::Unloaded) => "orun-crew-unloaded",
@@ -784,6 +792,9 @@ pub(super) fn work_card(
                 Some(Pause::StoreFull) => "orun-crew-held",
                 Some(Pause::NoExit) => "orun-chalk-exit",
                 Some(Pause::Bearing) => "orun-chalk-bearing",
+                None if cargo.is_some_and(|f| f.trips == 0) => "orun-frame-home",
+                None if frame.is_some() && j.taps > 0 => "orun-frame-tap",
+                None if frame.is_some() && j.carrying => "orun-frame-load",
                 None if j.freight.is_some() && j.carrying => "orun-haul-back",
                 None if j.freight.is_some() => "orun-haul-out",
                 None if !j.carrying => "orun-crew-fetch",
@@ -793,7 +804,6 @@ pub(super) fn work_card(
             None if y.grant.is_some() => "orun-crew-allowance",
             None => "orun-crew-ready",
         };
-        let cargo = dispatch.and_then(|j| j.freight);
         let item = cargo.map(|f| i18n.get_msg(match f.product {
             Product::Boards => "orun-haul-boards",
             Product::Charcoal => "orun-haul-charcoal",
@@ -803,6 +813,7 @@ pub(super) fn work_card(
         let args = i18n::fluent_args! {
             "x" => p.x, "y" => p.y, "east" => dst.x, "south" => dst.y,
             "item" => item.as_ref(),
+            "bx" => frame.unwrap_or(dst).x, "by" => frame.unwrap_or(dst).y,
             "loads" => i32::from(cargo.map_or(0, |f| f.trips)),
             "taps" => i32::from(y.job.map_or(0, |j|j.taps)),
             "foot" => i32::from(y.grant.is_some_and(|g|g.footing)),

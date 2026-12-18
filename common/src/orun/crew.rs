@@ -22,6 +22,7 @@ pub enum Order {
     Pack,
     Supply { rack: Vec3<i32>, product: Product },
     Receive { job: Uuid, cursor: u32 },
+    Frame { rack: Vec3<i32>, beam: Vec3<i32> },
 }
 
 impl Order {
@@ -37,8 +38,14 @@ impl Order {
             Self::Pack => 6,
             Self::Supply { .. } => 7,
             Self::Receive { .. } => 8,
+            Self::Frame { .. } => 9,
         }]);
         match self {
+            Self::Frame { rack, beam } => {
+                for v in rack.into_array().into_iter().chain(beam.into_array()) {
+                    hash.update(v.to_le_bytes());
+                }
+            },
             Self::Receive { job, cursor } => {
                 hash.update(job.as_bytes());
                 hash.update(cursor.to_le_bytes());
@@ -85,6 +92,10 @@ pub struct Freight {
     pub product: Product,
     /// Includes the current trip. Each trip carries one pair.
     pub trips: u8,
+    /// A single pair goes straight into this beam. Zero trips means walking
+    /// home.
+    #[serde(default)]
+    pub beam: Option<Vec3<i32>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -107,7 +118,10 @@ impl Haul {
     // A receipt belongs to the exact step the keeper could reach.
     pub fn recall(self) -> Order {
         if self.freight.is_some() && self.carrying {
-            Order::Receive { job: self.id, cursor: self.cursor }
+            Order::Receive {
+                job: self.id,
+                cursor: self.cursor,
+            }
         } else {
             Order::Cancel
         }
@@ -148,8 +162,12 @@ impl Yard {
         work::occupied(p, centre(self.feet))
             || work::occupied(p, centre(self.source))
             || self.job.is_some_and(|j| {
-                j.pause != Some(Pause::StoreFull)
-                    && (p == j.target || p == j.target - Vec3::unit_z())
+                if j.pause == Some(Pause::StoreFull) || j.freight.is_some_and(|f| f.trips == 0) {
+                    return false;
+                }
+                p == j.target
+                    || p == j.target - Vec3::unit_z()
+                    || j.freight.and_then(|f| f.beam) == Some(p)
             })
     }
 
@@ -170,13 +188,22 @@ impl Yard {
                     && match j.freight {
                         None => j.pause != Some(Pause::Rack),
                         Some(f) => {
-                            j.taps == 0
-                                && (1..=2).contains(&f.trips)
-                                && !matches!(
-                                    j.pause,
-                                    Some(Pause::StoreFull | Pause::NoExit | Pause::Bearing)
-                                )
+                            j.pause != Some(Pause::StoreFull)
                                 && !(j.carrying && j.pause == Some(Pause::Rack))
+                                && match f.beam {
+                                    None => j.taps == 0 && (1..=2).contains(&f.trips),
+                                    Some(p) => {
+                                        self.contains(p)
+                                            && !work::reserved(p)
+                                            && p != j.target
+                                            && p != self.source
+                                            && f.product == Product::Boards
+                                            && (f.trips == 1
+                                                || (f.trips == 0
+                                                    && !j.carrying
+                                                    && j.pause != Some(Pause::Rack)))
+                                    },
+                                }
                         },
                     }
             })

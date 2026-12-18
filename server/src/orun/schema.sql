@@ -274,6 +274,7 @@ ALTER TABLE orun_work ADD CONSTRAINT orun_work_bill CHECK (
     AND COALESCE((bill->>'brick')::bigint,0)=brick_delta
     AND COALESCE((bill->>'shingle')::bigint,0)=shingle_delta
     AND (tile BETWEEN 9 AND 22
+        OR (tile=23 AND recipe IS NOT DISTINCT FROM 'beam.v1' AND bill='{"board":-2}'::jsonb)
         OR (tile=0 AND bill ?| ARRAY['board','clay','gutter','sleeve'])
         OR (tile=4 AND recipe IS NOT DISTINCT FROM 'clay.v1' AND bill='{"fill":-2,"clay":2}'::jsonb)
         OR (tile,fill_delta,log_delta,brick_delta,shingle_delta) IN (

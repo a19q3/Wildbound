@@ -114,6 +114,7 @@ pub struct Scene {
     terrain: Terrain<TerrainChunk>,
     pub debug: Debug,
     freight: freight::Chalk,
+    frame_preview: bool,
     pub lod: Lod,
     loaded_distance: f32,
     /// x coordinate is sea level (minimum height for any land chunk), and y
@@ -379,6 +380,7 @@ impl Scene {
             terrain,
             debug: Debug::new(),
             freight: freight::Chalk::default(),
+            frame_preview: false,
             lod,
             loaded_distance: 0.0,
             map_bounds: Vec2::new(
@@ -468,6 +470,7 @@ impl Scene {
     pub fn set_work_target(&mut self, target: Option<(common::orun::work::Edit, bool)>) {
         self.tank_turn = None;
         self.select_pos = target.map(|(edit, _)| edit.pos);
+        self.frame_preview = target.is_some_and(|(edit, _)| edit.tile == common::orun::work::Tile::Beam);
         self.work_mode = target.map(|(edit, allowed)|
             (edit.tile != common::orun::work::Tile::Cut, allowed));
     }
@@ -1167,7 +1170,7 @@ impl Scene {
         self.tether_mgr.maintain(renderer, client, focus_pos);
 
         let aim = self.select_pos.filter(|_| self.work_mode.is_some() && self.tank_turn.is_none());
-        self.freight.update(&mut self.debug, scene_data, aim);
+        self.freight.update(&mut self.debug, scene_data, aim, self.frame_preview);
         self.debug.maintain(renderer);
 
         // Maintain the terrain.

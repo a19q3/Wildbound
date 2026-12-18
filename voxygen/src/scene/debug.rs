@@ -52,10 +52,18 @@ fn box_along_line(
     color: [f32; 4],
     mesh: &mut Mesh<DebugVertex>,
 ) {
-    // dx is along b-a
-    // dz is along b-d
-    let dx = -Vec3::unit_z().cross(line.end - line.start).normalized();
-    let dz = dx.cross(line.end - line.start).normalized();
+    let along = line.end - line.start;
+    if along == Vec3::zero() {
+        return;
+    }
+    // A vertical chalk edge is parallel to world up. Choose a horizontal
+    // axis explicitly so its cross section and normals remain finite.
+    let dx = if along.x == 0. && along.y == 0. {
+        Vec3::unit_x()
+    } else {
+        -Vec3::unit_z().cross(along).normalized()
+    };
+    let dz = dx.cross(along).normalized();
     let w = width / 2.0;
     let h = height / 2.0;
     let LineSegment3 { start: q, end: r } = line;
@@ -84,6 +92,19 @@ fn box_along_line(
     mesh.push_quad(quad(b, d, h, f));
     mesh.push_quad(quad(e, f, h, g));
     mesh.push_quad(quad(d, c, g, h));
+}
+
+#[test]
+fn chalk_edges_have_finite_cross_sections_on_all_axes() {
+    let start = Vec3::new(1147.0, 1153.0, 165.0);
+    for axis in [Vec3::unit_x(), Vec3::unit_y(), Vec3::unit_z(), -Vec3::unit_z()] {
+        let mesh = DebugShape::Line([start, start + axis], 0.053).mesh();
+        assert!(mesh.len() > 0);
+        for v in mesh.iter() {
+            assert!(v.pos.into_iter().chain(v.normal).all(f32::is_finite));
+        }
+    }
+    assert_eq!(DebugShape::Line([start, start], 0.053).mesh().len(), 0);
 }
 
 impl DebugShape {

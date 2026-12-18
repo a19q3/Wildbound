@@ -37,6 +37,7 @@ pub enum Tile {
     Sleeve = 20,
     Valve = 21,
     ShutValve = 22,
+    Beam = 23,
 }
 
 impl Tile {
@@ -59,7 +60,8 @@ impl Tile {
             Self::ReedBed => Self::SplitBlock,
             Self::SplitBlock if stores.joinery.reeds.is_some() => Self::Twister,
             Self::SplitBlock | Self::Twister if stores.joinery.boards.is_some() => Self::Post,
-            Self::Post => Self::Stair,
+            Self::Post => Self::Beam,
+            Self::Beam => Self::Stair,
             Self::Stair => Self::Floor,
             Self::Floor if stores.joinery.cord.is_some() => Self::Panel,
             Self::Panel => Self::Bench,
@@ -83,6 +85,7 @@ impl Tile {
             Self::ReedBed => Block::new(K::Wood, Rgb::new(159, 170, 70)),
             Self::SplitBlock => Block::new(K::Wood, Rgb::new(112, 69, 39)),
             Self::Twister => Block::new(K::Wood, Rgb::new(191, 154, 94)),
+            Self::Beam => Block::new(K::Wood, Rgb::new(105, 54, 27)),
             Self::Post => Block::new(K::Wood, Rgb::new(134, 80, 40)),
             Self::Panel => Block::new(K::Wood, Rgb::new(204, 162, 80)),
             Self::Bench => Block::new(K::Wood, Rgb::new(145, 84, 50)),
@@ -129,6 +132,10 @@ impl Tile {
                 Bill::new(1, 0, 0, 0)
             },
             Self::Footing | Self::Press => Bill::new(2, 0, 0, 0),
+            Self::Beam => Bill {
+                boards: 2,
+                ..Bill::default()
+            },
             Self::Post | Self::Stair | Self::Floor => Bill {
                 boards: 1,
                 ..Bill::default()
@@ -409,12 +416,17 @@ impl Edit {
                 Some(v) != removed && installed(v).is_some_and(|t| choices.contains(&t))
             };
             match tile {
-                Panel => has(q - up, &[Post]) || neighbours(q - up).any(|v| has(v, &[Post])),
+                // Only a post can carry a beam. Two unsupported beams can
+                // never validate one another when a column is removed.
+                Beam => has(q - up, &[Post]) || neighbours(q).any(|v| has(v, &[Post])),
+                Panel => has(q - up, &[Post, Beam])
+                    || neighbours(q - up).any(|v| has(v, &[Post, Beam])),
                 Stair => {
                     has(q - up, &[Footing, Deck, Post])
                         || neighbours(q - up).any(|v| has(v, &[Stair, Deck, Footing]))
                 },
-                Floor => has(q - up, &[Post]) || neighbours(q).any(|v| has(v, &[Post, Stair])),
+                Floor => has(q - up, &[Post, Beam])
+                    || neighbours(q).any(|v| has(v, &[Post, Beam, Stair])),
                 _ => true,
             }
         };
@@ -505,7 +517,7 @@ impl Edit {
                 {
                     return Err(Outcome::NeedPost);
                 },
-                Panel | Floor if !supported(p, self.tile, None) => return Err(Outcome::NeedPost),
+                Beam | Panel | Floor if !supported(p, self.tile, None) => return Err(Outcome::NeedPost),
                 Stair if !supported(p, Stair, None) => return Err(Outcome::NeedStair),
                 Cut => unreachable!(),
                 _ => Outcome::Built,
@@ -738,6 +750,27 @@ mod tests {
     use super::*;
     use Tile::*;
     use std::collections::HashMap;
+
+    #[test]
+    fn a_beam_extends_a_floor_by_one_cell_but_cannot_support_another_beam() {
+        let post = Vec3::<i32>::zero();
+        let beam = post + Vec3::unit_x();
+        let edge = beam + Vec3::unit_x();
+        let mut built = HashMap::from([(post, Post)]);
+        let quote = |built: &HashMap<_, _>, pos, tile| {
+            Edit { pos, tile }.quote(Beam.cost(), None, |q| built.get(&q).copied())
+        };
+        assert_eq!(quote(&built, edge, Floor), Err(Outcome::NeedPost));
+        assert_eq!(quote(&built, beam, Beam).unwrap().1, -orders::Product::Boards.pair());
+        built.insert(beam, Beam);
+        assert_eq!(quote(&built, edge, Beam), Err(Outcome::NeedPost));
+        assert_eq!(quote(&built, post, Cut), Err(Outcome::Bearing));
+        assert!(quote(&built, edge, Floor).is_ok());
+        built.insert(edge, Floor);
+        assert_eq!(quote(&built, beam, Cut), Err(Outcome::Bearing));
+        built.remove(&edge);
+        assert_eq!(quote(&built, beam, Cut).unwrap().1, Beam.cost());
+    }
 
     #[test]
     fn a_lintel_needs_two_piers_and_eaves_stop_after_one_cell() {

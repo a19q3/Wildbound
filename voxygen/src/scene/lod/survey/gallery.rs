@@ -524,16 +524,54 @@ fn photograph_nursery() {
     study(dir, world::orun_nursery::bench_key(), anchor, &views, Subjects { animals: &frames, ..Default::default() });
 }
 
-type FreightTrace = (Vec<common::orun::Snapshot>, Vec<common::orun::work::Edit>);
+type FreightTrace = Vec<(common::orun::Snapshot, Vec<common::orun::work::Edit>)>;
+
+#[test]
+#[ignore = "requires Vulkan and the cross-chunk framing trace"]
+fn photograph_frame() {
+    use common::orun::{crew::centre, work::Tile};
+    let dir = std::path::PathBuf::from(std::env::var_os("ORUN_FRAME_DIR").unwrap());
+    let trace: FreightTrace =
+        ron::from_str(&fs::read_to_string(dir.join("frame.ron")).unwrap()).unwrap();
+    assert_eq!(trace.len(), 5);
+    let yard = |i: usize| trace[i].0.yard.unwrap();
+    let job = |i| yard(i).job.unwrap();
+    let beam = job(0).freight.unwrap().beam.unwrap();
+    let flag = yard(0).source;
+    let focus = flag.as_::<f32>();
+    let timber = centre(beam) - focus + Vec3::unit_z() * 0.5;
+    assert!(!job(0).carrying && job(1).carrying);
+    assert_eq!(job(2).taps, 2);
+    assert_eq!(job(3).freight.unwrap().trips, 0);
+    assert!(yard(4).job.is_none() && yard(4).feet == flag);
+    for (i, (_, edits)) in trace.iter().enumerate() {
+        assert_eq!(edits.iter().any(|e| e.pos == beam && e.tile == Tile::Beam), i >= 3);
+    }
+    let views = ["01-plan", "02-boards", "03-fitting", "04-home", "05-span"]
+        .into_iter().enumerate().map(|(i, name)| {
+            let feet = centre(yard(i).feet) - focus;
+            let (eye, look) = match i {
+                1 => (feet + Vec3::new(-2.8, 2.6, 2.7), feet + Vec3::unit_z() * 0.62),
+                2 | 3 => (timber + Vec3::new(-3.2, -3.6, 2.4),
+                          (timber + feet + Vec3::unit_z() * 0.66) * 0.5),
+                4 => (timber + Vec3::new(-2.7, 4.8, 1.8), timber - Vec3::unit_z() * 0.45),
+                _ => (Vec3::new(-2.2, -5.6, 7.8), Vec3::new(2., -1., 0.64)),
+            };
+            (name, 0, false, eye, look, None)
+        }).collect::<Vec<_>>();
+    study(&dir, flag.xy().wpos_to_cpos(), focus, &views, Subjects {
+        freight: Some(&trace),
+        ..Default::default()
+    });
+}
 
 #[test]
 #[ignore = "requires Vulkan and the two-peer freight trace"]
 fn photograph_freight() {
     use common::orun::crew::{Pause, centre};
     let dir = std::path::PathBuf::from(std::env::var_os("ORUN_FREIGHT_DIR").unwrap());
-    let trace: FreightTrace =
+    let (frames, edits): (Vec<common::orun::Snapshot>, Vec<common::orun::work::Edit>) =
         ron::from_str(&fs::read_to_string(dir.join("freight.ron")).unwrap()).unwrap();
-    let frames = &trace.0;
     let job = |i: usize| frames[i].yard.unwrap().job.unwrap();
     assert_eq!(frames.len(), 5);
     assert!(!job(0).carrying && job(1).carrying);
@@ -571,6 +609,7 @@ fn photograph_freight() {
         (name, 0, false, eye, look, None)
     })
     .collect::<Vec<_>>();
+    let trace = frames.into_iter().map(|s| (s, edits.clone())).collect();
     study(&dir, flag.xy().wpos_to_cpos(), focus, &views, Subjects {
         freight: Some(&trace),
         ..Default::default()
@@ -1326,28 +1365,33 @@ fn study(
         }
         let mut builder = crate::scene::dewgullet::Builder::default();
         let mut marks = crate::scene::Debug::new();
-        if let Some((samples, edits)) = freight {
+        if let Some(samples) = freight {
             use common::orun::crew::{Ground, Pause, centre};
+            let (state, edits) = &samples[i];
             for e in edits {
                 grid.set(e.pos, e.tile.block()).unwrap();
             }
-            let y = samples[i].yard.unwrap();
-            let j = y.job.unwrap();
-            let actors = (j.pause == Some(Pause::Occupied)).then(|| centre(y.source));
-            let ground = Ground {
-                grid: &grid,
-                actors: actors.as_slice(),
-            };
-            let mut chalk = crate::scene::freight::Chalk::default();
-            let trail = chalk.trace(y, j.target, j.carrying, ground);
-            if i == 2 {
-                assert_eq!(trail, Err(y.source));
-            } else {
-                assert!(trail.is_ok());
+            let y = state.yard.unwrap();
+            if let Some(j) = y.job {
+                let actors = (j.pause == Some(Pause::Occupied)).then(|| centre(y.source));
+                let ground = Ground { grid: &grid, actors: actors.as_slice() };
+                let mut chalk = crate::scene::freight::Chalk::default();
+                let route = chalk.trace(y, j.target, j.carrying, j.freight.unwrap().beam, ground);
+                if actors.is_some() {
+                    assert_eq!(route.trail, Err(y.source));
+                } else {
+                    assert!(route.trail.is_ok());
+                }
+                chalk.draw(&mut marks, Some(route));
+                marks.maintain(r);
+                if j.taps > 0 {
+                    let mut previous = y;
+                    previous.job.as_mut().unwrap().taps -= 1;
+                    builder.update(r, Some(previous), 1.66);
+                }
             }
-            chalk.draw(&mut marks, Some((y.source, j.target, trail)));
-            marks.maintain(r);
             builder.update(r, Some(y), 1.67);
+            builder.update(r, Some(y), 1.85);
             r.update_consts(&mut data.shadows, &[Shadow::new(centre(y.feet), 1.1)]);
             shadows = 1;
         }

@@ -176,6 +176,20 @@ The rack is reserved during the job. To end a delivery, aim at the ground in Dig
 
 Run `./wildbound/play freight` with a disposable `ORUN_TEST_DATABASE` to exercise the cross-chunk kiln route with two peers. The test seals the way home, blocks the flag, restarts in transit, interrupts a delivery before commit and retries a handoff. Voxygen replays five snapshots through Vulkan in `target/orun-evidence/orun/freight`.
 
+## Extend a timber span
+
+A post carries a floor one cell to the side. A beam between the two lets you reach one cell farther. Use the chalk after splitting your first boards. Select **Beam** after **Post** and aim at a post's side or top. Primary fits the beam for two boards. A second beam needs its own post. Floors can sit on a beam or alongside it. A roof panel can sit above the beam or project one cell beyond it.
+
+For a direct delivery, try this small bay near the orchard.
+
+1. Pitch a [supply pile](#haul-to-the-flag) at east 121, south 382. Build a bench at 124/385 and use **E** on it to [order two boards](#workshop-orders). The order can wait for its log.
+2. Stack two posts at 124/382. Aim at the west face of the upper post with **Beam** selected. The outlined cell at 123/382 is the proposed span. Press **E** to dispatch Wedgeknuckle. Only the owner dispatches the worker. Leave a dry approach to the side of the span, level with the beam or one step lower. For a taller bay build a raised working platform first.
+3. Follow the blue arrows to the bench, amber arrows to the work face and green arrows back to the pile. The preview prefers reachable benches, then ready boards, a shorter complete walk and finally world coordinates. If the route is blocked, clear the marked lane. Replace a missing support before the next tap.
+4. Wedgeknuckle lifts one pair even from a full rack. The two boards stay on the animal until the third tap settles. No spare boards are needed. The bench is available again during the return walk. Before installation, use the same recall and handoff controls as a [delivery to the flag](#haul-to-the-flag). Stopping the empty return leaves the beam intact.
+5. Fit a floor at 122/382 at beam height for one more board. To move the bay, remove the floor first, then the beam, then the column. Salvaging an intact beam returns two boards. A supported floor prevents removing its last bearing.
+
+Run `./wildbound/play frame` with a disposable `ORUN_TEST_DATABASE`. Two peers start with an unfunded bench and empty board stock at dispatch. They lose a support in transit, interrupt the installation before commit, resume after a second restart and retry salvage. Open `target/orun-evidence/orun/frame/index.html` to compare the fitting with the saved beam from the same viewpoint. Five Vulkan views use the recorded terrain and worker snapshots. Four separate Foundry studies show the boards, charcoal, fired pipe and copper loads.
+
 ## Portable cistern
 
 The host can build one lined cistern before bonding with Dewgullet. The starter elbow fits either the tank or the fixed trough at A. If it is in use, empty and pack that trough or [make a second elbow](#copper-and-isolation-valves). The wild colony's plate tank has a separate water supply.
@@ -262,9 +276,9 @@ The first two runs keep the crossing loaded. The first resolves every carrier ti
 
 The Spring Cut silt ridge loads from the room joint. Builds `2d40154dbd` through `29fc6958cf` included the ridge overlay code in the terrain digest. Protocol 25 clients and servers on current main read both version 6 save identifiers, including pending actions. A restored room keeps its recorded identifier for existing voyages. Peers still compare the exact advertised package and protocol on login.
 
-Room protocol 46 carries delivery jobs and handoffs. Protocol 45 introduced workshop orders and rack contents. Existing manual batches keep their clocks and have no order. Protocol 44 introduced copper stocks and valve states. Use matching client and server builds. The copper survey colours six existing rock cells. It preserves the version 6 campaign identity, pending actions and the recorded origins of existing voyages. Older galleries start with no copper extracted. An open cell must be backfilled before its first ore extraction.
+Room protocol 47 carries timber beams and direct installation jobs. Protocol 46 introduced delivery jobs and handoffs. Protocol 45 introduced workshop orders and rack contents. Existing manual batches keep their clocks and have no order. Protocol 44 introduced copper stocks and valve states. Use matching client and server builds. The copper survey colours six existing rock cells. It preserves the version 6 campaign identity, pending actions and the recorded origins of existing voyages. Older galleries start with no copper extracted. An open cell must be backfilled before its first ore extraction.
 
-Room protocol 46 retains the verification plan introduced in version 13. The server sends it on entry and after ledger recovery. For the version 6 map it covers 59 sets of cells in 19 chunks and takes 9,082 bytes before transport compression. Each settlement snapshot selects the expected SHA-256 digest for each set. These chunks use lossless terrain encoding so the client can check paint as well as collision. All changes still arrive through native block or chunk messages.
+Room protocol 47 retains the verification plan introduced in version 13. The server sends it on entry and after ledger recovery. For the version 6 map it covers 59 sets of cells in 19 chunks and takes 9,082 bytes before transport compression. Each settlement snapshot selects the expected SHA-256 digest for each set. These chunks use lossless terrain encoding so the client can check paint as well as collision. All changes still arrive through native block or chunk messages.
 
 A free edit adds a separate record for a four-cell-high band of its chunk. The latest material at each changed coordinate, including empty air, is checked against the native terrain. The room restores these cells after generation and terrain persistence, and advances visible revisions after loaded collision agrees. The campaign ledger stores signed soil and timber changes with each operation. Opening an older version 6 save starts with zero soil and no free edits.
 

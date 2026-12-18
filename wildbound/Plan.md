@@ -104,13 +104,13 @@ Follow the construction and working settlement sections of the architecture, §1
 | Hand work · available | Exposed ground, soil and the orchard log | Cut a path, pack a bank, lay a footing or restore a crossing. |
 | Earthworks · available | A footing and two more loads of soil | [Press bricks and split tiles](Orun.md#from-spoil-to-a-covered-opening). Build piers, bridge a gap and project eaves. Reuse a machine pad to keep timber free. |
 | Joinery · available | A managed coppice, reeds and temporary hand tools | [Build a roofed landing](Orun.md#a-roofed-landing-from-six-logs), split wood faster under cover and climb supported treads to a second floor. |
-| Framing · planned | Wood joints and beams | Span wider rooms and relocate supported sections. |
+| Framing · available | Two boards and a post | [Extend an upper floor or roof by one cell](Orun.md#extend-a-timber-span). A keeper can fit the beam by hand or mark the span for direct delivery and installation from a bench. Section relocation remains open. |
 | Gravity and firing · available | Bench, pressed clay, a vented kiln and the cistern can | [Route water across a drop](Orun.md#gravity-and-fired-pipe), recover gutters and fire a sealed return line. |
 | Workshop orders · available | A bench or kiln, even before supplies arrive | [Make two or keep four on the rack](Orun.md#workshop-orders). Collect finished pieces, stop a repeat order and finish the paid batch. |
 | Workshop deliveries · available | One work flag and a nearby station with an order | [Dispatch Wedgeknuckle](Orun.md#haul-to-the-flag) for one or two trips. Mark both directions with chalk, keep the lane open and take a stranded load by hand. |
 | Copper · available | Green seams at Spring Cut, charcoal and a vented kiln | [Bend a second elbow or isolate a branch](Orun.md#copper-and-isolation-valves). Share a pouch across a raised tank and the fixed trough. |
 | Building services · planned | Shelter, heat and measured flow | Add cross ventilation, weatherproofing, heat and power connections. |
-| Crew production · planned | Linked bins, accessible paths and explicit work grants | Reserve stock, assign companion deliveries and expose a stopped job at the broken link. |
+| Crew production · in progress | Work flag, ordered bench and a reachable support | One reserved pair, a visible working face and an empty return walk. Linked bins, worker shifts and delegation across sites remain open. |
 | Shared plans · planned | A surveyed plot and a working assembly | Preview a copy, fund it from new stock and relocate it with recoverable salvage. |
 
 ## Implementation order

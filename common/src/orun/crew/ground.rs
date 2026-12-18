@@ -17,6 +17,7 @@ pub fn at_rack(p: Cell, rack: Cell) -> bool {
 pub struct Trail {
     pub approach: Vec<Cell>,
     pub loaded: Vec<Cell>,
+    pub home: Vec<Cell>,
 }
 
 pub struct Ground<'a> {
@@ -98,6 +99,47 @@ impl Ground<'_> {
         Some(route.get(1).copied().unwrap_or(y.feet))
     }
 
+    // Keep the beam column clear on every leg, even before construction.
+    // This keeps the selected working face connected to the flag after the
+    // final tap. Live occupancy and support are rechecked by the room.
+    pub fn frame(
+        &self,
+        y: Yard,
+        rack: Cell,
+        beam: Cell,
+        carrying: bool,
+        returning: bool,
+    ) -> Option<Trail> {
+        let avoid = |q: Cell| q.xy() == rack.xy() || q.xy() == beam.xy();
+        if avoid(y.feet) || self.taken(y.feet) {
+            return None;
+        }
+        let approach = if carrying || returning {
+            vec![y.feet]
+        } else {
+            self.find(y, |p| at_rack(p, rack), avoid)?
+        };
+        let pickup = *approach.last()?;
+        let loaded = if returning {
+            vec![pickup]
+        } else {
+            self.find(Yard { feet: pickup, ..y }, |p| at_rack(p, beam), avoid)?
+        };
+        let home = self.find(
+            Yard {
+                feet: *loaded.last()?,
+                ..y
+            },
+            |p| p == y.source,
+            avoid,
+        )?;
+        Some(Trail {
+            approach,
+            loaded,
+            home,
+        })
+    }
+
     // Never use the hot work surface as a tread. The same two-cell clearance
     // applies to the empty and loaded animal. Every edge is reversible.
     pub fn delivery(&self, y: Yard, rack: Cell, carrying: bool) -> Option<Trail> {
@@ -109,6 +151,10 @@ impl Ground<'_> {
         };
         let face = *approach.last()?;
         let loaded = self.find(Yard { feet: face, ..y }, |q| q == y.source, avoid)?;
-        Some(Trail { approach, loaded })
+        Some(Trail {
+            approach,
+            loaded,
+            home: Vec::new(),
+        })
     }
 }

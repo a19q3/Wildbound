@@ -33,7 +33,7 @@ impl Stage {
         let facing: Vec3<i32> = match angle {
             "front" | "work" => Vec3::unit_x(),
             "side" => Vec3::unit_y(),
-            "back" => -Vec3::unit_x(),
+            "back" | "boards" | "charcoal" | "pipes" | "copper" => -Vec3::unit_x(),
             _ => unreachable!(),
         };
         let yaw = (-(facing.x as f32)).atan2(facing.y as f32);
@@ -54,12 +54,20 @@ impl Stage {
                 &*carrier
             },
             "002" => {
+                use common::orun::work::orders::Product;
+                let product = match angle {
+                    "boards" => Some(Product::Boards),
+                    "charcoal" => Some(Product::Charcoal),
+                    "pipes" => Some(Product::Sleeves),
+                    "copper" => Some(Product::Copper),
+                    _ => None,
+                };
                 let mut yard = Yard {
                     source: feet + facing * 4,
                     worker: Uuid::nil(),
                     feet,
                     grant: None,
-                    job: work.then_some(Haul {
+                    job: (work || product.is_some()).then_some(Haul {
                         id: Uuid::nil(),
                         actor: Uuid::nil(),
                         target: feet + facing,
@@ -67,13 +75,13 @@ impl Stage {
                         route_revision: 1,
                         cursor: 1,
                         carrying: true,
-                        taps: 1,
-                        freight: None,
+                        taps: u8::from(work),
+                        freight: product.map(|product| crew::Freight { product, trips: 1, beam: None }),
                         pause: None,
                     }),
                 };
                 self.builder.update(r, Some(yard), 1.66);
-                if let Some(job) = &mut yard.job {
+                if let Some(job) = &mut yard.job && work {
                     job.taps += 1;
                     self.builder.update(r, Some(yard), 1.67);
                 }
@@ -109,6 +117,17 @@ impl Stage {
         };
         (figure, pos)
     }
+}
+
+#[test]
+#[ignore = "requires Vulkan and ORUN_FRAME_DIR"]
+fn photograph_cargo() {
+    let dir = std::path::PathBuf::from(std::env::var_os("ORUN_FRAME_DIR").unwrap());
+    let focus = mark().as_::<f32>();
+    let look = Vec3::new(0.5, 0.5, 0.79);
+    let views = ["guide-002-boards", "guide-002-charcoal", "guide-002-pipes", "guide-002-copper"]
+        .map(|name| (name, 0, false, look + Vec3::new(1.9, -1.35, 1.05), look, None));
+    capture(&dir, gallery::key(), focus, &views);
 }
 
 #[test]

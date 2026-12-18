@@ -32,6 +32,30 @@ impl Client {
         }
     }
 
+    // Compare complete walks against static collision. A passing keeper can
+    // pause the chosen job, but does not change which rack the chalk names.
+    pub fn frame_order(&self, edit: Edit) -> Option<Order> {
+        use common::orun::{Outcome, crew::Ground};
+        let room = self.orun?;
+        let yard = room.yard?;
+        let beam = edit.pos;
+        if !self.orun_is_host || edit.tile != Tile::Beam || !yard.contains(beam)
+            || yard.job.is_some() || !matches!(self.work_preview(edit), Ok(()) | Err(Outcome::NeedBoards))
+        {
+            return None;
+        }
+        let grid = self.state().terrain();
+        let ground = Ground { grid: &grid, actors: &[] };
+        self.orun_sync.board_racks(yard)
+            .filter(|(p, _)| !room.tank.is_some_and(|t| t.plan.holds(*p)))
+            .min_by_key(|&(rack, ready)| {
+                let steps = ground.frame(yard, rack, beam, false, false)
+                    .map(|t| t.approach.len() + t.loaded.len() + t.home.len());
+                (steps.is_none(), !ready, steps, rack.into_array())
+            })
+            .map(|(rack, _)| Order::Frame { rack, beam })
+    }
+
     /// Interact operates the pile. Primary always keeps the hand tool.
     pub fn crew_control(&self, tile: Tile, edit: Option<Edit>) -> (&'static str, Option<Order>) {
         let host = self.orun_is_host;
@@ -62,7 +86,9 @@ impl Client {
                 return ("orun-crew-return", Some(Order::Cancel));
             }
             if host && j.freight.is_some() {
-                let hint = if j.carrying { "orun-haul-receive" } else { "orun-haul-recall" };
+                let hint = if j.carrying { "orun-haul-receive" }
+                    else if j.freight.is_some_and(|f| f.trips == 0) { "orun-frame-release" }
+                    else { "orun-haul-recall" };
                 return (hint, sneak.then_some(j.recall()));
             }
             if sneak && (host || mine) {
@@ -92,8 +118,12 @@ impl Client {
                 None,
             );
         }
-        if tile == Tile::Footing && edit.is_some_and(|e| !y.contains(e.pos)) {
+        if matches!(tile, Tile::Footing | Tile::Beam) && edit.is_some_and(|e| !y.contains(e.pos)) {
             return ("orun-crew-limits", None);
+        }
+        if host && tile == Tile::Beam {
+            let order = edit.and_then(|e| self.frame_order(e));
+            return (if order.is_some() { "orun-frame-send" } else { "orun-frame-setup" }, order);
         }
         if tile == Tile::Footing {
             return (

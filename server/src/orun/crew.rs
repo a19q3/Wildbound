@@ -19,11 +19,12 @@ use vek::{Vec2, Vec3};
 pub(super) fn footprint(y: Yard, j: Haul) -> impl Iterator<Item = Vec2<i32>> {
     let radius = Vec2::broadcast(orun::crew::RADIUS);
     let exit = Vec2::broadcast(work::EXIT_RADIUS);
+    let site = j.freight.and_then(|f| f.beam).unwrap_or(j.target);
     let lo = (y.source.xy() - radius)
-        .map2(j.target.xy() - exit, i32::min)
+        .map2(site.xy() - exit, i32::min)
         .wpos_to_cpos();
     let hi = (y.source.xy() + radius)
-        .map2(j.target.xy() + exit, i32::max)
+        .map2(site.xy() + exit, i32::max)
         .wpos_to_cpos();
     (lo.x..=hi.x).flat_map(move |x| (lo.y..=hi.y).map(move |y| Vec2::new(x, y)))
 }
@@ -50,6 +51,7 @@ pub(super) enum Step {
     Pick,
     Tap,
     Deliver,
+    Home,
     Wait(Pause),
 }
 
@@ -77,7 +79,7 @@ impl Session {
         match order {
             Order::Grant(Some(guest)) if !self.guests.contains(guest) => Some(Outcome::HostOnly),
             Order::Pitch(pos) => self
-                .footing_denial(
+                .placement_denial(
                     Edit {
                         pos,
                         tile: Tile::Footing,
@@ -85,9 +87,36 @@ impl Session {
                     grid,
                     feet,
                     keepers,
-                    2,
+                    Tile::Footing.cost(),
                 )
                 .or_else(|| (!ground.stands(pos)).then_some(Outcome::NoApproach)),
+            Order::Frame { rack, beam } => {
+                if actor != self.host {
+                    return Some(Outcome::HostOnly);
+                }
+                let Some(y) = self
+                    .state
+                    .yard
+                    .filter(|y| y.contains(rack) && y.contains(beam))
+                else {
+                    return Some(Outcome::OutsideYard);
+                };
+                if y.job.is_some() || y.held(beam) || y.held(rack) {
+                    return Some(Outcome::Reserved);
+                }
+                // Only the proposed installation must be in the keeper's reach.
+                // The carrier must physically reach the named bench to take a pair.
+                self.placement_denial(
+                    Edit {
+                        pos: beam,
+                        tile: Tile::Beam,
+                    },
+                    grid,
+                    feet,
+                    keepers,
+                    Tile::Beam.cost(),
+                )
+            },
             Order::Supply { rack, product } => {
                 if actor != self.host {
                     return Some(Outcome::HostOnly);
@@ -171,7 +200,7 @@ impl Session {
             return Step::Wait(Pause::Unloaded);
         }
         if let Some(freight) = j.freight {
-            if !j.carrying {
+            if !j.carrying && freight.trips > 0 {
                 let Some(rack) = self
                     .work_clock(target)
                     .and_then(|c| c.order)
@@ -185,6 +214,57 @@ impl Session {
             }
             if ground.taken(y.feet) {
                 return Step::Wait(Pause::Occupied);
+            }
+            if let Some(beam) = freight.beam {
+                let returning = freight.trips == 0;
+                let Some(path) = ground.frame(y, target, beam, j.carrying, returning) else {
+                    let empty = Ground {
+                        grid: ground.grid,
+                        actors: &[],
+                    };
+                    return Step::Wait(
+                        if empty
+                            .frame(y, target, beam, j.carrying, returning)
+                            .is_some()
+                        {
+                            Pause::Occupied
+                        } else {
+                            Pause::Obstacle
+                        },
+                    );
+                };
+                if returning {
+                    return path.home.get(1).copied().map_or(Step::Home, Step::Walk);
+                }
+                if ground.taken(beam) {
+                    return Step::Wait(Pause::Occupied);
+                }
+                let edit = Edit {
+                    pos: beam,
+                    tile: Tile::Beam,
+                };
+                // Inspect from the proposed working face before withdrawing boards,
+                // then repeat from the current position before every hammer stroke.
+                let face = *path.loaded.last().unwrap();
+                if let Some(reason) = self.placement_denial(
+                    edit,
+                    ground.grid,
+                    centre(face),
+                    ground.actors,
+                    Tile::Beam.cost(),
+                ) {
+                    return Step::Wait(match reason {
+                        Outcome::WorkOccupied => Pause::Occupied,
+                        Outcome::NoExit => Pause::NoExit,
+                        Outcome::NeedPost | Outcome::Bearing => Pause::Bearing,
+                        _ => Pause::Obstacle,
+                    });
+                }
+                return if j.carrying {
+                    path.loaded.get(1).copied().map_or(Step::Tap, Step::Walk)
+                } else {
+                    path.approach.get(1).copied().map_or(Step::Pick, Step::Walk)
+                };
             }
             let Some(route) = ground.delivery(y, target, j.carrying) else {
                 let empty = Ground {
@@ -224,7 +304,13 @@ impl Session {
                 pos: target,
                 tile: Tile::Footing,
             };
-            return match self.footing_denial(edit, ground.grid, centre(y.feet), ground.actors, 2) {
+            return match self.placement_denial(
+                edit,
+                ground.grid,
+                centre(y.feet),
+                ground.actors,
+                Tile::Footing.cost(),
+            ) {
                 None => Step::Tap,
                 Some(Outcome::WorkOccupied) => Step::Wait(Pause::Occupied),
                 Some(Outcome::NoExit) => Step::Wait(Pause::NoExit),
@@ -309,9 +395,15 @@ impl Session {
         }
         let survey = if matches!(step, Step::Tap) {
             self.survey_benches(
-                Edit {
-                    pos: j.target,
-                    tile: Tile::Footing,
+                match j.freight.and_then(|f| f.beam) {
+                    Some(pos) => Edit {
+                        pos,
+                        tile: Tile::Beam,
+                    },
+                    None => Edit {
+                        pos: j.target,
+                        tile: Tile::Footing,
+                    },
                 },
                 grid,
             )

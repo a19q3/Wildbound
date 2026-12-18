@@ -576,7 +576,7 @@ impl Client {
         { return true; }
         let sneak = self.current::<CharacterState>().is_some_and(|s| s.is_stealthy());
         if let Some(j) = room.yard.and_then(|y| y.job)
-            && j.target == edit.pos && j.freight.is_some()
+            && j.target == edit.pos && j.freight.is_some_and(|f| f.trips > 0)
         {
             if sneak { self.order_crew(j.recall()); }
             return true;

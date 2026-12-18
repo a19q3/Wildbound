@@ -38,6 +38,7 @@ pub(super) fn dispatch(
     Ok(Ok(Freight {
         product,
         trips: order.trips(),
+        beam: None,
     }))
 }
 
@@ -94,13 +95,9 @@ pub(super) fn pick(
     Ok(Some(req.site()))
 }
 
-pub(super) fn deliver(
-    tx: &mut Transaction<'_>,
-    id: &str,
-    y: Yard,
-    j: Haul,
-    rev: i64,
-) -> Result<()> {
+// A pair can terminate at stock or be consumed by an on-site installation.
+// Both paths close exactly one pickup. Only the first credits free stock.
+pub(super) fn arrive(tx: &mut Transaction<'_>, id: &str, y: Yard, j: Haul, rev: i64) -> Result<()> {
     let f = j.freight.ok_or("missing cargo")?;
     tx.query_one(
         "UPDATE orun_freight SET delivered=$6 WHERE campaign=$1
@@ -115,5 +112,16 @@ pub(super) fn deliver(
             &rev,
         ],
     )?;
-    works::apply(tx, id, f.product.pair())
+    Ok(())
+}
+
+pub(super) fn deliver(
+    tx: &mut Transaction<'_>,
+    id: &str,
+    y: Yard,
+    j: Haul,
+    rev: i64,
+) -> Result<()> {
+    arrive(tx, id, y, j, rev)?;
+    works::apply(tx, id, j.freight.ok_or("missing cargo")?.product.pair())
 }

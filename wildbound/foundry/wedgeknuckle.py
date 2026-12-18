@@ -92,12 +92,79 @@ def paint(u, y, z):
         yield 9, "oak" if band%5 else "ash"
 
 
+# Cargo has a separate four-part file. The wild, journal and juvenile rigs
+# do not load workshop props. All dimensions use the same saddle origin.
+LOADS = {
+    "bark": "603725", "oak": "ae6632", "grain": "d5964c", "end": "ffcd7e",
+    "rope": "f9d584", "twine": "b57a44", "tie": "247c76", "enamel": "8ae7ce",
+    "soot": "222130", "ash": "4a4754", "shine": "797780", "basket": "895336",
+    "clay": "c35535", "fired": "ec8949", "glaze": "fff0bb",
+    "copper": "c15a3a", "edge": "ff9954", "bright": "ffc486", "patina": "2b7268",
+}
+
+
+def cargo(u, y, z):
+    x = abs(u)
+    depth = abs(y)
+    # Saw marks, exposed end grain and two green lashings on a matched pair.
+    for layer in range(2):
+        h = z - .12 - layer*.205
+        length = .58 - .05*layer
+        if abs(h) < .083 and x < length and depth < .146:
+            stripe = int((u + .6)*6 + y*13 + 18*h) % 7
+            c = "grain" if stripe in (1, 2) else "oak"
+            if h > .047 or depth > .102 and h > 0:
+                c = "grain"
+            if x > length - .044:
+                c = "end" if abs(h) < .045 or depth < .083 else "grain"
+            yield 0, c
+    band = abs(x-.31)
+    if band < .055 and depth < .17 and z < .45:
+        yield 0, "tie" if band < .03 else "enamel"
+    if band < .065 and -.211 < y < -.152 and abs(z-.225) < .055:
+        yield 0, "rope"
+
+    # Two shallow reed scuttles filled with split charcoal.
+    d = abs(x-.22)
+    radius = max(d, depth) + .34*min(d, depth)
+    if radius < .16 + .19*z and .035 < z < .30:
+        yield 1, "rope" if .24 < z < .30 else "twine" if int(z*24 + x*8)%3 else "basket"
+    if radius < .195 and .285 < z < .48 - radius*.5:
+        fleck = int((u + 1)*16 + z*4) + int((y + 1)*12 - z*9)*3
+        yield 1, "shine" if fleck%9 == 1 else "ash" if fleck%4 == 1 else "soot"
+
+    # Two open ceramic bores with cream collars. Keep the end holes clear.
+    for height in (.15, .445):
+        r2 = y*y + (z-height)**2
+        if x < .446 and .072**2 < r2 < (.163 if x > .35 else .139)**2:
+            c = "glaze" if x > .396 else "tie" if x > .35 else "fired" if z > height else "clay"
+            yield 2, c
+    if abs(x-.197) < .036 and depth < .158 and 0 < z < .59:
+        yield 2, "rope" if depth > .115 else "twine"
+
+    # Cast blanks nest in the sprung saddle. Turquoise seals face aft.
+    for height in (.13, .343):
+        h = z-height
+        if abs(h) < .092 and x < .41 - h*.36 and depth < .167-h*.31:
+            c = "bright" if h > .057 else "edge" if x > .325 or h > .012 else "copper"
+            if y < -.094 and x + abs(h) < .095:
+                c = "patina"
+            yield 3, c
+    if abs(x-.23) < .046 and depth < .202 and z < .46:
+        yield 3, "tie" if z < .416 else "enamel"
+
+
 if __name__ == "__main__":
-    path = Path(__file__).resolve().parents[2] / "assets/voxygen/voxel/orun/wedgeknuckle.vox"
-    content = encode(48, paint, COLORS, 10)
-    if "--check" in sys.argv:
-        if content != path.read_bytes():
-            raise SystemExit(f"Stale model {path}")
-    else:
-        path.write_bytes(content)
-    print(path.name, len(content))
+    directory = Path(__file__).resolve().parents[2] / "assets/voxygen/voxel/orun"
+    for name, body, colors, count in [
+        ("wedgeknuckle", paint, COLORS, 10),
+        ("wedge_loads", cargo, LOADS, 4),
+    ]:
+        path = directory / f"{name}.vox"
+        content = encode(48, body, colors, count)
+        if "--check" in sys.argv:
+            if content != path.read_bytes():
+                raise SystemExit(f"Stale model {path}")
+        else:
+            path.write_bytes(content)
+        print(path.name, len(content))

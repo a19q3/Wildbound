@@ -106,16 +106,16 @@ impl Session {
         if self.state.yard.is_some_and(|y| y.held(edit.pos)) {
             return Some(Outcome::Reserved);
         }
-        self.footing_denial(edit, grid, feet, keepers, self.state.fill)
+        self.placement_denial(edit, grid, feet, keepers, work::Bill::available(self.state, self.builder.is_some()))
     }
 
-    pub(super) fn footing_denial(
+    pub(super) fn placement_denial(
         &self,
         edit: Edit,
         grid: &TerrainGrid,
         feet: Vec3<f32>,
         keepers: &[Vec3<f32>],
-        fill: i64,
+        stock: work::Bill,
     ) -> Option<Outcome> {
         if self.state.tank.is_some_and(|t| t.plan.holds(edit.pos)) {
             return Some(Outcome::Reserved);
@@ -123,7 +123,7 @@ impl Session {
         if let Err(reason) = edit.check(
             grid,
             feet,
-            work::Bill::available(common::orun::Snapshot { fill, ..self.state }, self.builder.is_some()),
+            stock,
             self.works.get(&address(edit.pos)).and_then(|patch| patch.cycle(edit.pos)),
             |p| self.works.get(&address(p))?.tile(p),
             |p| self.checks.iter().any(|c| c.covers(p)),

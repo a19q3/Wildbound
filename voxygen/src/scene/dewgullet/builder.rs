@@ -1,7 +1,7 @@
 //! Display only committed crew steps. The pile stays anchored while cargo
 //! changes parent on pickup, and a paused order never loops the last strike.
 use super::*;
-use common::orun::crew::{STEP_MS, Yard, centre};
+use common::orun::crew::{self, STEP_MS, Yard, centre};
 
 #[derive(Default)]
 pub struct Builder {
@@ -27,8 +27,12 @@ impl Builder {
             let asset = DotVox::load_expect("voxygen.voxel.orun.wedgeknuckle");
             let vox = asset.read();
             assert_eq!(vox.0.models.len(), 10);
+            let loads = DotVox::load_expect("voxygen.voxel.orun.wedge_loads");
+            let cargo = loads.read();
+            assert_eq!(cargo.0.models.len(), 4);
             let parts = (0..10)
                 .map(|i| Segment::from_vox_model_index(&vox.0, i, None))
+                .chain((0..4).map(|i| Segment::from_vox_model_index(&cargo.0, i, None)))
                 .collect();
             Carrier::from_segments(
                 renderer,
@@ -75,8 +79,13 @@ impl Builder {
         let face = if t < 1. && delta != Vec3::zero() {
             delta
         } else if let Some(j) = y.job {
-            let heading_out = j.carrying != j.freight.is_some();
-            centre(if heading_out { j.target } else { y.source }) - pos
+            let next = match j.freight {
+                Some(f) if j.carrying => f.beam.unwrap_or(y.source),
+                Some(f) if f.trips == 0 => y.source,
+                None if !j.carrying => y.source,
+                _ => j.target,
+            };
+            centre(next) - pos
         } else if y.feet != y.source {
             centre(y.source) - pos
         } else {
@@ -124,20 +133,35 @@ impl Builder {
         if let Some(j) = y.job {
             // A layer of loose spoil marks the striking surface. Only the
             // committed footing in TerrainGrid can support a deck.
-            if j.taps > 0 {
+            if j.taps > 0 && j.freight.is_none() {
                 let height = 0.65 + 0.15 * f32::from(j.taps);
                 bones[9] = tr(centre(j.target) - pos) * Mat4::scaling_3d(Vec3::new(1., 1., height));
             }
-            bones[6] = if j.taps > 0 {
-                Mat4::scaling_3d(Vec3::broadcast(0.00001))
-            } else if j.carrying {
-                torso
-            } else if j.freight.is_some() {
-                // The only visible parcel is the one picked up at the rack.
-                Mat4::scaling_3d(Vec3::broadcast(0.00001))
-            } else {
-                pile * tr(Vec3::new(0., -0.23, -0.437))
-            };
+            if let Some(f) = j.freight {
+                use common::orun::work::orders::Product;
+                if j.carrying {
+                    let bone = match f.product {
+                        Product::Boards => 10,
+                        Product::Charcoal => 11,
+                        Product::Sleeves => 12,
+                        Product::Copper => 13,
+                    };
+                    bones[bone] = if let Some(p) = f.beam.filter(|_| j.taps > 0) {
+                        // The pair is only a visual until the ledger commits.
+                        let lift = 0.08 * f32::from(crew::TAPS - j.taps);
+                        tr(centre(p) - pos + Vec3::unit_z() * lift)
+                            * Mat4::scaling_3d(Vec3::new(0.81, 1.36, 1.0))
+                    } else {
+                        torso * tr(Vec3::new(0., -0.456, 0.53))
+                    };
+                }
+            } else if j.taps == 0 {
+                bones[6] = if j.carrying {
+                    torso
+                } else {
+                    pile * tr(Vec3::new(0., -0.23, -0.437))
+                };
+            }
         }
         let scale = Mat4::scaling_3d(Vec3::broadcast(2. / model.grid as f32));
         let data = bones.map(|m| FigureBoneData::new(m * scale, m.map_cols(Vec4::normalized)));

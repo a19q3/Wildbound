@@ -14,22 +14,45 @@ use vek::Vec3;
 type Cell = Vec3<i32>;
 const OUT: [f32; 4] = [0.41, 0.96, 1., 1.];
 const BACK: [f32; 4] = [1., 0.73, 0.26, 1.];
+const HOME: [f32; 4] = [0.47, 1., 0.52, 1.];
 const STOP: [f32; 4] = [1., 0.31, 0.21, 1.];
+
+#[derive(PartialEq)]
+pub(super) struct Route {
+    flag: Cell,
+    rack: Cell,
+    beam: Option<Cell>,
+    pub(super) trail: Result<Trail, Cell>,
+}
 
 #[derive(Default)]
 pub(super) struct Chalk {
     marks: Vec<DebugShapeId>,
-    route: Option<(Cell, Cell, Result<Trail, Cell>)>,
+    route: Option<Route>,
 }
 
 impl Chalk {
-    pub(super) fn update(&mut self, debug: &mut Debug, scene: &SceneData<'_>, aim: Option<Cell>) {
+    pub(super) fn update(
+        &mut self,
+        debug: &mut Debug,
+        scene: &SceneData<'_>,
+        aim: Option<Cell>,
+        frame: bool,
+    ) {
         let next = aim.and_then(|p| {
             let client = scene.client;
             let y = client.orun?.yard?;
-            let (rack, loaded) = if let Some(j) = y.job {
-                j.freight?;
-                (j.target, j.carrying)
+            let (rack, loaded, beam) = if let Some(j) = y.job {
+                (j.target, j.carrying, j.freight?.beam)
+            } else if frame {
+                let common::orun::crew::Order::Frame { rack, beam } = client.frame_order(Edit {
+                    pos: p,
+                    tile: Tile::Beam,
+                })?
+                else {
+                    return None;
+                };
+                (rack, false, Some(beam))
             } else {
                 if !client.orun_is_host || !y.contains(p) {
                     return None;
@@ -39,7 +62,7 @@ impl Chalk {
                     return None;
                 }
                 client.work_cycle(Edit { pos: p, tile })?.1.order?;
-                (p, false)
+                (p, false, None)
             };
             let terrain = scene.state.terrain();
             let positions = scene.state.ecs().read_storage::<Pos>();
@@ -55,7 +78,7 @@ impl Chalk {
                 grid: &terrain,
                 actors: &actors,
             };
-            Some((y.source, rack, self.trace(y, rack, loaded, ground)))
+            Some(self.trace(y, rack, loaded, beam, ground))
         });
         self.draw(debug, next);
     }
@@ -65,46 +88,62 @@ impl Chalk {
         y: common::orun::crew::Yard,
         rack: Cell,
         loaded: bool,
+        beam: Option<Cell>,
         ground: Ground<'_>,
-    ) -> Result<Trail, Cell> {
-        let path = ground
-            .delivery(y, rack, loaded)
-            .filter(|_| !ground.taken(y.feet));
-        path.ok_or_else(|| {
-            let empty = Ground {
-                grid: ground.grid,
-                actors: &[],
-            };
-            let detour = empty.delivery(y, rack, loaded);
-            let previous = self
-                .route
-                .as_ref()
-                .filter(|(flag, r, _)| *flag == y.source && *r == rack);
-            let blocked = |p: Cell| !ground.stands(p) || ground.taken(p);
-            if let Some((_, _, Err(p))) = previous
-                && blocked(*p)
-            {
-                return *p;
-            }
-            detour
-                .as_ref()
-                .or_else(|| previous?.2.as_ref().ok())
-                .and_then(|t| {
-                    t.approach
-                        .iter()
-                        .chain(&t.loaded)
-                        .copied()
-                        .find(|&p| blocked(p))
-                })
-                .unwrap_or(y.feet)
-        })
+    ) -> Route {
+        let returning = y.job.and_then(|j| j.freight).is_some_and(|f| f.trips == 0);
+        let route = |g: &Ground<'_>| match beam {
+            Some(p) => g.frame(y, rack, p, loaded, returning),
+            None => g.delivery(y, rack, loaded).filter(|_| !g.taken(y.feet)),
+        };
+        let site = beam.filter(|_| !returning);
+        let trail = if let Some(p) = site.filter(|p| {
+            ground.taken(*p)
+                || !ground.clear(*p)
+                || y.job
+                    .is_some_and(|j| j.pause == Some(common::orun::crew::Pause::Bearing))
+        }) {
+            Err(p)
+        } else {
+            route(&ground).ok_or_else(|| {
+                let empty = Ground {
+                    grid: ground.grid,
+                    actors: &[],
+                };
+                let detour = route(&empty);
+                let previous = self
+                    .route
+                    .as_ref()
+                    .filter(|r| r.flag == y.source && r.rack == rack && r.beam == site);
+                let blocked = |p: Cell| !ground.stands(p) || ground.taken(p);
+                if let Some(Err(p)) = previous.map(|r| &r.trail)
+                    && blocked(*p)
+                {
+                    return *p;
+                }
+                detour
+                    .as_ref()
+                    .or_else(|| previous?.trail.as_ref().ok())
+                    .and_then(|t| {
+                        t.approach
+                            .iter()
+                            .chain(&t.loaded)
+                            .chain(&t.home)
+                            .copied()
+                            .find(|&p| blocked(p))
+                    })
+                    .unwrap_or(y.feet)
+            })
+        };
+        Route {
+            flag: y.source,
+            rack,
+            beam: site,
+            trail,
+        }
     }
 
-    pub(super) fn draw(
-        &mut self,
-        debug: &mut Debug,
-        next: Option<(Cell, Cell, Result<Trail, Cell>)>,
-    ) {
+    pub(super) fn draw(&mut self, debug: &mut Debug, next: Option<Route>) {
         if next == self.route {
             return;
         }
@@ -112,7 +151,13 @@ impl Chalk {
             debug.remove_shape(mark);
         }
         self.route = next;
-        let Some((flag, rack, trail)) = &self.route else {
+        let Some(Route {
+            flag,
+            rack,
+            beam,
+            trail,
+        }) = &self.route
+        else {
             return;
         };
         let mut mark = |line, color| {
@@ -123,6 +168,22 @@ impl Chalk {
         let x = Vec3::unit_x() * 0.28;
         let y = Vec3::unit_y() * 0.28;
         let z = Vec3::unit_z() * 0.075;
+        if let Some(p) = beam {
+            let mid = centre(*p) + Vec3::unit_z() * 0.50;
+            let color = if trail.is_ok() { BACK } else { STOP };
+            for (axis, a, b) in [(0, 1, 2), (1, 2, 0), (2, 0, 1)] {
+                for i in [-0.49, 0.49] {
+                    for j in [-0.49, 0.49] {
+                        let mut v = mid;
+                        v[a] += i;
+                        v[b] += j;
+                        let mut edge = Vec3::zero();
+                        edge[axis] = 0.49;
+                        mark([v - edge, v + edge], color);
+                    }
+                }
+            }
+        }
         if let Err(block) = trail {
             let p = centre(*block) + z;
             for d in [x + y, x - y] {
@@ -131,7 +192,7 @@ impl Chalk {
             return;
         }
         if let Ok(t) = trail {
-            for (way, color) in [(&t.approach, OUT), (&t.loaded, BACK)] {
+            for (way, color) in [(&t.approach, OUT), (&t.loaded, BACK), (&t.home, HOME)] {
                 for edge in way.windows(2) {
                     for line in chevron(edge[0], edge[1]) {
                         mark(line, color);
@@ -139,10 +200,14 @@ impl Chalk {
                 }
             }
         }
+        let returning = trail.as_ref().is_ok_and(|t| !t.home.is_empty());
         for (point, color) in [
-            (centre(*flag) + z, BACK),
+            (centre(*flag) + z, if returning { HOME } else { BACK }),
             (centre(*rack) + Vec3::unit_z() + z, OUT),
         ] {
+            if returning && beam.is_none() && color == OUT {
+                continue;
+            }
             for (a, b) in [(x, y), (y, -x), (-x, -y), (-y, x)] {
                 mark([point + a, point + b], color);
             }
