@@ -156,9 +156,9 @@ A rope peg makes one cord immediately from two reeds. Once you have twisted your
 4. Close the east opening with two posts at east 125, south 385, heights +24 and +25. With the south face already closed the timer stops. Remove the upper post to resume the paid batch. The same pause applies if you remove the shade. A restart preserves time left and the materials already on the rack.
 5. Collect the coils with Primary or [send Wedgeknuckle](#haul-to-the-flag) from a flag at east 121, south 385. Two trips move all four cords. End the repeat order with **E** before taking the rack down. Recover the floor last.
 
-The server checks the openings when you place an order or change the surrounding workshop blocks. A portable cistern has its own placement rules. Moving one across a vent can leave the clock out of sync until the next nearby workshop edit. Weather, spray and movable shutters are outside this recipe. Voxygen adds moving reeds, a pennant and coils to the nearest twelve racks within 48 metres. More distant stations keep their terrain blocks and production clocks.
+The server checks the openings when you place an order, change a workshop block or [install or pack a cistern](#check-a-cistern-against-a-workshop). A free north–south lane keeps the rack running even if the rim closes the west face. Weather, spray and movable shutters are outside this recipe. Voxygen adds moving reeds, a pennant and coils to the nearest twelve racks within 48 metres. More distant stations keep their terrain blocks and production clocks.
 
-With a disposable `ORUN_TEST_DATABASE`, run `./wildbound/play loft`. Open `target/orun-evidence/orun/loft/index.html` to compare seven Vulkan views from the two-peer run. It also tests a two-reed reserve, a blocked restart with twelve seconds remaining, a repeated order receipt, delivery and salvage.
+With a disposable `ORUN_TEST_DATABASE`, run `./wildbound/play loft`. Open `target/orun-evidence/orun/loft/index.html` to compare eleven Vulkan views from two-peer runs. The tests cover the two-reed reserve, interrupted drying, replayed receipts, delivery, salvage and the effect of a cistern on a rack and a working saw.
 
 ### Replace a part in place
 
@@ -320,6 +320,18 @@ For the raised version, pack a layer of soil across all 16 cells from north to s
 The buried line has one socket at east 121, south 388. Place the outlet beside it or [build a run](#gravity-and-fired-pipe) from another site. An unconnected tank still stores water. To test the same footprint facing north, rotate twice and aim at east 122, south 384.
 
 Run `./wildbound/play tank` with a disposable `ORUN_TEST_DATABASE` named `wildbound_test...` and an X11 Vulkan display. Open `target/orun-evidence/orun/tank/index.html` for four comparisons. Two automated peers use real room commands after admission. Their positions are scripted. The trial checks native blocks, unloading, restart, command replay and a second installation. The braced rebuild also releases water at dusk and reopens with the same balance. The report renders saved states with the Voxygen terrain pipeline, without the HUD.
+
+### Check a cistern against a workshop
+
+With the cistern tool out, move the proposed kit beside an existing station. Red outlines mark each rack that would lose its crosswind and each bench that would lose its dry cutting rate. The card counts each affected station once. A second open lane can save the layout. Move or rotate the kit to compare. You can still build if you prefer the water connection.
+
+Empty the tank and can to see the reverse preview. Green outlines show which stations would regain service if you packed the kit. A rejected placement leaves the stations unchanged.
+
+Try the [reed loft](#build-a-reed-loft) at east 124, south 385. Before ordering, raise the 4 × 4 site to its west with 16 soil. Start drying and build the cistern at east 121, south 387 on the raised platform. Its rim closes the west opening. After eight seconds of drying, the rack still owes twelve seconds however long the rim stays there. Pack the kit to finish the same pair. A restart preserves the paid reeds and remaining time.
+
+The bench has a different tradeoff. Losing either its turning space or its feed lane changes only the remaining work. After eight seconds under cover, the twelve seconds left at the dry rate become eighteen at hand speed. Six seconds at that speed leave eight seconds when the lane opens again.
+
+The station keeps its original workshop entry. A separate `service_revision` points to the cistern edit that last changed the clock. The next production entry supersedes that reference. No extra workshop bill or terrain block is written for a rate change.
 
 ## Gravity and fired pipe
 

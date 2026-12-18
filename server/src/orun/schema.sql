@@ -266,6 +266,16 @@ CREATE TABLE IF NOT EXISTS orun_cycle (
 );
 ALTER TABLE orun_cycle ADD COLUMN IF NOT EXISTS blocked boolean NOT NULL DEFAULT false;
 ALTER TABLE orun_cycle ADD COLUMN IF NOT EXISTS production text;
+-- A removable cistern changes nearby clocks without making another
+-- workshop purchase. Keep the paid work reference across these edits.
+DO $$ BEGIN
+    IF NOT EXISTS (SELECT FROM pg_attribute WHERE attrelid='orun_cycle'::regclass
+                   AND attname='service_revision' AND NOT attisdropped) THEN
+        ALTER TABLE orun_cycle
+            ADD COLUMN service_revision bigint CHECK (service_revision > revision),
+            ADD FOREIGN KEY (campaign,service_revision) REFERENCES orun_edits;
+    END IF;
+END $$;
 CREATE INDEX IF NOT EXISTS orun_production ON orun_cycle(campaign,x,y,z)
     WHERE production IS NOT NULL;
 -- The tile remains in place during processing. Each use has its own

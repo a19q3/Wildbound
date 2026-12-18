@@ -252,6 +252,7 @@ widget_ids! {
         service_flow,
         service_detail,
         orchard_tab,
+        tank_clearance,
         orchard_stock,
         orchard_route,
         span_setting,
@@ -1341,6 +1342,7 @@ pub struct Hud {
     tray_slide: [f64; 2],
     pub(crate) chalk: Option<common::orun::work::Tile>,
     pub(crate) tank_turn: Option<u8>,
+    pub(crate) tank_clearance: Option<client::orun::service::Clearance>,
     pub(crate) drawing: Option<client::orun::drawing::Tool>,
     pub(crate) refit: Option<client::orun::refit::Draft>,
     pub(crate) salvage: Option<client::orun::salvage::Tool>,
@@ -1466,6 +1468,7 @@ impl Hud {
             tray_slide: [0.; 2],
             chalk: None,
             tank_turn: None,
+            tank_clearance: None,
             drawing: None,
             refit: None,
             salvage: None,
@@ -1754,7 +1757,8 @@ impl Hud {
                             &drawing.view, stock, binding);
                     } else if let Some(turn) = self.tank_turn {
                         let plan = self.chalk_target.map(|e|common::orun::tank::Plan::new(e.pos,turn));
-                        orun::tank_card(ui_widgets, &self.ids, &self.fonts, i18n, client, stock, plan, binding);
+                        orun::tank_card(ui_widgets, &self.ids, &self.fonts, i18n, client, stock, plan,
+                            self.tank_clearance.as_ref(), binding);
                     } else {
                         orun::work_card(ui_widgets, &self.ids, &self.fonts, i18n, stock, tile,
                             self.chalk_target.map(|edit| (edit, client.work_preview(edit))),

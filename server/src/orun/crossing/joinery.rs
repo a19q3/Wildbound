@@ -348,3 +348,156 @@ fn a_shaded_loft_stops_in_still_air_and_delivers_two_real_pairs() -> Result<()> 
     }
     Ok(())
 }
+
+#[test]
+#[ignore = "requires a disposable ORUN_TEST_DATABASE"]
+fn a_cistern_wall_stops_a_paid_pair_until_the_kit_is_packed() -> Result<()> {
+    use Outcome::*;
+    use orun::{
+        tank::{Op, Plan},
+        work::orders::{Action, Product, Request},
+    };
+    let dsn = std::env::var("ORUN_TEST_DATABASE")?;
+    assert!(dsn.parse::<postgres::Config>()?.get_dbname()
+        .is_some_and(|s| s.starts_with("wildbound_test")));
+    let crew = [Uuid::new_v4(), Uuid::new_v4()];
+    let profile = common_net::msg::orun_profile(format!("air-{}", crew[0]));
+    let mut wire = Wire::listen()?;
+    let start = |wire: &mut Wire| Trial::start(wire, &profile, &dsn, crew[0], crew[1]);
+    let mut t = start(&mut wire)?;
+    let cell = |x, y| orun::world(Vec2::new(x, y)).with_z(orun::SEA + 24);
+    let up = Vec3::unit_z();
+    let rack = cell(124, 385) + up;
+    let order = |action| Intent::Production(Request {pos: rack, product: Product::Cord, action});
+    prepare(&mut t, crew, 1)?;
+    t.gather_soil(18);
+    let plan = Plan::new(cell(121, 387) + up, 0);
+    let face = plan.approach() - up;
+    for y in 384..=387 {
+        for x in 120..=123 {
+            t.stand(true, cell(x, y + 1));
+            t.submit(true, work(cell(x, y), Fill), Packed);
+        }
+    }
+    t.stand(true, cell(126, 386));
+    for dz in 0..=2 {
+        t.submit(true, work(cell(124, 386) + up * dz, Post), Built);
+    }
+    t.stand(true, cell(126, 385));
+    t.submit(true, work(rack - up, Floor), Built);
+    t.submit(true, work(rack, DryingRack), Built);
+    t.submit(true, work(rack + up * 2, Panel), Built);
+    t.submit(true, order(Action::MakeTwo), Queued);
+    advance(&mut t, crew, 8)?;
+    let paid = t.snapshot().joinery;
+    assert_eq!(paid.reeds, Some(0));
+    t.stand(true, face);
+    t.stand(false, cell(126, 384));
+    let frame = |t: &Trial| (
+        t.snapshot(),
+        t.a.works.iter().flat_map(|p| p.edits()).collect::<Vec<_>>(),
+        cycle(t, rack),
+    );
+    let mut frames = vec![frame(&t)];
+    let put = t.tank_op(Op::Place(plan), TankBuilt);
+    let held = cycle(&t, rack);
+    assert!(held.blocked && held.order.unwrap().running);
+    assert_eq!(held.left_ms(held.at), 12_000);
+    t.tank_retry(put, TankBuilt);
+    advance(&mut t, crew, 37)?;
+    assert_eq!(cycle(&t, rack), held);
+    assert_eq!(t.snapshot().joinery, paid);
+    frames.push(frame(&t));
+    t.stop();
+
+    let mut t = start(&mut wire)?;
+    assert_eq!(cycle(&t, rack), held);
+    t.stand(true, face);
+    let pack = t.tank_op(Op::Pack(put.id), TankPacked);
+    let open = cycle(&t, rack);
+    assert!(!open.blocked);
+    assert_eq!(open.left_ms(open.at), 12_000);
+    t.tank_retry(pack, TankPacked);
+    assert_eq!(cycle(&t, rack), open);
+    frames.push(frame(&t));
+    t.stop();
+
+    let mut t = start(&mut wire)?;
+    assert_eq!(cycle(&t, rack), open);
+    t.stand(true, cell(126, 385));
+    advance(&mut t, crew, 11)?;
+    assert_eq!(cycle(&t, rack).order.unwrap().ready, 0);
+    advance(&mut t, crew, 2)?;
+    frames.push(frame(&t));
+    t.submit(true, order(Action::Collect), Collected);
+    let done = t.snapshot();
+    assert_eq!(done.joinery.reeds, Some(0));
+    assert_eq!(done.joinery.cord, Some(paid.cord.unwrap() + 2));
+    assert_eq!((done.fill, done.logs), (2, 2));
+    let mut db = postgres::Client::connect(&dsn, postgres::NoTls)?;
+    let row = db.query_one(
+        "SELECT count(*),sum(quantity)::bigint FROM orun_work_line
+         WHERE campaign=$1 AND item='reed' AND recipe='order.v1'",
+        &[&profile.campaign],
+    )?;
+    assert_eq!((row.get::<_, i64>(0), row.get::<_, i64>(1)), (1, -3));
+    t.stop();
+    if let Some(dir) = std::env::var_os("ORUN_LOFT_DIR") {
+        std::fs::create_dir_all(&dir)?;
+        std::fs::write(std::path::Path::new(&dir).join("cistern.ron"), ron::to_string(&frames)?)?;
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires a disposable ORUN_TEST_DATABASE"]
+fn a_cistern_in_the_turning_lane_slows_only_the_remaining_cut() -> Result<()> {
+    use Outcome::*;
+    use orun::tank::{Op, Plan};
+    let dsn = std::env::var("ORUN_TEST_DATABASE")?;
+    assert!(dsn.parse::<postgres::Config>()?.get_dbname()
+        .is_some_and(|s| s.starts_with("wildbound_test")));
+    let crew = [Uuid::new_v4(), Uuid::new_v4()];
+    let profile = common_net::msg::orun_profile(format!("lane-{}", crew[0]));
+    let mut wire = Wire::listen()?;
+    let mut t = Trial::start(&mut wire, &profile, &dsn, crew[0], crew[1])?;
+    let cell = |x, y| orun::world(Vec2::new(x, y)).with_z(orun::SEA + 24);
+    let up = Vec3::unit_z();
+    let bench = cell(124, 386);
+    let plan = Plan::new(cell(121, 387), 0);
+    prepare(&mut t, crew, 0)?;
+    t.stand(true, cell(122, 387));
+    for h in 0..=1 {
+        t.submit(true, work(cell(124, 387) + up * h, Post), Built);
+    }
+    t.stand(true, cell(124, 384));
+    t.submit(true, work(cell(125, 386), Post), Built);
+    t.submit(true, work(bench + up * 2, Panel), Built);
+    t.submit(true, work(bench, Bench), Built);
+    t.submit(true, work(bench, Bench), Sawing);
+    let dry = cycle(&t, bench);
+    assert!(dry.sheltered);
+    advance(&mut t, crew, 8)?;
+    t.stand(true, plan.approach());
+    t.stand(false, plan.inlet());
+    t.tank_op(Op::Place(plan), WorkOccupied);
+    assert_eq!(cycle(&t, bench), dry);
+    t.stand(false, cell(126, 384));
+    let put = t.tank_op(Op::Place(plan), TankBuilt);
+    let hand = cycle(&t, bench);
+    assert!(!hand.sheltered);
+    assert_eq!(hand.left_ms(hand.at), 18_000);
+    advance(&mut t, crew, 6)?;
+    t.tank_op(Op::Pack(put.id), TankPacked);
+    let restored = cycle(&t, bench);
+    assert!(restored.sheltered);
+    assert_eq!(restored.left_ms(restored.at), 8_000);
+    t.stand(true, cell(124, 384));
+    advance(&mut t, crew, 7)?;
+    t.submit(true, work(bench, Bench), Working);
+    advance(&mut t, crew, 1)?;
+    t.submit(true, work(bench, Bench), BoardsReady);
+    assert_eq!(t.snapshot().logs, 1);
+    t.stop();
+    Ok(())
+}

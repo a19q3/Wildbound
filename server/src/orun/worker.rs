@@ -77,7 +77,7 @@ pub(super) enum Completion {
     Builder(Snapshot, Option<Uuid>, Option<Entity>),
     Step(Option<(Snapshot, Option<Change>)>),
     Unavailable,
-    Action(Entity, Uuid, Snapshot, Receipt, Option<Change>, Pulse),
+    Action(Entity, Uuid, Snapshot, Receipt, (Option<common::orun::work::Edit>, Clocks), Pulse),
 }
 
 struct Worker {
@@ -339,14 +339,14 @@ impl Worker {
                     .unwrap()
                     .execute_surveyed(actor, epoch, command, denial, &survey)?;
                 info!(id=%ack.id,expected=command.expected,revision=ack.revision,result=?ack.outcome,replay=ack.replay,logs=state.logs,jug=?state.jug,"orun committed");
-                let work = match command.intent {
+                let edit = match command.intent {
                     common::orun::Intent::Reclaim(part) if !ack.replay && ack.outcome == Outcome::Reclaimed =>
-                        Some((part.removal(), self.store.as_mut().unwrap().cycles(Some(ack.revision))?)),
+                        Some(part.removal()),
                     common::orun::Intent::Refit(op) if !ack.replay && ack.outcome == Outcome::Refitted =>
-                        Some((op.edit, self.store.as_mut().unwrap().cycles(Some(ack.revision))?)),
+                        Some(op.edit),
                     common::orun::Intent::Production(req) if !ack.replay && matches!(ack.outcome,
                         Outcome::Queued | Outcome::Stocking | Outcome::Collected | Outcome::Stopped | Outcome::PriorityChanged
-                    ) => Some((req.site(), self.store.as_mut().unwrap().cycles(Some(ack.revision))?)),
+                    ) => Some(req.site()),
                     common::orun::Intent::Work(edit) | common::orun::Intent::FitPart(edit) if !ack.replay && matches!(ack.outcome,
                         Outcome::Excavated | Outcome::Packed | Outcome::Founded |
                         Outcome::Decked | Outcome::Built | Outcome::Reclaimed |
@@ -354,9 +354,17 @@ impl Worker {
                         Outcome::Charring | Outcome::Firing | Outcome::Charred | Outcome::Fired |
                         Outcome::Smelting | Outcome::Smelted | Outcome::BentElbow |
                         Outcome::FittedValve | Outcome::OpenedValve | Outcome::ClosedValve
-                    ) => Some((edit.site(ack.outcome), self.store.as_mut().unwrap().cycles(Some(state.revision))?)),
+                    ) => Some(edit.site(ack.outcome)),
                     _ => None,
                 };
+                let tank_changed = !ack.replay && !survey.is_empty()
+                    && matches!(ack.outcome, Outcome::TankBuilt | Outcome::TankPacked);
+                let clocks = if edit.is_some() || tank_changed {
+                    self.store.as_mut().unwrap().cycles(Some(ack.revision))?
+                } else {
+                    Vec::new()
+                };
+                let work = (edit, clocks);
                 let pump = self.store.as_ref().unwrap().pump;
                 Ok(Some(Completion::Action(entity, actor, state, ack, work, pump)))
             },
@@ -662,7 +670,7 @@ mod tests {
         let edit = orun::work::Edit { pos: cell, tile: orun::work::Tile::Cut };
         let dig = Command { id: Uuid::new_v4(), expected: revision, intent: Intent::Work(edit) };
         assert!(matches!(worker.process(Job::Action(entity, host, epoch, dig, None, Default::default())),
-            Some(Completion::Action(_, _, _, ack, Some((e, _)), _)) if e == edit
+            Some(Completion::Action(_, _, _, ack, (Some(e), _), _)) if e == edit
                 && ack.outcome == Outcome::Excavated && !ack.replay));
         revision += 1;
         worker.store.as_mut().unwrap().fail_writes()?;

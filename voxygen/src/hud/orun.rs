@@ -1529,6 +1529,7 @@ pub(super) fn tank_card(
     client: &client::Client,
     room: common::orun::Snapshot,
     aim: Option<common::orun::tank::Plan>,
+    clearance: Option<&client::orun::service::Clearance>,
     key: impl Fn(super::GameInput) -> String,
 ) {
     use super::GameInput;
@@ -1621,11 +1622,12 @@ pub(super) fn tank_card(
     } else {
         Color::Rgba(0.03, 0.38, 0.33, 1.)
     };
-    Rectangle::fill([496., 155.])
+    let height = if clearance.is_some() { 180. } else { 155. };
+    Rectangle::fill([496., height])
         .rgba(0.96, 0.92, 0.81, 0.98)
         .mid_top_with_margin_on(ui.window, 24.)
         .set(ids.orchard_paper, ui);
-    Rectangle::fill([5., 155.])
+    Rectangle::fill([5., height])
         .color(accent)
         .top_left_of(ids.orchard_paper)
         .graphics_for(ids.orchard_paper)
@@ -1645,6 +1647,19 @@ pub(super) fn tank_card(
             .top_left_with_margins_on(ids.orchard_paper, y, 16.)
             .graphics_for(ids.orchard_paper)
             .set(id, ui);
+    }
+    if let Some(view) = clearance {
+        let key = if t.is_some() { "orun-tank-restore" } else { "orun-tank-obstruct" };
+        let line = i18n.get_msg_ctx(key, &i18n::fluent_args! {
+            "racks" => view.racks as i32, "benches" => view.benches as i32,
+        });
+        Text::new(&line)
+            .font_id(fonts.cyri.conrod_id)
+            .font_size(fonts.cyri.scale(14))
+            .color(if t.is_some() { accent } else { Color::Rgba(0.62, 0.21, 0.12, 1.) })
+            .top_left_with_margins_on(ids.orchard_paper, 154., 16.)
+            .graphics_for(ids.orchard_paper)
+            .set(ids.tank_clearance, ui);
     }
 }
 

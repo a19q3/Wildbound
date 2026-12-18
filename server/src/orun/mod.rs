@@ -926,6 +926,7 @@ impl Room {
             }
         };
         let survey = match request.intent {
+            Intent::Tank { op, .. } if denial.is_none() => r.survey_tank(op, terrain),
             Intent::Production(req) if denial.is_none() => r.survey_stations(req.site(), terrain),
             Intent::Reclaim(part) if denial.is_none() => r.survey_stations(part.removal(), terrain),
             Intent::Refit(op) if denial.is_none() => r.survey_stations(op.edit, terrain),
@@ -1168,10 +1169,11 @@ impl Room {
                         continue;
                     }
                     r.project_pump(pump, state);
-                    if let Some((edit, clocks)) = work {
+                    let (edit, clocks) = work;
+                    if let Some(edit) = edit {
                         r.put_work(edit, snapshot.revision, Some(state));
-                        r.put_cycles(clocks);
                     }
+                    r.put_cycles(clocks);
                     r.project(snapshot, state, tick);
                     if r.drop_guest == VisitorDrop::Armed
                         && actor != r.host

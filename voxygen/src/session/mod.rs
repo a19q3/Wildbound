@@ -726,6 +726,8 @@ impl PlayState for SessionState {
                     tool.proposal().map(|(e, _)| e)
                 });
             client.forecast(&mut self.hud.service, hand, change);
+            self.hud.tank_clearance = self.hud.tank_turn
+                .and_then(|turn| client.tank_clearance(turn, self.hud.chalk_target));
             let flow = self.hud.service.as_ref().map(|s| s.marks.as_slice()).unwrap_or_default();
             if let Some(tool) = &self.hud.salvage {
                 let mut lines = tool.marks();
@@ -741,6 +743,8 @@ impl PlayState for SessionState {
                 self.scene.set_drawing(Some(&tool.view.marks));
             } else if self.hud.chalk.is_some() && let Some(card) = client.voyage_chalk() {
                 self.scene.set_drawing((!card.span.marks.is_empty()).then_some(&card.span.marks));
+            } else if let Some(view) = &self.hud.tank_clearance {
+                self.scene.set_drawing(Some(&view.marks));
             } else if let Some(edit) = hand.filter(|e| e.tile == common::orun::work::Tile::DryingRack) {
                 let marks = client::orun::loft::marks(edit.pos, client.loft_air(edit.pos));
                 self.scene.set_drawing(Some(&marks));

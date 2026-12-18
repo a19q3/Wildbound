@@ -138,6 +138,77 @@ impl Client {
     }
 }
 
+/// The same proposal drives the chalk outlines and the cistern card.
+/// Include idle work surfaces so keepers can plan before funding an order.
+#[derive(Default)]
+pub struct Clearance {
+    pub racks: usize,
+    pub benches: usize,
+    pub marks: Vec<(Cell, Ink)>,
+}
+
+impl Clearance {
+    pub fn compare(
+        plan: common::orun::tank::Plan,
+        placing: bool,
+        installed: impl Fn(Cell) -> Option<Tile>,
+        at: impl Fn(Cell) -> Option<Tile>,
+    ) -> Self {
+        use common::orun::work::clearance;
+        let mut result = Self::default();
+        for (p, after) in clearance::cistern(plan, placing, &installed, &at) {
+            let Some(tile) = installed(p) else { continue };
+            if clearance::ready(tile, p, &at) == after {
+                continue;
+            }
+            // The rim can hide the rack's base. Outline the hanging
+            // reeds above the work surface, where the vent is visible.
+            let mark = match tile {
+                Tile::DryingRack => {
+                    result.racks += 1;
+                    p + Cell::unit_z()
+                },
+                Tile::Bench => {
+                    result.benches += 1;
+                    p
+                },
+                _ => continue,
+            };
+            result
+                .marks
+                .push((mark, if after { Ink::Ready } else { Ink::Blocked }));
+        }
+        result.marks.sort_unstable_by_key(|(p, _)| p.into_array());
+        result
+    }
+}
+
+impl Client {
+    pub fn tank_clearance(&self, turn: u8, target: Option<Edit>) -> Option<Clearance> {
+        use common::orun::{tank::Plan, work::loft};
+        let room = self.orun?;
+        if !self.orun_is_host || !self.orun_sync.settled(&room) {
+            return None;
+        }
+        let plan = if let Some(tank) = room.tank {
+            if tank.water != 0 || tank.can != 0 {
+                return None;
+            }
+            tank.plan
+        } else {
+            let plan = Plan::new(target?.pos, turn);
+            self.tank_preview(plan).ok()?;
+            plan
+        };
+        let grid = self.state().terrain();
+        let installed = |q| self.installed_work(q);
+        let impact = Clearance::compare(plan, room.tank.is_none(), installed, |q| {
+            loft::contact(&grid, q, installed(q))
+        });
+        (!impact.marks.is_empty()).then_some(impact)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -146,6 +217,52 @@ mod tests {
         orun::tank::{Plan, header},
         uuid::Uuid,
     };
+
+    #[test]
+    fn the_chalk_marks_only_a_lost_or_recovered_service() {
+        let outlet = header() + Cell::unit_z();
+        let plan = Plan::new(outlet, 0);
+        let x = Cell::unit_x();
+        let y = Cell::unit_y();
+        let z = Cell::unit_z();
+        let bench = outlet - 2 * y;
+        let rack = outlet - 2 * x + y;
+        let parts = HashMap::from([
+            (bench, Bench),
+            (bench + z * 2, Panel),
+            (bench - y, Post),
+            (bench + x, Post),
+            (bench - 2 * x, Post),
+            (rack, DryingRack),
+            (rack + z * 2, Roof),
+            (rack + y, Post),
+        ]);
+        let at = |p| parts.get(&p).copied();
+        let before = Clearance::compare(plan, true, at, at);
+        assert_eq!((before.racks, before.benches), (1, 1));
+        assert_eq!(before.marks, vec![
+            (rack + z, Ink::Blocked),
+            (bench, Ink::Blocked)
+        ]);
+        let tank = Tank::new(Uuid::new_v4(), plan, false);
+        let occupied = |p| {
+            if tank.blocks().any(|(q, b)| q == p && b.is_solid()) {
+                Some(Fill)
+            } else {
+                at(p)
+            }
+        };
+        let recover = Clearance::compare(plan, false, at, occupied);
+        assert_eq!(recover.marks, vec![
+            (rack + z, Ink::Ready),
+            (bench, Ink::Ready)
+        ]);
+        assert!(
+            Clearance::compare(plan, true, at, occupied)
+                .marks
+                .is_empty()
+        );
+    }
 
     #[test]
     fn a_valve_turn_and_a_kiln_job_have_different_projections() {

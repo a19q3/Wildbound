@@ -338,9 +338,9 @@ impl Ledger {
     ) -> Result<Vec<(Vec3<i32>, Cycle, i64)>> {
         self.db
             .query(
-                "SELECT x,y,z,at_ms,units,sheltered,recipe,blocked,production,revision FROM \
+                "SELECT x,y,z,at_ms,units,sheltered,recipe,blocked,production,COALESCE(service_revision,revision) FROM \
                  orun_cycle
-             WHERE campaign=$1 AND ($2::bigint IS NULL OR revision=$2)",
+             WHERE campaign=$1 AND ($2::bigint IS NULL OR COALESCE(service_revision,revision)=$2)",
                 &[&self.id, &revision],
             )?
             .iter()
@@ -350,6 +350,49 @@ impl Ledger {
             })
             .collect()
     }
+}
+
+// Apply the old service level through the instant of the edit. An open
+// kiln and a dry bench continue to have their own rules for stored heat
+// and completed work.
+fn resurvey(tile: Tile, old: Cycle, ready: bool, now: i64) -> Option<Cycle> {
+    match tile {
+        Tile::DryingRack if old.blocked == ready => Some(old.vent(now, !ready)),
+        Tile::Bench if old.sheltered != ready => Some(old.advance(now, ready)),
+        _ => None,
+    }
+}
+
+// The original work revision still owns the station and its inputs.
+// A cistern edit only changes the rate or ventilation of an existing clock.
+pub(super) fn after_tank(
+    tx: &mut Transaction<'_>,
+    id: &str,
+    outlet: Vec3<i32>,
+    revision: i64,
+    now: i64,
+    survey: &crate::orun::works::StationSurvey,
+) -> Result<()> {
+    if survey.is_empty() {
+        return Ok(());
+    }
+    // The rim extends three cells from the outlet. The longest feed
+    // lane reaches another two cells in either horizontal direction.
+    let local = nearby(tx, id, outlet, 5)?;
+    for (p, old) in orders(tx, id, outlet, 5)? {
+        let Some(&ready) = survey.get(&p) else { continue };
+        let tile = *local.get(&p).ok_or("missing station beside cistern")?;
+        let Some(c) = resurvey(tile, old, ready, now) else { continue };
+        if !c.valid(tile) {
+            return Err("invalid station clock beside cistern".into());
+        }
+        tx.execute(
+            "UPDATE orun_cycle SET service_revision=$5,at_ms=$6,units=$7,sheltered=$8,blocked=$9
+             WHERE campaign=$1 AND x=$2 AND y=$3 AND z=$4",
+            &[&id, &p.x, &p.y, &p.z, &revision, &c.at, &c.units, &c.sheltered, &c.blocked],
+        )?;
+    }
+    Ok(())
 }
 
 // A changed work surface, lane or roof can alter the rate or stop a batch.
@@ -414,16 +457,10 @@ fn update_orders(
                 continue;
             }
             old.vent(now, blocked)
-        } else if let Some(&open) = survey.get(&q)
-            && t == Tile::DryingRack
-            && old.blocked == open
+        } else if let Some(&ready) = survey.get(&q)
+            && let Some(updated) = resurvey(t, old, ready, now)
         {
-            old.vent(now, !open)
-        } else if let Some(&dry) = survey.get(&q)
-            && t == Tile::Bench
-            && dry != old.sheltered
-        {
-            old.advance(now, dry)
+            updated
         } else {
             continue;
         };
@@ -453,7 +490,7 @@ pub(super) fn store_cycle(
              VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
              ON CONFLICT(campaign,x,y,z) DO UPDATE SET
              \
-         revision=excluded.revision,at_ms=excluded.at_ms,units=excluded.units,sheltered=excluded.\
+         revision=excluded.revision,service_revision=NULL,at_ms=excluded.at_ms,units=excluded.units,sheltered=excluded.\
          sheltered,blocked=excluded.blocked,recipe=excluded.recipe,production=excluded.production",
         &[
             &id,

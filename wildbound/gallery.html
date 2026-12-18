@@ -180,7 +180,9 @@ const views=voyage?[
   ['Catch the wind','loft-01','loft-02','No roof · 6 reeds in store','Drying · 3 reeds left','The order waits for shade without taking supplies. A single reed panel above the rack starts the first pair. Watch the pennant rise above the hanging reeds.'],
   ['Open a passage','loft-03','loft-04','East side closed · 12 s left','First pair ready','A post cuts off the draft eight seconds into the job. The wet reeds survive a restart. Recover the post and the pair takes the remaining twelve seconds. Two reeds set aside for hand work keep the next pair waiting.'],
   ['Cover the second pair','loft-05','loft-06','One finished pair · roof missing','Two pairs ready','Release the reserve. The remaining reeds go on the bar. Removing the roof pauses only the wet pair. Put it back to finish the batch.'],
-  ['Carry it home','loft-06','loft-07','Four cords on the rack','Two cords in transit','Wedgeknuckle lifts two coils per trip. The first pair stays out of stock until delivery. One pair remains on the rack for the second walk.']
+  ['Carry it home','loft-06','loft-07','Four cords on the rack','Two cords in transit','Wedgeknuckle lifts two coils per trip. The first pair stays out of stock until delivery. One pair remains on the rack for the second walk.'],
+  ['Site the cistern','loft-08','loft-09','Preview · rack in red','Cistern built · rack in green','The planned rim blocks the west opening. Red chalk warns that drying will pause. With the empty cistern in place, green chalk shows which rack would regain its draft if you packed the kit.'],
+  ['Finish the same pair','loft-10','loft-11','Cistern packed · 12 s left','Two cords ready','The rack kept its wet reeds through 37 seconds without air and a restart. Packing the kit restores the draft. A second restart preserves the remaining twelve seconds. Only three reeds were spent.']
 ]:service?[
   ['No way round','pipe-01','pipe-02','Seal the middle section','No flow','The three ceramic sections serve two rows. Fitting a closed valve leaves the amber sections without flow. Both measures stay in the tank.'],
   ['Leave a way round','pipe-03','pipe-04','Turn the valve','One row in service','Three open gutters run beside the sealed line. Cyan traces the five sections that will carry water. Close the valve and gravity still reaches the first row. The pump cannot refill through an open gutter.'],
@@ -277,7 +279,7 @@ const buttons=views.map(([title],i)=>{
   }
   const b=document.createElement('button')
   b.textContent=title
-  b.onclick=()=>{show(i);if(voyage)location.hash=views[i][2]}
+  b.onclick=()=>{show(i);if(voyage||loft)location.hash=views[i][2]}
   document.querySelector('nav').append(b)
   return b
 })
@@ -297,7 +299,7 @@ function split(){
   $('right').style.visibility=n>82&&!$('cut').hidden?'hidden':'visible'
 }
 $('cut').oninput=split
-if(voyage){
+if(voyage||loft){
   const openView=()=>show(Math.max(0,views.findIndex(view=>view[2]===location.hash.slice(1))))
   addEventListener('hashchange',openView)
   openView()

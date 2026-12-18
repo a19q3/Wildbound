@@ -855,7 +855,7 @@ fn photograph_loft() {
         ron::from_str(&fs::read_to_string(dir.join("loft.ron")).unwrap()).unwrap();
     assert_eq!(trace.len(), 7);
     let p = orun::world(Vec2::new(124, 385)).with_z(orun::SEA + 25);
-    let mut stages = Vec::new();
+    let mut tanks = Vec::new();
     let mut models = Vec::new();
     let mut chalk = Vec::new();
     for (i, (s, edits, c)) in trace.into_iter().enumerate() {
@@ -873,7 +873,7 @@ fn photograph_loft() {
             let j = s.yard.unwrap().job.unwrap();
             assert!(j.carrying && j.freight.unwrap().product == Product::Cord);
         }
-        stages.push((s, edits));
+        tanks.push((s, edits, None));
         models.push(Rack { pos: p, air, cycle: Some(c) });
         chalk.push(if i <= 2 { marks(p, air) } else { vec![] });
     }
@@ -887,8 +887,46 @@ fn photograph_loft() {
         };
         views.push((name, 0, false, eye, look, None));
     }
+    // A second layout puts the loaded rim one block west of the rack.
+    // Rebuild the preview from the unmodified site and compare the
+    // predicted interruption to the clock sent to both peers.
+    let wall: Vec<(orun::Snapshot, Vec<Edit>, Cycle)> =
+        ron::from_str(&fs::read_to_string(dir.join("cistern.ron")).unwrap()).unwrap();
+    assert_eq!(wall.len(), 4);
+    let plan = wall[1].0.tank.unwrap().plan;
+    for (i, (s, edits, c)) in wall.into_iter().enumerate() {
+        let installed = |q| edits.iter().find(|e| e.pos == q).map(|e| e.tile);
+        let at = |q| if s.tank.is_some_and(|t| t.plan.rim().any(|cell| cell == q)) {
+            Some(Tile::Fill)
+        } else {
+            installed(q)
+        };
+        let air = work::loft::inspect(p, at);
+        assert_eq!(s.tank.is_some(), i == 1);
+        assert_eq!(c.blocked, !air.ready());
+        assert_eq!(c.blocked, i == 1);
+        assert_eq!(c.order.unwrap().ready, if i == 3 { 2 } else { 0 });
+        if matches!(i, 1 | 2) {
+            assert_eq!(c.left_ms(c.at), 12_000);
+        }
+        if i < 2 {
+            use client::orun::{drawing::Ink, service::Clearance};
+            let view = Clearance::compare(plan, i == 0, installed, at);
+            assert_eq!((view.racks, view.benches), (1, 0));
+            assert_eq!(view.marks, vec![(p + Vec3::unit_z(), if i == 0 { Ink::Blocked } else { Ink::Ready })]);
+            chalk.push(view.marks);
+        } else {
+            chalk.push(vec![]);
+        }
+        tanks.push((s, edits, (i == 0).then_some(plan)));
+        models.push(Rack { pos: p, air, cycle: Some(c) });
+    }
+    let eye = Vec3::new(-1.58, 5.10, 3.40);
+    let look = Vec3::new(-1.10, 0.46, 0.86);
+    views.extend(["loft-08", "loft-09", "loft-10", "loft-11"]
+        .map(|name| (name, 0, false, eye, look, None)));
     study(&dir, p.xy().wpos_to_cpos(), p.as_(), &views, Subjects {
-        refits: Some(&stages), lofts: &models, service: &chalk, ..Default::default()
+        tanks: &tanks, lofts: &models, service: &chalk, ..Default::default()
     });
 }
 
@@ -1607,7 +1645,7 @@ fn study(
         let mut racks = crate::scene::dewgullet::loft::Lofts::default();
         if let Some(rack) = lofts.get(i) {
             racks.update(r, std::slice::from_ref(rack), 1.67);
-            if let Some(yard) = refits.and_then(|samples| samples[i].0.yard) {
+            if let Some(yard) = basin.and_then(|sample| sample.0.yard) {
                 builder.update(r, Some(yard), 1.67);
                 builder.update(r, Some(yard), 1.85);
             }

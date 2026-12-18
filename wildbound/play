@@ -297,7 +297,7 @@ REPORT
     python3 -B wildbound/foundry/loft.py --check
     export ORUN_LOFT_DIR="$PWD/target/orun-evidence/orun/loft" WGPU_BACKEND=vulkan
     cargo test --locked -p wildbound-server --lib -- --ignored --nocapture \
-      orun::crossing::joinery::a_shaded_loft
+      orun::crossing::joinery::a_shaded_loft orun::crossing::joinery::a_cistern
     cargo test --locked -p wildbound-voxygen --no-default-features --features simd,singleplayer,shaderc-from-source \
       --lib scene::lod::survey::gallery::photograph_loft -- --exact --ignored --nocapture
     sed 's/data-field="gallery"/data-field="loft"/' wildbound/gallery.html >"$ORUN_LOFT_DIR/index.html"

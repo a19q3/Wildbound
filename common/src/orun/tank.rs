@@ -109,6 +109,12 @@ impl Plan {
         })
     }
 
+    fn basin(x: i32, d: i32) -> bool { (0..2).contains(&x) && (1..3).contains(&d) }
+
+    pub fn rim(self) -> impl Iterator<Item = Cell> {
+        self.cells().filter_map(|(p, x, d)| (!Self::basin(x, d)).then_some(p))
+    }
+
     pub fn valid(self) -> bool {
         self.recipe == RECIPE
             && self.turn < 4
@@ -343,7 +349,7 @@ impl Tank {
     pub fn blocks(self) -> impl Iterator<Item = (Cell, Block)> {
         self.plan.cells().map(move |(p, x, d)| {
             let paint = |k, color: [u8; 3]| Block::new(k, Rgb::from(color));
-            let b = if (0..2).contains(&x) && (1..3).contains(&d) {
+            let b = if Plan::basin(x, d) {
                 if (d - 1) * 2 + x < i32::from(self.water) {
                     paint(BlockKind::Water, [0; 3])
                 } else {

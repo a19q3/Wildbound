@@ -64,6 +64,8 @@ pub(super) fn act(
     ack: &mut Receipt,
     timber_reserved: bool,
     fixed: bool,
+    now: i64,
+    survey: &crate::orun::works::StationSurvey,
 ) -> Result<Outcome> {
     use Outcome::*;
     let Intent::Tank { epoch, op } = request.intent else {
@@ -179,6 +181,9 @@ pub(super) fn act(
         if packed {
             works::stock(tx, id, (SOIL, TIMBER))?;
         }
+    }
+    if matches!(op, Op::Place(_) | Op::Pack(_)) {
+        works::after_tank(tx, id, t.plan.outlet, rev, now, survey)?;
     }
     if jug != s.jug {
         super::save_jug(tx, id, rev, jug)?;

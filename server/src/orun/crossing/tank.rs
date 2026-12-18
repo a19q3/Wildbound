@@ -22,7 +22,7 @@ impl Trial {
         )
     }
 
-    fn tank_retry(&mut self, cmd: Command, expected: Outcome) {
+    pub(super) fn tank_retry(&mut self, cmd: Command, expected: Outcome) {
         let before = self.snapshot();
         self.send(true, cmd);
         replies(&mut self.room, &self.state, 10, cmd.id);
@@ -48,6 +48,11 @@ impl Trial {
 
     pub(super) fn material(&mut self, loads: usize) {
         self.submit(true, Intent::FellOrchardTree, Felled);
+        self.gather_soil(loads);
+        assert_eq!(self.snapshot().logs, 1);
+    }
+
+    pub(super) fn gather_soil(&mut self, loads: usize) {
         let top = |t: &Trial, x, y| {
             (14..=32)
                 .rev()
@@ -82,10 +87,7 @@ impl Trial {
             self.stand(true, stand);
             self.submit(true, Intent::Work(e), Excavated);
         }
-        assert_eq!(
-            (self.snapshot().fill, self.snapshot().logs),
-            (loads as i64, 1)
-        );
+        assert_eq!(self.snapshot().fill, loads as i64);
     }
 }
 

@@ -791,7 +791,7 @@ impl Ledger {
         } else if matches!(request.intent, Intent::Tank { .. }) {
             ack.outcome = if actor != owner { Outcome::HostOnly }
                 else if let Some(reason) = denial { reason }
-                else { tank::act(&mut tx, id, actor_id, request, &mut ack, self.builder.is_some(), self.dew.cistern.is_some())? };
+                else { tank::act(&mut tx, id, actor_id, request, &mut ack, self.builder.is_some(), self.dew.cistern.is_some(), now, survey)? };
         } else if matches!(request.intent, Intent::Crew { .. }) {
             ack.outcome = crew::order(&mut tx, id, actor_id, owner, request, denial, &mut ack, now)?;
         } else if matches!(request.intent, Intent::Work(_)) && request.expected != current {
