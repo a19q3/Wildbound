@@ -3,6 +3,7 @@
 mod exchange;
 mod foundry;
 mod pollen;
+mod spring;
 use super::*;
 use crate::{
     mesh::terrain::generate_mesh,
@@ -565,6 +566,7 @@ struct Subjects<'a> {
     crew: Option<&'a CrewTrace>,
     tanks: &'a [TankFrame],
     plots: &'a [(common_net::msg::orun::pollen::Plot, f32)],
+    surveys: &'a [(common_net::msg::orun::spring::Survey, bool)],
 }
 
 fn study(
@@ -572,7 +574,7 @@ fn study(
     key: Vec2<i32>,
     focus: Vec3<f32>,
     views: &[View],
-    Subjects { animals, colonies, work, crew, tanks, plots }: Subjects<'_>,
+    Subjects { animals, colonies, work, crew, tanks, plots, surveys }: Subjects<'_>,
 ) {
     fs::create_dir_all(dir).unwrap();
     let (_events, _runtime, mut renderer, mut data) = studio();
@@ -594,6 +596,7 @@ fn study(
     let mut channel = crate::scene::dewgullet::ChannelFigures::default();
     let mut guide = foundry::Stage::default();
     let mut pollinator = crate::scene::dewgullet::Pollinator::default();
+    let mut guides = crate::scene::dewgullet::Guides::default();
     for (i, &(name, mask, diverted, eye, look, pulse)) in views.iter().enumerate() {
         let frame = animals.get(i);
         let basin = tanks.get(i);
@@ -670,6 +673,18 @@ fn study(
         } else {
             pollinator.update(r, None, pose_time, 0.);
         }
+        let reading = surveys.get(i).copied();
+        guides.update(r, reading, pose_time);
+        if let Some((s, night)) = reading {
+            use crate::scene::dewgullet::Guides;
+            let marks = Guides::shadows(s, night)
+                .map(|(pos, size)| Shadow::new(pos, size)).collect::<Vec<_>>();
+            shadows = marks.len();
+            r.update_consts(&mut data.shadows, &marks);
+            let glow = Guides::lights(s, night).collect::<Vec<_>>();
+            lights = glow.len();
+            if lights > 0 { r.update_consts(&mut data.lights, &glow); }
+        }
         let portrait = name.strip_prefix("guide-").map(|pose| {
             let (actor, pos) = guide.pose(r, pose);
             r.update_consts(&mut data.shadows, &[Shadow::new(pos, 0.90)]);
@@ -699,8 +714,8 @@ fn study(
                         world::orun_sill::restore_ridge(k, Arc::make_mut(&mut chunk), p.joint.bank.ridge);
                     }
                 }
-                if let Some(f) = relatives {
-                    world::orun_nursery::restore(k, Arc::make_mut(&mut chunk), f.shaded);
+                if relatives.is_some() || reading.is_some() {
+                    world::orun_nursery::restore(k, Arc::make_mut(&mut chunk), relatives.is_some_and(|f| f.shaded));
                 }
                 if let Some(f) = frame && k == world::orun_cistern::key() {
                     world::orun_cistern::restore(Arc::make_mut(&mut chunk), f.animal.cistern);
@@ -821,7 +836,7 @@ fn study(
             80.,
             1.,
             Vec2::new(100., 230.),
-            frame.map_or(11.0 * 3600., |f| f.hour),
+            if reading.is_some_and(|(_, night)| night) { 21. * 3600. } else { frame.map_or(11.0 * 3600., |f| f.hour) },
             15.,
             15.,
             size.as_(),
@@ -861,7 +876,7 @@ fn study(
                 if let Some(animal) = animal.as_ref().or(portrait) {
                     animal.draw(&mut pass.draw_figures());
                 }
-                for member in colony.visible().chain(family.visible()).chain(builder.visible()).chain(channel.visible()).chain(pollinator.visible()) {
+                for member in colony.visible().chain(family.visible()).chain(builder.visible()).chain(channel.visible()).chain(pollinator.visible()).chain(guides.visible()) {
                     member.draw(&mut pass.draw_figures());
                 }
                 pass.draw_skybox(&sky);

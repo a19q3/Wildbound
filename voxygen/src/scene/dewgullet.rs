@@ -26,6 +26,8 @@ mod builder;
 mod channel;
 mod pollen;
 mod terrace;
+mod spring;
+pub use spring::Guides;
 #[cfg(test)]
 pub(crate) use terrace::Garden;
 pub use builder::Builder;

@@ -548,6 +548,71 @@ pub(super) fn voyage_card(
     }
 }
 
+pub(super) fn survey_card(
+    ui: &mut UiCell<'_>, ids: &super::Ids, fonts: &super::Fonts, i18n: &i18n::Localization,
+    card: client::orun::SpringCard, feedback: Option<Feedback>, key: impl Fn(super::GameInput) -> String,
+) {
+    use common_net::msg::orun::spring::{Find::*, Glass, FINISH, SWIM};
+    let f = card.family;
+    let s = f.survey;
+    let title = match card.place {
+        Listen(_) => "orun-spring-sigh",
+        Wake => "orun-spring-moon",
+        Polish | Align => "orun-spring-pale",
+        Chart => "orun-spring-source",
+    };
+    let clue = if s.charted { "orun-spring-kept" }
+        else if s.clues() > 0 { "orun-spring-bank" }
+        else if s.glass == Glass::Clear { "orun-spring-ring" }
+        else if f.night { "orun-spring-shore" }
+        else { "orun-spring-start" };
+    let args = i18n::fluent_args! {
+        "key" => key(super::GameInput::Interact), "pods" => i32::from(f.pods),
+        "steps" => i32::from(s.stops), "leads" => i32::from(s.clues()),
+        "seconds" => i32::from((SWIM+1-s.swim).div_ceil(30))
+    };
+    let prompt = match feedback {
+        Some(Feedback::Declined) => card.hint,
+        Some(status) if !matches!(status, Feedback::Result(_)) => label(status),
+        _ => card.hint,
+    };
+    let ink = Color::Rgba(0.12, 0.20, 0.22, 1.);
+    let jade = Color::Rgba(0.05, 0.43, 0.38, 1.);
+    let clay = Color::Rgba(0.60, 0.27, 0.12, 1.);
+    let paper = ids.orchard_paper;
+    Rectangle::fill([450., 174.]).rgba(0.96, 0.92, 0.81, 0.98)
+        .mid_top_with_margin_on(ui.window, 24.).set(paper, ui);
+    let Some(rect) = ui.rect_of(paper) else { return };
+    let [x,y] = rect.xy();
+    let mut rims = Shapes::new();
+    let mut marks = Shapes::new();
+    let mut gleam = Shapes::new();
+    // The same three seals are shown at every station, in guide order.
+    for (i, earned) in [s.stops == FINISH, s.swim > SWIM, s.glass == Glass::Aligned].into_iter().enumerate() {
+        let p = [x + (i as f64 - 1.) * 35., y+39.];
+        disc(&mut rims, p, 11.);
+        if earned { disc(&mut marks, p, 9.); }
+        needle(&mut gleam, p, 7., [0.5, 1.57, 2.6][i]);
+    }
+    for (id, color, shapes) in [(ids.pump_face, ink, rims), (ids.pump_hand, jade, marks),
+        (ids.pump_rim, Color::Rgba(1., 0.86, 0.5, 1.), gleam)] {
+        if !shapes.is_empty() {
+            Triangles::single_color(color, shapes).with_bounding_rect(rect).graphics_for(paper).set(id, ui);
+        }
+    }
+    for (id, label, top, size, color) in [
+        (ids.orchard_stock, title, 10., 17, ink),
+        (ids.orchard_route, "orun-spring-readings", 66., 14, ink),
+        (ids.orchard_water, clue, 90., 14, ink),
+        (ids.orchard_prompt, prompt, 117., 15, if card.action.is_some() { jade } else { clay }),
+        (ids.orchard_feedback, "orun-spring-choice", 146., 13, ink),
+    ] {
+        let text = i18n.get_msg_ctx(label, &args);
+        Text::new(&text).font_id(fonts.cyri.conrod_id).font_size(fonts.cyri.scale(size))
+            .color(color).mid_top_with_margin_on(paper, top).graphics_for(paper).set(id, ui);
+    }
+}
+
 pub(super) fn terrace_card(
     ui: &mut UiCell<'_>,
     ids: &super::Ids,
@@ -777,6 +842,8 @@ pub(super) fn nest_card(
         _ => card.hint,
     });
     let notes = text(if card.harvest { "orun-nest-reap" }
+        else if card.garden && !f.shaded && f.survey.charted && f.pods > 0 { "orun-spring-option" }
+        else if card.garden && !f.shaded && !f.survey.charted { "orun-spring-begin" }
         else if card.garden { "orun-nest-map" }
         else if f.pods >= PANTRY - 2 && f.plot.terrace.holes == 0 { "orun-terrace-find" }
         else if f.pods >= PANTRY - 2 { "orun-nest-full" }

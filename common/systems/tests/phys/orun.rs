@@ -417,3 +417,61 @@ fn spring_cut_gallery_and_dry_roof_share_plan_coordinates() {
     println!("gallery path=7000 mm lower_ticks={} roof_ticks={} reopen_ticks={}",
         lower.samples.len(), upper.samples.len(), reopened.samples.len());
 }
+
+/// Drive a keeper to each survey station with native movement. Use the actual
+/// stopping position for Interact, including the smaller sighting ring.
+#[test]
+fn veilmist_spring_on_foot() {
+    use common_net::msg::orun::spring::{
+        Find::{self, *},
+        SWIM, Survey,
+    };
+    let mut walk = Walk::at(Overlay::default(), SITES[5].1);
+    let key = world::orun_nursery::garden_key();
+    let mut garden = district::generate(key, walk.overlay).unwrap();
+    world::orun_nursery::restore(key, &mut garden, false);
+    walk.state.terrain_mut().insert(key, Arc::new(garden));
+    // Walk out between the violet post and the reed supports before turning east.
+    walk.approach(Vec3::new(198, 133, 36), true);
+    let mut pods = 1;
+    for (approach, route) in [
+        (Vec3::new(202, 133, 37), vec![
+            Listen(0),
+            Listen(1),
+            Listen(2),
+            Listen(3),
+        ]),
+        (Vec3::new(200, 133, 36), vec![Wake]),
+        (Vec3::new(202, 133, 37), vec![Polish, Align]),
+    ] {
+        let mut survey = Survey::default();
+        let start = walk.samples.len();
+        let night = route[0] == Wake;
+        let first = route[0];
+        walk.approach(approach, true);
+        for place in route.into_iter().chain([Chart]) {
+            if place == Chart {
+                walk.approach(approach, true);
+            } else if place == Listen(0) {
+                walk.approach(Vec3::new(209, 133, 38), true);
+            }
+            let delta = (place.point() - orun::feet(Vec3::zero())).map(|v| v.round() as i32);
+            walk.approach(Vec3::new(delta.x, -delta.y, delta.z), true);
+            assert_eq!(Find::at(walk.pos()), Some(place));
+            assert!(place.supported(|p| walk.state.get_block(p)));
+            survey.apply(place, night, &mut pods).unwrap();
+            if night {
+                for _ in 0..SWIM {
+                    walk.step(Vec2::zero());
+                    survey.tick(night);
+                }
+            }
+        }
+        assert!(survey.charted && survey.clues() == 1);
+        println!(
+            "Reached the spring via {first:?} in {} ticks",
+            walk.samples.len() - start
+        );
+    }
+    assert_eq!(pods, 0);
+}

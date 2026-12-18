@@ -34,7 +34,7 @@ The next content target is ten hours across several visits to Orun. Keep the thr
 | C | 004 Thimbleroot, 013 Dapplelid, 026 Beadwalker | Balance planting density, shade, pollinator access and the width of the loaded trail. |
 | D | 022 Sighstep, 033 Moonseam, 034 Palesleeve | Locate an existing spring by tracking, returning at night or restoring the survey lens. |
 
-The first nine companions have native poses and field interactions. On [the seed terrace](Orun.md#the-seed-terrace), dense planting redirects the water carriers. A hood slows water loss and blocks a landing. Beadwalker can recover one wet row from two drying rows. These three helpers live at the garden. The next group takes the keeper out to track a spring in Veilmist Vale.
+The first twelve companions have native poses and field interactions. On [the seed terrace](Orun.md#the-seed-terrace), dense planting redirects the water carriers. A hood slows water loss and blocks a landing. Beadwalker can recover one wet row from two drying rows. These three helpers live at the garden. In [Veilmist Vale](Orun.md#finding-the-veilmist-spring), following tracks, waiting for night or clearing a lens lets the keeper secure a reed blind without hauling soil. These encounters use fixed sites. The next exploration work connects field observations to the journal and return trips.
 
 [Pleatwing](Orun.md#pleatwing-in-the-herb-garden) now carries one pollen colour at a time. The keeper can exchange a wet row for two higher yields or two low-water harvests. Keep manual watering and emergency food available. Compare a first water route, a night shortage, a redesign after a habitat change and a return with an inherited worker or a revised crossing. The first, third, sixth and tenth hours are observation windows. Players can solve problems earlier. Use the pilot to compare alternate solutions, changes of worker, recovered failures and voluntary returns as the roster expands.
 
@@ -78,7 +78,8 @@ Routine work and experience use server records. Evaluate bounded, expiring grant
 - Use [`./wildbound/play recovery`](Orun.md#construction-recovery) for the two-observer installation and return comparisons.
 - Use [`./wildbound/play routes`](Orun.md#living-routes) for a timed replay of the crossing, spills, deliveries and both clients' terrain.
 - Use [`./wildbound/play tank`](Orun.md#portable-cistern) for four water balances and the corresponding Voxygen views.
-- Use [`./wildbound/play art`](../README.md#preview-the-companions) to compare five live rigs without a server. Add `bake` to regenerate the source-derived models.
+- Use [`./wildbound/play art`](../README.md#preview-the-companions) to compare twelve live rigs without a server. Add `bake` to regenerate the source-derived models.
+- Use [`./wildbound/play spring`](Orun.md#finding-the-veilmist-spring) to compare the three leads and the north bank in ten native frames.
 - Use [`./wildbound/play channel`](Orun.md#channel-companions-at-spring-cut) for the three east landing companions and four repair states, with or without a room recording.
 - Use [`./wildbound/play wash`](Orun.md#living-seam-at-spring-cut) for ten Spring Cut views, the four-client replay and six return times.
 - Use [`./wildbound/play nursery`](Orun.md#night-nursery) to check a timed hatch, a blocked route, interrupted travel and night irrigation.

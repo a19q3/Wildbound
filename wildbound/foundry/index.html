@@ -41,16 +41,16 @@ dialog button:hover{background:#346556}
 @media(max-width:920px){section{grid-template-columns:repeat(2,minmax(0,1fr))}nav span{display:none}nav button{flex:1;padding:12px 5px}}
 @media(max-width:560px){section{grid-template-columns:1fr}dialog button{padding:4px 6px}}
 </style>
-<header><span><svg viewBox="0 0 42 34" aria-hidden="true"><path d="M0 0h8v9h4v8h4V9h4V2h3v7h4v8h4V9h4V0h7v14h-4v9h-4v7h-8v-6h-4v-6h-2v6h-4v6H8v-7H4v-9H0Z"/></svg>Wildbound &nbsp; / &nbsp; Foundry</span><span>Orun &nbsp; · &nbsp; Spring Cut</span></header>
+<header><span><svg viewBox="0 0 42 34" aria-hidden="true"><path d="M0 0h8v9h4v8h4V9h4V2h3v7h4v8h4V9h4V0h7v14h-4v9h-4v7h-8v-6h-4v-6h-2v6h-4v6H8v-7H4v-9H0Z"/></svg>Wildbound &nbsp; / &nbsp; Foundry</span><span>Orun &nbsp; · &nbsp; Field guide</span></header>
 <h1>Companions at work</h1>
-<p>Choose an angle to compare all nine at the same scale. Open a portrait for a closer look.</p>
+<p>Choose an angle to compare all twelve at the same scale. Open a portrait for a closer look.</p>
 <nav aria-label="Camera">
 <button data-angle="front">Front</button><button data-angle="side">Side</button><button data-angle="back">Back</button><button data-angle="work">At work</button>
 <span>Voxygen &nbsp; / &nbsp; 48³ rigs</span>
 </nav>
 <section aria-label="Field guide">
 </section>
-<footer><span>Native pose study · No room connected</span><span>36 frames &nbsp; / &nbsp; 1440 × 1080</span></footer>
+<footer><span>Native pose study · No room connected</span><span>48 frames &nbsp; / &nbsp; 1440 × 1080</span></footer>
 <dialog aria-labelledby="caption"><div><strong id="caption"></strong><button aria-label="Previous companion">←</button><button aria-label="Next companion">→</button><button>Close</button></div><img alt=""></dialog>
 <script>
 const cast = [
@@ -62,7 +62,10 @@ const cast = [
  ['007','Rillcomb','The long teeth beneath the chin rake loose silt.'],
  ['008','Claypalm','Broad red palms press wet clay into the joint.'],
  ['013','Dapplelid','The spotted hood swings out above a tidebell.'],
- ['026','Beadwalker','Four glass anklets collect drops left by drying herbs.']
+ ['022','Sighstep','The bellows compress over firm soil. A hollow note carries to the next print.'],
+ ['026','Beadwalker','Four glass anklets collect drops left by drying herbs.'],
+ ['033','Moonseam','Follow the silver stitches at night. By day the rudder curls up for sleep.'],
+ ['034','Palesleeve','Twin cutwork cuffs sweep the fog off an old survey lens.']
 ];
 const grid = document.querySelector('section');
 const modal = document.querySelector('dialog');

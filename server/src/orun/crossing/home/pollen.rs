@@ -22,7 +22,7 @@ fn order(s: Snapshot, d: Dew, task: Task) -> Talk {
     }
 }
 
-fn open(h: &mut Home) -> Result<(Ledger, Snapshot, Dew)> {
+pub(super) fn open(h: &mut Home) -> Result<(Ledger, Snapshot, Dew)> {
     let id = h.reserve()?;
     let (mut db, _) = Ledger::hosted(&h.dsn, &h.profile, h.admin, id)?;
     db.heartbeat(true, 1)?;
@@ -115,32 +115,7 @@ fn an_interrupted_cross_spends_the_wet_row_once_and_feeds_the_nursery() -> Resul
 #[test]
 #[ignore = "needs disposable ORUN_TEST_DATABASE"]
 fn a_visitor_leads_the_pollinator_on_both_native_streams() -> Result<()> {
-    let mut h = Home::new()?;
-    let (mut db, _, _) = stable::founder(&mut h)?;
-    db.close(2)?;
-    drop(db);
-    let mut wire = Wire::listen()?;
-    let mut state = State::server(
-        State::pools(GameMode::Server),
-        MapSizeLg::new(Vec2::new(7, 7)).unwrap(),
-        Arc::new(TerrainChunk::water(0)),
-        |_| {},
-    );
-    state.ecs_mut().register::<Client>();
-    state.ecs_mut().register::<Presence>();
-    crate::events::register_event_busses(state.ecs_mut());
-    let mut room = Room::hosted(h.profile.clone(), h.reserve()?, h.dsn.clone()).unwrap();
-    regenerate(&mut state, &room);
-    let host = wire.join(&mut state, &room, h.admin, true)?;
-    sync(&mut room, &state, "active");
-    let guest = wire.join(&mut state, &room, h.guest, false)?;
-    sync(&mut room, &state, "active");
-    let mut t = Trial {
-        state,
-        room,
-        a: host,
-        b: guest,
-    };
+    let (h, _wire, mut t) = super::garden_trial()?;
     for b in [Sun, Bell, Wild] {
         let key = b.root().xy().as_::<i32>().wpos_to_cpos();
         t.load(key);

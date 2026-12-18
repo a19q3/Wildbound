@@ -123,7 +123,7 @@ REPORT
     ;;
  art)
     if [[ "${2:-}" == bake ]]; then
-      for model in dewgullet wedgeknuckle pleatwing seed_terrace channel; do
+      for model in dewgullet wedgeknuckle pleatwing seed_terrace veilmist channel; do
         python3 -B "wildbound/foundry/$model.py"
       done
     elif [[ -n "${2:-}" ]]; then
@@ -135,6 +135,11 @@ REPORT
       --lib scene::lod::survey::gallery::foundry::photograph_cast -- --exact --ignored --nocapture
     cp wildbound/foundry/index.html "$ORUN_FOUNDRY_DIR/index.html"
     echo "$ORUN_FOUNDRY_DIR/index.html" ;;
+ spring)
+    export ORUN_SPRING_DIR="${ORUN_SPRING_DIR:-$PWD/target/orun-evidence/orun/spring}" WGPU_BACKEND=vulkan
+    cargo test --locked -p wildbound-voxygen --no-default-features --features simd,singleplayer,shaderc-from-source \
+      --lib scene::lod::survey::gallery::spring::photograph_spring -- --exact --ignored --nocapture
+    echo "$ORUN_SPRING_DIR/index.html" ;;
  terrace)
     export ORUN_TERRACE_DIR="${ORUN_TERRACE_DIR:-$PWD/target/orun-evidence/orun/terrace}" WGPU_BACKEND=vulkan
     cargo test --locked -p wildbound-voxygen --no-default-features --features simd,singleplayer,shaderc-from-source \
@@ -390,5 +395,5 @@ RON
       printf '(graphics: (terrain_view_distance: 5, entity_view_distance: 5))\n' >"$cfg"
     fi
     exec "$bin/wildbound" --server 127.0.0.1:24114 ;;
- *) echo 'Usage: wildbound/play {build|probe|walk|relief|inlet|family|gallery|plate|dew|nursery|ecology|colony|spore|spore-chain|spore-growth|spore-growth-recover|spore-growth-registry [--joyid] [--dispute] [--resale[=1..4]]|spore-registry|spore-film|spore-growth-film [--joyid]|spore-recover|station|orders|station-orders|habitat [seed]|watershed [seed]|startup|crossing|work|chalk|recovery|jobs|voyage|delta|away|replay|routes|tank|art [bake]|pollen|terrace|channel|wash|crew|account|home|solo|server|serve-home|settle-home|host|visitor}' >&2; exit 2 ;;
+ *) echo 'Usage: wildbound/play {build|probe|walk|relief|inlet|family|gallery|plate|dew|nursery|ecology|colony|spore|spore-chain|spore-growth|spore-growth-recover|spore-growth-registry [--joyid] [--dispute] [--resale[=1..4]]|spore-registry|spore-film|spore-growth-film [--joyid]|spore-recover|station|orders|station-orders|habitat [seed]|watershed [seed]|startup|crossing|work|chalk|recovery|jobs|voyage|delta|away|replay|routes|tank|art [bake]|pollen|terrace|spring|channel|wash|crew|account|home|solo|server|serve-home|settle-home|host|visitor}' >&2; exit 2 ;;
 esac

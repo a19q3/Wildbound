@@ -6,6 +6,8 @@ mod care;
 mod crew;
 mod tank;
 mod voyage;
+mod spring;
+pub use spring::SpringCard;
 pub use voyage::VoyageCard;
 pub use care::{FlowerCard, NurseryCard, PumpCard, TerraceCard};
 mod terrain;

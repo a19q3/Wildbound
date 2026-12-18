@@ -132,6 +132,7 @@ pub struct Scene {
     family: dewgullet::FamilyFigures,
     builder: dewgullet::Builder,
     pollinator: dewgullet::Pollinator,
+    guides: dewgullet::Guides,
     channel_figures: dewgullet::ChannelFigures,
     tether_mgr: TetherMgr,
     pub sfx_mgr: SfxMgr,
@@ -386,6 +387,7 @@ impl Scene {
             family: Default::default(),
             builder: Default::default(),
             pollinator: Default::default(),
+            guides: Default::default(),
             channel_figures: Default::default(),
             tether_mgr: TetherMgr::new(renderer),
             sfx_mgr: SfxMgr::default(),
@@ -919,6 +921,7 @@ impl Scene {
         );
         if let Some(f) = scene_data.client.dewgullet().and_then(|d| d.family) {
             lights.extend(dewgullet::family_lights(f)
+                .chain(dewgullet::Guides::lights(f.survey, f.night))
                 .filter(|l| l.get_pos().distance_squared(viewpoint_pos) < max_light_dist));
         }
         lights.sort_by_key(|light| light.get_pos().distance_squared(viewpoint_pos) as i32);
@@ -969,7 +972,8 @@ impl Scene {
             shadows.push(Shadow::new(dew.pos, 1.42));
         }
         if let Some(f) = scene_data.client.dewgullet().and_then(|d| d.family) {
-            for (p, size) in dewgullet::family_shadows(f).chain(dewgullet::Pollinator::shadows(f.plot)) {
+            for (p, size) in dewgullet::family_shadows(f).chain(dewgullet::Pollinator::shadows(f.plot))
+                .chain(dewgullet::Guides::shadows(f.survey, f.night)) {
                 if p.distance(viewpoint_pos) < SHADOW_MAX_DIST {
                     shadows.push(Shadow::new(p, size));
                 }
@@ -1159,6 +1163,12 @@ impl Scene {
         });
         let opening = plot.and_then(|_| scene_data.client.flower_card()).map_or(0., |c| c.opening);
         self.pollinator.update(renderer, plot, scene_data.state.get_time() as f32, opening);
+        let spring = scene_data.client.dewgullet().and_then(|d| d.family).filter(|_| {
+            let p = common_net::msg::orun::spring::bank();
+            p.distance(self.camera.get_focus_pos()) <= 72.
+                && scene_data.state.get_block(p.as_::<i32>() - Vec3::unit_z()).is_some()
+        });
+        self.guides.update(renderer, spring.map(|f| (f.survey, f.night)), scene_data.state.get_time() as f32);
         self.channel_figures.update(renderer, bank.map(|p|p.joint), scene_data.state.get_time() as f32);
         self.family.update(renderer, scene_data.client.dewgullet().and_then(|d| d.family),
             scene_data.state.get_time() as f32, |p| {
@@ -1654,7 +1664,7 @@ impl Scene {
                     if self.dew_visible && let Some(dew) = &self.dew {
                         dew.shadow(&mut shadow_pass.draw_figure_shadows());
                     }
-                    for animal in self.colony.visible().chain(self.family.visible()).chain(self.builder.visible()).chain(self.channel_figures.visible()).chain(self.pollinator.visible()) {
+                    for animal in self.colony.visible().chain(self.family.visible()).chain(self.builder.visible()).chain(self.channel_figures.visible()).chain(self.pollinator.visible()).chain(self.guides.visible()) {
                         animal.shadow(&mut shadow_pass.draw_figure_shadows());
                     }
                     // Render figure directed shadows.
@@ -1710,7 +1720,7 @@ impl Scene {
             if self.dew_visible && let Some(dew) = &self.dew {
                 dew.draw(&mut first_pass.draw_figures());
             }
-            for animal in self.colony.visible().chain(self.family.visible()).chain(self.builder.visible()).chain(self.channel_figures.visible()).chain(self.pollinator.visible()) {
+            for animal in self.colony.visible().chain(self.family.visible()).chain(self.builder.visible()).chain(self.channel_figures.visible()).chain(self.pollinator.visible()).chain(self.guides.visible()) {
                 animal.draw(&mut first_pass.draw_figures());
             }
             self.figure_mgr.render(

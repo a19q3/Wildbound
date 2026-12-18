@@ -227,6 +227,8 @@ impl NurseryCard {
         } else if garden {
             if f.keeper.is_some() {
                 ("orun-nest-back", None)
+            } else if !f.shaded && f.survey.charted && sneak && f.pods > 0 {
+                ("orun-spring-tie", Some(Care::Lash))
             } else if !f.shaded && room.fill == 0 {
                 ("orun-nest-earth", None)
             } else if !f.shaded {
@@ -362,7 +364,9 @@ impl Client {
     }
 
     pub fn tend_nursery(&mut self, trays: u8) -> bool {
-        let (family, action) = if let Some(card) = self.terrace_card() {
+        let (family, action) = if let Some(card) = self.spring_card() {
+            (card.family, card.action.map(Care::Survey))
+        } else if let Some(card) = self.terrace_card() {
             (card.family, card.action.map(Care::Terrace))
         } else if let Some(card) = self.flower_card().filter(|f| f.in_place) {
             (card.family, card.task.map(Care::Flower))
@@ -373,14 +377,14 @@ impl Client {
             && match self.orun_feedback() {
                 None | Some(Feedback::Result(_)) => true,
                 // A call made too early can be retried as soon as the keeper settles.
-                Some(Feedback::Declined) => matches!(care, Care::Flower(_) | Care::Terrace(_)),
+                Some(Feedback::Declined) => matches!(care, Care::Flower(_) | Care::Terrace(_) | Care::Survey(_) | Care::Lash),
                 _ => false,
             }
             && let Some(dew) = self.dewgullet()
             && let Some(room) = self.orun
         {
             let individual = match care {
-                Care::Shade | Care::Bond => family.veilmist,
+                Care::Shade | Care::Lash | Care::Bond => family.veilmist,
                 Care::Teach | Care::Rest => family.child.unwrap().birth.id,
                 _ => dew.individual,
             };
@@ -411,6 +415,7 @@ mod tests {
         let owner = Uuid::new_v4();
         let f = Family {
             plot: Default::default(),
+            survey: Default::default(),
             veilmist: Uuid::new_v4(),
             keeper: None,
             shaded: false,
@@ -541,6 +546,24 @@ mod tests {
         ] {
             assert_eq!(Spot::at(spot.feet()), Some(spot));
         }
+    }
+
+    #[test]
+    fn survey_lashing_is_a_choice_and_never_spends_the_last_pod_implicitly() {
+        let (day, mut room) = garden_fixture();
+        let mut f = day.family.unwrap();
+        let preview = |f, room, sneak| {
+            NurseryCard::preview(day, f, room, true, day.owner, sneak, false, 0).action
+        };
+        f.survey.stops = common_net::msg::orun::spring::FINISH;
+        f.survey.charted = true;
+        assert_eq!(preview(f, room, false), Some(Care::Shade));
+        assert_eq!(preview(f, room, true), Some(Care::Lash));
+        room.fill = 0;
+        assert_eq!(preview(f, room, false), None);
+        assert_eq!(preview(f, room, true), Some(Care::Lash));
+        f.pods = 0;
+        assert_eq!(preview(f, room, true), None);
     }
 
     #[test]

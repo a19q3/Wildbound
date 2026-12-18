@@ -99,6 +99,7 @@ pub struct SessionState {
     scene: Scene,
     orun_sound: Option<(i64, bool)>,
     dew_voice: Option<i64>,
+    survey_voice: Option<common_net::msg::orun::spring::Survey>,
     migration: Option<i64>,
     pub(crate) client: Rc<RefCell<Client>>,
     metadata: UpdateCharacterMetadata,
@@ -186,6 +187,7 @@ impl SessionState {
             walk_right_dir,
             orun_sound: None,
             dew_voice: None,
+            survey_voice: None,
             migration: None,
             free_look: false,
             freecam_pos: Vec3::zero(),
@@ -1791,6 +1793,22 @@ impl PlayState for SessionState {
                             d.pos, Some(0.85), SfxTag::Interaction);
                     }
                 }
+                let survey = client.dewgullet().and_then(|d| d.family).map(|f| f.survey);
+                if let (Some(old), Some(new)) = (self.survey_voice, survey) {
+                    use common_net::msg::orun::spring::{self, Find, SWIM};
+                    let cue = if new.stops == old.stops + 1 {
+                        Some((Find::Listen(old.stops).point(), SfxEvent::OrunHollow))
+                    } else if new.swim > SWIM && old.swim <= SWIM {
+                        Some((spring::source(), SfxEvent::SplashSmall))
+                    } else if new.glass != old.glass {
+                        Some((spring::lens(), SfxEvent::OrunTap))
+                    } else { None };
+                    if let Some((pos, event)) = cue {
+                        global_state.audio.emit_sfx(sfx_triggers.0.get_key_value(&event),
+                            pos, Some(0.79), SfxTag::Interaction);
+                    }
+                }
+                self.survey_voice = survey;
                 if let Some(pulse) = client.orun_pulse() {
                     if self.migration.replace(pulse.colony.event).is_some_and(|old|old<pulse.colony.event)
                         && pulse.colony.live!=0 && pulse.colony.moving!=0 {

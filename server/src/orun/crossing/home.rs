@@ -3,6 +3,7 @@
 mod stable;
 mod jobs;
 mod pollen;
+mod spring;
 mod voyage;
 mod away;
 mod replay;
@@ -323,4 +324,34 @@ fn resident_stays_after_admin_then_visitor_cannot_wake() -> Result<()> {
          guest left, room drained"
     );
     Ok(())
+}
+
+fn garden_trial() -> Result<(Home, Wire, Trial)> {
+    let mut h = Home::new()?;
+    let (mut db, _, _) = stable::founder(&mut h)?;
+    db.close(2)?;
+    drop(db);
+    let mut wire = Wire::listen()?;
+    let mut state = State::server(
+        State::pools(GameMode::Server),
+        MapSizeLg::new(Vec2::new(7, 7)).unwrap(),
+        Arc::new(TerrainChunk::water(0)),
+        |_| {},
+    );
+    state.ecs_mut().register::<Client>();
+    state.ecs_mut().register::<Presence>();
+    crate::events::register_event_busses(state.ecs_mut());
+    let mut room = Room::hosted(h.profile.clone(), h.reserve()?, h.dsn.clone()).unwrap();
+    regenerate(&mut state, &room);
+    let host = wire.join(&mut state, &room, h.admin, true)?;
+    sync(&mut room, &state, "active");
+    let guest = wire.join(&mut state, &room, h.guest, false)?;
+    sync(&mut room, &state, "active");
+    let t = Trial {
+        state,
+        room,
+        a: host,
+        b: guest,
+    };
+    Ok((h, wire, t))
 }

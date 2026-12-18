@@ -160,7 +160,11 @@ fn photograph_terrace() {
     );
     fs::write(
         dir.join("index.html"),
-        include_str!("../../../../../../wildbound/foundry/seed_terrace.html")
+        include_str!("../../../../../../wildbound/foundry/pairs.html")
+            .replace("@title@", "The seed terrace")
+            .replace("@place@", "Rainstep Terraces")
+            .replace("@ids@", "004 &nbsp; 013 &nbsp; 026")
+            .replace("@pages@", include_str!("../../../../../../wildbound/foundry/seed_terrace.js"))
             .replace("@source@", source),
     )
     .unwrap();

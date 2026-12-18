@@ -669,10 +669,14 @@ impl Room {
         let Some(dew) = r.dew else {
             return;
         };
+        use common_net::msg::orun::nursery::Care;
         let (near, target) = if request.at_tap() {
             use common_net::msg::orun::dew::{by_tap, tap};
             (r.host == actor && by_tap(pos), tap())
-        } else if let Some(common_net::msg::orun::nursery::Care::Terrace(job)) = request.care {
+        } else if let Some(Care::Survey(find)) = request.care {
+            (find.near(pos) && find.supported(|p| terrain.get(p).ok().copied()),
+                find.point() + Vec3::unit_z() * 0.6)
+        } else if let Some(Care::Terrace(job)) = request.care {
             (job.spot().near(pos), job.spot().feet() + Vec3::unit_z() * 0.55)
         } else if let Some(common_net::msg::orun::nursery::Care::Flower(task)) = request.care {
             (r.flower_watch.allows(entity, pos, task, Instant::now()), task.flower().root() + Vec3::unit_z() * 0.8)
@@ -682,7 +686,7 @@ impl Room {
         } else {
             (dew.can_handle(actor) && dew.nearby(pos), dew.pos + Vec3::unit_z() * 0.8)
         };
-        let blocked = request.care == Some(common_net::msg::orun::nursery::Care::Shade)
+        let blocked = matches!(request.care, Some(Care::Shade | Care::Lash))
             && world::orun_nursery::blind().any(|(p, _)|
                 keepers.iter().any(|feet| common::orun::work::occupied(p, *feet)));
         let eligible = !blocked

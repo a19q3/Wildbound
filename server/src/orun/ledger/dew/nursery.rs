@@ -20,6 +20,8 @@ pub(super) struct Nest {
     pub(super) pods: u8,
     #[serde(default)]
     pub(super) plot: common_net::msg::orun::pollen::Plot,
+    #[serde(default)]
+    pub(super) survey: common_net::msg::orun::spring::Survey,
     egg: Option<Egg>,
     young: Option<Shift>,
     #[serde(skip)]
@@ -36,6 +38,7 @@ impl Default for Nest {
             shaded: false,
             pods: 1,
             plot: Default::default(),
+            survey: Default::default(),
             egg: None,
             young: None,
             now_ms: 0,
@@ -116,6 +119,7 @@ impl Carrier {
             shaded: n.shaded,
             pods: n.pods,
             plot: n.plot,
+            survey: n.survey,
             night: self.night,
             egg: n.egg,
             child: n.young.and_then(|y| y.view(&self.routes, state)),
@@ -259,7 +263,7 @@ impl Carrier {
                 Care::Teach | Care::Rest => self.nest?.young?.keeper() != actor,
                 // The room host is checked under the writer lock.
                 Care::Repair(_) | Care::Ration(_) => false,
-                Care::Flower(_) | Care::Terrace(_) => self.gardener() != Some(actor),
+                Care::Flower(_) | Care::Terrace(_) | Care::Survey(_) => self.gardener() != Some(actor),
                 Care::Harvest => self.gardener() != Some(actor)
                     && !(self.pump.stalled() && !self.has_feed()),
                 _ => self.owner != Some(actor),
@@ -269,7 +273,7 @@ impl Carrier {
         }
         let mut n = self.nest?;
         let target = match care {
-            Care::Shade | Care::Bond => n.veilmist,
+            Care::Shade | Care::Lash | Care::Bond => n.veilmist,
             Care::Teach | Care::Rest => n.young?.birth.id,
             _ => self.individual,
         };
@@ -278,6 +282,12 @@ impl Carrier {
         }
         match care {
             Care::Repair(_) | Care::Ration(_) => return self.dispatch(care, s),
+            Care::Survey(find) => n.survey.apply(find, self.night, &mut n.pods)?,
+            Care::Lash if n.survey.charted && !n.shaded && n.pods > 0 => {
+                n.pods -= 1;
+                n.shaded = true;
+                n.mist_revision += 1;
+            },
             Care::Shade if !n.shaded && s.fill >= 1 => {
                 n.shaded = true;
                 n.mist_revision += 1;
@@ -344,13 +354,14 @@ impl Carrier {
         revision: i64,
         care: Care,
     ) -> Result<()> {
-        if care == Care::Shade {
+        if matches!(care, Care::Shade | Care::Lash) {
             let k = world::orun_nursery::garden_key();
             tx.execute(
                 "INSERT INTO orun_chunks(campaign,x,y,revision) VALUES($1,$2,$3,$4)
                  ON CONFLICT(campaign,x,y) DO UPDATE SET revision=excluded.revision",
                 &[&id, &k.x, &k.y, &revision],
             )?;
+            if care == Care::Lash { return Ok(()); }
             tx.query_one(
                 "UPDATE orun_stock SET quantity=quantity-1 WHERE campaign=$1 AND item='fill'
                 AND quantity>0 RETURNING quantity",
@@ -436,6 +447,7 @@ impl Carrier {
             || n.veilmist == self.individual
             || n.pods > nursery::PANTRY
             || !n.plot.valid()
+            || !n.survey.valid()
             || n.keeper.is_some_and(|p| !n.shaded || p.is_nil() || (!hosted && self.owner != Some(p)))
             || (n.young.is_some() && n.egg.is_some())
         {

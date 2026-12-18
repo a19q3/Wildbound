@@ -27,6 +27,8 @@ pub enum Care {
     Ration(Uuid),
     Flower(super::pollen::Task),
     Terrace(super::terrace::Tend),
+    Survey(super::spring::Find),
+    Lash,
 }
 
 impl Care {
@@ -34,6 +36,7 @@ impl Care {
         match self {
             Self::Flower(_) => "003",
             Self::Terrace(job) => job.species(),
+            Self::Survey(find) => find.species(),
             _ => "001",
         }
     }
@@ -42,7 +45,8 @@ impl Care {
         match self {
             Self::Terrace(job) => job.spot().feet(),
             Self::Flower(task) => task.flower().root(),
-            Self::Shade | Self::Bond => garden(),
+            Self::Survey(find) => find.point(),
+            Self::Shade | Self::Lash | Self::Bond => garden(),
             Self::Repair(_) | Self::Ration(_) => super::dew::tap(),
             _ => bench(),
         }
@@ -52,7 +56,8 @@ impl Care {
         match self {
             Self::Terrace(_) => Decision::Tended,
             Self::Flower(_) => Decision::Pollination,
-            Self::Shade => Decision::Shaded,
+            Self::Survey(_) => Decision::Surveyed,
+            Self::Shade | Self::Lash => Decision::Shaded,
             Self::Bond => Decision::Veilmist,
             Self::Harvest => Decision::Harvested,
             Self::Pair(_) => Decision::Incubating,
@@ -67,6 +72,8 @@ impl Care {
         match self {
             Self::Terrace(job) => job.event(),
             Self::Flower(task) => task.event(),
+            Self::Survey(find) => find.event(),
+            Self::Lash => "lash",
             Self::Shade => "shade",
             Self::Bond => "mist",
             Self::Harvest => "harvest",
@@ -151,6 +158,8 @@ pub struct Family {
     pub pods: u8,
     #[serde(default)]
     pub plot: super::pollen::Plot,
+    #[serde(default)]
+    pub survey: super::spring::Survey,
     pub night: bool,
     pub egg: Option<Egg>,
     pub seconds: u16,
@@ -172,6 +181,7 @@ impl Family {
             && self.veilmist != dew.individual
             && self.pods <= PANTRY
             && self.plot.valid()
+            && self.survey.valid()
             && self
                 .keeper
                 .is_none_or(|id| !id.is_nil() && self.shaded)

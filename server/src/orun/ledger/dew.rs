@@ -372,12 +372,14 @@ impl Carrier {
     fn step(&mut self, s: &mut Snapshot, dt: f32, night: bool) -> Option<&'static str> {
         let landed = self.nest.as_mut().is_some_and(|n| n.plot.tick());
         let caught = self.nest.as_mut().is_some_and(|n| n.plot.terrace.tick());
+        let surfaced = self.nest.as_mut().is_some_and(|n| n.survey.tick(night));
         let event = self.garden(s, dt, night, true);
         // Preserve a concurrent water or shift event. Both states are saved
         // by the same transaction, including the stamp on the receiving bed.
         event
             .or(landed.then_some("land"))
             .or(caught.then_some("bead"))
+            .or(surfaced.then_some("surface"))
     }
 
     fn dry_rate(&self, night: bool) -> f32 {
@@ -756,6 +758,7 @@ impl Ledger {
             let species = match event {
                 "land" => "003",
                 "bead" => "026",
+                "surface" => "033",
                 _ => talk.and_then(|(_, t)| t.care).map_or("001", Care::species),
             };
             let rev = record_edit(

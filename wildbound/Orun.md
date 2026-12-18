@@ -93,7 +93,7 @@ The first two runs keep the crossing loaded. The first resolves every carrier ti
 
 The Spring Cut silt ridge loads from the room joint. Builds `2d40154dbd` through `29fc6958cf` included the ridge overlay code in the terrain digest. Protocol 25 clients and servers on current main read both version 6 save identifiers, including pending actions. A restored room keeps its recorded identifier for existing voyages. Peers still compare the exact advertised package and protocol on login.
 
-Room protocol 26 retains the verification plan introduced in version 13. The server sends it on entry and after ledger recovery. For the version 6 map it covers 59 sets of cells in 19 chunks and takes 9,082 bytes before transport compression. Each settlement snapshot selects the expected SHA-256 digest for each set. These chunks use lossless terrain encoding so the client can check paint as well as collision. All changes still arrive through native block or chunk messages.
+Room protocol 27 retains the verification plan introduced in version 13. The server sends it on entry and after ledger recovery. For the version 6 map it covers 59 sets of cells in 19 chunks and takes 9,082 bytes before transport compression. Each settlement snapshot selects the expected SHA-256 digest for each set. These chunks use lossless terrain encoding so the client can check paint as well as collision. All changes still arrive through native block or chunk messages.
 
 A free edit adds a separate record for a four-cell-high band of its chunk. The latest material at each changed coordinate, including empty air, is checked against the native terrain. The room restores these cells after generation and terrain persistence, and advances visible revisions after loaded collision agrees. The campaign ledger stores signed soil and timber changes with each operation. Opening an older version 6 save starts with zero soil and no free edits.
 
@@ -306,12 +306,34 @@ ORUN_TERRACE_DIR="$PWD/target/orun-evidence/orun/terrace" \
 ./wildbound/play terrace
 ```
 
+## Finding the Veilmist spring
+
+After bonding with Dewgullet, go to F with the chalk put away. Pick pods before leaving A if you want to polish the lens, tie a reed blind or feed the night parent. The gardener can follow **any one** of three leads. Other residents see the same clues and the completed survey. Coordinates give metres east and south.
+
+| Guide | Start | What to do |
+| --- | --- | --- |
+| 022 Sighstep | (216, 133) | Use **Interact** at the bellows. Follow the hollow notes west through (211, 133), (206, 133) and (202, 133). Each stop checks the supporting ground and headroom along the next stretch. Repair a gap or change routes. |
+| 033 Moonseam | (200, 136) | After dusk, **Interact** on the southeast bank. Follow the silver ridge to the spring. The swim takes four active night seconds. Daylight and room suspension pause the swim. |
+| 034 Palesleeve | (205, 136) | **Interact** to spend one pod on a meal. When the sleeve clears the lens, stand in the turquoise ring at (209, 137). **Interact** to take a bearing. A wall between the ring and the water blocks the sight. |
+
+Use **Interact** on the north bank at (198, 133) to check the water. A pennant marks the confirmed spring. The survey records the observation without adding water to the jug or beds. You can still complete the other leads. Following the first route costs no food and works in daylight.
+
+At the violet post at (199, 130), use **Sneak + Interact** to lash the reed blind to the posts with fibre from one pod. Plain **Interact** still spends one load of soil. Either method leaves the same blind. Keep a separate pod for the night parent. The survey and blind belong to the garden and stay there when a worker travels.
+
+Run `./wildbound/play spring` with X11 and Vulkan and open `target/orun-evidence/orun/spring/index.html`. The study uses the local encounter rules when no hosted observations exist. To replay a recorded room, set `ORUN_TEST_DATABASE` to a disposable `wildbound_test_*` database and run the following commands.
+
+```sh
+ORUN_SPRING_DIR="$PWD/target/orun-evidence/orun/spring" \
+  cargo test --locked -p wildbound-server --lib -- orun::crossing::home::spring:: --ignored
+./wildbound/play spring
+```
+
 ## Night nursery
 
 The first nursery supports one free cross per campaign. The keeper of the day carrier can be the host or a visitor. That player must bond with both parents. Other players see the family, the new shade and the shared harvest. All actions use the local room ledger.
 
 1. After accepting the bowl at A, go to the three coloured tiles at east 119, south 396. Put away the chalk. Start with one pod. When both herb rows are wet, use **Sneak + Interact** at the tiles. Picking the upper row leaves the lower row wet and adds three pods, up to a pantry limit of six. Exit sneak before using the regular controls.
-2. Have the host dig one load of soil outside a protected site. At F, east 199, south 130, the keeper can use **Interact** beside the flower to spend the soil on a reed blind. Return between 19:00 and 06:00 and offer the Veilmist one pod with **Interact**. The animal stays at the garden.
+2. At F, east 199, south 130, the keeper can use **Interact** beside the flower to spend one load of soil on a reed blind. The host can dig soil outside a protected site. Alternatively, [survey the spring](#finding-the-veilmist-spring) and tie the blind with a pod. Return between 19:00 and 06:00 and offer the Veilmist one pod with **Interact**. The animal stays at the garden.
 3. At A, allow the day carrier to finish its trip. While beside the tiles, **Primary** and **Secondary** toggle the day and night parent trays. Leaving the station clears the selection. Review the cost, possible coats and inherited night activity. **Interact** commits the pair. Two pods are spent once. Both parents rest for 90 real seconds. The day worker can be reassigned after hatching.
 4. At the nursery press **Interact** to teach the young carrier to irrigate. Use it again to pause or resume. One pod pays for each departure. It keeps its own water at dawn, during a pause and across a restart. Harvest again before the next night. A gap in the road blocks departure until repaired. The spring and cistern get the first chance to cover demand.
 

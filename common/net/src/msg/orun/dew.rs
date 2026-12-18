@@ -90,6 +90,7 @@ pub enum Decision {
     RationUsed,
     Pollination,
     Tended,
+    Surveyed,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
