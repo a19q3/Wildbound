@@ -44,6 +44,8 @@ const RECEIPTS: &[(&str, Outcome)] = &[
     ("stopped", Outcome::Stopped),
     ("collected", Outcome::Collected),
     ("order_active", Outcome::OrderActive),
+    ("priority_changed", Outcome::PriorityChanged),
+    ("reserves_changed", Outcome::ReservesChanged),
     ("ordered", Outcome::Ordered),
     ("store_full", Outcome::StoreFull),
     ("felled", Outcome::Felled),
@@ -161,7 +163,7 @@ fn snapshot(db: &mut impl GenericClient, id: &str) -> Result<Snapshot> {
       (SELECT quantity FROM orun_stock WHERE campaign=$1 AND item='ore'),
       (SELECT quantity FROM orun_stock WHERE campaign=$1 AND item='blank'),
       (SELECT quantity FROM orun_stock WHERE campaign=$1 AND item='elbow'),
-      COALESCE((SELECT mined FROM orun_gallery WHERE campaign=$1),0)
+      COALESCE((SELECT mined FROM orun_gallery WHERE campaign=$1),0),r.hand_reserves
       FROM orun_rooms r LEFT JOIN orun_jug j USING (campaign) WHERE campaign=$1",
         &[&id, &TREE_ID],
     )?;
@@ -174,6 +176,7 @@ fn snapshot(db: &mut impl GenericClient, id: &str) -> Result<Snapshot> {
         bricks: row.get(14),
         shingles: row.get(15),
         joinery: orun::work::Joinery {
+            reserves: row.get::<_, Option<&str>>(27).map(serde_json::from_str).transpose()?.unwrap_or_default(),
             reeds: row.get(16), boards: row.get(17), cord: row.get(18),
             clay: row.get(19), coal: row.get(20), gutters: row.get(21), sleeves: row.get(22),
             ore: row.get(23), blanks: row.get(24), elbows: row.get(25), mined: row.get::<_, i64>(26) as u64,

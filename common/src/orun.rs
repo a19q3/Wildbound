@@ -330,6 +330,8 @@ pub enum Outcome {
     Stopped,
     Collected,
     OrderActive,
+    PriorityChanged,
+    ReservesChanged,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]

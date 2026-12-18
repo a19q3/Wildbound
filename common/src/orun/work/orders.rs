@@ -71,6 +71,47 @@ impl Product {
     pub fn missing(self, free: Bill) -> Option<Outcome> { free.covers(-self.recipe().input).err() }
 }
 
+/// Shared minimums for automatic orders. Hand work may spend them.
+/// Boards and charcoal draw from one timber reserve. Pipe and metal
+/// work each need their own fuel when both minimums are enabled.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+pub struct Reserves {
+    timber: bool,
+    pipes: bool,
+    metal: bool,
+}
+
+impl Reserves {
+    fn setting(&mut self, product: Product) -> &mut bool {
+        match product {
+            Product::Boards | Product::Charcoal => &mut self.timber,
+            Product::Sleeves => &mut self.pipes,
+            Product::Copper => &mut self.metal,
+        }
+    }
+
+    pub fn protects(mut self, product: Product) -> bool { *self.setting(product) }
+
+    pub fn toggle(&mut self, product: Product) {
+        let enabled = self.setting(product);
+        *enabled = !*enabled;
+    }
+
+    pub fn spendable(self, mut free: Bill) -> Bill {
+        for product in [Product::Boards, Product::Sleeves, Product::Copper] {
+            if self.protects(product) {
+                let input = product.recipe().input;
+                free.logs = (free.logs - input.logs).max(0);
+                free.clay = (free.clay - input.clay).max(0);
+                free.can = (free.can - input.can).max(0);
+                free.ore = (free.ore - input.ore).max(0);
+                free.coal = (free.coal - input.coal).max(0);
+            }
+        }
+        free
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[repr(u8)]
 pub enum Mode {
@@ -85,6 +126,13 @@ pub struct Order {
     pub mode: Mode,
     pub ready: u8,
     pub running: bool,
+    /// Only the next unfunded pair can jump the queue.
+    #[serde(default)]
+    pub rush: bool,
+    /// Active world time of entry or last service, independent of the
+    /// saw's shelter and the kiln's changing ventilation.
+    #[serde(default)]
+    pub turn: i64,
 }
 
 impl Order {
@@ -98,8 +146,14 @@ impl Order {
         }
     }
 
+    pub fn can_rush(self) -> bool {
+        self.mode == Mode::Four || (self.mode == Mode::Two && !self.running)
+    }
+
     pub(super) fn valid(self, tile: Tile, c: Cycle) -> bool {
         self.product.station() == tile
+            && self.turn >= 0
+            && (!self.rush || self.can_rush())
             && matches!(self.ready, 0 | 2 | 4)
             && (!self.running || self.ready <= CAPACITY - BATCH)
             && (self.mode != Mode::Two || self.ready == 0)
@@ -123,6 +177,8 @@ pub enum Action {
     KeepFour,
     Stop,
     Collect,
+    Rush,
+    SetAside,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -219,6 +275,8 @@ impl Request {
                 mode: if repeat { Mode::Four } else { Mode::Two },
                 ready: 0,
                 running: false,
+                rush: false,
+                turn: now,
             });
             let change = c.produce(now, free).unwrap_or(Change {
                 cycle: Some(c),
@@ -242,11 +300,19 @@ impl Request {
             Action::Collect if order.ready != 0 => {
                 let qty = order.ready.min(limit);
                 let bill = product.output(qty);
+                if order.ready == CAPACITY {
+                    order.turn = now;
+                }
                 order.ready -= qty;
                 (Outcome::Collected, bill)
             },
             Action::Collect => return Err(Outcome::Working),
+            Action::Rush if order.can_rush() => {
+                order.rush = !order.rush;
+                (Outcome::PriorityChanged, Bill::default())
+            },
             Action::Stop if order.mode != Mode::Finish => {
+                order.rush = false;
                 order.mode = Mode::Finish;
                 (Outcome::Stopped, Bill::default())
             },
@@ -299,6 +365,8 @@ impl Cycle {
                 None => Self::start(Tile::Bench, now, self.sheltered),
             };
             order.running = true;
+            order.turn = now;
+            order.rush = false;
         } else if !finished {
             return None;
         }
@@ -322,6 +390,67 @@ mod tests {
             product,
             action,
         }
+    }
+
+    #[test]
+    fn hand_reserves_share_timber_and_add_fuel_without_hiding_other_supplies() {
+        let mut r = Reserves::default();
+        let free = Bill {
+            logs: 1,
+            ore: 4,
+            can: 2,
+            clay: 4,
+            coal: 2,
+            ..Bill::default()
+        };
+        r.toggle(Boards);
+        assert!(r.protects(Charcoal));
+        assert_eq!(
+            Charcoal.missing(r.spendable(free)),
+            Some(Outcome::NeedTimber)
+        );
+        assert_eq!(Boards.missing(free), None);
+        r.toggle(Charcoal);
+        r.toggle(Sleeves);
+        assert_eq!(Copper.missing(r.spendable(free)), None);
+        r.toggle(Copper);
+        let stock = r.spendable(free);
+        assert_eq!(
+            (stock.logs, stock.ore, stock.clay, stock.can, stock.coal),
+            (1, 2, 2, 1, 0)
+        );
+        for product in [Copper, Sleeves] {
+            assert_eq!(product.missing(stock), Some(Outcome::NeedCoal));
+            assert_eq!(product.missing(r.spendable(Bill { coal: 3, ..free })), None);
+        }
+        let bare = r.spendable(Boards.recipe().input);
+        assert_eq!(bare, Boards.recipe().input);
+        assert!(Boards.missing(bare).is_none());
+    }
+
+    #[test]
+    fn rushing_an_order_only_changes_its_next_unpaid_pair() {
+        let free = Boards.recipe().input;
+        let action = |action, c, at| request(Boards, action).apply(c, at, false, free);
+        let paid = action(KeepFour, None, 12).unwrap().1.cycle.unwrap();
+        let rushed = action(Rush, Some(paid), 350).unwrap().1;
+        assert_eq!(rushed.bill, Bill::default());
+        let c = rushed.cycle.unwrap();
+        assert!(c.order.unwrap().rush);
+        assert_eq!(c.order.unwrap().turn, 12);
+        assert_eq!(c.left_ms(350), paid.left_ms(350));
+        assert_eq!(action(Rush, Some(c), 351).unwrap().1.cycle, Some(paid));
+        let stopped = action(Stop, Some(c), 352).unwrap().1.cycle.unwrap();
+        assert!(!stopped.order.unwrap().rush);
+        assert_eq!(action(Rush, Some(stopped), 353), Err(Outcome::Stale));
+        let waiting = c.produce(35_000, Bill::default()).unwrap().cycle.unwrap();
+        assert!(waiting.order.unwrap().rush);
+        let next = waiting.produce(40_000, free).unwrap();
+        assert_eq!(next.bill, -free);
+        let o = next.cycle.unwrap().order.unwrap();
+        assert_eq!((o.rush, o.turn, o.ready), (false, 40_000, 2));
+        let once = action(MakeTwo, None, 42).unwrap().1.cycle;
+        assert_eq!(action(Rush, once, 43), Err(Outcome::Stale));
     }
 
     #[test]

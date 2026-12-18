@@ -54,17 +54,21 @@ fn competing_kilns_wait_for_timber_and_release_each_rack_once() -> Result<()> {
     t.submit(true, work(cell(124, 387), Footing), Founded);
     t.submit(true, work(site(387), Deck), Decked);
     assert_eq!(t.snapshot().logs, 0);
-    // Submit in reverse order. A single salvaged log cannot pay both kilns.
-    // Local south increases as the world Y coordinate decreases.
-    let a = site(386);
-    let b = site(385);
-    assert!(a.y < b.y);
-    t.stand(true, cell(122, 385));
-    t.submit(true, order(b, MakeTwo), Queued);
+    // Give the younger, higher-coordinate kiln priority for one pair.
+    let a = site(385);
+    let b = site(386);
+    assert!(a.y > b.y);
     t.stand(true, cell(122, 386));
-    t.stand(false, cell(126, 386));
+    let hold = t.submit(true, order(b, SetAside), ReservesChanged);
+    t.submit(true, order(b, MakeTwo), Queued);
+    advance(&mut t, crew, 1)?;
+    t.stand(true, cell(122, 385));
+    t.stand(false, cell(126, 385));
     t.submit(false, order(a, KeepFour), HostOnly);
     let ticket = t.submit(true, order(a, KeepFour), Stocking);
+    t.submit(false, order(a, Rush), HostOnly);
+    t.submit(false, order(a, SetAside), HostOnly);
+    let rush = t.submit(true, order(a, Rush), PriorityChanged);
     t.submit(true, work(a, Cut), OrderActive);
     t.submit(true, work(a, Valve), OrderActive);
     t.submit(true, order(a, Collect), Working);
@@ -82,12 +86,38 @@ fn competing_kilns_wait_for_timber_and_release_each_rack_once() -> Result<()> {
     t.stand(true, cell(122, 387));
     t.submit(true, work(site(387), Cut), Reclaimed);
     advance(&mut t, crew, 1)?;
+    assert!(state(&t, a).rush && !state(&t, a).running && !state(&t, b).running);
+    assert_eq!(t.snapshot().logs, 1);
+    // A manual build can use that last log and return it.
+    t.submit(true, work(site(387), Deck), Decked);
+    assert_eq!(t.snapshot().logs, 0);
+    t.submit(true, work(site(387), Cut), Reclaimed);
+    t.stop();
+    let mut t = start(&mut wire)?;
+    let saved = t.snapshot();
+    assert!(saved.joinery.reserves.protects(Product::Boards));
+    assert!(state(&t, a).rush);
+    for (y, cmd, outcome) in [(385, rush, PriorityChanged), (386, hold, ReservesChanged)] {
+        t.stand(true, cell(122, y));
+        t.send(true, cmd);
+        replies(&mut t.room, &t.state, 10, cmd.id);
+        t.sync();
+        t.ack(true, cmd, outcome, true);
+        assert_eq!(t.snapshot().revision, saved.revision);
+    }
+    assert!(state(&t, a).rush);
+    assert_eq!(t.snapshot().joinery.reserves, saved.joinery.reserves);
+    assert!(state(&t, a).turn >= state(&t, b).turn);
+    t.submit(true, order(b, SetAside), ReservesChanged);
+    assert_eq!(t.snapshot().logs, 1);
+    advance(&mut t, crew, 1)?;
+    assert!(!state(&t, a).rush);
     assert!(state(&t, a).running && !state(&t, b).running);
     assert_eq!(t.snapshot().logs, 0);
     let paid = clock(&t, a);
     t.stop();
     let mut t = start(&mut wire)?;
-    t.stand(true, cell(122, 386));
+    t.stand(true, cell(122, 385));
     assert_eq!(clock(&t, a), paid);
     t.send(true, ticket);
     replies(&mut t.room, &t.state, 10, ticket.id);
@@ -115,11 +145,10 @@ fn competing_kilns_wait_for_timber_and_release_each_rack_once() -> Result<()> {
     assert_eq!(t.snapshot().logs, 2);
     assert_eq!(t.snapshot().revision, full.revision);
     assert_eq!(t.snapshot().joinery.coal, None);
-    assert!(a.y < b.y);
-    t.stand(true, cell(122, 385));
+    t.stand(true, cell(122, 386));
     t.submit(true, order(b, Collect), Collected);
     assert!(clock(&t, b).is_none());
-    t.stand(true, cell(122, 386));
+    t.stand(true, cell(122, 385));
     let pickup = t.submit(true, order(a, Collect), Collected);
     assert_eq!(t.snapshot().joinery.coal, Some(6));
     advance(&mut t, crew, 1)?;
@@ -127,7 +156,7 @@ fn competing_kilns_wait_for_timber_and_release_each_rack_once() -> Result<()> {
     t.submit(true, order(a, Stop), Stopped);
     t.stop();
     let mut t = start(&mut wire)?;
-    t.stand(true, cell(122, 386));
+    t.stand(true, cell(122, 385));
     t.send(true, pickup);
     replies(&mut t.room, &t.state, 10, pickup.id);
     t.sync();
@@ -138,8 +167,50 @@ fn competing_kilns_wait_for_timber_and_release_each_rack_once() -> Result<()> {
     assert_eq!(t.snapshot().joinery.coal, Some(8));
     assert_eq!(t.snapshot().logs, 1);
     assert!(clock(&t, a).unwrap().order.is_none());
+    // A lone kiln honours the floor even on immediate submission.
+    t.submit(true, order(a, SetAside), ReservesChanged);
+    t.submit(true, order(a, MakeTwo), Queued);
+    assert_eq!(t.snapshot().logs, 1);
+    assert!(!state(&t, a).running);
+    advance(&mut t, crew, 1)?;
+    assert!(!state(&t, a).running);
+    // A new order arriving between release and the shared beat cannot
+    // take the last log ahead of an older order, even at a lower address.
+    t.submit(true, order(a, SetAside), ReservesChanged);
+    t.stand(true, cell(122, 386));
+    t.submit(true, order(b, MakeTwo), Queued);
+    assert_eq!(t.snapshot().logs, 1);
+    assert!(state(&t, a).turn < state(&t, b).turn);
+    advance(&mut t, crew, 1)?;
+    assert!(state(&t, a).running && !state(&t, b).running);
+    advance(&mut t, crew, 26)?;
+    t.stand(true, cell(122, 385));
+    t.submit(true, order(a, Collect), Collected);
     t.submit(true, work(a, Cut), Reclaimed);
-    assert_eq!(t.snapshot().logs, 2);
+    assert_eq!(t.snapshot().logs, 1);
+    advance(&mut t, crew, 1)?;
+    assert!(state(&t, b).running);
+    assert_eq!(t.snapshot().logs, 0);
+    let mut legacy = clock(&t, b).unwrap();
+    legacy.order.as_mut().unwrap().turn = 0;
+    t.stop();
+
+    // Restore the protocol 47 shape of this disposable world's last
+    // paid batch. It must finish exactly once without any timber left.
+    let mut db = postgres::Client::connect(&dsn, postgres::NoTls)?;
+    let changed = db.execute(
+        "UPDATE orun_cycle SET production=(production::jsonb - 'turn' - 'rush')::text
+         WHERE campaign=$1 AND production IS NOT NULL",
+        &[&profile.campaign],
+    )?;
+    assert_eq!(changed, 1);
+    let mut t = start(&mut wire)?;
+    assert_eq!(clock(&t, b), Some(legacy));
+    t.stand(true, cell(122, 386));
+    advance(&mut t, crew, 26)?;
+    t.submit(true, order(b, Collect), Collected);
+    assert_eq!(t.snapshot().joinery.coal, Some(12));
+    assert_eq!(t.snapshot().logs, 0);
     t.stop();
     Ok(())
 }

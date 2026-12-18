@@ -103,7 +103,7 @@ Start at the pump and walk northeast to the orchard. The host can work on open g
 | --- | --- |
 | Z or right shoulder + north face button | Take out or put away the chalk |
 | Right mouse or left trigger | Cycle through dig, fill, footing, deck, cistern and clay press, then coppice, reed bed and chopping block. Bricks open masonry, reeds open rope making, boards open framing and cord plus boards open sheltered joinery and gutters. Kiln follows the woodworking tools. Making charcoal adds sealed pipes. Mining a green seam at Spring Cut adds the copper tool. |
-| Middle mouse or the roll binding | Sample a material or rotate the cistern |
+| Middle mouse or the roll binding | Sample a material, rotate the cistern or [rush the next pair](#workshop-orders). Sneak at a station to set a hand reserve. |
 | Left mouse or right trigger | Attempt the displayed operation by hand |
 | Interact (E) | Operate the work site or issue a crew order |
 
@@ -156,14 +156,28 @@ Take out the chalk (**Z**) and aim at a station you have installed. Select **Ben
 | Sneak and **E**, no order | Keep four finished pieces on this station's rack. |
 | Primary, order active | Move all finished pieces from the rack to shared stock. This frees space for the next batch. |
 | **E**, order active | Stop ordering. A paid batch finishes and any pieces already made stay on the rack. |
+| Middle click, order with another batch to fund | Rush the next pair. Click again to cancel the rush. |
+| Sneak and middle click | Set aside ingredients for hand work across all stations. Repeat to release them. The selected chalk tool chooses the reserve. |
 
 The owner manages orders. Workshop grants still cover manual work. The card shows rack contents, time remaining or the first missing supply. A kiln can only run one recipe at a time. Stop it and collect its output before changing recipes or removing the kiln.
 
-Each station takes only the next batch from free shared stock. A reserved bridge log stays with the builder. Pipe firing uses water from the cistern can and leaves the hand jug alone. Finished pieces wait on the rack until collected. Two stations waiting for the same supply draw in world coordinate order. A full rack consumes nothing.
+Each station takes only the next batch from free shared stock. A reserved bridge log stays with the builder. Pipe firing uses water from the cistern can and leaves the hand jug alone. Finished pieces wait on the rack until collected. A full rack consumes nothing.
+
+**Which station gets the last log?** A lone order can start immediately. When orders compete, the next workshop tick serves rushed pairs first. Within each group it favours the oldest order since entry or last funding. Clearing a full rack puts it back in line. World coordinates break ties. A blocked kiln or an order short of another ingredient passes the turn. Funding clears the rush. A rush never interrupts a paid batch. You can still change priority and reserves while Wedgeknuckle waits for a pickup.
+
+**Keep supplies for hand work.** Use the same middle mouse binding as chalk sampling. The card shows what you can set aside or release. At a busy kiln, choose the reserve by cycling the chalk tool. The rush control always targets the actual order.
+
+| Selected tool | Shared minimum for manual use |
+| --- | --- |
+| Bench or Kiln | One log shared by both tools |
+| Pipe | Two clay, one water in the cistern can and one charcoal |
+| Copper | Two ore and one charcoal |
+
+Keeping both kiln recipes in reserve protects two charcoal. These settings survive dismantling and restart. They limit automatic orders, including rushed ones, even when a delivery is waiting. You can spend the stock directly on a manual batch or a building. The next harvest replenishes the minimum before orders draw again.
 
 Try ordering four boards with an empty timber bin. Prune a coppice, then watch the bench use one log at a time. Clear the feed lane and cover the bench to speed up the remaining work. A blocked kiln stops its clock until both cells above it are clear. Orders run on the active workshop clock while the room is on Orun and survive restarts. Time spent with nobody present does not produce new batches.
 
-The two-peer run in `./wildbound/play work` starts two empty kilns with one salvaged log between them, restarts the room, collects from both and retries a lost collection receipt.
+The two-peer run in `./wildbound/play work` gives two empty kilns one salvaged log. The keeper builds a deck with the protected log, dismantles it and reopens the world. Replayed commands preserve the reserve and priority. Releasing the log funds the rushed kiln. A second contest gives the older order the log. The run also collects from both racks, retries a lost collection receipt and restores a paid order saved in the protocol 47 format.
 
 ### Haul to the flag
 
@@ -276,9 +290,9 @@ The first two runs keep the crossing loaded. The first resolves every carrier ti
 
 The Spring Cut silt ridge loads from the room joint. Builds `2d40154dbd` through `29fc6958cf` included the ridge overlay code in the terrain digest. Protocol 25 clients and servers on current main read both version 6 save identifiers, including pending actions. A restored room keeps its recorded identifier for existing voyages. Peers still compare the exact advertised package and protocol on login.
 
-Room protocol 47 carries timber beams and direct installation jobs. Protocol 46 introduced delivery jobs and handoffs. Protocol 45 introduced workshop orders and rack contents. Existing manual batches keep their clocks and have no order. Protocol 44 introduced copper stocks and valve states. Use matching client and server builds. The copper survey colours six existing rock cells. It preserves the version 6 campaign identity, pending actions and the recorded origins of existing voyages. Older galleries start with no copper extracted. An open cell must be backfilled before its first ore extraction.
+Room protocol 48 carries one-batch priority, queue times and shared hand reserves. Existing orders resume at normal priority with their paid work intact. All reserves start off. Protocol 47 introduced timber beams and direct installation jobs. Protocol 46 introduced delivery jobs and handoffs. Protocol 45 introduced workshop orders and rack contents. Existing manual batches keep their clocks and have no order. Protocol 44 introduced copper stocks and valve states. Use matching client and server builds. The copper survey colours six existing rock cells. It preserves the version 6 campaign identity, pending actions and the recorded origins of existing voyages. Older galleries start with no copper extracted. An open cell must be backfilled before its first ore extraction.
 
-Room protocol 47 retains the verification plan introduced in version 13. The server sends it on entry and after ledger recovery. For the version 6 map it covers 59 sets of cells in 19 chunks and takes 9,082 bytes before transport compression. Each settlement snapshot selects the expected SHA-256 digest for each set. These chunks use lossless terrain encoding so the client can check paint as well as collision. All changes still arrive through native block or chunk messages.
+Room protocol 48 retains the verification plan introduced in version 13. The server sends it on entry and after ledger recovery. For the version 6 map it covers 59 sets of cells in 19 chunks and takes 9,082 bytes before transport compression. Each settlement snapshot selects the expected SHA-256 digest for each set. These chunks use lossless terrain encoding so the client can check paint as well as collision. All changes still arrive through native block or chunk messages.
 
 A free edit adds a separate record for a four-cell-high band of its chunk. The latest material at each changed coordinate, including empty air, is checked against the native terrain. The room restores these cells after generation and terrain persistence, and advances visible revisions after loaded collision agrees. The campaign ledger stores signed soil and timber changes with each operation. Opening an older version 6 save starts with zero soil and no free edits.
 

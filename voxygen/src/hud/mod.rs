@@ -257,6 +257,7 @@ widget_ids! {
         orchard_fill,
         orchard_tick,
         orchard_feedback,
+        work_reserve,
         orchard_prompt,
         dew_back,
         dew_line,

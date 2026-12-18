@@ -565,7 +565,7 @@ impl Client {
 
     // An order can remain unfunded. Interaction only requires access to the
     // actual station. The ordinary hand tool still requires a payable bill.
-    pub fn order_station(&mut self, edit: orun::work::Edit) -> bool {
+    pub fn order_station(&mut self, edit: orun::work::Edit, adjust: bool) -> bool {
         use orun::work::orders::{Action, Mode, Product, Request};
         let Some(room) = self.orun else { return false };
         let Some(product) = self.orun_sync.tile(edit.pos)
@@ -573,16 +573,24 @@ impl Client {
         let cycle = self.orun_sync.patch(edit.pos).and_then(|p| p.cycle(edit.pos));
         if !self.orun_is_host || !matches!(self.orun_feedback(), None | Some(Feedback::Result(_)))
             || room.tank.is_some_and(|t| t.plan.holds(edit.pos))
-        { return true; }
+        { return !adjust; }
         let sneak = self.current::<CharacterState>().is_some_and(|s| s.is_stealthy());
-        if let Some(j) = room.yard.and_then(|y| y.job)
+        let order = cycle.and_then(|c| c.order);
+        let (product, action) = if adjust && sneak {
+            // The chalk selects the reserve even if this kiln is already
+            // running another recipe that shares its fuel.
+            (product, Action::SetAside)
+        } else if adjust {
+            let Some(o) = order.filter(|o| o.can_rush()) else { return false };
+            (o.product, Action::Rush)
+        } else if let Some(j) = room.yard.and_then(|y| y.job)
             && j.target == edit.pos && j.freight.is_some_and(|f| f.trips > 0)
         {
             if sneak { self.order_crew(j.recall()); }
             return true;
-        }
-        if room.yard.is_some_and(|y| y.held(edit.pos)) { return true; }
-        let (product, action) = if let Some(order) = cycle.and_then(|c| c.order) {
+        } else if room.yard.is_some_and(|y| y.held(edit.pos)) {
+            return true;
+        } else if let Some(order) = order {
             if sneak {
                 if room.yard.is_some_and(|y| y.job.is_none() && y.contains(edit.pos)) {
                     self.order_crew(orun::crew::Order::Supply {rack:edit.pos, product:order.product});

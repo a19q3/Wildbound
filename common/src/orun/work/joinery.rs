@@ -23,6 +23,8 @@ pub struct Joinery {
     pub coal: Option<i64>,
     pub gutters: Option<i64>,
     pub sleeves: Option<i64>,
+    #[serde(default)]
+    pub reserves: super::orders::Reserves,
 }
 
 impl Joinery {

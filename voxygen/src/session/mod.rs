@@ -867,8 +867,11 @@ impl PlayState for SessionState {
                                         self.client.borrow_mut().tank_action(plan,input==GameInput::Interact);
                                     },
                                     GameInput::Roll => {
-                                        if let Some(hit) = terrain_target {
-                                            let sample = self.client.borrow().sample_work(hit.position_int());
+                                        let mut client = self.client.borrow_mut();
+                                        if !chalk_edit(tile).is_some_and(|e| client.order_station(e, true))
+                                            && let Some(hit) = terrain_target
+                                        {
+                                            let sample = client.sample_work(hit.position_int());
                                             self.hud.chalk = Some(match sample {
                                                 common::orun::work::Tile::ShutValve => common::orun::work::Tile::Valve,
                                                 tile => tile,
@@ -878,7 +881,7 @@ impl PlayState for SessionState {
                                     GameInput::Interact => {
                                         let mut client = self.client.borrow_mut();
                                         let edit = chalk_edit(tile);
-                                        if !edit.is_some_and(|e| client.order_station(e))
+                                        if !edit.is_some_and(|e| client.order_station(e, false))
                                             && let Some(order) = client.crew_control(tile, edit).1
                                         {
                                             client.order_crew(order);

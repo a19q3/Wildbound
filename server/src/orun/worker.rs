@@ -341,7 +341,7 @@ impl Worker {
                 info!(id=%ack.id,expected=command.expected,revision=ack.revision,result=?ack.outcome,replay=ack.replay,logs=state.logs,jug=?state.jug,"orun committed");
                 let work = match command.intent {
                     common::orun::Intent::Production(req) if !ack.replay && matches!(ack.outcome,
-                        Outcome::Queued | Outcome::Stocking | Outcome::Collected | Outcome::Stopped
+                        Outcome::Queued | Outcome::Stocking | Outcome::Collected | Outcome::Stopped | Outcome::PriorityChanged
                     ) => Some((req.site(), self.store.as_mut().unwrap().cycles(Some(ack.revision))?)),
                     common::orun::Intent::Work(edit) if !ack.replay && matches!(ack.outcome,
                         Outcome::Excavated | Outcome::Packed | Outcome::Founded |

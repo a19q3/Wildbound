@@ -51,7 +51,10 @@ fn outcome(result: Outcome, replay: bool) -> &'static str {
             | Outcome::Firing | Outcome::Charred | Outcome::Fired
             | Outcome::Smelting | Outcome::Smelted | Outcome::BentElbow | Outcome::FittedValve
             | Outcome::Queued | Outcome::Stocking | Outcome::Stopped | Outcome::Collected
+            | Outcome::PriorityChanged | Outcome::ReservesChanged
             | Outcome::OpenedValve | Outcome::ClosedValve if replay => "orun-chalk-confirmed",
+        Outcome::PriorityChanged => "orun-order-priority",
+        Outcome::ReservesChanged => "orun-order-protection",
         Outcome::Queued => "orun-order-queued",
         Outcome::Stocking => "orun-order-stocking",
         Outcome::Stopped => "orun-order-stop",
@@ -553,6 +556,51 @@ pub(super) fn dew_hint(
     }
 }
 
+fn order_supply(
+    product: common::orun::work::orders::Product,
+    free: Option<common::orun::work::Bill>,
+    reserves: common::orun::work::orders::Reserves,
+) -> &'static str {
+    use common::orun::work::orders::Product;
+    let Some(stock) = free else { return "orun-order-owner" };
+    // Point to a real shortage before offering to change a reserve.
+    match product.missing(stock) {
+        Some(Outcome::NeedTimber) => return "orun-order-log",
+        Some(Outcome::NeedOre) => return "orun-order-ore",
+        Some(Outcome::NeedClay) => return "orun-order-clay",
+        Some(Outcome::NeedCoal) => return "orun-order-coal",
+        Some(Outcome::NeedCan) => return "orun-order-water",
+        _ => {},
+    }
+    match product.missing(reserves.spendable(stock)) {
+        Some(Outcome::NeedTimber) => "orun-order-kept-log",
+        Some(Outcome::NeedOre) => "orun-order-kept-metal",
+        Some(Outcome::NeedClay | Outcome::NeedCan) => "orun-order-kept-pipes",
+        Some(Outcome::NeedCoal) => match (reserves.protects(Product::Sleeves), reserves.protects(Product::Copper)) {
+            (true, true) => "orun-order-kept-both",
+            (true, false) => "orun-order-kept-pipes",
+            _ => "orun-order-kept-metal",
+        },
+        _ => "orun-order-next",
+    }
+}
+
+#[test]
+fn order_hint_identifies_which_manual_job_is_holding_fuel() {
+    use common::orun::work::orders::{Product::*, Reserves};
+    let mut r = Reserves::default();
+    r.toggle(Sleeves);
+    let mut stock = Copper.recipe().input;
+    assert_eq!(order_supply(Copper, Some(stock), r), "orun-order-kept-pipes");
+    stock.coal += 1;
+    assert_eq!(order_supply(Copper, Some(stock), r), "orun-order-next");
+    stock.ore *= 2;
+    r.toggle(Copper);
+    assert_eq!(order_supply(Copper, Some(stock), r), "orun-order-kept-both");
+    stock.ore = 0;
+    assert_eq!(order_supply(Copper, Some(stock), r), "orun-order-ore");
+}
+
 pub(super) fn work_card(
     ui: &mut UiCell<'_>, ids: &super::Ids, fonts: &super::Fonts, i18n: &i18n::Localization,
     room: common::orun::Snapshot, tile: common::orun::work::Tile,
@@ -695,6 +743,7 @@ pub(super) fn work_card(
                 p.x, p.y, e.pos.z - common::orun::SEA)
         },
     };
+    let reserves = room.joinery.reserves;
     let target = if let Some(o) = order
         && let Some((ms, c)) = time
         && (assigned.is_some() || matches!(preview, Some((_, Ok(()) | Err(Outcome::OrderActive)))))
@@ -709,14 +758,7 @@ pub(super) fn work_card(
             else if c.blocked { "orun-order-vent" }
             else if o.running && c.sheltered { "orun-join-dry" }
             else if o.running { "orun-order-running" }
-            else { match free.and_then(|b| o.product.missing(b)) {
-                Some(Outcome::NeedTimber) => "orun-order-log",
-                Some(Outcome::NeedOre) => "orun-order-ore",
-                Some(Outcome::NeedClay) => "orun-order-clay",
-                Some(Outcome::NeedCoal) => "orun-order-coal",
-                Some(Outcome::NeedCan) => "orun-order-water",
-                _ => "orun-order-next",
-            }};
+            else { order_supply(o.product, free, reserves) };
         format!("{}   {}/{}   ·   {}", i18n.get_msg(mode), o.ready, CAPACITY,
             i18n.get_msg_ctx(state, &i18n::fluent_args! { "secs" => (ms + 999) / 1000 }))
     } else { target };
@@ -726,7 +768,13 @@ pub(super) fn work_card(
         Some(_) => "orun-order-browse",
         None => "orun-chalk-keys",
     };
+    let pick = i18n.get_msg(match order.filter(|o| o.can_rush() && free.is_some()) {
+        Some(o) if o.rush => "orun-order-normal",
+        Some(_) => "orun-order-rush",
+        None => "orun-order-pick",
+    });
     let controls = i18n.get_msg_ctx(controls_key, &i18n::fluent_args! {
+        "action" => pick.as_ref(),
         "apply" => key(GameInput::Primary), "cycle" => key(GameInput::Secondary),
         "pick" => key(GameInput::Roll), "close" => key(GameInput::Chalk),
     });
@@ -821,7 +869,22 @@ pub(super) fn work_card(
         };
         i18n.get_msg_ctx(status, &args).to_string()
     })).unwrap_or_default();
-    let end = if site.is_empty() {123.} else {145.};
+    let reserve = station.filter(|_| free.is_some()).map(|product| {
+        let materials = i18n.get_msg(match product {
+            Product::Boards | Product::Charcoal => "orun-order-timber-kit",
+            Product::Sleeves => "orun-order-pipe-kit",
+            Product::Copper => "orun-order-metal-kit",
+        });
+        let label = if reserves.protects(product) {
+            "orun-order-release"
+        } else { "orun-order-protect" };
+        i18n.get_msg_ctx(label, &i18n::fluent_args! {
+            "sneak" => key(GameInput::Sneak), "pick" => key(GameInput::Roll),
+            "kit" => materials.as_ref(),
+        }).to_string()
+    }).unwrap_or_default();
+    let site_y = if reserve.is_empty() {120.} else {142.};
+    let end = site_y + if site.is_empty() {3.} else {25.};
     let h = end + if reply.is_empty() { 0. } else { 22. };
     Rectangle::fill([452., h]).rgba(0.96, 0.92, 0.81, 0.98)
         .mid_top_with_margin_on(ui.window, 24.).set(ids.orchard_paper, ui);
@@ -833,7 +896,8 @@ pub(super) fn work_card(
         (ids.orchard_water, &target, 53., 14, accent),
         (ids.orchard_prompt, controls.as_ref(), 76., 13, ink),
         (ids.pump_action, hint.as_ref(), 98., 14, ink),
-        (ids.pump_reading, &site, 120., 14, Color::Rgba(0.03,0.38,0.33,1.)),
+        (ids.work_reserve, &reserve, 120., 13, ink),
+        (ids.pump_reading, &site, site_y, 14, Color::Rgba(0.03,0.38,0.33,1.)),
         (ids.orchard_feedback, &reply, end - 3., 13, ink),
     ] {
         Text::new(line).font_id(fonts.cyri.conrod_id).font_size(fonts.cyri.scale(size))

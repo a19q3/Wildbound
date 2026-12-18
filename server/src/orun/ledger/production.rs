@@ -6,7 +6,7 @@ use common::{
         Receipt,
         work::{
             self, Bill, Edit,
-            orders::{Change, Request},
+            orders::{Action, Change, Request},
         },
     },
     terrain::CoordinateConversions,
@@ -68,11 +68,49 @@ pub(super) fn act(
     if work::reserved(req.pos) || works::installed(tx, id, req.pos)? != Some(req.site().tile) {
         return Ok(Outcome::Stale);
     }
-    if s.tank.is_some_and(|t| t.plan.holds(req.pos)) || s.yard.is_some_and(|y| y.held(req.pos)) {
+    // Neither control moves a piece or changes the carrier's claim. A
+    // keeper can unblock a waiting delivery without cancelling its trip.
+    if s.tank.is_some_and(|t| t.plan.holds(req.pos))
+        || (!matches!(req.action, Action::Rush | Action::SetAside)
+            && s.yard.is_some_and(|y| y.held(req.pos)))
+    {
         return Ok(Outcome::Reserved);
     }
+    if req.action == Action::SetAside {
+        let mut reserves = s.joinery.reserves;
+        reserves.toggle(req.product);
+        ack.revision = record_edit(
+            tx,
+            id,
+            actor,
+            s.epoch,
+            s.revision,
+            "orun.reserve.v1",
+            &ack.id.to_string(),
+        )?;
+        tx.execute(
+            "UPDATE orun_rooms SET hand_reserves=$2 WHERE campaign=$1",
+            &[&id, &serde_json::to_string(&reserves)?],
+        )?;
+        return Ok(Outcome::ReservesChanged);
+    }
     let prior = works::orders(tx, id, req.pos, 0)?.pop().map(|(_, c)| c);
-    match req.apply(prior, now, sheltered, Bill::available(s, held)) {
+    let mut free = s.joinery.reserves.spendable(Bill::available(s, held));
+    // A lone station can start immediately. Once another order exists,
+    // let the same beat arbitrate every claim, including a new order
+    // submitted between a harvest and the next beat.
+    if matches!(req.action, Action::MakeTwo | Action::KeepFour)
+        && req.product.missing(free).is_none()
+        && tx
+            .query_opt(
+                "SELECT 1 FROM orun_cycle WHERE campaign=$1 AND production IS NOT NULL LIMIT 1",
+                &[&id],
+            )?
+            .is_some()
+    {
+        free = Bill::default();
+    }
+    match req.apply(prior, now, sheltered, free) {
         Err(reason) => Ok(reason),
         Ok((result, change)) => {
             ack.revision = commit(tx, id, s, req.site(), change, actor, &ack.id.to_string())?;
@@ -81,8 +119,8 @@ pub(super) fn act(
     }
 }
 
-// Only the campaign's active orders participate. Coordinates arbitrate a
-// tie for the last ingredient identically after a restart or chunk unload.
+// Rush one pair, then favour the station waiting longest. A blocked or
+// underfunded station leaves every ingredient available to the next one.
 pub(super) fn tick(
     tx: &mut Transaction<'_>,
     id: &str,
@@ -93,7 +131,7 @@ pub(super) fn tick(
     let mut clocks = vec![];
     let rows = tx.query(
         "SELECT x,y,z,at_ms,units,sheltered,recipe,blocked,production
-        FROM orun_cycle WHERE campaign=$1 AND production IS NOT NULL ORDER BY x,y,z",
+        FROM orun_cycle WHERE campaign=$1 AND production IS NOT NULL",
         &[&id],
     )?;
     if rows.is_empty() {
@@ -103,13 +141,21 @@ pub(super) fn tick(
         "SELECT 1 FROM orun_rooms WHERE campaign=$1 AND epoch=$2 AND revision=$3 FOR UPDATE",
         &[&id, &s.epoch, &s.revision],
     )?;
+    let mut orders = Vec::with_capacity(rows.len());
     for row in rows {
         let (pos, c) = works::read_order(&row)?;
-        let tile = c.order.ok_or("missing workshop order")?.product.station();
+        let order = c.order.ok_or("missing workshop order")?;
+        let tile = order.product.station();
         if !c.valid(tile) {
             return Err("invalid workshop order".into());
         }
-        let Some(change) = c.produce(now, Bill::available(*s, held)) else {
+        let rank = (!order.rush, order.turn, pos.into_array());
+        orders.push((rank, pos, c, tile));
+    }
+    orders.sort_unstable_by_key(|entry| entry.0);
+    for (_, pos, c, tile) in orders {
+        let free = s.joinery.reserves.spendable(Bill::available(*s, held));
+        let Some(change) = c.produce(now, free) else {
             continue;
         };
         if works::installed(tx, id, pos)? != Some(tile) {

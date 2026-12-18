@@ -120,6 +120,10 @@ fn two_pairs_travel_to_the_flag_or_a_nearby_keeper_once() -> Result<()> {
     let dispatch = t.order(true, supply);
     let job = t.yard().job.unwrap();
     assert_eq!(job.freight.unwrap().trips, 2);
+    t.submit(true, request(Action::Rush), PriorityChanged);
+    t.submit(true, request(Action::SetAside), ReservesChanged);
+    assert!(rack(&t).rush);
+    assert_eq!(t.yard().job, Some(job));
     t.submit(true, request(Action::Collect), Reserved);
     advance(&mut t, crew, 46)?;
     t.stand(true, point(122, 384));
@@ -127,6 +131,13 @@ fn two_pairs_travel_to_the_flag_or_a_nearby_keeper_once() -> Result<()> {
     advance(&mut t, crew, 1)?;
     advance(&mut t, crew, 26)?;
     assert_eq!(rack(&t).ready, 2);
+    assert!(!rack(&t).rush && !rack(&t).running);
+    assert_eq!(t.snapshot().logs, 1);
+    t.stand(true, point(122, 385));
+    t.submit(true, request(Action::SetAside), ReservesChanged);
+    advance(&mut t, crew, 1)?;
+    assert!(rack(&t).running);
+    assert_eq!(t.snapshot().logs, 0);
     let mut frames = vec![t.snapshot()];
     let edits = t.a.works.iter().flat_map(|p| p.edits()).collect::<Vec<_>>();
     t.stand(true, point(120, 386));

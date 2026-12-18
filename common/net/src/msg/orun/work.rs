@@ -93,7 +93,9 @@ impl Patch {
                     order.mode as u8,
                     order.ready,
                     order.running as u8,
+                    order.rush as u8,
                 ]);
+                h.update(order.turn.to_le_bytes());
             } else {
                 h.update([0]);
             }
@@ -159,7 +161,7 @@ mod tests {
         let c = waiting.cycle.unwrap();
         patch.update_cycle(order.pos, c, 4);
         assert!(patch.valid());
-        for action in 0..4 {
+        for action in 0..6 {
             let mut changed = patch.clone();
             let cycle = changed.cycles.get_mut(&order.pos.into_array()).unwrap();
             let state = cycle.order.as_mut().unwrap();
@@ -167,6 +169,8 @@ mod tests {
                 0 => state.mode = Mode::Two,
                 1 => state.ready = 2,
                 2 => state.product = Product::Charcoal,
+                3 => state.rush = true,
+                4 => state.turn += 1,
                 _ => cycle.order = None,
             }
             assert!(cycle.valid(Tile::Kiln));

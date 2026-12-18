@@ -29,7 +29,7 @@ fn open_and_sealed_runs_survive_blocked_firing_and_replacement() -> Result<()> {
     let mut wire = Wire::listen()?;
     let start = |wire: &mut Wire| Trial::start(wire, &profile, &dsn, crew[0], crew[1]);
     let mut t = start(&mut wire)?;
-    t.material(25);
+    t.material(27);
     let tools = [
         (384, Coppice),
         (385, ReedBed),
@@ -69,7 +69,8 @@ fn open_and_sealed_runs_survive_blocked_firing_and_replacement() -> Result<()> {
     let kiln = cell(124, 385, 25);
     t.submit(true, work(bench, Footing), Founded);
     t.submit(true, work(kiln, Press), Built);
-    for _ in 0..2 {
+    // One clay pair for the kiln and two for pipes.
+    for _ in 0..3 {
         t.submit(true, work(kiln, Kiln), PressedClay);
     }
     t.submit(true, work(kiln, Cut), Reclaimed);
@@ -152,6 +153,29 @@ fn open_and_sealed_runs_survive_blocked_firing_and_replacement() -> Result<()> {
     t.submit(true, work(kiln, Sleeve), Fired);
     assert_eq!(t.snapshot().joinery.sleeves, Some(2));
 
+    // The last firing kit includes a real can of water. Even a rush
+    // cannot debit it. The keeper can still tip that water into the tank.
+    use orun::work::orders::{Action as Batch, Product, Request};
+    let pipes = |action| {
+        Intent::Production(Request {
+            pos: kiln,
+            product: Product::Sleeves,
+            action,
+        })
+    };
+    let stock = orun::work::Bill::available(t.snapshot(), false);
+    assert_eq!(Product::Sleeves.missing(stock), None);
+    t.submit(true, pipes(Batch::SetAside), ReservesChanged);
+    t.submit(true, pipes(Batch::MakeTwo), Queued);
+    t.submit(true, pipes(Batch::Rush), PriorityChanged);
+    advance(&mut t, crew, 1)?;
+    let order = clock(&t, kiln).order.unwrap();
+    assert!(order.rush && !order.running);
+    assert_eq!(t.inspect_tank(), tank);
+    assert_eq!(t.snapshot().joinery.coal, Some(1));
+    assert_eq!(t.snapshot().joinery.clay, Some(2));
+    t.submit(true, pipes(Batch::Stop), Stopped);
+
     t.stand(true, face);
     t.tank_op(Op::Fill(id), TankFilled);
     t.load(district::terrace::pool_key());
@@ -211,6 +235,22 @@ fn open_and_sealed_runs_survive_blocked_firing_and_replacement() -> Result<()> {
     t.submit(true, vein(4, true), Dug);
     assert_eq!(t.snapshot().joinery.ore, Some(2));
     t.stand(true, side);
+    // The pipe reserve also holds the last charcoal against unrelated
+    // automatic smelting. Manual work may still draw it.
+    let copper = |action| {
+        Intent::Production(Request {
+            pos: kiln,
+            product: Product::Copper,
+            action,
+        })
+    };
+    let stock = orun::work::Bill::available(t.snapshot(), false);
+    assert_eq!(Product::Copper.missing(stock), None);
+    t.submit(true, copper(Batch::MakeTwo), Queued);
+    advance(&mut t, crew, 1)?;
+    assert!(!clock(&t, kiln).order.unwrap().running);
+    assert_eq!(t.snapshot().joinery.coal, Some(1));
+    t.submit(true, copper(Batch::Stop), Stopped);
     t.submit(true, work(kiln, Valve), Smelting);
     assert_eq!(t.snapshot().joinery.coal, Some(0));
     assert_eq!(t.snapshot().joinery.ore, Some(0));
