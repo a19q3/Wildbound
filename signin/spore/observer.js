@@ -10,17 +10,22 @@ import { device, makeAccount } from '../device-fixture.js'
 import { hash, lockIdentity, secret } from '../identity.js'
 import { service } from '../service.js'
 import { registry } from './registry.js'
+import { passkey, signGroups } from './passkey-fixture.js'
 import { freeport } from './freeport.js'
 import { exerciseBook } from './freeport-fixture.js'
 import { growthSteps } from './growth.js'
 import { identity, steps } from './pair.js'
 
+// JoyID SDK 1.1.4 prints its witness template during challenge creation.
+// This fixture writes only the final JSON to stdout.
+console.log=()=>{}
 const {WILDBOUND_TEST_DB:database,WILDBOUND_PAIR_SCHEMA:schema}=process.env
 assert.match(database,/^wildbound_test_[a-z0-9_]+$/)
 assert.match(schema,/^pair_[a-f0-9]{32}$/)
 const pool=new pg.Pool({database,options:'-c search_path='+schema})
 const issuer='https://pair.invalid'
-const keys=[device(),device(),device()]
+const native=process.env.WILDBOUND_PAIR_JOYID==='1'
+const keys=native?[0,1,2].map(passkey):[device(),device(),device()]
 const addresses=[]
 const membership=async(network,address,key)=>network==='testnet' &&
   keys[addresses.indexOf(address)]?.pubkey===key
@@ -60,7 +65,7 @@ async function run({op,network,step,tx,body,receipt,funding,buyer,match}) {
   const noLogin=paid && ['settle','pending','confirm','summary'].includes(op)
   for(const [i,player] of players.entries()){
     if(noLogin)break
-    const address=makeAccount(hash('wildbound.dev.account:'+player).subarray(0,20))
+    const address=keys[i].address??makeAccount(hash('wildbound.dev.account:'+player).subarray(0,20))
     addresses.push(address)
     await pool.query(`UPDATE wb_player SET account_lock=$2 WHERE id=$1 AND account_lock=uuid_send(id)`,
       [player,lockIdentity(address,'testnet')])
@@ -103,8 +108,14 @@ async function run({op,network,step,tx,body,receipt,funding,buyer,match}) {
   }
   if(op==='reserve'){
     const parties=paid?sessions.slice(0,1):sessions
+    assert.equal(Boolean(network.contracts.joyid),native)
     const {generation}=await item(0)
     await assert.rejects(ledger.reserve(asset,generation,paid?[sessions[1]]:sessions.toReversed(),network))
+    if(native){
+      const wrong=structuredClone(network)
+      wrong.contracts.joyid[0].args=keys[1].args
+      await assert.rejects(ledger.reserve(asset,generation,parties,wrong))
+    }
     await ledger.reserve(asset,generation,parties,network)
     await assert.rejects(ledger.cancel(asset,sessions[1]))
     await ledger.cancel(asset,sessions[0])
@@ -132,8 +143,54 @@ async function run({op,network,step,tx,body,receipt,funding,buyer,match}) {
     return tx
   }
   assert(seq>=0)
+  if(op==='wallet'){
+    assert(native && paid && [0,1,3].includes(seq))
+    const parties=seq===3?[1]:seq===0?[0]:[0,1]
+    const requests=[]
+    const spend=i=>ledger.spend(asset,step,body,funding,sessions[i])
+    const assemble=ids=>ledger.assemble(asset,step,body,funding,sessions,ids)
+    if(parties.length===1)await assert.rejects(spend(1-parties[0]))
+    for(const i of parties){
+      const {request}=await spend(i)
+      const address=addresses[i]
+      await assert.rejects(wallet.review({request,address:addresses[1-i]}))
+      const {challenge,packet}=await wallet.review({request,address})
+      assert(challenge.includes('authorises spending test cells') && challenge.includes(asset))
+      const {tx,witnessIndexes}=packet
+      const first=witnessIndexes[0]
+      const signatures=await signGroups(tx,i===0?[witnessIndexes]:[[],witnessIndexes])
+      const witness=signatures[first]
+      await assert.rejects(wallet.approve({request,address,proof:keys[i].proof(challenge)}))
+      await assert.rejects(wallet.approve({request,address,witness:witness.slice(0,-2)}))
+      const other=await signGroups(tx,i===1?[witnessIndexes]:[[],witnessIndexes])
+      await assert.rejects(wallet.approve({request,address,witness:other[first]}))
+      if(seq===3){
+        const wrong=structuredClone(tx)
+        wrong.witnesses[first]='0x'
+        const signed=await signGroups(wrong,[[],witnessIndexes])
+        await assert.rejects(wallet.approve({request,address,witness:signed[first]}))
+      }
+      const response={request,address,witness}
+      await wallet.approve(response)
+      await assert.rejects(wallet.approve(response))
+      requests.push(request)
+    }
+    if(parties.length>1)await assert.rejects(assemble(requests.toReversed()))
+    await assert.rejects(assemble([...requests.slice(0,-1),secret()]))
+    const signed=await assemble(requests)
+    await assert.rejects(assemble(requests))
+    return signed
+  }
   if(op==='prepare'){
     const message=await ledger.quote(asset,step,body,funding)
+    if(native && step!=='sale'){
+      const bad=structuredClone(body)
+      const i=step==='rest'?0:step==='fund'?1:0
+      const witness=Buffer.from(bad.witnesses[i].slice(2),'hex')
+      witness[85]^=1
+      bad.witnesses[i]='0x'+witness.toString('hex')
+      await assert.rejects(ledger.quote(asset,step,bad,funding))
+    }
     const offer=paid && seq===2
     const parties=paid && seq===3?[1]:seq===0?[0]:[0,1]
     const short=structuredClone(body)
@@ -303,6 +360,10 @@ async function run({op,network,step,tx,body,receipt,funding,buyer,match}) {
     OR c.consumed_by=$2)`,[asset,b.agreement?.commitment??null])
   assert.equal(approvals,paid?6:7)
   let freeportReceipt,archive
+  const {groups}=await read(`SELECT count(*)::int AS groups FROM wb_pair_consent
+    WHERE asset=$1 AND witness IS NOT NULL AND consumed_by IN
+    (SELECT 'wallet:'||txid FROM wb_pair_step WHERE asset=$1)`,[asset])
+  assert.equal(groups,native?4:0)
   if(paid){
     assert.equal(b.progress.revision,4)
     assert.equal(b.progress.stamina,73)
@@ -328,7 +389,8 @@ async function run({op,network,step,tx,body,receipt,funding,buyer,match}) {
   return {archive,identity:identity(b.birth),same_birth:true,homes,asleep_at_sale:asleep,
     ...(paid?{profile:b.contracts.profile,disputed:b.contracts.disputed,progress:b.progress,
       previously_taught:false,freeport:freeportReceipt,agreement:b.agreement.commitment,delivered_after_rest:true}:{}),
-    joyid:{approvals,credentials:'generated',membership:'fixture'},
+    joyid:{approvals,credentials:native?'public-p256-fixtures':'generated',membership:'fixture',
+      ...(native?{settlement:'joyid-data2',signed_groups:groups,program:b.contracts.joyid[0].code_hash}:{})},
     taught:a.state.Young.taught,distinct_caretakers:visits,night_deliveries:deliveries,watered,
     old_assignment:'revoked',
     generation:a.generation,purpose:a.purpose,receipts:rows,orphaned:(await read('SELECT count(*)::int AS n FROM wb_pair_orphan')).n}

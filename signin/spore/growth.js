@@ -4,7 +4,8 @@
 import { execFileSync } from 'node:child_process'
 import { isDeepStrictEqual as same } from 'node:util'
 import { check } from '../identity.js'
-import { bytes, digest, identity, lock, script, transactionId } from './pair.js'
+import { bytes, digest, identity, script, transactionId } from './pair.js'
+import { owner, verifyPasskeys } from './passkey.js'
 
 export const growth=p=>p.contracts.profile==='MORPHMX2'
 export const growthSteps=['mint','fund','sale','rest']
@@ -35,6 +36,7 @@ function anchor(p,tx,i) {
   const descriptor=bytes(c.manifest).subarray(8,208)
   check(descriptor.subarray(136,168).equals(bytes(c.rule)) && descriptor.subarray(8,40).equals(bytes(c.spore)))
   return {kind:'dewgullet',keys:p.wallets,birth:p.birth,manifest:c.manifest,program:c.program,
+    ...(c.joyid?{owners:p.wallets.map((_,j)=>owner(p,j))}:{}),
     spore,rna:script(rna.type),native:tx.outputs_data[i],disputed:c.disputed}
 }
 
@@ -54,7 +56,7 @@ export function agree(p,fund,records) {
     same(progress.balances,[160000000000,60000000000]) && progress.skill==='uphill_irrigation' &&
     progress.stamina===63 && progress.jobs===1)
   return {anchor:a,latest,records,spore:a.spore,rna:a.rna,checkpoint:latest.checkpoint,
-    holder:lock(p.wallets[1]),market:a.market}
+    holder:owner(p,1),market:a.market}
 }
 
 function resolve(p,seq,tx,sources,extra) {
@@ -65,14 +67,14 @@ function resolve(p,seq,tx,sources,extra) {
   check(tx.version==='0x0' && tx.header_deps.length===0 &&
     same(tx.cell_deps,[c.secp,...[...c.dependencies,...extra].map(out_point=>({out_point,dep_type:'code'}))]))
   let sum=0n
-  const payer=lock(p.wallets[seq>=2?1:0])
+  const payer=owner(p,seq>=2?1:0)
   for(const [i,input] of tx.inputs.entries()){
     const {tx_hash,index}=input.previous_output
     const source=sources[i]
     check(transactionId(source)===tx_hash)
     const cell=source.outputs[Number(index)]
     if(i===inputs-1)plain(cell,source.outputs_data[Number(index)],payer)
-    if(seq===1 && i<2)plain(cell,source.outputs_data[Number(index)],lock(p.wallets[i]),i===0?600:1600)
+    if(seq===1 && i<2)plain(cell,source.outputs_data[Number(index)],owner(p,i),i===0?600:1600)
     check(input.since===(seq===2 && c.disputed && i===0?'0x8000000000000018':'0x0'))
     sum+=BigInt(cell.capacity)
   }
@@ -80,11 +82,12 @@ function resolve(p,seq,tx,sources,extra) {
   check(sum-tx.outputs.reduce((n,o)=>n+BigInt(o.capacity),0n)===1_000_000n)
 }
 
-export function inspectGrowth(p,seq,tx,prev,sources) {
+export function inspectGrowth(p,seq,tx,prev,sources,{unsigned=false}={}) {
   const c=p.contracts
-  const [seller,buyer]=p.wallets.map(lock)
+  const [seller,buyer]=p.wallets.map((_,i)=>owner(p,i))
   const spends=(i,j)=>check(same(tx.inputs[i].previous_output,point(prev.txid,j)))
   resolve(p,seq,tx,sources,seq===3?[point(prev.txid,2)]:[])
+  if(c.joyid && !unsigned)verifyPasskeys(p,seq,tx,sources)
   if(seq===3){
     spends(0,3)
     const {anchor:a,proof}=p.agreement

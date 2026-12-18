@@ -7,8 +7,9 @@ import { atomic, playerSession } from '../service.js'
 import { lock, role } from '../home.js'
 import { move } from '../stable.js'
 import { agree, growth, growthSteps, inspectGrowth } from './growth.js'
-import { consume, solicit } from './consent.js'
-import { approval, bytes, fee, identity, inspect, lock as walletLock, steps, transactionId } from './pair.js'
+import { collect, consume, solicit } from './consent.js'
+import { approval, bytes, fee, identity, inspect, steps, transactionId } from './pair.js'
+import { accountCell, owner, walletPacket } from './passkey.js'
 import { invalidate, matched, pinFunding, resumeFunding, sold } from './freeport.js'
 import { canonical, current, one, record, update } from './custody.js'
 
@@ -21,6 +22,9 @@ export function registry(pool,issuer) {
       for(const s of bearers)players.push(await session(db,s))
       const {genesis,contracts,wallets}=network
       check(players.length===(growth(network)?1:2) && wallets.length===players.length)
+      if(contracts.joyid!==undefined){
+        check(growth(network) && same(contracts.joyid,[await accountCell(db,players[0])]))
+      }
       const r=await one(db,`SELECT o.*,b.birth::jsonb AS certificate FROM wb_origin o
         JOIN wb_assignment a USING(asset)
         JOIN orun_births b ON b.campaign=o.issuer AND b.individual=o.asset::text AND o.event='birth:'||b.job
@@ -59,10 +63,11 @@ export function registry(pool,issuer) {
 
   const resume=(asset,match)=>atomic(pool,async db=>resumeFunding(db,await current(db,asset),match))
 
-  async function proposal(db,asset,op,body,funding) {
+  async function proposal(db,asset,op,body,funding,unsigned=false) {
     const p=await current(db,asset)
     const paid=growth(p)
     const seq=(paid?growthSteps:steps).indexOf(op)
+    if(unsigned)check(paid && p.contracts.joyid && [0,1,3].includes(seq))
     const offer=paid && seq===2
     const buyer=paid && seq===3
     check(!p.quarantined && seq===p.head+1 && seq>=0 && p.principal===p.players[buyer?1:0])
@@ -73,7 +78,7 @@ export function registry(pool,issuer) {
     const accepted=offer?{...agree(p,prev,body),order}:null
     const pair=offer?{spore:accepted.spore,rna:accepted.rna,holder:accepted.holder,
       checkpoint:accepted.checkpoint,market:accepted.market,disputed:p.contracts.disputed}:
-      paid?inspectGrowth(p,seq,body,prev,funding):inspect(p,seq,body,prev)
+      paid?inspectGrowth(p,seq,body,prev,funding,{unsigned}):inspect(p,seq,body,prev)
     check(seq===0?p.spore===null:p.spore.equals(bytes(pair.spore)))
     const txid=offer?'0x'+hash('wildbound.growth.sale.v1\n'+canonical([p.nonce,prev.txid,order,body])).toString('hex')
       :transactionId(body)
@@ -84,11 +89,38 @@ export function registry(pool,issuer) {
       capacity:'75700000000',carrier:seq===1 || seq===2?(paid?'220000000000':'80000000000'):'0',
       witnesses:hash(canonical(offer?body:body.witnesses)).toString('hex'),
       fee:paid?'1000000':fee(p,seq,body,funding,prev),currency:'CKB-shannons',
-      price:(paid?offer:seq===3)?'100000000000':'0',payout:(paid?offer:seq===3)?walletLock(p.wallets[0]):null,
-      ...(paid?{profile:p.contracts.profile,beneficiary:seq===0?null:walletLock(p.wallets[1]),order}:{}),
+      price:(paid?offer:seq===3)?'100000000000':'0',payout:(paid?offer:seq===3)?owner(p,0):null,
+      ...(p.contracts.joyid?{settlement_locks:p.wallets.map((_,i)=>owner(p,i))}:{}),
+      ...(paid?{profile:p.contracts.profile,beneficiary:seq===0?null:owner(p,1),order}:{}),
     }
     const terms='wildbound.dev.spore.v1\n'+canonical(details)
     return {p,terms,txid,seq,details,accepted,parties:buyer?[1]:seq===0?[0]:[0,1]}
+  }
+
+  // A browser sees only a transaction already resolved by the operator.
+  // It returns the first witness of its own group, never an amended body.
+  async function spend(asset,op,body,funding,bearer) {
+    return atomic(pool,async db=>{
+      const q=await proposal(db,asset,op,body,funding,true)
+      const index=q.p.players.indexOf(await session(db,bearer))
+      check(q.parties.includes(index))
+      return solicit(db,issuer,bearer,q,index,walletPacket(q.p,q.seq,body,index))
+    })
+  }
+
+  async function assemble(asset,op,body,funding,bearers,requests) {
+    return atomic(pool,async db=>{
+      const {p,seq,terms,txid,parties}=await proposal(db,asset,op,body,funding,true)
+      check(requests.length===parties.length)
+      const tx=structuredClone(body)
+      for(const [j,i] of parties.entries()){
+        check(p.players[i]===await session(db,bearers[i]))
+        const first=walletPacket(p,seq,body,i).witnessIndexes[0]
+        tx.witnesses[first]=await collect(db,issuer,bearers[i],p.players[i],requests[j],terms,txid)
+      }
+      await proposal(db,asset,op,tx,funding)
+      return {id:txid,witnesses:tx.witnesses}
+    })
   }
 
   async function request(asset,op,body,funding,bearer) {
@@ -209,6 +241,6 @@ export function registry(pool,issuer) {
     })
   }
 
-  return {reserve,cancel,pin,resume,request,prepare,settle,confirm,orphan,dispatch,
+  return {reserve,cancel,pin,resume,spend,assemble,request,prepare,settle,confirm,orphan,dispatch,
     quote:(...args)=>atomic(pool,async db=>(await proposal(db,...args)).terms)}
 }

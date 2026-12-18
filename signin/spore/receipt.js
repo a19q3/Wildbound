@@ -7,7 +7,8 @@ import { check, hash } from '../identity.js'
 import { canonical } from './custody.js'
 import { offer } from './freeport.js'
 import { agree, growth, inspectGrowth } from './growth.js'
-import { approval, digest, identity, lock, transactionId } from './pair.js'
+import { approval, digest, identity, transactionId } from './pair.js'
+import { owner } from './passkey.js'
 
 const domain='wildbound.dev.spore.v1\n'
 const id=text=>'0x'+hash(text).toString('hex')
@@ -30,6 +31,7 @@ function verify(anchor,proof,records,{schema,contracts,actions,steps}) {
   const p={contracts,birth,wallets:keys,genesis:t.genesis,asset:t.asset,principal:t.seller,
     generation:t.generation,revision:t.revision}
   check(growth(p) && Buffer.from(birth.individual).toString('hex')===t.asset.replaceAll('-',''))
+  if(contracts.joyid)check(hold.destination===owner(p,1))
   const [mint,fund,sale]=steps.map(s=>({...s,txid:transactionId(s.body)}))
   const [issue,deposit,trade]=steps.map((s,i)=>signed(s.terms,s.signatures,i===0?[keys[0]]:keys))
   const initial=inspectGrowth(p,0,mint.body,null,mint.resolved)
@@ -39,6 +41,7 @@ function verify(anchor,proof,records,{schema,contracts,actions,steps}) {
   const order={id:t.id,match:id(actions[1].message),price:t.price,payout:t.payout}
   const players=[t.seller,hold.buyer]
   for(const [i,d] of [issue,deposit,trade].entries()){
+    if(contracts.joyid)check(same(d.settlement_locks,anchor.owners.slice(0,i===0?1:2)))
     check(d.asset===p.asset && d.genesis===p.genesis && d.nonce===issue.nonce &&
       d.policy===contracts.policy && d.profile===contracts.profile && d.identity===identity(birth) &&
       d.op===['mint','fund','sale'][i] && d.spore===t.spore && d.rna===t.rna &&
@@ -51,13 +54,14 @@ function verify(anchor,proof,records,{schema,contracts,actions,steps}) {
     deposit.fee===t.fund_fee && trade.fee===t.close_fee &&
     trade.txid===id('wildbound.growth.sale.v1\n'+canonical([trade.nonce,fund.txid,order,records])) &&
     trade.price===t.price && trade.payout===t.payout && trade.currency===t.currency &&
-    trade.beneficiary===lock(keys[1]) && trade.market===anchor.market)
+    trade.beneficiary===owner(p,1) && trade.market===anchor.market)
   p.agreement=agree(p,fund,records)
   const delivered=inspectGrowth(p,2,sale.body,fund,sale.resolved)
   check(same(p.agreement.anchor,anchor) && same(delivered.proof,proof) &&
     trade.checkpoint===delivered.checkpoint && trade.holder===delivered.holder)
   return {id:t.id,match:order.match,asset:t.asset,genesis:t.genesis,price:t.price,currency:t.currency,
     market_fee:t.market_fee,funding:fund.txid,agreement:trade.txid,settlement:sale.txid,
+    ...(contracts.joyid?{passkey_groups_verified:4,settlement_locks:anchor.owners}:{}),
     progress:delivered.progress,canonical_inclusion_checked:false}
 }
 

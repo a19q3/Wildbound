@@ -113,6 +113,26 @@ Use `target/orun-evidence/spore/growth-cooperate.json` and `growth-final.json` t
 
 `spore-growth-film` uses X11, Vulkan and FFmpeg with libass. It reads `growth-final-frames`, verifies the birth UUID and registry receipts against `growth-final.json`, and writes `growth-film/night-delivery.mp4`. The replay uses recorded nursery states and a survey camera. Captions identify the reservation race, cancellation, final order, agreement and settlement while the animal is deposited. The field work plays at 4.8 times simulation speed. No wallet UI or player input is recorded.
 
+### JoyID cell locks
+
+Use the same local PostgreSQL, CKB and Rust environment as the paid handover. Install the pinned `signin` dependencies and curl. The registry and node use disposable local state.
+
+```sh
+./wildbound/play spore-growth-registry --joyid
+./wildbound/play spore-growth-registry --joyid --dispute
+./wildbound/play spore-growth-film --joyid
+```
+
+The [loader](joyid.py) reads public program deployments from CKB testnet. It pins the JoyID code and five library data hashes from [the testnet dependency group](https://pudge.explorer.nervos.org/transaction/0x952c690b8547dea50bfc5dbbf291120fd3a5e1b74af80f0dbaa2db2eb6a01888). The standard genesis dependency supplies the secp table. The first run caches verified bytes under `target/spore/joyid`. Later runs recheck each digest and can use that cache offline. No third-party executable is committed. Only fixed deployment transaction IDs are sent to the public read endpoints.
+
+A deployed [JoyID Type script](https://docs.joyid.dev/guide/ckb/smart-contract) identifies the testnet account. A fresh development chain has a different Type ID namespace. The worker binds the canonical account arguments to the same program bytes with a local Data2 lock. Each contribution, issued pair, delivered pair, payout, fee input and wallet change in the paid lifecycle uses that lock. The bootstrap code deployment uses the dev genesis wallet. Channel updates still use the separate secp256k1 participant keys. The opening binds both selected settlement lock hashes. Existing secp256k1 archives retain their original encoding.
+
+The [approval page](../../signin/spore/approve.js) distinguishes a game message from a [raw transaction signature](https://docs.joyid.dev/guide/ckb/sign-raw-transaction). The registry exercises four signing groups across issuance, joint funding and the later RNA update. Each buyer and seller uses a separate public P-256 fixture key. The driver exercises the same private request, review, witness and assembly functions with the SDK's signing challenge and witness builder. The local node runs the pinned JoyID code on every spend. Fee-only closing and dispute signatures work without the operator. The buyer's standalone update preserves the RNA event in `WitnessArgs.input_type`.
+
+The node rejects a changed signature in each of the four groups. The independent receipt verifier checks the mint, both funding groups and the closing fee signature. A fifth negative receipt case changes only that fee witness. The later rest is checked separately against the delivered RNA. A private test registry and fixture credentials cannot demonstrate a live device, a production issuer or testnet acceptance. This profile handles main keys only. It does not resolve recovery or subkey proofs.
+
+Inspect `growth-joyid-cooperate.json` and `growth-joyid-final.json` under `target/orun-evidence/spore`. The cooperative run confirms 15 transactions and rejects 25 candidates. The disputed run confirms 17 and rejects 30. The English replay uses its own `growth-joyid-film` directory. Use `spore-growth-recover` on the corresponding printed directory as described below.
+
 ### Freeport order and receipt
 
 Both paid registry commands run a private [Freeport order book](../../signin/spore/freeport.js). The first sale uses one untaught Dewgullet, a fixed price of 1000 test CKB including pair capacity, no market fee and separate funding and exit fees of 0.01 test CKB each. Dispute publications also need fee inputs. The seller alone authorises issuance. The first buyer is selected after minting.

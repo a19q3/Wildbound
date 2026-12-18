@@ -61,6 +61,13 @@ def growth_chapters(data):
     steps = {row["step"]: row for row in data["transactions"]}
     mint, fund, sale, rest = record["receipts"]
     order = record["freeport"]
+    if "wallet" in data:
+        wallet = record["joyid"]
+        if not (wallet["program"] == data["wallet"]["program"] and wallet["signed_groups"] == 4
+                and wallet["settlement"] == "joyid-data2" and wallet["credentials"] == "public-p256-fixtures"
+                and data["freeport_rejections"] == 5
+                and sum(r["expected"] == "JoyID 11" for r in data["rejected"]) == 4):
+            raise ValueError("missing JoyID wallet evidence")
     stale, challenge = steps["dewgullet_stale"], steps["dewgullet_challenge"]
     state = animal["progress"]
     balances = state["balances"]
@@ -122,7 +129,10 @@ Format: Layer,Start,End,Style,Name,MarginL,MarginR,MarginV,Effect,Text"""]
         lines.append(f"Dialogue: 0,{stamp(start)},{stamp(end)},{style},,0,0,0,,{{{position}}}{text}")
 
     line(0, len(labels), "Small", r"\pos(48,32)\fsp4", "WILDBOUND")
-    line(0, len(labels), "Small", r"\an9\pos(1392,32)", "AUTOMATED DEVNET REPLAY    /    "+str(ident)[:8].upper())
+    tag = "AUTOMATED DEVNET REPLAY"
+    if GROWTH and "wallet" in data:
+        tag += "    /    TEST PASSKEYS"
+    line(0, len(labels), "Small", r"\an9\pos(1392,32)", tag+"    /    "+str(ident)[:8].upper())
     badges = {}
     if GROWTH:
         receipt = {r["step"]: r for r in data["transactions"]}
@@ -139,6 +149,12 @@ Format: Layer,Start,End,Style,Name,MarginL,MarginR,MarginV,Effect,Text"""]
             "sale": ("PAYOUT  /  TEST CKB", f"Alice    {seller:>5,}  (+1,000)", f"Bob      {buyer:>5,}  (−1,000)"),
             "arrival": ("GLOBAL STABLE", "Caretaker   Bob", "Old save    Rejected"),
         }
+        if "wallet" in data:
+            badges["mint"] = ("JOYID LOCK  /  CKB-VM", "Spore + RNA", "P-256 signature")
+            badges["channel"] = ("MORPH CHANNEL", "Two JoyID locks", "RNA revision 3")
+            badges["rest"] = ("BUYER SIGNS", "Spore unchanged", "RNA revision 4")
+            chapters["mint"] = ("03   /   SPORE V3      JOYID", "Alice signs for the hatchling with a test passkey.",
+                                receipt["dewgullet_mint"]["tx"][:16])
         line(0, len(labels), "Label", r"\move(-1440,749,0,749)\an7\p1", "m 0 0 l 1440 0 1440 3 0 3")
     start = 0
     for name, items in groupby(labels):

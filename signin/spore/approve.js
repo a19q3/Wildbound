@@ -1,13 +1,15 @@
-import { initConfig, connect, signChallenge } from '@joyid/ckb'
+import { initConfig, connect, signChallenge, signRawTransaction } from '@joyid/ckb'
 
 initConfig({name:'Wildbound',joyidAppURL:document.documentElement.dataset.joyid,requestNetwork:'nervos'})
 const node=id=>document.getElementById(id)
 const request=location.hash.slice(1)
 history.replaceState(null,'','/approve')
 const go=node('go'),skip=node('skip')
-let address,challenge
+let address,challenge,packet
 function finish(text){
   go.hidden=skip.hidden=node('request').hidden=true
+  node('title').textContent='Wildbound'
+  node('help').classList.remove('spend')
   node('help').textContent=text
   node('error').textContent=''
 }
@@ -30,10 +32,24 @@ go.onclick=async()=>{
       address=(await connect()).address
       const result=await post('review',{})
       challenge=result.challenge
-      node('request').textContent=challenge
+      packet=result.packet
+      const lines=challenge.split('\n')
+      const heading=lines[2]?.match(/^(.+ Dewgullet) ([0-9a-f-]{36})$/)
+      node('title').textContent=heading?.[1]??'Review with JoyID'
+      const amounts=lines.filter(line=>/^(Price |Seller |Buyer receives|Pair capacity |Fee |Funding fee |Listing expires |Hold until |Stamina |Uphill )/.test(line))
+      node('summary').textContent=[heading?'Individual '+heading[2]:lines[2],...amounts].join('\n')
+      node('terms').textContent=challenge
       node('request').hidden=false
-      node('help').textContent='Check the individual, destination and amounts. Only sign if they match your request.'
-      go.textContent='Approve this operation with JoyID'
+      node('help').classList.toggle('spend',!!packet)
+      node('help').textContent=packet?
+        'This signs a test CKB transaction. It can still be submitted after the request expires.':
+        'This approves a game action. It cannot spend CKB. Check the individual and the full terms before signing.'
+      go.textContent=packet?'Sign test CKB transaction':'Approve this operation with JoyID'
+    }else if(packet){
+      const {tx,witnessIndexes}=packet
+      const signed=await signRawTransaction(structuredClone(tx),address,{witnessIndexes})
+      await post('approve',{witness:signed.witnesses[witnessIndexes[0]]})
+      finish('Test transaction signed. Return to Wildbound to check settlement.')
     }else{
       const proof=await signChallenge(challenge,address)
       await post('approve',{proof})

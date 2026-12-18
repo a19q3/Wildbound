@@ -65,7 +65,8 @@ if [[ ${1:-} == --growth || ${1:-} == --growth-recover ]]; then
     git -C "$upstream" archive "$SPORE_REV" | tar -x -C "$SPORE_SOURCE"
     name=growth
     if [[ -n ${WILDBOUND_PAIR_SCHEMA:-} ]]; then
-        name="growth-${WILDBOUND_PAIR_SALE:?Expected a settlement route}"
+        if [[ ${WILDBOUND_PAIR_JOYID:-} == 1 ]]; then name=growth-joyid; fi
+        name="$name-${WILDBOUND_PAIR_SALE:?Expected a settlement route}"
     fi
     export PAIR_REPORT="$work/$name.json"
     cd "$game"

@@ -6,6 +6,7 @@ import { atomic, playerSession } from '../service.js'
 import { consume, solicitAction } from './consent.js'
 import { canonical, current, one, record, update } from './custody.js'
 import { growth, inspectGrowth } from './growth.js'
+import { accountCell, owner } from './passkey.js'
 import { approval, lock, script, transactionId } from './pair.js'
 
 const domain='wildbound.dev.spore.v1\n'
@@ -30,7 +31,7 @@ async function available(db,p,live) {
 export function offer(p,mint,id,expires) {
   const {body,txid}=mint
   return {id,asset:p.asset,genesis:p.genesis,profile:p.contracts.profile,
-    policy:p.contracts.policy,seller:p.principal,payout:lock(p.wallets[0]),
+    policy:p.contracts.policy,seller:p.principal,payout:owner(p,0),
     generation:p.generation,revision:p.revision,spore:script(body.outputs[0].type),
     rna:script(body.outputs[1].type),checkpoint:body.outputs_data[1],mint:txid,
     currency:'CKB-shannons',price:'100000000000',market_fee:'0',fund_fee:'1000000',
@@ -63,9 +64,11 @@ async function action(db,p,actor,intent,live) {
   }
   const {wallet,until}=intent
   check(actor!==p.principal && row.status==='open' && /^0x0[23][0-9a-f]{64}$/.test(wallet) &&
-    lock(wallet)!==row.terms.payout && Number.isSafeInteger(until) && until>now &&
+    wallet!==p.wallets[0] && Number.isSafeInteger(until) && until>now &&
     until<=Math.min(now+90000,row.expires.getTime()))
-  return {op,version,offer:row.terms,buyer:actor,wallet,until}
+  const destination=p.contracts.joyid?script(await accountCell(db,actor)):lock(wallet)
+  check(destination!==row.terms.payout)
+  return {op,version,offer:row.terms,buyer:actor,wallet,until,...(p.contracts.joyid?{destination}:{})}
 }
 
 export function freeport(pool,issuer) {
@@ -89,7 +92,7 @@ export function freeport(pool,issuer) {
         'Funding fee 0.01 test CKB from seller. Closing fee 0.01 from buyer.',
         t.disputed?'Disputed exit. Publication fees are separate.':'Cooperative exit.',
         'Listing expires '+new Date(t.expires).toISOString(),
-        ...(op==='hold'?['Buyer lock '+lock(a.wallet),'Hold until '+new Date(a.until).toISOString()]:[]),
+        ...(op==='hold'?['Buyer lock '+(a.destination??lock(a.wallet)),'Hold until '+new Date(a.until).toISOString()]:[]),
         'Separate signatures are required for funding and settlement.',
       ])
       return {...consent,message}
@@ -177,16 +180,22 @@ export async function pinFunding(db,p,match,live,body,sources) {
   const row=await listed(db,p.asset)
   unchanged(p,mint,row)
   check(row.status==='held')
-  await one(db,'SELECT 1 FROM wb_listing_action WHERE listing=$1 AND version=$2 AND digest=$3',
+  const signed=await one(db,'SELECT message FROM wb_listing_action WHERE listing=$1 AND version=$2 AND digest=$3',
     [row.id,row.version,match])
   const players=[p.principal,row.buyer],wallets=[p.wallets[0],row.wallet]
-  inspectGrowth({...p,players,wallets},1,body,mint,sources)
+  const contracts={...p.contracts}
+  if(contracts.joyid){
+    const buyer=await accountCell(db,row.buyer)
+    check(JSON.parse(signed.message.slice(domain.length)).destination===script(buyer))
+    contracts.joyid=[...contracts.joyid,buyer]
+  }
+  inspectGrowth({...p,players,wallets,contracts},1,body,mint,sources,{unsigned:true})
   const tx=transactionId(body)
   check(body.witnesses.every(w=>w==='0x'))
   await one(db,`UPDATE wb_listing SET version=version+1,status='settling',funding=$2,held_until=NULL,
     unsigned=$3 WHERE id=$1 AND held_until>clock_timestamp() AND expires>clock_timestamp()
     RETURNING id`,[row.id,tx,body])
-  await db.query('UPDATE wb_pair SET players=$2,wallets=$3 WHERE asset=$1',[p.asset,players,wallets])
+  await db.query('UPDATE wb_pair SET players=$2,wallets=$3,contracts=$4 WHERE asset=$1',[p.asset,players,wallets,contracts])
   return tx
 }
 

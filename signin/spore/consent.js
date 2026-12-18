@@ -1,6 +1,7 @@
 // Testnet JoyID authorises a specific game action. The CKB input groups
 // still require their own transaction signatures. Never use a login proof.
-import { check, checkProof, hash, lockIdentity, secret, token } from '../identity.js'
+import { checkedWitness } from './passkey.js'
+import { authorised, check, checkProof, hash, lockIdentity, secret, token } from '../identity.js'
 
 const ckb=value=>{
   const n=BigInt(value)
@@ -15,7 +16,7 @@ async function one(db,sql,args){
 
 // Called by the internal registry after it has resolved the birth, current
 // assignment, both scripts, input values, change, seller payout and fee.
-export async function solicit(db,issuer,bearer,proposal,index){
+export async function solicit(db,issuer,bearer,proposal,index,packet=null){
   const {p,seq,terms,details:d}=proposal
   const paid=d.profile==='MORPHMX2'
   const role=(paid?[['Mint'],['Fund','Fund'],['Sell','Buy'],[null,'Rest']]:roles)[seq][index]
@@ -23,8 +24,11 @@ export async function solicit(db,issuer,bearer,proposal,index){
   return solicitAction(db,issuer,bearer,p,p.players[index],terms,[
     role+' Dewgullet '+d.asset,
     'Spore '+d.spore,
+    ...(packet?['Sign CKB inputs '+packet.witnessIndexes.join(', ')+' with the connected JoyID account.']:[]),
     'Generation '+p.generation+' / revision '+p.revision,
     'Destination lock '+d.holder,
+    ...(d.settlement_locks?['JoyID development cell lock '+d.settlement_locks[index],
+      'Channel key '+p.wallets[index]]:[]),
     'Pair capacity '+ckb(d.capacity)+' test CKB',
     ...((paid?seq===2:seq===3)?['Price including capacity '+ckb(d.price)+' test CKB',
       'Seller receives '+ckb(d.price)+' test CKB at lock '+d.payout]:[]),
@@ -41,10 +45,10 @@ export async function solicit(db,issuer,bearer,proposal,index){
     ...(d.order?['Freeport order '+d.order.id+' / match '+d.order.match]:[]),
     'Genesis '+d.genesis,
     (paid && seq===2?'Agreement ':'Transaction ')+d.txid,
-  ])
+  ],packet)
 }
 
-export async function solicitAction(db,issuer,bearer,p,player,terms,lines){
+export async function solicitAction(db,issuer,bearer,p,player,terms,lines,packet=null){
   const request=secret(),expires=new Date(Date.now()+180000)
   const digest=hash(terms)
   const text=[
@@ -54,11 +58,12 @@ export async function solicitAction(db,issuer,bearer,p,player,terms,lines){
     'Terms '+digest.toString('hex'),
     'Nonce '+secret(),
     'Expires '+expires.toISOString(),
-    'Approve one game operation. This message alone cannot spend CKB.',
+    packet?'This signature authorises spending test cells. The signed transaction can outlive this request.':
+      'Approve one game operation. This message alone cannot spend CKB.',
   ].join('\n')
   await db.query(`INSERT INTO wb_pair_consent(request,issuer,session_digest,player,asset,generation,
-    revision,terms_digest,challenge,expires) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
-    [hash(request),issuer,hash(token(bearer)),player,p.asset,p.generation,p.revision,digest,text,expires])
+    revision,terms_digest,challenge,expires,packet) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+    [hash(request),issuer,hash(token(bearer)),player,p.asset,p.generation,p.revision,digest,text,expires,packet])
   return {request,url:issuer+'/approve#'+request}
 }
 
@@ -73,28 +78,44 @@ const valid=`c.request=$1 AND c.issuer=$2 AND c.consumed_by IS NULL AND c.expire
 // Failed preparation leaves all approvals untouched.
 export async function consume(db,issuer,bearer,player,request,terms,txid){
   await one(db,`UPDATE wb_pair_consent c SET consumed_by=$6 WHERE ${valid}
-    AND c.approved_at IS NOT NULL AND c.player=$3 AND c.session_digest=$4
+    AND c.packet IS NULL AND c.approved_at IS NOT NULL AND c.player=$3 AND c.session_digest=$4
     AND c.terms_digest=$5 RETURNING c.asset`,[hash(token(request)),issuer,player,hash(token(bearer)),hash(terms),txid])
+}
+
+export async function collect(db,issuer,bearer,player,request,terms,txid) {
+  const {witness}=await one(db,`UPDATE wb_pair_consent c SET consumed_by=$6 WHERE ${valid}
+    AND c.packet IS NOT NULL AND c.witness IS NOT NULL AND c.player=$3 AND c.session_digest=$4
+    AND c.terms_digest=$5 RETURNING c.witness`,
+    [hash(token(request)),issuer,player,hash(token(bearer)),hash(terms),'wallet:'+txid])
+  return witness
 }
 
 // The only two functions exposed to the approval page. The production
 // issuer never takes a credential registry URL or a verifier from the caller.
-export function consent(pool,issuer,membership){
+export function consent(pool,issuer,membership=authorised){
   async function review({request,address}){
     const lock=lockIdentity(address,'testnet')
-    return one(pool,`SELECT c.challenge FROM wb_pair_consent c JOIN wb_player p ON p.id=c.player
+    return one(pool,`SELECT c.challenge,c.packet FROM wb_pair_consent c JOIN wb_player p ON p.id=c.player
       WHERE ${valid} AND c.approved_at IS NULL AND p.network='testnet' AND p.account_lock=$3`,
       [hash(token(request)),issuer,lock])
   }
 
-  async function approve({request,address,proof}){
-    const {challenge}=await review({request,address})
-    const lock=await checkProof({address,challenge,network:'testnet'},proof,membership)
+  async function approve({request,address,proof,witness}){
+    const {challenge,packet}=await review({request,address})
+    const lock=lockIdentity(address,'testnet')
+    if(packet){
+      check(proof===undefined)
+      const pubkey=checkedWitness(packet,witness)
+      check(await membership('testnet',address,pubkey))
+    }else{
+      check(witness===undefined)
+      await checkProof({address,challenge,network:'testnet'},proof,membership)
+    }
     // Avoid holding a database lock across the credential lookup.
-    await one(pool,`UPDATE wb_pair_consent c SET approved_at=clock_timestamp()
+    await one(pool,`UPDATE wb_pair_consent c SET approved_at=clock_timestamp(),witness=$5
       FROM wb_player p WHERE ${valid} AND c.approved_at IS NULL AND c.challenge=$3
       AND c.player=p.id AND p.network='testnet' AND p.account_lock=$4 RETURNING c.asset`,
-      [hash(token(request)),issuer,challenge,lock])
+      [hash(token(request)),issuer,challenge,lock,witness??null])
     return {approved:true}
   }
 

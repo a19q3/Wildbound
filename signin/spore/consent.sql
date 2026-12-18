@@ -16,3 +16,9 @@ CREATE TABLE IF NOT EXISTS wb_pair_consent (
     CHECK (consumed_by IS NULL OR approved_at IS NOT NULL)
 );
 CREATE INDEX IF NOT EXISTS wb_pair_consent_expiry ON wb_pair_consent(expires) WHERE consumed_by IS NULL;
+
+-- The operator can request one main-key witness. A message proof and
+-- a transaction signature have separate verification and consumption.
+ALTER TABLE wb_pair_consent ADD COLUMN IF NOT EXISTS packet jsonb;
+ALTER TABLE wb_pair_consent ADD COLUMN IF NOT EXISTS witness text
+    CHECK (witness IS NULL OR (packet IS NOT NULL AND approved_at IS NOT NULL));

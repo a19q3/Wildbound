@@ -220,13 +220,16 @@ class Chain(Network):
     def change_lock(self, label, coins):
         return coins[-1]["lock"] if label.endswith("_purchase") else WALLET[0]
 
+    def sign(self, label, tx, coins):
+        groups = [[i for i, c in enumerate(coins) if c["lock"] == w] for w in WALLET]
+        return helper("sign", tx=tx, groups=groups)
+
     def before_sign(self, label, tx):
         pass
 
     def submit(self, label, inputs, outputs, deps=(), witness="0x", since=0, reject=None,
                *, extra=None, prefix=()):
         coins = [self.cell(p)[0] for p in inputs]
-        groups = [[i for i, c in enumerate(coins) if c["lock"] == w] for w in WALLET]
         change = sum(map(capacity, coins)) - sum(capacity(o) for o, _ in outputs) - FEE
         check(change >= 61 * CKB, "fee input exhausted")
         result = outputs + [output(change, self.change_lock(label, coins))]
@@ -245,7 +248,7 @@ class Chain(Network):
                 tx["witnesses"].append("0x")
             tx["witnesses"][i] = value
         self.before_sign(label, tx)
-        signed = helper("sign", tx=tx, groups=groups)
+        signed = self.sign(label, tx, coins)
         tx["witnesses"] = signed["witnesses"]
         try:
             cycles = self.rpc("estimate_cycles", tx)["cycles"]

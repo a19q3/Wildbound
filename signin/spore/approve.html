@@ -6,11 +6,14 @@
 <link rel="stylesheet" href="/signin.css"><script defer src="/approve.js"></script>
 </head>
 <body>
-<main class="arrival">
+<main class="arrival approval">
 <header><span>WILDBOUND</span><span>DEVNET</span></header>
-<h1>Review with JoyID</h1>
+<h1 id="title">Review with JoyID</h1>
 <p id="help">Connect the testnet account you used to sign in. You can review the operation before deciding.</p>
-<pre id="request" hidden></pre>
+<section id="request" hidden>
+<p id="summary"></p>
+<details><summary>Full terms and transaction identifiers</summary><pre id="terms"></pre></details>
+</section>
 <button id="go">Connect JoyID</button>
 <button id="skip">Decline and close</button>
 <p role="alert" id="error"></p>

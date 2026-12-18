@@ -29,15 +29,19 @@ export function identity(b) {
     Buffer.from(b.individual),Buffer.from(b.origin),Buffer.from(b.lineage),look]))
 }
 
-export function transactionId(body) {
-  // The SDK uses camel case and the CKB JSON RPC uses snake case.
+// The SDK uses camel case and the CKB JSON RPC uses snake case.
+export function sdkTransaction(body) {
   const convert=v=>{
     if(Array.isArray(v))return v.map(convert)
     if(!v || typeof v!=='object')return v==='dep_group'?'depGroup':v
     return Object.fromEntries(Object.entries(v).map(([k,value])=>
       [k.replace(/_([a-z])/g,(_,c)=>c.toUpperCase()),convert(value)]))
   }
-  return rawTransactionToHash(convert(body))
+  return convert(body)
+}
+
+export function transactionId(body) {
+  return rawTransactionToHash(sdkTransaction(body))
 }
 
 // Recompute the funding outpoint from the resolved transaction, including

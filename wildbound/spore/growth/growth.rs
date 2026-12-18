@@ -319,10 +319,18 @@ fn asset<const K: u8>(req: &Value, kind: Kind) -> Result<Value> {
         },
     );
     let keys = [fixed(&req["keys"][0])?, fixed(&req["keys"][1])?];
+    // The channel signers and the L1 settlement locks are independent.
+    let owners = match req.get("owners") {
+        None => keys.map(|k| owner(&k)),
+        Some(locks) if locks.as_array().is_some_and(|s| s.len() == 2) => {
+            [fixed(&locks[0])?, fixed(&locks[1])?]
+        },
+        Some(_) => return Err("invalid settlement locks"),
+    };
     let terms = Terms {
         delay: 24,
         keys,
-        owners: keys.map(|k| owner(&k)),
+        owners,
         funds: [600 * CKB, 1600 * CKB],
         lots: vec![Lot {
             seller: 0,

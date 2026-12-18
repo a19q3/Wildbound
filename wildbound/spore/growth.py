@@ -10,7 +10,7 @@ import tempfile
 from pathlib import Path
 
 from chain import (
-    CKB, FEE, IMMUTABLE, PUB, SINCE, WALLET, Chain, ckb, check, helper, hx, output,
+    CKB, FEE, IMMUTABLE, PUB, SINCE, WALLET, Chain, Rejected, ckb, check, helper, hx, output,
     packed, raw, ready, registry, running, script, script_hash, type_id,
 )
 
@@ -73,6 +73,41 @@ def archive(directory, anchor):
 
 
 class Growth(Chain):
+    wallets = WALLET
+    passkeys = os.environ.get("WILDBOUND_PAIR_JOYID") == "1"
+
+    def sign(self, label, tx, coins):
+        if not self.passkeys or self.wallets is WALLET or label == "growth_terms":
+            return super().sign(label, tx, coins)
+        import joyid
+        groups = [[i for i, c in enumerate(coins) if c["lock"] == w] for w in self.wallets]
+        check(any(groups), "missing JoyID fee group")
+        step = self.registered_step(label)
+        if step in ("mint", "fund", "rest"):
+            signed = registry("wallet", step=step, body=tx, funding=self.sources(tx))
+        else:
+            # Fee-only exits, recovery and unregistered assets must work
+            # without an active registry or a session with the other party.
+            signed = joyid.driver("sign", tx=tx, groups=groups)
+        if label in ("dewgullet_mint", "dewgullet_fund", "dewgullet_rest"):
+            for actor, group in enumerate(groups):
+                if not group:
+                    continue
+                bad = signed["witnesses"].copy()
+                data = bytearray(raw(bad[group[0]]))
+                data[85] ^= 1  # First signature byte after the main key.
+                bad[group[0]] = hx(data)
+                try:
+                    self.rpc("estimate_cycles", dict(tx, witnesses=bad))
+                except Rejected as error:
+                    check("error code 11 " in str(error) and f"Inputs[{group[0]}].Lock" in str(error),
+                          "expected JoyID to reject the modified signature")
+                    self.rejected.append(dict(step=label + "_signature_" + str(actor), tx=signed["id"],
+                                              expected="JoyID 11", error=str(error)[:460]))
+                else:
+                    raise ValueError("invalid JoyID signature accepted")
+        return signed
+
     def registered_step(self, label):
         if self.registered and not os.environ.get("WILDBOUND_PAIR_OFFLINE"):
             return {"dewgullet_mint": "mint", "dewgullet_fund": "fund",
@@ -80,8 +115,10 @@ class Growth(Chain):
                     "dewgullet_rest": "rest"}.get(label)
 
     def change_lock(self, label, coins):
+        if label == "growth_terms":
+            return self.wallets[0]
         if os.environ.get("WILDBOUND_PAIR_OFFLINE"):
-            check(coins[-1]["lock"] == WALLET[1] and all(c["lock"] != WALLET[0] for c in coins),
+            check(coins[-1]["lock"] == self.wallets[1] and all(c["lock"] != self.wallets[0] for c in coins),
                   "seller required to sign during dispute")
         return coins[-1]["lock"]
 
@@ -146,11 +183,15 @@ class Growth(Chain):
                       + raw(self.mutant) + ckb(raw(native[2][1])) + self.rule_id + ckb(raw(rule[1])))
         self.manifests = {k: helper("growth", phase="manifest", descriptor=hx(descriptor), program=v)
                           for k, v in self.programs.items()}
+        if self.passkeys:
+            import joyid
+            self.deps += self.submit("joyid_programs", [self.coin], list(joyid.programs()))
+            self.wallets = joyid.wallets()
         outputs = [output(400 * CKB, IMMUTABLE, data=m) for m in self.manifests.values()]
         for _ in KINDS:
-            outputs.extend([output(600 * CKB, WALLET[0]), output(1600 * CKB, WALLET[1])])
+            outputs.extend([output(600 * CKB, self.wallets[0]), output(1600 * CKB, self.wallets[1])])
         if os.environ.get("WILDBOUND_PAIR_SCHEMA"):
-            outputs.append(output(200 * CKB, WALLET[1]))
+            outputs.append(output(200 * CKB, self.wallets[1]))
         minted = self.submit("growth_terms", [self.coin], outputs)
         self.deps += minted[:2]
         self.contributions = dict(zip(KINDS, [minted[2:4], minted[4:6]]))
@@ -168,6 +209,8 @@ class Growth(Chain):
             contracts = dict(profile="MORPHMX2", program=self.programs[kind], rule=hx(self.rule_id),
                              manifest=manifest, policy=hx(policy), spore=self.spore, rna=self.rna,
                              dependencies=self.deps, secp=self.secp, market=self.market, disputed=disputed)
+            if self.passkeys:
+                contracts["joyid"] = self.wallets[:1]
             self.registered = birth = registry("reserve", network=dict(
                 genesis=self.genesis, contracts=contracts, wallets=PUB[:1]))
         issue = helper("prepare", kind=kind, registered=birth, rule_id=hx(self.rule_id), policy=hx(policy))
@@ -182,6 +225,8 @@ class Growth(Chain):
         state = script(self.market, b"RNAMKT01" + raw(mid), "data2")
         anchor = dict(kind=kind, keys=PUB, disputed=disputed, birth=issue["birth"], manifest=manifest, program=self.programs[kind],
                       spore=script_hash(spore), rna=script_hash(rna), native=issue["native"], market=mid)
+        if self.passkeys:
+            anchor["owners"] = [script_hash(w) for w in self.wallets]
         start = helper("growth", phase="open", **anchor)
         check(start["identity"] == issue["identity"], "wrong individual")
         opening = [(407 * CKB, spore, issue["native"]), (350 * CKB, rna, start["genesis"])]
@@ -189,8 +234,8 @@ class Growth(Chain):
         def pair(lock):
             return [output(amount, lock, ty, data) for amount, ty, data in opening]
 
-        self.submit(kind + "_unpaired", [self.coin], pair(WALLET[0])[:1], self.deps, reject=INVALID)
-        minted = self.submit(kind + "_mint", [self.coin], pair(WALLET[0]), self.deps)
+        self.submit(kind + "_unpaired", [self.coin], pair(self.wallets[0])[:1], self.deps, reject=INVALID)
+        minted = self.submit(kind + "_mint", [self.coin], pair(self.wallets[0]), self.deps)
         if registered:
             self.match = registry("freeport", step="mint", receipt=self.observation(self.committed[-1]),
                                   buyer=PUB[1])
@@ -240,14 +285,14 @@ class Growth(Chain):
         inputs = [state, *pair, self.coin]
         control = latest["finalize" if force else "close"]
         delay = SINCE if force else 0
-        outputs = settlement(frozen, latest)
+        outputs = settlement(frozen, latest, self.wallets)
 
         def attempt(name, cells, reject=INVALID, since=delay, witness=latest["witness"]):
             return self.submit(kind + "_" + name, inputs, cells, self.deps, control, since,
                                reject=reject, extra={2: witness})
 
-        attempt("short_payment", [output(1600 * CKB - 1, WALLET[0]), *outputs[1:]])
-        attempt("wrong_owner", [*outputs[:2], *[({**cell, "lock": WALLET[0]}, data)
+        attempt("short_payment", [output(1600 * CKB - 1, self.wallets[0]), *outputs[1:]])
+        attempt("wrong_owner", [*outputs[:2], *[({**cell, "lock": self.wallets[0]}, data)
                                                for cell, data in outputs[2:]]])
         forged = bytearray(raw(outputs[2][1]))
         forged[-1] ^= 1
@@ -280,11 +325,11 @@ class Growth(Chain):
                     progress=latest["progress"], checkpoint=latest["checkpoint"])
 
 
-def settlement(frozen, latest):
+def settlement(frozen, latest, wallets):
     spore, rna = frozen
-    return [output(1600 * CKB, WALLET[0]), output(600 * CKB, WALLET[1]),
-            ({**spore[0], "lock": WALLET[1]}, spore[1]),
-            ({**rna[0], "lock": WALLET[1]}, latest["checkpoint"])]
+    return [output(1600 * CKB, wallets[0]), output(600 * CKB, wallets[1]),
+            ({**spore[0], "lock": wallets[1]}, spore[1]),
+            ({**rna[0], "lock": wallets[1]}, latest["checkpoint"])]
 
 
 def recover(directory, party):
@@ -313,6 +358,15 @@ def expect_rejection(anchor, proof, error, phase="settled", **extra):
 
 def audit(net, report, directory):
     bodies = {}
+    if net.passkeys:
+        import joyid
+        evidence = report["wallet"]
+        check(evidence["program"] == joyid.CODE and evidence["locks"] == net.wallets,
+              "wrong wallet program or accounts")
+        deployed = next(row["tx"] for row in report["transactions"] if row["step"] == "joyid_programs")
+        for index, expected in enumerate(joyid.programs()):
+            dep = dict(tx_hash=deployed, index=hex(index))
+            check(dep in net.deps and net.cell(dep) == expected, "changed JoyID dependency")
     for row in report["transactions"]:
         saved = json.loads((net.root / (row["tx"] + ".json")).read_text())
         chain = net.rpc("get_transaction", row["tx"])
@@ -345,7 +399,7 @@ def audit(net, report, directory):
                 if asset["offline_settlement"]:
                     coin = proof["inputs"][-1]["previous_output"]
                     funding_tx = net.rpc("get_transaction", coin["tx_hash"])["transaction"]
-                    check(funding_tx["outputs"][int(coin["index"], 16)]["lock"] == WALLET[1],
+                    check(funding_tx["outputs"][int(coin["index"], 16)]["lock"] == net.wallets[1],
                           "seller funded buyer challenge")
                 check(proof["outputs_data"][0] == version["state"]
                       and proof["witnesses"][0] == version["publish"]
@@ -353,7 +407,7 @@ def audit(net, report, directory):
         check(tx["witnesses"][0] == latest["finalize" if forced else "close"]
               and tx["witnesses"][2] == latest["witness"] and asset["progress"] == latest["progress"]
               and tx["inputs"][0]["since"] == hex(SINCE if forced else 0)
-              and [net.cell(p) for p in asset["paid"]] == settlement(original[1:3], latest),
+              and [net.cell(p) for p in asset["paid"]] == settlement(original[1:3], latest, net.wallets),
               "signed delivery differs from live payout")
         proof = dict(anchor_hash=asset["anchor_hash"], checkpoint=tx["outputs_data"][3],
                      witness=tx["witnesses"][2], authorization=tx["witnesses"][0])
@@ -375,7 +429,7 @@ def rest(net, asset, folder):
     original = net.cell(spore)
     anchor = load(folder / "anchor.json")
     proof = load(folder / "settlement.json")
-    check(current["lock"] == WALLET[1] and proof["checkpoint"] == checkpoint, "unrecognized buyer")
+    check(current["lock"] == net.wallets[1] and proof["checkpoint"] == checkpoint, "unrecognized buyer")
     point = hx(packed(rna))
 
     def spend(label, update, live=True, reject=None):
@@ -411,7 +465,7 @@ def audit_rest(net, asset, folder):
     cell, checkpoint = net.cell(new)
     pair, data = net.cell(spore)
     check(data == anchor["native"] and script_hash(pair["type"]) == anchor["spore"]
-          and script_hash(cell["type"]) == anchor["rna"] and cell["lock"] == pair["lock"] == WALLET[1]
+          and script_hash(cell["type"]) == anchor["rna"] and cell["lock"] == pair["lock"] == net.wallets[1]
           and cell["capacity"] == hex(350 * CKB) and pair["capacity"] == hex(407 * CKB), "changed pair")
     record = dict(point=hx(packed(old)), checkpoint=checkpoint, witness=tx["witnesses"][0])
     save(folder / "rest.json", record)
@@ -437,6 +491,8 @@ def audit_freeport(folder, registry_record, progress):
     order = registry_record["freeport"]
     for party in ("alice", "bob"):
         checked = freeport(folder, party)
+        if registry_record["joyid"].get("settlement") == "joyid-data2":
+            check(checked["passkey_groups_verified"] == 4, "missing wallet signatures")
         check(all(checked[k] == order[k] for k in
                   ("id", "match", "funding", "settlement", "price", "currency", "market_fee"))
               and checked["progress"] == progress and checked["agreement"] == registry_record["agreement"],
@@ -448,7 +504,10 @@ def audit_freeport(folder, registry_record, progress):
         for name in ("bob.json", "anchor.json", "settlement.json"):
             (root / name).write_bytes((folder / name).read_bytes())
         original = load(folder / "freeport.json")
-        for case in ("price", "hold", "signature", "payout"):
+        cases = ["price", "hold", "signature", "payout"]
+        if registry_record["joyid"].get("settlement") == "joyid-data2":
+            cases.append("fee_witness")
+        for case in cases:
             bad = copy.deepcopy(original)
             if case == "price":
                 message = bad["actions"][0]["message"]
@@ -460,6 +519,13 @@ def audit_freeport(folder, registry_record, progress):
             if case == "payout":
                 outputs = bad["steps"][2]["body"]["outputs"]
                 outputs[0]["lock"] = outputs[1]["lock"]
+            if case == "fee_witness":
+                # Neither the transaction hash nor the signed agreement
+                # covers the fee witness. Verify the actual passkey here.
+                witnesses = bad["steps"][2]["body"]["witnesses"]
+                fee = bytearray(raw(witnesses[3]))
+                fee[85] ^= 1
+                witnesses[3] = hx(fee)
             check(original != bad, "invalid receipt test")
             save(root / "freeport.json", bad)
             try:
@@ -468,6 +534,7 @@ def audit_freeport(folder, registry_record, progress):
                 check(error.returncode == 1 and "Request rejected" in error.stderr, "unexpected receipt error")
             else:
                 raise RuntimeError("accepted invalid " + case)
+        return len(cases)
 
 
 def main():
@@ -500,6 +567,10 @@ def main():
                             tip=net.rpc("get_tip_header")["hash"], morph=os.environ["PAIR_REV"],
                             spore_source=os.environ["SPORE_REV"], programs=net.programs, core=net.rna,
                             market=net.market, node_sha256=hashlib.sha256(Path(os.environ["CKB_BIN"]).read_bytes()).hexdigest())
+            if net.passkeys:
+                import joyid
+                evidence["wallet"] = dict(program=joyid.CODE, testnet_source=joyid.GROUP,
+                                          locks=net.wallets, credentials="public-p256-fixtures")
             save(report, evidence)
         with running([os.environ["CKB_BIN"], "-C", net.root / "node", "run"], net.root / "restart.log") as proc:
             ready(proc, lambda: net.rpc("get_tip_header"))
@@ -543,8 +614,13 @@ def main():
             _, versions = recover(directory / asset["kind"], party)
             check(versions[-1]["progress"] == asset["progress"], "offline recovery mismatch")
     if net.registered:
-        audit_freeport(directory / "dewgullet", restored["registry"], restored["assets"][0]["progress"])
-        restored.update(freeport_copies_checked=2, freeport_rejections=4)
+        if net.passkeys:
+            rejected = [r["step"] for r in restored["rejected"] if r["expected"] == "JoyID 11"]
+            check(rejected == ["dewgullet_mint_signature_0", "dewgullet_fund_signature_0",
+                               "dewgullet_fund_signature_1", "dewgullet_rest_signature_1"],
+                  "missing JoyID refusal")
+        rejected_count = audit_freeport(directory / "dewgullet", restored["registry"], restored["assets"][0]["progress"])
+        restored.update(freeport_copies_checked=2, freeport_rejections=rejected_count)
     restored.update(restart_checked=True, offline_replicas_checked=4, settlement_proofs_checked=2, offline_rejections=8)
     save(report, restored)
     print("verified", len(restored["transactions"]), "canonical transactions,",

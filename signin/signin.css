@@ -8,7 +8,14 @@ button { font-weight:bold; background:#285d59; color:white; cursor:pointer; marg
 button:hover { background:#203439 }
 button:disabled { opacity:.6 }
 #skip { color:#203439; background:transparent }
-#request { white-space:pre-wrap; overflow-wrap:anywhere; font:.8rem/1.4 monospace }
+.approval #summary,.approval #terms { white-space:pre-wrap; overflow-wrap:anywhere }
+.approval #summary { padding:.75rem 0; border-block:1px solid #a69e80; line-height:1.6 }
+.approval #terms { font:.8rem/1.4 monospace }
+.approval summary { cursor:pointer; color:#285d59; font-size:.9rem }
+.approval details { margin-bottom:.65rem }
+.approval #help.spend { color:#843b21; font-weight:600 }
+.approval #error:empty { display:none }
+.approval footer { margin-top:1.25rem }
 #error { color:#9d3427 }
 footer { font-size:.78rem; text-align:center }
 .arrival { width:min(36rem,92vw) }
