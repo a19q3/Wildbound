@@ -124,7 +124,10 @@ fn a_visitor_leads_the_pollinator_on_both_native_streams() -> Result<()> {
         assert!(!t.state.get_block(p).unwrap().is_solid());
     }
     use common_net::msg::orun::terrace::{HOLES, Spot};
-    for station in (0..HOLES).map(Spot::Track).chain([Spot::Hood, Spot::Basin]) {
+    for station in (0..HOLES)
+        .map(Spot::Track)
+        .chain([Spot::Hood, Spot::Basin, Spot::Screen])
+    {
         let pos = station.feet();
         t.load(pos.xy().as_::<i32>().wpos_to_cpos());
         let p = pos.map(|v| v.floor() as i32);
@@ -203,48 +206,55 @@ fn a_visitor_leads_the_pollinator_on_both_native_streams() -> Result<()> {
             ..Default::default()
         });
     }
-    // Use the same guest and the real room's line of sight. Both peers
-    // must see the emptied pantry and the new hole in one update.
-    let stamp = common_net::msg::orun::terrace::Tend::Stamp(0);
-    let pos = stamp.spot().feet();
-    t.state
-        .ecs()
-        .write_storage::<Pos>()
-        .get_mut(t.b.entity)
-        .unwrap()
-        .0 = pos;
-    let call = Talk {
-        care: Some(Care::Terrace(stamp)),
-        ..order(t.snapshot(), landed, Lead(Sun))
-    };
-    t.b.game.send(ClientGeneral::OrunDew(call))?;
-    let mut clients = t.state.ecs().write_storage::<Client>();
-    let client = clients.get_mut(t.b.entity).unwrap();
-    let ClientGeneral::OrunDew(received) = wait_for("stamp", || client.recv(2).unwrap()) else {
-        panic!("missing stamp")
-    };
-    drop(clients);
-    t.room
-        .talk(t.b.entity, h.guest, pos, &t.state.terrain(), received, &[
-            pos,
-        ]);
-    let reply = wait_for("terrace receipt", || {
-        t.room.drain(&t.state, 13);
+    // The guest turns the slats and then spends the pod on a hole.
+    use common_net::msg::orun::terrace::Tend;
+    for stamp in [Tend::Turn(true), Tend::Stamp(0)] {
+        let landed = t.room.0.as_ref().unwrap().dew.unwrap();
+        let pos = stamp.spot().feet();
+        t.state
+            .ecs()
+            .write_storage::<Pos>()
+            .get_mut(t.b.entity)
+            .unwrap()
+            .0 = pos;
+        let call = Talk {
+            care: Some(Care::Terrace(stamp)),
+            ..order(t.snapshot(), landed, Lead(Sun))
+        };
+        t.b.game.send(ClientGeneral::OrunDew(call))?;
+        let mut clients = t.state.ecs().write_storage::<Client>();
+        let client = clients.get_mut(t.b.entity).unwrap();
+        let ClientGeneral::OrunDew(received) = wait_for("stamp", || client.recv(2).unwrap()) else {
+            panic!("missing stamp")
+        };
+        drop(clients);
         t.room
-            .0
-            .as_ref()?
-            .carrier_replies
-            .first()
-            .map(|(_, _, r)| *r)
-    });
-    assert_eq!(reply.result, Decision::Tended);
-    t.sync();
-    for peer in [&mut t.a, &mut t.b] {
-        while peer.dew == Some(landed) {
-            peer.next();
+            .talk(t.b.entity, h.guest, pos, &t.state.terrain(), received, &[
+                pos,
+            ]);
+        let reply = wait_for("terrace receipt", || {
+            t.room.drain(&t.state, 13);
+            t.room
+                .0
+                .as_ref()?
+                .carrier_replies
+                .first()
+                .map(|(_, _, r)| *r)
+        });
+        assert_eq!(reply.result, Decision::Tended);
+        t.sync();
+        for peer in [&mut t.a, &mut t.b] {
+            while peer.dew == Some(landed) {
+                peer.next();
+            }
+            let family = peer.dew.unwrap().family.unwrap();
+            assert!(family.plot.screen.closed);
+            let planted = u8::from(matches!(stamp, Tend::Stamp(_)));
+            assert_eq!(
+                (family.plot.terrace.holes, family.pods),
+                (planted, 1 - planted)
+            );
         }
-        let family = peer.dew.unwrap().family.unwrap();
-        assert_eq!((family.plot.terrace.holes, family.pods), (1, 0));
     }
     t.stop();
     Ok(())
@@ -351,5 +361,76 @@ fn seed_terrace_uses_real_pods_condensation_and_receipts() -> Result<()> {
             ron::to_string(&trace)?,
         )?;
     }
+    Ok(())
+}
+
+#[test]
+#[ignore = "needs disposable ORUN_TEST_DATABASE"]
+fn the_wrong_pollen_protects_the_pantry_through_a_pump_failure() -> Result<()> {
+    use common::orun::crew::Order;
+    use common_net::msg::orun::{
+        dew::Wait,
+        pollen::{REST, SIP},
+        pump::Control,
+        terrace::Tend::Turn,
+    };
+    let mut h = Home::new()?;
+    let (mut db, mut s, mut d) = stable::founder(&mut h)?;
+    let guest = h.guest;
+    let day = d.individual;
+    let act = |db: &mut Ledger, s, d, care| stable::issue(db, s, d, guest, day, Some(care));
+    let plot = |d: Dew| d.family.unwrap().plot;
+    for b in [Sun, Bell] {
+        (s, _) = act(&mut db, s, d, Care::Flower(Lead(b)))?;
+        (s, d) = fly(&mut db, s, FLIGHT)?;
+    }
+    (s, d) = act(&mut db, s, d, Care::Flower(Save(Bell, Honey)))?;
+    (s, _) = act(&mut db, s, d, Care::Flower(Sow(Honey)))?;
+    assert_eq!(s.jug.watered, 1);
+    (s, d) = fly(&mut db, s, REST)?;
+    (s, _) = act(&mut db, s, d, Care::Flower(Lead(Sun)))?;
+    (s, d) = fly(&mut db, s, FLIGHT)?;
+    assert_eq!(plot(d).last, Some(Wild));
+    assert!(act(&mut db, s, d, Care::Terrace(Turn(true))).is_err());
+    let sipping = plot(d);
+    db.close(2)?;
+    drop(db);
+    let (mut db, mut s, mut d) = open(&mut h)?;
+    assert_eq!(plot(d), sipping);
+    (s, d) = fly(&mut db, s, SIP + FLIGHT)?;
+    assert_eq!(plot(d).cross(), Some(Marsh));
+    assert!(act(&mut db, s, d, Care::Flower(Save(Sun, Honey))).is_err());
+    let save = order(s, d, Save(Sun, Marsh));
+    (s, d) = db.handle_carrier(s, guest, save, true)?.1.unwrap();
+    assert_eq!(
+        (plot(d).crop, plot(d).seed, s.jug.watered),
+        (Some((Honey, 2)), Some(Marsh), 0)
+    );
+    assert!(plot(d).screen.paired());
+    (s, _) = act(&mut db, s, d, Care::Terrace(Turn(true)))?;
+    s = jobs::plate(&mut db, h.admin, s, Control::Transfer)?;
+    s = jobs::plate(&mut db, h.admin, s, Control::Brace)?;
+    s = jobs::command(&mut db, h.admin, s, Intent::Crew {
+        epoch: s.epoch,
+        order: Order::Pitch(orun::world(Vec2::new(121, 382)).with_z(orun::SEA + 24)),
+    })?;
+    d = db.resumed_garden()?.1;
+    let worker = s.yard.unwrap().worker;
+    (s, d) = stable::issue(&mut db, s, d, h.admin, day, Some(Care::Repair(worker)))?;
+    assert_eq!(d.service.unwrap().wait, Wait::Ready);
+    (_, d) = fly(&mut db, s, 1)?;
+    assert!(d.service.is_none());
+    db.close(3)?;
+    drop(db);
+    let (mut db, s, d) = open(&mut h)?;
+    assert!(db.handle_carrier(s, guest, save, false)?.0.replay);
+    assert!(plot(d).screen.closed);
+    assert_eq!((plot(d).screen.sun, plot(d).screen.bell), (None, None));
+    assert_eq!(
+        (d.family.unwrap().pods, s.jug.watered, plot(d).seed),
+        (1, 0, Some(Marsh))
+    );
+    assert!(d.service.is_none());
+    db.close(4)?;
     Ok(())
 }

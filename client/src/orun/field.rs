@@ -108,6 +108,7 @@ pub enum Sign {
     Rescue,
     Flume,
     Spray,
+    Windbreak,
 }
 
 impl Sign {
@@ -116,7 +117,7 @@ impl Sign {
         match self {
             Whistle | Recoil | Friend | Relay | Spray | Webbing | Condensation | Shutter | Nightpod | FirstLight => Dewgullet,
             Order | Strut | Groove | Rescue | Flume => Wedgeknuckle,
-            Call | Fold | Open | Honey | Marsh | Cross => Pleatwing,
+            Call | Fold | Open | Honey | Marsh | Cross | Windbreak => Pleatwing,
             Hole | Plant => Thimbleroot,
             Prime => Spoutail,
             Rake => Rillcomb,
@@ -207,6 +208,7 @@ impl Sign {
                 Tend::Spread(_) => Self::Hood,
                 Tend::Decant => Self::Decant,
                 Tend::Store(_) => Self::Store,
+                Tend::Turn(_) => Self::Windbreak,
                 Tend::Fill(_) => return None,
             },
             Care::Survey(job) => match job {

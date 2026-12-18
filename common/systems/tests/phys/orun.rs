@@ -618,3 +618,20 @@ fn south_bell_is_reachable_from_spawn_and_both_donors() {
         }
     }
 }
+
+#[test]
+fn a_keeper_can_reach_the_wind_screen_between_both_leaves() {
+    use common_net::msg::orun::{pollen::Bloom, terrace::Spot};
+    let mut w = Walk::new(Overlay::default());
+    for x in [113, 119] {
+        w.approach(Vec3::new(116, 391, 24), true);
+        assert_eq!(Spot::at(w.pos()), Some(Spot::Screen));
+        assert_eq!(Bloom::at(w.pos()), None);
+        w.approach(Vec3::new(x, 392, 24), true);
+        for _ in 0..TPS * 2 {
+            w.step(Vec2::zero());
+            assert_eq!(Bloom::at(w.pos()), Some(if x == 113 { Bloom::Sun } else { Bloom::Bell }));
+            assert!(Spot::at(w.pos()).is_none());
+        }
+    }
+}

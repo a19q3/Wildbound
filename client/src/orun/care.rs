@@ -54,7 +54,8 @@ impl PumpCard {
             wait => {
                 let dispatch = matches!(wait, Wait::Dispatch | Wait::Released);
                 let fired = d.family.is_some_and(|f| f.kiln.spare);
-                let reserve = !fired && service.ration && d.family.is_some_and(|f| f.pods == 0);
+                let woven = d.family.is_some_and(|f| f.plot.screen.paired());
+                let reserve = !woven && !fired && service.ration && d.family.is_some_and(|f| f.pods == 0);
                 let (title, remedy) = match wait {
                     Wait::Released => ("orun-job-released", "orun-job-tap"),
                     Wait::Cycle(left) => {
@@ -76,7 +77,9 @@ impl PumpCard {
                     "orun-job-ration"
                 } else if tap && dispatch {
                     action = worker.map(Care::Repair);
-                    if fired {
+                    if woven {
+                        "orun-screen-repair"
+                    } else if fired {
                         "orun-temper-repair"
                     } else if reserve {
                         "orun-job-choice"
@@ -178,6 +181,9 @@ impl TerraceCard {
         } else {
             match (spot, action) {
                 (Spot::Basin, _) if held => "orun-light-held",
+                (_, Some(Tend::Turn(true))) => "orun-screen-close",
+                (_, Some(Tend::Turn(false))) => "orun-screen-open",
+                (Spot::Screen, None) => "orun-screen-wait",
                 (_, Some(Tend::Stamp(_))) => "orun-terrace-stamp",
                 (_, Some(Tend::Fill(_))) => "orun-terrace-fill",
                 (_, Some(Tend::Plant(..))) => "orun-terrace-plant",
@@ -459,7 +465,11 @@ impl Client {
         {
             card.opening = self.flower_visit.map_or(0., |a| a.opening(pos, Instant::now()));
             if card.opening >= 1. {
-                card.hint = "orun-pollen-ready";
+                card.hint = if family.plot.tempted(station, card.rows) {
+                    "orun-screen-call"
+                } else {
+                    "orun-pollen-ready"
+                };
             }
         }
         Some(card)

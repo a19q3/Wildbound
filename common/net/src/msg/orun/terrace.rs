@@ -17,6 +17,7 @@ pub enum Spot {
     Track(u8),
     Hood,
     Basin,
+    Screen,
 }
 
 impl Spot {
@@ -25,6 +26,7 @@ impl Spot {
             Self::Track(i) => (115 - i32::from(i), 394),
             Self::Hood => (121, 391),
             Self::Basin => (119, 394),
+            Self::Screen => (116, 391),
         };
         orun::feet(Vec3::new(x, y, 24))
     }
@@ -35,7 +37,7 @@ impl Spot {
             Self::Track(i) => {
                 i < HOLES && d.x.abs() <= 0.50 && d.y.abs() < 1.13 && d.z.abs() < 0.75
             },
-            Self::Basin => d.magnitude_squared() <= 0.85 * 0.85,
+            Self::Basin | Self::Screen => d.magnitude_squared() <= 0.85 * 0.85,
             Self::Hood => d.magnitude_squared() <= 1.23 * 1.23,
         }
     }
@@ -43,7 +45,7 @@ impl Spot {
     pub fn at(p: Vec3<f32>) -> Option<Self> {
         (0..HOLES)
             .map(Self::Track)
-            .chain([Self::Hood, Self::Basin])
+            .chain([Self::Hood, Self::Basin, Self::Screen])
             .find(|s| s.near(p))
     }
 }
@@ -57,6 +59,7 @@ pub enum Tend {
     Decant,
     /// Spend condensate on the fixed bay instead of the nearest dry row.
     Store(u8),
+    Turn(bool),
 }
 
 impl Tend {
@@ -64,6 +67,7 @@ impl Tend {
         match self {
             Self::Stamp(i) | Self::Fill(i) | Self::Plant(i, _) => Spot::Track(i),
             Self::Spread(_) => Spot::Hood,
+            Self::Turn(_) => Spot::Screen,
             Self::Decant | Self::Store(_) => Spot::Basin,
         }
     }
@@ -77,12 +81,15 @@ impl Tend {
             Self::Spread(false) => "fold",
             Self::Decant => "decant",
             Self::Store(_) => "store",
+            Self::Turn(true) => "shield",
+            Self::Turn(false) => "air",
         }
     }
 
     pub fn species(self) -> &'static str {
         match self {
             Self::Spread(_) => "013",
+            Self::Turn(_) => "003",
             Self::Decant | Self::Store(_) => "026",
             _ => "004",
         }
@@ -155,6 +162,7 @@ impl Plot {
                 }
                 Some(Tend::Plant(i, seed))
             },
+            Spot::Screen if self.flight.is_none() => Some(Tend::Turn(!self.screen.closed)),
             Spot::Hood if !self.flight.is_some_and(|(b, _)| b == Bloom::Bell) => {
                 Some(Tend::Spread(!t.shade))
             },
@@ -188,6 +196,7 @@ impl Plot {
                 self.crop = Some((seed, 2));
                 self.terrace.plants += 1;
             },
+            Tend::Turn(closed) => self.screen.closed = closed,
             Tend::Spread(on) => self.terrace.shade = on,
             Tend::Store(stored) => {
                 self.terrace.beads -= PER_ROW;

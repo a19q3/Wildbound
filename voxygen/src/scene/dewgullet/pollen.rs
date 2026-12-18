@@ -14,6 +14,7 @@ pub struct Pollinator {
     south: Option<[Carrier; 4]>,
     grove: Option<Grove>,
     garden: terrace::Garden,
+    screen: Option<Carrier>,
 }
 
 pub(super) fn build(r: &mut Renderer, name: &str, count: usize) -> Carrier {
@@ -28,7 +29,7 @@ pub(super) fn build(r: &mut Renderer, name: &str, count: usize) -> Carrier {
 
 fn path(plot: Plot, root: fn(Bloom) -> Vec3<f32>) -> (Vec3<f32>, f32) {
     let from = root(plot.last.unwrap_or(Bloom::Wild)) + Vec3::unit_z() * 0.737;
-    let Some((to, ticks)) = plot.flight else {
+    let Some((to, ticks)) = plot.leg() else {
         return (from, PI - 0.20);
     };
     let delta = root(to) + Vec3::unit_z() * 0.737 - from;
@@ -60,7 +61,7 @@ fn wings(
     let root = Mat4::<f32>::rotation_z(yaw);
     let tr = Mat4::<f32>::translation_3d;
     let mut bones = [hidden(); 16];
-    let flying = plot.flight.is_some();
+    let flying = plot.leg().is_some();
     let breath = (time * 3.1).sin();
     let lift = if flying {
         0.041 * (time * 15.).sin()
@@ -114,6 +115,7 @@ impl Pollinator {
             .iter()
             .flatten()
             .chain(self.garden.visible())
+            .chain(self.screen.iter())
             .filter(|_| self.visible)
             .chain(
                 self.south
@@ -128,6 +130,7 @@ impl Pollinator {
         std::iter::once((path(plot, Bloom::root).0, 0.78))
             .chain(STATIONS.map(|b| (b.root(), 0.56)))
             .chain(terrace::shadows(plot.terrace))
+            .chain([(blind(), 0.84)])
     }
 
     pub fn grove_shadows(g: Grove) -> impl Iterator<Item = (Vec3<f32>, f32)> {
@@ -160,6 +163,23 @@ impl Pollinator {
         self.visible = observation.is_some();
         let Some(plot) = observation else { return };
         self.garden.update(r, plot, time);
+        let screen = self.screen.get_or_insert_with(|| build(r, "windbreak", 11));
+        let mut bones = [hidden(); 16];
+        bones[0] = Mat4::identity();
+        for (i, bone) in bones[1..6].iter_mut().enumerate() {
+            let angle = if plot.screen.closed { 0. } else { 1.32 + 0.09 * (time * 2. + i as f32).sin() };
+            *bone = Mat4::<f32>::translation_3d(Vec3::<f32>::unit_x() * (i as f32 - 2.) * 0.28)
+                * Mat4::rotation_z(angle);
+        }
+        for (i, mark) in [plot.screen.sun, plot.screen.bell].into_iter().enumerate() {
+            if let Some(seed) = mark {
+                bones[6 + 2 * i + seed as usize] = Mat4::identity();
+            }
+        }
+        if plot.screen.paired() {
+            bones[10] = Mat4::translation_3d(Vec3::unit_y() * -0.18);
+        }
+        screen.upload(r, blind(), Mat4::identity(), bones);
         let figures = self.figures(r);
         let (pos, yaw) = path(plot, Bloom::root);
         wings(r, &mut figures[0], plot, time, pos, yaw, opening);
@@ -167,6 +187,10 @@ impl Pollinator {
             flower(r, model, station, station.root(), plot, time);
         }
     }
+}
+
+fn blind() -> Vec3<f32> {
+    common_net::msg::orun::terrace::Spot::Screen.feet() + Vec3::unit_y() * 0.65
 }
 
 fn south_pose(g: Grove) -> (Plot, f32) {

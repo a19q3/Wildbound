@@ -143,6 +143,10 @@ impl Carrier {
 
     // Evaluate from current inventory and collision results. A hand jug,
     // a night outlet or a worker already carrying water can break the loop.
+    fn seal_available(&self) -> bool {
+        self.nest.is_some_and(|n| n.plot.screen.paired() || n.kiln.spare || n.pods > 0)
+    }
+
     fn dependency(&self, s: &Snapshot, task: Task) -> Need {
         use Need::{External, Job, Ready};
         match task {
@@ -158,7 +162,7 @@ impl Carrier {
                 match self.pump.phase {
                     Phase::Released => External(Wait::Released),
                     Phase::Pending(worker) if worker == yard.worker => {
-                        if self.has_feed() || self.nest.is_some_and(|n| n.kiln.spare) {
+                        if self.seal_available() {
                             Ready
                         } else {
                             Job(Task::Harvest)
@@ -221,8 +225,7 @@ impl Carrier {
             {
                 self.pump.set(Phase::Pending(id));
             },
-            Care::Ration(id) if id == yard.worker && !self.has_feed()
-                && !self.nest.is_some_and(|n| n.kiln.spare) && !self.pump.spent => {
+            Care::Ration(id) if id == yard.worker && !self.seal_available() && !self.pump.spent => {
                 self.pump.spent = true;
                 self.pump.set(Phase::Sound);
             },
@@ -241,7 +244,7 @@ impl Carrier {
                 // The input, idle worker and failed destination were checked
                 // on this same snapshot. Publish all three or none of them.
                 let nest = self.nest.as_mut()?;
-                if !std::mem::take(&mut nest.kiln.spare) {
+                if !nest.plot.screen.fit() && !std::mem::take(&mut nest.kiln.spare) {
                     nest.pods = nest.pods.checked_sub(1)?;
                 }
                 self.pump.set(Phase::Sound);

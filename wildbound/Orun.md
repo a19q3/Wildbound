@@ -128,7 +128,7 @@ The first two runs keep the crossing loaded. The first resolves every carrier ti
 
 The Spring Cut silt ridge loads from the room joint. Builds `2d40154dbd` through `29fc6958cf` included the ridge overlay code in the terrain digest. Protocol 25 clients and servers on current main read both version 6 save identifiers, including pending actions. A restored room keeps its recorded identifier for existing voyages. Peers still compare the exact advertised package and protocol on login.
 
-Room protocol 41 retains the verification plan introduced in version 13. The server sends it on entry and after ledger recovery. For the version 6 map it covers 59 sets of cells in 19 chunks and takes 9,082 bytes before transport compression. Each settlement snapshot selects the expected SHA-256 digest for each set. These chunks use lossless terrain encoding so the client can check paint as well as collision. All changes still arrive through native block or chunk messages.
+Room protocol 42 retains the verification plan introduced in version 13. The server sends it on entry and after ledger recovery. For the version 6 map it covers 59 sets of cells in 19 chunks and takes 9,082 bytes before transport compression. Each settlement snapshot selects the expected SHA-256 digest for each set. These chunks use lossless terrain encoding so the client can check paint as well as collision. All changes still arrive through native block or chunk messages.
 
 A free edit adds a separate record for a four-cell-high band of its chunk. The latest material at each changed coordinate, including empty air, is checked against the native terrain. The room restores these cells after generation and terrain persistence, and advances visible revisions after loaded collision agrees. The campaign ledger stores signed soil and timber changes with each operation. Opening an older version 6 save starts with zero soil and no free edits.
 
@@ -396,6 +396,12 @@ Use **Sneak + Interact** at the receiving bed to save one seed. This consumes on
 
 Pick at the [nursery tiles](#night-nursery) with **Sneak + Interact**. Each pick costs one wet row. The pantry holds six pods. Leave at least three spaces for a full-water pick and five for the complete Honey yield. Spend pods on feeding or breeding to make room. The garden shares the room clock, wet rows and pantry. An empty room pauses flight.
 
+### The wrong pollen
+
+Look for the reed screen between the beds at (116, 391). When exactly one row is wet, a flight between sun cup and tidebell takes a detour. Pleatwing lands on the violet, drinks for 0.8 seconds and delivers Marsh pollen to the original destination. The gardener can recall at the requested leaf. Recall before the violet to keep the original pollen. Recall after touchdown to keep violet pollen. Press **Interact** at the screen between flights to turn the slats. Closing them keeps the direct route open, but saving Honey still takes two wet rows.
+
+With both rows wet, fly from sun cup to tidebell. Save Honey there and sow it at the violet. Now call back from the sun cup with one wet row and the slats open. Save the unexpected Marsh seed. The two ceramic flowers on the screen record the last seed saved at each bed. Different prints lock together into one woven seal. Matching prints can be replaced. The next [pump repair](#repair-the-return-pump) uses the weave before fired clay or food, clearing both prints. The saved seed, growing crop and slat angle survive the repair.
+
 Run `./wildbound/play pollen` to view seven room states and two local wing poses in `target/orun-evidence/orun/pollen/index.html`. It simulates the route locally when no recorded flight exists. To replay the hosted run, set `ORUN_TEST_DATABASE` to a disposable `wildbound_test_*` database, run the following command, then reopen the preview with `./wildbound/play pollen`.
 
 ```sh
@@ -495,7 +501,7 @@ After bonding, filling the indoor tank without a brace or removing the brace und
 
 1. At A (103, 395), use **Sneak + Interact** to brace the plate or **Interact** to drain the tank. Leave the plate level.
 2. [Pitch a pile](#building-together) for Wedgeknuckle. Finish or cancel any footing in progress. A pending repair never takes soil, interrupts construction or sends the worker across the map.
-3. Put away the chalk. As host, use **Interact** at the copper tap (117, 402) to request a new seal. An idle Wedgeknuckle uses the settlement's fired seal first. With no seal in stock, it makes one at the pile for one pod. The worker, failed pump and supply are checked together. Regular service at the tap resumes after the repair.
+3. Put away the chalk. As host, use **Interact** at the copper tap (117, 402) to request a new seal. An idle Wedgeknuckle uses a [woven seal](#the-wrong-pollen) first, then a fired seal. With no seal in stock, it makes one at the pile for one pod. The worker, failed pump and supply are checked together. Regular service at the tap resumes after the repair.
 4. If the pantry is empty, [hand-water](#emergency-watering) both rows from C. Use **Sneak + Interact** at the nursery (119, 396) to harvest three pods. During a fault with an empty pantry the host can do this even if a visitor owns the carrier. A pending repair takes one pod and irrigation resumes on the next eligible shift.
 5. For immediate recovery with an empty pantry and no fired seal, use **Sneak + Interact** at the tap with the builder idle. This uses the settlement’s single spare meal. Feeding, breeding and automatic work cannot spend it.
 
@@ -602,7 +608,7 @@ The voyage log records the tide, time and observer. A clean jaw means a crew has
 
 At A, fit the fixed cistern at (117, 402) and divert Spring Cut. When the screen catches the second measure at night, a white crust builds on the copper inlet. It stays there even if both rows drink the water. During the day, leave the spring diverted and check that the pump is working. When the cistern is empty, the host can press **Interact** to scrape the screen. The fresh flow supplies one measure. Leave it for dusk or use **Interact** to water a row now. **Sneak + Interact** still packs an empty liner. Crust does not stack. Another night catch can restore it. The jug stays untouched.
 
-Room protocol 41 keeps the landing of an expedition already at sea. The skimmer appears on newly accepted voyages. Existing home terrain and reed screens remain usable.
+Room protocol 42 keeps the landing of an expedition already at sea. The skimmer appears on newly accepted voyages. Existing home terrain and reed screens remain usable.
 
 ## Return at high water
 

@@ -7,6 +7,8 @@ use std::time::{Duration, Instant};
 use vek::Vec3;
 
 pub const FLIGHT: u8 = 54;
+/// Hold on the violet before carrying its colour to the requested bed.
+pub const SIP: u8 = 24;
 pub const REST: u8 = 60;
 pub const STATIONS: [Bloom; 3] = [Bloom::Sun, Bloom::Bell, Bloom::Wild];
 
@@ -67,9 +69,7 @@ impl Approach {
         Some(current)
     }
 
-    fn station(pos: Vec3<f32>) -> Option<Bloom> {
-        Bloom::at(pos).or_else(|| super::wing::at(pos))
-    }
+    fn station(pos: Vec3<f32>) -> Option<Bloom> { Bloom::at(pos).or_else(|| super::wing::at(pos)) }
 
     fn holds(self, pos: Vec3<f32>, now: Instant) -> bool {
         pos.distance(self.origin) <= 0.12
@@ -138,7 +138,47 @@ impl Task {
 
 #[derive(Debug, Default, Clone, Copy, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct Screen {
+    /// Closed slats keep the scent of the wild margin off the crossing.
+    pub closed: bool,
+    pub sun: Option<Seed>,
+    pub bell: Option<Seed>,
+}
+
+impl Screen {
+    pub fn paired(self) -> bool {
+        self.sun.is_some() && self.bell.is_some() && self.sun != self.bell
+    }
+
+    fn press(&mut self, bed: Bloom, seed: Seed) {
+        // A finished weave waits for the builder. No stockpiling.
+        if !self.paired() {
+            match bed {
+                Bloom::Sun => self.sun = Some(seed),
+                Bloom::Bell => self.bell = Some(seed),
+                Bloom::Wild => unreachable!("the margin has no seed bed"),
+            }
+        }
+    }
+
+    pub fn fit(&mut self) -> bool {
+        if !self.paired() {
+            return false;
+        }
+        self.sun = None;
+        self.bell = None;
+        true
+    }
+}
+
+#[derive(Debug, Default, Clone, Copy, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Plot {
+    #[serde(default)]
+    pub screen: Screen,
+    /// The flight still names the requested bed for recalls and hood clearance.
+    #[serde(default)]
+    pub detour: bool,
     pub last: Option<Bloom>,
     pub flight: Option<(Bloom, u8)>,
     pub rest: u8,
@@ -151,8 +191,17 @@ pub struct Plot {
 
 impl Plot {
     pub fn valid(self) -> bool {
-        self.flight.is_none_or(|(to, ticks)| {
-            (1..=FLIGHT).contains(&ticks) && self.last != Some(to) && self.rest == 0
+        self.flight.map_or(!self.detour, |(to, ticks)| {
+            let pause = if self.detour && self.last == Some(Bloom::Wild) {
+                SIP
+            } else {
+                0
+            };
+            (1..=FLIGHT + pause).contains(&ticks)
+                && self.last != Some(to)
+                && self.rest == 0
+                && (!self.detour
+                    || (!self.screen.closed && to != Bloom::Wild && self.last.is_some()))
         }) && self.rest <= REST
             && (self.rest == 0 || self.last.is_some())
             && self
@@ -170,6 +219,24 @@ impl Plot {
         } else {
             Seed::Honey
         })
+    }
+
+    /// At one wet row the wild margin outshines the other bed. Commit the
+    /// route on departure so watering mid-flight cannot move the animal.
+    pub fn tempted(self, to: Bloom, rows: i16) -> bool {
+        rows == 1
+            && !self.screen.closed
+            && to != Bloom::Wild
+            && self.last.is_some_and(|b| b != Bloom::Wild && b != to)
+    }
+
+    pub fn leg(self) -> Option<(Bloom, u8)> {
+        let (to, ticks) = self.flight?;
+        if self.detour && self.last != Some(Bloom::Wild) {
+            Some((Bloom::Wild, ticks))
+        } else {
+            (ticks <= FLIGHT).then_some((to, ticks))
+        }
     }
 
     pub fn task(self, station: Bloom, rows: i16, sneak: bool) -> Option<Task> {
@@ -197,9 +264,16 @@ impl Plot {
             return None;
         }
         match task {
-            Task::Lead(to) => self.flight = Some((to, FLIGHT)),
-            Task::Recall(_) => self.flight = None,
-            Task::Save(_, kind) => {
+            Task::Lead(to) => {
+                self.detour = self.tempted(to, rows);
+                self.flight = Some((to, FLIGHT));
+            },
+            Task::Recall(_) => {
+                self.detour = false;
+                self.flight = None;
+            },
+            Task::Save(bed, kind) => {
+                self.screen.press(bed, kind);
                 self.seed = Some(kind);
                 self.donor = None;
                 return Some(1);
@@ -222,6 +296,13 @@ impl Plot {
             self.flight = Some((to, left - 1));
             return false;
         }
+        if self.detour && self.last != Some(Bloom::Wild) {
+            self.last = Some(Bloom::Wild);
+            self.donor = None;
+            self.flight = Some((to, FLIGHT + SIP));
+            return true;
+        }
+        self.detour = false;
         self.flight = None;
         self.donor = self.last.filter(|_| to != Bloom::Wild);
         if self.last.is_some() {
@@ -289,6 +370,87 @@ mod tests {
         assert_eq!(a.opening(Sun.downwind(), t(1010)), 0.);
         assert_eq!(a.opening(pos, t(1500)), 0.);
         assert!(Approach::sample(visit, Bell.root(), t(1010)).is_none());
+    }
+
+    #[test]
+    fn the_violet_changes_cargo_only_on_touchdown() {
+        use super::super::terrace::{Spot, Tend::Turn};
+        use common::orun::jug::Jug;
+        let mut p = Plot::default();
+        fly(&mut p, Sun);
+        let mut jug = Jug {
+            watered: 1,
+            ..Jug::default()
+        };
+        assert!(!p.tempted(Bell, 0));
+        assert!(!p.tempted(Wild, 1));
+        assert!(p.tempted(Bell, 1));
+        p.apply(Lead(Bell), 1).unwrap();
+        assert_eq!(p.leg(), Some((Wild, FLIGHT)));
+        for _ in 1..FLIGHT {
+            assert!(p.valid());
+            assert!(!p.tick());
+            assert_eq!(p.task(Wild, 1, true), None);
+            assert!(p.tend(Spot::Screen, 0, jug, None, false).is_none());
+        }
+        let mut early = p;
+        early.apply(Recall(Bell), 1).unwrap();
+        assert_eq!(early.last, Some(Sun));
+        assert!(early.valid());
+        early.work(Turn(true), &mut 0, &mut jug, &mut None).unwrap();
+        assert_eq!(early.work(Turn(true), &mut 0, &mut jug, &mut None), None);
+        early.apply(Lead(Bell), 1).unwrap();
+        assert_eq!(early.leg(), Some((Bell, FLIGHT)));
+        for _ in 0..FLIGHT {
+            early.tick();
+        }
+        assert_eq!(early.cross(), Some(Honey));
+        assert_eq!(early.apply(Save(Bell, Honey), 1), None);
+        assert!(p.tick());
+        assert_eq!(p.last, Some(Wild));
+        assert_eq!(p.cross(), None);
+        let mut late = p;
+        late.apply(Recall(Bell), 2).unwrap();
+        assert_eq!(late.last, Some(Wild));
+        assert!(late.valid());
+        assert!(
+            !Plot {
+                detour: true,
+                ..late
+            }
+            .valid()
+        );
+        for _ in 0..SIP {
+            assert!(p.valid());
+            assert_eq!(p.leg(), None);
+            assert!(!p.tick());
+        }
+        assert_eq!(p.leg(), Some((Bell, FLIGHT)));
+        for _ in 0..FLIGHT {
+            p.tick();
+        }
+        assert_eq!(p.cross(), Some(Marsh));
+        assert_eq!(p.rest, REST);
+        assert!(p.valid());
+    }
+
+    #[test]
+    fn both_beds_must_press_different_seeds_to_weave_one_seal() {
+        let mut s = Screen {
+            closed: true,
+            ..Screen::default()
+        };
+        s.press(Sun, Honey);
+        s.press(Sun, Marsh);
+        s.press(Bell, Marsh);
+        assert!(!s.fit());
+        s.press(Bell, Honey);
+        assert!(s.paired());
+        s.press(Sun, Honey);
+        assert!(s.fit());
+        assert!(s.closed);
+        assert!(!s.fit());
+        assert_eq!((s.sun, s.bell), (None, None));
     }
 
     #[test]

@@ -808,6 +808,16 @@ pub(super) fn terrace_card(
             HOLES,
             t.holes,
         ),
+        Spot::Screen => (
+            "orun-screen-title",
+            "orun-screen-marks",
+            if plot.screen.paired() { "orun-screen-woven" }
+            else if plot.screen.sun.is_some() && plot.screen.bell == plot.screen.sun {
+                "orun-screen-repeat"
+            } else { "orun-screen-pair" },
+            2,
+            u8::from(plot.screen.sun.is_some()) + u8::from(plot.screen.bell.is_some()),
+        ),
         Spot::Hood => (
             "orun-terrace-hood",
             if t.shade {
@@ -830,6 +840,8 @@ pub(super) fn terrace_card(
     let name = |id| i18n.get_msg(id).to_string();
     let args = i18n::fluent_args! {
         "key" => key(GameInput::Interact), "sneak" => key(GameInput::Sneak),
+        "sun" => name(plot.screen.sun.map_or("orun-pollen-none", Seed::name)),
+        "bell" => name(plot.screen.bell.map_or("orun-pollen-none", Seed::name)),
         "seed" => name(plot.seed.map_or("orun-pollen-none", Seed::name)),
         "crop" => name(plot.crop.map_or("orun-pollen-none", |(s, _)| s.name())),
         "holes" => i32::from(t.holes), "plants" => i32::from(t.plants),
@@ -863,7 +875,11 @@ pub(super) fn terrace_card(
         let px = x + 16. * (f64::from(slot) * 2. - f64::from(count - 1));
         let py = y + 42.;
         disc(&mut cups, [px, py], 9.);
-        if slot < filled {
+        if match card.spot {
+            Spot::Screen if slot == 0 => plot.screen.sun.is_some(),
+            Spot::Screen => plot.screen.bell.is_some(),
+            _ => slot < filled,
+        } {
             disc(&mut stock, [px, py], 7.);
             let planted = matches!(card.spot, Spot::Track(_)) && slot < t.plants;
             disc(
@@ -962,6 +978,11 @@ pub(super) fn flower_card(
     Triangles::single_color(dye, petals).with_bounding_rect(rect)
         .graphics_for(anchor).set(ids.pump_rim, ui);
     let note = match p.crop {
+        _ if p.detour && p.last == Some(Bloom::Wild) => "orun-screen-dusted",
+        _ if p.detour => "orun-screen-divert",
+        _ if p.flight.is_none() && p.tempted(card.station, card.rows) => "orun-screen-tempt",
+        _ if p.screen.paired() && p.seed.is_some() => "orun-screen-woven",
+        _ if p.screen.sun.is_some() != p.screen.bell.is_some() && p.seed.is_some() => "orun-screen-other",
         None if p.seed.is_some() && p.terrace.holes > 0 => "orun-terrace-sow",
         Some((kind, 2)) if p.seed == Some(kind) && p.terrace.plants > 0
             && p.terrace.plants < p.terrace.holes => "orun-terrace-sow",
