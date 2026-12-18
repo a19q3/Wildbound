@@ -119,6 +119,8 @@ The resource pass checks the nearest site at each end of a row and subdivides on
 
 With a disposable `ORUN_TEST_DATABASE`, run `./wildbound/play replay` to compare full and distance-based simulation through a flood and a cold restart. The [four-keeper trial](wildbound/Orun.md#four-keeper-replay) checks the ledger and records timings.
 
+Use [`./wildbound/play away`](wildbound/Orun.md#while-the-room-is-empty) with the same database to check production through grace, an eight-hour allowance, absolute incubation deadlines and interrupted wakes.
+
 ### Measure Orun startup
 
 ```sh
@@ -221,7 +223,7 @@ Continue past the pool to the split ridge at Spring Cut. Use Interact by the cop
 
 Use a fresh campaign for terrain version 6. Keep version 5 campaigns and pending actions with build `2325aec081`, version 4 campaigns and pending actions with build `5e600dc249`, and versions 1–3 with their original builds. There is no automatic save migration. For the same solo owner, use separate local data and a separate database for a new playtest. A campaign or protocol mismatch stops the connection before the JoyID prompt.
 
-If the host disconnects, visitors see the remaining time in the 90-second grace period. Harvests, watering, repairs, gate changes and invitations pause. A database interruption also pauses changes. The server reconnects and checks the committed terrain and shared stock before accepting input. A server restart cannot extend the original grace deadline.
+If the host disconnects, visitors see the remaining time in the 90-second grace period. Manual watering, harvests, repairs, gate changes and invitations pause. Assigned irrigation continues through grace and up to eight hours after suspension. A database interruption also pauses changes. The server reconnects and checks the committed terrain and shared stock before accepting input. A server restart cannot extend the original grace deadline.
 
 Keep the same player directory when reconnecting. The client saves an outstanding action before sending it. If the reply is lost it checks the same command ID automatically after the new JoyID ticket and room state arrive. A confirmed harvest shows the original credit once. Repeating Interact while waiting cannot replace that action.
 

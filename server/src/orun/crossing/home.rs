@@ -1,6 +1,7 @@
 //! Real ledger sessions and native connections after JoyID admission.
 //! The issuer tests race the authenticated calls that create reservations.
 mod stable;
+mod away;
 mod replay;
 use super::*;
 use crate::orun::ledger::{Ledger, Phase};
@@ -24,11 +25,10 @@ impl Home {
                 .is_some_and(|s| s.starts_with("wildbound_test"))
         );
         let mut db = Pg::connect(&dsn, NoTls)?;
-        let mut tx = db.transaction()?;
-        tx.batch_execute(
-            "SELECT pg_advisory_xact_lock(hashtextextended('wildbound.test.signin',1))",
+        crate::orun::ledger::ensure_schema(
+            &mut db, "test-signin", include_str!("../../../../signin/schema.sql"),
         )?;
-        tx.batch_execute(include_str!("../../../../signin/schema.sql"))?;
+        let mut tx = db.transaction()?;
         let [admin, resident, guest] = [(); 3].map(|_| Uuid::new_v4());
         for player in [admin, resident, guest] {
             tx.execute(

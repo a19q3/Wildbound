@@ -1,6 +1,7 @@
 //! Day and night carriers share the garden. The route is sampled from the
 //! district even when one end is outside every player's streaming radius.
 mod route;
+pub(in crate::orun) mod away;
 mod nursery;
 pub(super) use nursery::registry;
 mod schedule;
@@ -51,6 +52,10 @@ pub(in crate::orun) struct Carrier {
     #[serde(default)]
     next_event: u64,
     #[serde(default)]
+    sun: Option<away::Sun>,
+    #[serde(default)]
+    away_fraction: u16,
+    #[serde(default)]
     clock: schedule::Clock,
     #[serde(default)]
     pub(super) cistern: Option<u8>,
@@ -83,6 +88,8 @@ impl Default for Carrier {
             working: false,
             sequence: 0,
             next_event: 0,
+            sun: None,
+            away_fraction: 0,
             clock: Default::default(),
             cistern: None,
         }
@@ -198,6 +205,8 @@ impl Carrier {
             || self
                 .cistern
                 .is_some_and(|n| n > CAPACITY)
+            || self.sun.is_some_and(|sun| !sun.valid())
+            || self.away_fraction >= 1000
             || !self.clock.valid()
             || !self.routes.contains(0, self.cleared, self.cursor)
             || self.child_leg().is_some_and(|(_, cleared, cursor)| {
@@ -330,6 +339,10 @@ impl Carrier {
     // The spring replenishes the shallows between rounds. The keeper's
     // carried water is reserved even if this animal arrives first.
     fn step(&mut self, s: &mut Snapshot, dt: f32, night: bool) -> Option<&'static str> {
+        self.garden(s, dt, night, true)
+    }
+
+    fn garden(&mut self, s: &mut Snapshot, dt: f32, night: bool, present: bool) -> Option<&'static str> {
         let dusk = night && !self.night;
         self.night = night;
         // A previously watered save must still have a first delivery.
@@ -337,7 +350,12 @@ impl Carrier {
         if (self.owner.is_some() || self.second_action().is_some() || self.cistern.is_some()
             || s.tank.is_some() || self.action == Pour) && s.jug.watered > 0
         {
-            self.wet = (self.wet - dt).max(0.);
+            // Keep the legacy seconds representation, but subtract whole
+            // ticks on the native clock so an idle interval can be skipped
+            // without changing the exact drying step.
+            self.wet = if dt == 1. / 30. {
+                ((self.wet * 30.).round() - 1.).max(0.) / 30.
+            } else { (self.wet - dt).max(0.) };
             if dusk || self.wet == 0. {
                 self.wet = MOISTURE;
                 s.jug.spilled = 0;
@@ -354,7 +372,7 @@ impl Carrier {
         if night {
             return self.night_water(s).or_else(|| self.night_trip(s, dt));
         }
-        if self.reserved() { return None; }
+        if self.reserved() || (!present && self.owner.is_none()) { return None; }
         self.travel(s, dt)
     }
 
@@ -363,6 +381,7 @@ impl Carrier {
             return None;
         }
 
+        if self.action == Home && !self.demand(s) { return None; }
         self.elapsed += dt;
         match self.action {
             Drink if self.elapsed >= 2.5 => {
@@ -438,6 +457,53 @@ impl Carrier {
             _ => {},
         }
         None
+    }
+}
+
+impl Carrier {
+    fn event_id(&mut self) -> Result<String> {
+        let id = self.next_event;
+        self.next_event = id.checked_add(1).ok_or("carrier event stream exhausted")?;
+        Ok(format!("carrier:{id}"))
+    }
+
+    fn project_water(
+        &self,
+        tx: &mut postgres::Transaction<'_>,
+        id: &str,
+        state: Snapshot,
+        before: jug::Jug,
+        cistern: Option<u8>,
+        event: &str,
+    ) -> Result<()> {
+        let rev = state.revision;
+        if cistern != self.cistern {
+            let k = world::orun_cistern::key();
+            tx.execute(
+                "INSERT INTO orun_chunks(campaign,x,y,revision) VALUES($1,$2,$3,$4)
+                 ON CONFLICT(campaign,x,y) DO UPDATE SET revision=excluded.revision",
+                &[&id, &k.x, &k.y, &rev],
+            )?;
+        }
+        if let Some(tank) = state.tank
+            && matches!(event,"outlet"|"store"|"pour") {
+            super::tank::write(tx,id,tank,rev,false)?;
+        }
+        if before != state.jug {
+            super::save_jug(tx,id,rev,state.jug)?;
+            for k in [
+                terrace::pool_key(),
+                terrace::bed_key(),
+                district::arch::key(),
+            ] {
+                tx.execute(
+                    "INSERT INTO orun_chunks(campaign,x,y,revision) VALUES($1,$2,$3,$4)
+                    ON CONFLICT(campaign,x,y) DO UPDATE SET revision=excluded.revision",
+                    &[&id, &k.x, &k.y, &rev],
+                )?;
+            }
+        }
+        Ok(())
     }
 }
 
@@ -584,9 +650,7 @@ impl Ledger {
             let key = if let Some((_, t)) = talk {
                 format!("dew:{}", t.id)
             } else {
-                let id = next.next_event;
-                next.next_event = id.checked_add(1).ok_or("carrier event stream exhausted")?;
-                format!("carrier:{id}")
+                next.event_id()?
             };
             let rev = record_edit(
                 &mut tx,
@@ -609,32 +673,8 @@ impl Ledger {
                 &serde_json::to_string(&next)?,
             ])?;
             next.checkpoint(&mut tx, id)?;
-            if self.dew.cistern != next.cistern {
-                let k = world::orun_cistern::key();
-                tx.execute(
-                    "INSERT INTO orun_chunks(campaign,x,y,revision) VALUES($1,$2,$3,$4)
-                     ON CONFLICT(campaign,x,y) DO UPDATE SET revision=excluded.revision",
-                    &[id, &k.x, &k.y, &rev],
-                )?;
-            }
-            if let Some(tank) = state.tank
-                && matches!(event,"outlet"|"store"|"pour") {
-                super::tank::write(&mut tx,id,tank,rev,false)?;
-            }
-            if before != state.jug {
-                super::save_jug(&mut tx,id,rev,state.jug)?;
-                for k in [
-                    terrace::pool_key(),
-                    terrace::bed_key(),
-                    district::arch::key(),
-                ] {
-                    tx.execute(
-                        "INSERT INTO orun_chunks(campaign,x,y,revision) VALUES($1,$2,$3,$4)
-                        ON CONFLICT(campaign,x,y) DO UPDATE SET revision=excluded.revision",
-                        &[id, &k.x, &k.y, &rev],
-                    )?;
-                }
-            }
+            state.revision = rev;
+            next.project_water(&mut tx, id, state, before, self.dew.cistern, event)?;
             state = snapshot(&mut tx, id)?;
             tx.commit()?;
         } else {
@@ -904,12 +944,23 @@ mod tests {
         }
         assert_eq!(s.jug.watered, 0);
         let carrying = reach(&mut db, &mut s, Haul)?;
+        db.prepare_routes(s, None)?;
+        let mut reference = db.dew.clone();
         let rev = s.revision;
         db.close(2)?;
         drop(db);
         let (mut db, mut s) = Ledger::open(&dsn, &profile, host)?;
         s.epoch = db.heartbeat(true, 3)?.0;
-        assert_eq!(db.dew.view(s).unwrap(), carrying);
+        let elapsed: i64 = db.db.query_one(
+            "SELECT cursor_ms-start_ms FROM orun_absences WHERE campaign=$1 AND returned",
+            &[&profile.campaign],
+        )?.get(0);
+        let mut ground = s;
+        for _ in 0..(elapsed * 30 / 1000) {
+            assert!(reference.step(&mut ground, 1. / 30., false).is_none());
+        }
+        assert_eq!(db.dew.view(s), reference.view(ground));
+        assert_eq!((db.dew.pouch, db.dew.owner), (carrying.pouch, carrying.owner));
         for (original, request) in [(receipt, claim), (order, work)] {
             let (reply, changed) = db.handle_carrier(s, player, request, false)?;
             assert_eq!(reply, Reply {

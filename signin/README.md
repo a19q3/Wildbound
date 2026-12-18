@@ -42,7 +42,7 @@ Run this command at the checkout root. The launcher polls for pending wakes, res
 
 The desktop calls `/v1/home`, `/v1/member` and `/v1/wake` with its JoyID session. The administrator has one home and three additional seats. A resident can wake the home and keep it active. A visitor can join during active play. The issuer checks membership on ticket creation and consumption and binds the ticket to the home, reserved instance and generation. The native login provider checks the returned generation. A membership change invalidates outstanding writes using the old roster. The room refreshes the roster on its next heartbeat.
 
-A wake reserves up to two minutes for startup. An empty ready listener waits up to 90 seconds for a member. These waits grant no production. The native worker renews its six-second lease on each heartbeat. Once the last eligible member leaves, a 90-second grace period allows a return to the current instance. After expiry the worker drains, saves its cursor and releases the lease. A replacement uses a new generation. The previous connection cannot spend, renew or close that generation.
+A wake reserves up to two minutes for startup. An empty ready listener waits up to 90 seconds for a member. Neither wait starts a new [production allowance](../wildbound/Orun.md#while-the-room-is-empty). The native worker renews its six-second lease on each heartbeat. Once the last eligible member leaves, a 90-second grace period allows a return to the current instance. After expiry the worker drains, saves its cursor and releases the lease. A replacement uses a new generation. The previous connection cannot spend, renew or close that generation.
 
 ## Hosted stable
 

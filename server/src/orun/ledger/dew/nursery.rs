@@ -124,6 +124,14 @@ impl Carrier {
         self.owner
     }
 
+    pub(super) fn hatch_deadline(&self) -> Option<i64> { Some(self.nest?.egg?.finish_ms) }
+
+    pub(super) fn has_feed(&self) -> bool { self.nest.is_some_and(|n| n.pods > 0) }
+
+    pub(super) fn night_assigned(&self) -> bool {
+        self.nest.and_then(|n| n.young).is_some_and(|y| y.assigned && y.taught && y.birth.nocturnal())
+    }
+
     pub(super) fn reserved(&self) -> bool { self.nest.is_some_and(|n| n.egg.is_some()) }
 
     pub(super) fn child_leg(&self) -> Option<(Action, bool, f32)> {
@@ -365,6 +373,17 @@ impl Carrier {
         id: &str,
         s: Snapshot,
     ) -> Result<bool> {
+        let at = now(tx)?;
+        self.reconcile_at(tx, id, s, at)
+    }
+
+    pub(super) fn reconcile_at(
+        &mut self,
+        tx: &mut Transaction<'_>,
+        id: &str,
+        s: Snapshot,
+        at: i64,
+    ) -> Result<bool> {
         let hosted = id.starts_with(crate::orun::home::PREFIX);
         let created = self.nest.is_none();
         let mut n = self.nest.unwrap_or_default();
@@ -432,7 +451,7 @@ impl Carrier {
                 {
                     return Err("nursery reservation mismatch".into());
                 }
-                n.now_ms = now(tx)?;
+                n.now_ms = at;
                 if n.now_ms >= egg.finish_ms {
                     self.settle()?;
                     let rev = record_edit(
@@ -554,14 +573,18 @@ mod tests {
     #[test]
     #[ignore = "requires ORUN_TEST_DATABASE and the real 90-second incubation"]
     fn free_clutch_survives_absence_and_irrigates_on_the_night_shift() -> Result<()> {
-        clutch(true)
+        clutch(true, false)
     }
 
     #[test]
     #[ignore = "requires ORUN_TEST_DATABASE and the real 90-second incubation"]
-    fn free_clutch_hatches_on_the_active_heartbeat() -> Result<()> { clutch(false) }
+    fn free_clutch_hatches_on_the_active_heartbeat() -> Result<()> { clutch(false, false) }
 
-    fn clutch(close_room: bool) -> Result<()> {
+    #[test]
+    #[ignore = "requires ORUN_TEST_DATABASE"]
+    fn away_day_long_incubation_outlives_the_work_cutoff() -> Result<()> { clutch(true, true) }
+
+    fn clutch(close_room: bool, day_long: bool) -> Result<()> {
         let dsn = std::env::var("ORUN_TEST_DATABASE")?;
         assert!(
             dsn.parse::<postgres::Config>()?
@@ -660,6 +683,39 @@ mod tests {
         };
         assert_eq!(reserved(&mut db)?, 2);
         db.close(2)?;
+        if day_long {
+            // Keep the actual parent reservations, private seed and job.
+            // Age this disposable local save and give its clutch a one-day
+            // absolute duration without changing the playable 90 s recipe.
+            let id = &profile.campaign;
+            let mut tx = db.db.transaction()?;
+            let (_, start, _) = super::super::away::age(&mut tx, id, 24 * 3600)?;
+            let adjusted = Egg { finish_ms: start + 86_400_000, ..egg };
+            db.dew.nest.as_mut().unwrap().egg = Some(adjusted);
+            tx.execute("UPDATE orun_incubations SET start_ms=$2, finish_ms=$3, egg=$4 WHERE campaign=$1",
+                &[id, &start, &adjusted.finish_ms, &serde_json::to_string(&adjusted)?])?;
+            tx.execute("UPDATE orun_rooms SET dew=$2 WHERE campaign=$1",
+                &[id, &serde_json::to_string(&db.dew)?])?;
+            tx.commit()?;
+            drop(db);
+            for _ in 0..2 {
+                let (mut db, state) = Ledger::open(&dsn, &profile, host)?;
+                let nest = db.dew.nest.unwrap();
+                let young = nest.young.unwrap();
+                assert_eq!((young.birth.egg, young.birth.owner), (adjusted, owner));
+                assert_eq!((young.taught, young.assigned, young.deliveries, nest.pods), (false,false,0,1));
+                assert_eq!(state.revision, s.revision + 1);
+                assert_eq!(reserved(&mut db)?,0);
+                let deadline = db.db.query_one(
+                    "SELECT due_ms-start_ms, cutoff_ms-start_ms, cursor_ms>=due_ms
+                     FROM orun_absences JOIN orun_absence_events USING(campaign, absence)
+                     WHERE campaign=$1", &[id])?;
+                assert_eq!(deadline.get::<_,i64>(0),86_400_000);
+                assert_eq!(deadline.get::<_,i64>(1),28_800_000);
+                assert!(deadline.get::<_,bool>(2));
+            }
+            return Ok(());
+        }
         drop(db);
         let (mut db, mut s) = Ledger::open(&dsn, &profile, host)?;
         s.epoch = db.heartbeat(true, 3)?.0;
@@ -757,15 +813,28 @@ mod tests {
         assert_eq!((hauling.pouch, db.dew.pouch), (2, 0));
         assert_eq!(db.dew.nest.unwrap().pods, 0);
         frames.push(db.dew.view(s).unwrap());
+        let mut reference = db.dew.clone();
+        reference.settle()?;
+        let carry = i64::from(reference.away_fraction);
         db.close(6)?;
         drop(db);
         let (mut db, mut s) = Ledger::open(&dsn, &profile, host)?;
         s.epoch = db.heartbeat(true, 7)?.0;
+        let elapsed: i64 = db.db.query_one(
+            "SELECT cursor_ms-start_ms FROM orun_absences WHERE campaign=$1 AND returned
+             ORDER BY cursor_ms DESC LIMIT 1", &[&profile.campaign],
+        )?.get(0);
+        let mut ground = s;
+        for _ in 0..((elapsed * 30 + carry) / 1000) {
+            assert!(reference.step(&mut ground, 1. / 30., true).is_none());
+        }
         let restored = db.dew.nest.unwrap().young.unwrap();
+        let expected = reference.nest.unwrap().young.unwrap();
         assert_eq!(
             (restored.birth, restored.pouch, restored.cursor),
-            (born.birth, 2, hauling.cursor)
+            (born.birth, 2, expected.cursor)
         );
+        assert_eq!(db.dew.nest.unwrap().pods, 0);
         run(&mut db, &mut s, true, 1150)?;
         assert_eq!(s.jug.watered, 2);
         let done = db.dew.nest.unwrap().young.unwrap();

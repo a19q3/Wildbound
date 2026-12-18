@@ -162,6 +162,29 @@ fn record_edit(
     Ok(revision)
 }
 
+// DDL takes table locks even when IF NOT EXISTS finds the same index.
+// Do it once per schema change, in a short transaction before taking any
+// instance or campaign lock. A second room can then start during a replay.
+pub(super) fn ensure_schema(db: &mut Client, component: &str, sql: &str) -> Result<()> {
+    let mut tx = db.transaction()?;
+    tx.batch_execute(
+        "SELECT pg_advisory_xact_lock(hashtextextended('wildbound.orun.schema', 1));
+         CREATE TABLE IF NOT EXISTS orun_applied_schema (
+             component text PRIMARY KEY, digest bytea NOT NULL
+         )",
+    )?;
+    let changed = tx.execute(
+        "INSERT INTO orun_applied_schema(component,digest)
+         VALUES($1,sha256(convert_to($2,'UTF8')))
+         ON CONFLICT(component) DO UPDATE SET digest=excluded.digest
+         WHERE orun_applied_schema.digest<>excluded.digest",
+        &[&component, &sql],
+    )?;
+    if changed != 0 { tx.batch_execute(sql)?; }
+    tx.commit()?;
+    Ok(())
+}
+
 impl Ledger {
     pub fn open(dsn: &str, profile: &Profile, host: Uuid) -> Result<(Self, Snapshot)> {
         Self::acquire(dsn, profile, host, None, None)
@@ -219,6 +242,9 @@ impl Ledger {
         {
             return Err("campaign is already served".into());
         }
+        if previous.is_none() {
+            ensure_schema(&mut db, "room", include_str!("schema.sql"))?;
+        }
         let mut tx = db.transaction()?;
         let host = host.to_string();
         let package = profile.package.as_slice();
@@ -227,10 +253,6 @@ impl Ledger {
             .map(|i| home::claim(&mut tx, &id, &host, i, previous.is_some()))
             .transpose()?;
         if previous.is_none() {
-            tx.batch_execute(
-                "SELECT pg_advisory_xact_lock(hashtextextended('wildbound.orun.schema', 1))",
-            )?;
-            tx.batch_execute(include_str!("schema.sql"))?;
             tx.execute(
                 "INSERT INTO orun_rooms(campaign,district,package,host,official)
                 VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING",
@@ -298,16 +320,18 @@ impl Ledger {
             &[&id],
         )?;
         let mut state = snapshot(&mut tx, &id)?;
-        if dew.reconcile(&mut tx, &id, state)? {
+        let mut pump = pump::load(&mut tx, &id)?;
+        let mut sill = wash::read(saved.get(3), pump.ms, state)?;
+        if let Some(after) = dew::away::settle(&mut tx, &id, &mut dew, &mut sill, false)? {
+            state = after;
+        } else if dew.reconcile(&mut tx, &id, state)? {
             state = snapshot(&mut tx, &id)?;
         }
         dew.checkpoint(&mut tx, &id)?;
         dew::registry::builder(&mut tx, &id)?;
-        let mut pump = pump::load(&mut tx, &id)?;
         let colony = ecology::read(saved.get(2), pump.ms)?;
         pump.colony = ecology::view(colony);
         ecology::supply(pump.plate)?;
-        let sill = wash::read(saved.get(3), pump.ms, state)?;
         pump.joint = wash::view(sill);
         tx.commit()?;
         Ok((
@@ -365,8 +389,11 @@ impl Ledger {
         } else {
             host_online
         };
-        if host_online && self.active_at.is_none() {
-            wash::return_to_room(&mut tx, &self.id, &mut sill)?;
+        let mut away = self.active_at.is_none().then(|| self.dew.clone());
+        if let Some(dew) = &mut away {
+            // A returning resident consumes the existing window before the
+            // heartbeat clears its start. Empty listeners never close it.
+            dew::away::settle(&mut tx, &self.id, dew, &mut sill, host_online)?;
         }
         let row = tx.query_one(
             "UPDATE orun_rooms SET
@@ -391,7 +418,7 @@ impl Ledger {
                 &self.epoch,
                 &self.publisher.to_string(),
                 &ms,
-                &serde_json::to_string(&self.dew)?,
+                &serde_json::to_string(away.as_ref().unwrap_or(&self.dew))?,
                 &serde_json::to_string(&colony)?,
                 &serde_json::to_string(&sill)?,
             ],
@@ -404,11 +431,15 @@ impl Ledger {
             "suspended" => Phase::Suspended,
             _ => return Err("invalid Orun room state".into()),
         };
+        if !host_online && self.active_at.is_some() {
+            dew::away::begin(&mut tx, &self.id)?;
+        }
         if let Some(h) = &mut self.home {
             h.draining = h.renew(&mut tx, &self.id, phase)?;
-            self.dew.checkpoint(&mut tx, &self.id)?;
+            away.as_ref().unwrap_or(&self.dew).checkpoint(&mut tx, &self.id)?;
         }
         tx.commit()?;
+        if let Some(dew) = away { self.dew = dew; }
         self.sill = sill;
         self.pump.joint = wash::view(sill);
         self.colony = colony;
@@ -426,7 +457,7 @@ impl Ledger {
         self.builder = None;
         let ms = self.pump_time(std::time::Instant::now());
         let colony = self.colony_at(ms)?;
-        let sill = self.sill_at(ms);
+        let mut sill = self.sill_at(ms);
         self.active_at = None;
         let mut tx = self.db.transaction()?;
         // Lock and release the matching instance in the same transaction as
@@ -452,15 +483,20 @@ impl Ledger {
             ],
         )? == 1
         {
-            self.dew.checkpoint(&mut tx, &self.id)?;
+            let mut next = self.dew.clone();
+            dew::away::settle(&mut tx, &self.id, &mut next, &mut sill, false)?;
+            next.checkpoint(&mut tx, &self.id)?;
+            tx.commit()?;
+            self.dew = next;
             self.sill = sill;
             self.pump.joint = wash::view(sill);
             self.pump.ms = ms;
             self.pump.colony = ecology::view(colony);
             self.colony = colony;
             tracing::info!(epoch = self.epoch, tick, "orun suspended");
+        } else {
+            tx.commit()?;
         }
-        tx.commit()?;
         Ok(())
     }
 

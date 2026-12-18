@@ -66,29 +66,6 @@ pub(super) fn view(c: Seam) -> Joint {
     }
 }
 
-/// The room has one fenced publisher. Only the returning heartbeat
-/// persists this copy and clears spring_away in the same fenced UPDATE.
-/// Database time includes grace but never more than eight suspended hours.
-pub(super) fn return_to_room(
-    db: &mut impl postgres::GenericClient,
-    id: &str,
-    sill: &mut Seam,
-) -> Result<()> {
-    let elapsed: Option<i64> = db
-        .query_one(
-            "SELECT CASE WHEN spring_away IS NOT NULL THEN
-           floor(extract(epoch FROM (least(now(), COALESCE(suspended_at, grace_end, now())
-                + interval '8 hours') - spring_away))*1000)::bigint END
-           FROM orun_rooms WHERE campaign=$1",
-            &[&id],
-        )?
-        .get(0);
-    if let Some(ms) = elapsed {
-        sill.rinse_away(ms.clamp(0, 28_890_000) as u32);
-    }
-    Ok(())
-}
-
 impl Ledger {
     pub(super) fn sill_at(&self, ms: i64) -> Seam {
         let mut next = self.sill;
@@ -181,12 +158,11 @@ mod tests {
         assert!(injured.flex);
         let suspend = |mut db: Ledger| -> Result<()> {
             db.close(42)?;
-            db.db.execute(
-                "UPDATE orun_rooms SET
-                spring_away=now()-interval '12 hours', suspended_at=now()-interval '12 hours'
-                WHERE campaign=$1",
-                &[&profile.campaign],
-            )?;
+            // Move the entire checkpoint, including the consumed interval.
+            // Backdating only the room cannot grant more production.
+            let mut tx = db.db.transaction()?;
+            super::super::dew::away::age(&mut tx, &profile.campaign, 12 * 3600)?;
+            tx.commit()?;
             Ok(())
         };
         suspend(db)?;

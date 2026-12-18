@@ -367,9 +367,21 @@ impl Ledger {
         if !self.route_dirty {
             return Ok(());
         }
-        let mut edits: HashMap<_, _> = self
-            .works()?
-            .into_iter()
+        let works = self.works()?;
+        self.dew.prepare_ground(state, loaded, works)?;
+        self.route_dirty = false;
+        Ok(())
+    }
+}
+
+impl Carrier {
+    pub(super) fn prepare_ground(
+        &mut self,
+        state: Snapshot,
+        loaded: Option<&TerrainGrid>,
+        works: Vec<(common::orun::work::Edit, i64)>,
+    ) -> Result<()> {
+        let mut edits: HashMap<_, _> = works.into_iter()
             .map(|(e, _)| (e.pos, e.tile.block()))
             .collect();
         if let Some(t) = state.tank {
@@ -386,9 +398,7 @@ impl Ledger {
         };
         let mut field = Field::new(loaded, overlay, edits);
         field.tank = state.tank.map(|t| t.plan);
-        self.dew.redirect(&mut field)?;
-        self.route_dirty = false;
-        Ok(())
+        self.redirect(&mut field)
     }
 }
 

@@ -94,6 +94,13 @@ impl CopyOfHome {
             )?;
             assert!(count > 0, "empty {table}");
         }
+        // Preserve the seed window as well as its saved room. The cutoff
+        // is a generated column calculated from the original suspension.
+        tx.execute("INSERT INTO orun_absences(campaign,absence,start_ms,suspended_ms,cursor_ms,returned)
+           SELECT campaign,absence,start_ms,suspended_ms,cursor_ms,returned FROM public.orun_absences
+           WHERE campaign=$1", &[id])?;
+        tx.execute("INSERT INTO orun_absence_events SELECT * FROM public.orun_absence_events
+           WHERE campaign=$1", &[id])?;
         tx.commit()?;
         Ok(Self {
             schema,

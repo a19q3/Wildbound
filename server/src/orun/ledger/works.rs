@@ -17,27 +17,31 @@ fn tile(code: i16) -> Result<Tile> {
 
 impl Ledger {
     pub(in crate::orun) fn works(&mut self) -> Result<Vec<(Edit, i64)>> {
-        let rows = self.db.query(
-            "SELECT DISTINCT ON (x,y,z) x,y,z,tile,revision FROM orun_work
-             WHERE campaign=$1 ORDER BY x,y,z,revision DESC",
-            &[&self.id],
-        )?;
-        rows.into_iter()
-            .map(|row| {
-                let pos = Vec3::new(row.get(0), row.get(1), row.get(2));
-                if work::reserved(pos) {
-                    return Err("saved work outside the district".into());
-                }
-                Ok((
-                    Edit {
-                        pos,
-                        tile: tile(row.get(3))?,
-                    },
-                    row.get(4),
-                ))
-            })
-            .collect()
+        latest(&mut self.db, &self.id)
     }
+}
+
+pub(super) fn latest(db: &mut impl postgres::GenericClient, id: &str) -> Result<Vec<(Edit, i64)>> {
+    let rows = db.query(
+        "SELECT DISTINCT ON (x,y,z) x,y,z,tile,revision FROM orun_work
+         WHERE campaign=$1 ORDER BY x,y,z,revision DESC",
+        &[&id],
+    )?;
+    rows.into_iter()
+        .map(|row| {
+            let pos = Vec3::new(row.get(0), row.get(1), row.get(2));
+            if work::reserved(pos) {
+                return Err("saved work outside the district".into());
+            }
+            Ok((
+                Edit {
+                    pos,
+                    tile: tile(row.get(3))?,
+                },
+                row.get(4),
+            ))
+        })
+        .collect()
 }
 
 pub(super) fn installed(tx: &mut Transaction<'_>, id: &str, p: Vec3<i32>) -> Result<Option<Tile>> {

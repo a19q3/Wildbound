@@ -916,8 +916,9 @@ impl Server {
         // `ServerEvent` mediated effects
         if self.state.ecs().read_resource::<orun::Room>().profile().is_some() {
             orun::constrain_keepers(self.state.ecs());
-            let night = self.state.ecs().read_resource::<TimeOfDay>().day_period().is_dark();
-            self.state.ecs().write_resource::<orun::Room>().advance_dew(dt, night);
+            let time = *self.state.ecs().read_resource::<TimeOfDay>();
+            self.state.ecs().write_resource::<orun::Room>()
+                .advance_garden(dt, time, server_constants.day_cycle_coefficient);
         }
         self.update_region_map();
         // NOTE: apply_terrain_changes sends the *new* value since it is not being

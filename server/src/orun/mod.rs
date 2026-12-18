@@ -111,6 +111,7 @@ struct Session {
     pump: Pulse,
     dew: Option<Dew>,
     dew_dt: Duration,
+    sun: Option<ledger::dew::away::Sun>,
     ground_sent: Option<(i64, i64)>,
     crew_time: Duration,
     crew_pending: bool,
@@ -166,6 +167,7 @@ impl Session {
             pump: Pulse::default(),
             dew: None,
             dew_dt: Duration::ZERO,
+            sun: None,
             ground_sent: None,
             crew_time: Duration::ZERO,
             crew_pending: false,
@@ -581,6 +583,13 @@ impl Room {
             .invite(r.host, actor, r.live(), r.state.epoch, request)
     }
 
+    pub(crate) fn advance_garden(&mut self, dt: Duration, time: common::resources::TimeOfDay, speed: f64) {
+        if let Some(r) = &mut self.0 {
+            r.sun = Some(ledger::dew::away::Sun::sample(time, speed));
+        }
+        self.advance_dew(dt, time.day_period().is_dark());
+    }
+
     pub(crate) fn advance_dew(&mut self, dt: Duration, night: bool) {
         // The hosted replay found no overall saving from distance sampling
         // once it included transfer checkpoints. Resolve every active tick.
@@ -604,7 +613,7 @@ impl Room {
         // A warm reconnect can retain both the epoch and a distant wake
         // tick, but the new session has no pose to measure distance from.
         let nearest = if r.dew.is_some() { nearest } else { Some(0.) };
-        if r.jobs.try_send(Job::Dew(r.state.epoch, r.dew_dt, night, nearest)).is_ok() {
+        if r.jobs.try_send(Job::Dew(r.state.epoch, r.dew_dt, night, nearest, r.sun)).is_ok() {
             r.dew_dt = Duration::ZERO;
         }
     }
@@ -919,6 +928,7 @@ impl Room {
                     phase,
                     sent,
                     restored,
+                    time,
                     nursery,
                     works,
                     pump,
@@ -984,6 +994,9 @@ impl Room {
                         r.project_dew(dew, state);
                     }
                     if sent >= r.presence_changed {
+                        if let Some(time) = time {
+                            *ecs.write_resource::<common::resources::TimeOfDay>() = time;
+                        }
                         r.phase = Some(phase);
                         r.valid_until = sent + LEASE;
                     }

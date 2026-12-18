@@ -36,7 +36,7 @@ pub(super) enum Job {
     },
     Action(Entity, Uuid, i64, Command, Option<Outcome>),
     Ground(i64, i64, common::terrain::TerrainGrid),
-    Dew(i64, Duration, bool, Option<f32>),
+    Dew(i64, Duration, bool, Option<f32>, Option<super::ledger::dew::away::Sun>),
     Talk(i64, Entity, Uuid, Talk, bool, vek::Vec3<f32>),
     Assign(OrunTread),
     Step(Snapshot, super::crew::Step),
@@ -56,6 +56,7 @@ pub(super) enum Completion {
         home: Option<super::home::Lease>,
         sent: Instant,
         restored: Option<Snapshot>,
+        time: Option<common::resources::TimeOfDay>,
         nursery: Option<(Snapshot, Dew)>,
         works: Option<Works>,
         pump: Pulse,
@@ -140,7 +141,8 @@ impl Worker {
                 if self.last_pulse.is_some_and(|at| at.elapsed() >= LEASE) {
                     self.store = None;
                 }
-                let mut restored = if self.store.is_none() {
+                let reconnecting = self.store.is_none();
+                let mut restored = if reconnecting {
                     Some(self.reconnect()?)
                 } else {
                     None
@@ -169,16 +171,22 @@ impl Worker {
                 }
                 self.failed_at = None;
                 self.last_pulse = Some(sent);
+                let waking = (reconnecting || self.active_epoch.is_none()) && phase == Phase::Active;
                 self.active_epoch = (phase == Phase::Active).then_some(epoch);
                 Ok(Some(Completion::Lease {
                     epoch,
                     phase,
                     sent,
                     home: store.home.clone(),
-                    nursery: if store.home.as_ref().is_some_and(|h|h.draining) {
-                        None
+                    time: waking.then(|| store.resumed_time()).flatten(),
+                    nursery: if phase != Phase::Active {
+                        // Grace and suspended heartbeats already accounted for
+                        // absolute events and labour inside the room lock.
+                        Some(store.resumed_garden()?)
                     } else {
-                        let nursery = store.nursery_pulse()?;
+                        let nursery = if waking {
+                            Some(store.resumed_garden()?)
+                        } else { store.nursery_pulse()? };
                         store.move_pulse()?.or(nursery)
                     },
                     works: restored.is_some().then(|| store.works()).transpose()?,
@@ -208,7 +216,7 @@ impl Worker {
                 }
                 Ok(None)
             },
-            Job::Dew(epoch, dt, night, nearest) => {
+            Job::Dew(epoch, dt, night, nearest, sun) => {
                 if self.active_epoch != Some(epoch)
                     || self.last_pulse.is_none_or(|at| at.elapsed() >= LEASE)
                 {
@@ -218,6 +226,7 @@ impl Worker {
                 // to catch up. Never take a stride on the previous surface.
                 let store = self.store.as_mut().unwrap();
                 if store.route_dirty { return Ok(None); }
+                store.observe(sun);
                 Ok(store.run_carrier(self.committed, dt, night, nearest)?
                     .map(|(state, dew)| Completion::Dew(state, dew)))
             },

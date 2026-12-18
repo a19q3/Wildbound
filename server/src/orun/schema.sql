@@ -43,6 +43,30 @@ CREATE TABLE IF NOT EXISTS orun_edits (
     PRIMARY KEY (campaign, revision),
     UNIQUE (campaign, actor, command_id)
 );
+-- One open window spans grace, suspension and all intermediate wakes.
+-- cursor_ms includes time after the cap. Only the first eight hours after
+-- suspended_ms can contribute work. An early clean drain can shorten grace.
+CREATE TABLE IF NOT EXISTS orun_absences (
+    campaign text REFERENCES orun_rooms,
+    absence text NOT NULL,
+    start_ms bigint NOT NULL,
+    suspended_ms bigint NOT NULL,
+    cutoff_ms bigint GENERATED ALWAYS AS (suspended_ms + 28800000) STORED,
+    cursor_ms bigint NOT NULL CHECK(cursor_ms >= start_ms),
+    returned boolean NOT NULL DEFAULT false,
+    PRIMARY KEY(campaign,absence),
+    CHECK(suspended_ms BETWEEN start_ms AND start_ms + 90000)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS orun_open_absence ON orun_absences(campaign) WHERE NOT returned;
+CREATE TABLE IF NOT EXISTS orun_absence_events (
+    campaign text NOT NULL,
+    absence text NOT NULL,
+    revision bigint NOT NULL,
+    due_ms bigint NOT NULL,
+    PRIMARY KEY(campaign,revision),
+    FOREIGN KEY(campaign,absence) REFERENCES orun_absences,
+    FOREIGN KEY(campaign,revision) REFERENCES orun_edits
+);
 -- The unique (campaign, actor, command_id) edit is also the carrier
 -- receipt. Its resource and revision are the original accepted outcome.
 ALTER TABLE orun_edits ADD COLUMN IF NOT EXISTS carrier_request text;
