@@ -25,6 +25,10 @@ impl Log<'_> {
             .passage
             .as_ref()
             .map_or_else(|| chart.window(self.now).0, |t| t.encounter);
+        if chart.passage.as_ref().is_some_and(|t| t.destination() == Port::Mordane) {
+            self.furnace(ui, root, ids, lang, font, found, contact);
+            return;
+        }
         let walk = if away {
             chart.walk()
         } else if chart.high_tide(contact) {
@@ -230,6 +234,9 @@ impl Log<'_> {
             line(663., 135., 171., 16, INK, &lang.get_msg("orun-salt-log"));
         }
         line(510., 429., 608., 19, INK, &lang.get_msg(next));
+        if let Some(key) = self.tool_key() {
+            line(510., 473., 610., 16, JADE, &lang.get_msg(key));
+        }
         line(510., 521., 610., 18, RUST, &lang.get_msg("orun-log-screen"));
         if let Some(s) = &self.source {
             line(510., 552., 610., 19, JADE, s);
@@ -278,6 +285,103 @@ impl Log<'_> {
         } else {
             let clue = if ebb && open { "orun-log-ready" } else { "orun-log-unseen" };
             line(510., 696., 610., 18, INK, &lang.get_msg(clue));
+        }
+    }
+}
+
+impl Log<'_> {
+    fn tool_key(&self) -> Option<&'static str> {
+        match (self.chart.tools.collar, self.chart.tools.timing) {
+            (true,true) => Some("orun-kiln-both"),
+            (true,false) => Some("orun-kiln-collar"),
+            (false,true) => Some("orun-kiln-learned"),
+            _ => None,
+        }
+    }
+
+    fn furnace(
+        &self, ui: &mut UiCell<'_>, root: Id, ids: &[Id], lang: &Localization,
+        font: conrod_core::text::font::Id, found: usize, contact: i64,
+    ) {
+        use common_net::msg::orun::voyage::furnace::{self, Choice, Face};
+        let chart = self.chart;
+        let trip = chart.passage.as_ref().unwrap();
+        let beat = furnace::beat(self.now);
+        let face = chart.face();
+        let next = match face {
+            _ if chart.port == Port::Orun => "orun-kiln-arrive",
+            _ if self.now >= trip.closes() => "orun-kiln-back",
+            Face::Crust => "orun-kiln-fork-log",
+            Face::Split => "orun-kiln-trade",
+            Face::Cut(_) if chart.strike.is_some_and(|s| s.voyage != trip.id) => "orun-kiln-spent",
+            Face::Cut(Choice::Mine) => "orun-kiln-amber",
+            Face::Cut(Choice::Vent) => "orun-kiln-blue",
+        };
+        let point = |p: Vec3<f32>| {
+            let r = p - Station::Jetty.pos();
+            (819. + 14. * f64::from(r.x), 364. - 9. * f64::from(r.y))
+        };
+        let mut shapes = ids[..42].iter().copied();
+        let mut rect = |x, y, w, h, c| {
+            Rectangle::fill_with([w,h],c).top_left_with_margins_on(root,y,x)
+                .set(shapes.next().unwrap(),ui);
+        };
+        let clay = Color::Rgba(0.91,0.80,0.66,1.);
+        let gold = Color::Rgba(0.96,0.62,0.16,1.);
+        rect(510.,128.,618.,285.,clay);
+        rect(815.,220.,8.,145.,INK);
+        rect(595.,216.,448.,8.,INK);
+        for i in 0..3 {
+            rect(692.+i as f64*26.,316.-i as f64*8.,16.,22.+i as f64*8.,
+                if beat == i+1 { JADE } else { PAPER });
+        }
+        for (station,color) in [
+            (Station::Vent,JADE), (Station::Whistle,if face==Face::Crust { RUST } else { INK }),
+            (Station::Ore,gold), (Station::Jetty,INK),
+        ] {
+            let (x,y) = point(station.pos());
+            let picked = matches!((face, station), (Face::Cut(Choice::Vent),Station::Vent)
+                | (Face::Cut(Choice::Mine),Station::Ore));
+            if picked { rect(x-20.,y-20.,40.,40.,INK); }
+            rect(x-15.,y-15.,30.,30.,PAPER);
+            rect(x-10.,y-10.,20.,20.,color);
+        }
+        if chart.port == Port::Mordane && let Some(p) = self.location {
+            let (x,y) = point(p);
+            if (522.0..1116.).contains(&x) && (140.0..401.).contains(&y) {
+                rect(x-7., y-7.,14.,14.,INK);
+                rect(x-4., y-4.,8.,8.,conrod_core::color::WHITE);
+            }
+        }
+        rect(510.,501.,618.,2.,LEAF);
+        rect(510.,685.,618.,2.,LEAF);
+        let mut words = ids[42..].iter().copied();
+        let mut line = |x,y,w,size,color,s:&str| {
+            Text::new(s).w(w).font_id(font).font_size(size).color(color)
+                .top_left_with_margins_on(root,y,x).set(words.next().unwrap(),ui);
+        };
+        line(52.,54.,390.,23,JADE,&format!("{}     {found} / 12", lang.get_msg("orun-field")));
+        line(510.,47.,606.,18,RUST,&format!("{}    /    M{contact}", lang.get_msg("orun-kiln-title")));
+        line(510.,78.,622.,28,INK,&lang.get_msg("orun-kiln-caves"));
+        for (x,key) in [(539.,"orun-kiln-west"),(760.,"orun-kiln-middle"),(986.,"orun-kiln-east")] {
+            line(x,158.,140.,17,INK,&lang.get_msg(key));
+        }
+        for x in [682.,907.] { line(x,241.,80.,17,INK,"16 m"); }
+        line(842.,354.,185.,17,INK,&lang.get_msg("orun-log-ferry"));
+        line(510.,429.,610.,19,INK,&lang.get_msg(next));
+        let hint = if chart.port == Port::Orun { "orun-kiln-road" }
+            else if matches!(face, Face::Cut(_)) || self.now >= trip.closes() { "orun-kiln-back" }
+            else if face == Face::Crust { "orun-kiln-follow" }
+            else { "orun-kiln-count" };
+        line(510.,472.,610.,17,JADE,&lang.get_msg_ctx(hint,&i18n::fluent_args!{"beat"=>beat}));
+        line(510.,525.,610.,18,RUST,&lang.get_msg("orun-kiln-options"));
+        line(510.,569.,610.,18,JADE,&lang.get_msg("orun-kiln-west-log"));
+        line(510.,622.,610.,18,INK,&lang.get_msg("orun-kiln-east-log"));
+        line(510.,710.,610.,17,JADE,&lang.get_msg(self.tool_key().unwrap_or("orun-kiln-none")));
+        if let Some(s) = chart.strike && let Some(f) = s.finish {
+            let site = if f.choice == Choice::Vent { "orun-kiln-west" } else { "orun-kiln-east" };
+            line(510.,758.,610.,17,RUST,&format!("M{}    /    {}    /    #{:08x} + #{:08x}",
+                s.encounter,lang.get_msg(site),s.keeper.as_fields().0,f.keeper.as_fields().0));
         }
     }
 }

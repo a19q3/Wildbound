@@ -51,6 +51,8 @@ REPORT
     export WGPU_BACKEND=vulkan
     cargo test --locked -p wildbound-voxygen --no-default-features --features simd,singleplayer,shaderc-from-source \
       --lib scene::lod::survey::gallery::photograph_voyage -- --exact --ignored --nocapture
+    cargo test --locked -p wildbound-voxygen --no-default-features --features simd,singleplayer,shaderc-from-source \
+      --lib scene::lod::survey::gallery::photograph_mordane -- --exact --ignored --nocapture
     inlet=no
     if [[ -s "$ORUN_VOYAGE_DIR/inlet.ron" ]]; then
       cargo test --locked -p wildbound-voxygen --no-default-features --features simd,singleplayer,shaderc-from-source \
@@ -64,7 +66,7 @@ REPORT
     : "${ORUN_TEST_DATABASE:?Use a disposable local database named wildbound_test...}"
     unset ORUN_DATABASE ORUN_HOST_ID ORUN_GUEST_IDS ORUN_TEST_DROP_GUEST
     cargo test --locked -p wildbound-world -p wildbound-server -p wildbound-client --lib -- \
-      --include-ignored --nocapture pelagos:: orun::voyage:: orun::crossing::home::voyage:: voyage_reed
+      --include-ignored --nocapture mordane:: pelagos:: orun::voyage:: orun::crossing::home::voyage:: voyage_reed
     ;;
  jobs)
     : "${ORUN_TEST_DATABASE:?Use a disposable local database named wildbound_test...}"

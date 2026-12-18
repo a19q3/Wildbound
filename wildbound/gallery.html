@@ -86,12 +86,17 @@ if(crew){
 }
 const voyage=document.documentElement.dataset.field==='voyage'
 if(voyage){
-  document.title='Wildbound · Reed delta'
-  document.querySelector('h1').textContent='Reed delta'
-  document.querySelector('header small').textContent='PELAGOS  /  01  ·  REEDMAZE DELTA'
+  document.title='Wildbound · Two crossings'
+  document.querySelector('h1').textContent='Two crossings'
+  document.querySelector('header small').textContent='PELAGOS  /  MORDANE  ·  VOYAGE LOG'
   document.querySelector('footer').textContent='Voxygen captures use the game terrain generator, water and gate state. Players, HUD and distant scenery are omitted.'
 }
 const views=voyage?[
+  ['Kilnfield',null,'22-caldera','','Mordane','Use Sneak + Interact at the brass rail to call the crew for Mordane. The return trip costs one shared soil in total.'],
+  ['Three bells',null,'23-bells','','Whisperstone Caves','Take the copper tracks north. Listen for the hollow third beat under the pipes.'],
+  ['Whistle','24-crust','25-seam','Dry crust','Living vein','Chip the dry face to reveal two paths. The first keeper to work either branch decides for the crew this contact.'],
+  ['Rich ore','26-ore','27-cut','East gallery','After mining','Cut the amber seam to fit a collar on return. Uncovering the sill at Spring Cut adds two irritation instead of five.'],
+  ['Cool the vent','28-heat','29-vent','After mining','Vent left open','Spare the ore and open the west vent on beat three. That same rhythm now lets the crew expose the sill without the initial shock.'],
   ['Landfall',null,'01-landing','','Pelagos ferry','From the coral sail, follow the walkway north to the orange post, then east to the yellow one. Open the gate alone or split up.'],
   ['Return',null,'02-ferry','','Blue ferry light','The blue light marks the return dock. If the direct crossing closes, wait 30 seconds for the ferry. Your outbound soil fare covers the return.'],
   ['Open gate','03-dry','04-flow','Dry channel','Gate open','Latch the gate at the orange light for 45 seconds of flow. Walk 24 m east to the nursery bed. You can reopen the gate if time runs out.'],
@@ -148,7 +153,7 @@ const views=voyage?[
   ['Backfill','02-passage','06-backfill','Passage clear','Stone restored','Leave the lower tunnel. Sneak, aim at a solid face beside the opening and interact to replace the stone. The server refuses while anyone remains below.']
 ]
 if(voyage && document.documentElement.dataset.inlet==='yes'){
-  views.splice(5,0,['Cold inlet','20-crust','21-clear','Night catch','After scraping','On Orun, an empty inlet retains salt from the night catch. With the spring still diverted, the host scrapes the crust to store one fresh measure. These views use a reopened room.'])
+  views.splice(10,0,['Cold inlet','20-crust','21-clear','Night catch','After scraping','On Orun, an empty inlet retains salt from the night catch. With the spring still diverted, the host scrapes the crust to store one fresh measure. These views use a reopened room.'])
 }
 const $=id=>document.getElementById(id)
 const buttons=views.map(([title],i)=>{

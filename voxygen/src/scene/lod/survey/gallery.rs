@@ -657,6 +657,27 @@ fn photograph_inlet() {
 
 #[test]
 #[ignore = "requires an X11 Vulkan display and ORUN_VOYAGE_DIR"]
+fn photograph_mordane() {
+    use common_net::msg::orun::voyage::furnace::CALDERA;
+    let output = std::env::var_os("ORUN_VOYAGE_DIR").unwrap();
+    let focus = (CALDERA + Vec2::new(0,16)).with_z(common::orun::SEA+2);
+    let (east, vein) = (Vec3::new(12., -2., 2.1), Vec3::new(16.5,3.,1.9));
+    let (west, vent) = (Vec3::new(-12., -2., 2.1), Vec3::new(-15.5,3.,1.9));
+    let (centre, face) = (Vec3::new(2., -4., 2.6), Vec3::new(0.5,3.,2.5));
+    capture(Path::new(&output), focus.xy().wpos_to_cpos(), focus.as_::<f32>(), &[
+        ("22-caldera",0,false,Vec3::new(-9.,-35.,19.),Vec3::new(2.,-7.,4.),None),
+        ("23-bells",0,false,Vec3::new(0.5,-15.,2.),Vec3::new(0.5,-5.,5.),None),
+        ("24-crust",0,false,centre,face,None),
+        ("25-seam",1,false,centre,face,None),
+        ("26-ore",1,false,east,vein,None),
+        ("27-cut",2,false,east,vein,None),
+        ("28-heat",2,false,west,vent,None),
+        ("29-vent",3,false,west,vent,None),
+    ]);
+}
+
+#[test]
+#[ignore = "requires an X11 Vulkan display and ORUN_VOYAGE_DIR"]
 fn photograph_voyage() {
     use common_net::msg::orun::voyage::CENTRE;
     let output = std::env::var_os("ORUN_VOYAGE_DIR").unwrap();
@@ -743,7 +764,9 @@ fn study(
             for y in -2..=2 {
                 for x in -2..=2 {
                     let k = key + Vec2::new(x, y);
-                    let chunk = if world::pelagos::contains(k) {
+                    let chunk = if world::mordane::contains(k) {
+                        world::mordane::generate(k)
+                    } else if world::pelagos::contains(k) {
                         world::pelagos::generate(k)
                     } else {
                         district::generate(k, Overlay::default()).unwrap()
@@ -884,7 +907,16 @@ fn study(
             for x in -2..=2 {
                 let k = key + Vec2::new(x, y);
                 let mut chunk = grid.remove(k).unwrap();
-                if world::pelagos::contains(k) {
+                if world::mordane::contains(k) {
+                    use common_net::msg::orun::voyage::furnace::{Face, Choice};
+                    let face = match mask {
+                        1 => Face::Split,
+                        2 => Face::Cut(Choice::Mine),
+                        3 => Face::Cut(Choice::Vent),
+                        _ => Face::Crust,
+                    };
+                    world::mordane::restore(k, Arc::make_mut(&mut chunk), face);
+                } else if world::pelagos::contains(k) {
                     use common_net::msg::orun::voyage::Walk;
                     let walk = match mask { 2 | 7 | 8 | 9 => Walk::Flooded, 3 | 10 => Walk::Bridged, _ => Walk::Dry };
                     world::pelagos::restore(k, Arc::make_mut(&mut chunk), diverted, mask == 1);

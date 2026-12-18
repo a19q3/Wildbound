@@ -583,6 +583,7 @@ impl Ledger {
         request: Command,
         denial: Option<Outcome>,
     ) -> Result<(Snapshot, Receipt)> {
+        let shock = self.chart.tools.shock(self.pump_time(std::time::Instant::now()));
         let id = &self.id;
         let mut tx = crate::orun::home::write(&mut self.db, &self.id, self.home.as_ref())?;
         let row = tx.query_one(
@@ -872,7 +873,7 @@ impl Ledger {
             match ack.outcome {
                 Outcome::Dug | Outcome::Backfilled | Outcome::Opened | Outcome::Closed => {
                     let (exposed, wet) = wash::inputs(state)?;
-                    sill.edit(state.revision, exposed, wet, orun::sill::rib_load(state.gallery));
+                    sill.cut(state.revision, exposed, wet, orun::sill::rib_load(state.gallery), shock);
                 },
                 Outcome::SillCleared => sill.clear(state.revision),
                 Outcome::SillTended => sill = tended.ok_or("missing channel work")?,

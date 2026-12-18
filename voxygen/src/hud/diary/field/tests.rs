@@ -33,7 +33,7 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
         use common_net::msg::orun::voyage::{
             self, Branch, Chart, Passage, Port, Site, Sounding, Walk, Yield,
         };
-        for (i, current) in PAGES.into_iter().chain([Page::Pleatwing; 14]).enumerate() {
+        for (i, current) in PAGES.into_iter().chain([Page::Pleatwing; 16]).enumerate() {
             let mode = i.saturating_sub(PAGES.len() - 1);
             let encounter = [1, 1, 3, 4, 4, 5][mode.min(5)];
             let mut chart = Chart::default();
@@ -94,6 +94,22 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
                     assert_eq!(chart.walk(), Walk::Bridged);
                 }
             }
+            if mode >= 15 {
+                use voyage::furnace::{self, Choice, Finish, Strike};
+                let keeper = "b8de736e-545b-4501-9471-ee7e8a9aac12".parse().unwrap();
+                chart.port = Port::Mordane;
+                chart.passage = Some(Passage {
+                    id: keeper, encounter, opens: 0, flooded: false, deck: None, crew: vec![],
+                    packages: [[0; 32], furnace::package()],
+                });
+                chart.strike = Some(Strike {
+                    voyage: keeper, encounter, keeper, active_ms: 1120, revision: 41,
+                    finish: (mode == 16).then_some(Finish {
+                        keeper, choice: Choice::Vent, revision: 42, active_ms: 2190,
+                    }),
+                });
+                chart.tools.collar = true;
+            }
             let portrait = crate::scene::field_portrait(current);
             let mut ink = 0;
             for (x, y, c) in portrait.enumerate_pixels() {
@@ -112,7 +128,7 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
                 font,
                 current,
                 notes: &notes,
-                catchment: (mode >= 6).then(|| {
+                catchment: (6..=14).contains(&mode).then(|| {
                     use common::orun::watch::{Cause::*, Notice, Recovery, Watch};
                     let (cause, initial, remaining) = match mode {
                         7 => (Ridge, 1, 1),
@@ -148,10 +164,10 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
                         position: Some(common::orun::feet(common::orun::SITES[0].1)),
                     }
                 }),
-                expedition: (1..=5).contains(&mode).then(|| expedition::Log {
+                expedition: ((1..=5).contains(&mode) || mode >= 15).then(|| expedition::Log {
                     chart: &chart,
-                    now: match mode { 3 => 8000, 4 => 13000, _ => 123 },
-                    location: Some(voyage::delta(9, 8)),
+                    now: match mode { 3 => 8000, 4 => 13000, 15 | 16 => 2310, _ => 123 },
+                    location: Some(if mode >= 15 { voyage::furnace::furnace(-9, 16) } else { voyage::delta(9, 8) }),
                     source: (mode >= 2).then(|| "P1 · 102s · #9acc08a2".to_owned()),
                 }),
                 delta: Some(Vec3::new(15., -14., 0.)),
@@ -235,7 +251,7 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
             if mode > 0 {
                 if let Some(dir) = std::env::var_os("ORUN_FIELD_DIR") {
                     image
-                        .save(std::path::Path::new(&dir).join(format!("{}-{mode}-{locale}.png", if mode > 5 { "watch" } else { "log" })))
+                        .save(std::path::Path::new(&dir).join(format!("{}-{mode}-{locale}.png", if (6..=14).contains(&mode) { "watch" } else { "log" })))
                         .unwrap();
                 }
             }

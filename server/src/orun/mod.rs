@@ -212,6 +212,10 @@ impl Session {
     }
 
     fn restore_plate(&self, key: vek::Vec2<i32>, chunk: &mut TerrainChunk) {
+        if world::mordane::contains(key) {
+            world::mordane::restore(key, chunk, self.chart.face());
+            return;
+        }
         if world::pelagos::contains(key) {
             world::pelagos::restore(key, chunk, self.chart.flowing(self.pump.ms), self.chart.sample.is_some());
             world::pelagos::restore_walk(key, chunk, self.chart.walk());
@@ -222,7 +226,7 @@ impl Session {
         }
         self.restore_work(key, chunk);
         world::orun_sill::restore_ridge(key, chunk, self.pump.joint.bank.ridge);
-        voyage::mark(key, chunk);
+        voyage::mark(key, chunk, &self.chart);
         tank::restore(key, chunk, self.state.tank);
         let shaded = self.dew.and_then(|d| d.family).is_some_and(|f| f.shaded);
         world::orun_nursery::restore(key, chunk, shaded);
@@ -586,6 +590,7 @@ impl Room {
             .as_ref()
             .is_some_and(|r| r.checks.iter().any(|c| c.key == key)
                 || world::pelagos::contains(key)
+                || world::mordane::contains(key)
                 || key == voyage::key()
                 || key == world::orun_nursery::garden_key()
                 || key == world::orun_nursery::bench_key()
@@ -630,7 +635,7 @@ impl Room {
         // The hosted replay found no overall saving from distance sampling
         // once it included transfer checkpoints. Resolve every active tick.
         let away = self.0.as_ref().is_some_and(|r|
-            r.chart.port == common_net::msg::orun::voyage::Port::Pelagos);
+            r.chart.port != common_net::msg::orun::voyage::Port::Orun);
         self.advance_carriers(dt, night, (!away).then_some(0.));
     }
 

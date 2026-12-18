@@ -1868,7 +1868,8 @@ impl Hud {
                     }
                     let mut handling = false;
                     if let Some((_, joint)) = client.spring_sill() {
-                        orun::spring_card(ui_widgets, &self.ids, &self.fonts, i18n, joint);
+                        orun::spring_card(ui_widgets, &self.ids, &self.fonts, i18n, joint,
+                            client.expedition_chart().tools, client.orun_pulse().map_or(0, |p| p.ms));
                     } else if let Some(d) = client.dewgullet() && let Some(pos) = client.position() {
                         let close = client.handle_dew(d);
                         handling = client.at_cistern() || (close && !d.working);

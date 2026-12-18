@@ -279,7 +279,7 @@ CREATE TABLE IF NOT EXISTS orun_kits (
     campaign text REFERENCES orun_rooms,
     keeper text NOT NULL,
     serial text NOT NULL UNIQUE,
-    place text NOT NULL CHECK(place IN ('orun','pelagos')),
+    place text NOT NULL CONSTRAINT orun_kit_port CHECK(place IN ('orun','pelagos','mordane')),
     held text,
     PRIMARY KEY(campaign,keeper),
     CHECK(held IS NULL OR place='orun')
@@ -297,9 +297,43 @@ CREATE TABLE IF NOT EXISTS orun_passages (
     active_ms bigint NOT NULL,
     PRIMARY KEY(campaign,voyage,origin),
     FOREIGN KEY(campaign,revision) REFERENCES orun_edits,
-    CHECK ((origin='orun' AND destination='pelagos' AND fare=1)
-        OR (origin='pelagos' AND destination='orun' AND fare=0))
+    CONSTRAINT orun_leg_ports CHECK ((origin='orun' AND destination IN ('pelagos','mordane') AND fare=1)
+        OR (origin IN ('pelagos','mordane') AND destination='orun' AND fare=0))
 );
+
+-- Upgrade the two original inline constraints in place. Held kits and
+-- accepted voyages keep their serials, ports, fares and manifest bytes.
+DO $ports$
+BEGIN
+    IF EXISTS (SELECT FROM pg_constraint WHERE conrelid='orun_kits'::regclass
+               AND conname='orun_kits_place_check') THEN
+        ALTER TABLE orun_kits DROP CONSTRAINT orun_kits_place_check,
+            ADD CONSTRAINT orun_kit_port CHECK(place IN ('orun','pelagos','mordane'));
+    END IF;
+    IF EXISTS (SELECT FROM pg_constraint WHERE conrelid='orun_passages'::regclass
+               AND conname='orun_passages_check') THEN
+        ALTER TABLE orun_passages DROP CONSTRAINT orun_passages_check,
+            ADD CONSTRAINT orun_leg_ports CHECK ((origin='orun' AND destination IN ('pelagos','mordane') AND fare=1)
+                OR (origin IN ('pelagos','mordane') AND destination='orun' AND fare=0));
+    END IF;
+END
+$ports$;
+
+CREATE TABLE IF NOT EXISTS orun_furnace (
+    campaign text NOT NULL,
+    voyage text NOT NULL,
+    encounter bigint NOT NULL,
+    chip bigint NOT NULL,
+    started bigint NOT NULL,
+    finish bigint,
+    finished bigint,
+    PRIMARY KEY (campaign,voyage),
+    FOREIGN KEY (campaign,chip) REFERENCES orun_edits ON DELETE CASCADE,
+    FOREIGN KEY (campaign,finish) REFERENCES orun_edits ON DELETE CASCADE,
+    CHECK ((finish IS NULL) = (finished IS NULL)),
+    CHECK (finish > chip AND finished >= started)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS orun_one_seam ON orun_furnace(campaign,encounter) WHERE finish IS NOT NULL;
 ALTER TABLE orun_passages ADD COLUMN IF NOT EXISTS deck text NOT NULL DEFAULT 'none'
     CHECK (deck='none' OR (origin='orun' AND deck='packed')
            OR (origin='pelagos' AND deck IN ('unused','salvaged','left')));

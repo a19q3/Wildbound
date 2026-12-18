@@ -12,7 +12,7 @@ Develop and push on `main`. Spend at least 60% of development effort on gameplay
 | Companion | On-foot delivery, failed climb, repair, bonding, irrigation, sleep and surplus storage | One Wedgeknuckle carries prepaid soil to a chosen footing. Its construction claim stays with the worksite. |
 | Nursery | One day parent, one night parent, a timed cross, a short daytime run, a teachable night worker and two seed varieties | One child slot per home. Hosted parents and offspring can move independently through the global stable. Local campaigns stay isolated. |
 | Ecology | RTSim catchment, six capturable ledge founders and one wild Pleatwing, overflow migration, delayed return and a living seam at Spring Cut | The seam reacts to local digging, wash and support. Food and shelter use a controlled fixture. The wild group is separate from the companion. |
-| Travel | Pelagos contact, flooded span, deck, packet, reed screen, twin intake, Shellscript, Saltspoon and shared voyage log | One expedition at a time. Mordane is a chart preview. |
+| Travel | [Mordane](Orun.md#the-mordane-whistle) caldera, whistle, shared ore or vent decision, Spring Cut tools, Pelagos contact, flooded span, deck, packet, reed screen, twin intake, Shellscript, Saltspoon and shared voyage log | One shared expedition at a time. Either destination can be first. |
 | Presentation | Voxygen, Foundry voxel parts, pose studies, in-world terrain changes and bilingual guidance | Captures use the renderer offline. The first full journal and scalable art workflow still need work. |
 
 ## Catchment decisions

@@ -347,9 +347,11 @@ impl Client {
         }
         let mut d = track.current;
         use common_net::msg::orun::voyage::{Port, delta};
-        if self.orun_chart.port == Port::Pelagos {
+        if self.orun_chart.port != Port::Orun {
             if self.orun_chart.passage.as_ref()?.pet()? != d.individual { return None; }
-            d.pos = delta(if self.orun_chart.sample.is_some() { 22 } else { 2 }, 17);
+            d.pos = if self.orun_chart.port == Port::Mordane {
+                common_net::msg::orun::voyage::furnace::furnace(-1, 12)
+            } else { delta(if self.orun_chart.sample.is_some() { 22 } else { 2 }, 17) };
             d.family = None;
             d.service = None;
             d.route_blocked = false;
@@ -366,7 +368,7 @@ impl Client {
     }
 
     pub fn handle_dew(&self, animal: Dew) -> bool {
-        if self.orun_chart.port == common_net::msg::orun::voyage::Port::Pelagos
+        if self.orun_chart.port != common_net::msg::orun::voyage::Port::Orun
             || self.orun_chart.passage.as_ref().and_then(|t| t.pet()) == Some(animal.individual)
         { return false; }
         // An idle carrier may be standing on the only watering prompt.

@@ -472,6 +472,7 @@ pub fn ready(port: Port) -> bool {
             None => return false,
         },
         Port::Pelagos => generate(key),
+        Port::Mordane => crate::mordane::generate(key),
     };
     (0..4).all(|i| {
         let p = port.landing(i).map(|v| v.floor() as i32) - key.cpos_to_wpos().with_z(0);

@@ -302,9 +302,16 @@ pub(super) fn instrument(
 pub(super) fn spring_card(
     ui: &mut UiCell<'_>, ids: &super::Ids, fonts: &super::Fonts, i18n: &i18n::Localization,
     joint: client::orun::pump::Joint,
+    tools: common_net::msg::orun::voyage::furnace::Tools,
+    ms: i64,
 ) {
     use common::orun::sill::Seal;
     let wash = joint.wash();
+    let hint = if joint.exposed || tools == Default::default() {
+        spring_hint(joint)
+    } else if tools.shock(ms) == 0 { "orun-kiln-safe" }
+    else if tools.timing { "orun-kiln-wait" }
+    else { "orun-kiln-collar" };
     let cycles = match joint.bank.seal {
         Seal::Wet(n) if joint.rinsed => i32::from(n),
         Seal::Wet(_) => 2,
@@ -312,6 +319,8 @@ pub(super) fn spring_card(
         _ => 0,
     };
     let args = i18n::fluent_args! {
+        "beat" => common_net::msg::orun::voyage::furnace::beat(ms),
+        "shock" => i32::from(tools.shock(ms)),
         "crust" => i32::from(joint.mineral), "pain" => i32::from(joint.irritation),
         "load" => i32::from(joint.load), "peak" => i32::from(joint.last_warning),
         "wash" => i32::from(wash.through), "vent" => i32::from(wash.vent), "cycles" => cycles,
@@ -327,7 +336,7 @@ pub(super) fn spring_card(
     for (id, key, color, y) in [
         (ids.dew_line, "orun-sill-title", signal, 9.),
         (ids.dew_guide, "orun-sill-meter", ink, 35.),
-        (ids.pump_action, spring_hint(joint), signal, 61.),
+        (ids.pump_action, hint, signal, 61.),
     ] {
         let line = i18n.get_msg_ctx(key, &args);
         Text::new(&line).font_id(fonts.cyri.conrod_id).font_size(fonts.cyri.scale(14))
@@ -527,13 +536,13 @@ pub(super) fn voyage_card(
         "stamp" => card.stamp.as_str(),
         "seconds" => card.seconds, "next" => card.next, "flow" => card.flow, "trail" => card.trail,
         "packed" => card.packed as i32, "total" => card.total as i32, "soil" => card.soil,
-        "east" => card.east, "north" => card.north
+        "east" => card.east, "north" => card.north, "beat" => card.beat
     };
     let ink = Color::Rgba(0.12, 0.20, 0.22, 1.);
     let jade = Color::Rgba(0.02, 0.38, 0.33, 1.);
     let rust = Color::Rgba(0.64, 0.19, 0.08, 1.);
     let leaf = ids.orchard_paper;
-    let title = if card.delta { "orun-sail-delta" } else { "orun-sail-chart" };
+    let title = card.title;
     Rectangle::fill([460., 140.]).rgba(0.96, 0.92, 0.81, 0.96)
         .mid_top_with_margin_on(ui.window, 24.).set(leaf, ui);
     Rectangle::fill([5., 140.]).color(if card.warning { rust } else { jade })

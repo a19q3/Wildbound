@@ -5,8 +5,18 @@ use vek::{Rgb, Vec2};
 
 pub(super) fn key() -> Vec2<i32> { orun::world(Vec2::new(110, 405)).wpos_to_cpos() }
 
+// Inlaid end caps on the chart rail reflect the two delivered techniques.
+pub(super) fn caps(chart: &Chart) -> [(Vec3<i32>, Block); 2] {
+    let lamp = |x, on, colour: [u8; 3]| (
+        orun::world(Vec2::new(x,407)).with_z(orun::SEA + 25),
+        if on { Block::new(common::terrain::BlockKind::GlowingRock, Rgb::from(colour)) }
+        else { Block::new(common::terrain::BlockKind::Misc, Rgb::new(225,154,69)) }
+    );
+    [lamp(109, chart.tools.timing, [61,226,201]), lamp(111, chart.tools.collar, [255,108,21])]
+}
+
 // The brass chart rail and blue locker sit in the protected forecourt.
-pub(super) fn mark(k: Vec2<i32>, chunk: &mut TerrainChunk) {
+pub(super) fn mark(k: Vec2<i32>, chunk: &mut TerrainChunk, chart: &Chart) {
     if k != key() {
         return;
     }
@@ -25,6 +35,9 @@ pub(super) fn mark(k: Vec2<i32>, chunk: &mut TerrainChunk) {
             }
         }
     }
+    for (p, block) in caps(chart) {
+        chunk.set(p - k.cpos_to_wpos().with_z(0), block).expect("rail caps");
+    }
 }
 
 impl Room {
@@ -38,7 +51,18 @@ impl Room {
         req: Request,
     ) -> bool {
         let Some(r) = &self.0 else { return false };
-        let station = req.action.station();
+        let station = req.action.station(r.chart.port);
+        if matches!(req.action, Action::Chip | Action::Finish(_)) {
+            let anchor = station.pos().floor().as_::<i32>();
+            if r.chart.port != Port::Mordane || (pos.z - station.pos().z).abs() > 0.8
+                || !grid.get(anchor - Vec3::unit_z()).is_ok_and(|b| b.is_solid())
+                || world::mordane::face_cells(r.chart.face())
+                    .filter(|(p, _)| (p.x - anchor.x).abs() <= 1)
+                    .any(|(p,b)| !grid.contains_key_real(p.xy().wpos_to_cpos()) || grid.get(p).ok() != Some(&b))
+            {
+                return false;
+            }
+        }
         let target = station.pos() + Vec3::unit_z();
         let eye = pos + Vec3::unit_z();
         if matches!(req.action, Action::FollowInk | Action::ReadInk | Action::EastLatch) {
@@ -139,6 +163,19 @@ impl Session {
     }
 
     pub(super) fn project_chart(&mut self, chart: Chart, state: &State) {
+        if self.chart.tools != chart.tools && state.terrain().contains_key_real(key()) {
+            for (p, block) in caps(&chart) {
+                state.set_block(p, block);
+            }
+        }
+        if self.chart.face() != chart.face() {
+            let grid = state.terrain();
+            for (p, b) in world::mordane::face_cells(chart.face()) {
+                if grid.contains_key_real(p.xy().wpos_to_cpos()) {
+                    state.set_block(p, b);
+                }
+            }
+        }
         if self.chart.walk() != chart.walk() {
             let grid = state.terrain();
             // Compare committed overlays. Two changes may be queued in a
@@ -166,7 +203,7 @@ impl Session {
         if self.chart.latch_until != chart.latch_until || self.chart.sample != chart.sample {
             self.project_channel(&chart, self.pump.ms, state);
         }
-        if chart.port == Port::Pelagos && self.chart.port != chart.port {
+        if chart.port != Port::Orun && self.chart.port != chart.port {
             let ecs = state.ecs();
             for (e, p) in (&ecs.entities(), &ecs.read_storage::<Player>()).join() {
                 if !chart.allowed(p.uuid()) {

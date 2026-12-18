@@ -20,6 +20,7 @@ pub mod land;
 pub mod layer;
 pub mod orun;
 pub mod pelagos;
+pub mod mordane;
 pub mod orun_plate;
 pub mod orun_sill;
 pub mod orun_nursery;
@@ -413,6 +414,10 @@ impl World {
             if !self.sim.orun {
                 generated(ChunkSource::Fallback, chunk_pos.into_array());
                 return Err(());
+            }
+            if mordane::contains(chunk_pos) {
+                generated(ChunkSource::District, chunk_pos.into_array());
+                return Ok((mordane::generate(chunk_pos), ChunkSupplement::default()));
             }
             if pelagos::contains(chunk_pos) {
                 generated(ChunkSource::District, chunk_pos.into_array());

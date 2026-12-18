@@ -78,13 +78,17 @@ impl Seam {
     }
 
     pub fn edit(&mut self, revision: i64, exposed: bool, rinsed: bool, load: u8) {
+        self.cut(revision, exposed, rinsed, load, 5);
+    }
+
+    pub fn cut(&mut self, revision: i64, exposed: bool, rinsed: bool, load: u8, shock: u8) {
         if revision <= self.revision
             || (self.exposed, self.rinsed, self.load) == (exposed, rinsed, load)
         {
             return;
         }
         if !self.exposed && exposed {
-            self.irritation = (self.irritation + 5).min(9);
+            self.irritation = (self.irritation + shock.min(5)).min(9);
         }
         self.revision = revision;
         self.exposed = exposed;

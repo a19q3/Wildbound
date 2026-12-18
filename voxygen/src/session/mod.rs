@@ -1856,7 +1856,19 @@ impl PlayState for SessionState {
                     let beat = pulse.beat();
                     let next = self.orun_sound.is_none_or(|(last, _)| beat > last);
                     let lifted = warm && self.orun_sound.is_some_and(|(_, old)| !old);
-                    let sound = if lifted {
+                    use common_net::msg::orun::voyage::{Port, Station};
+                    let chart = client.expedition_chart();
+                    let sound = if next && chart.port == Port::Mordane {
+                        let vent = Station::Vent.pos();
+                        let source = if client.position().is_some_and(|p| p.x < vent.x + 8.) {
+                            vent
+                        } else { Station::Whistle.pos() };
+                        let event = if beat % 3 == 2 { SfxEvent::OrunHollow } else { SfxEvent::OrunTap };
+                        Some((source, event, 0.74))
+                    } else if next && chart.tools.timing && !pulse.joint.exposed && client.spring_sill().is_some() {
+                        let event = if beat % 3 == 2 { SfxEvent::OrunHollow } else { SfxEvent::OrunTap };
+                        client.spring_sill().map(|(pos, _)| (pos, event, 0.74))
+                    } else if lifted {
                         Some((pump::trough(), SfxEvent::SplashSmall, 0.55))
                     } else if next && client.at_plate() {
                         let event = if pulse.plate.tilted() && beat % 3 == 2 { SfxEvent::OrunHollow } else { SfxEvent::OrunTap };

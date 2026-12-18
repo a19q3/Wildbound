@@ -214,7 +214,7 @@ fn an_uncommitted_crossing_does_not_survive_a_missing_keeper_or_publisher() -> R
 #[ignore = "needs disposable ORUN_TEST_DATABASE"]
 fn two_and_four_sockets_round_trip_when_the_home_chunks_unload() -> Result<()> {
     for count in [2, 4] {
-        sockets(count)?;
+        sockets(count, false)?;
     }
     Ok(())
 }
@@ -445,9 +445,9 @@ fn an_original_manifest_keeps_its_old_landing_until_return() -> Result<()> {
 
 #[test]
 #[ignore = "needs disposable ORUN_TEST_DATABASE"]
-fn three_sockets_share_a_fish_run_across_the_chunk_seam() -> Result<()> { sockets(3) }
+fn three_sockets_share_a_fish_run_across_the_chunk_seam() -> Result<()> { sockets(3, false) }
 
-fn sockets(count: usize) -> Result<()> {
+fn sockets(count: usize, furnace: bool) -> Result<()> {
     use common::comp::{ForceUpdate, Vel};
     let mut h = Home::new()?;
     let crew = &four_seats(&mut h)?[..count];
@@ -511,11 +511,13 @@ fn sockets(count: usize) -> Result<()> {
             .insert(p.entity, ForceUpdate::default())
             .unwrap();
     }
-    let mut steps = vec![(0, Open)];
+    let mut steps = vec![(0, if furnace { OpenMordane } else { Open })];
     for idx in 0..count {
         steps.push((idx, Pack(Kit::Pot)));
     }
-    if count == 3 {
+    if furnace {
+        steps.extend([(0, Depart), (0, Chip), (1, Finish(voyage::furnace::Choice::Mine)), (0, Return)]);
+    } else if count == 3 {
         steps.extend([
             (0, Depart),
             (0, Latch),
@@ -538,6 +540,8 @@ fn sockets(count: usize) -> Result<()> {
     } else {
         steps.extend([(0, Depart), (0, Latch), (1, Scrape(voyage::SaltUse::Study)), (0, Sample), (0, Return)]);
     }
+    let mine_keys = || world::mordane::face_cells(voyage::furnace::Face::Crust)
+        .map(|(p, _)| p.xy().wpos_to_cpos()).collect::<std::collections::HashSet<_>>();
     for (idx, action) in steps {
         if action == ReadInk {
             // Follow the same active clock as a live publisher. No sleep or
@@ -555,7 +559,7 @@ fn sockets(count: usize) -> Result<()> {
             room.publish(&state, 10);
         }
         let (p, actor) = (&mut peers[idx], crew[idx]);
-        let pos = action.station().pos();
+        let pos = action.station(p.chart.port).pos();
         state
             .ecs()
             .write_storage::<Pos>()
@@ -587,7 +591,7 @@ fn sockets(count: usize) -> Result<()> {
         assert!(room.0.as_ref().unwrap().live());
         assert_eq!(
             room.0.as_ref().unwrap().chart.at(pos),
-            Some(action.station())
+            Some(action.station(p.chart.port))
         );
         assert!(
             !state
@@ -604,6 +608,16 @@ fn sockets(count: usize) -> Result<()> {
             assert!(state.remove_chunk(key));
             assert!(!room.voyage(actor, pos, &state.terrain(), crew, &[], req));
             state.insert_chunk(key, far);
+        }
+        if matches!(action, Chip | Finish(_)) {
+            assert!(!room.voyage(actor, Station::Jetty.pos(), &state.terrain(), crew, &[], req));
+            let q = pos.floor().as_::<i32>() + Vec3::new(0,3,1);
+            let seam = *state.terrain().get(q).unwrap();
+            state.set_block(q, common::terrain::Block::empty());
+            state.apply_terrain_changes(|_, _| {});
+            assert!(!room.voyage(actor, pos, &state.terrain(), crew, &[], req));
+            state.set_block(q, seam);
+            state.apply_terrain_changes(|_, _| {});
         }
         if let Scrape(_) = action {
             assert!(!room.voyage(actor, Station::Latch.pos(), &state.terrain(), crew, &[], req));
@@ -642,14 +656,16 @@ fn sockets(count: usize) -> Result<()> {
             for k in seam().into_iter().chain([board]) {
                 state.remove_chunk(k);
             }
-            for pos in [
-                Station::Ferry.pos(),
-                Station::Latch.pos(),
-                Station::Nursery.pos(),
-                voyage::delta(16, 8),
-            ] {
-                let k = pos.xy().as_::<i32>().wpos_to_cpos();
-                let mut chunk = world::pelagos::generate(k);
+            let keys = if furnace {
+                let mut keys = mine_keys();
+                keys.insert(Station::Jetty.pos().xy().as_::<i32>().wpos_to_cpos());
+                keys
+            } else {
+                [Station::Ferry.pos(), Station::Latch.pos(), Station::Nursery.pos(), voyage::delta(16, 8)]
+                    .map(|pos| pos.xy().as_::<i32>().wpos_to_cpos()).into_iter().collect()
+            };
+            for k in keys {
+                let mut chunk = if furnace { world::mordane::generate(k) } else { world::pelagos::generate(k) };
                 assert!(room.tracks(k));
                 room.restore_plate(k, &mut chunk);
                 state.insert_chunk(k, Arc::new(chunk));
@@ -670,6 +686,15 @@ fn sockets(count: usize) -> Result<()> {
         for p in &mut peers {
             p.synced(&room);
             assert_eq!(p.chart, room.0.as_ref().unwrap().chart);
+            if p.chart.port == Port::Mordane {
+                for key in mine_keys() {
+                    let chunk = SerializedTerrainChunk::via_heuristic(state.terrain().get_key_real(key).unwrap(), false);
+                    p.transfer(&state, ServerGeneral::TerrainChunkUpdate { key, chunk: Ok(chunk) });
+                }
+                for (cell, b) in world::mordane::face_cells(p.chart.face()) {
+                    assert_eq!(p.view.get(cell).unwrap().kind(), b.kind(), "{cell:?}");
+                }
+            }
             if p.chart.port == Port::Pelagos {
                 let mut posts = vec![Station::Latch.pos(), Station::Nursery.pos()];
                 if count == 3 {
@@ -710,8 +735,12 @@ fn sockets(count: usize) -> Result<()> {
             }
         }
     }
-    assert!(peers.iter().all(|p| p.chart.filter));
-    if count == 2 {
+    if furnace {
+        assert!(peers.iter().all(|p| p.chart.tools.collar && !p.chart.filter && p.chart.first_landing.is_none()));
+    } else {
+        assert!(peers.iter().all(|p| p.chart.filter));
+    }
+    if count == 2 && !furnace {
         for p in &peers {
             let lesson = p.chart.lesson.unwrap();
             assert_eq!((lesson.keeper, lesson.choice), (crew[1], voyage::SaltUse::Study));
@@ -1067,3 +1096,4 @@ fn ink_left_midway_never_teaches_the_eastern_pull() -> Result<()> {
 }
 
 mod salt;
+mod mordane;

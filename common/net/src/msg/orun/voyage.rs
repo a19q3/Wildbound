@@ -44,8 +44,17 @@ pub const INK: [u8; 32] = [
     0x47, 0xf8, 0xce, 0x63, 0xe7, 0x32, 0xff, 0xf9, 0xb5, 0x7b, 0x80, 0xe6, 0x4d, 0x72, 0xbd, 0x6a,
 ];
 
+/// Version 36 includes the salt flats and the east pull.
+pub const SALT: [u8; 32] = [
+    0x61, 0xcd, 0x17, 0x33, 0xc4, 0xa6, 0x36, 0x06, 0x00, 0x1b, 0x14, 0x87, 0x0e, 0xc2, 0x6b, 0x2e,
+    0x31, 0xb3, 0x5a, 0x13, 0xee, 0x78, 0x57, 0xb6, 0x18, 0xb9, 0xf5, 0xff, 0x22, 0x9e, 0xd2, 0x4c,
+];
+
+pub mod furnace;
+use furnace::{CALDERA, Choice, Strike, Tools, furnace};
+
 pub fn supported(package_id: [u8; 32]) -> bool {
-    matches!(package_id, ORIGINAL | TREAD | ARCHES | INK) || package_id == package()
+    matches!(package_id, ORIGINAL | TREAD | ARCHES | INK | SALT) || package_id == package() || package_id == furnace::package()
 }
 
 pub const RINSE_MS: i64 = 30_000;
@@ -205,6 +214,7 @@ pub enum Port {
     #[default]
     Orun,
     Pelagos,
+    Mordane,
 }
 
 pub fn delta(x: i32, y: i32) -> Vec3<f32> {
@@ -219,6 +229,7 @@ impl Port {
         match self {
             Self::Orun => orun::feet(Vec3::new(110, 405, 24)),
             Self::Pelagos => delta(0, 0),
+            Self::Mordane => furnace(0, 0),
         }
     }
 
@@ -232,12 +243,16 @@ impl Port {
     }
 
     pub fn constrain(self, seat: usize, p: &mut Pos, v: &mut Vel) -> bool {
-        let local = p.0.xy() - CENTRE.as_::<f32>();
-        let remote = local.x.abs().max(local.y.abs()) <= RADIUS as f32 + 8.;
+        let near = |centre: Vec2<i32>| {
+            let d = p.0.xy() - centre.as_::<f32>();
+            d.x.abs().max(d.y.abs()) <= RADIUS as f32 + 8.
+        };
+        let centre = if self == Self::Mordane { CALDERA } else { CENTRE };
+        let local = p.0.xy() - centre.as_::<f32>();
         match self {
-            Port::Orun if !remote => return exploration::constrain(p, v),
-            Port::Pelagos
-                if remote
+            Port::Orun if !near(CENTRE) && !near(CALDERA) => return exploration::constrain(p, v),
+            Port::Pelagos | Port::Mordane
+                if near(centre)
                     && p.0.z > (orun::SEA - 8) as f32
                     && p.0
                         .into_array()
@@ -250,7 +265,7 @@ impl Port {
                     let r = RADIUS as f32 - 0.5;
                     let d = local[axis];
                     if d.abs() > r {
-                        p.0[axis] = CENTRE[axis] as f32 + d.clamp(-r, r);
+                        p.0[axis] = centre[axis] as f32 + d.clamp(-r, r);
                         if v.0[axis] * d > 0. {
                             v.0[axis] = 0.;
                         }
@@ -295,6 +310,10 @@ pub struct Passage {
 }
 
 impl Passage {
+    pub fn destination(&self) -> Port {
+        if self.packages[1] == furnace::package() { Port::Mordane } else { Port::Pelagos }
+    }
+
     pub fn seat(&self, actor: Uuid) -> Option<&Seat> {
         self.crew.iter().find(|s| s.keeper == actor)
     }
@@ -341,6 +360,10 @@ pub struct Chart {
     pub salt: Option<SaltMark>,
     #[serde(default)]
     pub lesson: Option<SaltMark>,
+    #[serde(default)]
+    pub strike: Option<Strike>,
+    #[serde(default)]
+    pub tools: Tools,
 }
 
 impl Chart {
@@ -358,7 +381,7 @@ impl Chart {
         let Some(t) = self.passage.as_ref() else {
             return Intake::Hidden;
         };
-        if self.port != Port::Pelagos || (!matches!(t.packages[1], ARCHES | INK) && t.packages[1] != package()) || !self.ebb(t.encounter) {
+        if self.port != Port::Pelagos || (!matches!(t.packages[1], ARCHES | INK | SALT) && t.packages[1] != package()) || !self.ebb(t.encounter) {
             return Intake::Hidden;
         }
         match self.sounding.filter(|s| s.encounter == t.encounter) {
@@ -369,7 +392,7 @@ impl Chart {
 
     pub fn shore(&self, now: i64) -> Option<Shore> {
         let t = self.passage.as_ref()?;
-        if self.port != Port::Pelagos || !t.flooded || (t.packages[1] != INK && t.packages[1] != package())
+        if self.port != Port::Pelagos || !t.flooded || (!matches!(t.packages[1], INK | SALT) && t.packages[1] != package())
             || !(t.opens..t.closes()).contains(&now) {
             return None;
         }
@@ -386,7 +409,7 @@ impl Chart {
 
     pub fn jaw(&self, now: i64) -> Option<Jaw> {
         let t = self.passage.as_ref()?;
-        if self.port != Port::Pelagos || t.packages[1] != package()
+        if self.port != Port::Pelagos || (t.packages[1] != SALT && t.packages[1] != package())
             || !(t.opens..t.closes()).contains(&now) {
             return None;
         }
@@ -475,11 +498,12 @@ impl Chart {
 
     pub fn at(&self, p: Vec3<f32>) -> Option<Station> {
         if self.port == Port::Pelagos
-            && self.passage.as_ref().is_some_and(|p| p.packages[1] == package())
+            && self.passage.as_ref().is_some_and(|p| p.packages[1] == SALT || p.packages[1] == package())
             && Station::Salt.pos().distance(p) <= 2.55 {
             return Some(Station::Salt);
         }
         let stations = match self.port {
+            Port::Mordane => &[Station::Jetty, Station::Whistle, Station::Ore, Station::Vent][..],
             Port::Orun => &[Station::Board, Station::Locker][..],
             Port::Pelagos if matches!(self.walk(), Walk::Flooded | Walk::Bridged) => &[
                 Station::Ferry,
@@ -514,6 +538,10 @@ pub enum Station {
     East,
     Intake,
     Salt,
+    Jetty,
+    Whistle,
+    Ore,
+    Vent,
 }
 
 impl Station {
@@ -528,6 +556,10 @@ impl Station {
             Self::East => delta(18, 18),
             Self::Intake => delta(14, 8),
             Self::Salt => delta(7, 20),
+            Self::Jetty => Port::Mordane.berth(),
+            Self::Whistle => furnace(0, 16),
+            Self::Ore => furnace(16, 16),
+            Self::Vent => furnace(-16, 16),
         }
     }
 }
@@ -548,14 +580,21 @@ pub enum Action {
     ReadInk,
     EastLatch,
     Scrape(SaltUse),
+    OpenMordane,
+    Chip,
+    Finish(Choice),
 }
 impl Action {
-    pub fn station(self) -> Station {
+    pub fn station(self, port: Port) -> Station {
         match self {
             Self::Pack(Kit::Bank) => Station::Locker,
             Self::Latch => Station::Latch,
             Self::Sample => Station::Nursery,
+            Self::Return if port == Port::Mordane => Station::Jetty,
             Self::Return => Station::Ferry,
+            Self::Chip => Station::Whistle,
+            Self::Finish(Choice::Mine) => Station::Ore,
+            Self::Finish(Choice::Vent) => Station::Vent,
             Self::FitDeck(_) | Self::FollowInk => Station::Pier,
             Self::ReadInk | Self::EastLatch => Station::East,
             Self::SetIntake(_) => Station::Intake,

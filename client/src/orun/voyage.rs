@@ -6,9 +6,12 @@ use common_net::msg::orun::voyage::{
     self, Action, Branch, Chart, Intake, Jaw, Kit, Port, Request, SaltUse, Shore, Site, Station, TreadPlan, Walk, Yield,
 };
 use vek::Vec3;
+use voyage::furnace::{self, Choice, Face};
 
 pub struct VoyageCard {
-    pub delta: bool,
+    pub title: &'static str,
+    pub beat: i64,
+    away: bool,
     pub clock: &'static str,
     pub warning: bool,
     pub seconds: i64,
@@ -58,7 +61,8 @@ impl VoyageCard {
     ) -> Option<Self> {
         let station = chart.at(pos);
         let delta = chart.port == Port::Pelagos;
-        if !delta && station.is_none() {
+        let away = chart.port != Port::Orun;
+        if !away && station.is_none() {
             return None;
         }
         let trip = chart.passage.as_ref();
@@ -81,7 +85,13 @@ impl VoyageCard {
             ("orun-sail-packet", now)
         };
         let mut card = Self {
-            delta,
+            title: if trip.is_some_and(|t| t.destination() == Port::Mordane) {
+                "orun-kiln-title"
+            } else if delta || trip.is_some() {
+                "orun-sail-delta"
+            } else { "orun-sail-chart" },
+            beat: furnace::beat(now),
+            away,
             clock,
             warning: now >= close - voyage::WARNING && now < packet,
             seconds: seconds(until - now),
@@ -177,6 +187,47 @@ impl VoyageCard {
                     "orun-sail-no-work"
                 };
             }
+            return Some(card);
+        }
+        if chart.port == Port::Mordane {
+            let face = chart.face();
+            let done = matches!(face, Face::Cut(_));
+            let aboard = chart.strike.is_some_and(|s| trip.is_some_and(|t| s.voyage == t.id) && s.finish.is_some());
+            let (goal, route) = match face {
+                _ if now >= close => (Station::Jetty, "orun-sail-closed"),
+                Face::Crust => (Station::Whistle, "orun-kiln-road"),
+                Face::Split => (Station::Whistle, "orun-kiln-fork"),
+                Face::Cut(_) if !aboard => (Station::Jetty, "orun-kiln-spent"),
+                Face::Cut(Choice::Vent) => (Station::Jetty, "orun-kiln-blue"),
+                Face::Cut(Choice::Mine) => (Station::Jetty, "orun-kiln-amber"),
+            };
+            let diff = goal.pos() - pos;
+            card.east = diff.x.round() as i32;
+            card.north = diff.y.round() as i32;
+            card.route = route;
+            card.notes = if face == Face::Split && now < close {
+                "orun-kiln-trade"
+            } else { "orun-sail-offset" };
+            (card.hint,card.action) = match station {
+                Some(Station::Jetty) if !host && !captain_away => ("orun-sail-captain",None),
+                Some(Station::Jetty) if (close..packet).contains(&now) => ("orun-sail-hold",None),
+                Some(Station::Jetty) if aboard || done || now >= close => ("orun-kiln-home",Some(Action::Return)),
+                Some(Station::Jetty) => ("orun-kiln-early",sneak.then_some(Action::Return)),
+                _ if done || now >= close => ("orun-kiln-back",None),
+                Some(Station::Whistle) if chart.can_strike(now,None) => ("orun-kiln-chip",Some(Action::Chip)),
+                Some(Station::Ore) if chart.can_strike(now,Some(Choice::Mine)) => {
+                    card.notes = "orun-kiln-cost";
+                    ("orun-kiln-mine",Some(Action::Finish(Choice::Mine)))
+                },
+                Some(Station::Vent) if face == Face::Split => {
+                    card.notes = "orun-kiln-spare";
+                    if chart.can_strike(now,Some(Choice::Vent)) {
+                        ("orun-kiln-now",Some(Action::Finish(Choice::Vent)))
+                    } else { ("orun-kiln-count",None) }
+                },
+                _ if face == Face::Split => ("orun-kiln-count",None),
+                _ => ("orun-kiln-follow",None),
+            };
             return Some(card);
         }
         if delta {
@@ -400,7 +451,7 @@ impl VoyageCard {
                 card.hint = "orun-sail-banked";
             }
         } else if host {
-            card.action = Some(Action::Open);
+            card.action = Some(if sneak { Action::OpenMordane } else { Action::Open });
             card.hint = "orun-sail-plan";
         }
         if !delta && station == Some(Station::Board) && trip.is_none() {
@@ -507,7 +558,7 @@ impl Client {
                 package: voyage::package(),
             }));
         }
-        card.station.is_some() || card.delta
+        card.station.is_some() || card.away
     }
 }
 
@@ -515,6 +566,41 @@ impl Client {
 mod tests {
     use super::*;
     use voyage::{Passage, Seat};
+    #[test]
+    fn the_vent_opens_on_three_and_both_branches_show_the_return() {
+        let who = Uuid::new_v4();
+        let card = |c: &Chart, now, station: Station, sneak| VoyageCard::preview(
+            c, now, who, true, false, station.pos(), 1, 0, false, None, sneak, None,
+        ).unwrap();
+        let mut c = Chart::default();
+        assert_eq!(card(&c,0,Station::Board,false).action, Some(Action::Open));
+        assert_eq!(card(&c,0,Station::Board,true).action, Some(Action::OpenMordane));
+        c.passage = Some(Passage {
+            id: who, encounter: 1, opens: 0, packages: [[0; 32], furnace::package()],
+            crew: vec![Seat { keeper: who, kit: None, cargo: None }], flooded: false, deck: None,
+        });
+        assert_eq!(card(&c,0,Station::Board,false).title, "orun-kiln-title");
+        assert_eq!(card(&c,0,Station::Board,false).action,Some(Action::Pack(Kit::Pot)));
+        c.port = Port::Mordane;
+        assert_eq!(card(&c,0,Station::Jetty,false).action,None);
+        assert_eq!(card(&c,0,Station::Whistle,false).action,Some(Action::Chip));
+        assert_eq!(card(&c,0,Station::Ore,false).action,None);
+        c.strike = Some(furnace::Strike {
+            voyage: who, encounter: 1, keeper: who, active_ms: 1, revision: 1, finish: None,
+        });
+        assert_eq!(card(&c,1999,Station::Vent,false).action,None);
+        assert_eq!(card(&c,2000,Station::Vent,false).action,Some(Action::Finish(Choice::Vent)));
+        assert_eq!(card(&c,3000,Station::Vent,false).action,None);
+        assert_eq!(card(&c,3000,Station::Ore,false).action,Some(Action::Finish(Choice::Mine)));
+        for choice in [Choice::Vent,Choice::Mine] {
+            c.strike.as_mut().unwrap().finish = Some(furnace::Finish { keeper: who, choice, active_ms: 2000, revision: 2 });
+            assert_eq!(card(&c,3000,Station::Ore,false).action,None);
+            assert_eq!(card(&c,3000,Station::Jetty,false).action,Some(Action::Return));
+            assert_eq!(card(&c,voyage::CONTACT,Station::Jetty,false).action,None);
+            assert_eq!(card(&c,voyage::CONTACT + voyage::PACKET,Station::Jetty,false).action,Some(Action::Return));
+        }
+    }
+
     #[test]
     fn salt_choice_uses_the_live_contact_and_the_current_manifest() {
         let who = Uuid::new_v4();
@@ -537,6 +623,8 @@ mod tests {
         c.sample = Some(who);
         assert_eq!(card(&c, 1, true).action, None);
         c.sample = None;
+        c.passage.as_mut().unwrap().packages[1] = voyage::SALT;
+        assert_eq!(card(&c, 999, true).action, Some(Action::Scrape(SaltUse::Study)));
         c.passage.as_mut().unwrap().packages[1] = voyage::INK;
         assert_eq!(card(&c, 1, true).station, None);
         assert_eq!(card(&c, 1, true).action, None);

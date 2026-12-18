@@ -6,6 +6,11 @@ use common_net::msg::orun::voyage::{
     Ink, Reading, SaltMark, SaltUse, Shore, TreadPlan, Yield,
 };
 use postgres::Transaction;
+use voyage::furnace::{self, Choice, Finish, Strike, Tools};
+
+fn destination(t: &Passage) -> &'static str {
+    if t.destination() == Port::Mordane { "mordane" } else { "pelagos" }
+}
 use std::time::Instant;
 
 fn persist(tx: &mut Transaction<'_>, id: &str, chart: &mut Chart, dew: &Carrier) -> Result<()> {
@@ -150,6 +155,62 @@ fn salt_marks(tx: &mut Transaction<'_>, id: &str) -> Result<(Option<SaltMark>, O
     Ok((latest, lesson))
 }
 
+// A finish belongs to the keeper who made the choice. Only their case
+// on the matching return leg carries a tool home, including by packet.
+fn furnace_log(tx: &mut Transaction<'_>, id: &str, chart: &Chart) -> Result<(Option<Strike>, Tools)> {
+    let mut tools = Tools::default();
+    let mut last = None;
+    for row in tx.query(
+        "SELECT f.voyage,f.encounter,f.chip,f.started,c.actor,c.resource,
+            f.finish,f.finished,e.actor,e.resource,p.manifest,p.active_ms,r.sample_case,r.revision
+         FROM orun_furnace f JOIN orun_edits c ON c.campaign=f.campaign AND c.revision=f.chip
+         LEFT JOIN orun_edits e ON e.campaign=f.campaign AND e.revision=f.finish
+         JOIN orun_passages p ON p.campaign=f.campaign AND p.voyage=f.voyage AND p.destination='mordane'
+         LEFT JOIN orun_passages r ON r.campaign=f.campaign AND r.voyage=f.voyage AND r.origin='mordane'
+         WHERE f.campaign=$1 ORDER BY f.chip", &[&id],
+    )? {
+        let t: Passage = serde_json::from_str(row.get(10))?;
+        let keeper = row.get::<_, &str>(4).parse()?;
+        let active_ms = row.get(3);
+        let mut s = Strike {
+            voyage: t.id, encounter: t.encounter, keeper, active_ms, revision: row.get(2), finish: None,
+        };
+        let home = row.get::<_, Option<i64>>(13).is_some();
+        if t.id.to_string() != row.get::<_, &str>(0) || t.encounter != row.get::<_, i64>(1)
+            || t.destination() != Port::Mordane || row.get::<_, &str>(5) != "orun.voyage.chip"
+            || t.seat(keeper).is_none_or(|seat| seat.cargo.is_none())
+            || !(row.get::<_, i64>(11)..t.closes()).contains(&active_ms)
+            || !home && (chart.port != Port::Mordane || chart.passage.as_ref() != Some(&t))
+        {
+            return Err("mine face outside the manifest".into());
+        }
+        let mut landed_case = None;
+        if let Some(revision) = row.get(6) {
+            let keeper = row.get::<_, &str>(8).parse()?;
+            let active_ms: i64 = row.get(7);
+            let choice = match row.get::<_, &str>(9) {
+                "orun.voyage.mine" => Choice::Mine,
+                "orun.voyage.vent" if furnace::beat(active_ms) == 3 => Choice::Vent,
+                _ => return Err("invalid seam decision".into()),
+            };
+            let case = t.seat(keeper).and_then(|seat| seat.cargo).ok_or("missing mine case")?;
+            if !(s.active_ms..t.closes()).contains(&active_ms) {
+                return Err("decision after contact".into());
+            }
+            s.finish = Some(Finish { keeper, active_ms, revision, choice });
+            if home {
+                landed_case = Some(case.to_string());
+                tools.land(choice);
+            }
+        }
+        if landed_case.as_deref() != row.get::<_, Option<&str>>(12) {
+            return Err("mismatched mine cargo".into());
+        }
+        last = Some(s);
+    }
+    Ok((last, tools))
+}
+
 pub(super) fn restore(
     tx: &mut Transaction<'_>,
     id: &str,
@@ -165,7 +226,8 @@ pub(super) fn restore(
         .map(serde_json::from_str)
         .transpose()?
         .unwrap_or_default();
-    if chart.port == Port::Pelagos && chart.passage.is_none()
+    if chart.port != Port::Orun && chart.passage.is_none()
+        || chart.port == Port::Mordane && (chart.sample.is_some() || chart.latch_until.is_some())
         || (chart.port == Port::Orun && (chart.sample.is_some() || chart.latch_until.is_some()))
         || chart.sequence < 0
         || chart.filter != dew.reed_filter
@@ -176,7 +238,7 @@ pub(super) fn restore(
     // an abandoned invitation as the first visit.
     let first = tx
         .query_one(
-            "SELECT min(encounter) FROM orun_passages WHERE campaign=$1 AND origin='orun'",
+            "SELECT min(encounter) FROM orun_passages WHERE campaign=$1 AND origin='orun' AND destination='pelagos'",
             &[&id],
         )?
         .get::<_, Option<i64>>(0);
@@ -215,6 +277,7 @@ pub(super) fn restore(
         || chart.sounding != sounding
         || chart.ink != shore(tx, id, &chart)?
         || (chart.salt, chart.lesson) != salt_marks(tx, id)?
+        || (chart.strike, chart.tools) != furnace_log(tx, id, &chart)?
         || chart.plan.is_some() && chart.plan != plan(tx, id)?
     {
         return Err("voyage journal mismatch".into());
@@ -261,10 +324,12 @@ pub(super) fn restore(
             release(tx, id, &mut chart, dew)?;
             persist(tx, id, &mut chart, dew)?;
         },
-        Port::Pelagos => {
+        Port::Pelagos | Port::Mordane => {
             let legacy = trip.packages == [package, voyage::ORIGINAL];
             if trip.packages[0] != package || !voyage::supported(trip.packages[1])
-                || trip.flooded != (!legacy && chart.high_tide(trip.encounter))
+                || chart.port != trip.destination()
+                || chart.port == Port::Mordane && trip.deck.is_some()
+                || trip.flooded != (chart.port == Port::Pelagos && !legacy && chart.high_tide(trip.encounter))
                 || (loaded && (!trip.flooded || trip.deck != chart.plan))
                 || !trip.ready()
                 || chart
@@ -274,11 +339,12 @@ pub(super) fn restore(
                 return Err("unavailable landing package".into());
             }
             let record = tx.query_one(
-                "SELECT manifest,revision,deck FROM orun_passages WHERE campaign=$1 AND voyage=$2 \
+                "SELECT manifest,revision,deck,destination FROM orun_passages WHERE campaign=$1 AND voyage=$2 \
                  AND origin='orun'",
                 &[&id, &trip.id.to_string()],
             )?;
             if serde_json::from_str::<Passage>(record.get(0))? != *trip
+                || record.get::<_, &str>(3) != destination(trip)
                 || (record.get::<_, &str>(2) == "packed") != loaded
             {
                 return Err("crossing record mismatch".into());
@@ -311,11 +377,12 @@ pub(super) fn restore(
                 if seat.kit != Some(Kit::Bank) {
                     tx.query_one(
                         "SELECT 1 FROM orun_kits WHERE campaign=$1 AND keeper=$2
-                        AND serial=$3 AND held IS NULL AND place='pelagos'",
+                        AND serial=$3 AND held IS NULL AND place=$4",
                         &[
                             &id,
                             &seat.keeper.to_string(),
                             &seat.cargo.ok_or("missing case")?.to_string(),
+                            &destination(trip),
                         ],
                     )?;
                 }
@@ -346,9 +413,9 @@ fn log_leg(
     site: Site,
 ) -> Result<()> {
     let (from, to, fare) = if out {
-        ("orun", "pelagos", 1_i32)
+        ("orun", destination(trip), 1_i32)
     } else {
-        ("pelagos", "orun", 0)
+        (destination(trip), "orun", 0)
     };
     // The reserved kit can fund exactly one span. Only settled cargo
     // re-enters the home store. Leaving the installed span spends the bill.
@@ -461,6 +528,10 @@ impl Ledger {
         } else {
             Action::Cancel
         };
+        // A voyage can commit on a new beat before the next heartbeat.
+        // Recovery validates both simulations against this exact clock.
+        let colony = self.colony_at(now)?;
+        let sill = self.sill_at(now);
         let id = &self.id;
         let mut tx = home::write(&mut self.db, id, self.home.as_ref())?;
         let row = tx.query_one(
@@ -490,8 +561,9 @@ impl Ledger {
         }
         let s = snapshot(&mut tx, id)?;
         let mut dew = self.dew.clone();
+        let mut mine_case = None;
         let name = match action {
-            Action::Open
+            Action::Open | Action::OpenMordane
                 if actor == host
                     && chart.port == Port::Orun
                     && chart.passage.is_none()
@@ -510,12 +582,12 @@ impl Ledger {
                 let base: [u8; 32] = row.get::<_, &[u8]>(1).try_into()?;
                 chart.plan = plan(&mut tx, id)?;
                 chart.passage = Some(Passage {
-                    flooded: chart.high_tide(encounter),
+                    flooded: action == Action::Open && chart.high_tide(encounter),
                     deck: None,
                     id: Uuid::new_v4(),
                     encounter,
                     opens,
-                    packages: [base, voyage::package()],
+                    packages: [base, if action == Action::OpenMordane { furnace::package() } else { voyage::package() }],
                     crew: crew
                         .into_iter()
                         .map(|keeper| Seat {
@@ -525,7 +597,7 @@ impl Ledger {
                         })
                         .collect(),
                 });
-                "open"
+                if action == Action::OpenMordane { "mordane" } else { "open" }
             },
             Action::Cancel
                 if actor == host && chart.port == Port::Orun && chart.passage.is_some() =>
@@ -597,7 +669,7 @@ impl Ledger {
                     || !roster(t, people)
                     || !(t.opens..t.closes()).contains(&now)
                     || s.fill < 1
-                    || t.flooded != chart.high_tide(t.encounter)
+                    || t.flooded != (t.destination() == Port::Pelagos && chart.high_tide(t.encounter))
                     || t.deck.is_some()
                         && (!t.flooded
                             || t.deck != chart.plan
@@ -606,8 +678,8 @@ impl Ledger {
                                 s.fill,
                                 s.logs - i64::from(self.builder.is_some()),
                             ))
-                    || t.packages[1] != voyage::package()
-                    || !world::pelagos::ready(Port::Pelagos)
+                    || (t.packages[1] != voyage::package() && t.packages[1] != furnace::package())
+                    || !world::pelagos::ready(t.destination())
                 {
                     return Ok(None);
                 }
@@ -616,12 +688,29 @@ impl Ledger {
                     AND item='fill' AND quantity>=1 RETURNING quantity",
                     &[id],
                 )?;
-                chart.first_landing.get_or_insert(t.encounter);
+                if t.destination() == Port::Pelagos {
+                    chart.first_landing.get_or_insert(t.encounter);
+                }
                 chart.returning.clear();
-                chart.port = Port::Pelagos;
+                chart.port = t.destination();
                 chart.latch_until = None;
                 chart.sample = None;
                 "depart"
+            },
+            Action::Chip if chart.can_strike(now, None) => {
+                let t = chart.passage.as_ref().unwrap();
+                chart.strike = Some(Strike {
+                    voyage: t.id, encounter: t.encounter, keeper: actor, active_ms: now,
+                    revision: s.revision.checked_add(1).ok_or("room revision overflow")?, finish: None,
+                });
+                "chip"
+            },
+            Action::Finish(choice) if chart.can_strike(now, Some(choice)) => {
+                chart.strike.as_mut().unwrap().finish = Some(Finish {
+                    keeper: actor, choice, active_ms: now,
+                    revision: s.revision.checked_add(1).ok_or("room revision overflow")?,
+                });
+                if choice == Choice::Mine { "mine" } else { "vent" }
             },
             Action::FitDeck(install) if chart.can_work(now, install) => {
                 // Loading is the captain's grant to the manifest crew.
@@ -723,7 +812,7 @@ impl Ledger {
                 "sample"
             },
             Action::Return
-                if chart.port == Port::Pelagos && (actor == host || !people.contains(&host)) =>
+                if chart.port != Port::Orun && (actor == host || !people.contains(&host)) =>
             {
                 let t = chart.passage.as_ref().ok_or("missing return ticket")?;
                 if (t.closes()..t.closes() + voyage::PACKET).contains(&now)
@@ -749,6 +838,10 @@ impl Ledger {
                 }
                 chart.filter |= chart.sample.is_some();
                 dew.reed_filter = chart.filter;
+                if let Some(end) = chart.strike.filter(|s| s.voyage == t.id).and_then(|s| s.finish) {
+                    chart.tools.land(end.choice);
+                    mine_case = Some(t.seat(end.keeper).and_then(|s| s.cargo).ok_or("missing mine return case")?);
+                }
                 if t.pet().is_some() {
                     dew.embark(None)?;
                 }
@@ -774,6 +867,14 @@ impl Ledger {
             &format!("orun.voyage.{name}"),
             &format!("chart:{}", chart.sequence),
         )?;
+        if action == Action::Chip {
+            let s = chart.strike.unwrap();
+            tx.execute("INSERT INTO orun_furnace(campaign,voyage,encounter,chip,started) VALUES($1,$2,$3,$4,$5)",
+                &[id, &s.voyage.to_string(), &s.encounter, &revision, &now])?;
+        } else if let Action::Finish(_) = action {
+            tx.query_one("UPDATE orun_furnace SET finish=$3,finished=$4 WHERE campaign=$1 AND voyage=$2
+                AND finish IS NULL RETURNING chip", &[id, &chart.strike.unwrap().voyage.to_string(), &revision, &now])?;
+        }
         if matches!(action, Action::FollowInk | Action::ReadInk) {
             let ink = chart.ink.unwrap();
             let voyage = ink.voyage.to_string();
@@ -828,7 +929,7 @@ impl Ledger {
                 revision,
                 now,
                 action == Action::Depart,
-                chart.sample.take(),
+                mine_case.or(chart.sample.take()),
                 chart.site,
             )?;
             if action == Action::Return {
@@ -839,8 +940,8 @@ impl Ledger {
         }
         persist(&mut tx, id, &mut chart, &dew)?;
         tx.execute(
-            "UPDATE orun_rooms SET pulse_ms=greatest(pulse_ms,$2) WHERE campaign=$1",
-            &[id, &now],
+            "UPDATE orun_rooms SET pulse_ms=$2,habitat=$3,spring_sill=$4 WHERE campaign=$1",
+            &[id, &now, &serde_json::to_string(&colony)?, &serde_json::to_string(&sill)?],
         )?;
         dew.checkpoint(&mut tx, id)?;
         let state = snapshot(&mut tx, id)?;
@@ -848,12 +949,18 @@ impl Ledger {
         if matches!(
             action,
             Action::Depart | Action::Return | Action::FitDeck(_) | Action::SetIntake(_)
-                | Action::FollowInk | Action::ReadInk | Action::EastLatch | Action::Scrape(_)
+                | Action::FollowInk | Action::ReadInk | Action::EastLatch | Action::Scrape(_) | Action::Chip | Action::Finish(_)
         ) && std::mem::take(&mut self.interrupt_settlement)
         {
             return Err("test interrupted voyage before commit".into());
         }
         tx.commit()?;
+        self.colony = colony;
+        self.sill = sill;
+        self.pump.colony = super::ecology::view(colony);
+        self.pump.joint = super::wash::view(sill);
+        self.pump.ms = now;
+        self.active_at = self.active_at.map(|at| at.max(sent));
         self.chart = chart.clone();
         self.dew = dew;
         Ok(Some((state, chart)))

@@ -133,7 +133,7 @@ impl Worker {
         // A home input may still be queued directly behind a departure.
         // Worker ticks and committed labour keep running, player edits do not.
         if matches!(job, Job::Talk(..) | Job::Pump(..) | Job::Assign(..) | Job::Action(..))
-            && self.store.as_ref().is_some_and(|s|s.chart.port == common_net::msg::orun::voyage::Port::Pelagos)
+            && self.store.as_ref().is_some_and(|s|s.chart.port != common_net::msg::orun::voyage::Port::Orun)
         {
             return Ok(None);
         }

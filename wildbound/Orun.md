@@ -15,7 +15,7 @@ Open the diary with **P**. In Orun it opens your field notes. Choose one of twel
 - At the Night Garden, Sighstep advances one stop per hollow note. Palesleeve leads from the lens to the sighting ring and then to the bank. Moonseam starts on the shore. Follow its ridge at night.
 - Pitch a work flag to move the Wedgeknuckle marker to the pile. Thimbleroot follows the next planting hole. The Spring Cut helpers share the work face. Bring a keeper with permission for the action you want to try.
 
-The bearing is a straight line. Check the terrain and the local prompt for safe footing and available actions. Bearings pause on Pelagos. A pin lasts for the current play session.
+The bearing is a straight line. Check the terrain and the local prompt for safe footing and available actions. Bearings pause on either expedition. A pin lasts for the current play session.
 
 A green row records a confirmed action from this player on this continent. For individual encounters, **Next record** cycles through the animals you met. A site record covers a shared helper without its own ID in the action receipt. The notebook records the first and last local observation times in UTC, action count and latest observation. A frightened animal can teach you something even if you never bring it home. Orders record the request once accepted. A worker can still be interrupted later.
 
@@ -128,7 +128,7 @@ The first two runs keep the crossing loaded. The first resolves every carrier ti
 
 The Spring Cut silt ridge loads from the room joint. Builds `2d40154dbd` through `29fc6958cf` included the ridge overlay code in the terrain digest. Protocol 25 clients and servers on current main read both version 6 save identifiers, including pending actions. A restored room keeps its recorded identifier for existing voyages. Peers still compare the exact advertised package and protocol on login.
 
-Room protocol 36 retains the verification plan introduced in version 13. The server sends it on entry and after ledger recovery. For the version 6 map it covers 59 sets of cells in 19 chunks and takes 9,082 bytes before transport compression. Each settlement snapshot selects the expected SHA-256 digest for each set. These chunks use lossless terrain encoding so the client can check paint as well as collision. All changes still arrive through native block or chunk messages.
+Room protocol 37 retains the verification plan introduced in version 13. The server sends it on entry and after ledger recovery. For the version 6 map it covers 59 sets of cells in 19 chunks and takes 9,082 bytes before transport compression. Each settlement snapshot selects the expected SHA-256 digest for each set. These chunks use lossless terrain encoding so the client can check paint as well as collision. All changes still arrive through native block or chunk messages.
 
 A free edit adds a separate record for a four-cell-high band of its chunk. The latest material at each changed coordinate, including empty air, is checked against the native terrain. The room restores these cells after generation and terrain persistence, and advances visible revisions after loaded collision agrees. The campaign ledger stores signed soil and timber changes with each operation. Opening an older version 6 save starts with zero soil and no free edits.
 
@@ -504,9 +504,26 @@ The probe reports world-space voxel coordinates. For horizontal coordinates use 
 
 Four controlled changes must fail in every configuration. A wall cuts the B–C fallback, a raised bed reverses a level channel reach, timber blocks the arch view, and the night carrier loses its intake. The probe restores the original blocks and reruns the affected checks. Landmark recognition and dusk visibility still need visual review in Voxygen.
 
+## The Mordane whistle
+
+At the brass rail just south of the Pump House (110, 405), put the chalk away. With no voyage open, the host uses **Sneak + Interact** to call a crew for **Mordane**. Plain **Interact** calls a crew for **Pelagos**. Release Sneak before confirming the pot. The same packing rules, one-soil round trip, active contact and late packet apply to both routes. Visiting Mordane first leaves the first Pelagos landing dry.
+
+1. From Kilnfield Caldera follow the copper tracks 16 m north under the three bells. Open **Voyage log** for a live position and beat. At the central whistle, use **Interact** to chip away the dry crust. The vein glows through the break.
+2. Choose a branch. Any passenger can make the choice for the crew. A second sailing during this contact finds the same worked face. If the crew returns before choosing, the next party can start again.
+3. Take the rails south. At the jetty use **Interact** to return with a discovery, or **Sneak + Interact** to leave an unfinished survey. The deciding keeper's numbered case carries the result even if another keeper takes the crew home.
+
+| Inside Whisperstone Caves | On the next visit to the living sill at D |
+| --- | --- |
+| Go 16 m east. **Interact** at the amber vein to take ore. The west vent turns red. | A heatproof collar reduces the initial shock from 5 to 2 on every new exposure. The east end of the brass rail glows amber. |
+| Leave the ore in place. Go 16 m west and **Interact** at the blue vent on the hollow third beat. Water cools the rock. | Follow the same sound and the local beat display. Uncovering the sill on beat 3 adds zero irritation. The west end of the rail glows turquoise. |
+
+At Spring Cut the living sill is the low north cell at east 344, south 245. The beat follows the active room clock. Missing a beat at the vent leaves both choices open. Missing it on an actual cut applies the ordinary shock, or 2 with a collar. Both discoveries persist for the home and can be combined across contacts. Neither removes existing irritation or prevents strain from a dry or overloaded joint.
+
+Use `./wildbound/play voyage` with a disposable test database for crew, return and recovery tests. Use `./wildbound/play delta` for Voxygen comparisons of both shores in `target/orun-evidence/orun/voyage/index.html`.
+
 ## First voyage to Pelagos
 
-1. Dig one ordinary soil outside the protected forecourt and put the chalk away. Walk south from the Pump House to the brass rail at east 110, south 405. Approaching it shows the chart for free. Pelagos has a landing. Mordane is a bearing on the chart only.
+1. Dig one ordinary soil outside the protected forecourt and put the chalk away. Walk south from the Pump House to the brass rail at east 110, south 405. Approaching it shows the chart for free. Choose either destination on the first contact.
 2. The host presses **Interact** to open the manifest. The first call starts a one-minute forecast. The direct crossing lasts 20 minutes with a warning during the final five. Contacts repeat every 25 minutes of active campaign time. Opening, packing and cancelling cost nothing.
 3. Every keeper, including the host, presses **Interact** at the rail to pack a covered specimen pot. An owner can use **Sneak + Interact** to take their empty, idle day Dewgullet in a sling. Finish incubation and any irrigation order first. A guest can instead confirm at the blue locker seven metres west before packing. That character leaves the session on departure and keeps their gear at home. Return to the room after the expedition comes back.
 4. After packing, the host can cancel with **Sneak + Interact**. With all seats confirmed during contact, **Interact** takes the whole expedition across for one shared soil. Each traveller has one numbered survey case. Carried equipment stays on the same character. No payment account is involved.
@@ -531,7 +548,7 @@ The voyage log records the tide, time and observer. A clean jaw means a crew has
 
 At A, fit the fixed cistern at (117, 402) and divert Spring Cut. When the screen catches the second measure at night, a white crust builds on the copper inlet. It stays there even if both rows drink the water. During the day, leave the spring diverted and check that the pump is working. When the cistern is empty, the host can press **Interact** to scrape the screen. The fresh flow supplies one measure. Leave it for dusk or use **Interact** to water a row now. **Sneak + Interact** still packs an empty liner. Crust does not stack. Another night catch can restore it. The jug stays untouched.
 
-Room protocol 36 keeps the landing of an expedition already at sea. The skimmer appears on newly accepted voyages. Existing home terrain and reed screens remain usable.
+Room protocol 37 keeps the landing of an expedition already at sea. The skimmer appears on newly accepted voyages. Existing home terrain and reed screens remain usable.
 
 ## Return at high water
 
