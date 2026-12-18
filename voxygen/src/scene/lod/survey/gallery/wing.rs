@@ -25,12 +25,19 @@ fn photograph_bell() {
     let violet = wing::root(Wild) - focus + bell;
     let close = Vec3::new(0.64, -2.18, 0.64);
     let arc = Vec3::new(0.8, -3.7, 1.17);
+    let in_flight = |i: usize| {
+        crate::scene::dewgullet::Pollinator::grove_shadows(groves[i])
+            .last()
+            .unwrap()
+            .0 - focus
+            + Vec3::unit_z() * 0.34
+    };
     let shots = [
         ("01-bell", bell, close),
         ("02-fold", sun, close),
-        ("03-away", Vec3::new(-2.42, 0.58, 2.), arc),
+        ("03-away", in_flight(2), arc),
         ("04-open", sun, close),
-        ("05-bond", Vec3::new(-3.55, 0.58, 2.), arc),
+        ("05-bond", in_flight(4), arc),
         ("06-honey", bell, close),
         ("07-violet", violet, close),
         ("08-marsh", bell, close),

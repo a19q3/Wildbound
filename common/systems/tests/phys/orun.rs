@@ -522,6 +522,17 @@ fn ledge_founding_and_return_route_use_real_pump_floor() {
 fn south_bell_is_reachable_from_spawn_and_both_donors() {
     use common_net::msg::orun::{pollen::Bloom, wing};
     let mut walk = Walk::new(Overlay::default());
+    // Match the two-block obstacles that the hosted room adds to this chunk.
+    for x in [103, 110] {
+        for dx in -1..=1 {
+            for z in 24..=25 {
+                let rail = orun::world(Vec2::new(x + dx, 407)).with_z(orun::SEA + z);
+                let wood = Block::new(common::terrain::BlockKind::Wood, vek::Rgb::zero());
+                walk.state.set_block(rail, wood);
+            }
+        }
+    }
+    walk.state.apply_terrain_changes(|_, _| {});
     for b in [Bloom::Bell, Bloom::Sun, Bloom::Bell, Bloom::Wild, Bloom::Bell] {
         let delta = (wing::downwind(b) - orun::feet(Vec3::zero())).map(|v| v.round() as i32);
         walk.approach(Vec3::new(delta.x, -delta.y, delta.z), true);

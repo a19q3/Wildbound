@@ -17,6 +17,8 @@ pub struct WingCard {
     pub(super) individual: Uuid,
 }
 
+const HINT_RADIUS: f32 = 1.95;
+
 impl WingCard {
     fn preview(
         campaign: &str,
@@ -32,7 +34,7 @@ impl WingCard {
         let b = here.or_else(|| {
             STATIONS
                 .into_iter()
-                .find(|b| wing::root(*b).distance(pos) < 2.3)
+                .find(|b| wing::root(*b).distance(pos) < HINT_RADIUS)
         })?;
         let cargo = grove.courier.and_then(|c| c.pollen);
         let seed = match b {
@@ -155,6 +157,24 @@ impl Client {
             f.plot.seed.is_some(),
             opening,
         )
+    }
+}
+
+#[test]
+fn no_flower_cue_can_claim_the_chart_rail_or_locker() {
+    use common_net::msg::orun::voyage::{Chart, Station};
+    for flower in STATIONS {
+        let root = wing::root(flower);
+        let petal = wing::downwind(flower);
+        for station in [Station::Board, Station::Locker] {
+            let toward = (station.pos() - root).normalized();
+            assert_eq!(Chart::default().at(root + toward * HINT_RADIUS), None);
+            let toward = (station.pos() - petal).normalized();
+            assert_eq!(Chart::default().at(petal + toward * 0.87), None);
+        }
+        for other in STATIONS.into_iter().filter(|b| *b != flower) {
+            assert!(root.distance(wing::root(other)) > HINT_RADIUS * 2.);
+        }
     }
 }
 

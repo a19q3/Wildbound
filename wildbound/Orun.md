@@ -294,7 +294,7 @@ Run `cargo test --locked -p wildbound-server --lib -- orun::ledger::dew` for the
 
 ## The south bell
 
-Walk south from spawn with chalk put away. A wild Pleatwing rests at (116, 405). To the west the sun cup at (110, 405) offers Honey. To the east the violet at (122, 405) offers Marsh. This second flight path stays clear of the nursery hood and the [north garden](#pleatwing-in-the-herb-garden).
+Walk south from spawn with chalk put away. A wild Pleatwing rests at (117, 409). To the west the sun cup at (113, 409) offers Honey. To the east the violet at (121, 409) offers Marsh. This second flight path stays clear of the nursery hood and the [north garden](#pleatwing-in-the-herb-garden).
 
 1. Stand on the petal south of either outer flower. Hold still for one second and press **Interact**. Follow the visitor's wings. Touching it in the first 1.5 seconds after landing sends it home.
 2. When the wings open, press **Interact** within seven seconds. Any keeper who stood still at this flower can offer a hand. The room accepts the first successful offer. The new companion immediately brings that flower's pollen to the middle bell.

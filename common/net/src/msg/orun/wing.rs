@@ -15,11 +15,11 @@ pub fn identity(campaign: &str) -> Uuid {
 pub fn root(b: Bloom) -> Vec3<f32> {
     feet(Vec3::new(
         match b {
-            Bloom::Sun => 110,
-            Bloom::Bell => 116,
-            Bloom::Wild => 122,
+            Bloom::Sun => 113,
+            Bloom::Bell => 117,
+            Bloom::Wild => 121,
         },
-        405,
+        409,
         24,
     ))
 }
