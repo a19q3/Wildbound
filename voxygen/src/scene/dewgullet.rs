@@ -122,6 +122,17 @@ impl Carrier {
         );
     }
 
+    #[cfg(test)]
+    pub(crate) fn pose_for_guide(&mut self, r: &mut Renderer, pos: Vec3<f32>, yaw: f32, work: bool) {
+        // Still frames are independent. Live yaw interpolation would keep
+        // the previous angle when two captures use the same timestamp.
+        self.last = None;
+        self.pose(r, Pose {
+            pos, yaw, action: if work { Pour } else { Home },
+            pouch: if work { 2 } else { 0 }, sleeping: false, size: 1., moving: false,
+        }, 1.85, false);
+    }
+
     fn instance(&self, renderer: &mut Renderer) -> Self {
         Self {
             model: self.model.clone(),

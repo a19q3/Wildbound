@@ -2,18 +2,37 @@
 
 Wildbound is a cooperative voxel adventure on Orun. Development takes place on `main` and uses the native Voxygen renderer, shared Rust simulation, transport, chunk streaming and character persistence. See the [implementation plan](wildbound/Plan.md) and the [native baseline](wildbound/README.md).
 
-## Build and verify
+## Start development
 
-Use the pinned Rust toolchain, PostgreSQL, LLD, CMake, a C++ compiler, Python 3, Linux graphics, audio and input development libraries, Node.js 22 or later and npm.
+Use the pinned Rust toolchain, LLD, CMake, a C++ compiler, Python 3 and the Linux graphics, audio and input development libraries. The game uses PostgreSQL for room state. The sign-in service uses Node.js 22 or later and npm.
 
 ```sh
 ./wildbound/play build
+```
+
+### Preview the companions
+
+Use X11 and Vulkan. Both preview commands work without a database, a JoyID session or a replay. They use the same voxel parts and animation code as the game.
+
+| Command | Output |
+| --- | --- |
+| `./wildbound/play art` | Compare five companions from the front, side, back and at work in `target/orun-evidence/orun/foundry/index.html`. |
+| `./wildbound/play art bake` | Regenerate the five species from their Foundry sources, then render the same views. This overwrites generated models and the channel manifest. |
+| `./wildbound/play channel` | Inspect the [Spring Cut repair](wildbound/Orun.md#channel-companions-at-spring-cut) at `target/orun-evidence/orun/wash/channel.html`. Uses local room observations when available. |
+
+<details>
+<summary>Optional checks for individual systems</summary>
+
+Pick the checks relevant to the change. Standalone comparisons leave the generated assets untouched.
+
+```sh
 python3 -B wildbound/features.py
 ./wildbound/play probe
 ./wildbound/play walk
 ./wildbound/play ecology
 python3 -B wildbound/foundry/dewgullet.py --check
 python3 -B wildbound/foundry/wedgeknuckle.py --check
+python3 -B wildbound/foundry/channel.py --check
 python3 wildbound/foundry/arch.py --check
 python3 -B wildbound/foundry/terrace.py --check
 cargo test --locked -p wildbound-client --lib
@@ -31,6 +50,8 @@ WILDBOUND_TEST_DB=wildbound_test_signin npm test
 The district probe measures three-dimensional steps against native terrain, including the northeast pool exit in both directions. The ledger test uses a new campaign in a disposable database. It exercises competing commands, a lost reply, replay, worker restart and grace expiry without opening a game session. Run [the orchard crossing test](wildbound/Orun.md#two-players-at-the-orchard) to archive a two-peer loopback run with a lost visitor reply.
 
 The [walking test](wildbound/Orun.md) drives a humanoid through the native character and physics systems. Open `target/orun-evidence/orun/walk.html` for a self-contained replay of the first circuit, the reverse journey after harvest, the stairs, the sluice and six crossings at Broken Arch.
+
+</details>
 
 ### Follow Dewgullet on Orun
 
@@ -107,6 +128,8 @@ At D, face the ochre rock west of the sluice and press Interact on individual bl
 
 Keep to the centre aisle for a safe crossing. The ring on the north wall marks [Orun’s living seam](wildbound/Orun.md#living-seam-at-spring-cut). Cutting it exposes the joint. Restore the spring, brush off deposits and support the roof to let it relax. Run `./wildbound/play wash` with the disposable test database and a Vulkan display to compare the live and restarted room.
 
+At the exposed lip, use **Sneak + Interact** to call [the three Spring Cut helpers](wildbound/Orun.md#channel-companions-at-spring-cut). Rillcomb rakes loose silt into a ridge. Claypalm uses it to seal a leak with spring or carried water. Spoutail can redirect a second leaking unit. Aim at the ridge itself to shovel it out of the way.
+
 ### Build away from the repair sites
 
 As the host, press **Z** to take out the chalk. Aim at the ground and left-click to dig, right-click to cycle tools, or middle-click to sample a material. The chalk marks the working face and shows the shared supply. Press **Z** again to put it away. See [free construction](wildbound/Orun.md#free-construction) for a short route, controls and a restart test.
@@ -125,7 +148,7 @@ See [the crossing guide](wildbound/Orun.md#first-voyage-to-pelagos) for the gues
 
 ### Room compatibility
 
-Build both ends for room protocol 23. The chart uses an independent delta package and the existing version 6 home terrain. The carrier readout shows which part of irrigation is waiting, the remaining time on a cycle and how to recover. The pump now carries the Spring Cut readings and the host can clear deposits. Clients verify the cistern footprint, water level and cleared cells alongside the existing construction and route checks. Existing version 6 campaigns keep their terrain, soil, animals and pending actions. On first open the room records the garden encounter and one starter pod. The exchange, plugin and site-price messages remain removed. Old keyboard and controller settings discard the retired trade binding. RTSim clears retired jobs when restoring named saves. Group invitations, equipment, crafting, NPC conversations and the campaign ledger remain available. The server CLI accepts a permanent player UUID for admin changes.
+Build both ends for room protocol 24. The chart uses an independent delta package and the existing version 6 home terrain. The carrier readout shows which part of irrigation is waiting, the remaining time on a cycle and how to recover. The pump now carries the Spring Cut readings and the host can clear deposits. Clients verify the cistern footprint, water level and cleared cells alongside the existing construction and route checks. Existing version 6 campaigns keep their terrain, soil, animals and pending actions. On first open the room records the garden encounter and one starter pod. The exchange, plugin and site-price messages remain removed. Old keyboard and controller settings discard the retired trade binding. RTSim clears retired jobs when restoring named saves. Group invitations, equipment, crafting, NPC conversations and the campaign ledger remain available. The server CLI accepts a permanent player UUID for admin changes.
 
 The world profile is chosen before generation. Orun retains the native site index, routes and resource inputs. It skips the economic history that creates orders and deliveries, and loads ordinary NPC equipment without a trader stock generator. Existing background actors and their routes remain in RTSim. The native reference example checks that its own economic simulation still advances.
 

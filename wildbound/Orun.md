@@ -91,7 +91,7 @@ The first two runs keep the crossing loaded. The first resolves every carrier ti
 
 ## Terrain recovery
 
-Room protocol 23 retains the verification plan introduced in version 13. The server sends it on entry and after ledger recovery. For the version 6 map it covers 59 sets of cells in 19 chunks and takes 9,082 bytes before transport compression. Each settlement snapshot selects the expected SHA-256 digest for each set. These chunks use lossless terrain encoding so the client can check paint as well as collision. All changes still arrive through native block or chunk messages.
+Room protocol 24 retains the verification plan introduced in version 13. The server sends it on entry and after ledger recovery. For the version 6 map it covers 59 sets of cells in 19 chunks and takes 9,082 bytes before transport compression. Each settlement snapshot selects the expected SHA-256 digest for each set. These chunks use lossless terrain encoding so the client can check paint as well as collision. All changes still arrive through native block or chunk messages.
 
 A free edit adds a separate record for a four-cell-high band of its chunk. The latest material at each changed coordinate, including empty air, is checked against the native terrain. The room restores these cells after generation and terrain persistence, and advances visible revisions after loaded collision agrees. The campaign ledger stores signed soil and timber changes with each operation. Opening an older version 6 save starts with zero soil and no free edits.
 

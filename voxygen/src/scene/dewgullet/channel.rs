@@ -97,12 +97,19 @@ impl ChannelFigures {
     pub fn update(&mut self, r: &mut Renderer, observation: Option<Joint>, time: f32) {
         self.visible = observation.is_some();
         let Some(j) = observation else { return };
+        let angles = [0.42, -0.15, -0.36].map(|a| a - std::f32::consts::FRAC_PI_2);
+        self.pose_at(r, j, time, Self::positions(j), angles);
+    }
+
+    pub(crate) fn pose_at(
+        &mut self, r: &mut Renderer, j: Joint, time: f32,
+        feet: [Vec3<f32>; 3], angles: [f32; 3],
+    ) -> &[Carrier; 3] {
         let models = self.models.get_or_insert_with(|| {
             compile().map(|(id, parts)| Carrier::from_segments(r, parts, 48, id))
         });
-        for (i, (model, pos)) in models.iter_mut().zip(Self::positions(j)).enumerate() {
-            let yaw = -std::f32::consts::FRAC_PI_2 + [0.42, -0.15, -0.36][i];
-            let root = Mat4::<f32>::rotation_z(yaw);
+        for (i, (model, pos)) in models.iter_mut().zip(feet).enumerate() {
+            let root = Mat4::<f32>::rotation_z(angles[i]);
             let tr = Mat4::<f32>::translation_3d;
             let pivot = |p: Vec3<f32>, m: Mat4<f32>| tr(p) * m * tr(-p);
             let active = match i {
@@ -163,6 +170,7 @@ impl ChannelFigures {
             )]);
             r.update_consts(&mut model.locals.1, &data);
         }
+        models
     }
 }
 

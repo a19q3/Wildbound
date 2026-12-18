@@ -1,0 +1,129 @@
+//! Native pose studies. No room snapshots, game clock or issuer needed.
+use super::*;
+use crate::{
+    render::Renderer,
+    scene::dewgullet::{Builder, Carrier, ChannelFigures},
+};
+use common::{
+    orun::{
+        crew::{self, Haul, Yard},
+        sill::{Seal, Siphon},
+    },
+    uuid::Uuid,
+};
+use common_net::msg::orun::{pump::Joint, species};
+
+#[derive(Default)]
+pub(super) struct Stage {
+    carrier: Option<Carrier>,
+    builder: Builder,
+    channel: ChannelFigures,
+}
+
+fn mark() -> Vec3<i32> { common::orun::sill::ridge() + Vec3::unit_x() }
+
+impl Stage {
+    pub(super) fn pose(&mut self, r: &mut Renderer, pose: &str) -> (&Carrier, Vec3<f32>) {
+        let (id, angle) = pose.split_once('-').unwrap();
+        let work = angle == "work";
+        // Keep the sun and lens fixed across all three silhouettes.
+        let facing: Vec3<i32> = match angle {
+            "front" | "work" => Vec3::unit_x(),
+            "side" => Vec3::unit_y(),
+            "back" => -Vec3::unit_x(),
+            _ => unreachable!(),
+        };
+        let yaw = (-(facing.x as f32)).atan2(facing.y as f32);
+        let feet = mark();
+        let pos = crew::centre(feet);
+        let figure = match id {
+            "001" => {
+                let carrier = self.carrier.get_or_insert_with(|| {
+                    Carrier::new(
+                        r,
+                        species::registry()
+                            .unwrap()
+                            .get(species::DEWGULLET)
+                            .unwrap(),
+                    )
+                });
+                carrier.pose_for_guide(r, pos, yaw, work);
+                &*carrier
+            },
+            "002" => {
+                let mut yard = Yard {
+                    source: feet + facing * 4,
+                    worker: Uuid::nil(),
+                    feet,
+                    grant: None,
+                    job: work.then_some(Haul {
+                        id: Uuid::nil(),
+                        actor: Uuid::nil(),
+                        target: feet + facing,
+                        epoch: 1,
+                        route_revision: 1,
+                        cursor: 1,
+                        carrying: true,
+                        taps: 1,
+                        pause: None,
+                    }),
+                };
+                self.builder.update(r, Some(yard), 1.66);
+                if let Some(job) = &mut yard.job {
+                    job.taps += 1;
+                    self.builder.update(r, Some(yard), 1.67);
+                }
+                self.builder.update(r, Some(yard), 1.85);
+                self.builder.visible().next().unwrap()
+            },
+            _ => {
+                let mut joint = Joint::default();
+                let slot = match id {
+                    "005" => {
+                        if work {
+                            joint.bank.siphon = Siphon::Running;
+                        }
+                        0
+                    },
+                    "007" => {
+                        joint.bank.ridge = work;
+                        1
+                    },
+                    "008" => {
+                        if work {
+                            joint.bank.seal = Seal::Wet(4);
+                        }
+                        2
+                    },
+                    _ => unreachable!(),
+                };
+                &self.channel.pose_at(r, joint, 1.85, [pos; 3], [yaw; 3])[slot]
+            },
+        };
+        (figure, pos)
+    }
+}
+
+#[test]
+#[ignore = "requires Vulkan and ORUN_FOUNDRY_DIR"]
+fn photograph_cast() {
+    let output = std::env::var_os("ORUN_FOUNDRY_DIR").unwrap();
+    let focus = mark().as_::<f32>();
+    let look = Vec3::new(0.5, 0.5, 0.765);
+    let mut names = Vec::new();
+    for id in ["001", "002", "005", "007", "008"] {
+        for pose in ["front", "side", "back", "work"] {
+            let offset = if pose == "work" {
+                Vec3::new(1.66, -1.50, 0.55)
+            } else {
+                Vec3::new(2.12, 0., 0.23)
+            };
+            names.push((format!("guide-{id}-{pose}"), offset));
+        }
+    }
+    let views = names
+        .iter()
+        .map(|(name, offset)| (name.as_str(), 0, false, look + *offset, look, None))
+        .collect::<Vec<_>>();
+    capture(Path::new(&output), gallery::key(), focus, &views);
+}

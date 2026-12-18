@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Orun companions · Wildbound Foundry</title>
+<style>
+*{box-sizing:border-box}
+body{--ink:#123c33;--paper:#f6f2e6;--copper:#8a481e;margin:0 auto;padding:clamp(14px,3vw,56px);max-width:1700px;color:var(--ink);background:var(--paper);font:16px/1.45 system-ui,sans-serif}
+header,footer,nav{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+header,footer,small,nav button,.kicker{font:600 12px/1.4 monospace;text-transform:uppercase;letter-spacing:.11em}
+header{padding-bottom:16px;border-bottom:2px solid}
+header span{display:flex;gap:14px;align-items:center}
+svg{width:35px;fill:var(--ink)}
+h1{font:400 clamp(32px,4.6vw,76px)/1.08 Georgia,serif;letter-spacing:-.045em;margin:.4em 0 .2em}
+p{max-width:60ch;margin:0 0 1.2em}
+nav{background:#ebe6d7;justify-content:flex-start;gap:0;margin:12px 0 18px}
+button{cursor:pointer;background:none;border:none;color:inherit}
+button:focus-visible,a:focus-visible{outline:3px solid #ce622f;outline-offset:2px}
+nav button{padding:14px 22px}
+nav button:hover{background:#e1dac6}
+nav button[aria-pressed=true]{background:var(--ink);color:var(--paper)}
+nav span{margin-left:auto;padding-right:16px;color:var(--copper);font-size:14px}
+section{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:22px 18px}
+article{border-top:1px solid #96a399;padding-top:9px}
+article button{display:block;padding:0;width:100%;text-align:left}
+article button:hover img{outline:3px solid var(--copper);outline-offset:-3px}
+article button:hover .expand{text-decoration:underline}
+img{width:100%;height:auto;display:block;aspect-ratio:4/3;background:#d3ccb9}
+h2{font:normal clamp(24px,2vw,34px)/1.3 Georgia,serif;margin:0 0 6px;display:flex;align-items:center;gap:12px}
+small,.kicker{color:var(--copper)}
+.expand{font:17px/1 system-ui,sans-serif;margin-left:auto}
+article p{font-size:14px;margin:10px 0}
+aside{display:flex;flex-direction:column;justify-content:center;align-items:flex-start;gap:13px;border-top:1px solid #96a399;padding:clamp(10px,2vw,35px)}
+aside p{max-width:32ch;font:italic clamp(22px,1.9vw,30px)/1.3 Georgia,serif;margin:0}
+code{font-size:14px;color:var(--copper)}
+footer{margin-top:22px;padding:16px 0;border-top:1px solid #96a399}
+dialog{background:var(--ink);color:var(--paper);border:none;padding:12px;width:min(95vw,111vh,1440px);max-width:none;max-height:98vh}
+dialog::backdrop{background:rgba(5,22,17,.84)}
+dialog div{display:flex;align-items:center;gap:12px;padding:0 0 9px}
+dialog strong{margin-right:auto}
+dialog button{font:inherit;color:inherit;padding:5px 10px;border:1px solid #9eafa6}
+dialog button:hover{background:#346556}
+@media(max-width:920px){section{grid-template-columns:repeat(2,minmax(0,1fr))}nav span{display:none}nav button{flex:1;padding:12px 5px}}
+@media(max-width:560px){section{grid-template-columns:1fr}dialog button{padding:4px 6px}aside{padding:20px 0}}
+</style>
+<header><span><svg viewBox="0 0 42 34" aria-hidden="true"><path d="M0 0h8v9h4v8h4V9h4V2h3v7h4v8h4V9h4V0h7v14h-4v9h-4v7h-8v-6h-4v-6h-2v6h-4v6H8v-7H4v-9H0Z"/></svg>Wildbound &nbsp; / &nbsp; Foundry</span><span>Orun &nbsp; · &nbsp; Spring Cut</span></header>
+<h1>Companions at work</h1>
+<p>Choose an angle to compare all five at the same scale. Open a portrait for a closer look.</p>
+<nav aria-label="Camera">
+<button data-angle="front">Front</button><button data-angle="side">Side</button><button data-angle="back">Back</button><button data-angle="work">At work</button>
+<span>Voxygen &nbsp; / &nbsp; 48³ rigs</span>
+</nav>
+<section aria-label="Field guide">
+<aside><div class="kicker">Workshop notes</div><p>Watch the working parts. Where does each animal carry its load?</p>
+<span>The three standing views share a camera distance. The last view pulls back to leave room for the stroke.</span>
+<code>./wildbound/play art</code></aside>
+</section>
+<footer><span>Native pose study · No room connected</span><span>20 frames &nbsp; / &nbsp; 1440 × 1080</span></footer>
+<dialog aria-labelledby="caption"><div><strong id="caption"></strong><button aria-label="Previous companion">←</button><button aria-label="Next companion">→</button><button>Close</button></div><img alt=""></dialog>
+<script>
+const cast = [
+ ['001','Dewgullet','The throat pouch tips forward to water a bed.'],
+ ['002','Wedgeknuckle','The heavy right arm drives a footing into place.'],
+ ['005','Spoutail','A hollow tail carries water past a choke.'],
+ ['007','Rillcomb','The long teeth beneath the chin rake loose silt.'],
+ ['008','Claypalm','Broad red palms press wet clay into the joint.']
+];
+const grid = document.querySelector('section');
+const modal = document.querySelector('dialog');
+const controls = [...document.querySelectorAll('nav button')];
+const [prev,next,closeButton] = modal.querySelectorAll('button');
+let index = 0;
+function show(i) {
+ index = (i+cast.length)%cast.length;
+ const source = portraits[index];
+ modal.querySelector('strong').textContent = source.alt;
+ modal.querySelector('img').src = source.src;
+ if (!modal.open) modal.showModal();
+}
+const portraits = cast.map(([number,name,caption],i) => {
+ const block = document.createElement('article');
+ block.innerHTML = '<h2><small>'+number+'</small>'+name+'<span class="expand" aria-hidden="true">↗</span></h2><button><img width="1440" height="1080"></button><p>'+caption+'</p>';
+ block.querySelector('button').onclick = () => show(i);
+ grid.insertBefore(block,grid.lastElementChild);
+ return block.querySelector('img');
+});
+function angle(control) {
+ controls.forEach(b => b.setAttribute('aria-pressed',String(b===control)));
+ portraits.forEach((img,i) => {
+  img.alt = cast[i][1]+' · '+control.textContent;
+  img.src = 'guide-'+cast[i][0]+'-'+control.dataset.angle+'.png';
+ });
+}
+controls.forEach(b => b.onclick = () => angle(b));
+prev.onclick = () => show(index-1);
+next.onclick = () => show(index+1);
+closeButton.onclick = () => modal.close();
+modal.onkeydown = e => {
+ if (e.key==='ArrowLeft') show(index-1);
+ if (e.key==='ArrowRight') show(index+1);
+};
+angle(controls[0]);
+</script></html>

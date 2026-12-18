@@ -76,6 +76,7 @@ Routine work and experience use server records. Evaluate bounded, expiring grant
 - Use [`./wildbound/play recovery`](Orun.md#construction-recovery) for the two-observer installation and return comparisons.
 - Use [`./wildbound/play routes`](Orun.md#living-routes) for a timed replay of the crossing, spills, deliveries and both clients' terrain.
 - Use [`./wildbound/play tank`](Orun.md#portable-cistern) for four water balances and the corresponding Voxygen views.
+- Use [`./wildbound/play art`](../README.md#preview-the-companions) to compare five live rigs without a server. Add `bake` to regenerate the source-derived models.
 - Use [`./wildbound/play channel`](Orun.md#channel-companions-at-spring-cut) for the three east landing companions and four repair states, with or without a room recording.
 - Use [`./wildbound/play wash`](Orun.md#living-seam-at-spring-cut) for ten Spring Cut views, the four-client replay and six return times.
 - Use [`./wildbound/play nursery`](Orun.md#night-nursery) to check a timed hatch, a blocked route, interrupted travel and night irrigation.

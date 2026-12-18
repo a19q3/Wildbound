@@ -1,6 +1,7 @@
 //! Offline inspection of the actual local terrain. Use the Voxygen chunk
 //! mesher, its light map, materials and water pass, with no player or room.
 mod exchange;
+mod foundry;
 use super::*;
 use crate::{
     mesh::terrain::generate_mesh,
@@ -594,6 +595,7 @@ fn study(
     let mut loaded = None;
     let mut family = crate::scene::dewgullet::FamilyFigures::default();
     let mut channel = crate::scene::dewgullet::ChannelFigures::default();
+    let mut guide = foundry::Stage::default();
     for (i, &(name, mask, diverted, eye, look, pulse)) in views.iter().enumerate() {
         let frame = animals.get(i);
         let basin = tanks.get(i);
@@ -658,6 +660,12 @@ fn study(
             shadows = marks.len();
             assert_eq!(channel.visible().count(), 3);
         }
+        let portrait = name.strip_prefix("guide-").map(|pose| {
+            let (actor, pos) = guide.pose(r, pose);
+            r.update_consts(&mut data.shadows, &[Shadow::new(pos, 0.90)]);
+            shadows = 1;
+            actor
+        });
         let overlay = frame.map(|f| f.ground).unwrap_or(Overlay {
             felled: !work.is_empty() || crew.is_some() || basin.is_some(),
             jug: basin.map(|b| b.0.jug).unwrap_or_default(),
@@ -840,7 +848,7 @@ fn study(
                         terrain.draw(model, textures, locals, indices, CullingMode::None);
                     }
                 }
-                if let Some(animal) = &animal {
+                if let Some(animal) = animal.as_ref().or(portrait) {
                     animal.draw(&mut pass.draw_figures());
                 }
                 for member in colony.visible().chain(family.visible()).chain(builder.visible()).chain(channel.visible()) {
