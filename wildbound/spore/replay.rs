@@ -1,6 +1,7 @@
-//! Local deterministic application rehearsal. No RPC, wallet, monetary
-//! transaction or claim that these scripts have been deployed.
+//! Offline replay by default. The isolated development runner also uses this
+//! process for deterministic test-wallet signatures and evidence review.
 mod channel;
+mod devnet;
 use channel::*;
 use ckb_types::{packed::Script, prelude::*};
 use k256::ecdsa::{SigningKey, VerifyingKey};
@@ -238,6 +239,9 @@ fn verify(saved: &Value) -> Result<()> {
 
 fn main() -> Result<()> {
     if let Some(path) = std::env::args_os().nth(1) {
+        if path == "--chain" {
+            return devnet::command();
+        }
         use std::io::Read;
         let input = std::fs::File::open(path).map_err(|_| "missing file")?;
         let mut bytes = vec![];

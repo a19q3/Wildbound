@@ -4,10 +4,27 @@ umask 077
 cd "$(dirname "$0")/../.."
 game=$PWD
 source_repo=$(realpath "${MORPH_DIR:-$game/../Morph}")
-export PAIR_REV=15a25ba78bf863feae2d71e498bb20e3a02b4dd5
+export PAIR_REV=b1a1fe9e815a2ced25f59288d2854d793d602d7b
+export SPORE_REV=1e33eed5c26056b4dfba723c2ddb58df4b72e590
 base="$game/target/spore"
 output="$game/target/orun-evidence/spore"
 mkdir -p "$base" "$output"
+if [[ ${1:-} == --devnet ]]; then
+    CKB_BIN=${CKB_BIN:-$(command -v ckb || true)}
+    [[ -x "$CKB_BIN" ]] || { echo "Set CKB_BIN to a development CKB node executable." >&2; exit 2; }
+    CKB_BIN=$(realpath "$CKB_BIN")
+    export CKB_BIN
+    if [[ -n ${SPORE_DIR:-} || -d "$game/../spore-contract" ]]; then
+        upstream=$(realpath "${SPORE_DIR:-$game/../spore-contract}")
+    else
+        upstream="$base/spore-contract.git"
+        if [[ ! -d "$upstream" ]]; then git init -q --bare "$upstream"; fi
+        if ! git -C "$upstream" cat-file -e "$SPORE_REV^{commit}" 2>/dev/null; then
+            git -C "$upstream" fetch --no-tags --depth 1 https://github.com/a19q3/spore-contract.git "$SPORE_REV"
+        fi
+    fi
+    git -C "$upstream" cat-file -e "$SPORE_REV^{commit}"
+fi
 work=$(mktemp -d "$base/build.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 git -C "$source_repo" archive "$PAIR_REV" | tar -x -C "$work"
@@ -17,9 +34,22 @@ export CARGO_TARGET_DIR="$base/$PAIR_REV"
 example=crates/morph-core/examples/replay
 mkdir -p "$example"
 cp "$game/wildbound/spore/replay.rs" "$example/main.rs"
-cp "$game/wildbound/spore/channel.rs" "$example/channel.rs"
+cp "$game"/wildbound/spore/{channel,devnet}.rs "$example/"
 cargo test --locked -q -p morph-core --example replay
 cargo run --locked -q -p morph-core --example replay > "$work/evidence.json"
 "$CARGO_TARGET_DIR/debug/examples/replay" "$work/evidence.json"
 mv "$work/evidence.json" "$output/evidence.json"
 echo "$output/evidence.json"
+if [[ ${1:-} == --devnet ]]; then
+    export REPLAY="$CARGO_TARGET_DIR/debug/examples/replay"
+    export MORPH_SPORE_TARGET="$CARGO_TARGET_DIR/experimental"
+    export PAIR_CONTRACTS="$MORPH_SPORE_TARGET/riscv64imac-unknown-none-elf/release"
+    ./scripts/build-spore-contracts.sh
+    export SPORE_SOURCE="$work/native" SPORE_TARGET="$base/$SPORE_REV"
+    mkdir "$SPORE_SOURCE"
+    git -C "$upstream" archive "$SPORE_REV" | tar -x -C "$SPORE_SOURCE"
+    export PAIR_REPORT="$work/devnet.json"
+    python3 -B "$game/wildbound/spore/chain.py"
+    mv "$PAIR_REPORT" "$output/devnet.json"
+    echo "$output/devnet.json"
+fi

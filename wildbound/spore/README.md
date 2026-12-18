@@ -1,6 +1,6 @@
 # Spore v3 individuals and RNA progression
 
-Run `./wildbound/play spore` to replay a creature and a transferable character locally. It needs Git, Cargo, the Morph Rust toolchain and the locked dependencies of [Morph 15a25ba](https://github.com/Morph-Channel-Network/Morph/commit/15a25ba78bf863feae2d71e498bb20e3a02b4dd5). Set `MORPH_DIR` if the checkout lives outside `../Morph`. The runner builds from a disposable archive. The game and authentication service take no dependency on a Morph checkout.
+Run `./wildbound/play spore` to replay a creature and a transferable character locally. It needs Git, Cargo, the Morph Rust toolchain and the locked dependencies of [Morph b1a1fe9](https://github.com/Morph-Channel-Network/Morph/commit/b1a1fe9e815a2ced25f59288d2854d793d602d7b). Set `MORPH_DIR` if the checkout lives outside `../Morph`. The runner builds from a disposable archive. The game and authentication service take no dependency on a Morph checkout.
 
 Each individual starts with 80 units of stamina in this exercise. The original holder teaches two skills along a route, both participants sign the handover, and the new holder uses the learned ability. A transfer changes the beneficiary while preserving the RNA game revision and stamina. Each work action advances the revision once.
 
@@ -21,4 +21,24 @@ The application reconstructs mastery and skills from the retained history. The b
 
 A second process uses pinned public keys to review the saved history and recompute the claimed output before the runner publishes `target/orun-evidence/spore/evidence.json`. Tests reject former-holder work, premature skills, missing approvals, forged or reordered history, wrong lineage, stale packages, altered keys, edited beneficiaries and a split pair.
 
-The fixture uses synthetic births, known test keys and placeholder code hashes. Its signatures cover an application transcript. No RPC, key store, production registry, on-chain mint, transaction signature or sale participates. Do not deposit any assets. The current release contracts have no paired custody path. A development deployment still needs to enforce the extended Spore content, one RNA successor, actual wallet locks and the signed disposition on both close paths. The skill records also need durable restore across subsequent channel openings.
+The offline exercise uses known keys and placeholder code hashes. It reviews application signatures and a derived payout without contacting a node.
+
+## CKB development chain
+
+```sh
+./wildbound/play spore-chain
+```
+
+This command also runs the offline tests. Use a local CKB binary in `PATH` or set `CKB_BIN`. The tested version is 0.202.0 with IntegrationTest RPC. It needs Linux, Python 3.11+, Git, Clang with RISC-V support, Rust 1.92.0 for Spore and 1.95.0 for Morph, the `riscv64imac-unknown-none-elf` target for both and their locked dependencies. Set `SPORE_DIR` to the Spore contract repository or put it at `../spore-contract`. Without a checkout, the script fetches the [pinned Spore v3 candidate](https://github.com/a19q3/spore-contract/commit/1e33eed5c26056b4dfba723c2ddb58df4b72e590) into a local build cache.
+
+The test starts a new loopback-only chain and redirects one development genesis award to a publicly known test wallet. It accepts no external endpoint or personal keys. It derives native code Type IDs from the funding input and output positions before compiling the Spore, Cluster and native Mutant lifecycle binaries. It deploys the dedicated [experimental Morph asset contracts](https://github.com/Morph-Channel-Network/Morph/blob/b1a1fe9e815a2ced25f59288d2854d793d602d7b/docs/spore-pair-review.md) independently of the ordinary release profile. Each pair reserves 407 and 350 test CKB for the immutable Spore and RNA respectively. A distinct State Cell carries 800 test CKB, refundable to participant zero. Additional wallet inputs pay fees. These are test parameters.
+
+1. Mint an original Type-bound Spore and its RNA together for each individual. Reserve the initial exit before submitting custody. Enforce the RNA identity and original capacities at admission.
+2. Sign four successive states per pair without mining. Each state binds the application journal head, beneficiary and cumulative work. Replay independently checks the lessons and inherited skills. CKB enforces physical custody, signatures, sequence and the bounded wear history.
+3. Close the Dewgullet pair by mutual consent. Transfer that exact wallet pair in one additional transaction paying the seller 1,000 test CKB including the carried cell capacities. The buyer funds the fee. Only the RNA sequence advances in the sale.
+4. For the Keeper, discard one copy of the journal and publish a stale state. Use the remaining signed package to correct it. Check refusal of a shorter delay and of a correctly encoded but premature transaction. Retire after 24 relative blocks from the correction. No new counterparty signature is obtained on this path.
+5. Rewind the private node once across the sale and once across the correction and retirement. Check that the old confirmations disappear. Replay the same signed bodies and witnesses, applying the challenge delay from the new correction. Stop the node and restart it. Recheck canonical receipts, input links, live owners, seller output and the game journal in fresh processes.
+
+Read `target/orun-evidence/spore/devnet.json` after a successful run. It includes the build revisions, deployment hashes, 13 canonical transactions, 14 refused candidates, three replacement confirmations, the signed asset transactions, both development journals and the post-restart observations. The node directory is removed on exit. The report does not constitute an independent chain archive.
+
+Only disposable assets and synthetic births are supported. Both signers run in the test harness. The application journal is still required to restore learned skills. The production registry, player wallets and Voxygen have no issuance or sale entry point. The paid sale uses an ordinary atomic L1 transaction after the channel exit. No paid channel trade, public deployment or production custody is enabled.

@@ -1,0 +1,465 @@
+"""Disposable, loopback-only Spore v3 and Morph asset settlement exercise."""
+
+import hashlib
+import json
+import os
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "station"))
+from devnet import CKB, SECP, Network, args, check, ckb, hx, port, raw, ready, running
+
+TYPE_ID = hx(bytes(25) + b"TYPE_ID")
+PUB = [
+    "0x031b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+    "0x024d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+]
+TARGET = "riscv64imac-unknown-none-elf"
+FEE = 1_000_000
+SINCE = (1 << 63) | 24
+
+
+def helper(op, **fields):
+    return json.loads(subprocess.check_output(
+        [os.environ["REPLAY"], "--chain"], input=json.dumps(dict(op=op, **fields)),
+        text=True, timeout=15,
+    ))
+
+
+def script(code, arg, mode="type"):
+    return {"hash_type": mode, "code_hash": code, "args": hx(arg)}
+
+
+def script_hash(s):
+    arg = raw(s["args"])
+    mode = {"type": 1, "data1": 2}[s["hash_type"]]
+    return hx(ckb(struct.pack("<4I", len(arg) + 53, 16, 48, 49) + raw(s["code_hash"])
+                  + struct.pack("<BI", mode, len(arg)) + arg))
+
+
+WALLET = [script(SECP, args(pub)) for pub in PUB]
+IMMUTABLE = script(hx(ckb(b"morph spore immutable deployment lock v1")), b"", "data1")
+
+
+def output(amount, owner, ty=None, data="0x"):
+    return {"capacity": hex(amount), "lock": owner, "type": ty}, data
+
+
+def point(tx, index):
+    return {"tx_hash": tx, "index": hex(index)}
+
+
+def packed(p):
+    return raw(p["tx_hash"]) + struct.pack("<I", int(p["index"], 16))
+
+
+def type_id(first, index):
+    return ckb(bytes(8) + packed(first) + struct.pack("<Q", index))
+
+
+def capacity(cell):
+    return int(cell["capacity"], 16)
+
+
+class Rejected(Exception):
+    pass
+
+
+class Chain(Network):
+    def __init__(self, root):
+        self.root = root
+        self.url = f"http://127.0.0.1:{port()}"
+        self.client = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        self.pub = {"fees": PUB[0]}
+        self.committed = []
+        self.rejected = []
+        self.reorgs = []
+
+    def rpc(self, method, *params):
+        body = json.dumps({"id": 1, "jsonrpc": "2.0", "method": method, "params": params}).encode()
+        req = urllib.request.Request(self.url, body, {"Content-Type": "application/json"})
+        with self.client.open(req, timeout=15) as response:
+            result = json.load(response)
+        if result.get("error"):
+            raise Rejected(method + ": " + str(result["error"])[:760])
+        return result["result"]
+
+    def mine(self, count):
+        for _ in range(count):
+            self.rpc("generate_block")
+
+    def cell(self, p):
+        data = self.rpc("get_live_cell", p, True)
+        check(data["status"] == "live", "spent or missing input")
+        return data["cell"]["output"], data["cell"]["data"]["content"]
+
+    def submit(self, label, inputs, outputs, deps=(), witness="0x", since=0, reject=None):
+        coins = [self.cell(p)[0] for p in inputs]
+        groups = [[i for i, c in enumerate(coins) if c["lock"] == w] for w in WALLET]
+        change = sum(map(capacity, coins)) - sum(capacity(o) for o, _ in outputs) - FEE
+        check(change >= 61 * CKB, "fee input exhausted")
+        result = outputs + [output(change, WALLET[0])]
+        tx = {
+            "version": "0x0", "header_deps": [],
+            "inputs": [{"previous_output": p, "since": hex(since if i == 0 else 0)}
+                       for i, p in enumerate(inputs)],
+            "outputs": [o for o, _ in result],
+            "outputs_data": [d for _, d in result],
+            "cell_deps": [self.secp] + [dict(out_point=p, dep_type="code") for p in deps],
+            "witnesses": [witness] + ["0x"] * (len(inputs) - 1),
+        }
+        signed = helper("sign", tx=tx, groups=groups)
+        tx["witnesses"] = signed["witnesses"]
+        try:
+            cycles = self.rpc("estimate_cycles", tx)["cycles"]
+            if reject == "Immature":
+                self.rpc("test_tx_pool_accept", tx, "passthrough")
+        except Rejected as exc:
+            if not reject or reject not in str(exc):
+                raise
+            self.rejected.append({"step": label, "tx": signed["id"], "expected": reject, "error": str(exc)[:460]})
+            print("rejected", label, flush=True)
+            return
+        check(not reject, "invalid candidate accepted: " + label)
+        (self.root / (signed["id"] + ".json")).write_text(json.dumps(tx))
+        self.broadcast(label, tx, signed["id"], cycles)
+        self.coin = point(signed["id"], len(outputs))
+        return [point(signed["id"], i) for i in range(len(outputs))]
+
+    def broadcast(self, label, tx, expected, cycles):
+        tid = self.rpc("send_transaction", tx, "passthrough")
+        check(tid == expected, "transaction ID changed")
+        for _ in range(28):
+            self.mine(1)
+            time.sleep(0.05)
+            info = self.rpc("get_transaction", tid)
+            if info and info["tx_status"]["status"] == "committed":
+                break
+        status = info["tx_status"]
+        check(status["status"] == "committed" and
+              self.rpc("get_block_hash", status["block_number"]) == status["block_hash"],
+              "not canonical: " + label)
+        check(info["transaction"]["witnesses"] == tx["witnesses"], "changed witnesses")
+        for i, pair in enumerate(zip(tx["outputs"], tx["outputs_data"])):
+            check(self.cell(point(tid, i)) == pair, "unexpected committed cell")
+        for spent in (i['previous_output'] for i in tx['inputs']):
+            check(self.rpc("get_live_cell", spent, False)["status"] != "live", "unspent input")
+        self.committed.append({"step": label, "tx": tid, "block": status["block_hash"],
+                               "height": int(status["block_number"], 16), "fee": FEE, "cycles": int(cycles, 16)})
+        print("committed", label, tid, flush=True)
+
+    def recover(self, labels):
+        # IntegrationTest is enabled only on the private, disposable node.
+        check(self.rpc("get_block_hash", "0x0") == self.genesis and
+              self.url.startswith("http://127.0.0.1:") and
+              "dev" in self.rpc("get_blockchain_info")["chain"].lower(), "private chain required")
+        orphaned = self.committed[-len(labels):]
+        check([r["step"] for r in orphaned] == labels, "unexpected rollback scope")
+        del self.committed[-len(labels):]
+        predecessor = self.committed[-1]["block"]
+        self.rpc("truncate", predecessor)
+        check(self.rpc("get_tip_header")["hash"] == predecessor, "rewind failed")
+        for r in orphaned:
+            status = self.rpc("get_transaction", r["tx"])
+            check(not status or status["tx_status"]["status"] != "committed", "old confirmation survived")
+        self.mine(1)
+        for r in orphaned:
+            # Replay only the persisted body and witnesses. No key access.
+            tx = json.loads((self.root / (r["tx"] + ".json")).read_text())
+            for entry in tx["inputs"]:
+                self.cell(entry["previous_output"])
+            if any(i["since"] == hex(SINCE) for i in tx["inputs"]):
+                self.mine(24)
+            cycles = self.rpc("estimate_cycles", tx)["cycles"]
+            self.broadcast(r["step"], tx, r["tx"], cycles)
+            replacement = self.committed[-1]
+            check(replacement["block"] != r["block"], "missing new canonical inclusion")
+            self.reorgs.append({"tx": r["tx"], "old": r["block"], "new": replacement["block"],
+                                "old_height": r["height"], "new_height": replacement["height"],
+                                "witnesses_reused": True})
+
+    def deploy(self):
+        block = self.rpc("get_block_by_number", "0x0")
+        awards, group = block["transactions"][:2]
+        self.secp = dict(out_point=point(group["hash"], 0), dep_type="dep_group")
+        self.coin = next(point(awards["hash"], i) for i, c in enumerate(awards["outputs"])
+                         if c["lock"] == WALLET[0] and capacity(c) > 10**16)
+        roles = ("spore", "cluster", "mutant")
+        ids = [type_id(self.coin, i) for i in range(3)]
+        source = Path(os.environ["SPORE_SOURCE"])
+        plan = self.root / "code.toml"
+        plan.write_text('format = 1\nprofile = "wildbound-devnet"\n[type_ids]\n' + "".join(
+            f'{name} = "{key.hex()}"\n' for name, key in zip(roles, ids)))
+        dest = Path(os.environ["SPORE_TARGET"])
+        env = dict(os.environ, CC_riscv64imac_unknown_none_elf=str(source / "scripts/clang-riscv.sh"),
+                   SPORE_DEPLOYMENT_MANIFEST=str(plan), CARGO_TARGET_DIR=str(dest))
+        subprocess.run(["cargo", "build", "-q", "--locked", "--release", "--target", TARGET,
+                        "-p", "spore", "-p", "spore_extension_rust", "-p", "cluster"],
+                       cwd=source, env=env, check=True, timeout=240)
+        def code(name, ty=None):
+            buf = Path(name).read_bytes()
+            return output((len(buf) + 128) * CKB, IMMUTABLE, ty, hx(buf))
+
+        native = [code(dest / TARGET / "release" / name, script(TYPE_ID, key))
+                  for name, key in zip(("spore", "cluster", "spore_extension_rust"), ids)]
+        self.spore, _, self.mutant = [script_hash(c["type"]) for c, _ in native]
+        self.deps = self.submit("native_spore_v3", [self.coin], native)
+        self.deps.pop(1)
+        directory = Path(os.environ["PAIR_CONTRACTS"])
+        contracts = [code(directory / ("morph-" + name))
+                     for name in ("rna-state-type", "spore-state-lock", "spore-vault-lock")]
+        self.rna, self.state_lock, self.vault = [hx(ckb(raw(buf))) for _, buf in contracts]
+        self.deps += self.submit("morph_pair", [self.coin], contracts)
+        self.rule_id = type_id(self.coin, 0)
+        rule = code(directory / "morph-spore-rna-mutant", script(self.mutant, self.rule_id))
+        self.deps += self.submit("returning_mutant", [self.coin], [rule], [self.deps[1]])
+        policy = (b"MORPHRP!" + raw(self.spore) + ckb(raw(native[0][1]))
+                  + raw(self.mutant) + ckb(raw(native[2][1])) + self.rule_id
+                  + ckb(raw(rule[1])) + raw(TYPE_ID) + raw(self.state_lock) + raw(self.vault))
+        self.policy = hx(ckb(policy))
+        self.deps += self.submit("pair_policy", [self.coin], [output(400 * CKB, IMMUTABLE, data=hx(policy))])
+        executable_hashes = {
+            role: hx(ckb(raw(buf))) for role, (_, buf) in zip(
+                ("spore", "cluster", "lifecycle", "rna", "state", "vault", "rule"),
+                [*native, *contracts, rule])
+        }
+        self.code = {"elf": executable_hashes, "spore": self.spore, "mutant": self.mutant, "rna": self.rna, "state": self.state_lock,
+                     "vault": self.vault, "policy": self.policy, "rule": hx(self.rule_id), "dependencies": self.deps}
+
+    def mint(self, kind):
+        prepared = helper("prepare", kind=kind, rule_id=hx(self.rule_id), policy=self.policy)
+        spore = script(self.spore, type_id(self.coin, 0))
+        rna = script(self.rna, raw(script_hash(spore)) + raw(self.policy), "data1")
+        native = output(407 * CKB, WALLET[0], spore, prepared["native"])
+        checkpoint = output(350 * CKB, WALLET[0], rna, prepared["genesis"])
+        self.submit(kind + "_missing_rna", [self.coin], [native], self.deps, reject="ValidationFailure")
+        issued = self.submit(kind + "_mint", [self.coin], [native, checkpoint], self.deps)
+        return prepared, issued, spore, rna
+
+    def exercise(self, kind, cooperative):
+        prepared, issued, spore, rna = self.mint(kind)
+        origin = prepared["native"]
+        anchor = type_id(self.coin, 0)
+        state_type = script(TYPE_ID, anchor)
+        state_id = script_hash(state_type)
+        lock = script(self.state_lock, raw(state_id), "data1")
+        vault_args = (b"MORPHMV!" + struct.pack("<HH", 2, 0) + anchor + struct.pack("<Q", SINCE)
+                      + raw(state_id) + raw(script_hash(lock)))
+        vault = script(self.vault, vault_args, "data1")
+        opening = helper("open", kind=kind, network=self.genesis, native=origin, state=state_id,
+                         spore=script_hash(spore), rna=script_hash(rna), vault=script_hash(vault))
+        config = opening["config"]
+
+        def state(body="0x"):
+            return output(800 * CKB, lock, state_type, config + body[2:])
+
+        def pair(owner, checkpoint):
+            return [output(407 * CKB, owner, spore, origin), output(350 * CKB, owner, rna, checkpoint)]
+
+        # Both parties retain the initial exit before signing funding.
+        for i in range(2):
+            (self.root / f"{kind}-{i}.json").write_text(json.dumps(opening))
+        holding = pair(vault, opening["frozen"])
+        self.submit(kind + "_invalid_freeze", [self.coin, *issued],
+                    [state(), *pair(vault, prepared["genesis"])], self.deps, reject="ValidationFailure")
+        funded = self.submit(kind + "_enter", [self.coin, *issued], [state(), *holding], self.deps)
+        current = funded[0]
+        tip = self.rpc("get_tip_header")["hash"]
+        history = helper("updates", kind=kind, native=origin, config=config)
+        check(history[-1]["progress"]["beneficiary"] == 1 and history[-1]["progress"]["completed"] == 1,
+              "handover or inherited work failed")
+        for i in range(2):
+            path = self.root / f"{kind}-{i}.json"
+            path.write_text(json.dumps({**opening, "updates": history}))
+        check(self.rpc("get_tip_header")["hash"] == tip, "unexpected mining during work")
+        latest = history[-1]
+        proof = {"mode": "cooperative" if cooperative else "challenge", "id": state_id}
+        if not cooperative:
+            # No further counterparty signatures. Use only the surviving copy.
+            (self.root / f"{kind}-1.json").unlink()
+            recovered = json.loads((self.root / f"{kind}-0.json").read_text())
+            stale, latest = recovered["updates"][1], recovered["updates"][-1]
+            current, = self.submit(kind + "_publish_old", [current, self.coin], [state(stale["body"])],
+                                   self.deps, stale["witness"])
+            proof["old"] = current
+            self.submit(kind + "_bad_signature", [current, self.coin], [state(latest["body"])],
+                        self.deps, stale["witness"], reject="ValidationFailure")
+            current, = self.submit(kind + "_supersede", [current, self.coin], [state(latest["body"])],
+                                   self.deps, latest["witness"])
+            proof["correction"] = current
+            self.submit(kind + "_regress", [current, self.coin], [state(stale["body"])],
+                        self.deps, stale["witness"], reject="ValidationFailure")
+        for p, expected in zip(funded[1:], holding):
+            check(self.cell(p) == expected, "custody changed during updates")
+        close = helper("exit", config=config, body=latest["body"], witness=latest["witness"],
+                       outpoint=hx(packed(current)), cooperate=cooperative)
+        check(close["beneficiary"] == 1, "wrong recipient")
+        checkpoint = close["checkpoint"]
+        refund = output(800 * CKB, WALLET[0])
+        paid = [refund, *pair(WALLET[1], checkpoint)]
+        consumed = [current, *funded[1:], self.coin]
+        since = 0 if cooperative else SINCE
+        if not cooperative:
+            self.submit(kind + "_early", consumed, paid, self.deps, close["witness"],
+                        SINCE - 1, reject="ValidationFailure")
+            self.submit(kind + "_not_mature", consumed, paid, self.deps, close["witness"],
+                        SINCE, reject="Immature")
+            self.mine(24)
+        self.submit(kind + "_wrong_holder", consumed, [refund, *pair(WALLET[0], checkpoint)],
+                    self.deps, close["witness"], since, reject="ValidationFailure")
+        wrong = bytearray(raw(checkpoint))
+        wrong[-1] ^= 1
+        self.submit(kind + "_wrong_lineage", consumed, [refund, *pair(WALLET[1], hx(wrong))],
+                    self.deps, close["witness"], since, reject="ValidationFailure")
+        out = self.submit(kind + "_retire", consumed, paid, self.deps, close["witness"], since)
+        if not cooperative:
+            self.recover([kind + "_supersede", kind + "_retire"])
+        raw_state = raw(self.cell(out[2])[1])
+        seq, revision, stamina = struct.unpack_from("<QQH", raw_state, 4)
+        check(seq == 2 and revision == 3 and stamina == latest["progress"]["remaining"] and
+              raw_state[2] == 0 and raw_state[64:] == raw(close["commitment"]),
+              "settled progression mismatch")
+        sale = None
+        if cooperative:
+            # One atomic wallet transaction. The new owner supplies fresh test CKB,
+            # the exiting owner signs both existing assets, and only the RNA
+            # sequence advances. Price includes the capacity carried by the pair.
+            price = 1_000 * CKB
+            moved = bytearray(raw_state)
+            struct.pack_into("<Q", moved, 4, seq + 1)
+            successor = pair(WALLET[0], hx(moved))
+            transfer = [*out[1:], self.coin]
+            seller = output(price, WALLET[1])
+            self.submit(kind + "_skip_sequence", transfer, [*pair(WALLET[0], checkpoint), seller],
+                        self.deps, reject="ValidationFailure")
+            self.submit(kind + "_split", transfer,
+                        [successor[0], pair(WALLET[1], hx(moved))[1], seller],
+                        self.deps, reject="ValidationFailure")
+            buyer_capacity = capacity(self.cell(self.coin)[0])
+            acquired = self.submit(kind + "_purchase", transfer, [*successor, seller], self.deps)
+            self.recover([kind + "_purchase"])
+            check(self.cell(acquired[2]) == seller and
+                  capacity(self.cell(self.coin)[0]) == buyer_capacity - price - FEE,
+                  "consideration did not settle")
+            sale = {"pair": acquired[:2], "seller_payment": acquired[2], "buyer": WALLET[0],
+                    "seller": WALLET[1], "shannons": price, "fee": FEE, "checkpoint": hx(moved)}
+        return {"kind": kind, "birth": prepared["birth"], "identity": prepared["identity"],
+                "spore": spore, "rna": rna, "issued": issued, "funded": funded,
+                "package": opening, "updates": history, "proof": proof,
+                "exit": close, "returned": out[1:], "recipient": WALLET[1], "sale": sale}
+
+    def audit(self, report):
+        check(self.rpc("get_block_hash", "0x0") == report["genesis"], "wrong genesis")
+        txs = {}
+        for row in report["transactions"]:
+            receipt = self.rpc("get_transaction", row["tx"])
+            status = receipt["tx_status"]
+            check(status["status"] == "committed" and status["block_hash"] == row["block"]
+                  and self.rpc("get_block_hash", hex(row["height"])) == row["block"],
+                  "noncanonical receipt")
+            tx = receipt["transaction"]
+            original = json.loads((self.root / (row["tx"] + ".json")).read_text())
+            check(tx["hash"] == row["tx"] and all(tx[k] == v for k, v in original.items()),
+                  "canonical transaction differs from signed journal")
+            txs[row["tx"]] = tx
+            if row["step"].startswith(("keeper_", "dewgullet_")):
+                row["signed_transaction"] = original
+
+        def history(p):
+            tx = txs[p["tx_hash"]]
+            i = int(p["index"], 16)
+            return tx["outputs"][i], tx["outputs_data"][i]
+
+        reviewed = []
+        for asset in report["assets"]:
+            mint, funded, returned = (asset[k] for k in ("issued", "funded", "returned"))
+            spore, rna = asset["spore"], asset["rna"]
+            state = history(funded[0])
+            check(script_hash(state[0]["type"]) == asset["proof"]["id"]
+                  and state[1] == asset["package"]["config"], "funding mismatch")
+            native = history(mint[0])[1]
+            asset_type = script_hash(spore)
+            rna_type = script_hash(rna)
+            check(raw(rna["args"]) == raw(asset_type) + raw(report["contracts"]["policy"]),
+                  "changed RNA binding")
+            check(history(funded[2])[1] == asset["package"]["frozen"], "unexpected frozen RNA")
+            close = txs[returned[0]["tx_hash"]]
+            spent = [v["previous_output"] for v in close["inputs"]]
+            authority = asset["proof"].get("correction", funded[0])
+            check(spent[:3] == [authority, *funded[1:]] and close["witnesses"][0] == asset["exit"]["witness"]
+                  and close["outputs"][0] == output(800 * CKB, WALLET[0])[0], "incorrect retirement")
+            if "correction" in asset["proof"]:
+                old = asset["proof"]["old"]
+                for state_cell, prior, update in ((old, funded[0], asset["updates"][1]),
+                                                  (authority, old, asset["updates"][-1])):
+                    tx = txs[state_cell["tx_hash"]]
+                    check(tx["inputs"][0]["previous_output"] == prior
+                          and tx["witnesses"][0] == update["witness"]
+                          and history(state_cell) == (state[0], state[1] + update["body"][2:]),
+                          "incorrect supersession")
+                heights = {r["tx"]: r["height"] for r in report["transactions"]}
+                check(heights[returned[0]["tx_hash"]] - heights[authority["tx_hash"]] >= 24
+                      and int(close["inputs"][0]["since"], 16) == SINCE, "premature challenge exit")
+            verified = helper("audit", asset=asset, genesis=report["genesis"], spore=asset_type,
+                              rna=rna_type, native=native, outpoint=hx(packed(authority)))
+            check(verified["recipient_lock"] == script_hash(WALLET[1])
+                  and history(returned[1]) == output(350 * CKB, WALLET[1], rna, asset["exit"]["checkpoint"]),
+                  "incorrect RNA outcome")
+            live, owner = returned, WALLET[1]
+            sale = asset["sale"]
+            if sale:
+                live, owner = sale["pair"], WALLET[0]
+                purchase = txs[live[0]["tx_hash"]]
+                keys = [v["previous_output"] for v in purchase["inputs"]]
+                check(keys[:2] == returned and sale["seller_payment"] == point(live[0]["tx_hash"], 2)
+                      and history(sale["seller_payment"]) == output(1_000 * CKB, WALLET[1])
+                      and capacity(history(keys[2])[0]) - capacity(purchase["outputs"][3]) == 1_000 * CKB + FEE,
+                      "missing consideration")
+                after = raw(history(live[1])[1])
+                before = raw(asset["exit"]["checkpoint"])
+                check(after[:4] == before[:4] and after[12:] == before[12:]
+                      and int.from_bytes(after[4:12], "little") == 3, "changed sale progression")
+            for p in (mint[0], funded[1], returned[0], live[0]):
+                cell, data = history(p)
+                check(cell["type"] == spore and data == native and capacity(cell) == 407 * CKB,
+                      "Spore identity changed")
+            check(self.cell(live[0]) == output(407 * CKB, owner, spore, native)
+                  and self.cell(live[1]) == output(350 * CKB, owner, rna, history(live[1])[1]),
+                  "wrong live owner")
+            reviewed.append(dict(verified, kind=asset["kind"], current=live, current_lock=script_hash(owner)))
+        return reviewed
+
+
+def main():
+    with tempfile.TemporaryDirectory(prefix=".pair-", dir=Path.home()) as tmp:
+        n = Chain(Path(tmp))
+        with n.start():
+            assets = [n.exercise("dewgullet", True), n.exercise("keeper", False)]
+            evidence = {"schema": "wildbound.spore.devnet.v1", "network": "dev", "genesis": n.genesis,
+                        "contracts": n.code, "assets": assets, "transactions": n.committed,
+                        "rejected": n.rejected, "reorgs": n.reorgs, "tip": n.rpc("get_tip_header")["hash"]}
+            print("verified", len(n.committed), "transactions and", len(n.rejected), "rejections")
+            check(len(n.committed) == 13 and len(n.rejected) == 14 and len(n.reorgs) == 3,
+                  "incomplete receipt set")
+            evidence.update(node_sha256=hashlib.sha256(Path(os.environ["CKB_BIN"]).read_bytes()).hexdigest(),
+                            morph=os.environ["PAIR_REV"], spore_source=os.environ["SPORE_REV"],
+                            node=subprocess.check_output([os.environ["CKB_BIN"], "--version"], text=True).strip())
+            saved = n.root / "pending.json"
+            saved.write_text(json.dumps(evidence))
+        # Restart the real node and re-read from the journal, without broadcasting.
+        with running([os.environ["CKB_BIN"], "-C", n.root / "node", "run"], n.root / "restart.log") as proc:
+            ready(proc, lambda: n.rpc("get_tip_header"))
+            restored = json.loads(saved.read_text())
+            restored["after_restart"] = n.audit(restored)
+            check(n.rpc("get_tip_header")["hash"] == restored["tip"], "unexpected resubmission")
+            Path(os.environ["PAIR_REPORT"]).write_text(json.dumps(restored, indent=2) + "\n")
+            print("replayed both asset histories after CKB restart")
+
+
+if __name__ == "__main__":
+    main()
