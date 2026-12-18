@@ -1,6 +1,7 @@
 //! Nell's card is a reading of existing evidence. It never advances the room,
 //! grants a companion or makes an interaction depend on reading a page.
 pub mod rinse;
+pub mod vane;
 use super::{
     Client, Uuid, Vec3,
     field::{Page, Sign},
@@ -17,6 +18,8 @@ use tempfile::NamedTempFile;
 pub(super) struct Margin {
     #[serde(default)]
     wax: BTreeMap<Uuid, Rubbing>,
+    #[serde(default)]
+    vanes: std::collections::BTreeSet<Uuid>,
     #[serde(skip)]
     attempt: Option<rinse::Attempt>,
     #[serde(skip)]
@@ -68,6 +71,7 @@ pub enum Pencil {
     Heard,
     Quiet(bool),
     TurnLead,
+    FitVane,
     Pin(Option<Trail>),
     LongRinse(bool),
 }
@@ -469,6 +473,7 @@ impl Client {
                             .is_some_and(|(who, _)| who == *id)
                     })
             },
+            Pencil::FitVane => self.orun_pulse().is_some_and(pump::Pulse::can_fit_vane),
             Pencil::Heard => self.nell(0).is_some_and(|c| c.answered),
             Pencil::Pin(_) | Pencil::LongRinse(_) => self.nell(0).is_some(),
             Pencil::Quiet(_) => true,
@@ -501,6 +506,11 @@ impl Client {
                 Pencil::TurnLead => {
                     if let Some(stamp) = stamp {
                         j.margin.turn(stamp);
+                    }
+                },
+                Pencil::FitVane => {
+                    if let Some(key) = key {
+                        j.margin.vanes.insert(key);
                     }
                 },
                 Pencil::Heard => j.margin.heard = true,
@@ -631,11 +641,14 @@ mod tests {
         let mut m = Margin::load(&path);
         let who = Uuid::new_v4();
         m.names.insert(who, "Pip".into());
+        m.vanes.insert(who);
         m.heard = true;
         m.save(&path).unwrap();
         let read = Margin::load(&path);
         assert_eq!(read.names[&who], "Pip");
         assert!(read.heard);
+        assert!(read.vanes.contains(&who));
+        assert!(!read.vanes.contains(&Uuid::new_v4()));
         assert!(!Margin::load(&dir.path().join("orun-home-b.pending")).heard);
         fs::write(path.with_extension("nell.json"), "broken").unwrap();
         assert!(Margin::load(&path).save(&path).is_err());

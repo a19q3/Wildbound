@@ -70,20 +70,8 @@ impl VoyageCard {
         if chalk && !delta && !loading {
             return None;
         }
-        let opens = trip.map_or_else(|| chart.window(now).1, |t| t.opens);
-        let close = opens + voyage::CONTACT;
-        let packet = close + voyage::PACKET;
-        let (clock, until) = if now < opens {
-            ("orun-sail-soon", opens)
-        } else if now < close - voyage::WARNING {
-            ("orun-sail-open", close)
-        } else if now < close {
-            ("orun-sail-last", close)
-        } else if now < packet {
-            ("orun-sail-gap", packet)
-        } else {
-            ("orun-sail-packet", now)
-        };
+        let contact = super::nell::vane::Contact::from_chart(chart, now);
+        let (opens, close, packet) = (contact.opens, contact.closes, contact.packet);
         let mut card = Self {
             title: if trip.is_some_and(|t| t.destination() == Port::Mordane) {
                 "orun-kiln-title"
@@ -92,16 +80,10 @@ impl VoyageCard {
             } else { "orun-sail-chart" },
             beat: furnace::beat(now),
             away,
-            clock,
-            warning: now >= close - voyage::WARNING && now < packet,
-            seconds: seconds(until - now),
-            next: seconds(
-                if now < close {
-                    opens + voyage::INTERVAL
-                } else {
-                    chart.window(now).1
-                } - now,
-            ),
+            clock: contact.label,
+            warning: contact.warning,
+            seconds: contact.seconds,
+            next: contact.next,
             flow: seconds(chart.latch_until.unwrap_or(now) - now),
             trail: 0,
             packed: trip.map_or(0, |t| t.crew.iter().filter(|s| s.kit.is_some()).count()),

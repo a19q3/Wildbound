@@ -225,6 +225,7 @@ pub struct Diary<'a> {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum FieldView {
     Species,
+    Compass(client::orun::nell::vane::Trace),
     Expedition,
     Catchment,
     Nell,
@@ -339,6 +340,7 @@ pub enum Event {
     Paw(usize),
     Mark(client::orun::nell::Pencil),
     Listen,
+    TrackVane(bool),
     Track(Option<client::orun::field::Page>),
     SelectExpBar(Option<SkillGroupKind>),
 }

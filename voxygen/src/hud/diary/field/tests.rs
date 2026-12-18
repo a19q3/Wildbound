@@ -36,7 +36,7 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
         use common_net::msg::orun::voyage::{
             self, Branch, Chart, Passage, Port, Site, Sounding, Walk, Yield,
         };
-        for (i, current) in PAGES.into_iter().chain([Page::Pleatwing; 24]).enumerate() {
+        for (i, current) in PAGES.into_iter().chain([Page::Pleatwing; 32]).enumerate() {
             let mode = i.saturating_sub(PAGES.len() - 1);
             let encounter = [1, 1, 3, 4, 4, 5][mode.min(5)];
             let mut chart = Chart::default();
@@ -97,7 +97,7 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
                     assert_eq!(chart.walk(), Walk::Bridged);
                 }
             }
-            if mode >= 15 {
+            if (15..=16).contains(&mode) || mode == 31 {
                 use voyage::furnace::{self, Choice, Finish, Strike};
                 let keeper = "b8de736e-545b-4501-9471-ee7e8a9aac12".parse().unwrap();
                 chart.port = Port::Mordane;
@@ -112,6 +112,10 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
                     }),
                 });
                 chart.tools.collar = true;
+            }
+            if (28..=30).contains(&mode) {
+                chart.first=Some(100_000);
+                chart.first_landing=Some(1);
             }
             let portrait = crate::scene::field_portrait(current);
             let mut ink = 0;
@@ -131,8 +135,36 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
                 font,
                 current,
                 notes: &notes,
-                home: true,
-                nell: (mode >= 17).then(|| {
+                home: mode != 31,
+                compass: (mode >= 25).then(|| {
+                    use client::orun::{nell::vane::Trace, pump::{Pulse, survey::{Survey, Wake, WATCH}}};
+                    let trace=match mode {
+                        28 => Trace::Ring, 29 => Trace::Wake, 30 => Trace::LastWatch, _ => Trace::Nell,
+                    };
+                    let mut p=Pulse {
+                        ms: if mode==31 { 1_215_000 } else { WATCH + 61_000 },
+                        sight: (mode>=26 && mode!=27).then_some(93),
+                        notes: i32::from(mode>=28),
+                        irrigated:mode>=28,
+                        survey:Survey {
+                            sight_ms: (mode>=28).then_some(17_000),
+                            wake: (mode>=27).then_some(Wake { ms:810_000, revision:98,
+                                from:Port::Pelagos,encounter:1 }),
+                            ..Default::default()
+                        },
+                        ..Default::default()
+                    };
+                    if mode==26 { p.notes=1; }
+                    compass::Page {
+                        pinned:mode==30,fitted:mode>=28,trace,chart:&chart,pulse:(mode!=32).then_some(p),
+                        position: Some(if mode == 31 {
+                            Port::Mordane.berth()
+                        } else {
+                            common::orun::feet(common::orun::SITES[0].1)
+                        }),
+                    }
+                }),
+                nell: (17..=24).contains(&mode).then(|| {
                     use client::orun::nell::{
                         Card, Ink, Stop,
                         rinse::{Print, Rubbing, Trail},
@@ -347,7 +379,7 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
                 }
             }
             drop(stream);
-            assert!(labels >= 20);
+            assert!(labels >= 20, "{locale} {mode} {labels}");
             if locale == "en"
                 && let Some(dir) = std::env::var_os("ORUN_FIELD_DIR")
             {
@@ -359,7 +391,7 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
             if mode > 0 {
                 if let Some(dir) = std::env::var_os("ORUN_FIELD_DIR") {
                     image
-                        .save(std::path::Path::new(&dir).join(format!("{}-{mode}-{locale}.png", if mode>=17 {"nell"} else if (6..=14).contains(&mode) { "watch" } else { "log" })))
+                        .save(std::path::Path::new(&dir).join(format!("{}-{mode}-{locale}.png", if mode>=25 {"vane"} else if mode>=17 {"nell"} else if (6..=14).contains(&mode) { "watch" } else { "log" })))
                         .unwrap();
                 }
             }
@@ -371,6 +403,27 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
                     draw(&mut ui)
                 };
                 use client::orun::nell::Pencil;
+                if mode >= 25 {
+                    use client::orun::nell::vane::Trace;
+                    let press = click(606.,440.);
+                    match mode {
+                        26|27 => assert!(matches!(press,Some(Event::Mark(Pencil::FitVane)))),
+                        28 => assert!(matches!(press,Some(Event::View(FieldView::Compass(Trace::Wake))))),
+                        29 => assert!(matches!(press,Some(Event::View(FieldView::Compass(Trace::LastWatch))))),
+                        30 => assert!(matches!(press,Some(Event::View(FieldView::Compass(Trace::Nell))))),
+                        31 => assert!(matches!(press,Some(Event::View(FieldView::Compass(Trace::Ring))))),
+                        _ => assert!(press.is_none()),
+                    }
+                    if mode!=32 {
+                        assert!(matches!(click(997.,762.),Some(Event::View(FieldView::Expedition))));
+                        if mode >= 28 {
+                            assert!(matches!(click(643.,762.),Some(Event::TrackVane(on)) if on==(mode!=30)));
+                        } else {
+                            assert!(matches!(click(643.,762.),Some(Event::View(FieldView::Catchment))));
+                        }
+                    }
+                    continue;
+                }
                 assert!(
                     matches!(click(1030., 53.),Some(Event::View(view)) if view == if mode<21 {FieldView::Rubbing} else {FieldView::Nell})
                 );
@@ -449,6 +502,7 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
                     click(950., 734.),
                     Some(Event::Inspect(Page::Pleatwing, 1))
                 ));
+                assert!(matches!(click(376.,63.),Some(Event::View(FieldView::Compass(_)))));
                 assert!(matches!(click(106., 762.), Some(Event::View(FieldView::Nell))));
                 assert!(matches!(click(224., 762.), Some(Event::View(FieldView::Expedition))));
                 assert!(matches!(click(332., 762.), Some(Event::View(FieldView::Catchment))));

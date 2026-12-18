@@ -185,7 +185,7 @@ impl Log<'_> {
         line(
             52.,
             54.,
-            390.,
+            246.,
             23,
             JADE,
             &format!("{}     {found} / 12", lang.get_msg("orun-field")),
@@ -375,7 +375,7 @@ impl Log<'_> {
             Text::new(s).w(w).font_id(font).font_size(size).color(color)
                 .top_left_with_margins_on(root,y,x).set(words.next().unwrap(),ui);
         };
-        line(52.,54.,390.,23,JADE,&format!("{}     {found} / 12", lang.get_msg("orun-field")));
+        line(52.,54.,246.,23,JADE,&format!("{}     {found} / 12", lang.get_msg("orun-field")));
         line(510.,47.,606.,18,RUST,&format!("{}    /    M{contact}", lang.get_msg("orun-kiln-title")));
         line(510.,78.,622.,28,INK,&lang.get_msg("orun-kiln-caves"));
         for (x,key) in [(539.,"orun-kiln-west"),(760.,"orun-kiln-middle"),(986.,"orun-kiln-east")] {

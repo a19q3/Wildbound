@@ -63,7 +63,7 @@ impl Page<'_> {
             0,
             52.,
             54.,
-            390.,
+            246.,
             23,
             JADE,
             &format!("{}     {found} / 12", lang.get_msg("orun-field")),

@@ -10,11 +10,13 @@ use vek::Vec3;
 
 pub(in crate::hud) mod catchment;
 mod expedition;
+pub(in crate::hud) mod compass;
 pub(in crate::hud) mod nell;
 
 // Keep the two faces on distinct widget IDs. Conrod retains widget types
 // as the keeper moves between the repair slip and the original inventory.
-pub(super) const WIDGETS: usize = 137 + 70 + 61;
+const COMPASS: usize = 137 + 70 + 61;
+pub(super) const WIDGETS: usize = COMPASS + 40;
 const INK: Color = Color::Rgba(0.11, 0.19, 0.19, 1.);
 const JADE: Color = Color::Rgba(0.06, 0.34, 0.30, 1.);
 const RUST: Color = Color::Rgba(0.57, 0.23, 0.11, 1.);
@@ -77,6 +79,17 @@ pub(super) fn draw(ui: &mut UiCell<'_>, root: Id, ids: &[Id], diary: Diary<'_>) 
         portrait: diary.field_look,
         font: diary.fonts.cyri.conrod_id,
         notes: diary.client.field_notes(),
+        compass: match diary.show.diary_fields.view {
+            FieldView::Compass(trace) => Some(compass::Page {
+                trace,
+                chart: diary.client.expedition_chart(),
+                pulse: diary.client.orun_pulse(),
+                position: diary.client.position(),
+                fitted: diary.client.sighting_vane(),
+                pinned: diary.show.vane_pin,
+            }),
+            _ => None,
+        },
         nell: matches!(diary.show.diary_fields.view, FieldView::Nell | FieldView::Rubbing | FieldView::DryCopy).then(||
             diary.client.nell(diary.show.diary_fields.paw).map(|card|nell::Page {
                 card, paw: diary.show.diary_fields.paw, view: diary.show.diary_fields.view,
@@ -113,6 +126,7 @@ struct Sheet<'a> {
     home: bool,
     catchment: Option<catchment::Reading>,
     expedition: Option<expedition::Log<'a>>,
+    compass: Option<compass::Page<'a>>,
     delta: Option<Vec3<f32>>,
     current: Page,
     entry: usize,
@@ -127,6 +141,7 @@ impl Sheet<'_> {
             ref nell,
             home,
             ref expedition,
+            ref compass,
             ref catchment,
             font,
             notes,
@@ -188,7 +203,7 @@ impl Sheet<'_> {
                 105. + 53. * i as f64,
                 394.,
                 &row,
-                nell.is_none() && expedition.is_none() && catchment.is_none() && p == current,
+                compass.is_none() && nell.is_none() && expedition.is_none() && catchment.is_none() && p == current,
                 checked,
             ) {
                 out = Some(Event::Inspect(p, 0));
@@ -205,8 +220,14 @@ impl Sheet<'_> {
         if button(ui, id(), if home {318.} else {250.}, 744., if home {124.} else {192.}, &title, catchment.is_some(), true) {
             out = Some(Event::View(FieldView::Catchment));
         }
+        if button(ui, ids[COMPASS], 304., 39., 138., &lang.get_msg("orun-vane-tab"), compass.is_some(), true) {
+            out = Some(Event::View(FieldView::Compass(Default::default())));
+        }
+        if let Some(page) = compass {
+            return page.paint(ui, root, &ids[COMPASS+1..], lang, font, found).or(out);
+        }
         if let Some(page) = nell {
-            return page.paint(ui,root,&ids[137..],lang,font,found).or(out);
+            return page.paint(ui,root,&ids[137..COMPASS],lang,font,found).or(out);
         }
         if let Some(reading) = catchment {
             reading.paint(ui, root, &ids[104..136], lang, font, found);
@@ -257,7 +278,7 @@ impl Sheet<'_> {
         line(
             52.,
             54.,
-            390.,
+            246.,
             23,
             JADE,
             &format!("{}     {found} / 12", lang.get_msg("orun-field")),

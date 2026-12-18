@@ -289,12 +289,25 @@ mod tests {
             tx.commit()?;
             db.close(3)?;
             drop(db);
-            let (db, s) = Ledger::open(&dsn, &profile, host)?;
+            let (mut db, s) = Ledger::open(&dsn, &profile, host)?;
             assert_eq!(s.jug.watered, 0);
             assert_eq!(db.pump.sight, mark);
             assert_eq!(db.pump.survey, survey);
             assert!(db.pump.can_fit_vane());
             assert!(db.pump.answered());
+
+            // A pre-compass save has the original edit but neither timestamp.
+            let mut tx = db.db.transaction()?;
+            tx.execute(
+                "UPDATE orun_rooms SET sight_ms=NULL,answer_ms=NULL WHERE campaign=$1",
+                &[&db.id],
+            )?;
+            let legacy = load(&mut tx, &db.id)?;
+            assert_eq!(legacy.sight, mark);
+            assert_eq!(legacy.survey.observer, Some(host));
+            assert_eq!((legacy.survey.sight_ms, legacy.survey.answer_ms), (None, None));
+            assert!(legacy.answered() && legacy.can_fit_vane());
+            tx.rollback()?;
         }
         Ok(())
     }

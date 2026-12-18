@@ -914,6 +914,7 @@ pub struct Show {
     diary_fields: diary::DiaryShow,
     field_guide: bool,
     watch_hint: bool,
+    vane_pin: bool,
     nell_hint: Option<diary::FieldView>,
     tracked: Option<client::orun::field::Page>,
     crafting_fields: crafting::CraftingShow,
@@ -955,6 +956,7 @@ impl Show {
             diary_fields: diary::DiaryShow::default(),
             field_guide: false,
             watch_hint: false,
+            vane_pin: false,
             nell_hint: None,
             tracked: None,
             crafting_fields: crafting::CraftingShow::default(),
@@ -1659,6 +1661,16 @@ impl Hud {
                     && let Some(direction) = client.field_bearing(page)
                 {
                     diary::field::pin(ui_widgets, &self.ids, &self.fonts, i18n, page, direction);
+                } else if self.show.vane_pin && !self.show.diary && !self.show.map && !self.show.bag
+                    && self.chalk.is_none() && client.sighting_vane()
+                    && let Some(pulse) = client.orun_pulse()
+                    && (client.expedition_chart().port != common_net::msg::orun::voyage::Port::Orun
+                        || pulse.watch.current.is_none())
+                    && let Some(pos) = client.position()
+                {
+                    self.show.nell_hint = Some(diary::FieldView::Compass(Default::default()));
+                    diary::field::compass::pin(ui_widgets, &self.ids, &self.fonts, i18n,
+                        client.expedition_chart(), pulse.ms, pos);
                 } else if self.show.field_guide && !self.show.diary && !self.show.map && !self.show.bag
                     && self.show.tracked.is_none() && self.chalk.is_none()
                     && client.expedition_chart().port == common_net::msg::orun::voyage::Port::Orun
@@ -4408,6 +4420,7 @@ impl Hud {
                         diary::Event::Mark(mark) => {
                             if matches!(mark, client::orun::nell::Pencil::Pin(Some(_))) {
                                 self.show.tracked = None;
+                                self.show.vane_pin = false;
                             }
                             self.show.diary_fields.draft = None;
                             events.push(Event::Nell(mark));
@@ -4425,7 +4438,14 @@ impl Hud {
                             self.show.diary_fields.selected = page;
                             self.show.diary_fields.entry = index;
                         },
-                        diary::Event::Track(page) => self.show.tracked = page,
+                        diary::Event::Track(page) => {
+                            self.show.vane_pin = false;
+                            self.show.tracked = page;
+                        },
+                        diary::Event::TrackVane(track) => {
+                            self.show.vane_pin = track;
+                            if track { self.show.tracked = None; }
+                        },
                         diary::Event::ChangeSection(section) => {
                             self.show.diary_fields.section = section;
                         },

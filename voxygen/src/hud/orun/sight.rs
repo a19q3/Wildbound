@@ -56,7 +56,8 @@ fn engraving(p: Pulse, dx: f32, motion: bool, [x, y]: Point) -> [Shapes; 5] {
     };
     let roof = x - 96. - shift;
     let old = x + 44.;
-    let coast = old + if p.sight.is_some() { f64::from(pump::survey::marks(p.ms)) * 0.014 } else { -shift };
+    let bearing = |ms| old + f64::from(pump::survey::marks(ms)) * 0.014;
+    let coast = if p.sight.is_some() { bearing(p.ms) } else { old - shift };
     let phase = (p.ms % (3 * BEAT_MS)) as f64 / BEAT_MS as f64;
     let open = if !p.answered() {
         0.
@@ -77,6 +78,14 @@ fn engraving(p: Pulse, dx: f32, motion: bool, [x, y]: Point) -> [Shapes; 5] {
             y + 17.,
         ]]));
         quad(&mut brass, tick - 1., y - 22., 2., 5.);
+    }
+    // Keep the witness mark on the rim, clear of the moving eye.
+    if let Some(ms) = p.survey.sight_ms {
+        let mark = bearing(ms);
+        for dy in [-23., -17., -11.] {
+            quad(&mut brass, mark - 1., y + dy, 2., 3.5);
+        }
+        brass.push(Triangle([[mark - 4., y + 25.], [mark + 4., y + 25.], [mark, y + 18.]]));
     }
     quad(&mut ink, roof - 15., y - 9., 30., 11.);
     ink.push(Triangle([[roof - 22., y + 1.], [roof + 22., y + 1.], [
@@ -214,22 +223,27 @@ fn plate(
     } else {
         "orun-ring-title"
     };
-    let detail = if p.answered() {
-        "orun-ring-passage"
+    let teeth = |ms| format!("{:.1}", f64::from(pump::survey::marks(ms)) / 1000.);
+    let detail = if let (Some(_), Some(ms)) = (at, p.survey.sight_ms) {
+        lang.get_msg_ctx("orun-vane-view", &i18n::fluent_args! {
+            "when" => crate::hud::diary::field::compass::stamp(ms),
+            "before" => teeth(ms),
+            "teeth" => teeth(p.ms)
+        })
+    } else if p.answered() {
+        lang.get_msg("orun-ring-passage")
     } else if p.sight.is_some() {
-        "orun-ring-line"
+        lang.get_msg_ctx("orun-ring-line", &i18n::fluent_args! { "teeth" => teeth(p.ms) })
     } else if at.is_none() {
-        "orun-ring-location"
+        lang.get_msg("orun-ring-location")
     } else {
-        "orun-ring-mark"
+        lang.get_msg("orun-ring-mark")
     };
     let prompt = lang.get_msg_ctx(instruction(p, at, host), &i18n::fluent_args! {"key" => key});
     for (id, line, top, size, colour) in [
         (ids.sight_title, lang.get_msg(title), 8., 16, ink),
         (ids.sight_action, prompt, 91., 15, copper),
-        (ids.sight_note, lang.get_msg_ctx(detail, &i18n::fluent_args! {
-            "teeth" => format!("{:.1}", f64::from(pump::survey::marks(p.ms)) / 1000.)
-        }), 116., 13, ink),
+        (ids.sight_note, detail, 116., 13, ink),
     ] {
         Text::new(&line)
             .font_id(font)
@@ -274,6 +288,22 @@ mod tests {
     }
 
     #[test]
+    fn only_a_dated_sighting_leaves_a_fixed_mark_as_the_coast_moves() {
+        let mut p = Pulse { sight: Some(1), ..Pulse::default() };
+        let plate = |p| engraving(p, 0., false, [0.; 2]);
+        let undated = plate(p);
+        p.survey.sight_ms = Some(0);
+        let first = plate(p);
+        p.ms = pump::survey::WATCH;
+        let later = plate(p);
+        assert!(first[1].len() > undated[1].len());
+        let notch = |layers: &[Shapes; 5]| layers[1].last().unwrap().0[2][0];
+        assert_eq!(notch(&first), 44. + 3. * 14.);
+        assert_eq!(notch(&later), notch(&first));
+        assert_ne!(first[2].last().unwrap().0, later[2].last().unwrap().0);
+    }
+
+    #[test]
     fn both_plates_keep_the_roof_and_all_three_lines_on_the_paper() {
         for locale in ["en", "zh-Hans"] {
             let handle = i18n::LocalizationHandle::load_expect(locale);
@@ -284,9 +314,13 @@ mod tests {
             let mut ui = UiBuilder::new([1024., 768.]).build();
             let font = ui.fonts.insert(Font::from_bytes(raw.0).unwrap());
             let ids = super::super::super::Ids::new(ui.widget_id_generator());
-            for bits in 0..8 {
+            for bits in 0..16 {
                 let p = Pulse {
-                    ms: 2500,
+                    ms: if bits & 8 != 0 { pump::survey::WATCH } else { 2500 },
+                    survey: pump::survey::Survey {
+                        sight_ms: (bits & 9 == 9).then_some(0),
+                        ..Default::default()
+                    },
                     sight: (bits & 1 != 0).then_some(22),
                     notes: (bits >> 1) & 1,
                     irrigated: bits & 4 != 0,
