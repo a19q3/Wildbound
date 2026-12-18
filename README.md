@@ -107,9 +107,15 @@ Run [the construction recovery test](wildbound/Orun.md#construction-recovery) wi
 
 Cycle past deck to build the [portable cistern](wildbound/Orun.md#portable-cistern). Raise the outlet by one metre to irrigate the upper row and place a footing beneath the inlet to keep all four units. Run `./wildbound/play tank` with a disposable test database and Vulkan to compare both elevations, the brace and a disconnected outlet.
 
+### Sail to Pelagos
+
+Bring one shared soil to the brass rail just south of Pump House at east 110, south 405. Put the chalk away and use **Interact** to call the crew. Each keeper can confirm a specimen pot or bring their idle Dewgullet. After a minute of active play the host can depart. Follow the orange and yellow lamps to rescue the nursery and bring a reed screen back to the fixed cistern.
+
+See [the crossing guide](wildbound/Orun.md#first-voyage-to-pelagos) for the guest locker, timed sluice, fallback boat and recovery tests. Use `./wildbound/play voyage` for the automated round trip and `./wildbound/play delta` for the native terrain views.
+
 ### Room compatibility
 
-Build both ends for room protocol 22. The carrier readout shows which part of irrigation is waiting, the remaining time on a cycle and how to recover. The pump now carries the Spring Cut readings and the host can clear deposits. Clients verify the cistern footprint, water level and cleared cells alongside the existing construction and route checks. Existing version 6 campaigns keep their terrain, soil, animals and pending actions. On first open the room records the garden encounter and one starter pod. The exchange, plugin and site-price messages remain removed. Old keyboard and controller settings discard the retired trade binding. RTSim clears retired jobs when restoring named saves. Group invitations, equipment, crafting, NPC conversations and the campaign ledger remain available. The server CLI accepts a permanent player UUID for admin changes.
+Build both ends for room protocol 23. The chart uses an independent delta package and the existing version 6 home terrain. The carrier readout shows which part of irrigation is waiting, the remaining time on a cycle and how to recover. The pump now carries the Spring Cut readings and the host can clear deposits. Clients verify the cistern footprint, water level and cleared cells alongside the existing construction and route checks. Existing version 6 campaigns keep their terrain, soil, animals and pending actions. On first open the room records the garden encounter and one starter pod. The exchange, plugin and site-price messages remain removed. Old keyboard and controller settings discard the retired trade binding. RTSim clears retired jobs when restoring named saves. Group invitations, equipment, crafting, NPC conversations and the campaign ledger remain available. The server CLI accepts a permanent player UUID for admin changes.
 
 The world profile is chosen before generation. Orun retains the native site index, routes and resource inputs. It skips the economic history that creates orders and deliveries, and loads ordinary NPC equipment without a trader stock generator. Existing background actors and their routes remain in RTSim. The native reference example checks that its own economic simulation still advances.
 

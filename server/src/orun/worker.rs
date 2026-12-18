@@ -31,6 +31,7 @@ pub(super) enum Job {
     Heartbeat {
         connection: Option<Entity>,
         present: Vec<Uuid>,
+        crew: Vec<Uuid>,
         tick: i64,
         sent: Instant,
     },
@@ -41,6 +42,7 @@ pub(super) enum Job {
     Assign(OrunTread),
     Step(Snapshot, super::crew::Step),
     Pump(Operate, Instant),
+    Voyage(Uuid, Vec<Uuid>, common_net::msg::orun::voyage::Request, Instant),
     #[cfg(test)]
     Flush(SyncSender<()>),
     #[cfg(test)]
@@ -60,10 +62,12 @@ pub(super) enum Completion {
         nursery: Option<(Snapshot, Dew)>,
         works: Option<Works>,
         pump: Pulse,
+        chart: common_net::msg::orun::voyage::Chart,
     },
     Dew(Snapshot, Dew),
     Talk(Entity, Uuid, Reply, Option<(Snapshot, Dew)>),
     Pump(Snapshot, Pulse),
+    Voyage(Snapshot, common_net::msg::orun::voyage::Chart),
     Builder(Snapshot, Option<Uuid>, Option<Entity>),
     Step(Option<(Snapshot, Option<common::orun::work::Edit>)>),
     Unavailable,
@@ -126,10 +130,18 @@ impl Worker {
     }
 
     fn handle(&mut self, job: Job) -> Result<Option<Completion>> {
+        // A home input may still be queued directly behind a departure.
+        // Worker ticks and committed labour keep running, player edits do not.
+        if matches!(job, Job::Talk(..) | Job::Pump(..) | Job::Assign(..) | Job::Action(..))
+            && self.store.as_ref().is_some_and(|s|s.chart.port == common_net::msg::orun::voyage::Port::Pelagos)
+        {
+            return Ok(None);
+        }
         match job {
             Job::Heartbeat {
                 connection,
                 present,
+                crew,
                 tick,
                 sent,
             } => {
@@ -162,6 +174,9 @@ impl Worker {
                 let staying = connection.is_some() || store.home.as_ref()
                     .is_some_and(|h| present.iter().any(|p| h.residents.contains(p)));
                 let (epoch, phase) = store.heartbeat_at(staying, tick, sent)?;
+                if store.reconcile_crew(self.host, &crew, sent)? {
+                    restored = Some(store.resumed_garden()?.0);
+                }
                 if self.committed.epoch != epoch && let Some(expired) = store.expire_grant(self.host)? {
                     restored = Some(expired);
                 }
@@ -192,6 +207,7 @@ impl Worker {
                     works: restored.is_some().then(|| store.works()).transpose()?,
                     restored,
                     pump: store.pump,
+                    chart: store.chart.clone(),
                 }))
             },
             Job::Talk(epoch, entity, actor, request, eligible, pos) => {
@@ -229,6 +245,16 @@ impl Worker {
                 store.observe(sun);
                 Ok(store.run_carrier(self.committed, dt, night, nearest)?
                     .map(|(state, dew)| Completion::Dew(state, dew)))
+            },
+            Job::Voyage(actor, crew, req, sent) => {
+                if self.active_epoch != Some(req.epoch)
+                    || self.last_pulse.is_none_or(|at| at.elapsed() >= LEASE)
+                    || sent.elapsed() >= LEASE
+                {
+                    return Ok(None);
+                }
+                Ok(self.store.as_mut().unwrap().sail(actor, &crew, sent, Some(req))?
+                    .map(|(s,chart)| Completion::Voyage(s, chart)))
             },
             Job::Pump(request, sent) => {
                 if self.active_epoch != Some(request.epoch)
@@ -324,7 +350,7 @@ impl Worker {
                         self.committed = nursery.map(|(s, _)| s).or(*restored).unwrap_or(self.committed);
                         self.committed.epoch = *epoch;
                     },
-                    Some(Completion::Step(Some((s, _))) | Completion::Dew(s, _) | Completion::Pump(s, _)
+                    Some(Completion::Voyage(s, _) | Completion::Step(Some((s, _))) | Completion::Dew(s, _) | Completion::Pump(s, _)
                         | Completion::Builder(s, _, _) | Completion::Action(_, _, s, _, _, _)
                         | Completion::Talk(_, _, _, Some((s, _)))) => self.committed = *s,
                     _ => {},
@@ -351,7 +377,7 @@ pub(super) fn run(
     instance: Option<Uuid>,
     jobs: Receiver<Job>,
     done: SyncSender<Completion>,
-    init: SyncSender<std::result::Result<(Snapshot, Works, Option<super::home::Lease>), String>>,
+    init: SyncSender<std::result::Result<(Snapshot, Works, Option<super::home::Lease>, common_net::msg::orun::voyage::Chart), String>>,
 ) {
     let (mut worker, state) = match Worker::start(dsn, profile, host, instance) {
         Ok(pair) => pair,
@@ -368,7 +394,8 @@ pub(super) fn run(
         },
     };
     let home = worker.store.as_ref().unwrap().home.clone();
-    if init.send(Ok((state, works, home))).is_err() {
+    let chart = worker.store.as_ref().unwrap().chart.clone();
+    if init.send(Ok((state, works, home, chart))).is_err() {
         return;
     }
     drop(init);
@@ -445,6 +472,7 @@ mod tests {
         assert_eq!(route(false), Some(31796));
         let (mut worker, baseline) = Worker::open(dsn, profile.clone(), host)?;
         let pulse = |online: bool, tick| Job::Heartbeat {
+            crew: vec![],
             connection: online.then_some(entity),
             present: Vec::new(),
             tick,

@@ -101,6 +101,7 @@ impl Watchers {
         let tick = r.pump.ms / 1000 + 3 * cycles as i64;
         r.jobs
             .send(Job::Heartbeat {
+                crew: vec![r.host],
                 connection: r.connection,
                 present: Vec::new(),
                 tick,

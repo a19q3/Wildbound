@@ -235,6 +235,7 @@ pub enum ServerGeneral {
     OrunPulse(super::orun::pump::Pulse),
     OrunDew(super::orun::dew::Dew),
     OrunDewReceipt(super::orun::dew::Reply),
+    OrunChart(super::orun::voyage::Chart),
 }
 
 impl ServerGeneral {
@@ -369,6 +370,7 @@ impl ServerMsg {
                         | ServerGeneral::OrunInvite(_, _)
                         | ServerGeneral::OrunStatus(_)
                         | ServerGeneral::OrunBuilder(_)
+                        | ServerGeneral::OrunChart(_)
                         | ServerGeneral::OrunPulse(_)
                         | ServerGeneral::OrunDew(_)
                         | ServerGeneral::OrunDewReceipt(_)

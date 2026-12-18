@@ -274,6 +274,7 @@ pub struct Client {
     pub orun: Option<common::orun::Snapshot>,
     pub orun_is_host: bool,
     pub orun_builder: Option<common::uuid::Uuid>,
+    orun_chart: common_net::msg::orun::voyage::Chart,
     orun_dew: Option<orun::Carrier>,
     orun_pump: Option<(common_net::msg::orun::pump::Pulse, Instant)>,
     orun_sync: orun::TerrainSync,
@@ -922,6 +923,7 @@ impl Client {
             orun_is_host: false,
             orun_builder: None,
             orun_pump: None,
+            orun_chart: Default::default(),
             orun_dew: None,
             orun_sync: Default::default(),
             orun_journal: None,
@@ -1111,6 +1113,7 @@ impl Client {
                     | ClientGeneral::Orun(_)
                     | ClientGeneral::OrunInvite(_)
                     | ClientGeneral::OrunTread(_)
+                    | ClientGeneral::OrunVoyage(_)
                     | ClientGeneral::OrunPump(_)
                     | ClientGeneral::OrunDew(_)
                     | ClientGeneral::BreakBlock(_)
@@ -2391,7 +2394,9 @@ impl Client {
                 positions.get_mut(self.entity()),
                 velocities.get_mut(self.entity()),
             ) {
-                common::terrain::exploration::constrain(pos, vel);
+                let seat = self.uid().and_then(|id| self.player_list.get(&id))
+                    .and_then(|p| self.orun_chart.index(p.uuid)).unwrap_or(0);
+                self.orun_chart.port.constrain(seat, pos, vel);
             }
         }
 
@@ -2922,6 +2927,15 @@ impl Client {
                 }
                 self.receive_dew(dew);
             },
+            ServerGeneral::OrunChart(chart) => {
+                use common_net::msg::orun::voyage;
+                if chart.passage.as_ref().is_some_and(|t| t.packages[1] != voyage::package())
+                    || (chart.port == voyage::Port::Pelagos && chart.passage.is_none())
+                {
+                    return Err(Error::OrunMismatch);
+                }
+                self.orun_chart = chart;
+            },
             ServerGeneral::OrunPulse(pump) => self.orun_pump = Some((pump, Instant::now())),
             ServerGeneral::OrunBuilder(builder) => self.orun_builder = builder,
             ServerGeneral::OrunStatus(status) => self.orun_status = status,
@@ -3267,6 +3281,7 @@ impl Client {
         self.orun_is_host = false;
         self.orun_builder = None;
         self.orun_pump = None;
+        self.orun_chart = Default::default();
         self.orun_dew = None;
         self.orun_sync = Default::default();
         self.orun_journal = None;

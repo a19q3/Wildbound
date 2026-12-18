@@ -144,7 +144,7 @@ impl Ledger {
             let claim = next.claims().into_iter().find(|c| {
                 c.asset == asset && c.keeper == keeper && matches!(c.purpose, "home" | "work")
             });
-            let Some(claim) = claim.filter(|_| !next.reserved()) else {
+            let Some(claim) = claim.filter(|_| !next.reserved() && !(next.passage.is_some() && next.individual == asset)) else {
                 reject(tx, ticket, "unavailable")?;
                 return Ok(None);
             };

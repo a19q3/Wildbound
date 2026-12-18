@@ -288,6 +288,7 @@ impl Run {
             r.pulse += Duration::from_secs(1);
             r.jobs
                 .send(Job::Heartbeat {
+                    crew: r.present.clone(),
                     connection: r.connection,
                     present: r.present.clone(),
                     tick: tick as i64,

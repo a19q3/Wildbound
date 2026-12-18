@@ -2,11 +2,14 @@
 //! before computing the regions sent to clients.
 use common::{
     comp::{ForceUpdate, Pos, Presence, PresenceKind, Vel},
-    terrain::exploration,
 };
 use specs::{Join, World, WorldExt};
 
 pub(crate) fn constrain_keepers(ecs: &World) {
+    use common_net::msg::orun::voyage::Port;
+    let room = ecs.try_fetch::<super::Room>();
+    let chart = room.as_ref().and_then(|r| r.0.as_ref()).map(|r| &r.chart);
+    let players = chart.map(|_| ecs.read_storage::<common::comp::Player>());
     let presences = ecs.read_storage::<Presence>();
     let mut positions = ecs.write_storage::<Pos>();
     let mut velocities = ecs.write_storage::<Vel>();
@@ -14,8 +17,11 @@ pub(crate) fn constrain_keepers(ecs: &World) {
     for (entity, presence, pos, vel) in
         (&ecs.entities(), &presences, &mut positions, &mut velocities).join()
     {
+        let port = chart.map_or(Port::Orun, |c| c.port);
+        let seat = players.as_ref().and_then(|p| p.get(entity))
+            .and_then(|p| chart?.index(p.uuid())).unwrap_or(0);
         if matches!(presence.kind, PresenceKind::Character(_))
-            && exploration::constrain(pos, vel)
+            && port.constrain(seat, pos, vel)
             && let Some(update) = updates.get_mut(entity)
         {
             update.update();

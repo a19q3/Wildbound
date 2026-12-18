@@ -239,7 +239,7 @@ impl Carrier {
                 s.jug.watered -= 1;
             },
             Care::Pair(parents)
-                if parents == [self.individual, n.veilmist]
+                if self.passage.is_none() && parents == [self.individual, n.veilmist]
                     && n.keeper == Some(actor)
                     && n.egg.is_none()
                     && n.young.is_none()

@@ -80,6 +80,7 @@ impl Sys {
         plank_occupied: bool,
         gallery_occupied: bool,
         keepers: &[Vec3<f32>],
+        crew: &[common::uuid::Uuid],
         actor: Option<&Player>,
         stamina: Option<&common::comp::Energy>,
         time_for_vd_changes: Instant,
@@ -161,6 +162,14 @@ impl Sys {
                         .is_none_or(|s| !s.server_authoritative_physics_optin())
                 {
                     *player_physics = Some((pos, vel, ori));
+                }
+            },
+            ClientGeneral::OrunVoyage(request) => {
+                if presence.kind.controlling_char()
+                    && healths.get(entity).is_some_and(|h| !h.is_dead)
+                    && let (Some(actor), Some(pos)) = (actor, position)
+                {
+                    orun.voyage(actor.uuid(), pos.0, terrain, crew, request);
                 }
             },
             ClientGeneral::OrunDew(request) => {
@@ -428,6 +437,16 @@ impl<'a> System<'a> for Sys {
         } else {
             Vec::new()
         };
+        // Use the current character roster at admission, including a guest
+        // who joined or disconnected since the previous room heartbeat.
+        let crew: Vec<_> = if settings.orun {
+            (&players, &clients, &presences).join()
+                .filter(|(_, _, p)| matches!(p.kind, PresenceKind::Character(_)))
+                .map(|(p, _, _)| p.uuid())
+                .collect()
+        } else {
+            Vec::new()
+        };
         let plank_occupied = settings.orun
             && (&players, &positions)
                 .join()
@@ -508,6 +527,7 @@ impl<'a> System<'a> for Sys {
                             plank_occupied,
                             gallery_occupied,
                             &keepers,
+                            &crew,
                             maybe_player,
                             energy.get(entity),
                             time_for_vd_changes,

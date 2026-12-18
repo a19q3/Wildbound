@@ -13,6 +13,7 @@ pub(crate) mod solo;
 #[cfg(test)] mod streaming;
 mod tank;
 mod travel;
+mod voyage;
 mod works;
 pub(crate) use travel::constrain_keepers;
 mod worker;
@@ -73,6 +74,7 @@ struct Published {
     builder: Option<Option<Uuid>>,
     pump: Option<Pulse>,
     dew: Option<Dew>,
+    chart: i64,
 }
 
 /// The disconnect event is handled after the room publishes this tick.
@@ -90,6 +92,7 @@ struct Session {
     host: Uuid,
     home: Option<home::Lease>,
     present: Vec<Uuid>,
+    chart: common_net::msg::orun::voyage::Chart,
     home_deadline: Option<Instant>,
     channel: irrigation::Channel,
     works: HashMap<(vek::Vec2<i32>, i32), common_net::msg::orun::work::Patch>,
@@ -145,6 +148,7 @@ impl Session {
             host,
             home: None,
             present: Vec::new(),
+            chart: Default::default(),
             home_deadline: None,
             guests: roster::Guests::new(guests),
             profile,
@@ -205,7 +209,12 @@ impl Session {
     }
 
     fn restore_plate(&self, key: vek::Vec2<i32>, chunk: &mut TerrainChunk) {
+        if world::pelagos::contains(key) {
+            world::pelagos::restore(key, chunk, self.chart.flowing(self.pump.ms), self.chart.sample.is_some());
+            return;
+        }
         self.restore_work(key, chunk);
+        voyage::mark(key, chunk);
         tank::restore(key, chunk, self.state.tank);
         let shaded = self.dew.and_then(|d| d.family).is_some_and(|f| f.shaded);
         world::orun_nursery::restore(key, chunk, shaded);
@@ -313,6 +322,9 @@ impl Session {
                 state.set_block(p, block);
             }
             self.plate_dirty = true;
+        }
+        if self.chart.flowing(self.pump.ms) != self.chart.flowing(pump.ms) {
+            self.project_channel(&self.chart, pump.ms, state);
         }
         self.pump = pump;
     }
@@ -509,7 +521,7 @@ impl Room {
             .name("orun-ledger".to_string())
             .spawn(move || worker::run(dsn, copy, host, instance, rx, tx, init))
             .map_err(|e| Other(e.to_string()))?;
-        let (state, works, home) = ready
+        let (state, works, home, chart) = ready
             .recv_timeout(Duration::from_secs(10))
             .map_err(|_| Other("Orun ledger unavailable".into()))?
             .map_err(Other)?;
@@ -522,6 +534,7 @@ impl Room {
         info!(%package,?state,"orun loaded");
         let mut session = Session::new(profile, host, guests, channel, state, jobs, done);
         for (edit, rev) in works { session.put_work(edit, rev, None); }
+        session.chart = chart;
         session.worker = Some(worker);
         if let Some(h) = home {
             session.guests = roster::Guests::new(h.members.clone());
@@ -552,6 +565,8 @@ impl Room {
         self.0
             .as_ref()
             .is_some_and(|r| r.checks.iter().any(|c| c.key == key)
+                || world::pelagos::contains(key)
+                || key == voyage::key()
                 || key == world::orun_nursery::garden_key()
                 || key == world::orun_nursery::bench_key()
                 || key == orun::tank::header().xy().wpos_to_cpos()
@@ -561,6 +576,7 @@ impl Room {
 
     pub fn admitted(&self, actor: Uuid) -> bool {
         self.0.as_ref().is_none_or(|r| {
+            if !r.chart.allowed(actor) { return false; }
             if let Some(h)=&r.home {
                 return !h.draining && (r.host==actor || h.residents.contains(&actor)
                    || (r.live() && h.members.contains(&actor)));
@@ -593,7 +609,9 @@ impl Room {
     pub(crate) fn advance_dew(&mut self, dt: Duration, night: bool) {
         // The hosted replay found no overall saving from distance sampling
         // once it included transfer checkpoints. Resolve every active tick.
-        self.advance_carriers(dt, night, Some(0.));
+        let away = self.0.as_ref().is_some_and(|r|
+            r.chart.port == common_net::msg::orun::voyage::Port::Pelagos);
+        self.advance_carriers(dt, night, (!away).then_some(0.));
     }
 
     fn advance_carriers(&mut self, dt: Duration, night: bool, nearest: Option<f32>) {
@@ -628,7 +646,7 @@ impl Room {
         keepers: &[Vec3<f32>],
     ) {
         let Some(r) = &self.0 else { return };
-        if !r.live() || !self.admitted(actor) {
+        if !r.live() || !self.admitted(actor) || r.chart.port != common_net::msg::orun::voyage::Port::Orun {
             return;
         }
         let Some(dew) = r.dew else {
@@ -671,7 +689,7 @@ impl Room {
         let eye = pos + Vec3::unit_z();
         let target = request.control.target();
         let range = eye.distance(target);
-        if r.live() && actor == r.host
+        if r.live() && actor == r.host && r.chart.port == common_net::msg::orun::voyage::Port::Orun
             && request.epoch == r.state.epoch && request.expected == r.state.revision
             && range.is_finite() && range <= pump::REACH
             && terrain.contains_key_real(target.xy().map(|v| v.floor() as i32).wpos_to_cpos())
@@ -685,6 +703,7 @@ impl Room {
         if let Some(r) = &self.0
             && actor == r.host
             && r.live()
+            && r.chart.port == common_net::msg::orun::voyage::Port::Orun
             && !common_net::msg::orun::is_solo(&r.profile.campaign)
             && request.epoch == r.state.epoch
             && request.expected == r.state.revision
@@ -740,7 +759,7 @@ impl Room {
             // keeps the original command until the room is active again.
             return;
         }
-        if !self.admitted(actor) {
+        if !self.admitted(actor) || r.chart.port != common_net::msg::orun::voyage::Port::Orun {
             return reject(Outcome::Unavailable);
         }
         let eye = position + Vec3::unit_z();
@@ -863,6 +882,9 @@ impl Room {
                 .try_send(Job::Heartbeat {
                     connection,
                     present: r.present.clone(),
+                    crew: (&players, &clients, &ecs.read_storage::<Presence>()).join()
+                        .filter(|(_, _, p)| matches!(p.kind, comp::PresenceKind::Character(_)))
+                        .map(|(p, _, _)| p.uuid()).collect(),
                     tick: tick as i64,
                     sent: now,
                 })
@@ -900,6 +922,12 @@ impl Room {
                         r.project_dew(dew, state);
                     }
                 },
+                Ok(Completion::Voyage(snapshot, chart)) => {
+                    if snapshot.epoch == r.state.epoch {
+                        r.project(snapshot, state, tick);
+                        r.project_chart(chart, state);
+                    }
+                },
                 Ok(Completion::Pump(snapshot, pump)) => {
                     if snapshot.epoch == r.state.epoch {
                         r.project(snapshot, state, tick);
@@ -932,7 +960,9 @@ impl Room {
                     nursery,
                     works,
                     pump,
+                    chart,
                 }) => {
+                    r.project_chart(chart, state);
                     if let Some(h)=home {
                         if r.home.as_ref().is_none_or(|old|old.roster!=h.roster) {
                             r.guests=roster::Guests::new(h.members.clone());
@@ -1191,6 +1221,11 @@ impl Room {
                 );
             }
             let last = r.sent.entry(e).or_default();
+            if status == OrunStatus::Active && last.chart != r.chart.sequence
+                && c.send(ServerGeneral::OrunChart(r.chart.clone())).is_ok()
+            {
+                last.chart = r.chart.sequence;
+            }
             if status == OrunStatus::Active && let Some(dew) = r.dew
                 && last.dew != Some(dew) && c.send(ServerGeneral::OrunDew(dew)).is_ok()
             {

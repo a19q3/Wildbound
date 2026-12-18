@@ -3,6 +3,7 @@
 pub(super) mod dew;
 mod ecology;
 mod pump;
+mod voyage;
 mod wash;
 mod works;
 mod tank;
@@ -65,6 +66,7 @@ pub struct Ledger {
     // until fitting. Losing this connection releases it without a refund.
     pub(super) builder: Option<Uuid>,
     pub(super) pump: Pulse,
+    pub(super) chart: common_net::msg::orun::voyage::Chart,
     sill: rtsim::rule::orun::seam::Seam,
     dew: dew::Carrier,
     pub(super) route_dirty: bool,
@@ -327,6 +329,7 @@ impl Ledger {
         } else if dew.reconcile(&mut tx, &id, state)? {
             state = snapshot(&mut tx, &id)?;
         }
+        let chart = voyage::restore(&mut tx, &id, profile.package, &mut dew, &mut state)?;
         dew.checkpoint(&mut tx, &id)?;
         dew::registry::builder(&mut tx, &id)?;
         let colony = ecology::read(saved.get(2), pump.ms)?;
@@ -342,6 +345,7 @@ impl Ledger {
                 epoch: state.epoch,
                 builder: None,
                 pump,
+                chart,
                 sill,
                 dew,
                 route_dirty: true,

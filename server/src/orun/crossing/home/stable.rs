@@ -13,7 +13,7 @@ fn open(f: &mut Home) -> Result<(Ledger, Snapshot)> {
     Ok((db, s))
 }
 
-fn target(player: Uuid) -> Result<Home> {
+pub(super) fn target(player: Uuid) -> Result<Home> {
     let mut b = Home::new()?;
     b.db.execute(
         "INSERT INTO wb_member VALUES($1,$2::text::uuid,3,'visitor')",
@@ -78,7 +78,7 @@ pub(super) fn founder(a: &mut Home) -> Result<(Ledger, Snapshot, Dew)> {
     Err("missing offer".into())
 }
 
-fn request(f: &mut Home, asset: Uuid, dest: &Home) -> Result<String> {
+pub(super) fn request(f: &mut Home, asset: Uuid, dest: &Home) -> Result<String> {
     let ticket = Uuid::new_v4().to_string();
     f.db.query_one(
         "INSERT INTO wb_transfer(ticket,asset,principal,expected,source,destination,status)

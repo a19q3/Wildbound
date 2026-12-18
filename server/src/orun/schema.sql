@@ -250,3 +250,32 @@ CREATE TABLE IF NOT EXISTS orun_tanks (
     FOREIGN KEY (campaign,revision) REFERENCES orun_edits
 );
 CREATE UNIQUE INDEX IF NOT EXISTS orun_fitted_tank ON orun_tanks(campaign) WHERE NOT packed;
+
+-- An expedition has a single authoritative shore. Personal survey kits
+-- are campaign property separate from SQLite equipment and normal stock.
+ALTER TABLE orun_rooms ADD COLUMN IF NOT EXISTS chart text;
+CREATE TABLE IF NOT EXISTS orun_kits (
+    campaign text REFERENCES orun_rooms,
+    keeper text NOT NULL,
+    serial text NOT NULL UNIQUE,
+    place text NOT NULL CHECK(place IN ('orun','pelagos')),
+    held text,
+    PRIMARY KEY(campaign,keeper),
+    CHECK(held IS NULL OR place='orun')
+);
+CREATE TABLE IF NOT EXISTS orun_passages (
+    campaign text NOT NULL,
+    voyage text NOT NULL,
+    encounter bigint NOT NULL,
+    origin text NOT NULL,
+    destination text NOT NULL,
+    manifest text NOT NULL,
+    revision bigint NOT NULL,
+    fare integer NOT NULL,
+    sample_case text REFERENCES orun_kits(serial),
+    active_ms bigint NOT NULL,
+    PRIMARY KEY(campaign,voyage,origin),
+    FOREIGN KEY(campaign,revision) REFERENCES orun_edits,
+    CHECK ((origin='orun' AND destination='pelagos' AND fare=1)
+        OR (origin='pelagos' AND destination='orun' AND fare=0))
+);

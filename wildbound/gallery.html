@@ -84,7 +84,19 @@ if(crew){
   document.querySelector('header small').textContent='ORUN　/　A　·　WORKSITE'
   document.querySelector('footer').textContent='双客户端在本地通过 TCP 施工。Voxygen 从房间记录重放楔拳兽和地形，画面不含玩家、HUD 和植被精灵。'
 }
-const views=crew?[
+const voyage=document.documentElement.dataset.field==='voyage'
+if(voyage){
+  document.title='Wildbound · 苇迷三角洲'
+  document.querySelector('h1').textContent='苇迷三角洲'
+  document.querySelector('header small').textContent='PELAGOS　/　01　·　REEDMAZE DELTA'
+  document.querySelector('footer').textContent='Voxygen 固定机位离线取景。使用游戏中的地形生成器、水面和闸门状态，不含玩家、HUD 或远景。'
+}
+const views=voyage?[
+  ['靠岸',null,'01-landing','','佩拉戈斯 · 渡口','从珊瑚色船帆出发，沿栈道向北走到橙色灯柱，再向东走到黄色灯柱。一人可以独自开闸，两人可以分头行动。'],
+  ['返航点',null,'02-ferry','','青灯 · 班船','青灯标出回程渡口。直航结束后等待 30 秒即可搭班船，去程缴纳的一份填土已含返程。'],
+  ['开闸','03-dry','04-flow','水渠干涸','水闸开启','在橙灯旁扣住闸门，水流会维持 45 秒。沿木栈道向东走 24 米到育幼床。超时可以回去再开闸。'],
+  ['救护','04-flow','05-rescue','育幼床等待放水','芦苇返青','在黄灯处放水并收取样本。两端灯柱转绿，芦苇在渠边生长。带回的滤网让奥伦的固定蓄水池接住第二份泉水。']
+]:crew?[
   ['召集',null,'01-pile','','A · 果园工地','用粉笔选中挖取，瞄准果园的空地并交互。青旗标出料堆，楔拳兽在这里等候。'],
   ['提料','02-order','03-load','两包土料已预留','背起土料出发','访客选中地基，瞄准另一侧的空地并交互。两包土料在委托时从库存扣除，提料时随楔拳兽一起离开。'],
   ['跨区施工','04-hammer','05-brace','第二次敲击','地基已就位','房主中途收回权限，楔拳兽背着土料停下。重开后，恢复授权，等待工位让开、地形重新加载。房主接管原工单，楔拳兽走到旁边敲击三次。'],

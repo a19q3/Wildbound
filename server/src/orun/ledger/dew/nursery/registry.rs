@@ -44,7 +44,7 @@ impl Carrier {
             out.push(Claim {
                 asset: self.individual,
                 keeper,
-                purpose: if self.working { "work" } else { parent },
+                purpose: if self.working || self.passage.is_some() { "work" } else { parent },
                 body: Portable::Day {
                     trained: self.learned_irrigation,
                     deliveries: self.deliveries,

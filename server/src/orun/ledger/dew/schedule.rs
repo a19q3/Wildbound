@@ -275,6 +275,28 @@ mod tests {
     }
 
     #[test]
+    fn voyage_reed_uses_the_second_unit_without_spending_hand_water() {
+        for (flow, carried, screen, expected, saved) in [
+            (1, 0, true, 0, 0),
+            (2, 0, false, 1, 0),
+            (2, 0, true, 2, 0),
+            (2, 1, true, 1, 1),
+            (2, 2, true, 0, 0),
+        ] {
+            let mut s = trial();
+            s.diverted = true;
+            s.crop_flow = flow;
+            s.tank = None;
+            s.jug = Default::default();
+            s.jug.carried = carried;
+            let mut c = Carrier { reed_filter: screen, cistern: Some(0), ..Default::default() };
+            c.night_water(&mut s);
+            c.night_water(&mut s);
+            assert_eq!((s.jug.carried, s.jug.watered, c.cistern), (carried, expected, Some(saved)));
+        }
+    }
+
+    #[test]
     fn every_night_withdrawal_respects_the_jug_and_measured_reserve() {
         for carried in 0..=2 {
             for stored in 0..=4 {

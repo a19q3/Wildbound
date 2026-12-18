@@ -456,6 +456,24 @@ fn photograph_wash() {
     capture(dir, gallery::key(), focus, &views);
 }
 
+#[test]
+#[ignore = "requires an X11 Vulkan display and ORUN_VOYAGE_DIR"]
+fn photograph_voyage() {
+    use common_net::msg::orun::voyage::CENTRE;
+    let output = std::env::var_os("ORUN_VOYAGE_DIR").unwrap();
+    let dir = Path::new(&output);
+    let focus = (CENTRE + Vec2::new(8, 10)).with_z(common::orun::SEA + 2);
+    let (bank, bed) = (Vec3::new(15., 23., 15.), Vec3::new(9., 10., 0.));
+    // The delta uses the two terrain controls for rescue and inlet flow.
+    capture(dir, focus.xy().wpos_to_cpos(), focus.as_::<f32>(), &[
+        ("01-landing", 0, false, Vec3::new(21., -26., 23.), Vec3::new(-2., 2., 0.), None),
+        ("02-ferry", 0, false, Vec3::new(-1., -17., 5.), Vec3::new(-12., -9., 2.), None),
+        ("03-dry", 0, false, bank, bed, None),
+        ("04-flow", 0, true, bank, bed, None),
+        ("05-rescue", 1, true, bank, bed, None),
+    ]);
+}
+
 fn study(
     dir: &Path,
     key: Vec2<i32>,
@@ -496,7 +514,11 @@ fn study(
             for y in -2..=2 {
                 for x in -2..=2 {
                     let k = key + Vec2::new(x, y);
-                    let chunk = district::generate(k, Overlay::default()).unwrap();
+                    let chunk = if world::pelagos::contains(k) {
+                        world::pelagos::generate(k)
+                    } else {
+                        district::generate(k, Overlay::default()).unwrap()
+                    };
                     grid.insert(k, Arc::new(chunk));
                 }
             }
@@ -546,7 +568,11 @@ fn study(
             for x in -2..=2 {
                 let k = key + Vec2::new(x, y);
                 let mut chunk = grid.remove(k).unwrap();
-                district::restore(k, Arc::make_mut(&mut chunk), overlay);
+                if world::pelagos::contains(k) {
+                    world::pelagos::restore(k, Arc::make_mut(&mut chunk), diverted, mask != 0);
+                } else {
+                    district::restore(k, Arc::make_mut(&mut chunk), overlay);
+                }
                 if let Some(f) = relatives {
                     world::orun_nursery::restore(k, Arc::make_mut(&mut chunk), f.shaded);
                 }
@@ -682,7 +708,7 @@ fn study(
             target.map(|(edit, _)| edit.pos - focus.as_::<i32>())
                 .or_else(|| preview.map(|p| p.outlet - focus.as_::<i32>())),
             0.90,
-            if !work.is_empty() || basin.is_some() { -0.24 } else if shadows != 0 { -0.50 } else { 0.28 },
+            if world::pelagos::contains(key) { -0.52 } else if !work.is_empty() || basin.is_some() { -0.24 } else if shadows != 0 { -0.50 } else { 0.28 },
             (Vec3::zero(), -1000.),
             Vec2::zero(),
             0.5,

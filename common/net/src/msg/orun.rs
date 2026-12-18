@@ -6,6 +6,7 @@ pub mod nursery;
 pub mod pump;
 pub mod species;
 pub mod work;
+pub mod voyage;
 use common::{
     orun::{self, Snapshot, gallery, jug},
     terrain::{Block, CoordinateConversions, TerrainChunk},

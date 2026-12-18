@@ -175,6 +175,7 @@ impl Wire {
             .unwrap(),
             checks: vec![],
             works: vec![],
+            chart: Default::default(),
             snapshot: None,
             status: OrunStatus::Recovering,
             dew: None,
@@ -197,6 +198,7 @@ struct Peer {
     view: TerrainGrid,
     checks: Vec<Check>,
     works: Vec<common_net::msg::orun::work::Patch>,
+    chart: common_net::msg::orun::voyage::Chart,
     snapshot: Option<Snapshot>,
     status: OrunStatus,
     dew: Option<common_net::msg::orun::dew::Dew>,
@@ -257,6 +259,7 @@ impl Peer {
             },
             ServerGeneral::OrunDewReceipt(ack) => self.events.borrow_mut().push(json!({"dew_receipt":ack})),
             ServerGeneral::OrunDew(dew) => self.dew = Some(dew),
+            ServerGeneral::OrunChart(chart) => self.chart = chart,
             ServerGeneral::OrunPulse(pump) => self.pump = Some(pump),
             ServerGeneral::OrunBuilder(builder) => self.builder = builder,
             ServerGeneral::OrunStatus(status) => {

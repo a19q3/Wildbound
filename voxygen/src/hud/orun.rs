@@ -496,6 +496,39 @@ pub(super) fn work_card(
     }
 }
 
+pub(super) fn voyage_card(
+    ui: &mut UiCell<'_>, ids: &super::Ids, fonts: &super::Fonts, i18n: &i18n::Localization,
+    card: client::orun::VoyageCard, key: impl Fn(super::GameInput) -> String,
+) {
+    use super::GameInput;
+    let args = i18n::fluent_args! {
+        "key" => key(GameInput::Interact), "sneak" => key(GameInput::Sneak),
+        "seconds" => card.seconds, "next" => card.next, "flow" => card.flow,
+        "packed" => card.packed as i32, "total" => card.total as i32, "soil" => card.soil,
+        "east" => card.east, "north" => card.north
+    };
+    let ink = Color::Rgba(0.12, 0.20, 0.22, 1.);
+    let jade = Color::Rgba(0.02, 0.38, 0.33, 1.);
+    let rust = Color::Rgba(0.64, 0.19, 0.08, 1.);
+    let leaf = ids.orchard_paper;
+    let title = if card.delta { "orun-sail-delta" } else { "orun-sail-chart" };
+    Rectangle::fill([460., 140.]).rgba(0.96, 0.92, 0.81, 0.96)
+        .mid_top_with_margin_on(ui.window, 24.).set(leaf, ui);
+    Rectangle::fill([5., 140.]).color(if card.warning { rust } else { jade })
+        .top_left_with_margins_on(leaf, 0., 0.).graphics_for(leaf).set(ids.pump_rim, ui);
+    for (id, name, y, size, colour) in [
+        (ids.orchard_stock, title, 9., 17, jade),
+        (ids.orchard_route, card.clock, 37., 14, if card.warning { rust } else { ink }),
+        (ids.orchard_water, card.route, 60., 14, ink),
+        (ids.orchard_prompt, card.hint, 85., 15, rust),
+        (ids.orchard_feedback, card.notes, 112., 13, ink),
+    ] {
+        let text = i18n.get_msg_ctx(name, &args);
+        Text::new(&text).font_id(fonts.cyri.conrod_id).font_size(fonts.cyri.scale(size))
+            .color(colour).top_left_with_margins_on(leaf, y, 17.).graphics_for(leaf).set(id, ui);
+    }
+}
+
 pub(super) fn nest_card(
     ui: &mut UiCell<'_>, ids: &super::Ids, fonts: &super::Fonts, i18n: &i18n::Localization,
     card: client::orun::NurseryCard, slide: [f64; 2], pulse: f64, feedback: Option<Feedback>,

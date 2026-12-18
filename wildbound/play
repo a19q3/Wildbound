@@ -46,6 +46,19 @@ root=Path(sys.argv[1])
 (root / "index.html").write_text(Path("wildbound/ecology.html").read_text().replace("__SAMPLES__", (root / "pulse.json").read_text()))
 REPORT
     ;;
+ delta)
+    export ORUN_VOYAGE_DIR="$PWD/target/orun-evidence/orun/voyage"
+    export WGPU_BACKEND=vulkan
+    cargo test --locked -p wildbound-voxygen --no-default-features --features simd,singleplayer,shaderc-from-source \
+      --lib scene::lod::survey::gallery::photograph_voyage -- --exact --ignored --nocapture
+    sed 's/data-field="gallery"/data-field="voyage"/' wildbound/gallery.html >"$ORUN_VOYAGE_DIR/index.html"
+    ;;
+ voyage)
+    : "${ORUN_TEST_DATABASE:?Use a disposable local database named wildbound_test...}"
+    unset ORUN_DATABASE ORUN_HOST_ID ORUN_GUEST_IDS ORUN_TEST_DROP_GUEST
+    cargo test --locked -p wildbound-world -p wildbound-server -p wildbound-client --lib -- \
+      --include-ignored --nocapture pelagos:: orun::voyage:: orun::crossing::home::voyage:: voyage_reed
+    ;;
  jobs)
     : "${ORUN_TEST_DATABASE:?Use a disposable local database named wildbound_test...}"
     unset ORUN_DATABASE ORUN_HOST_ID ORUN_GUEST_IDS ORUN_TEST_DROP_GUEST
@@ -275,5 +288,5 @@ RON
       printf '(graphics: (terrain_view_distance: 5, entity_view_distance: 5))\n' >"$cfg"
     fi
     exec "$bin/wildbound" --server 127.0.0.1:24114 ;;
- *) echo 'Usage: wildbound/play {build|probe|walk|relief|inlet|family|gallery|plate|dew|nursery|ecology|colony|watershed [seed]|startup|crossing|work|chalk|recovery|jobs|away|replay|routes|tank|wash|crew|account|home|solo|server|serve-home|settle-home|host|visitor}' >&2; exit 2 ;;
+ *) echo 'Usage: wildbound/play {build|probe|walk|relief|inlet|family|gallery|plate|dew|nursery|ecology|colony|watershed [seed]|startup|crossing|work|chalk|recovery|jobs|voyage|delta|away|replay|routes|tank|wash|crew|account|home|solo|server|serve-home|settle-home|host|visitor}' >&2; exit 2 ;;
 esac

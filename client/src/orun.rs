@@ -5,6 +5,8 @@ mod invitation;
 mod care;
 mod crew;
 mod tank;
+mod voyage;
+pub use voyage::VoyageCard;
 pub use care::{NurseryCard, PumpCard};
 mod terrain;
 use crate::{Client, joyid};
@@ -327,6 +329,15 @@ impl Client {
             return None;
         }
         let mut d = track.current;
+        use common_net::msg::orun::voyage::{Port, delta};
+        if self.orun_chart.port == Port::Pelagos {
+            if self.orun_chart.passage.as_ref()?.pet()? != d.individual { return None; }
+            d.pos = delta(if self.orun_chart.sample.is_some() { 22 } else { 2 }, 17);
+            d.family = None;
+            d.service = None;
+            d.route_blocked = false;
+            return Some(d);
+        }
         let t = (track.received.elapsed().as_secs_f32() / track.blend_seconds).min(1.);
         d.pos = track.previous + (d.pos - track.previous) * t;
         if let Some(old) = track.previous_young
@@ -338,6 +349,9 @@ impl Client {
     }
 
     pub fn handle_dew(&self, animal: Dew) -> bool {
+        if self.orun_chart.port == common_net::msg::orun::voyage::Port::Pelagos
+            || self.orun_chart.passage.as_ref().and_then(|t| t.pet()) == Some(animal.individual)
+        { return false; }
         // An idle carrier may be standing on the only watering prompt.
         // Keep the host's manual route usable while the drive is down.
         if self.orun_is_host && animal.service.is_some() && let Some(s) = self.orun
@@ -528,6 +542,7 @@ impl Client {
             return false;
         };
         let sneak = self.current::<CharacterState>().is_some_and(|s| s.is_stealthy());
+        if self.sail_if_near(sneak) { return true; }
         let at_tap = self.at_cistern();
         if let Some(dew) = self.dewgullet()
             && (at_tap || (self.handle_dew(dew) && (!dew.working || sneak)))

@@ -1586,6 +1586,12 @@ impl Hud {
                             client.orun_feedback(), binding);
                     }
                 } else if !self.show.map && !self.show.bag
+                    && let Some(card) = client.voyage_card()
+                {
+                    let binding = |input| global_state.settings.controls.get_binding(input)
+                        .map(|key| key.display_string()).unwrap_or_default();
+                    orun::voyage_card(ui_widgets, &self.ids, &self.fonts, i18n, card, binding);
+                } else if !self.show.map && !self.show.bag
                     && let Some(card) = client.nursery_card(self.trays)
                 {
                     let binding = |input| global_state.settings.controls.get_binding(input)

@@ -19,6 +19,7 @@ pub mod index;
 pub mod land;
 pub mod layer;
 pub mod orun;
+pub mod pelagos;
 pub mod orun_plate;
 pub mod orun_nursery;
 pub mod orun_cistern;
@@ -411,6 +412,10 @@ impl World {
             if !self.sim.orun {
                 generated(ChunkSource::Fallback, chunk_pos.into_array());
                 return Err(());
+            }
+            if pelagos::contains(chunk_pos) {
+                generated(ChunkSource::District, chunk_pos.into_array());
+                return Ok((pelagos::generate(chunk_pos), ChunkSupplement::default()));
             }
             if common::orun::inside(common::orun::local(chunk_pos.cpos_to_wpos())) {
                 let Some(chunk) = orun::generate(chunk_pos, orun::Overlay::default()) else {

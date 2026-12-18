@@ -55,6 +55,10 @@ pub(in crate::orun) struct Carrier {
     #[serde(default)]
     pump: jobs::Pump,
     #[serde(default)]
+    pub(super) passage: Option<Uuid>,
+    #[serde(default)]
+    pub(super) reed_filter: bool,
+    #[serde(default)]
     sun: Option<away::Sun>,
     #[serde(default)]
     away_fraction: u16,
@@ -92,6 +96,8 @@ impl Default for Carrier {
             sequence: 0,
             next_event: 0,
             pump: Default::default(),
+            passage: None,
+            reed_filter: false,
             sun: None,
             away_fraction: 0,
             clock: Default::default(),
@@ -206,6 +212,7 @@ impl Carrier {
             || definition.appearance != self.appearance
             || self.pouch > 2
             || self.sequence < 0
+            || self.passage.is_some_and(|id| id.is_nil() || !self.can_board(self.individual, self.owner.unwrap_or_default()))
             || self
                 .cistern
                 .is_some_and(|n| n > CAPACITY)
@@ -225,6 +232,18 @@ impl Carrier {
         {
             return Err("incompatible carrier save".into());
         }
+        Ok(())
+    }
+
+    pub(super) fn can_board(&self, animal: Uuid, actor: Uuid) -> bool {
+        self.individual == animal && self.owner == Some(actor)
+            && !self.working && !self.reserved() && self.action == Home && self.pouch == 0
+    }
+
+    pub(super) fn embark(&mut self, voyage: Option<Uuid>) -> Result<()> {
+        self.settle()?;
+        self.passage = voyage;
+        self.sequence += 1;
         Ok(())
     }
 
@@ -291,6 +310,7 @@ impl Carrier {
             self.sequence += 1;
             return Some(result);
         }
+        if self.passage.is_some() { return None; }
         if self.owner.is_none() {
             self.owner = Some(actor);
             self.symbiosis = 2;
@@ -319,6 +339,11 @@ impl Carrier {
         let limit = jug::ROWS - s.jug.carried;
         let lower = s.jug.watered == 0 && limit > 0 && s.diverted && s.crop_flow >= 2;
         s.jug.watered += i16::from(lower);
+        // The returned reed screen catches the second unit of the same
+        // diverted pulse at the lined bay. Never debit a hand-held unit.
+        if lower && self.reed_filter && let Some(n) = &mut self.cistern {
+            *n = (*n + 1).min(CAPACITY);
+        }
         if let Some(tank) = s.tank.as_mut()
             && tank.release(&mut s.jug) > 0
         {
