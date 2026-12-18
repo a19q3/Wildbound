@@ -700,6 +700,8 @@ impl PlayState for SessionState {
             if let Some(tool) = self.hud.drawing.as_mut() {
                 tool.update(&client, terrain_target.map(|t| (t.position_int(), t.kind.0)));
                 self.scene.set_drawing(Some(&tool.view.marks));
+            } else if self.hud.chalk.is_some() && let Some(card) = client.voyage_chalk() {
+                self.scene.set_drawing((!card.span.marks.is_empty()).then_some(&card.span.marks));
             } else {
                 self.scene.set_drawing(None);
             }
@@ -862,6 +864,8 @@ impl PlayState for SessionState {
                                     _ if self.client.borrow().voyage_chalk().is_some() => {
                                         if input == GameInput::Primary {
                                             self.client.borrow_mut().apply_voyage_chalk();
+                                        } else if input == GameInput::Roll {
+                                            self.client.borrow_mut().cycle_voyage_span();
                                         }
                                     },
                                     _ if let Some(tool) = self.hud.drawing.as_mut() => {

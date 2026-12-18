@@ -287,15 +287,17 @@ pub(super) fn restore(
         chart.screen = screen;
         persist(tx, id, &mut chart, dew)?;
     }
-    let loaded =
-        chart.port == Port::Pelagos && chart.passage.as_ref().is_some_and(|t| t.deck.is_some());
+    let loaded = chart.port == Port::Pelagos && chart.passage.as_ref().is_some_and(Passage::packed);
+    let reserved = if loaded {
+        chart.passage.as_ref().and_then(Passage::cargo_bill).ok_or("invalid deck cargo")?.fill
+    } else { 0 };
     let hold: i64 = tx
         .query_opt(
             "SELECT passage_hold FROM orun_stock WHERE campaign=$1 AND item='fill'",
             &[&id],
         )?
         .map_or(0, |r| r.get(0));
-    if hold != if loaded { TreadPlan::bill().0 } else { 0 }
+    if hold != reserved
         || (!loaded && chart.site != Site::Empty)
     {
         return Err("inconsistent deck cargo".into());
@@ -328,9 +330,9 @@ pub(super) fn restore(
             let legacy = trip.packages == [package, voyage::ORIGINAL];
             if trip.packages[0] != package || !voyage::supported(trip.packages[1])
                 || chart.port != trip.destination()
-                || chart.port == Port::Mordane && trip.deck.is_some()
+                || chart.port == Port::Mordane && trip.packed()
                 || trip.flooded != (chart.port == Port::Pelagos && !legacy && chart.high_tide(trip.encounter))
-                || (loaded && (!trip.flooded || trip.deck != chart.plan))
+                || (loaded && (!trip.flooded || trip.deck.is_some() && trip.deck != chart.plan))
                 || !trip.ready()
                 || chart
                     .sample
@@ -419,12 +421,13 @@ fn log_leg(
     };
     // The reserved kit can fund exactly one span. Only settled cargo
     // re-enters the home store. Leaving the installed span spends the bill.
-    let deck = if trip.deck.is_none() {
+    let deck = if !trip.packed() {
         "none"
     } else {
-        let (soil, logs) = TreadPlan::bill();
+        let bill = trip.cargo_bill().ok_or("invalid deck cargo")?;
+        let soil = bill.fill;
         if out {
-            works::stock(tx, id, (-soil, -logs))?;
+            works::apply(tx, id, -bill)?;
             tx.query_one(
                 "UPDATE orun_stock SET passage_hold=$2 WHERE campaign=$1
                 AND item='fill' AND passage_hold=0 RETURNING quantity",
@@ -438,7 +441,7 @@ fn log_leg(
                 &[&id, &soil],
             )?;
             if site != Site::Installed {
-                works::stock(tx, id, (soil, logs))?;
+                works::apply(tx, id, bill)?;
             }
             match site {
                 Site::Empty => "unused",
@@ -583,6 +586,7 @@ impl Ledger {
                 chart.plan = plan(&mut tx, id)?;
                 chart.passage = Some(Passage {
                     flooded: action == Action::Open && chart.high_tide(encounter),
+                    span: None,
                     deck: None,
                     id: Uuid::new_v4(),
                     encounter,
@@ -642,13 +646,24 @@ impl Ledger {
                 seat.kit = Some(kit);
                 "pack"
             },
+            Action::LoadSpan(span) if actor == host && chart.port == Port::Orun => {
+                let Some(t) = chart.passage.as_mut() else { return Ok(None) };
+                if t.packed() || !t.flooded || now >= t.closes() || !span.current(s.joinery.drawing) {
+                    return Ok(None);
+                }
+                t.span = Some(span);
+                if !t.cargo_bill().is_some_and(|b| s.fill > b.fill && s.joinery.boards.unwrap_or(0) >= b.boards) {
+                    return Ok(None);
+                }
+                "load"
+            },
             Action::LoadDeck(load) if actor == host && chart.port == Port::Orun => {
                 let Some(t) = chart.passage.as_mut() else {
                     return Ok(None);
                 };
                 if !t.flooded
                     || now >= t.closes()
-                    || t.deck.is_some() == load
+                    || t.packed() == load
                     || (load
                         && (chart.plan.is_none()
                             || !TreadPlan::affordable(
@@ -659,6 +674,7 @@ impl Ledger {
                     return Ok(None);
                 }
                 t.deck = if load { chart.plan } else { None };
+                t.span = None;
                 if load { "load" } else { "unload" }
             },
             Action::Depart if actor == host && chart.port == Port::Orun => {
@@ -670,6 +686,10 @@ impl Ledger {
                     || !(t.opens..t.closes()).contains(&now)
                     || s.fill < 1
                     || t.flooded != (t.destination() == Port::Pelagos && chart.high_tide(t.encounter))
+                    || t.span.is_some_and(|span| {
+                        !t.flooded || !span.current(s.joinery.drawing)
+                            || !t.cargo_bill().is_some_and(|b| s.fill > b.fill && s.joinery.boards.unwrap_or(0) >= b.boards)
+                    })
                     || t.deck.is_some()
                         && (!t.flooded
                             || t.deck != chart.plan

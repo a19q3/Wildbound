@@ -3,12 +3,17 @@
 use super::{CharacterState, Client, ClientGeneral, DewAction, Uuid};
 use common::orun::work::{Edit, Tile};
 use common_net::msg::orun::voyage::{
-    self, Action, Branch, Chart, Intake, Jaw, Kit, Port, Request, SaltUse, Shore, Site, Station, TreadPlan, Walk, Yield,
+    self, Action, Branch, Chart, Crossing, Intake, Jaw, Kit, Port, Request, SaltUse, Shore, Site, Station, TreadPlan, Walk, Yield,
 };
 use vek::Vec3;
 use voyage::furnace::{self, Choice, Face};
 
+mod span;
+pub(crate) use span::CutList;
+use span::{Dock, SpanCard};
+
 pub struct VoyageCard {
+    pub span: SpanCard,
     pub title: &'static str,
     pub beat: i64,
     away: bool,
@@ -52,13 +57,14 @@ impl VoyageCard {
         host: bool,
         captain_away: bool,
         pos: Vec3<f32>,
-        soil: i64,
-        logs: i64,
+        dock: Dock,
         chalk: bool,
         pet: Option<Uuid>,
         sneak: bool,
         cistern: Option<u8>,
     ) -> Option<Self> {
+        let soil = dock.stock.fill;
+        let logs = dock.stock.logs;
         let station = chart.at(pos);
         let delta = chart.port == Port::Pelagos;
         let away = chart.port != Port::Orun;
@@ -73,6 +79,7 @@ impl VoyageCard {
         let contact = super::nell::vane::Contact::from_chart(chart, now);
         let (opens, close, packet) = (contact.opens, contact.closes, contact.packet);
         let mut card = Self {
+            span: SpanCard::default(),
             title: if trip.is_some_and(|t| t.destination() == Port::Mordane) {
                 "orun-kiln-title"
             } else if delta || trip.is_some() {
@@ -107,8 +114,9 @@ impl VoyageCard {
             action: None,
             station,
         };
-        let packed = trip.is_some_and(|t| t.deck.is_some());
-        let affordable = TreadPlan::affordable(soil, logs);
+        let packed = trip.is_some_and(|t| t.packed());
+        let span = trip.and_then(|t| t.span);
+        let affordable = span.map_or_else(|| TreadPlan::affordable(soil, logs), |c| dock.can_sail(c));
         if chalk {
             card.notes = "orun-sail-chalk-off";
             if now >= close {
@@ -168,6 +176,9 @@ impl VoyageCard {
                 } else {
                     "orun-sail-no-work"
                 };
+            }
+            if now < close && (loading || delta) {
+                dock.preview(&mut card, chart, pos, now);
             }
             return Some(card);
         }
@@ -416,7 +427,7 @@ impl VoyageCard {
                     };
                 }
                 card.hint = if packed && !affordable {
-                    "orun-sail-short"
+                    if span.is_some() { "orun-cross-repack" } else { "orun-sail-short" }
                 } else if soil < 1 {
                     "orun-sail-dig"
                 } else if ready {
@@ -487,6 +498,9 @@ impl Client {
                     .any(|p| p.uuid == c.keeper && p.is_online && p.character.is_some())
             });
         let now = self.orun_pulse()?.ms;
+        let stock = self.orun?;
+        let current = stock.joinery.drawing.and_then(Crossing::from_sheet);
+        let cuts = current.zip(self.orun_chart.passage.as_ref()).map(|(c,t)| CutList::new(t.id,c,self.orun_span));
         let mut card = VoyageCard::preview(
             &self.orun_chart,
             now,
@@ -494,8 +508,7 @@ impl Client {
             self.orun_is_host,
             captain_away,
             self.position()?,
-            self.orun?.fill,
-            self.orun?.logs - i64::from(self.orun_builder.is_some()),
+            Dock {stock:common::orun::work::Bill::available(stock,self.orun_builder.is_some()),current,cuts},
             chalk,
             pet,
             sneak,
@@ -573,18 +586,21 @@ impl Client {
 mod tests {
     use super::*;
     use voyage::{Passage, Seat};
+    fn stores(fill:i64, logs:i64) -> Dock {
+        Dock { stock: common::orun::work::Bill::new(fill, logs, 0, 0), ..Default::default() }
+    }
     #[test]
     fn the_vent_opens_on_three_and_both_branches_show_the_return() {
         let who = Uuid::new_v4();
         let card = |c: &Chart, now, station: Station, sneak| VoyageCard::preview(
-            c, now, who, true, false, station.pos(), 1, 0, false, None, sneak, None,
+            c, now, who, true, false, station.pos(), stores(1,0), false, None, sneak, None,
         ).unwrap();
         let mut c = Chart::default();
         assert_eq!(card(&c,0,Station::Board,false).action, Some(Action::Open));
         assert_eq!(card(&c,0,Station::Board,true).action, Some(Action::OpenMordane));
         c.passage = Some(Passage {
             id: who, encounter: 1, opens: 0, packages: [[0; 32], furnace::package()],
-            crew: vec![Seat { keeper: who, kit: None, cargo: None }], flooded: false, deck: None,
+            crew: vec![Seat { keeper: who, kit: None, cargo: None }], flooded: false, span: None, deck: None,
         });
         assert_eq!(card(&c,0,Station::Board,false).title, "orun-kiln-title");
         assert_eq!(card(&c,0,Station::Board,false).action,Some(Action::Pack(Kit::Pot)));
@@ -615,12 +631,12 @@ mod tests {
             port: Port::Pelagos,
             passage: Some(Passage {
                 id: who, encounter: 1, opens: 0, packages: [[0; 32], voyage::package()],
-                crew: Vec::new(), flooded: false, deck: None,
+                crew: Vec::new(), flooded: false, span: None, deck: None,
             }),
             ..Default::default()
         };
         let card = |c: &Chart, now, sneak| VoyageCard::preview(
-            c, now, who, false, false, Station::Salt.pos(), 0, 0, false, None, sneak, None,
+            c, now, who, false, false, Station::Salt.pos(), stores(0,0), false, None, sneak, None,
         ).unwrap();
         assert_eq!(card(&c, 0, false).hint, "orun-salt-open");
         c.latch_until = Some(1000);
@@ -654,6 +670,7 @@ mod tests {
                 opens: 0,
                 packages: [[0; 32]; 2],
                 flooded: true,
+                span: None,
                 deck: None,
                 crew: vec![Seat {
                     keeper: who,
@@ -673,8 +690,7 @@ mod tests {
                 true,
                 false,
                 station.pos(),
-                soil,
-                1,
+                stores(soil,1),
                 chalk,
                 None,
                 false,
@@ -727,12 +743,12 @@ mod tests {
             first_landing: Some(1),
             passage: Some(Passage {
                 id: who, encounter: 2, opens: 0, packages: [[0; 32], voyage::package()],
-                flooded: true, deck: None, crew: vec![],
+                flooded: true, span: None, deck: None, crew: vec![],
             }),
             ..Default::default()
         };
         let card = |c: &Chart, station: Station, now| VoyageCard::preview(
-            c, now, who, true, false, station.pos(), 0, 0, false, None, false, None,
+            c, now, who, true, false, station.pos(), stores(0,0), false, None, false, None,
         ).unwrap();
         assert_eq!(card(&c, Station::Pier, 0).action, Some(Action::FollowInk));
         assert_eq!(card(&c, Station::East, 0).action, None);
@@ -771,6 +787,7 @@ mod tests {
                 opens: 0,
                 packages: [[0; 32], voyage::TREAD],
                 flooded: false,
+                span: None,
                 deck: None,
                 crew: vec![Seat {
                     keeper: who,
@@ -788,8 +805,7 @@ mod tests {
                 true,
                 false,
                 Station::Intake.pos(),
-                1,
-                0,
+                stores(1,0),
                 false,
                 None,
                 sneak,
@@ -831,8 +847,7 @@ mod tests {
                 true,
                 false,
                 where_.pos(),
-                1,
-                0,
+                stores(1,0),
                 false,
                 Some(pet),
                 sneak,
@@ -851,6 +866,7 @@ mod tests {
             opens: 1000,
             packages: [[0; 32]; 2],
             flooded: false,
+            span: None,
             deck: None,
             crew: vec![Seat {
                 keeper: who,

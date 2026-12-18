@@ -179,6 +179,7 @@ fn sighting_moves_only_after_a_successful_fish_passage() {
             flooded: false,
             packages: [[0; 32], voyage::package()],
             crew: Vec::new(),
+            span: None,
             deck: None,
         }),
         ..Default::default()

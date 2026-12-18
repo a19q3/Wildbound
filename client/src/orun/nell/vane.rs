@@ -215,6 +215,7 @@ mod tests {
             packages: [[0; 32], voyage::package()],
             crew: vec![],
             flooded: false,
+            span: None,
             deck: None,
         });
         assert_eq!(at(&chart, 0), Latch);

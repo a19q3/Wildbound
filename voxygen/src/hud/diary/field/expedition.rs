@@ -45,7 +45,9 @@ impl Log<'_> {
         let open = chart.passage.as_ref().is_none_or(|p| self.now < p.closes());
         let survey = chart.sounding;
         let turned = survey.is_some_and(|s| s.encounter == contact);
+        let span = chart.installed_span();
         let route = match walk {
+            Walk::Bridged if span.is_some() => "orun-cross-north",
             Walk::Flooded if chart.fish_run(contact) => "orun-log-run",
             Walk::Flooded => "orun-log-flood",
             Walk::Bridged => "orun-log-bridge",
@@ -115,6 +117,15 @@ impl Log<'_> {
             rect(829., 182., 46., 20., sea);
             for x in [830., 847., 864.] {
                 rect(x, 190., 9., 4., RUST);
+            }
+        } else if let Some(c) = span {
+            // The southern ink trail and the original gap stay open.
+            let x = 852. - 15. * f64::from(c.length / 2);
+            let width = 15. * f64::from(c.length + c.source.rise);
+            rect(829., 182., 46., 20., sea);
+            rect(x - 8., 177., width, 10., sun);
+            for edge in [x - 12., x + width - 13.] {
+                rect(edge, 177., 10., 19., sun);
             }
         } else if walk == Walk::Bridged {
             rect(829., 185., 46., 14., sun);
@@ -206,6 +217,8 @@ impl Log<'_> {
         line(935., 144., 178., 17, INK, &lang.get_msg("orun-log-yellow"));
         if walk == Walk::Flooded {
             line(818., 310., 130., 17, JADE, "42 m");
+        } else if span.is_some() {
+            line(793., 151., 130., 17, JADE, "26 m");
         } else {
             line(793., 155., 130., 17, JADE, "24 m");
         }

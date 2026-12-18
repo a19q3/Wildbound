@@ -21,6 +21,7 @@ mod wild;
 pub use wild::WildCard;
 pub use spring::SpringCard;
 pub use voyage::VoyageCard;
+pub(crate) use voyage::CutList;
 pub use care::{FlowerCard, NightPlan, NurseryCard, PumpCard, TerraceCard};
 mod terrain;
 use crate::{Client, joyid};

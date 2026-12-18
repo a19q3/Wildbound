@@ -158,3 +158,93 @@ fn intake_changes_both_banks_and_leaves_the_blue_walk_dry() {
         }
     }
 }
+
+#[test]
+fn every_exported_span_rests_on_the_bed_and_steps_down_to_the_other_bank() {
+    use common::{
+        orun::work::{Tile, plan::Span},
+        uuid::Uuid,
+    };
+    use std::collections::HashMap;
+    let wet: HashMap<_, _> = walk_cells(Walk::Flooded).collect();
+    let mid = Crossing::centre();
+    let up = Vec3::unit_z();
+    let mut seen = 0;
+    for length in Span::MIN..=Span::MAX {
+        for rise in 0..=Span::MAX_RISE {
+            for spacing in 1..=Span::MAX_SPACING {
+                for footings in [false, true] {
+                    if footings && rise == 0 {
+                        continue;
+                    }
+                    let source = Span {
+                        length,
+                        rise,
+                        spacing,
+                        footings,
+                    };
+                    let crossing = Crossing {
+                        author: Uuid::from_u128(1),
+                        source,
+                        length,
+                    };
+                    let layout = crossing.layout().unwrap();
+                    assert!((1..=3).contains(&layout.legs));
+                    let mut remaining = layout.bill;
+                    let mut installed = HashMap::new();
+                    let mut surface = HashMap::new();
+                    let raised: HashMap<_, _> =
+                        crossing_cells(Walk::Bridged, Some(crossing)).collect();
+                    assert_eq!(wet.len(), raised.len());
+                    assert_eq!(
+                        raised
+                            .iter()
+                            .filter(|&(p, b)| wet.get(p) != Some(b))
+                            .count(),
+                        layout.parts.len()
+                    );
+                    for e in layout.parts {
+                        let p = e.pos;
+                        assert_eq!(raised[&p], e.tile.block());
+                        assert_eq!(p.y, mid.y);
+                        assert!(!wet[&p].is_solid());
+                        if matches!(e.tile, Tile::Post | Tile::Footing)
+                            && !installed.contains_key(&(p - up))
+                        {
+                            if p.z == SEA - 1 {
+                                let key = p.xy().wpos_to_cpos();
+                                assert!(
+                                    generate(key)
+                                        .get(p - up - key.cpos_to_wpos().with_z(0))
+                                        .unwrap()
+                                        .is_solid()
+                                );
+                            } else {
+                                assert!(wet[&(p - up)].is_solid());
+                            }
+                        }
+                        let (_, delta) = e
+                            .quote(remaining, None, |q| installed.get(&q).copied())
+                            .unwrap();
+                        remaining.fill += delta.fill;
+                        remaining.boards += delta.boards;
+                        assert!(installed.insert(p, e.tile).is_none());
+                        let z = surface.entry(p.x).or_insert(SEA - 2);
+                        *z = (*z).max(p.z);
+                    }
+                    let mut last = SEA + 1;
+                    for x in mid.x - 4..=mid.x + 6 {
+                        let z = *surface.get(&x).unwrap_or(&(SEA + 1));
+                        assert!((z - last).abs() <= 1);
+                        assert!(raised[&Vec3::new(x, mid.y, z)].is_solid());
+                        last = z;
+                    }
+                    assert!(last <= SEA + 2);
+                    assert_eq!((remaining.boards, remaining.fill), (0, 0));
+                    seen += 1;
+                }
+            }
+        }
+    }
+    assert_eq!(seen, 105);
+}

@@ -1080,8 +1080,33 @@ fn photograph_voyage() {
     ]);
 }
 
+#[test]
+#[ignore = "requires an X11 Vulkan display and the four-keeper workshop voyage"]
+fn photograph_tide_span() {
+    use common_net::msg::orun::voyage::{Chart, Crossing, Port, Site};
+    let output = std::env::var_os("ORUN_VOYAGE_DIR").unwrap();
+    let dir = Path::new(&output);
+    let charts: Vec<Chart> = ron::from_str(&fs::read_to_string(dir.join("span.ron")).unwrap()).unwrap();
+    assert_eq!(charts.len(), 3);
+    let manifest = charts[0].passage.as_ref().unwrap();
+    let span = manifest.span.unwrap();
+    assert_eq!((span.source.length, span.length), (9, 5));
+    for (chart, site) in charts.iter().zip([Site::Empty, Site::Installed, Site::Salvaged]) {
+        assert_eq!((chart.port, chart.site), (Port::Pelagos, site));
+        assert_eq!(chart.passage.as_ref(), Some(manifest));
+        assert_eq!(chart.installed_span(), (site == Site::Installed).then_some(span));
+    }
+    let focus = Crossing::centre();
+    let eye = Vec3::new(0.9, -5.0, 5.3);
+    let look = Vec3::new(0.5, 0.5, 0.2);
+    let views = ["32-plan", "33-timber", "34-lift"].map(|name| (name, 2, false, eye, look, None));
+    study(dir, focus.xy().wpos_to_cpos(), focus.as_::<f32>(), &views,
+        Subjects { crossings: &charts, ..Default::default() });
+}
+
 #[derive(Default)]
 struct Subjects<'a> {
+    crossings: &'a [common_net::msg::orun::voyage::Chart],
     distant: &'a [Pulse],
     animals: &'a [StudyFrame],
     colonies: &'a [Pulse],
@@ -1100,7 +1125,7 @@ fn study(
     key: Vec2<i32>,
     focus: Vec3<f32>,
     views: &[View],
-    Subjects { animals, colonies, work, crew, freight, drawing, tanks, plots, groves, surveys, distant }: Subjects<'_>,
+    Subjects { animals, colonies, work, crew, freight, drawing, tanks, plots, groves, surveys, distant, crossings }: Subjects<'_>,
 ) {
     fs::create_dir_all(dir).unwrap();
     let (_events, _runtime, mut renderer, mut data) = studio();
@@ -1362,7 +1387,11 @@ fn study(
                     use common_net::msg::orun::voyage::Walk;
                     let walk = match mask { 2 | 7 | 8 | 9 => Walk::Flooded, 3 | 10 => Walk::Bridged, _ => Walk::Dry };
                     world::pelagos::restore(k, Arc::make_mut(&mut chunk), diverted, mask == 1);
-                    world::pelagos::restore_walk(k, Arc::make_mut(&mut chunk), walk);
+                    if let Some(chart) = crossings.get(i) {
+                        world::pelagos::restore_crossing(k, Arc::make_mut(&mut chunk), chart.walk(), chart.installed_span());
+                    } else {
+                        world::pelagos::restore_walk(k, Arc::make_mut(&mut chunk), walk);
+                    }
                     use common_net::msg::orun::voyage::{Branch, Intake};
                     let intake = match mask {
                         4 => Intake::Exposed,
@@ -1426,6 +1455,13 @@ fn study(
         }
         let mut builder = crate::scene::dewgullet::Builder::default();
         let mut marks = crate::scene::Debug::new();
+        if i == 0 && let Some(chart) = crossings.first() {
+            let layout = chart.passage.as_ref().unwrap().span.unwrap().layout().unwrap();
+            let lines = client::orun::VoyageCard::crossing_marks(&layout.parts, true, true);
+            let id = marks.add_shape(crate::scene::DebugShape::Drawing(lines));
+            marks.set_context(id, [0.; 4], [1.; 4], [0., 0., 0., 1.]);
+            marks.maintain(r);
+        }
         if let Some(samples) = drawing {
             use common::orun::{crew::centre, work::{Bill, plan::Site}};
             use client::orun::drawing::{Ink, Phase, View as DrawingView};
@@ -1652,7 +1688,7 @@ fn study(
                     member.draw(&mut pass.draw_figures());
                 }
                 pass.draw_skybox(&sky);
-                if freight.is_some() || drawing.is_some() { marks.render(&mut pass.draw_debug()); }
+                if freight.is_some() || drawing.is_some() || !crossings.is_empty() { marks.render(&mut pass.draw_debug()); }
                 let mut fluid = pass.draw_fluid();
                 for (_, model, _, locals, _) in &models {
                     if let Some(model) = model {

@@ -931,7 +931,9 @@ pub(super) fn voyage_card(
     let args = i18n::fluent_args! {
         "key" => key(GameInput::Interact), "sneak" => key(GameInput::Sneak),
         "chalk" => key(GameInput::Chalk), "pick" => key(GameInput::Primary),
-        "stamp" => card.stamp.as_str(),
+        "stamp" => card.stamp.as_str(), "roll" => key(GameInput::Roll),
+        "length" => i32::from(card.span.length), "rise" => i32::from(card.span.rise), "legs" => card.span.legs,
+        "boards" => card.span.boards, "earth" => card.span.soil, "available" => card.span.available,
         "seconds" => card.seconds, "next" => card.next, "flow" => card.flow, "trail" => card.trail,
         "packed" => card.packed as i32, "total" => card.total as i32, "soil" => card.soil,
         "east" => card.east, "north" => card.north, "beat" => card.beat

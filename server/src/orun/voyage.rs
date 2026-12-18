@@ -1,6 +1,6 @@
 use super::*;
 use common::vol::WriteVol;
-use common_net::msg::orun::voyage::{Action, Chart, Port, Request, TreadPlan};
+use common_net::msg::orun::voyage::{Action, Chart, Crossing, Port, Request, TreadPlan};
 use vek::{Rgb, Vec2};
 
 pub(super) fn key() -> Vec2<i32> { orun::world(Vec2::new(110, 405)).wpos_to_cpos() }
@@ -38,6 +38,46 @@ pub(super) fn mark(k: Vec2<i32>, chunk: &mut TerrainChunk, chart: &Chart) {
     for (p, block) in caps(chart) {
         chunk.set(p - k.cpos_to_wpos().with_z(0), block).expect("rail caps");
     }
+}
+
+// The bollard operates one rig. Reject a partial load, an altered bed or
+// headroom, and a keeper on any part of the installation during recovery.
+fn clear_span(chart: &Chart, grid: &TerrainGrid, keepers: &[Vec3<f32>], actor: Vec3<f32>) -> bool {
+    let crossing = chart.passage.as_ref().and_then(|t| t.span);
+    let empty = |p| !keepers.iter().copied().chain([actor]).any(|feet| orun::work::occupied(p, feet));
+    let read = |p: Vec3<i32>| {
+        if !grid.contains_key_real(p.xy().wpos_to_cpos()) { return None; }
+        grid.get(p).ok().copied()
+    };
+    let (row, left, right) = if let Some(c) = crossing {
+        let Some(layout) = c.layout() else { return false };
+        let mut left = i32::MAX;
+        let mut right = i32::MIN;
+        for e in layout.parts {
+            if !empty(e.pos) { return false; }
+            left = left.min(e.pos.x);
+            right = right.max(e.pos.x);
+        }
+        let mid = Crossing::centre();
+        for x in left..=right {
+            let base = Vec3::new(x, mid.y, orun::SEA);
+            if !(5..=6).all(|z| read(base + Vec3::unit_z()*z).is_some_and(|b| b.kind().is_air()))
+                || (x-mid.x).abs() <= 1 && !read(base-Vec3::unit_z()*2).is_some_and(|b| b.is_solid())
+            {
+                return false;
+            }
+        }
+        (mid.y, left, right)
+    } else {
+        let p = TreadPlan::pier();
+        if !TreadPlan::cells().into_iter().chain([p, p-Vec3::unit_z()]).all(empty) {
+            return false;
+        }
+        (p.y, p.x-1, p.x+1)
+    };
+    world::pelagos::crossing_cells(chart.walk(), chart.installed_span())
+        .filter(|(p, _)| p.y == row && (left..=right).contains(&p.x))
+        .all(|(p, block)| read(p) == Some(block))
 }
 
 impl Room {
@@ -102,29 +142,11 @@ impl Room {
             }
         }
         if let Action::FitDeck(install) = req.action {
-            let pier = TreadPlan::pier();
-            let walk = r.chart.walk();
-            let span = TreadPlan::cells();
-            // This order uses a fixed work face. Check the actual loaded
-            // span, footing and overhead clearance on both sides of the seam.
+            let crossing = r.chart.passage.as_ref().and_then(|t| t.span);
+            let winch = if crossing.is_some() { Crossing::centre() } else { TreadPlan::pier() };
             if !r.chart.can_work(r.pump.ms, install)
-                || eye.distance(pier.as_::<f32>() + Vec3::broadcast(0.5)) > orun::REACH
-                || span
-                    .into_iter()
-                    .chain([pier, pier - Vec3::unit_z()])
-                    .any(|p| {
-                        keepers
-                            .iter()
-                            .copied()
-                            .chain([pos])
-                            .any(|a| orun::work::occupied(p, a))
-                    })
-                || world::pelagos::walk_cells(walk).any(|(p, b)| {
-                    (14..=16).contains(&(p.x - common_net::msg::orun::voyage::CENTRE.x))
-                        && p.y == pier.y
-                        && (!grid.contains_key_real(p.xy().wpos_to_cpos())
-                            || grid.get(p).ok() != Some(&b))
-                })
+                || eye.distance(winch.as_::<f32>() + Vec3::broadcast(0.5)) > orun::REACH
+                || !clear_span(&r.chart, grid, keepers, pos)
             {
                 return false;
             }
@@ -176,12 +198,12 @@ impl Session {
                 }
             }
         }
-        if self.chart.walk() != chart.walk() {
+        if self.chart.walk() != chart.walk() || self.chart.installed_span() != chart.installed_span() {
             let grid = state.terrain();
             // Compare committed overlays. Two changes may be queued in a
             // single frame before the terrain grid has caught up.
-            for ((p, b), (old, previous)) in world::pelagos::walk_cells(chart.walk())
-                .zip(world::pelagos::walk_cells(self.chart.walk()))
+            for ((p, b), (old, previous)) in world::pelagos::crossing_cells(chart.walk(), chart.installed_span())
+                .zip(world::pelagos::crossing_cells(self.chart.walk(), self.chart.installed_span()))
             {
                 debug_assert_eq!(p, old);
                 if b != previous && grid.contains_key_real(p.xy().wpos_to_cpos()) {

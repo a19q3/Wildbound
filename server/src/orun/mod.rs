@@ -227,7 +227,7 @@ impl Session {
         }
         if world::pelagos::contains(key) {
             world::pelagos::restore(key, chunk, self.chart.flowing(self.pump.ms), self.chart.sample.is_some());
-            world::pelagos::restore_walk(key, chunk, self.chart.walk());
+            world::pelagos::restore_crossing(key, chunk, self.chart.walk(), self.chart.installed_span());
             if self.chart.intake() != common_net::msg::orun::voyage::Intake::Hidden {
                 world::pelagos::restore_intake(key, chunk, self.chart.intake());
             }

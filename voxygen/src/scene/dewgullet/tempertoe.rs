@@ -217,6 +217,7 @@ fn both_hammers_drop_on_the_same_beat_as_the_vent() {
             packages: [[0; 32], furnace::package()],
             crew: Vec::new(),
             flooded: false,
+            span: None,
             deck: None,
         }),
         strike: Some(Strike {

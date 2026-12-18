@@ -452,20 +452,28 @@ fn an_original_manifest_keeps_its_old_landing_until_return() -> Result<()> {
 #[ignore = "needs disposable ORUN_TEST_DATABASE"]
 fn three_sockets_share_a_fish_run_across_the_chunk_seam() -> Result<()> { sockets(3, None) }
 
+mod span;
+
 fn sockets(count: usize, choice: Option<voyage::furnace::Choice>) -> Result<()> {
+    socket_trial(count, choice, false)
+}
+
+fn socket_trial(count: usize, choice: Option<voyage::furnace::Choice>, workshop: bool) -> Result<()> {
     use voyage::furnace::Choice;
     let furnace = choice.is_some();
     use common::comp::{ForceUpdate, Vel};
     let mut h = Home::new()?;
     let crew = &four_seats(&mut h)?[..count];
     let (mut db, mut s, _) = stable::founder(&mut h)?;
+    let mut crossing = None;
     if count == 3 {
         let at = second_contact(&mut db, &mut s, h.admin)?;
         db.heartbeat_at(true, 4, at + Duration::from_millis(voyage::INTERVAL as u64))?;
         db.close(5)?;
     } else if count == 4 {
-        second_contact(&mut db, &mut s, h.admin)?;
-        db.close(4)?;
+        let at = second_contact(&mut db, &mut s, h.admin)?;
+        if workshop { crossing = Some(span::supply(&mut db, &mut s, h.admin, at)?); }
+        db.close(10)?;
     } else {
         let at = Instant::now();
         assert!(op(&mut db, &mut s, &[h.admin], h.admin, at, Open)?);
@@ -534,7 +542,7 @@ fn sockets(count: usize, choice: Option<voyage::furnace::Choice>) -> Result<()> 
         ]);
     } else if count == 4 {
         steps.extend([
-            (0, LoadDeck(true)),
+            (0, crossing.map_or(LoadDeck(true), LoadSpan)),
             (0, Depart),
             (1, FitDeck(true)),
             (0, FollowInk),
@@ -549,6 +557,7 @@ fn sockets(count: usize, choice: Option<voyage::furnace::Choice>) -> Result<()> 
     }
     let mine_keys = || world::mordane::face_cells(voyage::furnace::Face::Crust)
         .map(|(p, _)| p.xy().wpos_to_cpos()).collect::<std::collections::HashSet<_>>();
+    let mut snapshots = Vec::new();
     for (idx, action) in steps {
         if matches!(action, Finish(Choice::Vent)) || action == Return && choice == Some(Choice::Vent) {
             // A voyage can move the clock between two heartbeat samples.
@@ -697,9 +706,18 @@ fn sockets(count: usize, choice: Option<voyage::furnace::Choice>) -> Result<()> 
                 pos,
                 &state.terrain(),
                 crew,
-                &[voyage::delta(15, 18)],
+                &[if workshop {voyage::delta(15, 19)+Vec3::unit_z()} else {voyage::delta(15, 18)}],
                 req
             ));
+            if workshop && action == FitDeck(true) {
+                let bed = voyage::Crossing::centre() - Vec3::unit_z() * 4;
+                let sand = *state.terrain().get(bed).unwrap();
+                state.set_block(bed, common::terrain::Block::empty());
+                state.apply_terrain_changes(|_, _| {});
+                assert!(!room.voyage(actor, pos, &state.terrain(), crew, &[], req));
+                state.set_block(bed, sand);
+                state.apply_terrain_changes(|_, _| {});
+            }
             let key = TreadPlan::cells().last().unwrap().xy().wpos_to_cpos();
             let far = state.terrain().get_key_arc_real(key).unwrap().clone();
             assert!(state.remove_chunk(key));
@@ -714,6 +732,9 @@ fn sockets(count: usize, choice: Option<voyage::furnace::Choice>) -> Result<()> 
             let r = room.0.as_ref()?;
             (r.live() && r.chart.sequence == req.sequence + 1).then_some(())
         });
+        if workshop && matches!(action, Depart | FitDeck(_)) {
+            snapshots.push(room.0.as_ref().unwrap().chart.clone());
+        }
         if action == Depart {
             for k in seam().into_iter().chain([board]) {
                 state.remove_chunk(k);
@@ -790,6 +811,13 @@ fn sockets(count: usize, choice: Option<voyage::furnace::Choice>) -> Result<()> 
                 }
                 if count == 4 {
                     let bridged = matches!(action, FitDeck(true) | FollowInk | ReadInk | EastLatch | Sample);
+                    if let Some(span) = crossing {
+                        assert_eq!(p.chart.installed_span(), bridged.then_some(span));
+                        for e in span.layout().unwrap().parts {
+                            assert_eq!(p.view.get(e.pos).unwrap().is_solid(), bridged, "{action:?} {e:?}");
+                        }
+                        continue;
+                    }
                     for cell in TreadPlan::cells().into_iter().chain([TreadPlan::pier()]) {
                         assert_eq!(p.view.get(cell).unwrap().is_solid(), bridged);
                     }
@@ -826,6 +854,10 @@ fn sockets(count: usize, choice: Option<voyage::furnace::Choice>) -> Result<()> 
             assert_eq!((mark.keeper, mark.result), (crew[1], voyage::Yield::Shoal));
             assert!(peer.chart.fish_run(4));
         }
+    }
+    if workshop && let Some(dir) = std::env::var_os("ORUN_VOYAGE_DIR") {
+        std::fs::create_dir_all(&dir)?;
+        std::fs::write(std::path::Path::new(&dir).join("span.ron"), ron::to_string(&snapshots)?)?;
     }
     assert_eq!(cases(&mut h)?, (count as i64, 0, 0));
     room.stop(12);

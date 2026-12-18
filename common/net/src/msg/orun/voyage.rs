@@ -50,11 +50,24 @@ pub const SALT: [u8; 32] = [
     0x31, 0xb3, 0x5a, 0x13, 0xee, 0x78, 0x57, 0xb6, 0x18, 0xb9, 0xf5, 0xff, 0x22, 0x9e, 0xd2, 0x4c,
 ];
 
+// Protocol 51 hashed this module into both destinations. Keep both
+// landings available for crews and their historical receipts.
+pub const DELTA_51: [u8; 32] = [
+    0x76, 0x1e, 0xda, 0x87, 0xee, 0x0e, 0xd5, 0x6e, 0x8e, 0xbb, 0xfe, 0xb6, 0x8f, 0x1d, 0x04, 0x1f,
+    0xdc, 0xc7, 0x29, 0x85, 0x24, 0xa3, 0x38, 0x22, 0x86, 0xe0, 0xf7, 0xc6, 0xfb, 0x90, 0x52, 0x4c,
+];
+pub const CALDERA_51: [u8; 32] = [
+    0xe3, 0x3a, 0xcb, 0x5c, 0x93, 0x43, 0x9d, 0x12, 0x94, 0xee, 0xf9, 0xb4, 0xc9, 0xcb, 0xf4, 0x95,
+    0x85, 0x5c, 0x1b, 0x7d, 0xf2, 0x06, 0x88, 0x21, 0x64, 0xdc, 0x87, 0x79, 0xaf, 0xdc, 0x44, 0x68,
+];
+
+pub mod span;
+pub use span::Crossing;
 pub mod furnace;
 use furnace::{CALDERA, Choice, Strike, Tools, furnace};
 
 pub fn supported(package_id: [u8; 32]) -> bool {
-    matches!(package_id, ORIGINAL | TREAD | ARCHES | INK | SALT) || package_id == package() || package_id == furnace::package()
+    matches!(package_id, ORIGINAL | TREAD | ARCHES | INK | SALT | DELTA_51 | CALDERA_51) || package_id == package() || package_id == furnace::package()
 }
 
 pub const RINSE_MS: i64 = 30_000;
@@ -204,6 +217,8 @@ pub fn package() -> [u8; 32] {
         Sha256::new()
             .chain_update(include_bytes!("../../../../../world/src/pelagos.rs"))
             .chain_update(include_bytes!("voyage.rs"))
+            .chain_update(include_bytes!("voyage/span.rs"))
+            .chain_update(include_bytes!("../../../../src/orun/work/plan/span.rs"))
             .finalize()
             .into()
     })
@@ -307,11 +322,17 @@ pub struct Passage {
     pub flooded: bool,
     #[serde(default)]
     pub deck: Option<TreadPlan>,
+    #[serde(default)]
+    pub span: Option<Crossing>,
 }
 
 impl Passage {
+    fn has_salt(&self) -> bool {
+        matches!(self.packages[1], SALT | DELTA_51) || self.packages[1] == package()
+    }
+
     pub fn destination(&self) -> Port {
-        if self.packages[1] == furnace::package() { Port::Mordane } else { Port::Pelagos }
+        if self.packages[1] == CALDERA_51 || self.packages[1] == furnace::package() { Port::Mordane } else { Port::Pelagos }
     }
 
     pub fn seat(&self, actor: Uuid) -> Option<&Seat> {
@@ -381,7 +402,7 @@ impl Chart {
         let Some(t) = self.passage.as_ref() else {
             return Intake::Hidden;
         };
-        if self.port != Port::Pelagos || (!matches!(t.packages[1], ARCHES | INK | SALT) && t.packages[1] != package()) || !self.ebb(t.encounter) {
+        if self.port != Port::Pelagos || (!matches!(t.packages[1], ARCHES | INK) && !t.has_salt()) || !self.ebb(t.encounter) {
             return Intake::Hidden;
         }
         match self.sounding.filter(|s| s.encounter == t.encounter) {
@@ -392,7 +413,7 @@ impl Chart {
 
     pub fn shore(&self, now: i64) -> Option<Shore> {
         let t = self.passage.as_ref()?;
-        if self.port != Port::Pelagos || !t.flooded || (!matches!(t.packages[1], INK | SALT) && t.packages[1] != package())
+        if self.port != Port::Pelagos || !t.flooded || (t.packages[1] != INK && !t.has_salt())
             || !(t.opens..t.closes()).contains(&now) {
             return None;
         }
@@ -409,7 +430,7 @@ impl Chart {
 
     pub fn jaw(&self, now: i64) -> Option<Jaw> {
         let t = self.passage.as_ref()?;
-        if self.port != Port::Pelagos || (t.packages[1] != SALT && t.packages[1] != package())
+        if self.port != Port::Pelagos || !t.has_salt()
             || !(t.opens..t.closes()).contains(&now) {
             return None;
         }
@@ -461,7 +482,7 @@ impl Chart {
             && self
                 .passage
                 .as_ref()
-                .is_some_and(|t| t.flooded && t.deck.is_some() && now < t.closes())
+                .is_some_and(|t| t.flooded && t.packed() && now < t.closes())
             && self.site
                 == if install {
                     Site::Empty
@@ -498,7 +519,7 @@ impl Chart {
 
     pub fn at(&self, p: Vec3<f32>) -> Option<Station> {
         if self.port == Port::Pelagos
-            && self.passage.as_ref().is_some_and(|p| p.packages[1] == SALT || p.packages[1] == package())
+            && self.passage.as_ref().is_some_and(Passage::has_salt)
             && Station::Salt.pos().distance(p) <= 2.55 {
             return Some(Station::Salt);
         }
@@ -583,6 +604,7 @@ pub enum Action {
     OpenMordane,
     Chip,
     Finish(Choice),
+    LoadSpan(Crossing),
 }
 impl Action {
     pub fn station(self, port: Port) -> Station {

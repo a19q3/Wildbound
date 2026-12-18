@@ -49,6 +49,7 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
                     encounter,
                     opens: 0,
                     flooded: encounter == 4,
+                    span: None,
                     deck: None,
                     crew: vec![],
                     packages: [[0; 32], voyage::package()],
@@ -94,6 +95,13 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
                 }
                 if mode == 4 {
                     chart.site = Site::Installed;
+                    let span = voyage::Crossing {
+                        author: chart.sounding.unwrap().keeper,
+                        source: common::orun::work::plan::Span { length: 9, rise: 2, spacing: 2, footings: true },
+                        length: 5,
+                    };
+                    chart.passage.as_mut().unwrap().span = Some(span);
+                    assert_eq!(chart.installed_span(), Some(span));
                     assert_eq!(chart.walk(), Walk::Bridged);
                 }
             }
@@ -102,7 +110,7 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
                 let keeper = "b8de736e-545b-4501-9471-ee7e8a9aac12".parse().unwrap();
                 chart.port = Port::Mordane;
                 chart.passage = Some(Passage {
-                    id: keeper, encounter, opens: 0, flooded: false, deck: None, crew: vec![],
+                    id: keeper, encounter, opens: 0, flooded: false, span: None, deck: None, crew: vec![],
                     packages: [[0; 32], furnace::package()],
                 });
                 chart.strike = Some(Strike {

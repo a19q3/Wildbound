@@ -8,7 +8,7 @@ use common::{
     },
     vol::{ReadVol, RectVolSize, WriteVol},
 };
-use common_net::msg::orun::voyage::{Branch, CENTRE, Intake, Port, TreadPlan, Walk};
+use common_net::msg::orun::voyage::{Branch, CENTRE, Crossing, Intake, Port, TreadPlan, Walk};
 
 #[cfg(test)] mod tests;
 use vek::{Rgb, Vec2, Vec3};
@@ -313,7 +313,9 @@ fn build_walk(walk: Walk) -> Vec<(Vec3<i32>, Block)> {
             let gap = (14..=16).contains(&x) && (16..=20).contains(&y);
             let marker = matches!((x, y), (12, 16) | (18, 16) | (6, 7) | (23, 7));
             let rail = (12..=18).contains(&x) && y == 21;
-            if !(branch || gap || marker || rail) {
+            // Both dry approaches belong to the temporary span footprint.
+            let approach = y == 19 && (11..=21).contains(&x) && !gap;
+            if !(branch || gap || marker || rail || approach) {
                 continue;
             }
             let mut original = [Block::empty(); 6];
@@ -328,7 +330,7 @@ fn build_walk(walk: Walk) -> Vec<(Vec3<i32>, Block)> {
                 } // the sluice owns its rim
                 let p = (CENTRE + Vec2::new(x, y)).with_z(SEA + z);
                 let base = original[(z + 1) as usize];
-                let b = if walk == Walk::Original {
+                let b = if walk == Walk::Original || approach {
                     base
                 } else if marker {
                     match z {
@@ -368,12 +370,28 @@ fn build_walk(walk: Walk) -> Vec<(Vec3<i32>, Block)> {
     cells
 }
 
+/// Keep the same ordered footprint for installation, salvage and retirement.
+/// The custom span takes the north lane. The Arch tread uses the middle one.
+pub fn crossing_cells(walk: Walk, span: Option<Crossing>) -> impl Iterator<Item = (Vec3<i32>, Block)> {
+    let layout = span.filter(|_| walk == Walk::Bridged).and_then(Crossing::layout);
+    let base = if layout.is_some() { Walk::Flooded } else { walk };
+    walk_cells(base).map(move |(p, block)| {
+        let edit = layout.as_ref().filter(|_| p.y == Crossing::centre().y)
+            .and_then(|l| l.parts.iter().find(|e| e.pos == p));
+        (p, edit.map_or(block, |e| e.tile.block()))
+    })
+}
+
 pub fn restore_walk(key: Vec2<i32>, chunk: &mut TerrainChunk, walk: Walk) {
+    restore_crossing(key, chunk, walk, None);
+}
+
+pub fn restore_crossing(key: Vec2<i32>, chunk: &mut TerrainChunk, walk: Walk, span: Option<Crossing>) {
     if walk == Walk::Original {
         return;
     }
     let origin = key.cpos_to_wpos().with_z(0);
-    for (p, b) in walk_cells(walk) {
+    for (p, b) in crossing_cells(walk, span) {
         if p.xy().wpos_to_cpos() == key {
             chunk.set(p - origin, b).expect("reed walk");
         }

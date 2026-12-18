@@ -65,13 +65,19 @@ REPORT
       --lib scene::lod::survey::gallery::photograph_voyage -- --exact --ignored --nocapture
     cargo test --locked -p wildbound-voxygen --no-default-features --features simd,singleplayer,shaderc-from-source \
       --lib scene::lod::survey::gallery::photograph_mordane -- --exact --ignored --nocapture
+    crossing=no
+    if [[ -s "$ORUN_VOYAGE_DIR/span.ron" ]]; then
+      cargo test --locked -p wildbound-voxygen --no-default-features --features simd,singleplayer,shaderc-from-source \
+        --lib scene::lod::survey::gallery::photograph_tide_span -- --exact --ignored --nocapture
+      crossing=yes
+    fi
     inlet=no
     if [[ -s "$ORUN_VOYAGE_DIR/inlet.ron" ]]; then
       cargo test --locked -p wildbound-voxygen --no-default-features --features simd,singleplayer,shaderc-from-source \
         --lib scene::lod::survey::gallery::photograph_inlet -- --exact --ignored --nocapture
       inlet=yes
     fi
-    sed "s/data-field=\"gallery\"/data-field=\"voyage\" data-inlet=\"$inlet\"/" wildbound/gallery.html >"$ORUN_VOYAGE_DIR/index.html"
+    sed "s/data-field=\"gallery\"/data-field=\"voyage\" data-inlet=\"$inlet\" data-crossing=\"$crossing\"/" wildbound/gallery.html >"$ORUN_VOYAGE_DIR/index.html"
     ;;
  voyage)
     export ORUN_VOYAGE_DIR="$PWD/target/orun-evidence/orun/voyage"
