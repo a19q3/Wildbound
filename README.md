@@ -16,8 +16,9 @@ Use X11 and Vulkan. The preview commands work without a database, a JoyID sessio
 
 | Command | Output |
 | --- | --- |
-| `./wildbound/play art` | Compare six companions from the front, side, back and at work in `target/orun-evidence/orun/foundry/index.html`. |
-| `./wildbound/play art bake` | Regenerate the six species from their Foundry sources, then render the same views. This overwrites generated models and the channel manifest. |
+| `./wildbound/play art` | Compare nine companions from the front, side, back and at work in `target/orun-evidence/orun/foundry/index.html`. |
+| `./wildbound/play art bake` | Regenerate the nine species from their Foundry sources, then render the same views. This overwrites generated models and the channel manifest. |
+| `./wildbound/play terrace` | Compare spacing, planting, shade and dew recovery on the [seed terrace](wildbound/Orun.md#the-seed-terrace) in `target/orun-evidence/orun/terrace/index.html`. |
 | `./wildbound/play pollen` | Follow [Pleatwing in the herb garden](wildbound/Orun.md#pleatwing-in-the-herb-garden) at `target/orun-evidence/orun/pollen/index.html`. Uses saved observations when present. |
 | `./wildbound/play channel` | Inspect the [Spring Cut repair](wildbound/Orun.md#channel-companions-at-spring-cut) at `target/orun-evidence/orun/wash/channel.html`. Uses local room observations when available. |
 
@@ -34,6 +35,7 @@ python3 -B wildbound/features.py
 python3 -B wildbound/foundry/dewgullet.py --check
 python3 -B wildbound/foundry/wedgeknuckle.py --check
 python3 -B wildbound/foundry/pleatwing.py --check
+python3 -B wildbound/foundry/seed_terrace.py --check
 python3 -B wildbound/foundry/channel.py --check
 python3 wildbound/foundry/arch.py --check
 python3 -B wildbound/foundry/terrace.py --check
@@ -150,7 +152,7 @@ See [the crossing guide](wildbound/Orun.md#first-voyage-to-pelagos) for the gues
 
 ### Room compatibility
 
-Build both ends for room protocol 25. The chart uses an independent delta package and the existing version 6 home terrain. The carrier readout shows which part of irrigation is waiting, the remaining time on a cycle and how to recover. The pump now carries the Spring Cut readings and the host can clear deposits. Clients verify the cistern footprint, water level and cleared cells alongside the existing construction and route checks. Existing version 6 campaigns keep their terrain, soil, animals and pending actions. On first open the room records the garden encounter and one starter pod. The exchange, plugin and site-price messages remain removed. Old keyboard and controller settings discard the retired trade binding. RTSim clears retired jobs when restoring named saves. Group invitations, equipment, crafting, NPC conversations and the campaign ledger remain available. The server CLI accepts a permanent player UUID for admin changes.
+Build both ends for room protocol 26. The chart uses an independent delta package and the existing version 6 home terrain. The carrier readout shows which part of irrigation is waiting, the remaining time on a cycle and how to recover. The pump now carries the Spring Cut readings and the host can clear deposits. Clients verify the cistern footprint, water level and cleared cells alongside the existing construction and route checks. Existing version 6 campaigns keep their terrain, soil, animals and pending actions. On first open the room records the garden encounter and one starter pod. The exchange, plugin and site-price messages remain removed. Old keyboard and controller settings discard the retired trade binding. RTSim clears retired jobs when restoring named saves. Group invitations, equipment, crafting, NPC conversations and the campaign ledger remain available. The server CLI accepts a permanent player UUID for admin changes.
 
 The world profile is chosen before generation. Orun retains the native site index, routes and resource inputs. It skips the economic history that creates orders and deliveries, and loads ordinary NPC equipment without a trader stock generator. Existing background actors and their routes remain in RTSim. The native reference example checks that its own economic simulation still advances.
 
@@ -268,11 +270,11 @@ Follow the path northeast to Broken Arch. On the east side of the arch, look for
 
 **Hand-water the upper beds.** Stand on the north bank of Reed Pool and use Interact near the water. The host carries the room's jug. Return through Broken Arch and the orchard to the two raised beds just east of the pump house. Use Interact facing the central clay lip to water the herbs. Each unit darkens one row and opens its flowers. Both players see the changes.
 
-A full jug holds two units. An uphill crossing of the bare step spills one. Fit the tread first or go around its north end to finish in a single trip. After a spill, pour what remains and return to the pool for the last unit. The shallows share three units with the jug, spills and the two rows. Once you bond with Dewgullet, the rows dry between rounds and release that water. Visit the [flowers north of the nursery](wildbound/Orun.md#pleatwing-in-the-herb-garden) to turn one wet row into seed for the next two harvests.
+A full jug holds two units. An uphill crossing of the bare step spills one. Fit the tread first or go around its north end to finish in a single trip. After a spill, pour what remains and return to the pool for the last unit. The shallows share three units with the jug, spills and the two rows. Once you bond with Dewgullet, the rows dry between rounds and release that water. Visit the [flowers north of the nursery](wildbound/Orun.md#pleatwing-in-the-herb-garden) to turn one wet row into seed for the next two harvests. Follow [Thimbleroot](wildbound/Orun.md#the-seed-terrace) west from (115, 394) to plant a denser crop, or leave space for the loaded carrier.
 
 Continue past the pool to the split ridge at Spring Cut. Use Interact by the copper board two metres east of the ridge centre. The board turns teal when the lower beds receive water. The old cut drains, opening a shorter walk back to the arch. Activate it again to reverse the diversion.
 
-Keep your existing terrain version 6 campaign, including saves and pending actions from the Spring Cut builds. Update client and server together to protocol 25. Keep version 5 campaigns and pending actions with build `2325aec081`, version 4 campaigns and pending actions with build `5e600dc249`, and versions 1–3 with their original builds. There is no automatic save migration. For the same solo owner, use separate local data and a separate database for a new playtest. A campaign or protocol mismatch stops the connection before the JoyID prompt.
+Keep your existing terrain version 6 campaign, including saves and pending actions from the Spring Cut builds. Update client and server together to protocol 26. Keep version 5 campaigns and pending actions with build `2325aec081`, version 4 campaigns and pending actions with build `5e600dc249`, and versions 1–3 with their original builds. There is no automatic save migration. For the same solo owner, use separate local data and a separate database for a new playtest. A campaign or protocol mismatch stops the connection before the JoyID prompt.
 
 If the host disconnects, visitors see the remaining time in the 90-second grace period. Manual watering, harvests, repairs, gate changes and invitations pause. Assigned irrigation continues through grace and up to eight hours after suspension. A database interruption also pauses changes. The server reconnects and checks the committed terrain and shared stock before accepting input. A server restart cannot extend the original grace deadline.
 

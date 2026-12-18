@@ -6,6 +6,7 @@ pub mod nursery;
 pub mod pollen;
 pub mod pump;
 pub mod species;
+pub mod terrace;
 pub mod work;
 pub mod voyage;
 use common::{

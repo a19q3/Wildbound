@@ -2,7 +2,7 @@
 use super::*;
 use crate::{
     render::Renderer,
-    scene::dewgullet::{Builder, Carrier, ChannelFigures, Pollinator},
+    scene::dewgullet::{Builder, Carrier, ChannelFigures, Garden, Pollinator},
 };
 use common::{
     orun::{
@@ -19,6 +19,7 @@ pub(super) struct Stage {
     builder: Builder,
     channel: ChannelFigures,
     pollinator: Pollinator,
+    garden: Garden,
 }
 
 fn mark() -> Vec3<i32> { common::orun::sill::ridge() + Vec3::unit_x() }
@@ -78,6 +79,7 @@ impl Stage {
                 self.builder.visible().next().unwrap()
             },
             "003" => self.pollinator.pose_for_guide(r, pos, yaw, work),
+            "004" | "013" | "026" => self.garden.pose(r, id, pos, yaw, work),
             _ => {
                 let mut joint = Joint::default();
                 let slot = match id {
@@ -113,9 +115,11 @@ fn photograph_cast() {
     let focus = mark().as_::<f32>();
     let look = Vec3::new(0.5, 0.5, 0.765);
     let mut names = Vec::new();
-    for id in ["001", "002", "003", "005", "007", "008"] {
+    for id in ["001", "002", "003", "004", "005", "007", "008", "013", "026"] {
         for pose in ["front", "side", "back", "work"] {
-            let offset = if pose == "work" {
+            let offset = if id=="013" && pose=="work" {
+                Vec3::new(2.65, -2.9, 1.15)
+            } else if pose == "work" {
                 Vec3::new(1.66, -1.50, 0.55)
             } else {
                 Vec3::new(2.12, 0., 0.23)

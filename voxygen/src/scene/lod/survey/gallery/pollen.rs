@@ -77,3 +77,91 @@ fn photograph_pollen() {
     )
     .unwrap();
 }
+
+// Local pose studies use the same work and water rules without starting a room.
+fn sample_terrace() -> Vec<Plot> {
+    use common::orun::jug::Jug;
+    use common_net::msg::orun::terrace::{STRIDE, Tend::*};
+    let mut p = Plot::default();
+    let mut pods = 4;
+    let mut water = Jug::default();
+    let mut images = vec![p];
+    for i in 0..3 {
+        p.work(Stamp(i), &mut pods, &mut water).unwrap();
+    }
+    images.push(p);
+    for i in 0..2 {
+        p.last = Some(Sun);
+        p.seed = Some(Seed::Marsh);
+        p.work(Plant(i, Seed::Marsh), &mut pods, &mut water)
+            .unwrap();
+    }
+    images.push(p);
+    p.work(Spread(true), &mut pods, &mut water).unwrap();
+    images.push(p);
+    p.work(Spread(false), &mut pods, &mut water).unwrap();
+    p.terrace.dry(2);
+    images.push(p);
+    for _ in 0..2 {
+        for _ in 0..STRIDE {
+            p.terrace.tick();
+        }
+        images.push(p);
+    }
+    p.work(Decant, &mut pods, &mut water).unwrap();
+    images.push(p);
+    images
+}
+
+#[test]
+#[ignore = "requires Vulkan and ORUN_TERRACE_DIR"]
+fn photograph_terrace() {
+    use common_net::msg::orun::terrace::Spot;
+    let output = std::env::var_os("ORUN_TERRACE_DIR").unwrap();
+    let dir = Path::new(&output);
+    let path = dir.join("garden.ron");
+    let (sequence, source) = if path.exists() {
+        (
+            ron::from_str::<Vec<Plot>>(&fs::read_to_string(path).unwrap()).unwrap(),
+            "Hosted garden observations",
+        )
+    } else {
+        (sample_terrace(), "Local garden study")
+    };
+    let focus = Spot::Track(1).feet();
+    let track = Vec3::new(-0.42, 0., 0.49);
+    let bell = Bell.root() - focus + Vec3::new(1., 0., 0.83);
+    let pond = Spot::Basin.feet() - focus + Vec3::new(-0.67, 0., 0.48);
+    let lane = Vec3::new(0.85, -3.18, 2.08);
+    let hood = Vec3::new(1.13, -3.37, 1.81);
+    let rim = Vec3::new(0.83, -2.57, 1.27);
+    let shots = [
+        ("01-first", 0, track, lane),
+        ("02-track", 1, track, lane),
+        ("03-plant", 2, track, lane),
+        ("04-fold", 2, bell, hood),
+        ("05-shade", 3, bell, hood),
+        ("06-mist", 4, pond, rim),
+        ("07-one", 5, pond, rim),
+        ("08-two", 6, pond, rim),
+        ("09-spent", 7, pond, rim),
+    ];
+    let plots = shots.map(|(_, i, _, _)| (sequence[i], 0.));
+    let views = shots.map(|(name, _, look, offset)| (name, 0, false, look + offset, look, None));
+    study(
+        dir,
+        focus.xy().as_::<i32>().wpos_to_cpos(),
+        focus,
+        &views,
+        Subjects {
+            plots: &plots,
+            ..Default::default()
+        },
+    );
+    fs::write(
+        dir.join("index.html"),
+        include_str!("../../../../../../wildbound/foundry/seed_terrace.html")
+            .replace("@source@", source),
+    )
+    .unwrap();
+}

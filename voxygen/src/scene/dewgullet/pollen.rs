@@ -8,9 +8,10 @@ use std::f32::consts::PI;
 pub struct Pollinator {
     models: Option<[Carrier; 4]>,
     visible: bool,
+    garden: terrace::Garden,
 }
 
-fn build(r: &mut Renderer, name: &str, count: usize) -> Carrier {
+pub(super) fn build(r: &mut Renderer, name: &str, count: usize) -> Carrier {
     let asset = DotVox::load_expect(&format!("voxygen.voxel.orun.{name}"));
     let vox = asset.read();
     assert_eq!(vox.0.models.len(), count);
@@ -40,7 +41,7 @@ fn path(plot: Plot) -> (Vec3<f32>, f32) {
     )
 }
 
-fn hidden() -> Mat4<f32> { Mat4::scaling_3d(Vec3::broadcast(0.00001)) }
+pub(super) fn hidden() -> Mat4<f32> { Mat4::scaling_3d(Vec3::broadcast(0.00001)) }
 
 fn wings(
     r: &mut Renderer,
@@ -104,16 +105,23 @@ impl Pollinator {
     }
 
     pub fn visible(&self) -> impl Iterator<Item = &Carrier> {
-        self.models.iter().filter(|_| self.visible).flatten()
+        self.models
+            .iter()
+            .flatten()
+            .chain(self.garden.visible())
+            .filter(|_| self.visible)
     }
 
     pub fn shadows(plot: Plot) -> impl Iterator<Item = (Vec3<f32>, f32)> {
-        std::iter::once((path(plot).0, 0.78)).chain(STATIONS.map(|b| (b.root(), 0.56)))
+        std::iter::once((path(plot).0, 0.78))
+            .chain(STATIONS.map(|b| (b.root(), 0.56)))
+            .chain(terrace::shadows(plot.terrace))
     }
 
     pub fn update(&mut self, r: &mut Renderer, observation: Option<Plot>, time: f32, opening: f32) {
         self.visible = observation.is_some();
         let Some(plot) = observation else { return };
+        self.garden.update(r, plot, time);
         let figures = self.figures(r);
         let (pos, yaw) = path(plot);
         wings(r, &mut figures[0], plot, time, pos, yaw, opening);

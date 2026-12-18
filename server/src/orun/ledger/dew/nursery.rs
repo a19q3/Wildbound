@@ -259,7 +259,7 @@ impl Carrier {
                 Care::Teach | Care::Rest => self.nest?.young?.keeper() != actor,
                 // The room host is checked under the writer lock.
                 Care::Repair(_) | Care::Ration(_) => false,
-                Care::Flower(_) => self.gardener() != Some(actor),
+                Care::Flower(_) | Care::Terrace(_) => self.gardener() != Some(actor),
                 Care::Harvest => self.gardener() != Some(actor)
                     && !(self.pump.stalled() && !self.has_feed()),
                 _ => self.owner != Some(actor),
@@ -286,6 +286,12 @@ impl Carrier {
                 n.keeper = Some(actor);
                 n.pods -= 1;
                 n.mist_revision += 1;
+            },
+            Care::Terrace(job) => {
+                n.plot.work(job, &mut n.pods, &mut s.jug)?;
+                if job == common_net::msg::orun::terrace::Tend::Decant {
+                    self.wet = super::MOISTURE;
+                }
             },
             Care::Flower(task) => {
                 s.jug.watered -= n.plot.apply(task, s.jug.watered)?;

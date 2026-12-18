@@ -23,7 +23,7 @@ The next contact floods one edge. The 42 m southern walk and the 24 m temporary 
 
 The next travel work is a field journal for comparing dated observations and sharing survey notes. The current stamp identifies the source on the chart and cistern. Only one portable design and one prepared worksite are available. Cross-home sales stay independent of travel.
 
-## Next playable district
+## Rainstep Terraces and Veilmist Vale
 
 The next content target is ten hours across several visits to Orun. Keep the three-species pilot available for comparison. Rainstep Terraces and Veilmist Vale share water, labour and food with the underground channel at Spring Cut. Each batch should change a decision a player can make.
 
@@ -33,6 +33,8 @@ The next content target is ten hours across several visits to Orun. Keep the thr
 | B | 005 Spoutail, 007 Rillcomb, 008 Claypalm | Divert a channel for repairs or haul water past the works. Spring Cut now supports raking a ridge, wet or carried-water repairs, drying and priming a bypass. The ridge narrows the east entrance until a keeper shovels it away or uses the clay. |
 | C | 004 Thimbleroot, 013 Dapplelid, 026 Beadwalker | Balance planting density, shade, pollinator access and the width of the loaded trail. |
 | D | 022 Sighstep, 033 Moonseam, 034 Palesleeve | Locate an existing spring by tracking, returning at night or restoring the survey lens. |
+
+The first nine companions have native poses and field interactions. On [the seed terrace](Orun.md#the-seed-terrace), dense planting redirects the water carriers. A hood slows water loss and blocks a landing. Beadwalker can recover one wet row from two drying rows. These three helpers live at the garden. The next group takes the keeper out to track a spring in Veilmist Vale.
 
 [Pleatwing](Orun.md#pleatwing-in-the-herb-garden) now carries one pollen colour at a time. The keeper can exchange a wet row for two higher yields or two low-water harvests. Keep manual watering and emergency food available. Compare a first water route, a night shortage, a redesign after a habitat change and a return with an inherited worker or a revised crossing. The first, third, sixth and tenth hours are observation windows. Players can solve problems earlier. Use the pilot to compare alternate solutions, changes of worker, recovered failures and voluntary returns as the roster expands.
 

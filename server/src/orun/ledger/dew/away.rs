@@ -266,9 +266,9 @@ impl Carrier {
                 if state.jug.watered == 0 {
                     step += skip;
                 } else {
-                    let remaining = (self.wet * HZ as f32).round() as i64;
+                    let remaining = ((self.wet * 60.).round() / (2. * self.dry_rate(night))).ceil() as i64;
                     let skip = skip.min((remaining - 1).max(0));
-                    self.wet = (remaining - skip) as f32 / HZ as f32;
+                    self.dry_ticks(skip, night);
                     step += skip;
                 }
             }

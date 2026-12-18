@@ -29,6 +29,7 @@ pub(super) struct Field<'a> {
     chunks: HashMap<Vec2<i32>, TerrainChunk>,
     floors: HashMap<Cell, Option<Floor>>,
     tank: Option<orun::tank::Plan>,
+    terrace: common_net::msg::orun::terrace::Terrace,
 }
 
 #[derive(Clone, Copy)]
@@ -50,6 +51,7 @@ impl<'a> Field<'a> {
             chunks: HashMap::new(),
             floors: HashMap::new(),
             tank: None,
+            terrace: Default::default(),
         }
     }
 
@@ -83,7 +85,7 @@ impl<'a> Field<'a> {
     fn inspect(&mut self, p: Cell) -> Option<Floor> {
         // An empty reservoir can fill mid-stride. Keep the carrier
         // outside the basin even when its water cells are currently air.
-        if self.tank.is_some_and(|plan| plan.contains(p)) {
+        if self.terrace.blocks(p) || self.tank.is_some_and(|plan| plan.contains(p)) {
             return None;
         }
         let support = self.read(p - Vec3::unit_z())?;
@@ -398,6 +400,7 @@ impl Carrier {
         };
         let mut field = Field::new(loaded, overlay, edits);
         field.tank = state.tank.map(|t| t.plan);
+        field.terrace = self.nest.map_or_else(Default::default, |n| n.plot.terrace);
         self.redirect(&mut field)
     }
 }
@@ -516,5 +519,28 @@ mod tests {
             }
             assert_eq!(cursor, if back { 0. } else { end });
         }
+    }
+}
+
+#[test]
+fn a_dense_row_changes_the_loaded_approach_with_and_without_the_tree() {
+    for felled in [false, true] {
+        let plan = |holes| {
+            let mut field = Field::new(
+                None,
+                Overlay {
+                    felled,
+                    planked: true,
+                    ..Default::default()
+                },
+                HashMap::new(),
+            );
+            field.terrace.holes = holes;
+            let cells = field.path(intake(), beds()).unwrap();
+            assert!(cells.iter().all(|p| !field.terrace.blocks(*p)));
+            cells
+        };
+        assert_eq!(plan(0), plan(1));
+        assert_ne!(plan(0), plan(3));
     }
 }

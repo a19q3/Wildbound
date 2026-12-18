@@ -275,7 +275,7 @@ impl Carrier {
             deliveries: self.deliveries,
             spills: self.spills,
             sequence: self.sequence,
-            dry_in: self.wet.ceil() as u16,
+            dry_in: (self.wet / self.dry_rate(self.night)).ceil() as u16,
             cistern: self.cistern,
             family: self.family(s),
             route_blocked: self.clock.blocked,
@@ -371,10 +371,28 @@ impl Carrier {
     // carried water is reserved even if this animal arrives first.
     fn step(&mut self, s: &mut Snapshot, dt: f32, night: bool) -> Option<&'static str> {
         let landed = self.nest.as_mut().is_some_and(|n| n.plot.tick());
+        let caught = self.nest.as_mut().is_some_and(|n| n.plot.terrace.tick());
         let event = self.garden(s, dt, night, true);
         // Preserve a concurrent water or shift event. Both states are saved
         // by the same transaction, including the stamp on the receiving bed.
-        event.or(landed.then_some("land"))
+        event
+            .or(landed.then_some("land"))
+            .or(caught.then_some("bead"))
+    }
+
+    fn dry_rate(&self, night: bool) -> f32 {
+        if !night && self.nest.is_some_and(|n| n.plot.terrace.shade) {
+            0.5
+        } else {
+            1.
+        }
+    }
+
+    fn dry_ticks(&mut self, ticks: i64, night: bool) {
+        // Half ticks preserve exactly the same remaining moisture after a fold
+        // or an offline interval, including a fold on an odd tick.
+        let used = ticks as f32 * self.dry_rate(night);
+        self.wet = ((self.wet * 60.).round() - 2. * used).max(0.) / 60.;
     }
 
     fn garden(&mut self, s: &mut Snapshot, dt: f32, night: bool, present: bool) -> Option<&'static str> {
@@ -388,16 +406,19 @@ impl Carrier {
             // Keep the legacy seconds representation, but subtract whole
             // ticks on the native clock so an idle interval can be skipped
             // without changing the exact drying step.
-            self.wet = if dt == 1. / 30. {
-                ((self.wet * 30.).round() - 1.).max(0.) / 30.
-            } else { (self.wet - dt).max(0.) };
+            if dt == 1. / 30. {
+                self.dry_ticks(1, night);
+            } else {
+                self.wet = (self.wet - dt * self.dry_rate(night)).max(0.);
+            }
             if dusk || self.wet == 0. {
                 self.wet = MOISTURE;
                 s.jug.spilled = 0;
-                s.jug.watered = 0;
                 if let Some(nest) = self.nest.as_mut() {
                     nest.plot.donor = None;
+                    nest.plot.terrace.dry(s.jug.watered);
                 }
+                s.jug.watered = 0;
                 return Some(if night {
                     self.night_water(s).unwrap_or("dry")
                 } else {
@@ -616,9 +637,7 @@ impl Ledger {
                     "orun.001.install" => Decision::Installed,
                     "orun.001.pack" => Decision::Packed,
                     event if request.care.is_some_and(|care|
-                        event.strip_prefix(if matches!(care, common_net::msg::orun::nursery::Care::Flower(_)) {
-                            "orun.003."
-                        } else { "orun.001." }) == Some(care.event())) =>
+                        event == format!("orun.{}.{}",care.species(),care.event())) =>
                         request.care.unwrap().result(),
                     _ => return Err("invalid carrier receipt".into()),
                 };
@@ -674,6 +693,13 @@ impl Ledger {
             let Some(event) = result else {
                 return Ok(None);
             };
+            if matches!(event, "stamp" | "fill") {
+                // Rebase both day and night legs before committing a change to the trail.
+                next.prepare_ground(state, None, self.works()?)?;
+                if event == "stamp" && (next.routes.blocked(0) || next.routes.blocked(1)) {
+                    return Ok(None);
+                }
+            }
             Some(event)
         } else {
             next.step(&mut state, dt, night)
@@ -727,9 +753,11 @@ impl Ledger {
             } else {
                 next.event_id()?
             };
-            let species = if event == "land" || talk.is_some_and(|(_, t)| matches!(t.care, Some(Care::Flower(_)))) {
-                "003"
-            } else { "001" };
+            let species = match event {
+                "land" => "003",
+                "bead" => "026",
+                _ => talk.and_then(|(_, t)| t.care).map_or("001", Care::species),
+            };
             let rev = record_edit(
                 &mut tx,
                 id,

@@ -200,3 +200,46 @@ fn pump_throttles_at_sixty_and_stops_at_the_fuel_boundary() {
     assert_eq!(balance(90, 0, 90), (60, 180, 240));
     assert_eq!(balance(90, 0, 60), (0, 180, 180));
 }
+
+#[test]
+fn seed_terrace_skips_to_the_exact_shaded_deadline_without_collecting() -> Result<()> {
+    let mut carrier = Carrier {
+        owner: Some(Uuid::from_u128(20)),
+        action: Action::Home,
+        working: false,
+        nest: Some(Default::default()),
+        wet: 10.,
+        ..Default::default()
+    };
+    carrier.nest.as_mut().unwrap().plot.terrace.shade = true;
+    let mut s = Snapshot {
+        epoch: 1,
+        revision: 0,
+        yard: None,
+        fill: 0,
+        logs: 0,
+        felled: false,
+        planked: false,
+        diverted: false,
+        crop_flow: 0,
+        route_mm: None,
+        gallery: 0,
+        jug: Jug {
+            watered: 2,
+            ..Default::default()
+        },
+        tank: None,
+    };
+    carrier.labour(&mut s, 0, 19_999, |_, _, _, _, _, _| panic!("early drying"))?;
+    assert_eq!(s.jug.watered, 2);
+    carrier = serde_json::from_str(&serde_json::to_string(&carrier)?)?;
+    let mut events = vec![];
+    carrier.labour(&mut s, 19_999, 60_001, |_, _, at, event, _, _| {
+        events.push((at, event.to_owned()));
+        Ok(())
+    })?;
+    assert_eq!(events, [(1, "dry".to_owned())]);
+    let t = carrier.nest.unwrap().plot.terrace;
+    assert_eq!((s.jug.watered, t.mist, t.beads, t.step), (0, 2, 0, 0));
+    Ok(())
+}

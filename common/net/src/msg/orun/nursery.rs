@@ -26,11 +26,21 @@ pub enum Care {
     Repair(Uuid),
     Ration(Uuid),
     Flower(super::pollen::Task),
+    Terrace(super::terrace::Tend),
 }
 
 impl Care {
+    pub fn species(self) -> &'static str {
+        match self {
+            Self::Flower(_) => "003",
+            Self::Terrace(job) => job.species(),
+            _ => "001",
+        }
+    }
+
     pub fn target(self) -> Vec3<f32> {
         match self {
+            Self::Terrace(job) => job.spot().feet(),
             Self::Flower(task) => task.flower().root(),
             Self::Shade | Self::Bond => garden(),
             Self::Repair(_) | Self::Ration(_) => super::dew::tap(),
@@ -40,6 +50,7 @@ impl Care {
 
     pub fn result(self) -> Decision {
         match self {
+            Self::Terrace(_) => Decision::Tended,
             Self::Flower(_) => Decision::Pollination,
             Self::Shade => Decision::Shaded,
             Self::Bond => Decision::Veilmist,
@@ -54,6 +65,7 @@ impl Care {
 
     pub fn event(self) -> &'static str {
         match self {
+            Self::Terrace(job) => job.event(),
             Self::Flower(task) => task.event(),
             Self::Shade => "shade",
             Self::Bond => "mist",

@@ -141,6 +141,8 @@ pub struct Plot {
     pub donor: Option<Bloom>,
     pub seed: Option<Seed>,
     pub crop: Option<(Seed, u8)>,
+    #[serde(default)]
+    pub terrace: super::terrace::Terrace,
 }
 
 impl Plot {
@@ -152,6 +154,9 @@ impl Plot {
             && self
                 .donor
                 .is_none_or(|from| self.last.is_some_and(|to| to != Bloom::Wild && to != from))
+            && self.terrace.valid()
+            && (self.terrace.plants == 0 || self.crop.is_some())
+            && !(self.terrace.shade && matches!(self.flight, Some((Bloom::Bell, _))))
             && self.crop.is_none_or(|(_, n)| (1..=2).contains(&n))
     }
 
@@ -174,7 +179,11 @@ impl Plot {
             let kind = self.cross()?;
             return (rows >= kind.rows()).then_some(Task::Save(station, kind));
         }
-        (!sneak && self.last != Some(station) && self.rest == 0).then_some(Task::Lead(station))
+        (!sneak
+            && self.last != Some(station)
+            && self.rest == 0
+            && !(self.terrace.shade && station == Bloom::Bell))
+            .then_some(Task::Lead(station))
     }
 
     /// Return the water cost from the shared herb rows. The caller commits
@@ -227,7 +236,8 @@ impl Plot {
         };
         // A full harvest must still fit at least its ordinary yield.
         let space = PANTRY.checked_sub(pods)?;
-        (space >= amount.min(3)).then_some(amount.min(space))
+        let bonus = self.terrace.plants.saturating_sub(1);
+        (space >= amount.min(3)).then_some((amount + bonus).min(space))
     }
 
     pub fn picked(&mut self) {
@@ -235,6 +245,9 @@ impl Plot {
         self.crop = self
             .crop
             .and_then(|(kind, n)| (n > 1).then(|| (kind, n - 1)));
+        if self.crop.is_none() {
+            self.terrace.plants = 0;
+        }
     }
 }
 

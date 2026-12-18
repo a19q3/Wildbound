@@ -93,7 +93,7 @@ The first two runs keep the crossing loaded. The first resolves every carrier ti
 
 The Spring Cut silt ridge loads from the room joint. Builds `2d40154dbd` through `29fc6958cf` included the ridge overlay code in the terrain digest. Protocol 25 clients and servers on current main read both version 6 save identifiers, including pending actions. A restored room keeps its recorded identifier for existing voyages. Peers still compare the exact advertised package and protocol on login.
 
-Room protocol 25 retains the verification plan introduced in version 13. The server sends it on entry and after ledger recovery. For the version 6 map it covers 59 sets of cells in 19 chunks and takes 9,082 bytes before transport compression. Each settlement snapshot selects the expected SHA-256 digest for each set. These chunks use lossless terrain encoding so the client can check paint as well as collision. All changes still arrive through native block or chunk messages.
+Room protocol 26 retains the verification plan introduced in version 13. The server sends it on entry and after ledger recovery. For the version 6 map it covers 59 sets of cells in 19 chunks and takes 9,082 bytes before transport compression. Each settlement snapshot selects the expected SHA-256 digest for each set. These chunks use lossless terrain encoding so the client can check paint as well as collision. All changes still arrive through native block or chunk messages.
 
 A free edit adds a separate record for a four-cell-high band of its chunk. The latest material at each changed coordinate, including empty air, is checked against the native terrain. The room restores these cells after generation and terrain persistence, and advances visible revisions after loaded collision agrees. The campaign ledger stores signed soil and timber changes with each operation. Opening an older version 6 save starts with zero soil and no free edits.
 
@@ -284,6 +284,26 @@ Run `./wildbound/play pollen` to view seven room states and two local wing poses
 ```sh
 ORUN_POLLEN_DIR="$PWD/target/orun-evidence/orun/pollen" \
   cargo test --locked -p wildbound-server --lib -- orun::crossing::home::pollen:: --ignored
+```
+
+## The seed terrace
+
+The three helpers appear beside [Pleatwing](#pleatwing-in-the-herb-garden) after bonding. They share the garden with the nursery. The gardener gives orders with the chalk put away. Guests see the same holes, shade and water. Existing version 6 gardens start with a clear path and empty anklets.
+
+**Thimbleroot (004)** waits at (115, 394). Press **Interact** beside it to spend a pod on a planting hole. Follow west for up to three holes at one metre intervals. The first leaves the usual approach open. A dense row makes loaded carriers find another route. Wait for the carrier to pass if a footprint would block it. Use **Sneak + Interact** at the westernmost empty hole to reopen the trail. The pod is spent.
+
+Bring a saved seed to the easternmost empty hole and press **Interact**. Before the first pick you can plant more of the same cross. Each additional plant adds one pod to both picks, up to the six-pod pantry limit. Harvest at the nursery tiles. The second pick clears the plants and leaves the holes for reuse. Sowing at the violet still works if you want a clear trail.
+
+**Dapplelid (013)** stands at (121, 391). Press **Interact** to extend its hood over the tidebell. The rows lose moisture at half speed during daylight. Dusk still dries them. Fold the hood to call Pleatwing to the bell. You can still cross the violet with the sun cup under shade. Wait for an incoming flight to land before extending the hood.
+
+**Beadwalker (026)** works from the turquoise ring at (119, 394). Each wet row that dries leaves one drop. Picking or saving seed spends water without leaving drops. Every two seconds in an active room the walker moves one drop into an empty anklet, up to four. Uncollected drops disappear at the next drying. At the ring press **Interact** to spend two beads on one dry row. Water in the jug reserves room in the beds. During offline production the rows can dry, but the walker waits for a player to return.
+
+Open `target/orun-evidence/orun/terrace/index.html` after running `./wildbound/play terrace` under X11 and Vulkan. The study uses local garden rules unless you record the hosted sequence first. To record it, set `ORUN_TEST_DATABASE` to a disposable `wildbound_test_*` database and run the following commands.
+
+```sh
+ORUN_TERRACE_DIR="$PWD/target/orun-evidence/orun/terrace" \
+  cargo test --locked -p wildbound-server --lib -- orun::crossing::home::pollen:: --ignored
+./wildbound/play terrace
 ```
 
 ## Night nursery

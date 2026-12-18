@@ -7,7 +7,7 @@ mod crew;
 mod tank;
 mod voyage;
 pub use voyage::VoyageCard;
-pub use care::{FlowerCard, NurseryCard, PumpCard};
+pub use care::{FlowerCard, NurseryCard, PumpCard, TerraceCard};
 mod terrain;
 use crate::{Client, joyid};
 use common::{
@@ -17,7 +17,7 @@ use common::{
 };
 pub use common_net::msg::orun::{
     dew::{Action as DewAction, Dew, Reply, Talk},
-    nursery, pollen, pump,
+    nursery, pollen, pump, terrace,
 };
 use common_net::msg::{ClientGeneral, OrunStatus, orun::Layer, orun_profile};
 

@@ -672,6 +672,8 @@ impl Room {
         let (near, target) = if request.at_tap() {
             use common_net::msg::orun::dew::{by_tap, tap};
             (r.host == actor && by_tap(pos), tap())
+        } else if let Some(common_net::msg::orun::nursery::Care::Terrace(job)) = request.care {
+            (job.spot().near(pos), job.spot().feet() + Vec3::unit_z() * 0.55)
         } else if let Some(common_net::msg::orun::nursery::Care::Flower(task)) = request.care {
             (r.flower_watch.allows(entity, pos, task, Instant::now()), task.flower().root() + Vec3::unit_z() * 0.8)
         } else if let Some(care) = request.care {

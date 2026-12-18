@@ -548,6 +548,129 @@ pub(super) fn voyage_card(
     }
 }
 
+pub(super) fn terrace_card(
+    ui: &mut UiCell<'_>,
+    ids: &super::Ids,
+    fonts: &super::Fonts,
+    i18n: &i18n::Localization,
+    card: client::orun::TerraceCard,
+    feedback: Option<Feedback>,
+    key: impl Fn(super::GameInput) -> String,
+) {
+    use super::GameInput;
+    use client::orun::{
+        pollen::Seed,
+        terrace::{ANKLE, HOLES, Spot},
+    };
+    let plot = card.family.plot;
+    let t = plot.terrace;
+    let (title, line, note, count, filled) = match card.spot {
+        Spot::Track(_) => (
+            "orun-terrace-root",
+            "orun-terrace-track",
+            "orun-terrace-trail",
+            HOLES,
+            t.holes,
+        ),
+        Spot::Hood => (
+            "orun-terrace-hood",
+            if t.shade {
+                "orun-terrace-closed"
+            } else {
+                "orun-terrace-open"
+            },
+            "orun-terrace-light",
+            2,
+            card.rows as u8,
+        ),
+        Spot::Basin => (
+            "orun-terrace-bead",
+            "orun-terrace-ankle",
+            "orun-terrace-rate",
+            ANKLE,
+            t.beads,
+        ),
+    };
+    let name = |id| i18n.get_msg(id).to_string();
+    let args = i18n::fluent_args! {
+        "key" => key(GameInput::Interact), "sneak" => key(GameInput::Sneak),
+        "seed" => name(plot.seed.map_or("orun-pollen-none", Seed::name)),
+        "crop" => name(plot.crop.map_or("orun-pollen-none", |(s, _)| s.name())),
+        "holes" => i32::from(t.holes), "plants" => i32::from(t.plants),
+        "rows" => i32::from(card.rows), "pods" => i32::from(card.family.pods),
+        "seconds" => i32::from(if card.rows > 0 {card.dry_in} else {0}),
+        "beads" => i32::from(t.beads), "mist" => i32::from(t.mist)
+    };
+    let text = |id| i18n.get_msg_ctx(id, &args).to_string();
+    let prompt = text(match feedback {
+        Some(Feedback::Declined) => "orun-terrace-retry",
+        Some(f) if !matches!(f, Feedback::Result(_)) => label(f),
+        _ => card.hint,
+    });
+    let ink = Color::Rgba(0.12, 0.20, 0.22, 1.);
+    let jade = Color::Rgba(0.05, 0.43, 0.38, 1.);
+    let clay = Color::Rgba(0.60, 0.27, 0.12, 1.);
+    let anchor = ids.orchard_paper;
+    Rectangle::fill([450., 180.])
+        .rgba(0.96, 0.92, 0.81, 0.98)
+        .mid_top_with_margin_on(ui.window, 24.)
+        .set(anchor, ui);
+    let Some(rect) = ui.rect_of(anchor) else {
+        return;
+    };
+    let [x, y] = rect.xy();
+    let mut cups = Shapes::new();
+    let mut stock = Shapes::new();
+    let mut gleam = Shapes::new();
+    for slot in 0..count {
+        let px = x + 16. * (f64::from(slot) * 2. - f64::from(count - 1));
+        let py = y + 42.;
+        disc(&mut cups, [px, py], 9.);
+        if slot < filled {
+            disc(&mut stock, [px, py], 7.);
+            let planted = matches!(card.spot, Spot::Track(_)) && slot < t.plants;
+            disc(
+                &mut gleam,
+                [px - 2., py + 2.],
+                if planted { 4. } else { 1.8 },
+            );
+        }
+    }
+    for (id, color, shapes) in [
+        (ids.pump_face, ink, cups),
+        (ids.pump_hand, jade, stock),
+        (ids.pump_rim, Color::Rgba(1., 0.86, 0.5, 1.), gleam),
+    ] {
+        if !shapes.is_empty() {
+            Triangles::single_color(color, shapes)
+                .with_bounding_rect(rect)
+                .graphics_for(anchor)
+                .set(id, ui);
+        }
+    }
+    for (id, s, y, size, colour) in [
+        (ids.orchard_stock, text(title), 11., 17, ink),
+        (ids.orchard_route, text(line), 64., 14, ink),
+        (ids.orchard_water, text("orun-terrace-stock"), 89., 14, ink),
+        (
+            ids.orchard_prompt,
+            prompt,
+            118.,
+            15,
+            if card.action.is_some() { jade } else { clay },
+        ),
+        (ids.orchard_feedback, text(note), 149., 13, ink),
+    ] {
+        Text::new(&s)
+            .font_id(fonts.cyri.conrod_id)
+            .font_size(fonts.cyri.scale(size))
+            .color(colour)
+            .mid_top_with_margin_on(anchor, y)
+            .graphics_for(anchor)
+            .set(id, ui);
+    }
+}
+
 pub(super) fn flower_card(
     ui: &mut UiCell<'_>, ids: &super::Ids, fonts: &super::Fonts, i18n: &i18n::Localization,
     card: client::orun::FlowerCard, feedback: Option<Feedback>, key: impl Fn(super::GameInput) -> String,
@@ -602,7 +725,11 @@ pub(super) fn flower_card(
     Triangles::single_color(dye, petals).with_bounding_rect(rect)
         .graphics_for(anchor).set(ids.pump_rim, ui);
     let note = match p.crop {
+        None if p.seed.is_some() && p.terrace.holes > 0 => "orun-terrace-sow",
+        Some((kind, 2)) if p.seed == Some(kind) && p.terrace.plants > 0
+            && p.terrace.plants < p.terrace.holes => "orun-terrace-sow",
         Some(_) => "orun-pollen-crop",
+        None if p.seed.is_some() && card.family.pods > 0 => "orun-terrace-south",
         None if p.last == Some(Bloom::Wild) => "orun-pollen-via",
         None => "orun-pollen-path",
     };
@@ -630,6 +757,7 @@ pub(super) fn nest_card(
         "key" => key(GameInput::Interact), "pick" => key(GameInput::Primary),
         "mist" => key(GameInput::Secondary), "sneak" => key(GameInput::Sneak),
         "yield" => i32::from(card.yield_pods),
+        "extra" => i32::from(f.plot.terrace.plants.saturating_sub(1)),
         "pods" => i32::from(f.pods), "max" => i32::from(PANTRY), "cost" => i32::from(MEAL),
         "time" => DURATION as i32, "hatch" => i32::from(f.seconds),
         "haul" => i32::from(f.child.map_or(0, |y| y.pouch)),
@@ -650,7 +778,11 @@ pub(super) fn nest_card(
     });
     let notes = text(if card.harvest { "orun-nest-reap" }
         else if card.garden { "orun-nest-map" }
+        else if f.pods >= PANTRY - 2 && f.plot.terrace.holes == 0 { "orun-terrace-find" }
         else if f.pods >= PANTRY - 2 { "orun-nest-full" }
+        else if f.plot.terrace.beads >= client::orun::terrace::PER_ROW { "orun-terrace-return" }
+        else if f.plot.terrace.plants > 1 { "orun-terrace-yield" }
+        else if f.plot.terrace.holes == 0 && f.pods > 1 { "orun-terrace-find" }
         else if let Some((seed, _)) = f.plot.crop {
             match seed {
                 client::orun::pollen::Seed::Honey => "orun-pollen-honey-grow",

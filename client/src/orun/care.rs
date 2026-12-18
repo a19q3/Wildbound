@@ -4,6 +4,7 @@ use super::{
     CharacterState, Client, Dew, DewAction, Feedback, Instant, Talk, Uuid,
     nursery::{self, Care, Family},
     pollen::{Bloom, STATIONS, Seed, Task},
+    terrace::{PER_ROW, Spot, Tend},
 };
 use common::orun::Snapshot;
 #[cfg(test)]
@@ -98,10 +99,18 @@ impl FlowerCard {
             "orun-pollen-sow"
         } else if plot.last == Some(station) && plot.seed.is_some() && plot.crop.is_none() {
             "orun-pollen-stored"
+        } else if plot.last == Some(station)
+            && plot.terrace.plants > 0
+            && plot.terrace.plants < plot.terrace.holes
+            && plot.seed.is_some_and(|seed| plot.crop == Some((seed, 2)))
+        {
+            "orun-terrace-sow"
         } else if plot.last == Some(station) && let Some(seed) = plot.cross() {
             if plot.seed.is_some() { "orun-pollen-busy" }
             else if rows < seed.rows() { "orun-pollen-water" }
             else { "orun-pollen-save" }
+        } else if plot.terrace.shade && station == Bloom::Bell && plot.last != Some(station) {
+            "orun-terrace-blocked"
         } else if plot.rest > 0 {
             "orun-pollen-rest"
         } else if plot.last == Some(station) {
@@ -112,6 +121,61 @@ impl FlowerCard {
             "orun-pollen-lead"
         };
         Self { family, station, hint, task, rows, opening: 0., in_place }
+    }
+}
+
+pub struct TerraceCard {
+    pub family: Family,
+    pub spot: Spot,
+    pub action: Option<Tend>,
+    pub hint: &'static str,
+    pub rows: i16,
+    pub dry_in: u16,
+}
+
+impl TerraceCard {
+    fn preview(
+        family: Family,
+        spot: Spot,
+        jug: common::orun::jug::Jug,
+        dry_in: u16,
+        keeper: bool,
+        sneak: bool,
+    ) -> Self {
+        let p = family.plot;
+        let t = p.terrace;
+        let action = p.tend(spot, family.pods, jug, sneak).filter(|_| keeper);
+        let hint = if !keeper {
+            "orun-pollen-keeper"
+        } else {
+            match (spot, action) {
+                (_, Some(Tend::Stamp(_))) => "orun-terrace-stamp",
+                (_, Some(Tend::Fill(_))) => "orun-terrace-fill",
+                (_, Some(Tend::Plant(..))) => "orun-terrace-plant",
+                (_, Some(Tend::Spread(true))) => "orun-terrace-cover",
+                (_, Some(Tend::Spread(false))) => "orun-terrace-fold",
+                (_, Some(Tend::Decant)) => "orun-terrace-decant",
+                (Spot::Hood, None) => "orun-terrace-flight",
+                (Spot::Basin, None) if t.beads >= PER_ROW => "orun-terrace-reserved",
+                (Spot::Basin, None) if t.walking() => "orun-terrace-collect",
+                (Spot::Basin, None) => "orun-terrace-dry",
+                (Spot::Track(i), None) if i < t.plants => "orun-terrace-sprout",
+                (Spot::Track(_), None) if sneak => "orun-terrace-reverse",
+                (Spot::Track(i), None) if i > t.holes => "orun-terrace-east",
+                (Spot::Track(i), None) if i == t.holes => "orun-terrace-food",
+                (Spot::Track(i), None) if i > t.plants => "orun-terrace-east",
+                (Spot::Track(_), None) if p.seed.is_none() => "orun-terrace-seed",
+                (Spot::Track(_), None) => "orun-terrace-match",
+            }
+        };
+        Self {
+            family,
+            spot,
+            action,
+            hint,
+            rows: jug.watered,
+            dry_in,
+        }
     }
 }
 
@@ -254,6 +318,28 @@ impl Client {
         ))
     }
 
+    pub fn terrace_card(&self) -> Option<TerraceCard> {
+        let spot = Spot::at(self.position()?)?;
+        let d = self.dewgullet()?;
+        let f = d.family?;
+        let actor = self
+            .uid()
+            .and_then(|u| self.player_list.get(&u))
+            .map(|p| p.uuid);
+        let keeper = actor.is_some() && actor == d.owner.or_else(|| f.child.map(|y| y.keeper));
+        let sneak = self
+            .current::<CharacterState>()
+            .is_some_and(|s| s.is_stealthy());
+        Some(TerraceCard::preview(
+            f,
+            spot,
+            self.orun?.jug,
+            d.dry_in,
+            keeper,
+            sneak,
+        ))
+    }
+
     pub fn flower_card(&self) -> Option<FlowerCard> {
         let pos = self.position()?;
         let here = Bloom::at(pos);
@@ -276,7 +362,9 @@ impl Client {
     }
 
     pub fn tend_nursery(&mut self, trays: u8) -> bool {
-        let (family, action) = if let Some(card) = self.flower_card().filter(|f| f.in_place) {
+        let (family, action) = if let Some(card) = self.terrace_card() {
+            (card.family, card.action.map(Care::Terrace))
+        } else if let Some(card) = self.flower_card().filter(|f| f.in_place) {
             (card.family, card.task.map(Care::Flower))
         } else if let Some(card) = self.nursery_card(trays) {
             (card.family, card.action)
@@ -285,7 +373,7 @@ impl Client {
             && match self.orun_feedback() {
                 None | Some(Feedback::Result(_)) => true,
                 // A call made too early can be retried as soon as the keeper settles.
-                Some(Feedback::Declined) => matches!(care, Care::Flower(_)),
+                Some(Feedback::Declined) => matches!(care, Care::Flower(_) | Care::Terrace(_)),
                 _ => false,
             }
             && let Some(dew) = self.dewgullet()
@@ -427,6 +515,32 @@ mod tests {
         let card = NurseryCard::preview(day, f, room, false, day.owner, true, false, 0);
         assert_eq!(card.action, Some(Care::Harvest));
         assert_eq!(card.yield_pods, 2);
+    }
+
+    #[test]
+    fn seed_terrace_uses_the_same_target_and_carries_the_selected_seed() {
+        let (d, room) = garden_fixture();
+        let mut f = d.family.unwrap();
+        f.plot.terrace.holes = 1;
+        f.plot.seed = Some(Seed::Honey);
+        let spot = Spot::Track(0);
+        let card =
+            |near, keeper, sneak| TerraceCard::preview(f, near, room.jug, 100, keeper, sneak);
+        assert_eq!(
+            card(spot, true, false).action,
+            Some(Tend::Plant(0, Seed::Honey))
+        );
+        assert_eq!(card(spot, true, true).action, Some(Tend::Fill(0)));
+        assert_eq!(card(spot, false, false).action, None);
+        for spot in [
+            spot,
+            Spot::Track(1),
+            Spot::Track(2),
+            Spot::Hood,
+            Spot::Basin,
+        ] {
+            assert_eq!(Spot::at(spot.feet()), Some(spot));
+        }
     }
 
     #[test]

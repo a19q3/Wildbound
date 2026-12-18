@@ -25,6 +25,9 @@ use vek::*;
 mod builder;
 mod channel;
 mod pollen;
+mod terrace;
+#[cfg(test)]
+pub(crate) use terrace::Garden;
 pub use builder::Builder;
 pub use channel::ChannelFigures;
 pub use pollen::Pollinator;
