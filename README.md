@@ -162,6 +162,8 @@ The development launcher `./wildbound/play` uses [Wildbound on JoyID testnet](ht
 
 For direct binary launches, export `WILDBOUND_SIGNIN_ORIGIN=https://wildbound.utxoplay.io`. For a [self-hosted issuer](signin/README.md), set this variable to the same trusted HTTPS origin on the service, the game server and every client. You can skip naming at sign-in and set your public name once in Settings → Networking. The optional name never grants access. The desktop keeps a session in memory. Use a separate PostgreSQL database for Orun, with local socket access. Keep any database credentials outside the checkout.
 
+Run [`./wildbound/play spore`](wildbound/spore/README.md) for two offline Spore v3 and RNA handovers. A Dewgullet keeps uphill irrigation and a Keeper character keeps bridge building. The replay checks both signatures and derives the paired exit without submitting a transaction.
+
 For the isolated [field station development channel](wildbound/station/README.md), use `./wildbound/play station`. This runs two local Morph Hubs, a wallet simulation, participant signers and a fresh CKB devnet. It compares local invoice records with recoverable channel updates and actual exit payouts. It grants no paid jobs and requires no gameplay save. The separate `./wildbound/play orders` and `./wildbound/play station-orders` exercises use a disposable PostgreSQL schema for reservation races and native births.
 
 ### Orun solo

@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+cd "$(dirname "$0")/../.."
+game=$PWD
+source_repo=$(realpath "${MORPH_DIR:-$game/../Morph}")
+export PAIR_REV=15a25ba78bf863feae2d71e498bb20e3a02b4dd5
+base="$game/target/spore"
+output="$game/target/orun-evidence/spore"
+mkdir -p "$base" "$output"
+work=$(mktemp -d "$base/build.XXXXXXXX")
+trap 'rm -rf -- "$work"' EXIT
+git -C "$source_repo" archive "$PAIR_REV" | tar -x -C "$work"
+cd "$work"
+unset RUSTFLAGS CARGO_ENCODED_RUSTFLAGS RUSTUP_TOOLCHAIN
+export CARGO_TARGET_DIR="$base/$PAIR_REV"
+example=crates/morph-core/examples/replay
+mkdir -p "$example"
+cp "$game/wildbound/spore/replay.rs" "$example/main.rs"
+cp "$game/wildbound/spore/channel.rs" "$example/channel.rs"
+cargo test --locked -q -p morph-core --example replay
+cargo run --locked -q -p morph-core --example replay > "$work/evidence.json"
+"$CARGO_TARGET_DIR/debug/examples/replay" "$work/evidence.json"
+mv "$work/evidence.json" "$output/evidence.json"
+echo "$output/evidence.json"
