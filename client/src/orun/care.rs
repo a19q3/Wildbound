@@ -5,6 +5,71 @@ use super::{
     nursery::{self, Care, Family},
 };
 use common::orun::{Snapshot, jug};
+use common_net::msg::orun::dew::Wait;
+
+pub struct PumpCard {
+    pub title: &'static str,
+    pub hint: &'static str,
+    pub seconds: u8,
+    pub(super) action: Option<Care>,
+}
+
+impl PumpCard {
+    pub(super) fn preview(d: Dew, s: Snapshot, host: bool, tap: bool, sneak: bool) -> Option<Self> {
+        let service = d.service?;
+        let worker = s.yard.filter(|y| y.job.is_none()).map(|y| y.worker);
+        let mut action = None;
+        let mut seconds = 0;
+        let (title, hint) = match service.wait {
+            Wait::Tilted => ("orun-job-tilted", "orun-job-brace"),
+            Wait::Yard => ("orun-job-worker", "orun-job-pitch"),
+            Wait::Builder => ("orun-job-busy", "orun-job-finish"),
+            Wait::Ready => ("orun-job-ready", "orun-job-resume"),
+            wait => {
+                let dispatch = matches!(wait, Wait::Dispatch | Wait::Released);
+                let reserve = service.ration && d.family.is_some_and(|f| f.pods == 0);
+                let (title, remedy) = match wait {
+                    Wait::Released => ("orun-job-released", "orun-job-tap"),
+                    Wait::Cycle(left) => {
+                        seconds = left;
+                        ("orun-job-cycle", "orun-job-water")
+                    },
+                    Wait::Route => ("orun-job-route", "orun-dew-blocked"),
+                    Wait::Crop => ("orun-job-food", "orun-job-pick"),
+                    Wait::Jug => ("orun-job-food", "orun-job-pour"),
+                    Wait::Water => ("orun-job-food", "orun-job-water"),
+                    _ => ("orun-job-seal", "orun-job-tap"),
+                };
+                let hint = if !host {
+                    "orun-job-host"
+                } else if tap && reserve && (sneak || !dispatch) {
+                    if sneak {
+                        action = worker.map(Care::Ration);
+                    }
+                    "orun-job-ration"
+                } else if tap && dispatch {
+                    action = worker.map(Care::Repair);
+                    if reserve {
+                        "orun-job-choice"
+                    } else {
+                        "orun-job-dispatch"
+                    }
+                } else if reserve && matches!(wait, Wait::Cycle(_) | Wait::Water) {
+                    "orun-job-spare"
+                } else {
+                    remedy
+                };
+                (title, hint)
+            },
+        };
+        Some(Self {
+            title,
+            hint,
+            seconds,
+            action,
+        })
+    }
+}
 
 pub struct NurseryCard {
     pub family: Family,
@@ -23,14 +88,17 @@ impl NurseryCard {
         garden: bool,
         actor: Option<Uuid>,
         sneak: bool,
+        host: bool,
         trays: u8,
     ) -> Self {
         let owned = actor.is_some() && actor == d.owner;
-        let picking =
-            !garden && owned && f.keeper == actor && f.egg.is_none() && f.child.is_none();
+        let picking = !garden && owned && f.keeper == actor && f.egg.is_none() && f.child.is_none();
         let gardener = d.owner.or_else(|| f.child.map(|y| y.birth.owner));
-        let harvest = !garden && actor.is_some() && actor == gardener
-            && room.jug.watered == jug::ROWS && f.pods <= nursery::PANTRY - 3;
+        let harvest = !garden
+            && actor.is_some()
+            && (actor == gardener || (host && d.service.is_some() && f.pods == 0))
+            && room.jug.watered == jug::ROWS
+            && f.pods <= nursery::PANTRY - 3;
         let (hint, action) = if sneak && harvest {
             ("orun-nest-harvest", Some(Care::Harvest))
         } else if !garden && let Some(y) = f.child {
@@ -95,6 +163,19 @@ impl NurseryCard {
 }
 
 impl Client {
+    pub fn pump_card(&self) -> Option<PumpCard> {
+        let sneak = self
+            .current::<CharacterState>()
+            .is_some_and(|s| s.is_stealthy());
+        PumpCard::preview(
+            self.dewgullet()?,
+            self.orun?,
+            self.orun_is_host,
+            self.at_cistern(),
+            sneak,
+        )
+    }
+
     pub fn nursery_card(&self, trays: u8) -> Option<NurseryCard> {
         let pos = self.position()?;
         let garden = nursery::near(nursery::garden(), pos);
@@ -102,6 +183,9 @@ impl Client {
             return None;
         }
         let d = self.dewgullet()?;
+        if d.service.is_some() && self.orun_is_host && self.at_bed() && self.orun?.jug.carried > 0 {
+            return None;
+        }
         let actor = self
             .uid()
             .and_then(|uid| self.player_list.get(&uid))
@@ -110,7 +194,14 @@ impl Client {
             .current::<CharacterState>()
             .is_some_and(|s| s.is_stealthy());
         Some(NurseryCard::preview(
-            d, d.family?, self.orun?, garden, actor, sneak, trays,
+            d,
+            d.family?,
+            self.orun?,
+            garden,
+            actor,
+            sneak,
+            self.orun_is_host,
+            trays,
         ))
     }
 
@@ -151,10 +242,9 @@ impl Client {
 mod tests {
     use super::*;
 
-    #[test]
-    fn tray_preview_requires_a_keeper_both_parents_and_food() {
+    fn garden_fixture() -> (Dew, Snapshot) {
         let owner = Uuid::new_v4();
-        let mut f = Family {
+        let f = Family {
             veilmist: Uuid::new_v4(),
             keeper: None,
             shaded: false,
@@ -199,9 +289,67 @@ mod tests {
             cistern: None,
             family: Some(f),
             route_blocked: false,
+            service: None,
         };
+        (day, room)
+    }
+
+    #[test]
+    fn repair_preview_requires_a_host_at_the_tap_and_an_explicit_spare_gesture() {
+        use common_net::msg::orun::dew::Service;
+        let (mut d, mut s) = garden_fixture();
+        let worker = Uuid::new_v4();
+        s.yard = Some(common::orun::crew::Yard {
+            source: Default::default(),
+            feet: Default::default(),
+            worker,
+            job: None,
+            grant: None,
+        });
+        d.family.as_mut().unwrap().pods = 0;
+        d.service = Some(Service {
+            wait: Wait::Dispatch,
+            ration: true,
+        });
+        let action =
+            |d, host, tap, sneak| PumpCard::preview(d, s, host, tap, sneak).unwrap().action;
+        assert_eq!(action(d, false, true, true), None);
+        assert_eq!(action(d, true, false, true), None);
+        assert_eq!(action(d, true, true, false), Some(Care::Repair(worker)));
+        assert_eq!(action(d, true, true, true), Some(Care::Ration(worker)));
+        d.service.as_mut().unwrap().wait = Wait::Cycle(9);
+        assert_eq!(action(d, true, true, false), None);
+        assert_eq!(
+            PumpCard::preview(d, s, true, false, false).unwrap().seconds,
+            9
+        );
+        d.service.as_mut().unwrap().ration = false;
+        assert_eq!(action(d, true, true, true), None);
+        let host = Some(Uuid::new_v4());
+        let pick = |host_rights| {
+            NurseryCard::preview(d, d.family.unwrap(), s, false, host, true, host_rights, 0).action
+        };
+        assert_eq!(pick(true), Some(Care::Harvest));
+        assert_eq!(pick(false), None);
+    }
+
+    #[test]
+    fn tray_preview_requires_a_keeper_both_parents_and_food() {
+        let (day, room) = garden_fixture();
+        let mut f = day.family.unwrap();
+        let owner = day.owner.unwrap();
         let preview = |f, garden, owned: bool, sneak, trays| {
-            NurseryCard::preview(day, f, room, garden, owned.then_some(owner), sneak, trays).action
+            NurseryCard::preview(
+                day,
+                f,
+                room,
+                garden,
+                owned.then_some(owner),
+                sneak,
+                false,
+                trays,
+            )
+            .action
         };
         assert_eq!(preview(f, true, true, false, 0), Some(Care::Shade));
         assert_eq!(preview(f, false, true, true, 0), Some(Care::Harvest));

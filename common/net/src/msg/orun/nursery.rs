@@ -23,12 +23,15 @@ pub enum Care {
     Pair([Uuid; 2]),
     Teach,
     Rest,
+    Repair(Uuid),
+    Ration(Uuid),
 }
 
 impl Care {
     pub fn target(self) -> Vec3<f32> {
         match self {
             Self::Shade | Self::Bond => garden(),
+            Self::Repair(_) | Self::Ration(_) => super::dew::tap(),
             _ => bench(),
         }
     }
@@ -41,6 +44,8 @@ impl Care {
             Self::Pair(_) => Decision::Incubating,
             Self::Teach => Decision::NightShift,
             Self::Rest => Decision::OffDuty,
+            Self::Repair(_) => Decision::RepairQueued,
+            Self::Ration(_) => Decision::RationUsed,
         }
     }
 
@@ -52,6 +57,8 @@ impl Care {
             Self::Pair(_) => "pair",
             Self::Teach => "teach",
             Self::Rest => "off_duty",
+            Self::Repair(_) => "dispatch",
+            Self::Ration(_) => "ration",
         }
     }
 }

@@ -161,6 +161,7 @@ fn photograph_dewgullet() {
                 cistern: None,
                 family: None,
                 route_blocked: false,
+                service: None,
             };
             StudyFrame {
                 edits: vec![],

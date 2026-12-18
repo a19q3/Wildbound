@@ -200,10 +200,10 @@ impl Worker {
                     return Ok(None);
                 }
                 let store = self.store.as_mut().unwrap();
-                let eligible = eligible && if let Some(care) = request.care {
-                    common_net::msg::orun::nursery::near(care.target(), pos)
-                } else if request.install.is_some() {
+                let eligible = eligible && if request.at_tap() {
                     actor == self.host && common_net::msg::orun::dew::by_tap(pos)
+                } else if let Some(care) = request.care {
+                    common_net::msg::orun::nursery::near(care.target(), pos)
                 } else {
                     store.still_near(self.committed, pos)?
                 };

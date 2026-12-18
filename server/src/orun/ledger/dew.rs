@@ -1,5 +1,6 @@
 //! Day and night carriers share the garden. The route is sampled from the
 //! district even when one end is outside every player's streaming radius.
+mod jobs;
 mod route;
 pub(in crate::orun) mod away;
 mod nursery;
@@ -52,6 +53,8 @@ pub(in crate::orun) struct Carrier {
     #[serde(default)]
     next_event: u64,
     #[serde(default)]
+    pump: jobs::Pump,
+    #[serde(default)]
     sun: Option<away::Sun>,
     #[serde(default)]
     away_fraction: u16,
@@ -88,6 +91,7 @@ impl Default for Carrier {
             working: false,
             sequence: 0,
             next_event: 0,
+            pump: Default::default(),
             sun: None,
             away_fraction: 0,
             clock: Default::default(),
@@ -208,6 +212,7 @@ impl Carrier {
             || self.sun.is_some_and(|sun| !sun.valid())
             || self.away_fraction >= 1000
             || !self.clock.valid()
+            || !self.pump.valid()
             || !self.routes.contains(0, self.cleared, self.cursor)
             || self.child_leg().is_some_and(|(_, cleared, cursor)| {
                 !self.routes.contains(1, cleared, cursor)
@@ -255,6 +260,7 @@ impl Carrier {
             cistern: self.cistern,
             family: self.family(s),
             route_blocked: self.clock.blocked,
+            service: self.service(&s),
         })
     }
 
@@ -369,8 +375,14 @@ impl Carrier {
         } else if s.jug.watered == 0 {
             self.wet = MOISTURE;
         }
+        if night && let Some(event) = self.night_water(s) {
+            return Some(event);
+        }
+        if let Some(event) = self.work_order(s, dt) {
+            return Some(event);
+        }
         if night {
-            return self.night_water(s).or_else(|| self.night_trip(s, dt));
+            return self.night_trip(s, dt);
         }
         if self.reserved() || (!present && self.owner.is_none()) { return None; }
         self.travel(s, dt)
@@ -381,6 +393,11 @@ impl Carrier {
             return None;
         }
 
+        // A tripped return pump cannot start a new lift. A loaded
+        // carrier can finish its delivery and the wild spring stays open.
+        if self.owner.is_some() && self.pump.stalled() && matches!(self.action, Home | Drink) {
+            return None;
+        }
         if self.action == Home && !self.demand(s) { return None; }
         self.elapsed += dt;
         match self.action {
@@ -642,10 +659,17 @@ impl Ledger {
                 .or_else(|| next.trip_owner(event))
                 .map(|a| a.to_string())
                 .unwrap_or_else(|| row.get(0));
-            if talk.is_some_and(|(_, request)| request.install.is_some())
-                && actor != row.get::<_, &str>(0)
+            use common_net::msg::orun::nursery::Care;
+            if talk.is_some_and(|(keeper, request)| {
+                request.at_tap()
+                    || (request.care == Some(Care::Harvest)
+                        && self.dew.gardener() != Some(keeper))
+            }) && actor != row.get::<_, &str>(0)
             {
                 return Ok(None);
+            }
+            if matches!(event, "repair" | "ration") {
+                jobs::claim(&mut tx, id, &state)?;
             }
             let key = if let Some((_, t)) = talk {
                 format!("dew:{}", t.id)

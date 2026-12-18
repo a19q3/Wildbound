@@ -634,12 +634,12 @@ impl Room {
         let Some(dew) = r.dew else {
             return;
         };
-        let (near, target) = if let Some(care) = request.care {
-            let point = care.target();
-            (common_net::msg::orun::nursery::near(point, pos), point + Vec3::unit_z() * 1.25)
-        } else if request.install.is_some() {
+        let (near, target) = if request.at_tap() {
             use common_net::msg::orun::dew::{by_tap, tap};
             (r.host == actor && by_tap(pos), tap())
+        } else if let Some(care) = request.care {
+            let point = care.target();
+            (common_net::msg::orun::nursery::near(point, pos), point + Vec3::unit_z() * 1.25)
         } else {
             (dew.can_handle(actor) && dew.nearby(pos), dew.pos + Vec3::unit_z() * 0.8)
         };

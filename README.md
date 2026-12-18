@@ -109,7 +109,7 @@ Cycle past deck to build the [portable cistern](wildbound/Orun.md#portable-ciste
 
 ### Room compatibility
 
-Build both ends for room protocol 21. The pump now carries the Spring Cut readings and the host can clear deposits. Clients verify the cistern footprint, water level and cleared cells alongside the existing construction and route checks. Existing version 6 campaigns keep their terrain, soil, animals and pending actions. On first open the room records the garden encounter and one starter pod. The exchange, plugin and site-price messages remain removed. Old keyboard and controller settings discard the retired trade binding. RTSim clears retired jobs when restoring named saves. Group invitations, equipment, crafting, NPC conversations and the campaign ledger remain available. The server CLI accepts a permanent player UUID for admin changes.
+Build both ends for room protocol 22. The carrier readout shows which part of irrigation is waiting, the remaining time on a cycle and how to recover. The pump now carries the Spring Cut readings and the host can clear deposits. Clients verify the cistern footprint, water level and cleared cells alongside the existing construction and route checks. Existing version 6 campaigns keep their terrain, soil, animals and pending actions. On first open the room records the garden encounter and one starter pod. The exchange, plugin and site-price messages remain removed. Old keyboard and controller settings discard the retired trade binding. RTSim clears retired jobs when restoring named saves. Group invitations, equipment, crafting, NPC conversations and the campaign ledger remain available. The server CLI accepts a permanent player UUID for admin changes.
 
 The world profile is chosen before generation. Orun retains the native site index, routes and resource inputs. It skips the economic history that creates orders and deliveries, and loads ordinary NPC equipment without a trader stock generator. Existing background actors and their routes remain in RTSim. The native reference example checks that its own economic simulation still advances.
 
@@ -120,6 +120,8 @@ The resource pass checks the nearest site at each end of a row and subdivides on
 With a disposable `ORUN_TEST_DATABASE`, run `./wildbound/play replay` to compare full and distance-based simulation through a flood and a cold restart. The [four-keeper trial](wildbound/Orun.md#four-keeper-replay) checks the ledger and records timings.
 
 Use [`./wildbound/play away`](wildbound/Orun.md#while-the-room-is-empty) with the same database to check production through grace, an eight-hour allowance, absolute incubation deadlines and interrupted wakes.
+
+Run [`./wildbound/play jobs`](wildbound/Orun.md#repair-the-return-pump) to exercise a tipped tank, an idle or busy builder, emergency feeding, hand watering and a stalled order across suspension.
 
 ### Measure Orun startup
 

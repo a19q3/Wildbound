@@ -160,6 +160,7 @@ impl Window {
             from - self.cursor,
             duration,
             |dew, s, at, event, before, cistern| {
+                if event == "repair" { super::jobs::claim(tx, id, s)?; }
                 let actor = dew.trip_owner(event).map(|v| v.to_string());
                 let key = dew.event_id()?;
                 s.revision = record_edit(
@@ -197,7 +198,7 @@ impl Carrier {
         ) -> Result<()>,
     ) -> Result<()> {
         if duration == 0
-            || (self.owner.is_none()
+            || (!self.pump.stalled() && self.owner.is_none()
                 && self.second_action().is_none()
                 && self.cistern.is_none()
                 && state.tank.is_none())
@@ -248,7 +249,14 @@ impl Carrier {
                     || self.reserved()
                     || (self.action == super::Action::Home && !self.demand(state))
             };
-            if self.clock.blocked || at_rest {
+            // Resolve each tick of an active cycle through its exact release.
+            if self.pump.ticks_running() { continue; }
+            let stalled = self.pump.stalled() && if night {
+                matches!(self.second_action(), Some(super::Action::Home | super::Action::Drink))
+            } else {
+                matches!(self.action, super::Action::Home | super::Action::Drink)
+            };
+            if self.clock.blocked || at_rest || stalled {
                 let mut through = duration;
                 if let Some(sun) = self.sun {
                     through = through.min(at.saturating_add(sun.boundary(offset + at) - 1));

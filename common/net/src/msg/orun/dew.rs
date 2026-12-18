@@ -38,6 +38,30 @@ pub struct Dew {
     /// No dry, supported path for the current shift. Cargo stays on the animal.
     #[serde(default)]
     pub route_blocked: bool,
+    #[serde(default)]
+    pub service: Option<Service>,
+}
+
+/// The pump's current dependency. The room owns the timer and the spare meal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Service {
+    pub wait: Wait,
+    pub ration: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Wait {
+    Tilted,
+    Yard,
+    Builder,
+    Dispatch,
+    Ready,
+    Crop,
+    Jug,
+    Route,
+    Water,
+    Cycle(u8),
+    Released,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -62,6 +86,8 @@ pub enum Decision {
     Incubating,
     NightShift,
     OffDuty,
+    RepairQueued,
+    RationUsed,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -75,6 +101,13 @@ pub struct Talk {
     pub install: Option<bool>,
     #[serde(default)]
     pub care: Option<super::nursery::Care>,
+}
+
+impl Talk {
+    pub fn at_tap(self) -> bool {
+        use super::nursery::Care;
+        self.install.is_some() || matches!(self.care, Some(Care::Repair(_) | Care::Ration(_)))
+    }
 }
 
 pub use common::orun::tank::CAPACITY;

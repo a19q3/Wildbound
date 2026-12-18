@@ -5,7 +5,7 @@ mod invitation;
 mod care;
 mod crew;
 mod tank;
-pub use care::NurseryCard;
+pub use care::{NurseryCard, PumpCard};
 mod terrain;
 use crate::{Client, joyid};
 use common::{
@@ -338,6 +338,14 @@ impl Client {
     }
 
     pub fn handle_dew(&self, animal: Dew) -> bool {
+        // An idle carrier may be standing on the only watering prompt.
+        // Keep the host's manual route usable while the drive is down.
+        if self.orun_is_host && animal.service.is_some() && let Some(s) = self.orun
+            && ((self.at_bed() && s.jug.carried > 0)
+                || (self.at_pool() && s.jug.change(Intent::DrawWater).is_some()))
+        {
+            return false;
+        }
         self.uid()
             .and_then(|uid| self.player_list.get(&uid))
             .is_some_and(|p| animal.can_handle(p.uuid))
@@ -351,7 +359,7 @@ impl Client {
     }
 
     pub fn at_cistern(&self) -> bool {
-        self.orun.is_some_and(|s| s.tank.is_none())
+        self.orun.is_some_and(|s| s.tank.is_none() || self.dewgullet().is_some_and(|d| d.service.is_some()))
             && self
                 .position()
                 .is_some_and(common_net::msg::orun::dew::by_tap)
@@ -524,7 +532,15 @@ impl Client {
         if let Some(dew) = self.dewgullet()
             && (at_tap || (self.handle_dew(dew) && (!dew.working || sneak)))
         {
-            let install = if at_tap {
+            let mut care = None;
+            let install = if at_tap && let Some(card) = self.pump_card() {
+                if !matches!(self.orun_feedback(), None | Some(Feedback::Result(_))) {
+                    return true;
+                }
+                let Some(action) = card.action else { return true };
+                care = Some(action);
+                None
+            } else if at_tap {
                 if !self.orun_is_host { return true; }
                 match (dew.cistern, sneak) {
                     (None, false) if dew.owner.is_some() => Some(true),
@@ -533,7 +549,7 @@ impl Client {
                 }
             } else { None };
             let talk = Talk {
-                care: None,
+                care,
                 install,
                 id: common::uuid::Uuid::new_v4(),
                 individual: dew.individual,

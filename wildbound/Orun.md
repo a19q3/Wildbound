@@ -38,7 +38,7 @@ Run `./wildbound/play chalk` on an X11 Vulkan display to repeat the work test an
 
 ## Portable cistern
 
-The host can build one lined cistern before bonding with Dewgullet. It shares the copper elbow with the fixed trough at A. Empty and pack that trough first if it is already in use. The wild colony's plate tank remains separate.
+The host can build one lined cistern before bonding with Dewgullet. It shares the copper elbow with the fixed trough at A. Empty and pack that trough first if it is already in use. The wild colony's plate tank has a separate water supply.
 
 1. Keep one unreserved orchard log and dig two loads of soil for the lining. The level site east 120–123, south 384–387 near the pump fits the 4 × 4 pattern. Leave the work space at east 122, south 388 clear.
 2. Press **Z** and cycle four times from dig to cistern. Aim at the ground at east 121, south 387 with the default south-facing outlet. The blue outlet sits next to the copper socket. The orange inlet is one cell east. The white outline marks the service side. Middle-click to rotate. Move the aim to shift the pattern, put away the chalk to cancel or left-click to build.
@@ -91,7 +91,7 @@ The first two runs keep the crossing loaded. The first resolves every carrier ti
 
 ## Terrain recovery
 
-Room protocol 21 retains the verification plan introduced in version 13. The server sends it on entry and after ledger recovery. For the version 6 map it covers 59 sets of cells in 19 chunks and takes 9,082 bytes before transport compression. Each settlement snapshot selects the expected SHA-256 digest for each set. These chunks use lossless terrain encoding so the client can check paint as well as collision. All changes still arrive through native block or chunk messages.
+Room protocol 22 retains the verification plan introduced in version 13. The server sends it on entry and after ledger recovery. For the version 6 map it covers 59 sets of cells in 19 chunks and takes 9,082 bytes before transport compression. Each settlement snapshot selects the expected SHA-256 digest for each set. These chunks use lossless terrain encoding so the client can check paint as well as collision. All changes still arrive through native block or chunk messages.
 
 A free edit adds a separate record for a four-cell-high band of its chunk. The latest material at each changed coordinate, including empty air, is checked against the native terrain. The room restores these cells after generation and terrain persistence, and advances visible revisions after loaded collision agrees. The campaign ledger stores signed soil and timber changes with each operation. Opening an older version 6 save starts with zero soil and no free edits.
 
@@ -234,7 +234,7 @@ After bonding, the beds need water again after 210 seconds of credited time. At 
 
 The room saves individual identity, owner, progress and the route cursor in PostgreSQL. A heartbeat checkpoints movement. Each spill, pour, bond and work order commits along with its room edit. A reconnect retries the exact player request from its separate local journal. Replaying a successful order returns the original receipt. The client checks the species and model digest before sign-in. An unsupported saved carrier or content digest aborts the room transaction. Terrain version 6 and the character database stay unchanged.
 
-**Keep a reserve for the night.** After bonding, the host can stand at the copper fitting at east 117, south 402 and press **Interact**. One local timber liner and copper elbow convert the spare herb bay into a four-unit cistern. The fittings stay at the site. This leaves the shared orchard log available for B. On duty, Dewgullet waters the beds first and makes extra trips for the tank. Storing surplus leaves the soil timer running. A full tank can cover two dry rounds, or four with the lower row supplied by D. The house tank that changes the wild population's watercourse is independent.
+**Keep a reserve for the night.** After bonding, the host can stand at the copper fitting at east 117, south 402 and press **Interact**. One local timber liner and copper elbow convert the spare herb bay into a four-unit cistern. The fittings stay at the site. This leaves the shared orchard log available for B. On duty, Dewgullet waters the beds first and makes extra trips for the tank. Storing surplus leaves the soil timer running. A full tank can cover two dry rounds, or four with the lower row supplied by D. The plate tank inside the pump house has a separate water supply. Tipping it can trip the [return pump](#repair-the-return-pump).
 
 Each withdrawal subtracts from the saved reserve in the same transaction as the watered rows. When the cistern is empty, the host can use **Sneak + Interact** at the fitting to pack it and restore the planting bay. The extra bay has no harvest economy yet. The other player can own and direct the animal without receiving permission to build. Both players see the same wet cells. Upgrading from protocol 12 preserves the terrain package and reads existing interaction receipts.
 
@@ -262,6 +262,20 @@ For a quick comparison, leave the spring closed and the tank packed. A day worke
 Protocol 16 stores both parent revisions, the chosen rules and a private seed in PostgreSQL. A single transaction spends food and reserves both parents in ID order. Heartbeats and room recovery use the database clock. A birth writes the inherited rhythm, markings, resolved appearance and owner and releases both parents together. Replaying the original command returns its recorded outcome. This first population pair always passes a night allele. Its offspring has one of two coats on the existing rig. Training starts empty. The cross is free. [Hosted transfers](../README.md#move-a-companion-between-hosted-homes) preserve the recorded birth, including its original issuer. The child’s own keeper controls teaching and rest after arrival.
 
 With `ORUN_TEST_DATABASE` set to a disposable PostgreSQL database named `wildbound_test…`, run `./wildbound/play nursery` on X11 with Vulkan. The two incubation tests each take 90 seconds. The first leaves the room running. The second reopens before and after the deadline, cuts and repairs the path, then restarts with a full pouch. The test controls keeper actions and advances travel in simulation steps. It writes public poses to `target/orun-evidence/orun/nursery/family.json`. Open `index.html` in that directory for five fixed-camera Voxygen renders at the same pre-dawn light. These omit players, HUD and plant sprites. The separate `visitor_fits_reserved_tread_over_two_native_streams` test uses two TCP peers after admission. It exercises a guest harvest, host excavation, the new blind at F, the night bond and the same pair appearing on both clients.
+
+## Repair the return pump
+
+After bonding, filling the indoor tank without a brace or removing the brace under load trips the return pump. The amber carrier readout shows the current obstacle and an action. A carrier with water can finish its trip. The fault stops new lifts. Hand watering, the gravity channel and stored water still work.
+
+1. At A (103, 395), use **Sneak + Interact** to brace the plate or **Interact** to drain the tank. Leave the plate level.
+2. [Pitch a pile](#building-together) for Wedgeknuckle. Finish or cancel any footing in progress. A pending repair never takes soil, interrupts construction or sends the worker across the map.
+3. Put away the chalk. As host, use **Interact** at the copper tap (117, 402) to request a new seal. An idle Wedgeknuckle makes it at the pile for one pod. The worker, failed pump and meal are checked together. Regular service at the tap resumes after the repair.
+4. If the pantry is empty, [hand-water](#emergency-watering) both rows from C. Use **Sneak + Interact** at the nursery (119, 396) to harvest three pods. During a fault with an empty pantry the host can do this even if a visitor owns the carrier. A pending repair takes one pod and irrigation resumes on the next eligible shift.
+5. For immediate recovery with an empty pantry, use **Sneak + Interact** at the tap with the builder idle. This uses the settlement’s single spare meal. Feeding, breeding and automatic work cannot spend it.
+
+To see the cycle, use the starter pod to bond with Veilmist, leave the beds dry and assign daytime irrigation. Tip the plate, restore support and order a repair. The pump needs a seal, the builder needs food and the crop needs irrigation. After 30 seconds without progress the room drops the unstarted repair request. Queue it again at the tap or use the spare. A blocked path calls for a dry two-cell-high route. Clearing it restarts the wait. Water carried by a keeper, an occupied builder and committed parents cannot be released by the timer.
+
+Run `./wildbound/play jobs` with a disposable `ORUN_TEST_DATABASE`. The tests cover the 899th and 900th ticks, priority ties, path changes, a failed assignment write, a replayed meal, an interrupted wait, a construction order and the two parents of a real clutch. Two automated TCP peers also check the host and distance rules at the copper tap. They compare the confirmed repair and room revision after a restart.
 
 ## Emergency watering
 

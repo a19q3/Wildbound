@@ -1743,7 +1743,10 @@ impl Hud {
                         let distance = pos.distance(d.pos).round() as i32;
                         let here = common::orun::local(pos.xy().as_::<i32>());
                         let there = common::orun::local(d.pos.xy().as_::<i32>());
-                        let hint = if client.at_cistern() {
+                        let service = client.pump_card();
+                        let hint = if let Some(card) = &service {
+                            card.hint
+                        } else if client.at_cistern() {
                             match d.cistern {
                                 None if d.owner.is_none() => "orun-cistern-bond",
                                 _ if !client.orun_is_host => "orun-cistern-guest",
@@ -1755,6 +1758,9 @@ impl Hud {
                             orun::dew_hint(d, close, stock)
                         };
                         let args = i18n::fluent_args! {
+                            "sneak" => global_state.settings.controls.get_binding(GameInput::Sneak)
+                                .map(|b| b.display_string()).unwrap_or_default(),
+                            "left" => i32::from(service.as_ref().map_or(0, |card| card.seconds)),
                             "hatch" => i32::from(d.family.map_or(0, |f| f.seconds)),
                             "pods" => i32::from(d.family.map_or(0, |f| f.pods)),
                             "haul" => i32::from(d.family.and_then(|f| f.child).map_or(0, |y| y.pouch)),
@@ -1763,16 +1769,19 @@ impl Hud {
                             "east" => there.x - here.x, "south" => there.y - here.y,
                             "seconds" => i32::from(d.dry_in), "key" => binding.as_str()
                         };
-                        let title = i18n.get_msg_ctx(if d.cistern.is_some() {
+                        let title = i18n.get_msg_ctx(if let Some(card) = &service {
+                            card.title
+                        } else if d.cistern.is_some() {
                             "orun-cistern-title"
                         } else { "orun-dew-title" }, &args);
                         let guide = i18n.get_msg_ctx(hint, &args);
+                        let accent = if service.is_some() { [243, 182, 77] } else { FLOW };
                         Rectangle::fill([354., 64.])
                             .rgba(0.06,0.17,0.18,0.91)
                             .top_left_with_margins_on(ui_widgets.window, 30., 18.)
                             .set(self.ids.dew_back, ui_widgets);
                         for (id, line, size, colour, y) in [
-                            (self.ids.dew_line, title, 14, tint(FLOW, 1.), 9.),
+                            (self.ids.dew_line, title, 14, tint(accent, 1.), 9.),
                             (self.ids.dew_guide, guide, 14, paper, 34.)
                         ] {
                             Text::new(&line).font_id(self.fonts.cyri.conrod_id)

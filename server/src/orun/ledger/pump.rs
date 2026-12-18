@@ -143,8 +143,19 @@ impl Ledger {
              WHERE campaign=$1",
             &[id, &next.ms, &stage, &next.notes, &next.since, &next.plate.full, &next.plate.braced, &serde_json::to_string(&colony)?, &serde_json::to_string(&sill)?],
         )?;
+        let mut carrier = None;
+        if next.plate.tilted() != self.pump.plate.tilted() {
+            let mut dew = self.dew.clone();
+            if dew.plate_changed(next.plate.tilted())? {
+                tx.execute("UPDATE orun_rooms SET dew=$2 WHERE campaign=$1",
+                    &[id, &serde_json::to_string(&dew)?])?;
+                dew.checkpoint(&mut tx, id)?;
+                carrier = Some(dew);
+            }
+        }
         let state = snapshot(&mut tx, id)?;
         tx.commit()?;
+        if let Some(dew) = carrier { self.dew = dew; }
         self.colony = colony;
         self.sill = sill;
         self.pump = next;

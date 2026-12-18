@@ -93,7 +93,7 @@ impl Carrier {
         let motion = if self.night {
             matches!(self.second_action(), Some(Haul | Return))
         } else { matches!(self.action, Haul | Return) };
-        let nearest = if self.clock.blocked {
+        let nearest = if self.clock.blocked || self.pump.stalled() {
             Some(0.)
         } else {
             nearest

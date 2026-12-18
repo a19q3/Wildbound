@@ -17,7 +17,7 @@ pub(super) struct Nest {
     mist_revision: i64,
     rhythm: [u8; 2],
     shaded: bool,
-    pods: u8,
+    pub(super) pods: u8,
     egg: Option<Egg>,
     young: Option<Shift>,
     #[serde(skip)]
@@ -116,6 +116,9 @@ impl Carrier {
     }
 
     pub(super) fn trip_owner(&self, event: &str) -> Option<Uuid> {
+        if matches!(event, "repair" | "release_repair") {
+            return None;
+        }
         if self.night && matches!(event, "feed" | "refill" | "splash" | "pour" | "store")
             && let Some(y) = self.nest.and_then(|n| n.young)
         {
@@ -125,6 +128,10 @@ impl Carrier {
     }
 
     pub(super) fn hatch_deadline(&self) -> Option<i64> { Some(self.nest?.egg?.finish_ms) }
+
+    pub(super) fn gardener(&self) -> Option<Uuid> {
+        self.owner.or_else(|| self.nest?.young.map(|y| y.birth.owner))
+    }
 
     pub(super) fn has_feed(&self) -> bool { self.nest.is_some_and(|n| n.pods > 0) }
 
@@ -168,7 +175,7 @@ impl Carrier {
         }
         let departing = child.action == Action::Home && self.demand(state);
         if departing {
-            if n.pods == 0 {
+            if n.pods == 0 || self.pump.stalled() {
                 return None;
             }
             n.pods -= 1;
@@ -198,7 +205,10 @@ impl Carrier {
             || request.epoch != s.epoch
             || match care {
                 Care::Teach | Care::Rest => self.nest?.young?.birth.owner != actor,
-                Care::Harvest if self.owner.is_none() => self.nest?.young?.birth.owner != actor,
+                // The room host is checked under the writer lock.
+                Care::Repair(_) | Care::Ration(_) => false,
+                Care::Harvest => self.gardener() != Some(actor)
+                    && !(self.pump.stalled() && !self.has_feed()),
                 _ => self.owner != Some(actor),
             }
         {
@@ -214,6 +224,7 @@ impl Carrier {
             return None;
         }
         match care {
+            Care::Repair(_) | Care::Ration(_) => return self.dispatch(care, s),
             Care::Shade if !n.shaded && s.fill >= 1 => {
                 n.shaded = true;
                 n.mist_revision += 1;
