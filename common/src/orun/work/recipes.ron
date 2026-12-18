@@ -3,6 +3,8 @@
     clay: (input: (fill: 2), output: (clay: 2)),
     charcoal: (duration_ms: 15000, input: (logs: 1), output: (coal: 2)),
     sleeves: (duration_ms: 20000, input: (clay: 2, can: 1, coal: 1), output: (sleeves: 2)),
+    copper: (duration_ms: 25000, input: (ore: 2, coal: 1), output: (blanks: 2)),
+    elbow: (input: (blanks: 1, cord: 1), output: (elbows: 1)),
     warmup_ms: 10000,
     residual_ms: 60000,
     coppice: (duration_ms: 45000, output: (logs: 2)),

@@ -410,7 +410,7 @@ impl Client {
     }
 
     pub fn at_cistern(&self) -> bool {
-        self.orun.is_some_and(|s| s.tank.is_none() || self.dewgullet().is_some_and(|d| d.service.is_some()))
+        self.orun.is_some()
             && self
                 .position()
                 .is_some_and(common_net::msg::orun::dew::by_tap)
@@ -685,7 +685,8 @@ impl Client {
             } else if at_tap {
                 if !self.orun_is_host { return true; }
                 match (dew.cistern, sneak) {
-                    (None, false) if dew.owner.is_some() => Some(true),
+                    (None, false) if dew.owner.is_some()
+                        && snapshot.joinery.free_elbows(snapshot.tank.is_some(), false) > 0 => Some(true),
                     (Some(0), true) => Some(false),
                     _ => return true,
                 }
@@ -978,6 +979,32 @@ mod tests {
         assert_eq!(open(&room).unwrap().carrier.unwrap().0, talk);
         old.package[0] ^= 1;
         assert!(open(&old).is_err());
+    }
+
+    #[test]
+    fn a_pending_pipe_from_before_copper_keeps_its_receipt_but_requires_a_current_peer() {
+        let dir = tempfile::tempdir().unwrap();
+        let actor = Uuid::new_v4();
+        let now = Instant::now();
+        let current = orun_profile("foundry".into());
+        let old = Profile {
+            campaign: "foundry".into(),
+            protocol: 43,
+            package: orun::V6_PACKAGE,
+        };
+        assert!(check_profile(Some(&old), "foundry", None).is_err());
+        let mut journal = Journal::open(dir.path(), &old, actor, now).unwrap();
+        let pipe = Intent::Work(orun::work::Edit {
+            pos: orun::tank::header() + Vec3::unit_y() + Vec3::unit_z(),
+            tile: orun::work::Tile::Sleeve,
+        });
+        journal.stage(pipe, 31, now).unwrap();
+        let sent = journal.read().unwrap().unwrap();
+        drop(journal);
+        let reopened = Journal::open(dir.path(), &current, actor, now).unwrap();
+        let replay = reopened.read().unwrap().unwrap();
+        assert_eq!(replay, sent);
+        assert_eq!(replay.digest(), sent.digest());
     }
 
     #[test]

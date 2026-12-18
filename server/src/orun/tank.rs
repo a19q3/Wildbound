@@ -72,8 +72,11 @@ impl Session {
                 if !plan.valid() {
                     return Some(Protected);
                 }
-                if s.tank.is_some() || self.dew.is_some_and(|d| d.cistern.is_some()) {
+                if s.tank.is_some() {
                     return Some(Reserved);
+                }
+                if s.joinery.free_elbows(false, self.dew.is_some_and(|d| d.cistern.is_some())) <= 0 {
+                    return Some(NeedElbow);
                 }
                 plan
             },

@@ -868,8 +868,11 @@ impl PlayState for SessionState {
                                     },
                                     GameInput::Roll => {
                                         if let Some(hit) = terrain_target {
-                                            self.hud.chalk = Some(self.client.borrow()
-                                                .sample_work(hit.position_int()));
+                                            let sample = self.client.borrow().sample_work(hit.position_int());
+                                            self.hud.chalk = Some(match sample {
+                                                common::orun::work::Tile::ShutValve => common::orun::work::Tile::Valve,
+                                                tile => tile,
+                                            });
                                         }
                                     },
                                     GameInput::Interact => {

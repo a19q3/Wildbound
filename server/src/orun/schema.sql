@@ -125,7 +125,7 @@ CREATE TABLE IF NOT EXISTS orun_receipts (
     command_id text NOT NULL,
     digest bytea NOT NULL,
     revision bigint NOT NULL,
-    result text NOT NULL CHECK (result IN ('felled','stale','opened','closed','fitted','salvaged','need_timber','filled','spilled','watered','dug','backfilled','excavated','packed','founded','decked','built','pressed','split_tiles','harvest_logs','harvest_reeds','twisted','sawing','boards_ready','need_boards','need_cord','need_reeds','need_post','need_stair','working','collect_first','made_gutters','pressed_clay','charring','firing','charred','fired','need_gutter','need_sleeve','need_coal','need_clay','need_can','need_vent','open_top','need_brick','need_shingle','need_pier','need_span','need_roof_seat','need_base','reclaimed','need_fill','ordered','store_full','tank_built','tank_lifted','tank_filled','tank_watered','tank_drained','tank_packed','sill_cleared','sill_tended')),
+    result text NOT NULL CHECK (result IN ('felled','stale','opened','closed','fitted','salvaged','need_timber','filled','spilled','watered','dug','backfilled','excavated','packed','founded','decked','built','pressed','split_tiles','harvest_logs','harvest_reeds','twisted','sawing','boards_ready','need_boards','need_cord','need_reeds','need_post','need_stair','working','collect_first','made_gutters','pressed_clay','charring','firing','charred','fired','need_gutter','need_sleeve','need_coal','need_clay','need_can','need_vent','open_top','smelting','smelted','bent_elbow','fitted_valve','opened_valve','closed_valve','need_ore','need_blank','need_elbow','need_brick','need_shingle','need_pier','need_span','need_roof_seat','need_base','reclaimed','need_fill','ordered','store_full','tank_built','tank_lifted','tank_filled','tank_watered','tank_drained','tank_packed','sill_cleared','sill_tended')),
     PRIMARY KEY (campaign, actor, command_id)
 );
 
@@ -133,9 +133,9 @@ CREATE TABLE IF NOT EXISTS orun_receipts (
 DO $$ BEGIN
     IF EXISTS (SELECT FROM pg_constraint WHERE conrelid='orun_receipts'::regclass
           AND conname='orun_receipts_result_check'
-          AND position('open_top' in pg_get_constraintdef(oid))=0) THEN
+          AND position('need_elbow' in pg_get_constraintdef(oid))=0) THEN
         ALTER TABLE orun_receipts DROP CONSTRAINT orun_receipts_result_check,
-            ADD CONSTRAINT orun_receipts_result_check CHECK (result IN ('felled','stale','opened','closed','fitted','salvaged','need_timber','filled','spilled','watered','dug','backfilled','excavated','packed','founded','decked','built','pressed','split_tiles','harvest_logs','harvest_reeds','twisted','sawing','boards_ready','need_boards','need_cord','need_reeds','need_post','need_stair','working','collect_first','made_gutters','pressed_clay','charring','firing','charred','fired','need_gutter','need_sleeve','need_coal','need_clay','need_can','need_vent','open_top','need_brick','need_shingle','need_pier','need_span','need_roof_seat','need_base','reclaimed','need_fill','ordered','store_full','tank_built','tank_lifted','tank_filled','tank_watered','tank_drained','tank_packed','sill_cleared','sill_tended'));
+            ADD CONSTRAINT orun_receipts_result_check CHECK (result IN ('felled','stale','opened','closed','fitted','salvaged','need_timber','filled','spilled','watered','dug','backfilled','excavated','packed','founded','decked','built','pressed','split_tiles','harvest_logs','harvest_reeds','twisted','sawing','boards_ready','need_boards','need_cord','need_reeds','need_post','need_stair','working','collect_first','made_gutters','pressed_clay','charring','firing','charred','fired','need_gutter','need_sleeve','need_coal','need_clay','need_can','need_vent','open_top','smelting','smelted','bent_elbow','fitted_valve','opened_valve','closed_valve','need_ore','need_blank','need_elbow','need_brick','need_shingle','need_pier','need_span','need_roof_seat','need_base','reclaimed','need_fill','ordered','store_full','tank_built','tank_lifted','tank_filled','tank_watered','tank_drained','tank_packed','sill_cleared','sill_tended'));
     END IF;
 END $$;
 
@@ -185,6 +185,9 @@ CREATE TABLE IF NOT EXISTS orun_gallery (
     openings bigint NOT NULL CHECK (openings >= 0 AND openings < (1::bigint << 36)),
     FOREIGN KEY (campaign,revision) REFERENCES orun_edits
 );
+-- Backfill never resets the first extraction bit.
+ALTER TABLE orun_gallery ADD COLUMN IF NOT EXISTS mined bigint NOT NULL DEFAULT 0
+    CHECK (mined >= 0 AND mined < (1::bigint << 36));
 CREATE TABLE IF NOT EXISTS orun_gallery_edits (
     campaign text NOT NULL,
     revision bigint NOT NULL,
@@ -239,12 +242,13 @@ ALTER TABLE orun_cycle ADD COLUMN IF NOT EXISTS blocked boolean NOT NULL DEFAULT
 -- The tile remains in place during processing. Each use has its own
 -- revision and signed material deltas, including the finished batch.
 ALTER TABLE orun_work ADD CONSTRAINT orun_work_bill CHECK (
-    jsonb_typeof(bill)='object' AND bill <> '{}'::jsonb
+    jsonb_typeof(bill)='object' AND (bill <> '{}'::jsonb
+        OR (tile IN (21,22) AND recipe IS NOT DISTINCT FROM 'turn-valve.v1'))
     AND COALESCE((bill->>'fill')::bigint,0)=fill_delta
     AND COALESCE((bill->>'log')::bigint,0)=log_delta
     AND COALESCE((bill->>'brick')::bigint,0)=brick_delta
     AND COALESCE((bill->>'shingle')::bigint,0)=shingle_delta
-    AND (tile BETWEEN 9 AND 20
+    AND (tile BETWEEN 9 AND 22
         OR (tile=0 AND bill ?| ARRAY['board','clay','gutter','sleeve'])
         OR (tile=4 AND recipe IS NOT DISTINCT FROM 'clay.v1' AND bill='{"fill":-2,"clay":2}'::jsonb)
         OR (tile,fill_delta,log_delta,brick_delta,shingle_delta) IN (

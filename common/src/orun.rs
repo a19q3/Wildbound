@@ -29,7 +29,8 @@ pub struct Profile {
     pub package: [u8; 32],
 }
 
-const V6_PACKAGE: [u8; 32] = [
+/// Original terrain and gallery before the copper veins were marked.
+pub const V6_PACKAGE: [u8; 32] = [
     210, 59, 253, 99, 17, 116, 150, 114,
     189, 162, 254, 123, 149, 62, 130, 190,
     121, 200, 41, 180, 207, 149, 76, 39,
@@ -83,11 +84,23 @@ impl Profile {
             191, 249, 81, 248, 167, 252, 139, 27,
             48, 222, 239, 167, 31, 145, 151, 206,
         ];
+        // The copper survey only tints six existing gallery cells. Their
+        // positions, collision and backfill are identical. Recognise this
+        // exact source fingerprint and retain the same campaign identity.
+        const V6_COPPER: [u8; 32] = [
+            194, 252, 71, 90, 94, 56, 69, 216,
+            45, 10, 160, 107, 220, 169, 206, 25,
+            143, 12, 113, 121, 175, 89, 23, 64,
+            204, 246, 43, 95, 35, 69, 217, 213,
+        ];
         let terrain: [u8; 32] = hash.finalize().into();
         Self {
             campaign,
             protocol: PROTOCOL,
-            package: if terrain == V6_TERRAIN { V6_PACKAGE } else { terrain },
+            package: match terrain {
+                V6_TERRAIN | V6_COPPER => V6_PACKAGE,
+                _ => terrain,
+            },
         }
     }
 }
@@ -290,6 +303,15 @@ pub enum Outcome {
     Fired,
     NeedGutter,
     NeedSleeve,
+    Smelting,
+    Smelted,
+    BentElbow,
+    FittedValve,
+    OpenedValve,
+    ClosedValve,
+    NeedOre,
+    NeedBlank,
+    NeedElbow,
     NeedCoal,
     NeedClay,
     NeedCan,

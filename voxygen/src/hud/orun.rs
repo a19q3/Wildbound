@@ -48,7 +48,9 @@ fn outcome(result: Outcome, replay: bool) -> &'static str {
             | Outcome::Built | Outcome::Pressed | Outcome::SplitTiles | Outcome::HarvestLogs | Outcome::HarvestReeds
             | Outcome::Twisted | Outcome::Sawing | Outcome::BoardsReady | Outcome::Reclaimed
             | Outcome::MadeGutters | Outcome::PressedClay | Outcome::Charring
-            | Outcome::Firing | Outcome::Charred | Outcome::Fired if replay => "orun-chalk-confirmed",
+            | Outcome::Firing | Outcome::Charred | Outcome::Fired
+            | Outcome::Smelting | Outcome::Smelted | Outcome::BentElbow | Outcome::FittedValve
+            | Outcome::OpenedValve | Outcome::ClosedValve if replay => "orun-chalk-confirmed",
         Outcome::Excavated => "orun-chalk-dug",
         Outcome::Packed => "orun-chalk-packed",
         Outcome::Founded => "orun-chalk-founded",
@@ -74,6 +76,15 @@ fn outcome(result: Outcome, replay: bool) -> &'static str {
         Outcome::NeedCan => "orun-fire-need-can",
         Outcome::NeedVent => "orun-fire-need-vent",
         Outcome::OpenTop => "orun-fire-open-top",
+        Outcome::Smelting => "orun-copper-smelting",
+        Outcome::Smelted => "orun-copper-smelted",
+        Outcome::BentElbow => "orun-copper-bent-elbow",
+        Outcome::FittedValve => "orun-copper-fitted-valve",
+        Outcome::OpenedValve => "orun-copper-opened-valve",
+        Outcome::ClosedValve => "orun-copper-closed-valve",
+        Outcome::NeedOre => "orun-copper-need-ore",
+        Outcome::NeedBlank => "orun-copper-need-blank",
+        Outcome::NeedElbow => "orun-copper-need-elbow",
         Outcome::NeedBoards => "orun-join-need-boards",
         Outcome::NeedCord => "orun-join-need-cord",
         Outcome::NeedReeds => "orun-join-need-reeds",
@@ -523,7 +534,7 @@ pub(super) fn dew_hint(
             }
         },
         _ if near && d.working => "orun-dew-pause",
-        Home if d.working && d.cistern.is_none() && stock.tank.is_none() => "orun-cistern-guide",
+        Home if d.working && d.cistern.is_none() && stock.joinery.free_elbows(stock.tank.is_some(), false) > 0 => "orun-cistern-guide",
         Home if d.working => "orun-dew-duty",
         Home => "orun-dew-idle",
         Sulk => "orun-dew-spill",
@@ -541,6 +552,7 @@ pub(super) fn work_card(
     room: common::orun::Snapshot, tile: common::orun::work::Tile,
     preview: Option<(common::orun::work::Edit, Result<(), Outcome>)>,
     workshop: Option<common::orun::work::Workshop>,
+    fixed_cistern: bool,
     time: Option<(i64, common::orun::work::Cycle)>,
     site: Option<common::orun::work::Tile>,
     crew_hint: &'static str,
@@ -559,12 +571,19 @@ pub(super) fn work_card(
     let tool = i18n.get_msg(match tile {
         Tile::Kiln if site == Some(Tile::Press) => "orun-fire-mix",
         Tile::Gutter if processing => "orun-fire-bind",
-        Tile::Kiln | Tile::Sleeve if processing => match time.and_then(|(_, c)| c.fire) {
+        Tile::Valve if site == Some(Tile::Bench) => "orun-copper-bend",
+        Tile::Valve if site == Some(Tile::Sleeve) => "orun-copper-fit",
+        Tile::Valve if site == Some(Tile::Valve) => "orun-copper-close",
+        Tile::Valve if site == Some(Tile::ShutValve) => "orun-copper-open",
+        Tile::Kiln | Tile::Sleeve | Tile::Valve if processing => match time.and_then(|(_, c)| c.fire) {
+            Some(Fire::Copper) => "orun-copper-take",
+            None | Some(Fire::Warm) if tile == Tile::Valve => "orun-copper-smelt",
             Some(Fire::Ceramic) => "orun-fire-take-pipe",
             Some(Fire::Coal) => "orun-fire-take-coal",
             _ if tile == Tile::Sleeve => "orun-fire-bake",
             _ => "orun-fire-char",
         },
+        Tile::Valve | Tile::ShutValve => "orun-copper-tool",
         Tile::Kiln => "orun-fire-kiln",
         Tile::Gutter => "orun-fire-gutter",
         Tile::Sleeve => "orun-fire-sleeve",
@@ -595,6 +614,7 @@ pub(super) fn work_card(
         Tile::Floor => "orun-join-floor",
     });
     let stock_key = match (room.bricks, room.shingles) {
+        _ if tile == Tile::Valve => "orun-copper-stock",
         _ if tile == Tile::Gutter => "orun-fire-wood",
         _ if matches!(tile, Tile::Kiln | Tile::Sleeve) => "orun-fire-pottery",
         _ if tile.recipe().is_some() || matches!(tile, Tile::Post | Tile::Floor | Tile::Stair | Tile::Panel) => "orun-join-stock",
@@ -606,6 +626,9 @@ pub(super) fn work_card(
         "earth" => room.fill, "logs" => room.logs,
         "reeds" => room.joinery.reeds.unwrap_or_default(), "boards" => room.joinery.boards.unwrap_or_default(),
         "cord" => room.joinery.cord.unwrap_or_default(),
+        "ore" => room.joinery.ore.unwrap_or_default(),
+        "blanks" => room.joinery.blanks.unwrap_or_default(),
+        "elbows" => room.joinery.free_elbows(room.tank.is_some(), fixed_cistern),
         "clay" => room.joinery.clay.unwrap_or_default(), "coal" => room.joinery.coal.unwrap_or_default(),
         "gutters" => room.joinery.gutters.unwrap_or_default(), "sleeves" => room.joinery.sleeves.unwrap_or_default(),
         "can" => i32::from(room.tank.map_or(0, |t| t.can)),
@@ -653,6 +676,9 @@ pub(super) fn work_card(
     };
     let hint = i18n.get_msg_ctx(match tile {
         Tile::Cut | Tile::Fill | Tile::Footing | Tile::Deck if workshop.is_some() => "orun-mason-public-hint",
+        Tile::Valve if site == Some(Tile::Bench) => "orun-copper-both",
+        Tile::Valve if matches!(site, Some(Tile::Valve | Tile::ShutValve | Tile::Sleeve)) => "orun-copper-bypass",
+        Tile::Valve => "orun-copper-guide",
         Tile::Kiln => "orun-fire-vent",
         Tile::Gutter => "orun-fire-grade",
         Tile::Sleeve => "orun-fire-pressure",
@@ -1315,6 +1341,7 @@ pub(super) fn tank_card(
         "turn" => key(GameInput::Roll), "use" => key(GameInput::Interact), "sneak" => key(GameInput::Sneak),
         "soil" => room.fill, "logs" => room.logs, "east" => pos.x, "south" => pos.y,
         "head" => plan.map_or(0, |p|p.head()), "rows" => i32::from(t.map_or_else(|| plan.map_or(0, |p| p.rows()), Tank::rows)),
+        "free" => room.joinery.free_elbows(t.is_some(), client.dewgullet().is_some_and(|d|d.cistern.is_some())),
         "sections" => sections, "open" => open, "fired" => t.map_or(0, |t| t.fired) as i64,
         "load" => i32::from(t.map_or(if braced { 1 } else { 2 }, Tank::load)),
         "limit" => if braced { 4 } else { 3 },
@@ -1335,6 +1362,7 @@ pub(super) fn tank_card(
         _ => match line {
             Line::Joined { open: 0, .. } => "orun-tank-sealed",
             Line::Joined { .. } => "orun-tank-open",
+            Line::Shut => "orun-copper-shut",
             Line::Gap => "orun-tank-gap",
             Line::Uphill => "orun-tank-uphill",
             Line::Detached => "orun-tank-socket",

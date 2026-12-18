@@ -34,6 +34,8 @@ pub enum Tile {
     Kiln = 18,
     Gutter = 19,
     Sleeve = 20,
+    Valve = 21,
+    ShutValve = 22,
 }
 
 impl Tile {
@@ -63,7 +65,8 @@ impl Tile {
             Self::Bench => Self::Gutter,
             Self::Gutter | Self::Floor | Self::SplitBlock | Self::Twister => Self::Kiln,
             Self::Kiln if stores.joinery.coal.is_some() => Self::Sleeve,
-            Self::Kiln | Self::Sleeve => Self::Cut,
+            Self::Kiln | Self::Sleeve if stores.joinery.ore.is_some() => Self::Valve,
+            Self::Kiln | Self::Sleeve | Self::Valve | Self::ShutValve => Self::Cut,
         }
     }
 
@@ -72,6 +75,8 @@ impl Tile {
             Self::Cut => Block::empty(),
             Self::Kiln => Block::new(K::Rock, Rgb::new(123, 58, 39)),
             Self::Gutter => Block::new(K::Wood, Rgb::new(53, 148, 146)),
+            Self::Valve => Block::new(K::Rock, Rgb::new(43, 182, 138)),
+            Self::ShutValve => Block::new(K::Rock, Rgb::new(181, 58, 42)),
             Self::Sleeve => Block::new(K::Rock, Rgb::new(233, 146, 85)),
             Self::Coppice => Block::new(K::Wood, Rgb::new(81, 119, 59)),
             Self::ReedBed => Block::new(K::Wood, Rgb::new(159, 170, 70)),
@@ -110,6 +115,11 @@ impl Tile {
                 gutters: 1,
                 ..Bill::default()
             },
+            Self::Valve | Self::ShutValve => Bill {
+                blanks: 1,
+                sleeves: 1,
+                ..Bill::default()
+            },
             Self::Sleeve => Bill {
                 sleeves: 1,
                 ..Bill::default()
@@ -143,6 +153,9 @@ impl Tile {
 #[derive(Clone, Copy, Default, Debug, Eq, PartialEq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Bill {
+    pub ore: i64,
+    pub blanks: i64,
+    pub elbows: i64,
     pub clay: i64,
     pub coal: i64,
     pub gutters: i64,
@@ -170,6 +183,9 @@ impl Bill {
 
     pub fn available(s: super::Snapshot, held: bool) -> Self {
         Self {
+            ore: s.joinery.ore.unwrap_or_default(),
+            blanks: s.joinery.blanks.unwrap_or_default(),
+            elbows: s.joinery.elbows.unwrap_or_default(),
             clay: s.joinery.clay.unwrap_or_default(),
             coal: s.joinery.coal.unwrap_or_default(),
             gutters: s.joinery.gutters.unwrap_or_default(),
@@ -196,6 +212,9 @@ impl Bill {
             ("board", self.boards),
             ("reed", self.reeds),
             ("cord", self.cord),
+            ("ore", self.ore),
+            ("blank", self.blanks),
+            ("elbow", self.elbows),
             ("clay", self.clay),
             ("charcoal", self.coal),
             ("gutter", self.gutters),
@@ -212,6 +231,9 @@ impl std::ops::Neg for Bill {
 
     fn neg(self) -> Self {
         Self {
+            ore: -self.ore,
+            blanks: -self.blanks,
+            elbows: -self.elbows,
             clay: -self.clay,
             coal: -self.coal,
             gutters: -self.gutters,
@@ -300,7 +322,9 @@ impl Edit {
         Self {
             tile: match result {
                 Outcome::PressedClay => Tile::Press,
-                Outcome::MadeGutters => Tile::Bench,
+                Outcome::MadeGutters | Outcome::BentElbow => Tile::Bench,
+                Outcome::ClosedValve => Tile::ShutValve,
+                Outcome::Smelting | Outcome::Smelted => Tile::Kiln,
                 Outcome::Firing | Outcome::Fired | Outcome::Charring | Outcome::Charred => {
                     Tile::Kiln
                 },
@@ -347,6 +371,9 @@ impl Edit {
                 _ => true,
             }
         };
+        if self.tile == ShutValve {
+            return Err(Outcome::Stale);
+        }
         if self.tile == Cut {
             if cycle.is_some_and(|c| !c.warm()) && old.is_some_and(|t| t.saw() || t == Kiln) {
                 return Err(Outcome::CollectFirst);
@@ -392,7 +419,7 @@ impl Edit {
                         ..r.output
                     })
                 },
-                Kiln | Sleeve | Gutter => self.tile.process(old.unwrap(), cycle)?,
+                Kiln | Sleeve | Gutter | Valve => self.tile.process(old.unwrap(), cycle)?,
                 _ => unreachable!(),
             }
         } else {
@@ -400,7 +427,11 @@ impl Edit {
                 return Err(Outcome::Stale);
             }
             let outcome = match self.tile {
-                Fill | Footing if below.is_some_and(|t| !matches!(t, Fill | Footing | Sleeve)) => {
+                Fill | Footing
+                    if below.is_some_and(|t| {
+                        !matches!(t, Fill | Footing | Sleeve | Valve | ShutValve)
+                    }) =>
+                {
                     return Err(Outcome::Bearing);
                 },
                 Fill => Outcome::Packed,
@@ -443,6 +474,12 @@ impl Edit {
         }
         if stock.shingles < -delta.shingles {
             return Err(Outcome::NeedShingle);
+        }
+        if stock.ore < -delta.ore {
+            return Err(Outcome::NeedOre);
+        }
+        if stock.blanks < -delta.blanks {
+            return Err(Outcome::NeedBlank);
         }
         if stock.clay < -delta.clay {
             return Err(Outcome::NeedClay);
@@ -570,6 +607,7 @@ impl Edit {
                 Tile::Coppice
                     | Tile::Gutter
                     | Tile::Sleeve
+                    | Tile::Valve
                     | Tile::ReedBed
                     | Tile::Twister
                     | Tile::SplitBlock

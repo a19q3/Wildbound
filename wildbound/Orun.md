@@ -102,7 +102,7 @@ Start at the pump and walk northeast to the orchard. The host can work on open g
 | Default input | Chalk action |
 | --- | --- |
 | Z or right shoulder + north face button | Take out or put away the chalk |
-| Right mouse or left trigger | Cycle through dig, fill, footing, deck, cistern and clay press, then coppice, reed bed and chopping block. Bricks open masonry, reeds open rope making, boards open framing and cord plus boards open sheltered joinery and gutters. Kiln follows the woodworking tools. Making charcoal adds sealed pipes. |
+| Right mouse or left trigger | Cycle through dig, fill, footing, deck, cistern and clay press, then coppice, reed bed and chopping block. Bricks open masonry, reeds open rope making, boards open framing and cord plus boards open sheltered joinery and gutters. Kiln follows the woodworking tools. Making charcoal adds sealed pipes. Mining a green seam at Spring Cut adds the copper tool. |
 | Middle mouse or the roll binding | Sample a material or rotate the cistern |
 | Left mouse or right trigger | Attempt the displayed operation by hand |
 | Interact (E) | Operate the work site or issue a crew order |
@@ -147,7 +147,7 @@ The [recipes](../common/src/orun/work/recipes.ron) set the rates and yields. The
 
 ## Portable cistern
 
-The host can build one lined cistern before bonding with Dewgullet. It shares the copper elbow with the fixed trough at A. Empty and pack that trough first if it is already in use. The wild colony's plate tank has a separate water supply.
+The host can build one lined cistern before bonding with Dewgullet. The starter elbow fits either the tank or the fixed trough at A. If it is in use, empty and pack that trough or [make a second elbow](#copper-and-isolation-valves). The wild colony's plate tank has a separate water supply.
 
 1. Keep one unreserved orchard log and dig two loads of soil for the lining. The level site east 120–123, south 384–387 near the pump fits the 4 × 4 pattern. Leave the work space at east 122, south 388 clear.
 2. Press **Z** and cycle four times from dig to cistern. Aim at the ground at east 121, south 387 with the default south-facing outlet. The blue outlet sits next to the copper socket. The orange inlet is one cell east. The white outline marks the service side. Middle-click to rotate. Move the aim to shift the pattern, put away the chalk to cancel or left-click to build.
@@ -188,6 +188,15 @@ Check the connected rows on the cistern tool. Pour water at the inlet and irriga
 
 `./wildbound/play work` includes a two-peer trial of this route. Four lifted units pay for one firing and two irrigated rows with one unit left in storage. The trial obstructs the vent, restarts, retries the payment, resumes the job and reopens the finished pipe.
 
+## Copper and isolation valves
+
+1. Look for the vertical green veins on the outside faces of Spring Cut, east 342 and 345, south 246, heights 42–44. With chalk away, use **Interact** on a green block. Each of the six cells contains one piece of ore. Backfill returns the host rock. The prompt distinguishes spent rock from fresh ore even after reopening the world.
+2. With **Z** out, cycle to Copper. Aim it at the vented kiln and use the primary action. Two ore and one charcoal make two blanks in 25 seconds, plus 10 seconds if cold. Collect the batch with Copper or Kiln. The spare charcoal from firing the first two pipes can pay for this smelt.
+3. Use Copper on an idle bench to bend one blank with one cord into an elbow. One extra elbow allows the fixed trough and the portable tank to coexist. The cistern preview counts free elbows. Packing either installation frees its fitting. Keep the other blank for the line.
+4. Aim Copper at a sealed section and fit the blank. The valve starts open. You can also place a new valve with one blank and one pipe. Turn a green valve to stop flow or a red one to resume. The tank checks for a working bypass. A closed valve costs no water and uses no fuel. Digging it out returns the pipe and blank once. Sample either colour to select Copper again.
+
+A carrier first waters available rows, then lifts surplus into the connected tank, then puts any remainder in the trough. The service can reserves its share of tank capacity. At night gravity covers the rows it can reach and the trough can finish the rest. Both respect the hand jug. Try a low run with one unit in each store, then close the valve and compare the night forecast at the trough.
+
 ## Building together
 
 One work site and one Wedgeknuckle are available per room. The worker keeps its ID when the host packs and moves the site. This helper is available without a capture encounter.
@@ -222,7 +231,9 @@ The first two runs keep the crossing loaded. The first resolves every carrier ti
 
 The Spring Cut silt ridge loads from the room joint. Builds `2d40154dbd` through `29fc6958cf` included the ridge overlay code in the terrain digest. Protocol 25 clients and servers on current main read both version 6 save identifiers, including pending actions. A restored room keeps its recorded identifier for existing voyages. Peers still compare the exact advertised package and protocol on login.
 
-Room protocol 43 retains the verification plan introduced in version 13. The server sends it on entry and after ledger recovery. For the version 6 map it covers 59 sets of cells in 19 chunks and takes 9,082 bytes before transport compression. Each settlement snapshot selects the expected SHA-256 digest for each set. These chunks use lossless terrain encoding so the client can check paint as well as collision. All changes still arrive through native block or chunk messages.
+Room protocol 44 adds copper stocks, valve states and the extended workshop clock. Use matching client and server builds. The copper survey colours six existing rock cells. It preserves the version 6 campaign identity, pending actions and the recorded origins of existing voyages. Older galleries start with no copper extracted. An open cell must be backfilled before its first ore extraction.
+
+Room protocol 44 retains the verification plan introduced in version 13. The server sends it on entry and after ledger recovery. For the version 6 map it covers 59 sets of cells in 19 chunks and takes 9,082 bytes before transport compression. Each settlement snapshot selects the expected SHA-256 digest for each set. These chunks use lossless terrain encoding so the client can check paint as well as collision. All changes still arrive through native block or chunk messages.
 
 A free edit adds a separate record for a four-cell-high band of its chunk. The latest material at each changed coordinate, including empty air, is checked against the native terrain. The room restores these cells after generation and terrain persistence, and advances visible revisions after loaded collision agrees. The campaign ledger stores signed soil and timber changes with each operation. Opening an older version 6 save starts with zero soil and no free edits.
 
@@ -361,7 +372,7 @@ Frames 15–20 in `./wildbound/play nell` stage the ordinary crest, pause, delay
 Open the board at Spring Cut (D) and bring one load of excavated soil to the brass crescent at A. Put the chalk away. At the pipe, the host can use **Sneak + Interact** to line the branch. Use **Interact** to turn its lever and **Sneak + Interact** again to reclaim the soil. Leave the lip clear for a cycle, then pause on beat two as you cross. A small runner can trigger the same release.
 
 - **Low bed** sends the late splash to the first dry row in three seconds. A full hand jug reserves both rows. If the first row is already wet, the branch waits.
-- **Lift** charges the garden cistern in six seconds. A portable tank takes priority and needs its outlet facing the garden socket. A one-metre lift takes seven seconds and a two-metre lift takes eight. Open the tank later or leave the water for night work.
+- **Lift** charges the garden cistern in six seconds. A portable tank with spare capacity takes priority through a direct socket or an open, fully sealed run. Otherwise a fitted trough with space can receive the next parcel. A one-metre lift takes seven seconds and a two-metre lift takes eight. Open the tank later or leave the water for night work.
 
 Watch the float move along the copper strip. The spindle rises on delivery. Open the stair trace in Nell's journal to read total deliveries, lost measures and wheel strokes. The tally survives packing the valve. The wheel gives up one stroke to prime the pipe and one more for each metre of lift. The second needle keeps ticking. Diverting the spring replaces a single late splash with the spare measure at D. The seven habitat cells keep their water. Only a drying cycle at the beds renews that allowance. Packing and refitting the branch cannot renew it.
 
@@ -531,7 +542,7 @@ After bonding, the beds need water again after 210 seconds of credited time. At 
 
 The room saves individual identity, owner, progress and the route cursor in PostgreSQL. A heartbeat checkpoints movement. Each spill, pour, bond and work order commits along with its room edit. A reconnect retries the exact player request from its separate local journal. Replaying a successful order returns the original receipt. The client checks the species and model digest before sign-in. An unsupported saved carrier or content digest aborts the room transaction. Terrain version 6 and the character database stay unchanged.
 
-**Keep a reserve for the night.** After bonding, the host can stand at the copper fitting at east 117, south 402 and press **Interact**. One local timber liner and copper elbow convert the spare herb bay into a four-unit cistern. The fittings stay at the site. This leaves the shared orchard log available for B. On duty, Dewgullet waters the beds first and makes extra trips for the tank. Storing surplus leaves the soil timer running. A full tank can cover two dry rounds, or four with the lower row supplied by D. The plate tank inside the pump house has a separate water supply. Tipping it can trip the [return pump](#repair-the-return-pump).
+**Keep a reserve for the night.** After bonding, the host can stand at the copper fitting at east 117, south 402 and press **Interact**. One local timber liner and copper elbow convert the spare herb bay into a four-unit cistern. The liner stays at the site and the elbow stays allocated until packing. This leaves the shared orchard log available for B. On duty, Dewgullet waters the beds first and makes extra trips for the tank. Storing surplus leaves the soil timer running. A full tank can cover two dry rounds, or four with the lower row supplied by D. The plate tank inside the pump house has a separate water supply. Tipping it can trip the [return pump](#repair-the-return-pump).
 
 **Water a row now.** With an empty hand jug in daylight, press **Interact** at the copper fitting to spend one stored measure on a dry row. A ready pump repair takes precedence. Leave the tap alone to hold the water for automatic irrigation at night.
 

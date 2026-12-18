@@ -40,7 +40,8 @@ pub enum Care {
 
 impl Care {
     pub fn can_skim(cistern: Option<u8>, crust: bool, night: bool, s: &orun::Snapshot) -> bool {
-        !night && crust && cistern == Some(0) && s.tank.is_none() && s.diverted && s.crop_flow >= 2
+        !night && crust && cistern == Some(0) && s.diverted && s.crop_flow >= 2
+            && s.joinery.free_elbows(s.tank.is_some(), true) >= 0
     }
 
     /// Pin both ends of a manual transfer. An automatic pour or a new
@@ -48,7 +49,8 @@ impl Care {
     pub fn release(stored: Option<u8>, night: bool, s: &orun::Snapshot) -> Option<Self> {
         let stored = stored?;
         let watered = s.jug.watered;
-        (!night && stored > 0 && s.tank.is_none() && s.jug.carried == 0
+        (!night && stored > 0 && s.joinery.free_elbows(s.tank.is_some(), true) >= 0
+            && s.jug.carried == 0
             && watered < orun::jug::ROWS)
             .then_some(Self::Release { stored, watered })
     }

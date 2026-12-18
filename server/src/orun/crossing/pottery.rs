@@ -189,6 +189,163 @@ fn open_and_sealed_runs_survive_blocked_firing_and_replacement() -> Result<()> {
     t.stop();
     let mut t = start(&mut wire)?;
     assert_eq!(t.inspect_tank(), done);
+
+    // First cuts are finite. Replaying an acknowledgement, backfilling,
+    // reopening the world and mining the same block must not credit it again.
+    t.load(orun::gallery::key());
+    t.stand(true, cell(340, 246, 42));
+    let vein = |index, dig| Intent::Gallery(orun::gallery::Edit { index, dig });
+    let first = t.submit(true, vein(16, true), Dug);
+    t.send(true, first);
+    replies(&mut t.room, &t.state, 10, first.id);
+    t.sync();
+    t.ack(true, first, Dug, true);
+    assert_eq!(t.snapshot().joinery.ore, Some(1));
+    t.submit(true, vein(16, false), Backfilled);
+    t.stop();
+    let mut t = start(&mut wire)?;
+    t.load(orun::gallery::key());
+    t.stand(true, cell(340, 246, 42));
+    t.submit(true, vein(16, true), Dug);
+    assert_eq!(t.snapshot().joinery.ore, Some(1));
+    t.submit(true, vein(4, true), Dug);
+    assert_eq!(t.snapshot().joinery.ore, Some(2));
+    t.stand(true, side);
+    t.submit(true, work(kiln, Valve), Smelting);
+    assert_eq!(t.snapshot().joinery.coal, Some(0));
+    assert_eq!(t.snapshot().joinery.ore, Some(0));
+    advance(&mut t, crew, 24)?;
+    t.submit(true, work(kiln, Valve), Working);
+    advance(&mut t, crew, 11)?;
+    t.submit(true, work(kiln, Kiln), Smelted);
+    assert_eq!(t.snapshot().joinery.blanks, Some(2));
+    let vise = cell(124, 384, 24);
+    t.stand(true, cell(126, 384, 24));
+    t.submit(true, work(vise, Bench), Built);
+    t.submit(true, work(vise, Valve), BentElbow);
+    assert_eq!(t.snapshot().joinery.free_elbows(true, false), 1);
+
+    // Retrofit the existing sleeve. Turning it edits the graph, with no
+    // material debit or refund. Both operators must see the same colour.
+    t.stand(true, face);
+    t.submit(true, work(near, Valve), FittedValve);
+    assert_eq!(t.snapshot().joinery.blanks, Some(0));
+    assert_eq!(t.inspect_tank(), done);
+    let shut = t.submit(true, work(near, Valve), ClosedValve);
+    assert_eq!(t.inspect_tank().line, Line::Shut);
+    t.tank_op(Op::Water(id), TankOffline);
+    t.stop();
+    let mut t = start(&mut wire)?;
+    t.stand(true, face);
+    t.send(true, shut);
+    replies(&mut t.room, &t.state, 10, shut.id);
+    t.sync();
+    t.ack(true, shut, ClosedValve, true);
+    let closed = t.inspect_tank();
+    assert_eq!(closed.line, Line::Shut);
+    assert!(!closed.needs_pump());
+    for peer in [&mut t.a, &mut t.b] {
+        peer.refresh(&t.state);
+        assert_eq!(peer.view.get(near).ok().copied(), Some(ShutValve.block()));
+    }
+    t.submit(true, work(near, Valve), OpenedValve);
+    assert_eq!(t.inspect_tank(), done);
+    t.submit(true, work(near, Cut), Reclaimed);
+    assert_eq!(t.snapshot().joinery.blanks, Some(1));
+    assert_eq!(t.snapshot().joinery.sleeves, Some(1));
+    t.submit(true, work(near, Valve), Built);
+    assert_eq!(t.snapshot().joinery.blanks, Some(0));
+    assert_eq!(t.inspect_tank(), done);
+
+    // Use the extra elbow. The portable installation stays active through
+    // the bond, the fixed installation, publisher replacement and packing.
+    use common_net::msg::orun::dew::{self, Action, Talk};
+    t.load(district::arch::key());
+    t.stand(true, cell(181, 337, 27));
+    t.submit(true, Intent::SetPlank { fitted: true }, Fitted);
+    let offered = wait_for("carrier delivers across the restored arch", || {
+        t.room.advance_dew(Duration::from_millis(200), false);
+        t.room.drain(&t.state, 13);
+        t.room.0.as_ref()?.dew.filter(|d| d.action == Action::Offer)
+    });
+    t.sync();
+    assert_eq!(t.a.dew.unwrap().sequence, offered.sequence);
+    assert!(offered.can_handle(crew[0]));
+    let keeper = offered.pos + Vec3::unit_y();
+    let target = offered.pos + Vec3::unit_z() * 0.8;
+    assert!(
+        t.state
+            .terrain()
+            .contains_key_real(target.xy().as_::<i32>().wpos_to_cpos()),
+        "unloaded {target:?}"
+    );
+    assert!(
+        matches!(
+            t.state
+                .terrain()
+                .ray(keeper + Vec3::unit_z(), target)
+                .until(Block::is_solid)
+                .cast()
+                .1,
+            Ok(None)
+        ),
+        "occluded {target:?}"
+    );
+    let request = Talk {
+        id: Uuid::new_v4(),
+        individual: offered.individual,
+        sequence: offered.sequence,
+        epoch: t.snapshot().epoch,
+        care: None,
+        install: None,
+    };
+    t.room
+        .talk(t.a.entity, crew[0], keeper, &t.state.terrain(), request, &[
+        ]);
+    wait_for("keeper receives the carrier", || {
+        t.room.drain(&t.state, 14);
+        t.room.0.as_ref()?.dew?.owner
+    });
+    t.sync();
+    let fitting = |t: &mut Trial, install: bool| {
+        let talk = Talk {
+            id: Uuid::new_v4(),
+            epoch: t.snapshot().epoch,
+            sequence: t.a.dew.unwrap().sequence,
+            install: Some(install),
+            ..request
+        };
+        t.room.talk(
+            t.a.entity,
+            crew[0],
+            dew::tap() + Vec3::unit_y(),
+            &t.state.terrain(),
+            talk,
+            &[],
+        );
+        wait_for("use a separate elbow at the trough", || {
+            t.room.drain(&t.state, 15);
+            (t.room.0.as_ref()?.dew?.cistern == install.then_some(0)).then_some(())
+        });
+        t.sync();
+        for peer in [&t.a, &t.b] {
+            assert_eq!(peer.dew.unwrap().cistern, install.then_some(0));
+        }
+        assert_eq!(
+            t.snapshot().joinery.free_elbows(true, install),
+            i64::from(!install)
+        );
+    };
+    fitting(&mut t, true);
+    let both = t.inspect_tank();
+    t.stop();
+    let mut t = start(&mut wire)?;
+    assert_eq!(t.inspect_tank(), both);
+    assert_eq!(t.a.dew.unwrap().cistern, Some(0));
+    t.stand(true, face);
+    t.tank_op(Op::Drain(id), TankDrained);
+    fitting(&mut t, false);
+    assert_eq!(t.snapshot().joinery.elbows, Some(1));
     t.stop();
     Ok(())
 }

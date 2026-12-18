@@ -20,8 +20,11 @@ impl Client {
         if !self.orun_is_host {
             return Err(HostOnly);
         }
-        if s.tank.is_some() || self.dewgullet().is_some_and(|d| d.cistern.is_some()) {
+        if s.tank.is_some() {
             return Err(Reserved);
+        }
+        if s.joinery.free_elbows(false, self.dewgullet().is_some_and(|d| d.cistern.is_some())) <= 0 {
+            return Err(NeedElbow);
         }
         if !matches!(self.orun_feedback(), None | Some(Feedback::Result(_))) {
             return Err(Busy);

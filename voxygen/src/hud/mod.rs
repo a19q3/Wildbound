@@ -1737,6 +1737,7 @@ impl Hud {
                         orun::work_card(ui_widgets, &self.ids, &self.fonts, i18n, stock, tile,
                             self.chalk_target.map(|edit| (edit, client.work_preview(edit))),
                             client.orun_workshop,
+                            client.dewgullet().is_some_and(|d| d.cistern.is_some()),
                             self.chalk_target.and_then(|e| client.work_cycle(e)),
                             self.chalk_target.map(|e| client.sample_work(e.pos)),
                             client.crew_control(tile, self.chalk_target).0,
@@ -1984,6 +1985,7 @@ impl Hud {
                             match d.cistern {
                                 None if d.owner.is_none() => "orun-cistern-bond",
                                 _ if !client.orun_is_host => "orun-cistern-guest",
+                                None if stock.joinery.free_elbows(stock.tank.is_some(), false) == 0 => "orun-copper-need-elbow",
                                 None => "orun-cistern-place",
                                 Some(0) => "orun-cistern-pack",
                                 Some(_) => "orun-cistern-hold",
@@ -2080,6 +2082,10 @@ impl Hud {
                     } else if let Some(edit) = self.gallery_target {
                         Some(if !client.orun_is_host {
                             "orun-gallery-host"
+                        } else if edit.dig && common::orun::gallery::copper(edit.index) {
+                            if common::orun::gallery::unmined(edit.index, stock.joinery.mined) {
+                                "orun-copper-vein"
+                            } else { "orun-copper-tailings" }
                         } else if edit.dig && edit.index == common::orun::sill::SILL {
                             if client.orun_pulse().is_some_and(|p|p.joint.clutch.taught()) {
                                 "orun-clutch-cut"
@@ -2147,6 +2153,7 @@ impl Hud {
                         let mut prompt = i18n
                             .get_msg_ctx(action, &i18n::fluent_args! {
                                 "hear"=>hear.as_str(),
+                                "ore"=>stock.joinery.ore.unwrap_or_default(),
                                 "key"=>key.display_string(),
                                 "sneak"=>global_state.settings.controls.get_binding(GameInput::Sneak)
                                     .map(|b| b.display_string()).unwrap_or_default()

@@ -313,7 +313,7 @@ impl Carrier {
         if let Some(install) = request.install {
             // Host authority is checked under the room row lock.
             if install { self.owner?; }
-            if s.tank.is_some() { return None; }
+            if install && s.joinery.free_elbows(s.tank.is_some(), false) <= 0 { return None; }
             let result = match (install, self.cistern) {
                 (true, None) => {
                     self.cistern = Some(0);
@@ -521,8 +521,9 @@ impl Carrier {
                 if let Some(tank) = &mut s.tank {
                     tank.pumped += u64::from(pumped);
                     tank.store(pumped);
-                } else if let Some(n) = &mut self.cistern {
-                    *n += surplus.min(CAPACITY - *n);
+                }
+                if let Some(n) = &mut self.cistern {
+                    *n += (surplus - pumped).min(CAPACITY - *n);
                 }
                 if self.owner.is_none() {
                     self.symbiosis = 1;

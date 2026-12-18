@@ -5,7 +5,7 @@ use common::orun::work::{self, Bill, Cycle, Edit, Fire, Tile};
 use postgres::Transaction;
 use vek::Vec3;
 
-fn tile(code: i16) -> Result<Tile> {
+pub(super) fn tile(code: i16) -> Result<Tile> {
     Ok(match code {
         0 => Tile::Cut,
         1 => Tile::Fill,
@@ -28,6 +28,8 @@ fn tile(code: i16) -> Result<Tile> {
         18 => Tile::Kiln,
         19 => Tile::Gutter,
         20 => Tile::Sleeve,
+        21 => Tile::Valve,
+        22 => Tile::ShutValve,
         _ => return Err("unknown Orun work material".into()),
     })
 }
@@ -148,7 +150,7 @@ pub(super) fn stock(tx: &mut Transaction<'_>, id: &str, delta: (i64, i64)) -> Re
     apply(tx, id, Bill::new(delta.0, delta.1, 0, 0))
 }
 
-fn apply(tx: &mut Transaction<'_>, id: &str, delta: Bill) -> Result<()> {
+pub(super) fn apply(tx: &mut Transaction<'_>, id: &str, delta: Bill) -> Result<()> {
     for (item, quantity) in delta.lines() {
         // The measured can is debited in the same transaction by tank::after_work.
         if item == "can_water" {
@@ -186,6 +188,10 @@ pub(super) fn record(
     let recipe = match outcome {
         Outcome::MadeGutters => Some("gutter.v1"),
         Outcome::PressedClay => Some("clay.v1"),
+        Outcome::BentElbow => Some("elbow.v1"),
+        Outcome::Smelting | Outcome::Smelted => Some(Fire::Copper.recipe()),
+        Outcome::FittedValve => Some("retrofit-valve.v1"),
+        Outcome::OpenedValve | Outcome::ClosedValve => Some("turn-valve.v1"),
         Outcome::Charring | Outcome::Charred => Some(Fire::Coal.recipe()),
         Outcome::Firing | Outcome::Fired => Some(Fire::Ceramic.recipe()),
         _ => edit.tile.recipe().map(|(id, _)| id),
@@ -238,6 +244,7 @@ fn read_order(row: &postgres::Row) -> Result<(Vec3<i32>, Cycle)> {
     let fire = match row.get::<_, &str>(6) {
         "charcoal.v1" => Some(Fire::Coal),
         "sleeves.v1" => Some(Fire::Ceramic),
+        "copper.v1" => Some(Fire::Copper),
         "kiln-warm.v1" => Some(Fire::Warm),
         "coppice.v1" | "reed.v1" | "split.v1" => None,
         _ => return Err("unknown workshop recipe".into()),
@@ -314,7 +321,10 @@ fn update_orders(
     let start = match outcome {
         Outcome::Charring => Some(Cycle::kiln(Fire::Coal, now, prior)),
         Outcome::Firing => Some(Cycle::kiln(Fire::Ceramic, now, prior)),
-        Outcome::Charred | Outcome::Fired => Some(Cycle::kiln(Fire::Warm, now, prior)),
+        Outcome::Smelting => Some(Cycle::kiln(Fire::Copper, now, prior)),
+        Outcome::Charred | Outcome::Fired | Outcome::Smelted => {
+            Some(Cycle::kiln(Fire::Warm, now, prior))
+        },
         Outcome::Sawing => Some(Cycle::start(
             edit.tile,
             now,

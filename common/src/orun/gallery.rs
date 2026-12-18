@@ -8,6 +8,12 @@ use vek::{Vec2, Vec3};
 pub const ID: &str = "orun.d.gallery.01";
 pub const CELLS: u8 = 4 * 3 * 3;
 
+/// Three exposed seams on each outer face, away from the Spring Cut sill.
+/// Backfill closes a cell but does not replenish its metal.
+pub fn copper(index: u8) -> bool { index < CELLS && matches!(index % 12, 4 | 7) }
+
+pub fn unmined(index: u8, spent: u64) -> bool { copper(index) && !is_open(spent, index) }
+
 pub fn key() -> Vec2<i32> { world(Vec2::new(342, 245)).wpos_to_cpos() }
 
 pub fn cell(index: u8) -> Option<Vec3<i32>> {

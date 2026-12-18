@@ -342,7 +342,9 @@ impl Worker {
                         Outcome::Excavated | Outcome::Packed | Outcome::Founded |
                         Outcome::Decked | Outcome::Built | Outcome::Reclaimed |
                         Outcome::Sawing | Outcome::BoardsReady | Outcome::HarvestLogs | Outcome::HarvestReeds |
-                        Outcome::Charring | Outcome::Firing | Outcome::Charred | Outcome::Fired
+                        Outcome::Charring | Outcome::Firing | Outcome::Charred | Outcome::Fired |
+                        Outcome::Smelting | Outcome::Smelted | Outcome::BentElbow |
+                        Outcome::FittedValve | Outcome::OpenedValve | Outcome::ClosedValve
                     ) => Some((edit.site(ack.outcome), self.store.as_mut().unwrap().cycles(Some(state.revision))?)),
                     _ => None,
                 };

@@ -18,19 +18,15 @@ impl Carrier {
             Setting::Low => Ok(Sink::Bed),
             Setting::Lift if self.pump.stalled() => Err(State::Stalled),
             Setting::Lift => {
-                if let Some(tank) = s.tank {
-                    if !tank.pump_link() {
-                        return Err(State::NeedSocket);
-                    }
-                    if !tank.needs_pump() {
-                        return Err(State::Full);
-                    }
+                if let Some(tank) = s.tank.filter(|t| t.needs_pump()) {
                     Ok(Sink::Header {
                         unit: tank.id,
                         head: tank.plan.head() as u8,
                     })
                 } else {
                     match self.cistern {
+                        None if s.tank.is_some_and(|t| !t.pump_link()) => Err(State::NeedSocket),
+                        None if s.tank.is_some() => Err(State::Full),
                         None => Err(State::NeedTank),
                         Some(n) if n >= CAPACITY => Err(State::Full),
                         Some(_) => Ok(Sink::Cistern),

@@ -14,6 +14,9 @@ use vek::{Vec2, Vec3};
 pub fn block(i: u8, open: bool) -> Block {
     if open {
         Block::empty()
+    } else if gallery::copper(i) {
+        // Green patina marks the vein, including any compacted tailings.
+        paint(K::Rock, [65 + i, 148 + i / 2, 121])
     } else {
         // Ochre strata stand out from the cool, load-bearing jambs.
         let shade = (i * 7) % 23;

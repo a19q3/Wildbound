@@ -70,7 +70,7 @@ pub(super) fn act(
         unreachable!()
     };
     let s = snapshot(tx, id)?;
-    if request.id.is_nil() || s.epoch != epoch || s.revision != request.expected || fixed {
+    if request.id.is_nil() || s.epoch != epoch || s.revision != request.expected {
         return Ok(Stale);
     }
     let mut jug = s.jug;
@@ -78,6 +78,9 @@ pub(super) fn act(
         Op::Place(plan) => {
             if s.tank.is_some() || !plan.valid() {
                 return Ok(Stale);
+            }
+            if s.joinery.free_elbows(false, fixed) <= 0 {
+                return Ok(NeedElbow);
             }
             if s.fill < SOIL {
                 return Ok(NeedFill);
@@ -196,16 +199,17 @@ pub(super) fn trace(tx: &mut Transaction<'_>, id: &str, plan: Plan) -> Result<Li
         "SELECT x,y,z,tile FROM (
             SELECT DISTINCT ON (x,y,z) x,y,z,tile FROM orun_work
             WHERE campaign=$1 ORDER BY x,y,z,revision DESC
-        ) AS latest WHERE tile IN ($2,$3)",
-        &[&id, &(Tile::Gutter as i16), &(Tile::Sleeve as i16)],
+        ) AS latest WHERE tile IN ($2,$3,$4,$5)",
+        &[
+            &id,
+            &(Tile::Gutter as i16),
+            &(Tile::Sleeve as i16),
+            &(Tile::Valve as i16),
+            &(Tile::ShutValve as i16),
+        ],
     )? {
         let p = vek::Vec3::new(r.get(0), r.get(1), r.get(2));
-        let t = if r.get::<_, i16>(3) == Tile::Gutter as i16 {
-            Tile::Gutter
-        } else {
-            Tile::Sleeve
-        };
-        parts.insert(p, t);
+        parts.insert(p, works::tile(r.get(3))?);
     }
     Ok(Line::trace(plan, &parts))
 }
@@ -216,6 +220,7 @@ pub(super) fn after_work(
     prior: Option<Tank>,
     rev: i64,
     bill: Bill,
+    outcome: Outcome,
 ) -> Result<()> {
     let Some(mut tank) = prior else {
         return if bill.can == 0 {
@@ -232,7 +237,13 @@ pub(super) fn after_work(
             .checked_add(u64::from(cost))
             .ok_or("kiln water overflow")?;
     }
-    if bill.gutters != 0 || bill.sleeves != 0 {
+    if bill.gutters != 0
+        || bill.sleeves != 0
+        || matches!(
+            outcome,
+            Outcome::OpenedValve | Outcome::ClosedValve | Outcome::FittedValve
+        )
+    {
         tank.line = trace(tx, id, tank.plan)?;
     }
     if Some(tank) != prior {

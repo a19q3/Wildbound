@@ -76,6 +76,15 @@ const RECEIPTS: &[(&str, Outcome)] = &[
     ("firing", Outcome::Firing),
     ("charred", Outcome::Charred),
     ("fired", Outcome::Fired),
+    ("smelting", Outcome::Smelting),
+    ("smelted", Outcome::Smelted),
+    ("bent_elbow", Outcome::BentElbow),
+    ("fitted_valve", Outcome::FittedValve),
+    ("opened_valve", Outcome::OpenedValve),
+    ("closed_valve", Outcome::ClosedValve),
+    ("need_ore", Outcome::NeedOre),
+    ("need_blank", Outcome::NeedBlank),
+    ("need_elbow", Outcome::NeedElbow),
     ("need_gutter", Outcome::NeedGutter),
     ("need_sleeve", Outcome::NeedSleeve),
     ("need_coal", Outcome::NeedCoal),
@@ -141,7 +150,11 @@ fn snapshot(db: &mut impl GenericClient, id: &str) -> Result<Snapshot> {
       (SELECT quantity FROM orun_stock WHERE campaign=$1 AND item='clay'),
       (SELECT quantity FROM orun_stock WHERE campaign=$1 AND item='charcoal'),
       (SELECT quantity FROM orun_stock WHERE campaign=$1 AND item='gutter'),
-      (SELECT quantity FROM orun_stock WHERE campaign=$1 AND item='sleeve')
+      (SELECT quantity FROM orun_stock WHERE campaign=$1 AND item='sleeve'),
+      (SELECT quantity FROM orun_stock WHERE campaign=$1 AND item='ore'),
+      (SELECT quantity FROM orun_stock WHERE campaign=$1 AND item='blank'),
+      (SELECT quantity FROM orun_stock WHERE campaign=$1 AND item='elbow'),
+      COALESCE((SELECT mined FROM orun_gallery WHERE campaign=$1),0)
       FROM orun_rooms r LEFT JOIN orun_jug j USING (campaign) WHERE campaign=$1",
         &[&id, &TREE_ID],
     )?;
@@ -156,6 +169,7 @@ fn snapshot(db: &mut impl GenericClient, id: &str) -> Result<Snapshot> {
         joinery: orun::work::Joinery {
             reeds: row.get(16), boards: row.get(17), cord: row.get(18),
             clay: row.get(19), coal: row.get(20), gutters: row.get(21), sleeves: row.get(22),
+            ore: row.get(23), blanks: row.get(24), elbows: row.get(25), mined: row.get::<_, i64>(26) as u64,
         },
         yard: crew::read(row.get(12))?,
         tank: tank::read(row.get(13))?,
@@ -381,6 +395,9 @@ impl Ledger {
             &[&id],
         )?;
         let mut state = snapshot(&mut tx, &id)?;
+        if state.joinery.free_elbows(state.tank.is_some(), dew.cistern.is_some()) < 0 {
+            return Err("installed water fittings exceed forged stock".into());
+        }
         if let Some(t) = state.tank && tank::trace(&mut tx, &id, t.plan)? != t.line {
             return Err("cistern route disagrees with installed sections".into());
         }
@@ -769,7 +786,9 @@ impl Ledger {
                 Intent::Work(edit) if request.expected == current => {
                     let (result, delta) = works::price(&mut tx, id, edit, previous, self.builder.is_some(), now)?;
                     bill = delta;
-                    if delta == orun::work::Bill::default() {
+                    if delta == orun::work::Bill::default()
+                        && !matches!(result, Outcome::OpenedValve | Outcome::ClosedValve)
+                    {
                         ack.outcome = result;
                         None
                     } else {
@@ -897,7 +916,7 @@ impl Ledger {
                     },
                     Intent::Work(edit) => {
                         works::commit(&mut tx, id, edit, ack.revision, bill, now, survey, outcome)?;
-                        tank::after_work(&mut tx, id, previous.tank, ack.revision, bill)?;
+                        tank::after_work(&mut tx, id, previous.tank, ack.revision, bill, outcome)?;
                         if actor != owner && !shared_work {
                             crew::spend(&mut tx, id, previous, actor_id, edit)?;
                         }
@@ -911,11 +930,16 @@ impl Ledger {
                              VALUES($1,$2,$3,$4)",
                             &[id, &ack.revision, &i16::from(edit.index), &edit.dig],
                         )?;
+                        let mut mined = previous.joinery.mined;
+                        if edit.dig && orun::gallery::unmined(edit.index, mined) {
+                            mined |= 1 << edit.index;
+                            works::apply(&mut tx, id, orun::work::Bill { ore: 1, ..Default::default() })?;
+                        }
                         tx.execute(
-                            "INSERT INTO orun_gallery(campaign,revision,openings)
-                             VALUES($1,$2,$3) ON CONFLICT(campaign) DO UPDATE
-                             SET revision=excluded.revision, openings=excluded.openings",
-                            &[id, &ack.revision, &(mask as i64)],
+                            "INSERT INTO orun_gallery(campaign,revision,openings,mined)
+                             VALUES($1,$2,$3,$4) ON CONFLICT(campaign) DO UPDATE
+                             SET revision=excluded.revision, openings=excluded.openings, mined=excluded.mined",
+                            &[id, &ack.revision, &(mask as i64), &(mined as i64)],
                         )?;
                         transfer_chunk = [orun::gallery::key()];
                         &transfer_chunk[..]
@@ -1141,13 +1165,20 @@ mod tests {
     #[test]
     #[ignore = "requires ORUN_TEST_DATABASE for an isolated wildbound_test database"]
     fn silt_overlay_saves_keep_their_origin_and_stock() -> Result<()> {
+        for package in [orun::V6_SILT_PACKAGE, orun::V6_PACKAGE] {
+            reopen_legacy_stock(package)?;
+        }
+        Ok(())
+    }
+
+    fn reopen_legacy_stock(package: [u8; 32]) -> Result<()> {
         let dsn = std::env::var("ORUN_TEST_DATABASE")?;
         assert!(dsn.parse::<postgres::Config>()?.get_dbname()
             .is_some_and(|name| name.starts_with("wildbound_test")));
         let host = Uuid::new_v4();
         let profile = Profile::new(format!("silt-{host}"));
         let mut original = profile.clone();
-        original.package = orun::V6_SILT_PACKAGE;
+        original.package = package;
         let (mut db, s) = Ledger::open(&dsn, &original, host)?;
         let (epoch, _) = db.heartbeat(true, 1)?;
         let cut = Command { id: Uuid::new_v4(), expected: s.revision, intent: Intent::FellOrchardTree };
@@ -1156,6 +1187,8 @@ mod tests {
         drop(db);
         let (mut db, after) = Ledger::open(&dsn, &profile, host)?;
         assert_eq!((after.revision, after.logs), (before.revision, 1));
+        assert_eq!(after.joinery.mined, 0);
+        assert_eq!(after.joinery.free_elbows(false, false), 1);
         let row = db.db.query_one("SELECT package FROM orun_rooms WHERE campaign=$1", &[&profile.campaign])?;
         assert_eq!(row.get::<_, &[u8]>(0), original.package);
         db.close(3)?;

@@ -140,12 +140,12 @@ fn line(
         run.sink
     } else if !lift {
         Sink::Bed
-    } else if let Some(t) = tank.filter(|t| t.pump_link()) {
+    } else if let Some(t) = tank.filter(|t| t.needs_pump() || (!fixed && t.pump_link())) {
         Sink::Header {
             unit: t.id,
             head: t.plan.head() as u8,
         }
-    } else if !fixed || tank.is_some() {
+    } else if !fixed {
         return bones;
     } else {
         Sink::Cistern

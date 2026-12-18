@@ -239,6 +239,73 @@ mod tests {
     }
 
     #[test]
+    fn two_fittings_share_one_delivery_and_keep_the_hand_jug_reserved() {
+        use common::orun::tank::{self, Plan, Tank};
+        use common_net::msg::orun::dew::Talk;
+        let mut s = trial();
+        let plan = Plan::new(tank::header() + vek::Vec3::unit_y() + vek::Vec3::unit_z(), 0);
+        let owner = Uuid::new_v4();
+        s.tank = Some(Tank::new(Uuid::new_v4(), plan, false));
+        let mut c = Carrier {
+            owner: Some(owner),
+            learned_irrigation: true,
+            ..Default::default()
+        };
+        let install = |c: &Carrier, fit| Talk {
+            id: Uuid::new_v4(),
+            individual: c.individual,
+            epoch: 1,
+            sequence: c.sequence,
+            install: Some(fit),
+            care: None,
+        };
+        assert_eq!(c.talk(owner, install(&c, true), s), None);
+        s.joinery.elbows = Some(1);
+        assert_eq!(c.talk(owner, install(&c, true), s), Some("install"));
+        assert_eq!(s.joinery.free_elbows(true, true), 0);
+        assert_eq!(c.talk(owner, install(&c, false), s), Some("pack"));
+        assert_eq!(c.talk(owner, install(&c, true), s), Some("install"));
+
+        // Two units already stored. Split one returning pouch between tanks.
+        let t = s.tank.as_mut().unwrap();
+        t.lifted = 2;
+        t.water = 2;
+        s.jug.watered = 2;
+        c.action = Pour;
+        c.pouch = 2;
+        c.working = true;
+        for _ in 0..2 { assert_eq!(c.step(&mut s, 1., false), None); }
+        assert_eq!(c.step(&mut s, 1., false), Some("store"));
+        let t = s.tank.unwrap();
+        assert_eq!((t.water, t.pumped, c.cistern, c.pouch), (3, 1, Some(1), 0));
+        assert!(t.valid());
+
+        use common_net::msg::orun::nursery::Care;
+        let mut manual = s;
+        manual.jug.watered = 0;
+        assert!(Care::release(c.cistern, false, &manual).is_some());
+        manual.diverted = true;
+        manual.crop_flow = 2;
+        assert!(Care::can_skim(Some(0), true, false, &manual));
+        manual.joinery.elbows = None;
+        assert!(Care::release(c.cistern, false, &manual).is_none());
+        assert!(!Care::can_skim(Some(0), true, false, &manual));
+
+        // One metre only reaches the lower row. The trough covers the upper.
+        let mut reserved = s;
+        reserved.jug.watered = 0;
+        reserved.jug.carried = 1;
+        assert_eq!(c.night_water(&mut reserved), Some("outlet"));
+        assert_eq!((reserved.jug.watered, reserved.jug.carried, c.cistern), (1, 1, Some(1)));
+        s.jug.watered = 0;
+        assert_eq!(c.night_water(&mut s), Some("outlet"));
+        assert_eq!((s.jug.watered, c.cistern), (2, Some(0)));
+        let t = s.tank.unwrap();
+        assert_eq!((t.used, t.water), (1, 2));
+        assert!(t.valid());
+    }
+
+    #[test]
     fn high_outlet_charges_lift_time_and_honours_both_reservations() {
         use common::orun::tank::{self, Plan, Tank};
         use vek::Vec3;

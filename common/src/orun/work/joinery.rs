@@ -7,6 +7,12 @@ use vek::Vec3;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 pub struct Joinery {
+    #[serde(default)]
+    pub mined: u64,
+    pub ore: Option<i64>,
+    pub blanks: Option<i64>,
+    /// Fabricated fittings. The starter elbow is implicit.
+    pub elbows: Option<i64>,
     pub reeds: Option<i64>,
     pub boards: Option<i64>,
     pub cord: Option<i64>,
@@ -14,6 +20,14 @@ pub struct Joinery {
     pub coal: Option<i64>,
     pub gutters: Option<i64>,
     pub sleeves: Option<i64>,
+}
+
+impl Joinery {
+    /// Each deployed tank and fixed trough holds exactly one fitting.
+    /// Packing releases it without minting a new stock credit.
+    pub fn free_elbows(self, portable: bool, fixed: bool) -> i64 {
+        self.elbows.unwrap_or(0) + 1 - i64::from(portable) - i64::from(fixed)
+    }
 }
 
 #[derive(Deserialize)]
@@ -35,6 +49,8 @@ struct Recipes {
     clay: Recipe,
     charcoal: Recipe,
     sleeves: Recipe,
+    copper: Recipe,
+    elbow: Recipe,
     warmup_ms: i64,
     residual_ms: i64,
 }
@@ -58,7 +74,10 @@ impl Tile {
         (self.station() && installed == Some(self))
             || matches!(
                 (self, installed),
-                (Kiln, Some(Press)) | (Gutter, Some(Bench)) | (Sleeve, Some(Kiln))
+                (Kiln, Some(Press))
+                    | (Gutter, Some(Bench))
+                    | (Sleeve, Some(Kiln))
+                    | (Valve, Some(Kiln | Bench | Sleeve | Valve | ShutValve))
             )
     }
 
@@ -73,7 +92,17 @@ impl Tile {
         }
         let recipes = &*RECIPES;
         Ok(match (self, site) {
-            (Gutter, Bench) if cycle.is_some() => return Err(Outcome::CollectFirst),
+            (Valve, Sleeve) => (Outcome::FittedValve, Bill {
+                blanks: -1,
+                ..Bill::default()
+            }),
+            (Valve, Valve) => (Outcome::ClosedValve, Bill::default()),
+            (Valve, ShutValve) => (Outcome::OpenedValve, Bill::default()),
+            (Gutter | Valve, Bench) if cycle.is_some() => return Err(Outcome::CollectFirst),
+            (Valve, Bench) => (Outcome::BentElbow, Bill {
+                elbows: recipes.elbow.output.elbows,
+                ..-recipes.elbow.input
+            }),
             (Gutter, Bench) => (Outcome::MadeGutters, Bill {
                 gutters: recipes.gutter.output.gutters,
                 ..-recipes.gutter.input
@@ -82,9 +111,11 @@ impl Tile {
                 clay: recipes.clay.output.clay,
                 ..-recipes.clay.input
             }),
-            (Kiln | Sleeve, Kiln) => match cycle.and_then(|c| c.fire) {
+            (Kiln | Sleeve | Valve, Kiln) => match cycle.and_then(|c| c.fire) {
                 Some(Fire::Coal) => (Outcome::Charred, recipes.charcoal.output),
                 Some(Fire::Ceramic) => (Outcome::Fired, recipes.sleeves.output),
+                Some(Fire::Copper) => (Outcome::Smelted, recipes.copper.output),
+                _ if self == Valve => (Outcome::Smelting, -recipes.copper.input),
                 _ if self == Sleeve => (Outcome::Firing, -recipes.sleeves.input),
                 _ => (Outcome::Charring, -recipes.charcoal.input),
             },
@@ -103,6 +134,7 @@ pub enum Fire {
     Coal = 1,
     Ceramic = 2,
     Warm = 3,
+    Copper = 4,
 }
 
 impl Fire {
@@ -111,6 +143,7 @@ impl Fire {
             Self::Coal => "charcoal.v1",
             Self::Ceramic => "sleeves.v1",
             Self::Warm => "kiln-warm.v1",
+            Self::Copper => "copper.v1",
         }
     }
 
@@ -119,6 +152,7 @@ impl Fire {
             Self::Coal => RECIPES.charcoal.duration_ms,
             Self::Ceramic => RECIPES.sleeves.duration_ms,
             Self::Warm => RECIPES.residual_ms,
+            Self::Copper => RECIPES.copper.duration_ms,
         }
     }
 }
@@ -147,7 +181,9 @@ impl Cycle {
 
     pub fn warm(self) -> bool { self.fire == Some(Fire::Warm) }
 
-    pub fn burning(self) -> bool { matches!(self.fire, Some(Fire::Coal | Fire::Ceramic)) }
+    pub fn burning(self) -> bool {
+        matches!(self.fire, Some(Fire::Coal | Fire::Ceramic | Fire::Copper))
+    }
 
     pub fn kiln(fire: Fire, now: i64, prior: Option<Self>) -> Self {
         let hot = prior.is_some_and(|c| c.warm() && c.left_ms(now) > 0);

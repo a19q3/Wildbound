@@ -166,18 +166,17 @@ pub fn night_water(
     if caught && let Some(n) = cistern {
         *n += 1;
     }
-    if let Some(tank) = s.tank.as_mut()
-        && tank.release(&mut s.jug) > 0
-    {
-        return Some(Irrigation::Pipe);
-    }
+    // With a second elbow, top up the rows the gravity run could not reach.
+    // Report the pipe whenever its meter moved so the ledger writes both stores.
+    let piped = s.tank.as_mut().is_some_and(|tank| tank.release(&mut s.jug) > 0);
+    let mut supplied = lower.then_some(Irrigation::Sluice);
     if let Some(n) = cistern {
         let amount = (*n).min((limit - s.jug.watered).max(0) as u8);
         if amount > 0 {
             *n -= amount;
             s.jug.watered += i16::from(amount);
-            return Some(Irrigation::Cistern);
+            supplied = Some(Irrigation::Cistern);
         }
     }
-    lower.then_some(Irrigation::Sluice)
+    if piped { Some(Irrigation::Pipe) } else { supplied }
 }
