@@ -1,6 +1,7 @@
 //! Orun has one outstanding settlement edit per local player and campaign.
 //! A reconnect restores the exact command, even if the new character spawns
 //! far from the original target. Only the server can resolve its outcome.
+pub mod field;
 mod invitation;
 mod care;
 mod crew;
@@ -123,6 +124,7 @@ impl Pending {
 }
 
 pub(crate) struct Journal {
+    book: field::Book,
     path: PathBuf,
     package: [u8; 32],
     pending: Option<Pending>,
@@ -146,6 +148,7 @@ impl Journal {
         }
         let path = root.join(format!("orun-{campaign}-{actor}.pending"));
         let mut journal = Self {
+            book: field::Book::load(&path),
             path,
             package: profile.package,
             pending: None,
@@ -198,6 +201,7 @@ impl Journal {
         if let Some((talk, _)) = self.carrier
             && talk.id == reply.id
         {
+            self.note_encounter(talk, reply);
             if self.read_carrier()? == Some(talk) {
                 fs::remove_file(self.path.with_extension("dew.pending"))?;
             }
@@ -256,7 +260,9 @@ impl Journal {
         }
         // Do not replay a confirmed action in this process even if cleanup
         // failed. A later connection may still retrieve its durable receipt.
-        self.confirmed = Some(pending.command);
+        let command = pending.command;
+        self.note_work(command.intent, receipt);
+        self.confirmed = Some(command);
         self.pending = None;
         self.feedback = Some((now, Feedback::Result(receipt)));
         self.cleanup()

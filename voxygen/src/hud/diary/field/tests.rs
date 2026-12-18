@@ -1,0 +1,157 @@
+use super::*;
+use crate::ui::ice::RawFont;
+use common::assets::AssetExt;
+use conrod_core::{
+    UiBuilder,
+    event::Input,
+    input::{Button as Mouse, Motion, MouseButton},
+    render::PrimitiveKind,
+    text::Font,
+};
+use image::{Rgb, RgbImage};
+
+#[test]
+fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
+    let notes = serde_json::from_str::<Vec<client::orun::field::Note>>(r#"[
+        {"sign":"Open","individual":"a315feea-093a-4b17-9acc-f462fde03dea","first":1797500000,"last":1797590000,"visits":3,"revision":25},
+        {"sign":"Cross","individual":null,"first":1797500000,"last":1797580000,"visits":2,"revision":20},
+        {"sign":"Whistle","individual":"b8de736e-545b-4501-9471-ee7e8a9aac12","first":1797500000,"last":1797500000,"visits":1,"revision":2}
+    ]"#).unwrap();
+    for locale in ["en", "zh-Hans"] {
+        let handle = i18n::LocalizationHandle::load_expect(locale);
+        let lang = handle.read();
+        let raw = RawFont::load(&lang.fonts()["cyri"].asset_key)
+            .unwrap()
+            .cloned();
+        let mut ui = UiBuilder::new([1198., 838.]).build();
+        let font = ui.fonts.insert(Font::from_bytes(raw.0).unwrap());
+        let ids: Vec<_> = (0..WIDGETS)
+            .map(|_| ui.widget_id_generator().next())
+            .collect();
+        let mut map = conrod_core::image::Map::new();
+        let art = map.insert(());
+        for current in PAGES {
+            let portrait = crate::scene::field_portrait(current);
+            let mut ink = 0;
+            for (x, y, c) in portrait.enumerate_pixels() {
+                if c[3] > 0 {
+                    assert!(
+                        x > 0 && y > 0 && x < 159 && y < 159,
+                        "{current:?} clipped at {x},{y}"
+                    );
+                    ink += 1;
+                }
+            }
+            assert!(ink > 800, "{current:?} only covers {ink} pixels");
+            let sheet = Sheet {
+                lang: &lang,
+                portrait: Some(art),
+                font,
+                current,
+                notes: &notes,
+                delta: Some(Vec3::new(15., -14., 0.)),
+                entry: 0,
+                pinned: false,
+            };
+            let draw = |ui: &mut conrod_core::Ui| {
+                let ui = &mut ui.set_widgets();
+                sheet.paint(ui, ui.window, &ids)
+            };
+            assert!(draw(&mut ui).is_none());
+            let mut image = RgbImage::new(1198, 838);
+            let mut stream = ui.draw();
+            let mut labels = 0;
+            while let Some(p) = stream.next() {
+                match p.kind {
+                    PrimitiveKind::Image { .. } => {
+                        let left = (599. + p.rect.left()) as u32;
+                        let top = (419. - p.rect.top()) as u32;
+                        for (x, y, c) in portrait.enumerate_pixels() {
+                            let dst = image.get_pixel_mut(left + x, top + y);
+                            let a = f32::from(c[3]) / 255.;
+                            for (d, v) in dst.0.iter_mut().zip(c.0) {
+                                *d = (a * f32::from(v) + (1. - a) * f32::from(*d)) as u8;
+                            }
+                        }
+                    },
+                    PrimitiveKind::Rectangle { color } => {
+                        let [r, g, b, _] = color.to_byte_fsa();
+                        for y in (419. - p.rect.top()) as u32..(419. - p.rect.bottom()) as u32 {
+                            for x in (599. + p.rect.left()) as u32..(599. + p.rect.right()) as u32 {
+                                image.put_pixel(x, y, Rgb([r, g, b]));
+                            }
+                        }
+                    },
+                    PrimitiveKind::Text { color, text, .. } => {
+                        labels += 1;
+                        let [r, g, b, _] = color.to_byte_fsa();
+                        for glyph in text.positioned_glyphs(1.) {
+                            assert_ne!(glyph.id().0, 0, "{locale} {current:?} {:?}", p.rect);
+                            if let Some(bb) = glyph.pixel_bounding_box() {
+                                assert!(
+                                    bb.min.x >= 0
+                                        && bb.min.y >= 0
+                                        && bb.max.x <= 1198
+                                        && bb.max.y <= 838
+                                );
+                                if (419. - p.rect.top() - 222.).abs() < 1. {
+                                    assert!(
+                                        bb.max.y < 374,
+                                        "{locale} {current:?} guide overlaps notes"
+                                    );
+                                }
+                                glyph.draw(|x, y, a| {
+                                    let dst = image
+                                        .get_pixel_mut(bb.min.x as u32 + x, bb.min.y as u32 + y);
+                                    for (d, v) in dst.0.iter_mut().zip([r, g, b]) {
+                                        *d = (a * f32::from(v) + (1. - a) * f32::from(*d)) as u8;
+                                    }
+                                });
+                            }
+                        }
+                    },
+                    _ => {},
+                }
+            }
+            drop(stream);
+            assert!(labels >= 20);
+            if locale == "en"
+                && let Some(dir) = std::env::var_os("ORUN_FIELD_DIR")
+            {
+                std::fs::create_dir_all(&dir).unwrap();
+                portrait
+                    .save(std::path::Path::new(&dir).join(format!("{}.png", current.number())))
+                    .unwrap();
+            }
+            if current == Page::Pleatwing {
+                if let Some(dir) = std::env::var_os("ORUN_FIELD_DIR") {
+                    std::fs::create_dir_all(&dir).unwrap();
+                    image
+                        .save(std::path::Path::new(&dir).join(format!("field-{locale}.png")))
+                        .unwrap();
+                }
+                let mut click = |x: f64, y: f64| {
+                    ui.handle_event(Input::Motion(Motion::MouseCursor {
+                        x: x - 599.,
+                        y: 419. - y,
+                    }));
+                    ui.handle_event(Input::Press(Mouse::Mouse(MouseButton::Left)));
+                    ui.handle_event(Input::Release(Mouse::Mouse(MouseButton::Left)));
+                    draw(&mut ui)
+                };
+                assert!(matches!(
+                    click(645., 734.),
+                    Some(Event::Track(Some(Page::Pleatwing)))
+                ));
+                assert!(matches!(
+                    click(950., 734.),
+                    Some(Event::Inspect(Page::Pleatwing, 1))
+                ));
+                assert!(matches!(
+                    click(224., 126.),
+                    Some(Event::Inspect(Page::Dewgullet, 0))
+                ));
+            }
+        }
+    }
+}

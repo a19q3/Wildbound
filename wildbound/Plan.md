@@ -11,13 +11,13 @@ Develop and push on `main`. Spend at least 60% of development effort on gameplay
 | Room | Operator-managed homes, resident wake and stay rights, PostgreSQL lease fencing, edit receipts, reconnect, limited construction delegation | The host can excavate, fill, set footings and lay timber decks on ordinary terrain. Visitors can fit a reserved tread or use a scoped footing and deck allowance. Automated peers enter after admission. |
 | Companion | On-foot delivery, failed climb, repair, bonding, irrigation, sleep and surplus storage | One Wedgeknuckle carries prepaid soil to a chosen footing. Its construction claim stays with the worksite. |
 | Nursery | One day parent, one night parent, a timed cross, a teachable night worker and two seed varieties | One child slot per home. Hosted parents and offspring can move independently through the global stable. Local campaigns stay isolated. |
-| Ecology | RTSim catchment, six capturable founders, overflow migration, delayed return and a living seam at Spring Cut | The seam reacts to local digging, wash and support. Food and shelter use a controlled fixture. The wild group is separate from the companion. |
+| Ecology | RTSim catchment, six capturable ledge founders and one wild Pleatwing, overflow migration, delayed return and a living seam at Spring Cut | The seam reacts to local digging, wash and support. Food and shelter use a controlled fixture. The wild group is separate from the companion. |
 | Travel | Recurring Pelagos contact, flooded span, optional temporary deck, shared fare, packet and reed screen | One expedition at a time. Mordane is a chart preview. |
 | Presentation | Voxygen, Foundry voxel parts, pose studies, in-world terrain changes and bilingual guidance | Captures use the renderer offline. The first full journal and scalable art workflow still need work. |
 
 ## Wild encounters
 
-[Pump House runners](Orun.md#call-a-ledge-runner) support a shared call, a defensive recoil, a timed approach, guest ownership and a one-drop relay. A captured slot stays out of the wild population after a transfer. [Wild Pleatwing](Orun.md#the-south-bell) responds to a still hand downwind. An early touch scatters it. The keeper chooses a donor and the gardener trades a wet row for a high-yield or drought crop. Its first flower, deliveries and unspent pollen travel with it. The next field work is a personal record of these encounters.
+[Pump House runners](Orun.md#call-a-ledge-runner) support a shared call, a defensive recoil, a timed approach, guest ownership and a one-drop relay. A captured slot stays out of the wild population after a transfer. [Wild Pleatwing](Orun.md#the-south-bell) responds to a still hand downwind. An early touch scatters it. The keeper chooses a donor and the gardener trades a wet row for a high-yield or drought crop. Its first flower, deliveries and unspent pollen travel with it. [Field notes](Orun.md#field-notes) record personal observations for all twelve species. The diary can pin a live worksite or the next survey stop. Next, link expedition returns to those observations and support sharing a survey without giving away an animal.
 
 ## Pelagos return study
 
@@ -25,7 +25,7 @@ The first return now records the original cutting and stamps the chart and fixed
 
 The next contact floods one edge. The 42 m southern walk and the 24 m temporary crossing share the original posts and timer. The sailing ledger keeps the Broken Arch design, kit, fitting, salvage and return together across publisher changes. Automated solo and four-seat returns cover a missed boat, administrator loss, repeated delivery, interrupted settlement and restart during closure. The old landing remains available for a previously accepted manifest.
 
-The next travel work is a field journal for comparing dated observations and sharing survey notes. The current stamp identifies the source on the chart and cistern. Only one portable design and one prepared worksite are available. Cross-home sales stay independent of travel.
+The next travel work is to compare Pelagos returns in the field journal. The current stamp identifies the source on the chart and cistern. Only one portable design and one prepared worksite are available. Cross-home sales stay independent of travel.
 
 ## Rainstep Terraces and Veilmist Vale
 
@@ -38,7 +38,7 @@ The next content target is ten hours across several visits to Orun. Keep the thr
 | C | 004 Thimbleroot, 013 Dapplelid, 026 Beadwalker | Balance planting density, shade, pollinator access and the width of the loaded trail. |
 | D | 022 Sighstep, 033 Moonseam, 034 Palesleeve | Locate an existing spring by tracking, returning at night or restoring the survey lens. |
 
-The first twelve companions have native poses and field interactions. On [the seed terrace](Orun.md#the-seed-terrace), dense planting redirects the water carriers. A hood slows water loss and blocks a landing. Beadwalker can recover one wet row from two drying rows. These three helpers live at the garden. In [Veilmist Vale](Orun.md#finding-the-veilmist-spring), following tracks, waiting for night or clearing a lens lets the keeper secure a reed blind without hauling soil. These encounters use fixed sites. The next exploration work connects field observations to the journal and return trips.
+The first twelve companions have native poses and field interactions. On [the seed terrace](Orun.md#the-seed-terrace), dense planting redirects the water carriers. A hood slows water loss and blocks a landing. Beadwalker can recover one wet row from two drying rows. These three helpers live at the garden. In [Veilmist Vale](Orun.md#finding-the-veilmist-spring), following tracks, waiting for night or clearing a lens lets the keeper secure a reed blind without hauling soil. These encounters use fixed sites. Personal observations persist locally. Expedition history still lives on the chart.
 
 [Pleatwing](Orun.md#pleatwing-in-the-herb-garden) now carries one pollen colour at a time. The keeper can exchange a wet row for two higher yields or two low-water harvests. Keep manual watering and emergency food available. Compare a first water route, a night shortage, a redesign after a habitat change and a return with an inherited worker or a revised crossing. The first, third, sixth and tenth hours are observation windows. Players can solve problems earlier. Use the pilot to compare alternate solutions, changes of worker, recovered failures and voluntary returns as the roster expands.
 

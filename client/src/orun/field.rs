@@ -1,0 +1,479 @@
+//! The field book belongs to one local player in one campaign. Only matched
+//! room receipts can add observations. No action ever reads the book to
+//! determine ownership, access or rewards.
+use super::{Client, Journal, Talk, Uuid, Vec3, orun};
+use common::orun::{Intent, Outcome, crew, sill};
+use common_net::msg::orun::{
+    dew::Decision,
+    nursery::Care,
+    pollen::{Bloom, Seed},
+    pump,
+    spring::{self, Find, Glass},
+    terrace::{Spot, Tend},
+    voyage::Port,
+    wild, wing,
+};
+use serde::{Deserialize, Serialize};
+use std::{
+    fs, io,
+    path::Path,
+    time::{SystemTime, UNIX_EPOCH},
+};
+use tempfile::NamedTempFile;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Page {
+    Dewgullet,
+    Wedgeknuckle,
+    Pleatwing,
+    Thimbleroot,
+    Spoutail,
+    Rillcomb,
+    Claypalm,
+    Dapplelid,
+    Sighstep,
+    Beadwalker,
+    Moonseam,
+    Palesleeve,
+}
+
+use Page::*;
+
+pub const PAGES: [Page; 12] = [
+    Dewgullet,
+    Wedgeknuckle,
+    Pleatwing,
+    Thimbleroot,
+    Spoutail,
+    Rillcomb,
+    Claypalm,
+    Dapplelid,
+    Sighstep,
+    Beadwalker,
+    Moonseam,
+    Palesleeve,
+];
+
+impl Page {
+    pub fn number(self) -> &'static str {
+        match self {
+            Dewgullet => "001",
+            Wedgeknuckle => "002",
+            Pleatwing => "003",
+            Thimbleroot => "004",
+            Spoutail => "005",
+            Rillcomb => "007",
+            Claypalm => "008",
+            Dapplelid => "013",
+            Sighstep => "022",
+            Beadwalker => "026",
+            Moonseam => "033",
+            Palesleeve => "034",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Sign {
+    Whistle,
+    Recoil,
+    Friend,
+    Relay,
+    Order,
+    Call,
+    Fold,
+    Open,
+    Honey,
+    Marsh,
+    Cross,
+    Hole,
+    Plant,
+    Prime,
+    Rake,
+    Press,
+    Hood,
+    Track,
+    Decant,
+    Wake,
+    Lens,
+    Sight,
+}
+
+impl Sign {
+    pub fn page(self) -> Page {
+        use Sign::*;
+        match self {
+            Whistle | Recoil | Friend | Relay => Dewgullet,
+            Order => Wedgeknuckle,
+            Call | Fold | Open | Honey | Marsh | Cross => Pleatwing,
+            Hole | Plant => Thimbleroot,
+            Prime => Spoutail,
+            Rake => Rillcomb,
+            Press => Claypalm,
+            Hood => Dapplelid,
+            Track => Sighstep,
+            Decant => Beadwalker,
+            Wake => Moonseam,
+            Lens | Sight => Palesleeve,
+        }
+    }
+
+    fn work(intent: Intent, result: Outcome) -> Option<Self> {
+        Some(match (intent, result) {
+            (
+                Intent::Crew {
+                    order: crew::Order::Brace(_),
+                    ..
+                },
+                Outcome::Ordered,
+            ) => Self::Order,
+            (Intent::TendSill { task, .. }, Outcome::SillTended) => match task {
+                sill::Task::Prime => Self::Prime,
+                sill::Task::Rake => Self::Rake,
+                sill::Task::Press | sill::Task::Haul => Self::Press,
+                sill::Task::Scatter => return None,
+            },
+            _ => return None,
+        })
+    }
+
+    fn encounter(talk: Talk, result: Decision) -> Option<(Self, Option<Uuid>)> {
+        let individual = Some(talk.individual);
+        let Some(care) = talk.care else {
+            return (result == Decision::Befriend).then_some((Self::Friend, individual));
+        };
+        if result != care.result() {
+            return None;
+        }
+        let sign = match care {
+            Care::Wild(c) => {
+                return Some((
+                    match c.gesture {
+                        wild::Gesture::Whistle => Self::Whistle,
+                        wild::Gesture::Flinch => Self::Recoil,
+                        wild::Gesture::Bond => Self::Friend,
+                        wild::Gesture::Send => Self::Relay,
+                    },
+                    individual,
+                ));
+            },
+            Care::Wing(w) => {
+                return Some((
+                    match w {
+                        wing::Task::Invite(_) => Self::Call,
+                        wing::Task::Reach(_) => Self::Fold,
+                        wing::Task::Bond(_) => Self::Open,
+                        wing::Task::Send(Seed::Honey) => Self::Honey,
+                        wing::Task::Send(Seed::Marsh) => Self::Marsh,
+                        wing::Task::Collect(_) => Self::Cross,
+                    },
+                    individual,
+                ));
+            },
+            // The garden helper acts through the primary carrier's order
+            // slot. Never label it with that carrier's identity.
+            Care::Flower(super::pollen::Task::Save(..)) => Self::Cross,
+            Care::Terrace(job) => match job {
+                Tend::Stamp(_) => Self::Hole,
+                Tend::Plant(..) => Self::Plant,
+                Tend::Spread(_) => Self::Hood,
+                Tend::Decant => Self::Decant,
+                Tend::Fill(_) => return None,
+            },
+            Care::Survey(job) => match job {
+                Find::Listen(_) => Self::Track,
+                Find::Wake => Self::Wake,
+                Find::Polish => Self::Lens,
+                Find::Align => Self::Sight,
+                Find::Chart => return None,
+            },
+            _ => return None,
+        };
+        Some((sign, None))
+    }
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub struct Note {
+    pub individual: Option<Uuid>,
+    pub first: i64,
+    pub last: i64,
+    pub visits: u32,
+    pub sign: Sign,
+    revision: i64,
+}
+
+#[derive(Default)]
+pub(super) struct Book {
+    notes: Vec<Note>,
+    unavailable: bool,
+}
+
+impl Book {
+    pub(super) fn load(path: &Path) -> Self {
+        match fs::read(path.with_extension("field.json")) {
+            Ok(bytes) => {
+                if let Ok(notes) = serde_json::from_slice(&bytes) {
+                    return Self {
+                        notes,
+                        unavailable: false,
+                    };
+                }
+            },
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Self::default(),
+            Err(_) => {},
+        }
+        tracing::warn!("Could not load the local field notes");
+        Self {
+            unavailable: true,
+            ..Default::default()
+        }
+    }
+
+    fn record(&mut self, path: &Path, sign: Sign, individual: Option<Uuid>, revision: i64) {
+        let page = sign.page();
+        let old = self
+            .notes
+            .iter()
+            .position(|n| n.sign.page() == page && n.individual == individual);
+        if old.is_some_and(|i| self.notes[i].revision >= revision) {
+            return;
+        }
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs() as i64;
+        let mut note = old.map(|i| self.notes.remove(i)).unwrap_or(Note {
+            first: now,
+            last: now,
+            visits: 0,
+            sign,
+            individual,
+            revision,
+        });
+        note.sign = sign;
+        note.last = now;
+        note.visits = note.visits.saturating_add(1);
+        note.revision = revision;
+        self.notes.insert(0, note);
+        if !self.unavailable
+            && let Err(e) = self.save(path)
+        {
+            tracing::warn!(?e, "Could not save the local field notes");
+        }
+    }
+
+    fn save(&self, path: &Path) -> io::Result<()> {
+        let mut file = NamedTempFile::new_in(path.parent().unwrap())?;
+        serde_json::to_writer(&mut file, &self.notes)?;
+        file.persist(path.with_extension("field.json"))
+            .map_err(|e| e.error)?;
+        Ok(())
+    }
+}
+
+impl Journal {
+    pub(super) fn note_work(&mut self, intent: Intent, receipt: orun::Receipt) {
+        if let Some(sign) = Sign::work(intent, receipt.outcome) {
+            self.book.record(&self.path, sign, None, receipt.revision);
+        }
+    }
+
+    pub(super) fn note_encounter(&mut self, talk: Talk, reply: super::Reply) {
+        if let Some((sign, id)) = Sign::encounter(talk, reply.result) {
+            self.book.record(&self.path, sign, id, reply.revision);
+        }
+    }
+}
+
+impl Client {
+    pub fn field_notes(&self) -> &[Note] {
+        self.orun_journal
+            .as_ref()
+            .map_or(&[], |j| j.book.notes.as_slice())
+    }
+
+    /// Straight-line bearing to the current working site. Never project
+    /// a home coordinate onto the Pelagos delta.
+    pub fn field_bearing(&self, page: Page) -> Option<Vec3<f32>> {
+        if self.orun_chart.port != Port::Orun {
+            return None;
+        }
+        let f = self.dewgullet()?.family?;
+        let target = match page {
+            Dewgullet => pump::doorway(),
+            Wedgeknuckle => self.orun?.yard.map_or_else(
+                || orun::feet(Vec3::new(122, 384, 24)),
+                |y| crew::centre(y.source),
+            ),
+            Pleatwing => match (f.grove.phase, f.grove.courier) {
+                (wing::Phase::Visit(k, _) | wing::Phase::Out(k, _), _) => {
+                    wing::downwind(wing::donor(k))
+                },
+                (wing::Phase::Return(..), _) => wing::downwind(Bloom::Bell),
+                (_, Some(c)) if c.pollen.is_some() => wing::downwind(Bloom::Bell),
+                _ if !f.grove.visible() => Bloom::Sun.downwind(),
+                _ => wing::downwind(if self.orun?.jug.watered < 2 {
+                    Bloom::Wild
+                } else {
+                    Bloom::Sun
+                }),
+            },
+            Thimbleroot => Spot::Track(f.plot.terrace.holes.min(2)).feet(),
+            Spoutail | Rillcomb | Claypalm => sill::brush_target(),
+            Dapplelid => Spot::Hood.feet(),
+            Beadwalker => Spot::Basin.feet(),
+            Sighstep => Find::Listen(f.survey.stops).point(),
+            Moonseam if f.survey.swim > 0 => spring::bank(),
+            Moonseam => spring::shore(),
+            Palesleeve => match f.survey.glass {
+                Glass::Fog => spring::lens(),
+                Glass::Clear => spring::sight(),
+                Glass::Aligned => spring::bank(),
+            },
+        };
+        Some(target - self.position()?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::orun::{Reply, orun_profile};
+    use std::time::Instant;
+
+    #[test]
+    fn a_personal_page_survives_reconnect_without_counting_a_receipt_twice() {
+        let dir = tempfile::tempdir().unwrap();
+        let profile = orun_profile("bell".into());
+        let actor = Uuid::new_v4();
+        let now = Instant::now();
+        let open = |p| Journal::open(dir.path(), &profile, p, now).unwrap();
+        let mut talk = Talk {
+            id: Uuid::new_v4(),
+            individual: Uuid::new_v4(),
+            epoch: 1,
+            sequence: 5,
+            install: None,
+            care: Some(Care::Wing(wing::Task::Invite(Seed::Honey))),
+        };
+        let mut reply = Reply {
+            id: talk.id,
+            revision: 7,
+            replay: false,
+            result: Decision::Declined,
+        };
+        let mut j = open(actor);
+        j.stage_carrier(talk, now).unwrap();
+        j.carrier_reply(reply).unwrap();
+        assert!(j.book.notes.is_empty());
+        reply.result = Decision::Pollination;
+        reply.replay = true;
+        for _ in 0..2 {
+            open(actor).stage_carrier(talk, now).unwrap();
+            open(actor).carrier_reply(reply).unwrap();
+        }
+        let mut j = open(actor);
+        assert_eq!(j.book.notes.len(), 1);
+        assert_eq!(j.book.notes[0].visits, 1);
+        let first = j.book.notes[0].first;
+        talk.id = Uuid::new_v4();
+        talk.care = Some(Care::Wing(wing::Task::Bond(Seed::Honey)));
+        j.stage_carrier(talk, now).unwrap();
+        j.carrier_reply(Reply {
+            id: talk.id,
+            revision: 8,
+            result: Decision::Captured,
+            replay: false,
+        })
+        .unwrap();
+        let entry = open(actor).book.notes[0];
+        assert_eq!(
+            (entry.first, entry.visits, entry.sign, entry.individual),
+            (first, 2, Sign::Open, Some(talk.individual))
+        );
+        assert!(open(Uuid::new_v4()).book.notes.is_empty());
+        let other = orun_profile("other".into());
+        assert!(
+            Journal::open(dir.path(), &other, actor, now)
+                .unwrap()
+                .book
+                .notes
+                .is_empty()
+        );
+        talk.id = Uuid::new_v4();
+        talk.individual = Uuid::new_v4();
+        j.stage_carrier(talk, now).unwrap();
+        j.carrier_reply(Reply {
+            id: talk.id,
+            revision: 9,
+            result: Decision::Captured,
+            replay: false,
+        })
+        .unwrap();
+        assert_eq!(open(actor).book.notes.len(), 2);
+    }
+
+    #[test]
+    fn helper_records_require_success_and_never_borrow_a_carrier_id() {
+        let dir = tempfile::tempdir().unwrap();
+        let profile = orun_profile("silt".into());
+        let now = Instant::now();
+        let actor = Uuid::new_v4();
+        let open = || Journal::open(dir.path(), &profile, actor, now).unwrap();
+        for outcome in [Outcome::OutOfReach, Outcome::SillTended] {
+            let mut j = open();
+            j.stage(
+                Intent::TendSill {
+                    epoch: 1,
+                    event: 0,
+                    task: sill::Task::Rake,
+                },
+                4,
+                now,
+            )
+            .unwrap();
+            let id = j.read().unwrap().unwrap().id;
+            j.acknowledge(
+                orun::Receipt {
+                    id,
+                    outcome,
+                    revision: 5,
+                    replay: false,
+                },
+                now,
+            )
+            .unwrap();
+            assert_eq!(
+                j.book.notes.len(),
+                usize::from(outcome == Outcome::SillTended)
+            );
+        }
+        assert_eq!(open().book.notes[0].sign.page(), Rillcomb);
+        let t = Talk {
+            id: Uuid::new_v4(),
+            individual: Uuid::new_v4(),
+            epoch: 1,
+            sequence: 8,
+            install: None,
+            care: Some(Care::Survey(Find::Wake)),
+        };
+        assert_eq!(
+            Sign::encounter(t, Decision::Surveyed),
+            Some((Sign::Wake, None))
+        );
+        let path = open().path.with_extension("field.json");
+        fs::write(&path, b"unfinished").unwrap();
+        let mut j = open();
+        j.stage_carrier(t, now).unwrap();
+        j.carrier_reply(Reply {
+            id: t.id,
+            revision: 9,
+            replay: false,
+            result: Decision::Surveyed,
+        })
+        .unwrap();
+        assert_eq!(fs::read(path).unwrap(), b"unfinished");
+        assert!(open().carrier.is_none());
+    }
+}

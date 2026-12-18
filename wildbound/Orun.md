@@ -6,6 +6,20 @@ The spring outlet at D has a head of 42 metres. Its lined channel descends to th
 
 A publication check samples the inside of each channel cell and the faces on either side of it. At a drop the upper and lower water cells must touch. The gauge reports the number of wet voxels, which measures covered volume separately from discharge per round. The probe compares an in-place switch in each direction with regeneration from the same overlay.
 
+## Field notes
+
+Open the diary with **P**. In Orun the map tab opens first. Choose one of twelve species. **Track this species** adds a compass bearing and horizontal distance to the HUD when you close the diary. Open it again to change targets or stop tracking. Skill shortcuts still open their own trees.
+
+- For a first outing, track Pleatwing. The bearing picks the sun cup when both rows are wet and the violet when water is scarce. Choose either flower freely. Once a courier carries pollen, the marker returns to the south bell.
+- At the Night Garden, Sighstep advances one stop per hollow note. Palesleeve leads from the lens to the sighting ring and then to the bank. Moonseam starts on the shore. Follow its ridge at night.
+- Pitch a work flag to move the Wedgeknuckle marker to the pile. Thimbleroot follows the next planting hole. The Spring Cut helpers share the work face. Bring a keeper with permission for the action you want to try.
+
+The bearing is a straight line. Check the terrain and the local prompt for safe footing and available actions. Bearings pause on Pelagos. A pin lasts for the current play session.
+
+A green row records a confirmed action from this player on this continent. For individual encounters, **Next record** cycles through the animals you met. A site record covers a shared helper without its own ID in the action receipt. The notebook records the first and last local observation times in UTC, action count and latest observation. A frightened animal can teach you something even if you never bring it home. Orders record the request once accepted. A worker can still be interrupted later.
+
+The client keeps notes in `orun-<campaign>-<player>.field.json` under the user data directory. They begin with the first observed receipt on this installation. The book stays separate from pending commands, the room save and the Global Stable. Sharing and cross-device sync are future work.
+
 ## The Orun inlet
 
 Run `./wildbound/play inlet` and open `target/orun-evidence/orun/inlet.svg`. The chart shows the original centred trial, the inland exploration area, the seven locations and the pump's initial view. The test generates each of the 4,096 chunks on the new chart and drops each one after sampling. This compares all 1,048,576 native cells, the exported map and site positions on generation and reopen. It checks both sides of 2,048 edge crossings in opposite request orders, follows connected land above sea level to the spine, and rejects an altered cache without replacing it. These are column and water-level checks. The movement tests and live multiplayer checks below exercise different conditions.

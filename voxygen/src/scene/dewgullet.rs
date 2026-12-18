@@ -409,7 +409,6 @@ impl Colony {
 /// Use the same assembled carrier as the world with the empty pouch,
 /// open eyes and no offering bowl. The registry uses one-based looks.
 pub(crate) fn portrait(look: u8) -> image::RgbaImage {
-    use crate::ui::graphic::{SampleStrat, Transform, renderer::draw_voxes};
     let definition = species::registry()
         .and_then(|r| r.get(species::DEWGULLET))
         .expect("registered carrier");
@@ -419,11 +418,43 @@ pub(crate) fn portrait(look: u8) -> image::RgbaImage {
         let part = Segment::from_vox_model_index(&vox.0, i, None);
         if look == 1 { part } else { part.map_rgb(|rgb| coat(look - 1, rgb)) }
     }).collect();
+    paint_portrait(&parts, 0.92, 3., 2.12)
+}
+
+/// Select the resting parts from the same rigs used in the district. Leave
+/// out loose sacks, worksite props, extra pollen colours and closed eyelids.
+pub(crate) fn field_portrait(page: client::orun::field::Page) -> image::RgbaImage {
+    use client::orun::field::Page::*;
+    let (name, count, zoom, lift) = match page {
+        Dewgullet => return portrait(1),
+        Wedgeknuckle => ("wedgeknuckle", 8, 0.90, 3.),
+        Pleatwing => ("pleatwing", 8, 0.94, 10.),
+        Thimbleroot => ("thimbleroot", 4, 0.98, 6.),
+        Spoutail => ("spoutail", 7, 0.95, 6.),
+        Rillcomb => ("rillcomb", 7, 0.95, 6.),
+        Claypalm => ("claypalm", 7, 0.95, 6.),
+        Dapplelid => ("dapplelid", 5, 1.01, 5.),
+        Sighstep => ("sighstep", 6, 0.89, 1.),
+        Beadwalker => ("beadwalker", 10, 0.98, 6.),
+        Moonseam => ("moonseam", 6, 0.98, 9.),
+        Palesleeve => ("palesleeve", 4, 0.98, 5.),
+    };
+    let asset = DotVox::load_expect(&format!("voxygen.voxel.orun.{name}"));
+    let vox = asset.read();
+    let parts: Vec<_> = (0..count)
+        .filter(|index| !matches!((page,*index), (Wedgeknuckle,6) | (Dapplelid,3)))
+        .map(|i| Segment::from_vox_model_index(&vox.0, i, None))
+        .collect();
+    paint_portrait(&parts, zoom, lift, 2.54)
+}
+
+fn paint_portrait(parts: &[Segment], zoom:f32, lift:f32, angle:f32) -> image::RgbaImage {
+    use crate::ui::graphic::{SampleStrat, Transform, renderer::draw_voxes};
     let segments: Vec<_> = parts.iter().map(|part| (Mat4::identity(), part)).collect();
     draw_voxes(&segments, Vec2::broadcast(160), Transform {
-        ori: Quaternion::rotation_x(-1.31) * Quaternion::rotation_z(2.12),
-        zoom: 0.92,
-        offset: Vec3::new(0., 3., 0.),
+        ori: Quaternion::rotation_x(-1.31) * Quaternion::rotation_z(angle),
+        zoom,
+        offset: Vec3::new(0., lift, 0.),
         stretch: false,
         ..Default::default()
     }, SampleStrat::SuperSampling(4), Vec3::one())

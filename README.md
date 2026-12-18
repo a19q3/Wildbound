@@ -12,7 +12,7 @@ Use the pinned Rust toolchain, LLD, CMake, a C++ compiler, Python 3 and the Linu
 
 ### Preview the companions
 
-Use X11 and Vulkan. The preview commands work without a database, a JoyID session or a replay. They use the same voxel parts and animation code as the game.
+Use X11 and Vulkan. Most preview commands can generate local poses. The two wild encounter replays require a saved trace or a disposable database to record one. They use the same voxel parts and animation code as the game.
 
 | Command | Output |
 | --- | --- |
@@ -63,6 +63,8 @@ The [walking test](wildbound/Orun.md) drives a humanoid through the native chara
 ### Follow Dewgullet on Orun
 
 Watch Dewgullet attempt the bare step at B. Fit a timber tread or [grade a trail around the step](wildbound/Orun.md#living-routes). When the water reaches A, accept the bowl and ask Dewgullet to irrigate. At the copper fitting south of the beds, install a cistern for the second night. Try the spring diversion at D to stretch the stored water. The pump-house ledges have a separate wild population. Fill the unsupported tank, watch the east door and brace the tank to bring the group back. See [Orun](wildbound/Orun.md) for controls and repeatable checks.
+
+Press **P** in Orun to open [Field notes](wildbound/Orun.md#field-notes). Pick one of twelve species and choose **Track this species**. Close the diary to see its bearing and distance. Follow the next clue as the worksite changes. The diary keeps personal records on this device.
 
 South of spawn, [call a wild Pleatwing](wildbound/Orun.md#the-south-bell) from the sun cup or violet. Let its wings open before offering a hand. Send it for Honey when water is plentiful or Marsh during a shortage. Its keeper and the gardener can be different players.
 
@@ -246,7 +248,7 @@ Use the desktop command with the same JoyID account that bonded with the animal.
 ./wildbound/play home cancel '<ticket>'
 ```
 
-Choose a destination **or** deposit in the stable. Run `home stable` again to see the latest outcome and current generation. You may recall your animal after losing your seat at the source. The receiving home needs a free slot and must still admit you. A Veilmist needs shade. Incubation reserves both parents and the egg. The construction worker stays with its worksite. Local campaigns have separate inventories.
+Choose a destination **or** deposit in the stable. Run `home stable` again to see the latest outcome and current generation. You may recall your animal after losing your seat at the source. The receiving home needs a free slot and must still admit you. A Veilmist needs shade. A Pleatwing needs an idle south bell with no resident courier. Incubation reserves both parents and the egg. The construction worker stays with its worksite. Local campaigns have separate inventories.
 
 A queued cancellation leaves the animal at home. Cancelling in transit deposits it in the stable. A completed journey stays delivered. Training and parentage travel with the animal. Start its next job at the destination. [See recovery and ownership checks](wildbound/Orun.md#hosted-home-recovery).
 

@@ -233,6 +233,8 @@ pub fn default_water_color() -> Rgba<f32> { srgba_to_linear(Rgba::new(0.0, 0.18,
 widget_ids! {
     struct Ids {
         orchard_paper,
+        field_pin,
+        field_distance,
         orchard_tab,
         orchard_stock,
         orchard_route,
@@ -888,6 +890,8 @@ pub struct Show {
     chat_tab_settings_index: Option<usize>,
     settings_tab: SettingsTab,
     diary_fields: diary::DiaryShow,
+    field_guide: bool,
+    tracked: Option<client::orun::field::Page>,
     crafting_fields: crafting::CraftingShow,
     social_search_key: Option<String>,
     want_grab: bool,
@@ -925,6 +929,8 @@ impl Show {
             chat_tab_settings_index: None,
             settings_tab: SettingsTab::Interface,
             diary_fields: diary::DiaryShow::default(),
+            field_guide: false,
+            tracked: None,
             crafting_fields: crafting::CraftingShow::default(),
             social_search_key: None,
             want_grab: true,
@@ -1041,6 +1047,12 @@ impl Show {
             self.set_bag_state(false);
             self.map = false;
             self.diary_fields = diary::DiaryShow::default();
+            if self.field_guide {
+                self.diary_fields.section = diary::DiarySection::Field;
+                if let Some(page) = self.tracked {
+                    self.diary_fields.selected = page;
+                }
+            }
             self.diary = open;
             self.want_grab = !self.any_window_requires_cursor();
         }
@@ -1141,6 +1153,7 @@ impl Show {
     }
 
     fn open_skill_tree(&mut self, tree_sel: SelectedSkillTree) {
+        self.diary_fields.section = diary::DiarySection::SkillTrees;
         self.diary_fields.skilltreetab = tree_sel;
         self.social = false;
     }
@@ -1270,6 +1283,7 @@ pub struct Hud {
     world_map: (/* Id */ Vec<Rotations>, Vec2<u32>),
     imgs: Imgs,
     port_looks: Option<[conrod_core::image::Id; 4]>,
+    field_looks: [Option<conrod_core::image::Id>; client::orun::field::PAGES.len()],
     item_imgs: ItemImgs,
     item_i18n: ItemI18n,
     fonts: Fonts,
@@ -1386,6 +1400,7 @@ impl Hud {
             ui,
             imgs,
             port_looks,
+            field_looks: Default::default(),
             world_map,
             rot_imgs,
             item_imgs,
@@ -1400,7 +1415,7 @@ impl Hud {
             persisted_state,
             speech_bubbles: HashMap::new(),
             content_bubbles: Vec::new(),
-            show: Show::new(),
+            show: Show { field_guide: client.server_info().orun.is_some(), ..Show::new() },
             trays: 0,
             tray_slide: [0.; 2],
             chalk: None,
@@ -1477,6 +1492,13 @@ impl Hud {
             self.voxel_minimap.maintain(client, &mut self.ui);
         }
         let scale = self.ui.scale();
+        let field_look = if self.show.diary && self.show.diary_fields.section == diary::DiarySection::Field {
+            let page = self.show.diary_fields.selected;
+            Some(*self.field_looks[page as usize].get_or_insert_with(|| {
+                let portrait = crate::scene::field_portrait(page);
+                self.ui.add_graphic(Graphic::Image(Arc::new(portrait.into()), None))
+            }))
+        } else { None };
         let (ui_widgets, item_tooltip_manager, tooltip_manager) = &mut self.ui.set_widgets();
         // self.ui.set_item_widgets(); pulse time for pulsating elements
         self.pulse += dt.as_secs_f32();
@@ -1579,6 +1601,22 @@ impl Hud {
                     .mid_top_with_margin_on(ui_widgets.window, 2.0)
                     .set(self.ids.version, ui_widgets);
 
+                if let Some(page) = self.show.tracked
+                    && !self.show.map && !self.show.bag && !self.show.diary
+                    && let Some(direction) = client.field_bearing(page)
+                {
+                    diary::field::pin(ui_widgets, &self.ids, &self.fonts, i18n, page, direction);
+                } else if self.show.field_guide && !self.show.diary && !self.show.map && !self.show.bag
+                    && self.show.tracked.is_none() && client.field_notes().is_empty()
+                    && client.orun.is_some() && self.chalk.is_none()
+                    && client.position().is_some_and(|p| p.distance(common::orun::feet(common::orun::SITES[0].1)) < 4.)
+                    && let Some(key) = global_state.settings.controls.get_binding(GameInput::Diary)
+                {
+                    let hint = format!("[{}]  {}", key.display_string(), i18n.get_msg("orun-field"));
+                    Text::new(&hint).font_id(self.fonts.cyri.conrod_id).font_size(self.fonts.cyri.scale(16))
+                        .color(TEXT_COLOR).top_left_with_margins_on(ui_widgets.window, 66., 26.)
+                        .set(self.ids.field_distance, ui_widgets);
+                }
                 if let (Some(tile), Some(stock)) = (self.chalk, client.orun)
                     && !self.show.map && !self.show.bag
                 {
@@ -4179,6 +4217,7 @@ impl Hud {
                     &msm,
                     &self.imgs,
                     self.port_looks.as_ref(),
+                    field_look,
                     &self.item_imgs,
                     &self.fonts,
                     i18n,
@@ -4204,6 +4243,11 @@ impl Hud {
                             self.show.open_skill_tree(tree_sel)
                         },
                         diary::Event::UnlockSkill(skill) => events.push(Event::UnlockSkill(skill)),
+                        diary::Event::Inspect(page, index) => {
+                            self.show.diary_fields.selected = page;
+                            self.show.diary_fields.entry = index;
+                        },
+                        diary::Event::Track(page) => self.show.tracked = page,
                         diary::Event::ChangeSection(section) => {
                             self.show.diary_fields.section = section;
                         },

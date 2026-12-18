@@ -1,4 +1,5 @@
 pub(super) mod freeport;
+pub(super) mod field;
 
 use super::{
     BLACK, CRITICAL_HP_COLOR, HP_COLOR, Position, PositionSpecifier, Show, TEXT_COLOR,
@@ -63,6 +64,7 @@ widget_ids! {
         section_imgs[],
         section_btns[],
         freeport[],
+        field[],
         // Skill tree stuffs
         exp_bar_bg,
         exp_bar_frame,
@@ -198,6 +200,7 @@ pub struct Diary<'a> {
     msm: &'a MaterialStatManifest,
     imgs: &'a Imgs,
     port_looks: Option<&'a [image::Id; 4]>,
+    field_look: Option<image::Id>,
     item_imgs: &'a ItemImgs,
     fonts: &'a Fonts,
     localized_strings: &'a Localization,
@@ -222,6 +225,8 @@ pub struct Diary<'a> {
 pub struct DiaryShow {
     pub skilltreetab: SelectedSkillTree,
     pub section: DiarySection,
+    pub selected: client::orun::field::Page,
+    pub entry: usize,
 }
 
 impl Default for DiaryShow {
@@ -229,6 +234,8 @@ impl Default for DiaryShow {
         Self {
             skilltreetab: SelectedSkillTree::General,
             section: DiarySection::SkillTrees,
+            selected: client::orun::field::Page::Pleatwing,
+            entry: 0,
         }
     }
 }
@@ -251,6 +258,7 @@ impl<'a> Diary<'a> {
         msm: &'a MaterialStatManifest,
         imgs: &'a Imgs,
         port_looks: Option<&'a [image::Id; 4]>,
+        field_look: Option<image::Id>,
         item_imgs: &'a ItemImgs,
         fonts: &'a Fonts,
         localized_strings: &'a Localization,
@@ -280,6 +288,7 @@ impl<'a> Diary<'a> {
             msm,
             imgs,
             port_looks,
+            field_look,
             item_imgs,
             fonts,
             localized_strings,
@@ -308,17 +317,18 @@ pub enum Event {
     ChangeSkillTree(SelectedSkillTree),
     UnlockSkill(Skill),
     ChangeSection(DiarySection),
+    Inspect(client::orun::field::Page, usize),
+    Track(Option<client::orun::field::Page>),
     SelectExpBar(Option<SkillGroupKind>),
 }
 
-// Possible future sections: Bestiary ("Pokedex" of fought enemies), Weapon and
-// armour catalogue, Achievements...
 #[derive(EnumIter, PartialEq, Eq)]
 pub enum DiarySection {
     SkillTrees,
     AbilitySelection,
     Character,
     Recipes,
+    Field,
     Freeport,
 }
 
@@ -329,6 +339,7 @@ impl DiarySection {
             DiarySection::AbilitySelection => "hud-diary-sections-abilities-title",
             DiarySection::Character => "hud-diary-sections-character-title",
             DiarySection::Recipes => "hud-diary-sections-recipes-title",
+            DiarySection::Field => "orun-field",
             DiarySection::Freeport => "orun-freeport",
         }
     }
@@ -488,7 +499,8 @@ impl Widget for Diary<'_> {
         });
 
         for (i, section) in DiarySection::iter().enumerate() {
-            if section == DiarySection::Freeport && self.port_looks.is_none() {
+            if (section == DiarySection::Field && !self.show.field_guide)
+                || (section == DiarySection::Freeport && self.port_looks.is_none()) {
                 continue;
             }
             let section_name = self.localized_strings.get_msg(section.title_key());
@@ -499,6 +511,7 @@ impl Widget for Diary<'_> {
                     DiarySection::SkillTrees => self.imgs.skilltree_ico,
                     DiarySection::Character => self.imgs.stats_ico,
                     DiarySection::Recipes => self.imgs.crafting_ico,
+                    DiarySection::Field => self.imgs.map_button,
                     DiarySection::Freeport => self.imgs.icon_bag,
                 };
 
@@ -548,6 +561,11 @@ impl Widget for Diary<'_> {
             state.update(|s| s.journal = None);
         }
         match self.show.diary_fields.section {
+            DiarySection::Field => {
+                state.update(|s| s.ids.field.resize(field::WIDGETS, &mut ui.widget_id_generator()));
+                events.extend(field::draw(ui, state.ids.content_align, &state.ids.field, self));
+                events
+            },
             DiarySection::Freeport => {
                 state.update(|s| {
                     s.ids.freeport.resize(freeport::WIDGETS, &mut ui.widget_id_generator());

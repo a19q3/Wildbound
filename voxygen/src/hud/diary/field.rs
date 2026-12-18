@@ -1,0 +1,291 @@
+//! Personal observations and live bearings for the twelve Orun encounters.
+use super::{Diary, Event};
+use client::orun::field::{PAGES, Page};
+use conrod_core::{
+    Borderable, Color, Colorable, Labelable, Positionable, Sizeable, UiCell, Widget,
+    widget::{Button, Id, Rectangle, Text},
+};
+use i18n::Localization;
+use vek::Vec3;
+
+pub(super) const WIDGETS: usize = 54;
+const INK: Color = Color::Rgba(0.11, 0.19, 0.19, 1.);
+const JADE: Color = Color::Rgba(0.06, 0.34, 0.30, 1.);
+const RUST: Color = Color::Rgba(0.57, 0.23, 0.11, 1.);
+const PAPER: Color = Color::Rgba(0.96, 0.92, 0.81, 1.);
+const LEAF: Color = Color::Rgba(0.79, 0.85, 0.73, 1.);
+
+fn name(lang: &Localization, page: Page) -> String {
+    lang.get_msg(&format!("orun-field-{}", page.number()))
+        .into_owned()
+}
+
+fn bearing(lang: &Localization, d: Vec3<f32>) -> String {
+    let flat = d.xy();
+    if flat.magnitude() < 1.5 {
+        return lang.get_msg("orun-field-here").into_owned();
+    }
+    let heading = (flat.x.atan2(flat.y) / std::f32::consts::FRAC_PI_4).round() as i32;
+    let wind = ["n", "ne", "e", "se", "s", "sw", "w", "nw"][heading.rem_euclid(8) as usize];
+    format!(
+        "{}  ·  {:.0} m",
+        lang.get_msg(&format!("orun-field-{wind}")),
+        flat.magnitude()
+    )
+}
+
+pub(in crate::hud) fn pin(
+    ui: &mut UiCell<'_>,
+    ids: &crate::hud::Ids,
+    fonts: &crate::hud::Fonts,
+    lang: &Localization,
+    page: Page,
+    delta: Vec3<f32>,
+) {
+    let label = format!("{}   /   {}", name(lang, page), bearing(lang, delta));
+    Rectangle::fill_with([288., 36.], PAPER)
+        .top_left_with_margins_on(ui.window, 68., 22.)
+        .set(ids.field_pin, ui);
+    Text::new(&label)
+        .font_id(fonts.cyri.conrod_id)
+        .font_size(fonts.cyri.scale(15))
+        .color(JADE)
+        .middle_of(ids.field_pin)
+        .graphics_for(ids.field_pin)
+        .set(ids.field_distance, ui);
+}
+
+fn date(seconds: i64) -> String {
+    chrono::DateTime::from_timestamp(seconds, 0)
+        .map_or_else(|| "—".into(), |d| d.format("%Y-%m-%d  %H:%M").to_string())
+}
+
+pub(super) fn draw(ui: &mut UiCell<'_>, root: Id, ids: &[Id], diary: Diary<'_>) -> Option<Event> {
+    let current = diary.show.diary_fields.selected;
+    Sheet {
+        lang: diary.localized_strings,
+        portrait: diary.field_look,
+        font: diary.fonts.cyri.conrod_id,
+        notes: diary.client.field_notes(),
+        delta: diary.client.field_bearing(current),
+        current,
+        entry: diary.show.diary_fields.entry,
+        pinned: diary.show.tracked == Some(current),
+    }
+    .paint(ui, root, ids)
+}
+
+struct Sheet<'a> {
+    lang: &'a Localization,
+    portrait: Option<conrod_core::image::Id>,
+    font: conrod_core::text::font::Id,
+    notes: &'a [client::orun::field::Note],
+    delta: Option<Vec3<f32>>,
+    current: Page,
+    entry: usize,
+    pinned: bool,
+}
+
+impl Sheet<'_> {
+    fn paint(&self, ui: &mut UiCell<'_>, root: Id, ids: &[Id]) -> Option<Event> {
+        let Self {
+            lang,
+            portrait,
+            font,
+            notes,
+            delta,
+            current,
+            entry,
+            pinned,
+        } = *self;
+        let mut pool = ids.iter().copied();
+        let mut id = || pool.next().unwrap();
+        let mut out = None;
+        let seen = |page| notes.iter().any(|n| n.sign.page() == page);
+        let found = PAGES.iter().filter(|&&page| seen(page)).count();
+        let records = notes
+            .iter()
+            .filter(|n| n.sign.page() == current)
+            .collect::<Vec<_>>();
+        let index = entry.min(records.len().saturating_sub(1));
+
+        for (x, w, c) in [
+            (24., 444., Color::Rgba(0.91, 0.87, 0.75, 1.)),
+            (468., 704., PAPER),
+        ] {
+            Rectangle::fill_with([w, 784.], c)
+                .top_left_with_margins_on(root, 22., x)
+                .set(id(), ui);
+        }
+        let button = |ui: &mut UiCell<'_>, widget, x, y, w, label: &str, active, logged| {
+            Button::new()
+                .w_h(w, 46.)
+                .border(0.)
+                .color(if active {
+                    JADE
+                } else if logged {
+                    LEAF
+                } else {
+                    PAPER
+                })
+                .hover_color(if active {
+                    JADE
+                } else {
+                    Color::Rgba(0.76, 0.82, 0.71, 1.)
+                })
+                .label_color(if active { PAPER } else { INK })
+                .label_font_size(19)
+                .label_font_id(font)
+                .label(label)
+                .top_left_with_margins_on(root, y, x)
+                .set(widget, ui)
+                .was_clicked()
+        };
+        for (i, p) in PAGES.into_iter().enumerate() {
+            let checked = seen(p);
+            let row = format!("{}    {}", p.number(), name(lang, p));
+            if button(
+                ui,
+                id(),
+                48.,
+                109. + 54. * i as f64,
+                394.,
+                &row,
+                p == current,
+                checked,
+            ) {
+                out = Some(Event::Inspect(p, 0));
+            }
+        }
+        let label = lang.get_msg(if pinned {
+            "orun-field-unpin"
+        } else {
+            "orun-field-pin"
+        });
+        if button(ui, id(), 511., 713., 300., &label, pinned, true) {
+            out = Some(Event::Track((!pinned).then_some(current)));
+        }
+        // Conrod keeps the widget type for the life of its id, even on pages without
+        // this button.
+        let cycle_button = id();
+        if records.len() > 1 {
+            let cycle = format!(
+                "{}    {} / {}",
+                lang.get_msg("orun-field-next"),
+                index + 1,
+                records.len()
+            );
+            if button(ui, cycle_button, 830., 713., 298., &cycle, false, true) {
+                out = Some(Event::Inspect(current, (index + 1) % records.len()));
+            }
+        }
+        let picture = id();
+        if let Some(art) = portrait {
+            conrod_core::widget::Image::new(art)
+                .w_h(160., 160.)
+                .top_left_with_margins_on(root, 41., 958.)
+                .set(picture, ui);
+        }
+        let mut line = |x, y, w, size, color, s: &str| {
+            Text::new(s)
+                .w(w)
+                .font_id(font)
+                .font_size(size)
+                .color(color)
+                .top_left_with_margins_on(root, y, x)
+                .set(id(), ui);
+        };
+        line(
+            52.,
+            54.,
+            390.,
+            23,
+            JADE,
+            &format!("{}     {found} / 12", lang.get_msg("orun-field")),
+        );
+        line(
+            512.,
+            59.,
+            608.,
+            19,
+            RUST,
+            &format!("ORUN     /     {}", current.number()),
+        );
+        line(512., 101., 608., 37, INK, &name(lang, current));
+        let location = delta.map_or_else(
+            || lang.get_msg("orun-field-home").into_owned(),
+            |d| bearing(lang, d),
+        );
+        line(512., 165., 608., 21, JADE, &location);
+        line(
+            512.,
+            222.,
+            608.,
+            20,
+            INK,
+            &lang.get_msg(&format!("orun-field-guide-{}", current.number())),
+        );
+        line(
+            512.,
+            379.,
+            608.,
+            20,
+            RUST,
+            &lang.get_msg("orun-field-observed"),
+        );
+        if let Some(note) = records.get(index) {
+            let key = format!("orun-field-sign-{:?}", note.sign).to_ascii_lowercase();
+            line(512., 423., 608., 22, INK, &lang.get_msg(&key));
+            let who = note.individual.map_or_else(
+                || lang.get_msg("orun-field-site").into_owned(),
+                |u| format!("#{}", &u.simple().to_string()[..8]),
+            );
+            line(
+                512.,
+                505.,
+                608.,
+                19,
+                JADE,
+                &format!(
+                    "{}   ·   {}  {}",
+                    who,
+                    lang.get_msg("orun-field-count"),
+                    note.visits
+                ),
+            );
+            for (y, key, stamp) in [
+                (560., "orun-field-first", note.first),
+                (599., "orun-field-last", note.last),
+            ] {
+                line(
+                    512.,
+                    y,
+                    608.,
+                    18,
+                    INK,
+                    &format!("{}    {}  UTC", lang.get_msg(key), date(stamp)),
+                );
+            }
+        } else {
+            line(
+                512.,
+                423.,
+                608.,
+                21,
+                INK,
+                &lang.get_msg("orun-field-unseen"),
+            );
+        }
+        line(
+            512.,
+            660.,
+            610.,
+            16,
+            JADE,
+            &lang.get_msg("orun-field-private"),
+        );
+        out
+    }
+}
+
+#[cfg(test)] mod tests;

@@ -1,7 +1,7 @@
 pub mod camera;
 pub mod debug;
 mod dewgullet;
-pub(crate) use dewgullet::portrait as dewgullet_portrait;
+pub(crate) use dewgullet::{field_portrait, portrait as dewgullet_portrait};
 pub mod figure;
 pub mod lod;
 pub mod math;
