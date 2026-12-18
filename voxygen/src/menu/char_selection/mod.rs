@@ -34,12 +34,10 @@ impl CharSelectionState {
         client: Rc<RefCell<Client>>,
         persisted_state: Rc<RefCell<hud::PersistedHudState>>,
     ) -> Self {
-        let sprite_render_context = (global_state.lazy_init)(global_state.window.renderer_mut());
         let scene = Scene::new(
             global_state.window.renderer_mut(),
             &mut client.borrow_mut(),
             &global_state.settings,
-            sprite_render_context,
         );
         let char_selection_ui = CharSelectionUi::new(global_state, &client.borrow());
 
@@ -123,17 +121,8 @@ impl PlayState for CharSelectionState {
                     ui::Event::Logout => {
                         return PlayStateResult::Pop;
                     },
-                    ui::Event::AddCharacter {
-                        alias,
-                        mainhand,
-                        offhand,
-                        body,
-                        hardcore,
-                        start_site,
-                    } => {
-                        self.client
-                            .borrow_mut()
-                            .create_character(alias, mainhand, offhand, body, hardcore, start_site);
+                    ui::Event::AddCharacter(form) => {
+                        self.client.borrow_mut().create_character(form)
                     },
                     ui::Event::EditCharacter {
                         alias,
@@ -222,17 +211,12 @@ impl PlayState for CharSelectionState {
                     time: client.state().get_time(),
                     delta_time: client.state().ecs().read_resource::<DeltaTime>().0,
                     tick: client.get_tick(),
-                    slow_job_pool: &client.state().slow_job_pool(),
+                    receipt: self.char_selection_ui.witness(&client),
                     body: humanoid_body,
                     gamma: global_state.settings.graphics.gamma,
                     exposure: global_state.settings.graphics.exposure,
                     ambiance: global_state.settings.graphics.ambiance,
                     mouse_smoothing: global_state.settings.gameplay.smooth_pan_enable,
-                    figure_lod_render_distance: global_state
-                        .settings
-                        .graphics
-                        .figure_lod_render_distance
-                        as f32,
                 };
 
                 self.scene.maintain(
@@ -240,7 +224,7 @@ impl PlayState for CharSelectionState {
                     scene_data,
                     loadout,
                     &client,
-                    self.char_selection_ui.is_edit(),
+                    self.char_selection_ui.preview(),
                 );
             }
 

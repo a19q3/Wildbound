@@ -87,6 +87,29 @@ fn photograph_ledge() {
             assert_eq!(jug.watered, 1);
             assert!(!f.shoal.roost[0].unwrap().full);
         }
+        if i==1 {
+            // Pose two later frames of the same obstructed shot. Nothing
+            // is written to the recorded simulation.
+            for (name,age,offset,eye) in [
+                ("15-paw",spray::FIRE+25,Vec3::new(-1.92,0.,0.28),Vec3::new(1.37,-1.04,0.46)),
+                ("16-line",spray::CLEAR+12,Vec3::zero(),Vec3::new(-0.92,-1.96,3.93)),
+            ] {
+                let mut pose=animal;
+                let wheel=&mut pose.family.as_mut().unwrap().shoal.wheel;
+                let run=wheel.run.as_mut().unwrap();
+                assert_eq!(run.impact,Some(Impact::Boots));
+                run.age=age;
+                let focus=spray::mark()+offset;
+                let look=focus.map(f32::fract);
+                views.push((name,0,false,look+eye,look,Some(pulse)));
+                pulses.push(pulse);
+                animals.push(StudyFrame{
+                    edits:vec![],animal:pose,focus,
+                    ground:Overlay{jug,..Default::default()},
+                    hour:if f.night {21.}else{11.}*3600.,
+                });
+            }
+        }
         let (focus, eye) = match i {
             0 => (spray::nozzle() + Vec3::new(0.03,0.,0.31), Vec3::new(1.05,-1.31,0.47)),
             1 => (spray::mark() + Vec3::new(-0.96,0.,0.36), Vec3::new(0.36,-2.96,1.08)),

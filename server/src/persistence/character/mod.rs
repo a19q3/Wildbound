@@ -41,6 +41,7 @@ use tracing::{debug, error, trace, warn};
 /// general, these have many invariants that need to be maintained when they're
 /// called--do not assume it's safe to make these public!
 mod conversions;
+pub(super) mod register;
 
 pub(crate) type EntityId = i64;
 
@@ -404,6 +405,7 @@ pub fn load_character_list(player_uuid_: &str, connection: &Connection) -> Chara
             let location = char_waypoint.map(|w| w.get_pos());
 
             Ok(CharacterItem {
+                keeper: register::stamp(connection, player_uuid_, character_data.character_id)?,
                 character: char,
                 body: char_body,
                 hardcore: hardcore.is_some(),
@@ -415,12 +417,12 @@ pub fn load_character_list(player_uuid_: &str, connection: &Connection) -> Chara
         .collect()
 }
 
-pub fn create_character(
+fn create_character(
     uuid: &str,
     character_alias: &str,
     persisted_components: PersistedComponents,
     transaction: &mut Transaction,
-) -> CharacterCreationResult {
+) -> Result<CharacterId, PersistenceError> {
     check_character_limit(uuid, transaction)?;
 
     let PersistedComponents {
@@ -628,7 +630,7 @@ pub fn create_character(
     }
     drop(stmt);
 
-    load_character_list(uuid, transaction).map(|list| (CharacterId(character_id), list))
+    Ok(CharacterId(character_id))
 }
 
 pub fn edit_character(
@@ -640,27 +642,20 @@ pub fn edit_character(
     character_alias: Option<&str>,
 ) -> CharacterCreationResult {
     let (body,) = editable_components;
-    let mut char_list = load_character_list(uuid, transaction);
-
-    if let Ok(char_list) = &mut char_list
-        && let Some(char) = char_list
-            .iter_mut()
-            .find(|c| c.character.id == Some(character_id))
-        && let (comp::Body::Humanoid(new), comp::Body::Humanoid(old)) = (body, char.body)
-    {
-        let allow_change = match trusted_change {
-            Some(change) => change.expected_old_body == char.body,
-            None => new.species == old.species && new.body_type == old.body_type,
-        };
-        if !allow_change {
-            warn!(
-                "Character edit rejected due to failed validation - Character ID: {} Alias: {:?}",
-                character_id.0, character_alias
-            );
-            return Err(PersistenceError::CharacterDataError);
-        } else {
-            char.body = body;
-        }
+    let list = load_character_list(uuid, transaction)?;
+    let Some(current) = list.iter().find(|c| c.character.id == Some(character_id)) else {
+        return Err(PersistenceError::CharacterDataError);
+    };
+    let allowed = match trusted_change {
+        Some(change) => change.expected_old_body == current.body,
+        None => matches!((body,current.body),
+            (comp::Body::Humanoid(new),comp::Body::Humanoid(old))
+            if new.species == old.species && new.body_type == old.body_type
+                && common::character::register::valid_appearance(new)
+                && (current.keeper.is_none() || new.height_scale == old.height_scale)),
+    };
+    if !allowed {
+        return Err(PersistenceError::CharacterDataError);
     }
 
     let mut stmt = transaction
@@ -682,7 +677,7 @@ pub fn edit_character(
         drop(stmt);
     }
 
-    char_list.map(|list| (character_id, list))
+    load_character_list(uuid, transaction).map(|list| (character_id, list))
 }
 
 /// Permanently deletes a character

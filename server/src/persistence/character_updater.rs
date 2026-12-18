@@ -1,8 +1,11 @@
 use crate::comp;
-use common::{character::CharacterId, event::PermanentChange};
+use common::{
+    character::{CharacterId, register::Application},
+    event::PermanentChange,
+};
 
 use crate::persistence::{
-    ConnectionMode, DatabaseSettings, EditableComponents, PersistedComponents, WildboundConnection,
+    ConnectionMode, DatabaseSettings, EditableComponents, WildboundConnection,
     character_loader::{
         CharacterScreenResponse, CharacterScreenResponseKind, CharacterUpdaterMessage,
     },
@@ -42,8 +45,7 @@ enum CharacterUpdaterAction {
     CreateCharacter {
         entity: Entity,
         player_uuid: String,
-        character_alias: String,
-        persisted_components: PersistedComponents,
+        form: Application,
     },
     EditCharacter {
         entity: Entity,
@@ -151,17 +153,10 @@ impl CharacterUpdater {
                         },
                         CharacterUpdaterAction::CreateCharacter {
                             entity,
-                            character_alias,
+                            form,
                             player_uuid,
-                            persisted_components,
                         } => {
-                            match execute_character_create(
-                                entity,
-                                character_alias,
-                                &player_uuid,
-                                persisted_components,
-                                &mut conn,
-                            ) {
+                            match execute_character_create(entity, form, &player_uuid, &mut conn) {
                                 Ok(response) => {
                                     if let Err(e) = response_tx.send(response) {
                                         error!(?e, "Could not send character creation response");
@@ -292,8 +287,7 @@ impl CharacterUpdater {
         &mut self,
         entity: Entity,
         requesting_player_uuid: String,
-        alias: String,
-        persisted_components: PersistedComponents,
+        form: Application,
     ) {
         if let Err(e) =
             self.update_tx
@@ -302,8 +296,7 @@ impl CharacterUpdater {
                 .send(CharacterUpdaterAction::CreateCharacter {
                     entity,
                     player_uuid: requesting_player_uuid,
-                    character_alias: alias,
-                    persisted_components,
+                    form,
                 })
         {
             error!(?e, "Could not send character creation request");
@@ -458,22 +451,18 @@ fn execute_batch_update(
 
 fn execute_character_create(
     entity: Entity,
-    alias: String,
+    form: Application,
     requesting_player_uuid: &str,
-    persisted_components: PersistedComponents,
     connection: &mut WildboundConnection,
 ) -> Result<CharacterUpdaterMessage, PersistenceError> {
-    let mut transaction = connection.connection.transaction()?;
+    let mut transaction = connection
+        .connection
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
 
     let response = CharacterScreenResponse {
         target_entity: entity,
         response_kind: CharacterScreenResponseKind::CharacterCreation(
-            super::character::create_character(
-                requesting_player_uuid,
-                &alias,
-                persisted_components,
-                &mut transaction,
-            ),
+            super::character::register::issue(requesting_player_uuid, form, &mut transaction),
         ),
     };
 

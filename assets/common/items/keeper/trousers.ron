@@ -1,0 +1,7 @@
+ItemDef(
+    legacy_name: "Keeper trousers",
+    legacy_description: "Issued at the Freeport register.",
+    kind: Armor((kind: Pants, stats: Direct((protection: Some(Normal(2.0)))),)),
+    quality: Low,
+    tags: [],
+)

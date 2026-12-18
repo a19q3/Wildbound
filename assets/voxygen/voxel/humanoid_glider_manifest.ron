@@ -4,6 +4,10 @@
         color: None
     ),
     map: {
+        "common.items.keeper.glider": (
+            vox_spec: ("glider.basic_white", (-25.0, -20.0, 0.0)),
+            color: None
+        ),
         "common.items.glider.cloverleaf": (
             vox_spec: ("glider.cloverleaf", (-19.0, -5.0, 0.0)),
             color: None

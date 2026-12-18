@@ -78,7 +78,8 @@ impl Page<'_> {
                 .into_iter()
                 .enumerate()
             {
-                Rectangle::fill_with([w, w], if i % 3 == 1 { RUST } else { JADE })
+                let dye = if i % 3 == 1 { RUST } else { JADE };
+                Rectangle::fill_with([w, w], dye)
                     .top_left_with_margins_on(root, 207. + dy + y, 524. + i as f64 * 30. + x)
                     .set(ids[5 + i * 4 + j], ui);
             }
@@ -145,6 +146,27 @@ impl Page<'_> {
             } else {
                 "[  ]"
             };
+            let title = if card.stamp.is_some() && stop == client::orun::nell::Stop::Garden {
+                // Two small violet imprints match the signature on the quay.
+                for (index, dy) in [4., -2.].into_iter().enumerate() {
+                    for (toe, (dx, y, w)) in
+                        [(0., 0., 8.), (5., -5., 4.), (9., 0., 4.), (5., 6., 4.)]
+                            .into_iter()
+                            .enumerate()
+                    {
+                        Rectangle::fill_with([w, w], Color::Rgba(0.46, 0.24, 0.61, 1.))
+                            .top_left_with_margins_on(
+                                root,
+                                top + 7. + dy + y,
+                                864. + 26. * index as f64 + dx,
+                            )
+                            .set(ids[60 + index * 4 + toe], ui);
+                    }
+                }
+                label("brush")
+            } else {
+                label(&format!("row-{i}"))
+            };
             text(
                 ui,
                 36 + i * 3,
@@ -153,7 +175,7 @@ impl Page<'_> {
                 448.,
                 19,
                 color,
-                &format!("{tick}    {}", label(&format!("row-{i}"))),
+                &format!("{tick}    {title}"),
             );
             text(
                 ui,
@@ -186,6 +208,35 @@ impl Page<'_> {
         text(ui, 54, 505., 671., 626., 19, RUST, &label(footer));
         if card.answered {
             text(ui, 57, 505., 703., 624., 16, JADE, &label("face"));
+        }
+        if let Some(stamp) = card.stamp
+            && !card.answered
+        {
+            let pin = if let Some(lead) = card.lead {
+                format!(
+                    "{}   /   {}",
+                    label("pin"),
+                    lang.get_msg(&format!("keeper-gift-{}", lead as u8))
+                )
+            } else {
+                label("free")
+            };
+            let origin = lang
+                .get_msg(&format!("keeper-origin-{}", stamp.entry.origin as u8))
+                .into_owned();
+            text(
+                ui,
+                59,
+                505.,
+                706.,
+                624.,
+                16,
+                JADE,
+                &format!("{origin}     ·     {pin}"),
+            );
+            if button(ui, 58, 800., 740., 330., "turn") {
+                out = Some(Event::Mark(Pencil::TurnLead));
+            }
         }
         if !card.heard
             && button(

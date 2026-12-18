@@ -326,6 +326,7 @@ impl Sys {
                 });
             },
             ClientGeneral::RequestCharacterList
+            | ClientGeneral::RegisterKeeper(_)
             | ClientGeneral::CreateCharacter { .. }
             | ClientGeneral::EditCharacter { .. }
             | ClientGeneral::DeleteCharacter(_)

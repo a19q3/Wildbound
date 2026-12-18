@@ -6220,3 +6220,38 @@ impl BodySpec for ship::Body {
         ]
     }
 }
+
+#[test]
+fn freeport_outfits_use_real_human_meshes_and_pocket_icons() {
+    use crate::hud::item_imgs::ItemImagesSpec;
+    use common::character::register::{Keepsake, Origin};
+    let manifests = Body::load_spec().unwrap();
+    let spec = manifests.read();
+    let icons = ItemImagesSpec::load_expect("voxygen.item_image_manifest");
+    let icons = &icons.read().0;
+    let chest = &spec.armor_chest.read().0;
+    let color = &spec.color.read().0;
+    let mut palettes = std::collections::HashSet::new();
+    for origin in Origin::ALL {
+        let id = origin.coat();
+        let asset = &chest.0.map[id].vox_spec.0;
+        assert_eq!(asset.as_str(), id.strip_prefix("common.items.").unwrap());
+        let vox = load_segment(asset);
+        assert!(vox.full_pos_iter().filter(|&p| vox.get(p).unwrap().is_filled()).count() > 100);
+        assert!(icons.contains_key(&ItemKey::Simple(id.into())));
+        let body = Body::random_with(&mut rand::rng(), &Species::Human);
+        let (mesh, _) = chest.mesh_chest(&body, color, Some(id));
+        let colors: std::collections::BTreeSet<_> = mesh.full_pos_iter().filter_map(|p| {
+            let c = mesh.get(p).ok()?.get_color()?;
+            Some([c.r, c.g, c.b])
+        }).collect();
+        assert!(colors.len() >= 4, "{id}");
+        assert!(palettes.insert(colors), "{id}");
+    }
+    for k in [Keepsake::Compass, Keepsake::Whistle, Keepsake::Seed, Keepsake::Book] {
+        let id = k.item();
+        assert!(icons.contains_key(&ItemKey::Simple(id.into())));
+        let icon = load_segment(id.strip_prefix("common.items.").unwrap());
+        assert!(icon.full_pos_iter().any(|p| icon.get(p).unwrap().is_filled()));
+    }
+}

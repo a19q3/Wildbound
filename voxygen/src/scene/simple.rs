@@ -1,38 +1,32 @@
 use crate::{
     Settings,
     render::{
-        AltIndices, Consts, FirstPassDrawer, GlobalModel, Globals, GlobalsBindGroup, Light, Model,
+        Consts, FirstPassDrawer, GlobalModel, Globals, GlobalsBindGroup, Light, Model,
         PointLightMatrix, RainOcclusionLocals, Renderer, Shadow, ShadowLocals, SkyboxVertex,
-        SpriteGlobalsBindGroup, create_skybox_mesh,
-        pipelines::terrain::BoundLocals as BoundTerrainLocals,
+        create_skybox_mesh,
     },
     scene::{
-        CloudsLocals, CullingMode, Lod, PostProcessLocals,
+        CloudsLocals, Lod, PostProcessLocals,
         camera::{self, Camera, CameraMode},
-        figure::{
-            FigureAtlas, FigureModelCache, FigureState, FigureUpdateCommonParameters, with_offs,
-        },
-        terrain::{SpriteRenderContext, SpriteRenderState},
+        dewgullet::quay::Quay,
+        figure::{FigureAtlas, FigureModelCache, FigureState, FigureUpdateCommonParameters},
     },
     window::{Event, PressState},
 };
-use anim::{Animation, character::CharacterSkeleton, ship::ShipSkeleton};
+use anim::{Animation, character::CharacterSkeleton};
 use client::Client;
 use common::{
     comp::{
         humanoid,
         inventory::{Inventory, slot::EquipSlot},
         item::ItemKind,
-        ship,
     },
-    resources::TimeOfDay,
-    slowjob::SlowJobPool,
     terrain::{BlockKind, CoordinateConversions},
     util::Dir,
+    uuid::Uuid,
     vol::{BaseVol, ReadVol},
 };
-use specs::WorldExt;
-use std::sync::Arc;
+
 use vek::*;
 use winit::event::MouseButton;
 
@@ -60,41 +54,35 @@ pub struct Scene {
     lod: Lod,
     map_bounds: Vec2<f32>,
 
-    figure_atlas: FigureAtlas,
-    sprite_render_state: Arc<SpriteRenderState>,
-    sprite_globals: SpriteGlobalsBindGroup,
-
+    stage: Register,
     turning_camera: bool,
+    preview_rear: Option<bool>,
 
     char_pos: Vec3<f32>,
-    char_state: Option<FigureState<CharacterSkeleton>>,
-    char_model_cache: FigureModelCache<CharacterSkeleton>,
-
-    airship_pos: Vec3<f32>,
-    airship_state: Option<FigureState<ShipSkeleton, BoundTerrainLocals>>,
-    airship_model_cache: FigureModelCache<ShipSkeleton>,
 }
 
-pub struct SceneData<'a> {
+pub struct SceneData {
     pub time: f64,
     pub delta_time: f32,
     pub tick: u64,
-    pub slow_job_pool: &'a SlowJobPool,
+    pub receipt: Option<Uuid>,
     pub body: Option<humanoid::Body>,
     pub gamma: f32,
     pub exposure: f32,
     pub ambiance: f32,
-    pub figure_lod_render_distance: f32,
+
     pub mouse_smoothing: bool,
 }
 
+impl SceneData {
+    pub(crate) fn desk_exposure(&self) -> f32 {
+        // The desk and paper receive full skylight in the figure pass.
+        (self.exposure + 1.) * 0.29 - 1.
+    }
+}
+
 impl Scene {
-    pub fn new(
-        renderer: &mut Renderer,
-        client: &mut Client,
-        settings: &Settings,
-        sprite_render_context: SpriteRenderContext,
-    ) -> Self {
+    pub fn new(renderer: &mut Renderer, client: &mut Client, settings: &Settings) -> Self {
         let start_angle = -90.0f32.to_radians();
         let resolution = renderer.resolution().map(|e| e as f32);
 
@@ -105,8 +93,6 @@ impl Scene {
 
         let mut camera = Camera::new(resolution.x / resolution.y, CameraMode::ThirdPerson);
         camera.set_orientation(Vec3::new(start_angle, 0.1, 0.0));
-
-        let figure_atlas = FigureAtlas::new(renderer);
 
         let data = GlobalModel {
             globals: renderer.create_consts(&[Globals::default()]),
@@ -139,26 +125,15 @@ impl Scene {
             },
             map_bounds,
 
-            figure_atlas,
-            sprite_render_state: sprite_render_context.state,
-            sprite_globals: renderer.bind_sprite_globals(
-                &data,
-                lod.get_data(),
-                &sprite_render_context.sprite_verts_buffer,
-            ),
+            stage: Register::new(renderer),
             lod,
             data,
 
             camera,
 
             turning_camera: false,
+            preview_rear: None,
             char_pos,
-            char_state: None,
-            char_model_cache: FigureModelCache::new(),
-
-            airship_pos: char_pos - Vec3::unit_z() * 10.0,
-            airship_state: None,
-            airship_model_cache: FigureModelCache::new(),
         }
     }
 
@@ -202,19 +177,33 @@ impl Scene {
         scene_data: SceneData,
         inventory: Option<&Inventory>,
         client: &Client,
-        is_edit: bool,
+        preview_rear: Option<bool>,
     ) {
-        self.camera.set_distance(if is_edit { 3.5 } else { 6.0 });
-        let cam_height = if let Some(b) = scene_data.body {
-            b.height() * 0.65
-        } else {
-            1.75
-        };
-        self.camera
-            .set_focus_pos(self.char_pos + Vec3::unit_z() * cam_height);
+        self.stage.pose(
+            renderer,
+            self.char_pos,
+            &scene_data,
+            inventory,
+            self.camera.get_orientation().x,
+        );
+        let close = self.stage.quay.closeup(scene_data.time);
+        let rear = preview_rear.unwrap_or(false);
+        // Snap only on a deliberate turn. The player can orbit from either pose.
+        if self.preview_rear != preview_rear {
+            let angle = if rear { 90.0f32 } else { -90.0f32 };
+            self.camera.set_orientation(Vec3::new(
+                angle.to_radians(),
+                if rear { 0.21 } else { 0.1 },
+                0.,
+            ));
+            self.preview_rear = preview_rear;
+        }
+        let (offset, distance) = framing(scene_data.body, rear, close);
+        self.camera.set_distance(distance);
+        self.camera.set_focus_pos(self.char_pos + offset);
         let ori = self.camera.get_tgt_orientation();
         self.camera
-            .set_orientation(Vec3::new(ori.x, ori.y.max(-0.15), ori.z));
+            .set_orientation(Vec3::new(ori.x, ori.y.max(0.04), ori.z));
         self.camera.update(
             scene_data.time,
             /* 1.0 / 60.0 */ scene_data.delta_time,
@@ -231,38 +220,12 @@ impl Scene {
             ..
         } = self.camera.dependents();
 
-        let time_of_day = client.state().ecs().read_resource::<TimeOfDay>();
-
         const VD: f32 = 0.0; // View Distance
         const SHADOW_NEAR: f32 = 0.25;
         const SHADOW_FAR: f32 = 1.0;
 
         self.lod
             .maintain(renderer, client, self.camera.get_focus_pos(), &self.camera);
-
-        let lantern_light = if !is_edit
-            && !time_of_day.day_period().is_light()
-            && let Some(char_state) = &self.char_state
-            && let Some(inv) = inventory
-            && let Some(item) = inv.equipped(EquipSlot::Lantern)
-            && let ItemKind::Lantern(lantern) = &*item.kind()
-        {
-            let pos = char_state.wpos_of(
-                char_state
-                    .computed_skeleton
-                    .lantern
-                    .mul_point(Vec3::new(0.0, 0.0, -5.5)),
-            );
-            let mut light = Light::new(pos, lantern.color(), lantern.strength());
-            if let Some((dir, fov)) = lantern.dir {
-                light =
-                    light.with_dir(char_state.computed_skeleton.lantern.mul_direction(dir), fov);
-            }
-            Some(light)
-        } else {
-            None
-        };
-        renderer.update_consts(&mut self.data.lights, lantern_light.as_slice());
 
         renderer.update_consts(&mut self.data.globals, &[Globals::new(
             view_mat,
@@ -272,19 +235,19 @@ impl Scene {
             VD,
             self.lod.get_data().tgt_detail as f32,
             self.map_bounds,
-            time_of_day.0,
+            11. * 3600.,
             scene_data.time,
             0.0,
             renderer.resolution().as_(),
             renderer.internal_resolution().as_(),
             Vec2::new(SHADOW_NEAR, SHADOW_FAR),
-            lantern_light.is_some() as usize,
+            0,
             0,
             0,
             BlockKind::Air,
             None,
             scene_data.gamma,
-            scene_data.exposure,
+            scene_data.desk_exposure(),
             (Vec3::zero(), -1000.0),
             Vec2::zero(),
             scene_data.ambiance,
@@ -295,12 +258,59 @@ impl Scene {
         )]);
         renderer.update_clouds_locals(CloudsLocals::new(proj_mat_inv, view_mat_inv));
         renderer.update_postprocess_locals(PostProcessLocals::new(proj_mat_inv, view_mat_inv));
+    }
 
+    pub fn global_bind_group(&self) -> &GlobalsBindGroup { &self.globals_bind_group }
+
+    pub fn render<'a>(
+        &'a self,
+        drawer: &mut FirstPassDrawer<'a>,
+        tick: u64,
+        body: Option<humanoid::Body>,
+        inventory: Option<&Inventory>,
+    ) {
+        self.stage.draw(drawer, tick, body, inventory);
+        self.lod.render(drawer, Default::default());
+        drawer.draw_skybox(&self.skybox.model);
+    }
+}
+
+// Both the live register and the Foundry contact sheet use these models.
+pub(crate) fn framing(body: Option<humanoid::Body>, rear: bool, close: f32) -> (Vec3<f32>, f32) {
+    let height = body.map_or(1.05, |b| b.height() * 0.59);
+    let focus = Vec3::new(0., 1.29 * close, height + (1.06 - height) * close);
+    (focus, if rear { 5.8 } else { 3.32 - 1.76 * close })
+}
+
+pub(crate) struct Register {
+    figure_atlas: FigureAtlas,
+    char_state: Option<FigureState<CharacterSkeleton>>,
+    char_model_cache: FigureModelCache<CharacterSkeleton>,
+    quay: Quay,
+}
+
+impl Register {
+    pub(crate) fn new(renderer: &mut Renderer) -> Self {
+        Self {
+            figure_atlas: FigureAtlas::new(renderer),
+            char_state: None,
+            char_model_cache: FigureModelCache::new(),
+            quay: Quay::new(renderer),
+        }
+    }
+
+    pub(crate) fn pose(
+        &mut self,
+        renderer: &mut Renderer,
+        pos: Vec3<f32>,
+        scene_data: &SceneData,
+        inventory: Option<&Inventory>,
+        yaw: f32,
+    ) {
+        self.quay
+            .pose(renderer, pos, scene_data.time, yaw, scene_data.receipt);
         self.char_model_cache
             .clean(&mut self.figure_atlas, scene_data.tick);
-        self.airship_model_cache
-            .clean(&mut self.figure_atlas, scene_data.tick);
-
         let item_info = |equip_slot| {
             inventory
                 .and_then(|inv| inv.equipped(equip_slot))
@@ -343,8 +353,7 @@ impl Scene {
             let char_state = self.char_state.get_or_insert_with(|| {
                 FigureState::new(renderer, CharacterSkeleton::new(false, 0.0, 1.0), body)
             });
-            let params = figure_params(scene_data.delta_time, self.char_pos);
-            char_state.skeleton.holding_lantern = lantern_light.is_some();
+            let params = figure_params(scene_data.delta_time, pos);
             let tgt_skeleton = anim::character::IdleAnimation::update_skeleton(
                 &char_state.skeleton,
                 (
@@ -357,63 +366,22 @@ impl Scene {
                 &mut 0.0,
                 &anim::character::SkeletonAttr::from(&body),
             );
-            // Apply different animations to the character depending occasionally
-            let tgt_skeleton = if !is_edit && (scene_data.time + 113.0) % 80.0 < 10.0 {
-                anim::character::SitAnimation::update_skeleton(
-                    &tgt_skeleton,
-                    (
-                        active_tool_kind,
-                        second_tool_kind,
-                        Dir::forward().to_vec(),
-                        Dir::forward(),
-                        scene_data.time as f32,
-                    ),
+            let tgt_skeleton = anim::character::StandAnimation::update_skeleton(
+                &tgt_skeleton,
+                (
+                    active_tool_kind,
+                    second_tool_kind,
+                    hands,
+                    Dir::forward().to_vec(),
+                    Dir::forward().to_vec(),
+                    Dir::forward(),
                     scene_data.time as f32,
-                    &mut 0.0,
-                    &anim::character::SkeletonAttr::from(&body),
-                )
-            } else if (scene_data.time + 133.0) % 70.0 < 3.0 {
-                use common::{
-                    comp::item::ConsumableKind,
-                    states::{use_item::ItemUseKind, utils::StageSection},
-                };
-                anim::character::ConsumeAnimation::update_skeleton(
-                    &tgt_skeleton,
-                    (
-                        scene_data.time as f32,
-                        Some(StageSection::Action),
-                        Some(ItemUseKind::Consumable(ConsumableKind::Food)),
-                    ),
-                    scene_data.time as f32,
-                    &mut 0.0,
-                    &anim::character::SkeletonAttr::from(&body),
-                )
-            } else if (scene_data.time + 173.0) % 60.0 < 6.0 {
-                anim::character::DanceAnimation::update_skeleton(
-                    &tgt_skeleton,
-                    (active_tool_kind, second_tool_kind, scene_data.time as f32),
-                    scene_data.time as f32,
-                    &mut 0.0,
-                    &anim::character::SkeletonAttr::from(&body),
-                )
-            } else {
-                anim::character::StandAnimation::update_skeleton(
-                    &tgt_skeleton,
-                    (
-                        active_tool_kind,
-                        second_tool_kind,
-                        hands,
-                        Dir::forward().to_vec(),
-                        Dir::forward().to_vec(),
-                        Dir::forward(),
-                        scene_data.time as f32,
-                        Vec3::zero(),
-                    ),
-                    scene_data.time as f32,
-                    &mut 0.0,
-                    &anim::character::SkeletonAttr::from(&body),
-                )
-            };
+                    Vec3::zero(),
+                ),
+                scene_data.time as f32,
+                &mut 0.0,
+                &anim::character::SkeletonAttr::from(&body),
+            );
             let dt_lerp = (scene_data.delta_time * 15.0).min(1.0);
             char_state.skeleton = Lerp::lerp(&char_state.skeleton, &tgt_skeleton, dt_lerp);
             let (model, _) = self.char_model_cache.get_or_create_model(
@@ -440,53 +408,9 @@ impl Scene {
                 body,
             );
         }
-
-        let airship_body = ship::Body::DefaultAirship;
-        let airship_state = self.airship_state.get_or_insert_with(|| {
-            FigureState::new(renderer, ShipSkeleton::default(), airship_body)
-        });
-        let params = figure_params(scene_data.delta_time, self.airship_pos);
-        let tgt_skeleton = anim::ship::IdleAnimation::update_skeleton(
-            &airship_state.skeleton,
-            (
-                None,
-                None,
-                scene_data.time as f32,
-                scene_data.time as f32,
-                (params.ori * Vec3::unit_y()),
-                (params.ori * Vec3::unit_y()),
-            ),
-            scene_data.time as f32,
-            &mut 0.0,
-            &anim::ship::SkeletonAttr::from(&airship_body),
-        );
-        let dt_lerp = (scene_data.delta_time * 15.0).min(1.0);
-        airship_state.skeleton = Lerp::lerp(&airship_state.skeleton, &tgt_skeleton, dt_lerp);
-        let (model, _) = self.airship_model_cache.get_or_create_terrain_model(
-            renderer,
-            &mut self.figure_atlas,
-            airship_body,
-            (),
-            scene_data.tick,
-            scene_data.slow_job_pool,
-            &self.sprite_render_state,
-        );
-        let params = with_offs(params, model);
-        // println!("---> {}", params.offset);
-        airship_state.update(
-            renderer,
-            None,
-            &mut [Default::default(); anim::MAX_BONE_COUNT],
-            &params,
-            1.0,
-            model,
-            airship_body,
-        );
     }
 
-    pub fn global_bind_group(&self) -> &GlobalsBindGroup { &self.globals_bind_group }
-
-    pub fn render<'a>(
+    pub(crate) fn draw<'a>(
         &'a self,
         drawer: &mut FirstPassDrawer<'a>,
         tick: u64,
@@ -515,51 +439,6 @@ impl Scene {
                 );
             }
         }
-
-        let model = &self.airship_model_cache.get_model(
-            &self.figure_atlas,
-            ship::Body::DefaultAirship,
-            Default::default(),
-            tick,
-            CameraMode::default(),
-            None,
-            None,
-        );
-        if let Some((model, airship_state)) = model.zip(self.airship_state.as_ref())
-            && let Some(lod) = model.lod_model(0)
-        {
-            figure_drawer.draw(
-                lod,
-                airship_state.bound(),
-                self.figure_atlas.texture(ModelEntryRef::Terrain(model)),
-            );
-        }
-
-        drop(figure_drawer);
-
-        let mut sprite_drawer = drawer.draw_sprites(
-            &self.sprite_globals,
-            &self.sprite_render_state.sprite_atlas_textures,
-        );
-        if let (Some(sprite_instances), Some(data)) = (
-            self.airship_model_cache
-                .get_sprites(ship::Body::DefaultAirship),
-            self.airship_state.as_ref().map(|s| &s.extra),
-        ) {
-            sprite_drawer.draw(
-                data,
-                &sprite_instances[0],
-                &AltIndices {
-                    deep_end: 0,
-                    underground_end: 0,
-                },
-                CullingMode::None,
-            );
-        }
-        drop(sprite_drawer);
-
-        self.lod.render(drawer, Default::default());
-
-        drawer.draw_skybox(&self.skybox.model);
+        self.quay.draw(&mut figure_drawer);
     }
 }

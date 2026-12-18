@@ -5,6 +5,7 @@ use super::{
     field::{Page, Sign},
     jug, orun, pump,
 };
+use common::character::register::{Keepsake, Stamp};
 use common_net::msg::orun::{spray, voyage::Port, wild};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, fs, io, path::Path};
@@ -13,6 +14,10 @@ use tempfile::NamedTempFile;
 #[derive(Default, Serialize, Deserialize)]
 pub(super) struct Margin {
     names: BTreeMap<Uuid, String>,
+    #[serde(default)]
+    leads: BTreeMap<Uuid, Option<Keepsake>>,
+    #[serde(default)]
+    inspected: std::collections::BTreeSet<Uuid>,
     heard: bool,
     quiet: bool,
     #[serde(skip)]
@@ -54,6 +59,7 @@ pub enum Pencil {
     Name(Uuid, String),
     Heard,
     Quiet(bool),
+    TurnLead,
 }
 
 pub fn fits(name: &str) -> bool {
@@ -81,6 +87,8 @@ pub struct Ink {
 
 pub struct Card<'a> {
     pub lines: [Ink; 6],
+    pub stamp: Option<Stamp>,
+    pub lead: Option<Keepsake>,
     pub next: Option<Stop>,
     pub answered: bool,
     pub heard: bool,
@@ -88,6 +96,50 @@ pub struct Card<'a> {
     pub guest: bool,
     pub runner: Option<(Uuid, &'a str)>,
     pub count: usize,
+}
+
+impl Margin {
+    fn lead(&self, stamp: Stamp) -> Option<Keepsake> {
+        self.leads
+            .get(&stamp.request)
+            .copied()
+            .unwrap_or(Some(stamp.entry.keepsake))
+    }
+
+    fn turn(&mut self, stamp: Stamp) {
+        let next = match self.lead(stamp) {
+            Some(k) => Keepsake::ALL.get(k as usize).copied(),
+            None => Some(Keepsake::ALL[0]),
+        };
+        self.leads.insert(stamp.request, next);
+        self.inspected.remove(&stamp.request);
+    }
+}
+
+// Point only at a bank where the runner would accept a call right now.
+// Following a migrating animal into a dry channel will not earn its trust.
+fn whistle(
+    pulse: pump::Pulse,
+    shoal: wild::Shoal,
+    actor: Uuid,
+    pos: Vec3<f32>,
+) -> Option<Vec3<f32>> {
+    let south = pulse.plate.tilted();
+    (0..wild::COUNT as u8)
+        .filter_map(|slot| {
+            let call = wild::Call {
+                slot,
+                south,
+                gesture: wild::Gesture::Whistle,
+            };
+            let (at, _, false) = pulse.wild(slot)? else {
+                return None;
+            };
+            shoal
+                .allows(call, pulse.colony, pulse.plate, actor)
+                .then_some(at)
+        })
+        .min_by(|a, b| a.distance_squared(pos).total_cmp(&b.distance_squared(pos)))
 }
 
 fn suggest(lines: &[Ink; 6], pulse: pump::Pulse, called: bool, garden: bool) -> Option<Stop> {
@@ -114,6 +166,39 @@ fn suggest(lines: &[Ink; 6], pulse: pump::Pulse, called: bool, garden: bool) -> 
 }
 
 impl Client {
+    // Once the keeper has seen the obstacle, keep pointing at timber on
+    // the walk back. Otherwise crossing the observation radius flips the
+    // bearing back and forth between the tree and the carrier.
+    pub(super) fn inspect_crossing(&mut self) {
+        if self.orun_chart.port != Port::Orun || self.orun_pulse().is_none() {
+            return;
+        }
+        let (Some(stamp), Some(journal)) = (self.keeper_stamp(), self.orun_journal.as_ref()) else {
+            return;
+        };
+        if journal.margin.inspected.contains(&stamp.request) {
+            return;
+        }
+        let target = match journal.margin.lead(stamp) {
+            Some(Keepsake::Hammer) => orun::plank_rim(),
+            Some(Keepsake::Sword) => {
+                let Some(dew) = self.dewgullet().filter(|d| !d.sleeping) else {
+                    return;
+                };
+                dew.pos
+            },
+            _ => return,
+        };
+        if self.position().is_some_and(|p| p.distance(target) <= 4.)
+            && let Some(j) = self.orun_journal.as_mut()
+        {
+            j.margin.inspected.insert(stamp.request);
+            if let Err(e) = j.margin.save(&j.path) {
+                tracing::warn!(?e, "The crossing note will only last this session");
+            }
+        }
+    }
+
     pub fn runner_name(&self, card: &super::WildCard) -> Option<&str> {
         self.nickname(card.individual)
     }
@@ -201,7 +286,7 @@ impl Client {
             },
             delta: self.field_bearing(Page::Pleatwing)?,
         };
-        let lines = [
+        let mut lines = [
             boot,
             arch,
             beds,
@@ -209,6 +294,11 @@ impl Client {
             ink(pulse.notes > 0, "pulse", pump::trough()),
             ink(pulse.sight.is_some(), "roof", pump::ring()),
         ];
+        let stamp = self.keeper_stamp();
+        let lead = stamp.and_then(|s| margin.lead(s));
+        let inspected = stamp.is_some_and(|s| margin.inspected.contains(&s.request));
+        let garden_open = f.grove.visible() && f.grove.courier.is_none_or(|c| c.keeper == actor);
+        let called = invitation.is_some() || wheel.run.is_some();
         let next = if !pulse.irrigated
             && state.jug.carried > 0
             && pulse.stage == pump::Stage::Running
@@ -217,15 +307,50 @@ impl Client {
         {
             Some(Beds)
         } else {
-            suggest(
-                &lines,
-                pulse,
-                invitation.is_some() || wheel.run.is_some(),
-                f.grove.visible() && f.grove.courier.is_none_or(|c| c.keeper == actor),
-            )
+            let normal = suggest(&lines, pulse, called, garden_open);
+            if called || pulse.answered() || pulse.stage != pump::Stage::Running {
+                normal
+            } else {
+                match lead {
+                    Some(Keepsake::Hammer) if !arch.done => {
+                        let rim = orun::plank_rim();
+                        if !inspected && !state.felled && state.logs == 0 {
+                            lines[Arch as usize] = ink(false, "footing", rim);
+                        }
+                        Some(Arch)
+                    },
+                    Some(Keepsake::Book) if !boot.done && pulse.colony.live != 0 => {
+                        lines[Wheel as usize] = ink(false, "track", spray::mark());
+                        Some(Wheel)
+                    },
+                    Some(Keepsake::Compass) if pulse.sight.is_none() && self.orun_is_host => {
+                        Some(Ring)
+                    },
+                    Some(Keepsake::Whistle) if count == 0 => {
+                        if let Some(at) = whistle(pulse, shoal, actor, pos) {
+                            lines[Wheel as usize] = ink(false, "whistle", at);
+                            Some(Wheel)
+                        } else {
+                            normal
+                        }
+                    },
+                    Some(Keepsake::Sword)
+                        if !arch.done && !dew.sleeping && !state.felled && state.logs == 0 =>
+                    {
+                        if !inspected {
+                            lines[Arch as usize] = ink(false, "escort", dew.pos);
+                        }
+                        Some(Arch)
+                    },
+                    Some(Keepsake::Seed) if !garden.done && garden_open => Some(Garden),
+                    _ => normal,
+                }
+            }
         };
         Some(Card {
             lines,
+            stamp,
+            lead,
             next,
             answered: pulse.answered(),
             heard: margin.heard,
@@ -237,7 +362,9 @@ impl Client {
     }
 
     pub fn mark_nell(&mut self, pencil: Pencil) {
+        let stamp = self.keeper_stamp();
         let allowed = match &pencil {
+            Pencil::TurnLead => stamp.is_some() && self.nell(0).is_some_and(|c| !c.answered),
             Pencil::Name(id, name) => {
                 fits(name)
                     && (0..=wild::COUNT).any(|slot| {
@@ -259,6 +386,11 @@ impl Client {
                 },
                 Pencil::Name(id, name) => {
                     j.margin.names.insert(id, name.trim().into());
+                },
+                Pencil::TurnLead => {
+                    if let Some(stamp) = stamp {
+                        j.margin.turn(stamp);
+                    }
                 },
                 Pencil::Heard => j.margin.heard = true,
                 Pencil::Quiet(quiet) => j.margin.quiet = quiet,
@@ -296,6 +428,61 @@ mod tests {
         p.sight = None;
         lines[4].done = true;
         assert_eq!(suggest(&lines, p, false, true), Some(Ring));
+    }
+
+    #[test]
+    fn the_whistle_passes_hidden_moving_and_unreachable_animals() {
+        let actor = Uuid::new_v4();
+        let mut p = pump::Pulse::default();
+        let mut shoal = wild::Shoal::default();
+        let at = pump::bank(0, false);
+        p.colony.live = 15;
+        p.colony.banks = [7, 8];
+        p.colony.moving = 2;
+        assert_eq!(whistle(p, shoal, actor, at), Some(at));
+        shoal.signals[0] = wild::Signal::Hidden(1);
+        assert_eq!(whistle(p, shoal, actor, at), Some(pump::bank(2, false)));
+        shoal.signals[2] = wild::Signal::Hidden(1);
+        assert_eq!(whistle(p, shoal, actor, at), None);
+    }
+
+    #[test]
+    fn each_keeper_has_a_private_changeable_pin_and_a_free_choice() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("orun-home-a.pending");
+        fs::write(
+            path.with_extension("nell.json"),
+            br#"{"names":{},"heard":false,"quiet":false}"#,
+        )
+        .unwrap();
+        let mut m = Margin::load(&path);
+        let stamp = Stamp {
+            request: Uuid::new_v4(),
+            entry: Default::default(),
+            starter: true,
+        };
+        let other = Stamp {
+            request: Uuid::new_v4(),
+            ..stamp
+        };
+        for expected in [
+            Some(Keepsake::Book),
+            Some(Keepsake::Compass),
+            Some(Keepsake::Whistle),
+            Some(Keepsake::Sword),
+            Some(Keepsake::Seed),
+            None,
+            Some(Keepsake::Hammer),
+        ] {
+            assert_eq!(m.lead(stamp), expected);
+            m.inspected.insert(stamp.request);
+            m.turn(stamp);
+            assert!(!m.inspected.contains(&stamp.request));
+            m.save(&path).unwrap();
+            m = Margin::load(&path);
+            assert_eq!(m.lead(other), Some(Keepsake::Book));
+        }
+        assert_eq!(m.lead(stamp), Some(Keepsake::Book));
     }
 
     #[test]

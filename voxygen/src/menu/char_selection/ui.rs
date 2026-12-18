@@ -1,9 +1,8 @@
 use crate::{
     GlobalState,
-    hud::default_water_color,
     render::UiDrawer,
     ui::{
-        self, Graphic, GraphicId,
+        self,
         fonts::IcedFonts as Fonts,
         ice::{
             Element, IcedRenderer, IcedUi as Ui,
@@ -23,28 +22,25 @@ use crate::{
 };
 use client::{Client, ServerInfo};
 use common::{
-    LoadoutBuilder,
-    character::{CharacterId, CharacterItem, MAX_CHARACTERS_PER_PLAYER, MAX_NAME_LENGTH},
-    comp::{self, Inventory, Item, humanoid, inventory::slot::EquipSlot},
-    map::Marker,
-    resources::Time,
-    terrain::TerrainChunkSize,
-    vol::RectVolSize,
+    character::{
+        CharacterId, CharacterItem, MAX_CHARACTERS_PER_PLAYER, MAX_NAME_LENGTH,
+        register::{self, Application, Entry, Keepsake, Origin},
+    },
+    comp::{self, Inventory, humanoid},
+    uuid::Uuid,
 };
 use common_i18n::Content;
-use common_net::msg::world_msg::SiteId;
+
 use i18n::{Localization, LocalizationHandle};
 use rand::{RngExt, rng};
-//ImageFrame, Tooltip,
+
 use crate::settings::Settings;
-//use std::time::Duration;
-//use ui::ice::widget;
+
 use iced::{
-    Align, Button, Checkbox, Color, Column, Container, HorizontalAlignment, Length, Row,
-    Scrollable, Slider, Space, Text, TextInput, button, scrollable, slider, text_input,
+    Align, Button, Color, Column, Container, HorizontalAlignment, Length, Row, Scrollable, Slider,
+    Space, Text, TextInput, button, scrollable, slider, text_input,
 };
-use std::sync::Arc;
-use vek::{Rgba, Vec2};
+use vek::Rgba;
 
 pub const TEXT_COLOR: iced::Color = iced::Color::from_rgb(1.0, 1.0, 1.0);
 pub const DISABLED_TEXT_COLOR: iced::Color = iced::Color::from_rgba(1.0, 1.0, 1.0, 0.2);
@@ -56,16 +52,6 @@ const TOOLTIP_FADE_DUR: std::time::Duration = std::time::Duration::from_millis(3
 const BANNER_ALPHA: u8 = 210;
 // Buttons in the bottom corners
 const SMALL_BUTTON_HEIGHT: u16 = 31;
-
-const STARTER_HAMMER: &str = "common.items.weapons.hammer.starter_hammer";
-const STARTER_BOW: &str = "common.items.weapons.bow.starter";
-const STARTER_AXE: &str = "common.items.weapons.axe.starter_axe";
-const STARTER_STAFF: &str = "common.items.weapons.staff.starter_staff";
-const STARTER_SWORD: &str = "common.items.weapons.sword.starter";
-const STARTER_SWORDS: &str = "common.items.weapons.sword_1h.starter";
-
-// TODO: what does this comment mean?
-// // Use in future MR to make this a starter weapon
 
 // TODO: use for info popup frame/background
 const UI_MAIN: Rgba<u8> = Rgba::new(156, 179, 179, 255); // Greenish Blue
@@ -92,13 +78,6 @@ image_ids_ice! {
 
         name_input: "voxygen.element.ui.generic.textbox",
 
-        // Tool Icons
-        swords: "voxygen.element.weapons.swords",
-        sword: "voxygen.element.weapons.sword",
-        axe: "voxygen.element.weapons.axe",
-        hammer: "voxygen.element.weapons.hammer",
-        bow: "voxygen.element.weapons.bow",
-        staff: "voxygen.element.weapons.staff",
 
         // Hardcore icon
         hardcore: "voxygen.element.ui.map.icons.dif_map_icon",
@@ -111,16 +90,7 @@ image_ids_ice! {
         // Species Icons
         human_m: "voxygen.element.ui.char_select.portraits.human_m",
         human_f: "voxygen.element.ui.char_select.portraits.human_f",
-        orc_m: "voxygen.element.ui.char_select.portraits.orc_m",
-        orc_f: "voxygen.element.ui.char_select.portraits.orc_f",
-        dwarf_m: "voxygen.element.ui.char_select.portraits.dwarf_m",
-        dwarf_f: "voxygen.element.ui.char_select.portraits.dwarf_f",
-        draugr_m: "voxygen.element.ui.char_select.portraits.ud_m",
-        draugr_f: "voxygen.element.ui.char_select.portraits.ud_f",
-        elf_m: "voxygen.element.ui.char_select.portraits.elf_m",
-        elf_f: "voxygen.element.ui.char_select.portraits.elf_f",
-        danari_m: "voxygen.element.ui.char_select.portraits.danari_m",
-        danari_f: "voxygen.element.ui.char_select.portraits.danari_f",
+
         // Icon Borders
         icon_border: "voxygen.element.ui.generic.buttons.border",
         icon_border_mo: "voxygen.element.ui.generic.buttons.border_mo",
@@ -135,8 +105,7 @@ image_ids_ice! {
         tt_edge: "voxygen.element.ui.generic.frames.tooltip.edge",
         tt_corner: "voxygen.element.ui.generic.frames.tooltip.corner",
 
-        // Startzone Selection
-        town_marker: "voxygen.element.ui.char_select.icons.town_marker",
+
     }
 }
 
@@ -144,14 +113,7 @@ pub enum Event {
     Logout,
     Play(CharacterId),
     Spectate,
-    AddCharacter {
-        alias: String,
-        mainhand: Option<String>,
-        offhand: Option<String>,
-        body: comp::Body,
-        hardcore: bool,
-        start_site: Option<SiteId>,
-    },
+    AddCharacter(Application),
     EditCharacter {
         alias: String,
         character_id: CharacterId,
@@ -182,28 +144,24 @@ enum Mode {
         name: String,
         body: humanoid::Body,
         inventory: Box<Inventory>,
-        mainhand: Option<&'static str>,
-        offhand: Option<&'static str>,
+        entry: Entry,
 
         body_type_buttons: [button::State; 2],
-        species_buttons: [button::State; 6],
-        tool_buttons: [button::State; 6],
+        origin_buttons: [button::State; 6],
+        keepsake_buttons: [button::State; 6],
         sliders: Sliders,
-        hardcore_enabled: bool,
+
         left_scroll: scrollable::State,
         right_scroll: scrollable::State,
         name_input: text_input::State,
         back_button: button::State,
         create_button: button::State,
         rand_character_button: button::State,
+        turn_button: button::State,
+        rear: bool,
         rand_name_button: button::State,
-        prev_starting_site_button: button::State,
-        next_starting_site_button: button::State,
-        /// `character_id.is_some()` can be used to determine if we're in edit
-        /// mode as opposed to create mode.
-        // TODO: Something less janky? Express the problem domain better!
+
         character_id: Option<CharacterId>,
-        start_site_idx: Option<usize>,
     },
 }
 
@@ -223,73 +181,47 @@ impl Mode {
         }
     }
 
-    pub fn create(name: String) -> Self {
-        // TODO: Load these from the server (presumably from a .ron) to allow for easier
-        // modification of custom starting weapons
-        let mainhand = Some(STARTER_SWORD);
-        let offhand = None;
-
-        let loadout = LoadoutBuilder::empty()
-            .defaults()
-            .active_mainhand(mainhand.map(Item::new_from_asset_expect))
-            .active_offhand(offhand.map(Item::new_from_asset_expect))
-            .build();
-
-        let inventory = Box::new(Inventory::with_loadout_humanoid(loadout));
-
-        Self::CreateOrEdit {
-            name,
-            body: humanoid::Body::random(),
-            inventory,
-            mainhand,
-            offhand,
-            body_type_buttons: Default::default(),
-            species_buttons: Default::default(),
-            tool_buttons: Default::default(),
-            sliders: Default::default(),
-            hardcore_enabled: false,
-            left_scroll: Default::default(),
-            right_scroll: Default::default(),
-            name_input: Default::default(),
-            back_button: Default::default(),
-            create_button: Default::default(),
-            rand_character_button: Default::default(),
-            rand_name_button: Default::default(),
-            prev_starting_site_button: Default::default(),
-            next_starting_site_button: Default::default(),
-            character_id: None,
-            start_site_idx: None,
-        }
+    fn create(pending: Option<&Application>) -> Self {
+        let (name, body, entry) = if let Some(saved) = pending {
+            (saved.name.clone(), saved.body, saved.entry)
+        } else {
+            let mut body = humanoid::Body::random_with(&mut rng(), &humanoid::Species::Human);
+            body.height_scale = 153;
+            let name = common::npc::get_npc_name(
+                common::npc::NpcKind::Humanoid,
+                common::npc::BodyType::from_body(comp::Body::Humanoid(body)),
+            );
+            (name, body, Entry::default())
+        };
+        Self::form(name, body, Box::new(entry.kit()), entry, None)
     }
 
-    pub fn edit(
+    fn form(
         name: String,
-        character_id: CharacterId,
         body: humanoid::Body,
-        inventory: &Inventory,
+        inventory: Box<Inventory>,
+        entry: Entry,
+        character_id: Option<CharacterId>,
     ) -> Self {
         Self::CreateOrEdit {
             name,
             body,
-            inventory: Box::new(inventory.clone()),
-            mainhand: None,
-            offhand: None,
+            inventory,
+            entry,
+            character_id,
             body_type_buttons: Default::default(),
-            species_buttons: Default::default(),
-            tool_buttons: Default::default(),
+            origin_buttons: Default::default(),
+            keepsake_buttons: Default::default(),
             sliders: Default::default(),
-            hardcore_enabled: false,
             left_scroll: Default::default(),
             right_scroll: Default::default(),
             name_input: Default::default(),
             back_button: Default::default(),
             create_button: Default::default(),
             rand_character_button: Default::default(),
+            turn_button: Default::default(),
+            rear: false,
             rand_name_button: Default::default(),
-            prev_starting_site_button: Default::default(),
-            next_starting_site_button: Default::default(),
-            character_id: Some(character_id),
-            start_site_idx: None,
         }
     }
 }
@@ -316,10 +248,8 @@ struct Controls {
     mode: Mode,
     // Id of the selected character
     selected: Option<CharacterId>,
-    default_name: String,
-    map_img: GraphicId,
-    possible_starting_sites: Vec<Marker>,
-    world_sz: Vec2<u32>,
+    pending: Option<Application>,
+    witnessed: Option<Uuid>,
     has_rules: bool,
 }
 
@@ -338,10 +268,11 @@ enum Message {
     CreateCharacter,
     Name(String),
     BodyType(humanoid::BodyType),
-    Species(humanoid::Species),
-    Tool((Option<&'static str>, Option<&'static str>)),
+    Origin(Origin),
+    Keepsake(Keepsake),
     RandomizeCharacter,
-    HardcoreEnabled(bool),
+    Turn,
+
     RandomizeName,
     CancelDeletion,
     ConfirmDeletion,
@@ -354,9 +285,7 @@ enum Message {
     Accessory(u8),
     Beard(u8),
     HeightScale(u8),
-    StartingSite(usize),
-    PrevStartingSite,
-    NextStartingSite,
+
     // Workaround for widgets that require a message but we don't want them to actually do
     // anything
     DoNothing,
@@ -367,11 +296,9 @@ impl Controls {
         fonts: Fonts,
         imgs: Imgs,
         selected: Option<CharacterId>,
-        default_name: String,
+
         server_info: &ServerInfo,
-        map_img: GraphicId,
-        possible_starting_sites: Vec<Marker>,
-        world_sz: Vec2<u32>,
+
         has_rules: bool,
     ) -> Self {
         let version = format!("Wildbound {}", *common::util::DISPLAY_VERSION);
@@ -390,10 +317,8 @@ impl Controls {
             mouse_detector: Default::default(),
             mode: Mode::select(Some(InfoContent::LoadingCharacters)),
             selected,
-            default_name,
-            map_img,
-            possible_starting_sites,
-            world_sz,
+            pending: None,
+            witnessed: None,
             has_rules,
         }
     }
@@ -473,6 +398,45 @@ impl Controls {
             None
         };
 
+        if warning_container.is_none()
+            && matches!(&self.mode, Mode::Select {
+                info_content: None,
+                ..
+            })
+            && let Some(stamp) = client
+                .character_list()
+                .characters
+                .iter()
+                .find(|c| c.character.id == self.selected)
+                .and_then(|c| c.keeper)
+        {
+            let witnessed = self.witnessed == Some(stamp.request);
+            let line = if witnessed {
+                i18n.get_msg("keeper-witness").into_owned()
+            } else {
+                format!(
+                    "{}    /    {}",
+                    i18n.get_msg(&format!("keeper-origin-{}", stamp.entry.origin as u8)),
+                    i18n.get_msg(&format!("keeper-gift-{}", stamp.entry.keepsake as u8))
+                )
+            };
+            warning_container = Some(
+                Container::new(
+                    Container::new(Text::new(line).size(fonts.cyri.scale(19)).color(
+                        if witnessed {
+                            Color::from_rgb8(224, 189, 255)
+                        } else {
+                            Color::from_rgb8(253, 218, 148)
+                        },
+                    ))
+                    .padding(10)
+                    .width(Length::Fill)
+                    .center_x()
+                    .style(style::container::Style::color(Rgba::new(20, 40, 53, 224))),
+                )
+                .padding(8),
+            );
+        }
         let content = match &mut self.mode {
             Mode::Select {
                 info_content,
@@ -715,13 +679,11 @@ impl Controls {
                         AspectRatioContainer::new({
                             let button = Button::new(
                                 new_character_button,
-                                Container::new(Text::new(
-                                    i18n.get_msg("char_selection-create_new_character"),
-                                ))
-                                .width(Length::Fill)
-                                .height(Length::Fill)
-                                .center_x()
-                                .center_y(),
+                                Container::new(Text::new(i18n.get_msg("keeper-register")))
+                                    .width(Length::Fill)
+                                    .height(Length::Fill)
+                                    .center_x()
+                                    .center_y(),
                             )
                             .style(
                                 style::button::Style::new(imgs.char_selection)
@@ -961,24 +923,23 @@ impl Controls {
                 name,
                 body,
                 inventory: _,
-                mainhand,
-                offhand: _,
+                entry,
                 left_scroll,
                 right_scroll,
                 body_type_buttons,
-                species_buttons,
-                tool_buttons,
+                origin_buttons,
+                keepsake_buttons,
                 sliders,
-                hardcore_enabled,
+
                 name_input,
                 back_button,
                 create_button,
                 rand_character_button,
+                turn_button,
+                rear,
                 rand_name_button,
-                prev_starting_site_button,
-                next_starting_site_button,
+
                 character_id,
-                start_site_idx,
             } => {
                 let unselected_style = style::button::Style::new(imgs.icon_border)
                     .hover_image(imgs.icon_border_mo)
@@ -1003,28 +964,10 @@ impl Controls {
                     )
                     .style(style::container::Style::image(img))
                 };
-                let icon_button_tooltip = |button, selected, msg, img, tooltip_i18n_key| {
-                    icon_button(button, selected, msg, img).with_tooltip(
-                        tooltip_manager,
-                        move || {
-                            let tooltip_text = i18n.get_msg(tooltip_i18n_key);
-                            tooltip::text(&tooltip_text, tooltip_style)
-                        },
-                    )
-                };
-
-                // TODO: tooltips
-                let (tool, species, body_type) = if character_id.is_some() {
-                    (Column::new(), Column::new(), Row::new())
+                let body_type = if character_id.is_some() {
+                    Row::new()
                 } else {
-                    let (body_m_ico, body_f_ico) = match body.species {
-                        humanoid::Species::Human => (imgs.human_m, imgs.human_f),
-                        humanoid::Species::Orc => (imgs.orc_m, imgs.orc_f),
-                        humanoid::Species::Dwarf => (imgs.dwarf_m, imgs.dwarf_f),
-                        humanoid::Species::Elf => (imgs.elf_m, imgs.elf_f),
-                        humanoid::Species::Draugr => (imgs.draugr_m, imgs.draugr_f),
-                        humanoid::Species::Danari => (imgs.danari_m, imgs.danari_f),
-                    };
+                    let (body_m_ico, body_f_ico) = (imgs.human_m, imgs.human_f);
                     let [body_m_button, body_f_button] = body_type_buttons;
                     let body_type = Row::with_children(vec![
                         icon_button(
@@ -1043,161 +986,7 @@ impl Controls {
                         .into(),
                     ])
                     .spacing(1);
-                    let (human_icon, orc_icon, dwarf_icon, elf_icon, draugr_icon, danari_icon) =
-                        match body.body_type {
-                            humanoid::BodyType::Male => (
-                                self.imgs.human_m,
-                                self.imgs.orc_m,
-                                self.imgs.dwarf_m,
-                                self.imgs.elf_m,
-                                self.imgs.draugr_m,
-                                self.imgs.danari_m,
-                            ),
-                            humanoid::BodyType::Female => (
-                                self.imgs.human_f,
-                                self.imgs.orc_f,
-                                self.imgs.dwarf_f,
-                                self.imgs.elf_f,
-                                self.imgs.draugr_f,
-                                self.imgs.danari_f,
-                            ),
-                        };
-                    let [
-                        human_button,
-                        orc_button,
-                        dwarf_button,
-                        elf_button,
-                        draugr_button,
-                        danari_button,
-                    ] = species_buttons;
-                    let species = Column::with_children(vec![
-                        Row::with_children(vec![
-                            icon_button_tooltip(
-                                human_button,
-                                matches!(body.species, humanoid::Species::Human),
-                                Message::Species(humanoid::Species::Human),
-                                human_icon,
-                                "common-species-human",
-                            )
-                            .into(),
-                            icon_button_tooltip(
-                                orc_button,
-                                matches!(body.species, humanoid::Species::Orc),
-                                Message::Species(humanoid::Species::Orc),
-                                orc_icon,
-                                "common-species-orc",
-                            )
-                            .into(),
-                            icon_button_tooltip(
-                                dwarf_button,
-                                matches!(body.species, humanoid::Species::Dwarf),
-                                Message::Species(humanoid::Species::Dwarf),
-                                dwarf_icon,
-                                "common-species-dwarf",
-                            )
-                            .into(),
-                        ])
-                        .spacing(1)
-                        .into(),
-                        Row::with_children(vec![
-                            icon_button_tooltip(
-                                elf_button,
-                                matches!(body.species, humanoid::Species::Elf),
-                                Message::Species(humanoid::Species::Elf),
-                                elf_icon,
-                                "common-species-elf",
-                            )
-                            .into(),
-                            icon_button_tooltip(
-                                draugr_button,
-                                matches!(body.species, humanoid::Species::Draugr),
-                                Message::Species(humanoid::Species::Draugr),
-                                draugr_icon,
-                                "common-species-draugr",
-                            )
-                            .into(),
-                            icon_button_tooltip(
-                                danari_button,
-                                matches!(body.species, humanoid::Species::Danari),
-                                Message::Species(humanoid::Species::Danari),
-                                danari_icon,
-                                "common-species-danari",
-                            )
-                            .into(),
-                        ])
-                        .spacing(1)
-                        .into(),
-                    ])
-                    .spacing(1);
-                    let [
-                        sword_button,
-                        swords_button,
-                        axe_button,
-                        hammer_button,
-                        bow_button,
-                        staff_button,
-                    ] = tool_buttons;
-                    let tool = Column::with_children(vec![
-                        Row::with_children(vec![
-                            icon_button_tooltip(
-                                sword_button,
-                                *mainhand == Some(STARTER_SWORD),
-                                Message::Tool((Some(STARTER_SWORD), None)),
-                                imgs.sword,
-                                "common-weapons-greatsword",
-                            )
-                            .into(),
-                            icon_button_tooltip(
-                                hammer_button,
-                                *mainhand == Some(STARTER_HAMMER),
-                                Message::Tool((Some(STARTER_HAMMER), None)),
-                                imgs.hammer,
-                                "common-weapons-hammer",
-                            )
-                            .into(),
-                            icon_button_tooltip(
-                                axe_button,
-                                *mainhand == Some(STARTER_AXE),
-                                Message::Tool((Some(STARTER_AXE), None)),
-                                imgs.axe,
-                                "common-weapons-axe",
-                            )
-                            .into(),
-                        ])
-                        .spacing(1)
-                        .into(),
-                        Row::with_children(vec![
-                            icon_button_tooltip(
-                                swords_button,
-                                *mainhand == Some(STARTER_SWORDS),
-                                Message::Tool((Some(STARTER_SWORDS), Some(STARTER_SWORDS))),
-                                imgs.swords,
-                                "common-weapons-shortswords",
-                            )
-                            .into(),
-                            icon_button_tooltip(
-                                bow_button,
-                                *mainhand == Some(STARTER_BOW),
-                                Message::Tool((Some(STARTER_BOW), None)),
-                                imgs.bow,
-                                "common-weapons-bow",
-                            )
-                            .into(),
-                            icon_button_tooltip(
-                                staff_button,
-                                *mainhand == Some(STARTER_STAFF),
-                                Message::Tool((Some(STARTER_STAFF), None)),
-                                imgs.staff,
-                                "common-weapons-staff",
-                            )
-                            .into(),
-                        ])
-                        .spacing(1)
-                        .into(),
-                    ])
-                    .spacing(1);
-
-                    (tool, species, body_type)
+                    body_type
                 };
 
                 const SLIDER_TEXT_SIZE: u16 = 20;
@@ -1207,31 +996,6 @@ impl Controls {
                 // Height of interactable area
                 const SLIDER_HEIGHT: u16 = 30;
 
-                fn starter_slider<'a>(
-                    text: String,
-                    size: u16,
-                    state: &'a mut slider::State,
-                    max: u32,
-                    selected_val: u32,
-                    on_change: impl 'static + Fn(u32) -> Message,
-                    imgs: &Imgs,
-                ) -> Element<'a, Message> {
-                    Column::with_children(vec![
-                        Text::new(text).size(size).into(),
-                        Slider::new(state, 0..=max, selected_val, on_change)
-                            .height(SLIDER_HEIGHT)
-                            .style(style::slider::Style::images(
-                                imgs.slider_indicator,
-                                imgs.slider_range,
-                                SLIDER_BAR_PAD,
-                                SLIDER_CURSOR_SIZE,
-                                SLIDER_BAR_HEIGHT,
-                            ))
-                            .into(),
-                    ])
-                    .align_items(Align::Center)
-                    .into()
-                }
                 fn char_slider<'a>(
                     text: String,
                     state: &'a mut slider::State,
@@ -1357,7 +1121,8 @@ impl Controls {
                         Message::Beard,
                         (fonts, imgs),
                     ),
-                    char_slider(
+                    char_slider_greyable(
+                        character_id.is_none(),
                         i18n.get_msg("char_selection-height_scale").into_owned(),
                         &mut sliders.height_scale,
                         255,
@@ -1368,30 +1133,6 @@ impl Controls {
                 ])
                 .max_width(200)
                 .padding(5);
-
-                let hardcore_checkbox = if character_id.is_some() {
-                    Row::new()
-                } else {
-                    Row::with_children(vec![
-                        Checkbox::new(
-                            *hardcore_enabled,
-                            i18n.get_msg("char_selection-hardcore"),
-                            Message::HardcoreEnabled,
-                        )
-                        .size(32)
-                        .spacing(8)
-                        .text_size(24)
-                        .style(style::checkbox::Style::new(
-                            imgs.icon_border,
-                            self.imgs.hardcore,
-                        ))
-                        .with_tooltip(tooltip_manager, move || {
-                            let tooltip_text = i18n.get_msg("char_selection-hardcore_tooltip");
-                            tooltip::text(&tooltip_text, tooltip_style)
-                        })
-                        .into(),
-                    ])
-                };
 
                 const CHAR_DICE_SIZE: u16 = 50;
                 let rand_character = Button::new(
@@ -1409,128 +1150,106 @@ impl Controls {
                     tooltip::text(&tooltip_text, tooltip_style)
                 });
 
+                let turn = Button::new(
+                    turn_button,
+                    Text::new(i18n.get_msg(if *rear { "keeper-front" } else { "keeper-rear" }))
+                        .size(fonts.cyri.scale(17))
+                        .horizontal_alignment(HorizontalAlignment::Center)
+                        .width(Length::Fill),
+                )
+                .width(Length::Units(224))
+                .height(Length::Units(36))
+                .style(button_style)
+                .on_press(Message::Turn);
                 let left_column_content = vec![
+                    turn.into(),
                     body_type.into(),
-                    tool.into(),
-                    species.into(),
                     slider_options.into(),
-                    hardcore_checkbox.into(),
                     rand_character.into(),
                 ];
 
-                let right_column_content = if character_id.is_none() {
-                    let map_sz = Vec2::new(500, 500);
-                    let map_img = Image::new(self.map_img)
-                        .height(Length::Units(map_sz.x))
-                        .width(Length::Units(map_sz.y));
-                    /* .stroke(Stroke {
-                        color: Color::WHITE,
-                        width: 1.0,
-                    }) */
-                    //TODO: Add text-outline here whenever we updated iced to a version supporting
-                    // this
-
-                    let map = if let Some(info) = self
-                        .possible_starting_sites
-                        .get(start_site_idx.unwrap_or_default())
-                    {
-                        let site_name = Text::new(
-                            self.possible_starting_sites[start_site_idx.unwrap_or_default()]
-                                .label
-                                .as_ref()
-                                .map(|name| i18n.get_content(name))
-                                .unwrap_or_else(|| "Unknown".to_string()),
-                        )
-                        .horizontal_alignment(HorizontalAlignment::Left)
-                        .color(Color::from_rgb(131.0, 102.0, 0.0));
-                        let pos_frac = info
-                            .wpos
-                            .map2(self.world_sz * TerrainChunkSize::RECT_SIZE, |e, sz| {
-                                e / sz as f32
-                            });
-                        let point = Vec2::new(pos_frac.x, 1.0 - pos_frac.y)
-                            .map2(map_sz, |e, sz| e * sz as f32 - 12.0);
-                        let marker_img = Image::new(imgs.town_marker)
-                            .height(Length::Units(27))
-                            .width(Length::Units(16));
-                        let marker_content: Column<Message, IcedRenderer> = Column::new()
-                            .spacing(2)
-                            .push(site_name)
-                            .push(marker_img)
-                            .align_items(Align::Center);
-
-                        Overlay::new(
-                            Container::new(marker_content)
-                                .width(Length::Fill)
-                                .height(Length::Fill)
-                                .center_x()
-                                .center_y(),
-                            map_img,
-                        )
-                        .over_position(iced::Point::new(point.x, point.y - 34.0))
-                        .into()
-                    } else {
-                        map_img.into()
+                let mut right_column_content: Vec<Element<'a, Message>> = Vec::new();
+                if character_id.is_none() {
+                    let gold = Color::from_rgb8(255, 210, 133);
+                    let paper = Color::from_rgb8(206, 232, 230);
+                    let note = |s: String, size, color| {
+                        Text::new(s)
+                            .size(fonts.cyri.scale(size))
+                            .color(color)
+                            .width(Length::Fill)
+                            .horizontal_alignment(HorizontalAlignment::Center)
                     };
-
-                    if self.possible_starting_sites.is_empty() {
-                        vec![map]
-                    } else {
-                        let selected = start_site_idx.get_or_insert_with(|| {
-                            rng().random_range(0..self.possible_starting_sites.len())
-                        });
-
-                        let site_slider = starter_slider(
-                            i18n.get_msg("char_selection-starting_site").into_owned(),
-                            30,
-                            &mut sliders.starting_site,
-                            self.possible_starting_sites.len() as u32 - 1,
-                            *selected as u32,
-                            |x| Message::StartingSite(x as usize),
-                            imgs,
-                        );
-                        let site_buttons = Row::with_children(vec![
-                            neat_button(
-                                prev_starting_site_button,
-                                i18n.get_msg("char_selection-starting_site_prev")
-                                    .into_owned(),
-                                FILL_FRAC_ONE,
-                                button_style,
-                                Some(Message::PrevStartingSite),
-                            ),
-                            neat_button(
-                                next_starting_site_button,
-                                i18n.get_msg("char_selection-starting_site_next")
-                                    .into_owned(),
-                                FILL_FRAC_ONE,
-                                button_style,
-                                Some(Message::NextStartingSite),
-                            ),
-                        ])
-                        .max_height(60)
-                        .padding(15)
-                        .into();
-                        // Todo: use this to change the site icon if we use different starting site
-                        // types
-                        /* let site_kind = Text::new(i18n
-                            .get_msg_ctx("char_selection-starting_site_kind", &i18n::fluent_args! {
-                                "kind" => match self.possible_starting_sites[*start_site_idx].kind {
-                                    SiteKind::Town => i18n.get_msg("hud-map-town").into_owned(),
-                                    SiteKind::Castle => i18n.get_msg("hud-map-castle").into_owned(),
-                                    SiteKind::Bridge => i18n.get_msg("hud-map-bridge").into_owned(),
-                                    _ => "Unknown".to_string(),
-                                },
-                            })
-                            .into_owned())
-                        .size(fonts.cyri.scale(SLIDER_TEXT_SIZE))
-                        .into(); */
-
-                        vec![site_slider, map, site_buttons]
+                    let msg = |key: &str| i18n.get_msg(key).into_owned();
+                    right_column_content.push(note(msg("keeper-register"), 27, gold).into());
+                    right_column_content.push(note(msg("keeper-clerk"), 17, paper).into());
+                    for (section, buttons) in [
+                        ("keeper-origin", origin_buttons),
+                        ("keeper-gift", keepsake_buttons),
+                    ] {
+                        right_column_content
+                            .push(Space::new(Length::Shrink, Length::Units(6)).into());
+                        right_column_content.push(note(msg(section), 21, gold).into());
+                        let culture = section == "keeper-origin";
+                        let choice = if culture {
+                            entry.origin as u8
+                        } else {
+                            entry.keepsake as u8
+                        };
+                        for (i, pair) in buttons.chunks_mut(2).enumerate() {
+                            let mut row = Row::new().spacing(5).width(Length::Fill);
+                            for (j, button) in pair.iter_mut().enumerate() {
+                                let k = i * 2 + j;
+                                let selected = choice as usize == k + 1;
+                                let label = msg(&format!("{section}-{}", k + 1));
+                                let action = if culture {
+                                    Message::Origin(Origin::ALL[k])
+                                } else {
+                                    Message::Keepsake(Keepsake::ALL[k])
+                                };
+                                let style = style::button::Style::new(if selected {
+                                    imgs.button_press
+                                } else {
+                                    imgs.button
+                                })
+                                .hover_image(imgs.button_hover)
+                                .press_image(imgs.button_press)
+                                .image_color(if selected {
+                                    Rgba::new(255, 190, 95, 255)
+                                } else {
+                                    Rgba::new(125, 165, 178, 255)
+                                });
+                                row = row.push(
+                                    Button::new(
+                                        button,
+                                        Container::new(note(
+                                            label,
+                                            17,
+                                            if selected { gold } else { TEXT_COLOR },
+                                        ))
+                                        .center_y()
+                                        .width(Length::Fill)
+                                        .height(Length::Fill),
+                                    )
+                                    .width(Length::Fill)
+                                    .height(Length::Units(37))
+                                    .style(style)
+                                    .on_press(action),
+                                );
+                            }
+                            right_column_content.push(row.into());
+                        }
+                        let tag = if culture {
+                            "keeper-history"
+                        } else {
+                            "keeper-lead"
+                        };
+                        right_column_content
+                            .push(note(msg(&format!("{tag}-{choice}")), 17, paper).into());
                     }
-                } else {
-                    // If we're editing an existing character, don't display the world column
-                    Vec::new()
-                };
+                    right_column_content.push(
+                        note(msg("keeper-change"), 15, Color::from_rgb8(204, 190, 239)).into(),
+                    );
+                }
 
                 let column_left = |column_content, scroll| {
                     let column = Container::new(
@@ -1590,24 +1309,19 @@ impl Controls {
                                 scroller: style::scrollable::Scroller::Color(UI_MAIN),
                             }),
                     )
-                    .width(Length::Units(520)) // TODO: see if we can get iced to work with settings below
-                    // .max_width(360)
-                    // .width(Length::Fill)
+                    .width(Length::Units(392))
                     .height(Length::Fill);
                     if character_id.is_none() {
                         Column::with_children(vec![
                             Container::new(column)
-                                .style(style::container::Style::color(Rgba::from_translucent(
-                                    0,
-                                    BANNER_ALPHA,
-                                )))
-                                .width(Length::Units(520))
+                                .style(style::container::Style::color(Rgba::new(17, 40, 51, 237)))
+                                .width(Length::Units(392))
                                 .center_x()
                                 .into(),
                             Image::new(imgs.frame_bottom)
                                 .height(Length::Units(40))
-                                .width(Length::Units(520))
-                                .color(Rgba::from_translucent(0, BANNER_ALPHA))
+                                .width(Length::Units(392))
+                                .color(Rgba::new(17, 40, 51, 237))
                                 .into(),
                         ])
                         .height(Length::Fill)
@@ -1632,7 +1346,7 @@ impl Controls {
                     .height(Length::Fill)
                     .into(),
                     column_right(right_column_content, right_scroll)
-                        .width(Length::Units(520))
+                        .width(Length::Units(392))
                         .into(),
                 ])
                 .padding(10)
@@ -1702,14 +1416,14 @@ impl Controls {
                     i18n.get_msg(if character_id.is_some() {
                         "common-confirm"
                     } else {
-                        "common-create"
+                        "keeper-sign"
                     }),
                     FILL_FRAC_ONE,
                     button_style,
-                    (!name.is_empty()).then_some(confirm_msg),
+                    register::valid_name(name.trim()).then_some(confirm_msg),
                 );
 
-                let create: Element<Message> = if name.is_empty() {
+                let create: Element<Message> = if !register::valid_name(name.trim()) {
                     create
                         .with_tooltip(tooltip_manager, move || {
                             let tooltip_text = i18n.get_msg("char_selection-create_info_name");
@@ -1849,48 +1563,63 @@ impl Controls {
                     && let comp::Body::Humanoid(body) = character.body
                     && let Some(id) = character.character.id
                 {
-                    self.mode = Mode::edit(
+                    self.mode = Mode::form(
                         character.character.alias.clone(),
-                        id,
                         body,
-                        &character.inventory,
+                        Box::new(character.inventory.clone()),
+                        character.keeper.map(|s| s.entry).unwrap_or_default(),
+                        Some(id),
                     );
                 }
             },
             Message::NewCharacter => {
                 if matches!(&self.mode, Mode::Select { .. }) {
-                    self.mode = Mode::create(self.default_name.clone());
+                    self.mode = Mode::create(self.pending.as_ref());
                 }
             },
             Message::CreateCharacter => {
                 if let Mode::CreateOrEdit {
                     name,
                     body,
-                    hardcore_enabled,
-                    mainhand,
-                    offhand,
-                    start_site_idx,
+                    entry,
+                    character_id: None,
                     ..
                 } = &self.mode
                 {
-                    events.push(Event::AddCharacter {
-                        alias: name.clone(),
-                        mainhand: mainhand.map(String::from),
-                        offhand: offhand.map(String::from),
-                        body: comp::Body::Humanoid(*body),
-                        hardcore: *hardcore_enabled,
-                        start_site: self
-                            .possible_starting_sites
-                            .get(start_site_idx.unwrap_or_default())
-                            .and_then(|info| info.site),
-                    });
+                    let mut form = Application {
+                        request: Uuid::new_v4(),
+                        name: name.trim().to_owned(),
+                        body: *body,
+                        entry: *entry,
+                    };
+                    if !form.valid() {
+                        return;
+                    }
+                    if let Some(saved) = &self.pending
+                        && saved.name == form.name
+                        && saved.entry == form.entry
+                        && saved.body == form.body
+                    {
+                        form.request = saved.request;
+                    }
+                    self.witnessed = Some(form.request);
+                    self.pending = Some(form.clone());
+                    events.push(Event::AddCharacter(form));
                     self.mode = Mode::select(Some(InfoContent::CreatingCharacter));
                 }
             },
             Message::ConfirmEdit(character_id) => {
-                if let Mode::CreateOrEdit { name, body, .. } = &self.mode {
+                if let Mode::CreateOrEdit {
+                    name,
+                    body,
+                    character_id: Some(id),
+                    ..
+                } = &self.mode
+                    && *id == character_id
+                    && register::valid_name(name.trim())
+                {
                     events.push(Event::EditCharacter {
-                        alias: name.clone(),
+                        alias: name.trim().to_owned(),
                         character_id,
                         body: comp::Body::Humanoid(*body),
                     });
@@ -1903,46 +1632,50 @@ impl Controls {
                 }
             },
             Message::BodyType(value) => {
-                if let Mode::CreateOrEdit { body, .. } = &mut self.mode {
+                if let Mode::CreateOrEdit {
+                    body,
+                    character_id: None,
+                    ..
+                } = &mut self.mode
+                {
                     body.body_type = value;
                     body.validate();
                 }
             },
-            Message::Species(value) => {
-                if let Mode::CreateOrEdit { body, .. } = &mut self.mode {
-                    body.species = value;
-                    body.validate();
-                }
-            },
-            Message::Tool(value) => {
+            Message::Origin(value) => {
                 if let Mode::CreateOrEdit {
-                    mainhand,
-                    offhand,
+                    entry,
                     inventory,
+                    character_id: None,
                     ..
                 } = &mut self.mode
                 {
-                    *mainhand = value.0;
-                    *offhand = value.1;
-                    inventory.replace_loadout_item(
-                        EquipSlot::ActiveMainhand,
-                        mainhand.map(Item::new_from_asset_expect),
-                        // Voxygen is not authoritative on inventory so we don't care if fake time
-                        // is supplied
-                        Time(0.0),
-                    );
-                    inventory.replace_loadout_item(
-                        EquipSlot::ActiveOffhand,
-                        offhand.map(Item::new_from_asset_expect),
-                        // Voxygen is not authoritative on inventory so we don't care if fake time
-                        // is supplied
-                        Time(0.0),
-                    );
+                    entry.origin = value;
+                    **inventory = entry.kit();
                 }
             },
-            //Todo: Add species and body type to randomization.
+            Message::Keepsake(value) => {
+                if let Mode::CreateOrEdit {
+                    entry,
+                    inventory,
+                    character_id: None,
+                    ..
+                } = &mut self.mode
+                {
+                    entry.keepsake = value;
+                    **inventory = entry.kit();
+                }
+            },
+            Message::Turn => {
+                if let Mode::CreateOrEdit { rear, .. } = &mut self.mode {
+                    *rear = !*rear;
+                }
+            },
             Message::RandomizeCharacter => {
-                if let Mode::CreateOrEdit { body, .. } = &mut self.mode {
+                if let Mode::CreateOrEdit {
+                    body, character_id, ..
+                } = &mut self.mode
+                {
                     let body_type = body.body_type;
                     let species = body.species;
                     let mut rng = rand::rng();
@@ -1953,18 +1686,12 @@ impl Controls {
                     body.skin = rng.random_range(0..species.num_skin_colors());
                     body.eye_color = rng.random_range(0..species.num_eye_colors());
                     body.eyes = rng.random_range(0..species.num_eyes(body_type));
-                    body.height_scale = rng.random();
+                    if character_id.is_none() {
+                        body.height_scale = rng.random();
+                    }
                 }
             },
-            Message::HardcoreEnabled(checked) => {
-                if let Mode::CreateOrEdit {
-                    hardcore_enabled: hardcore_checkbox,
-                    ..
-                } = &mut self.mode
-                {
-                    *hardcore_checkbox = checked;
-                }
-            },
+
             Message::RandomizeName => {
                 if let Mode::CreateOrEdit { name, body, .. } = &mut self.mode {
                     use common::npc;
@@ -2017,37 +1744,14 @@ impl Controls {
                 }
             },
             Message::HeightScale(value) => {
-                if let Mode::CreateOrEdit { body, .. } = &mut self.mode {
+                if let Mode::CreateOrEdit {
+                    body,
+                    character_id: None,
+                    ..
+                } = &mut self.mode
+                {
                     body.height_scale = value;
                     body.validate();
-                }
-            },
-            Message::StartingSite(idx) => {
-                if let Mode::CreateOrEdit { start_site_idx, .. } = &mut self.mode {
-                    *start_site_idx = Some(idx);
-                }
-            },
-            Message::PrevStartingSite => {
-                if let Mode::CreateOrEdit { start_site_idx, .. } = &mut self.mode
-                    && !self.possible_starting_sites.is_empty()
-                {
-                    *start_site_idx = Some(
-                        (start_site_idx.unwrap_or_default() + self.possible_starting_sites.len()
-                            - 1)
-                            % self.possible_starting_sites.len(),
-                    );
-                }
-            },
-            Message::NextStartingSite => {
-                if let Mode::CreateOrEdit { start_site_idx, .. } = &mut self.mode
-                    && !self.possible_starting_sites.is_empty()
-                {
-                    *start_site_idx = Some(
-                        (start_site_idx.unwrap_or_default()
-                            + self.possible_starting_sites.len()
-                            + 1)
-                            % self.possible_starting_sites.len(),
-                    );
                 }
             },
         }
@@ -2099,28 +1803,11 @@ impl CharSelectionUi {
 
         let fonts = Fonts::load(i18n.fonts(), &mut ui).expect("Impossible to load fonts");
 
-        let default_name = client::joyid::profile()
-            .filter(|p| p.status == client::joyid::NameStatus::Named)
-            .map(|p| p.name)
-            .unwrap_or_default();
-
         let controls = Controls::new(
             fonts,
             Imgs::load(&mut ui).expect("Failed to load images"),
             selected_character,
-            default_name,
             client.server_info(),
-            ui.add_graphic(Graphic::Image(
-                Arc::clone(client.world_data().topo_map_image()),
-                Some(default_water_color()),
-            )),
-            client
-                .possible_starting_sites()
-                .iter()
-                .filter_map(|site_id| client.sites().get(site_id))
-                .map(|info| info.marker.clone())
-                .collect(),
-            client.world_data().chunk_size().as_(),
             client.server_description().rules.is_some(),
         );
 
@@ -2188,7 +1875,36 @@ impl CharSelectionUi {
     pub fn maintain(&mut self, global_state: &mut GlobalState, client: &Client) -> Vec<Event> {
         let mut events = Vec::new();
         let i18n = global_state.i18n.read();
-
+        if !client.character_list().loading
+            && matches!(self.controls.mode, Mode::Select {
+                info_content: Some(InfoContent::LoadingCharacters | InfoContent::CreatingCharacter),
+                ..
+            })
+        {
+            self.controls.pending = client.pending_keeper();
+            if let Some(saved) = &self.controls.pending
+                && let Some(id) = client
+                    .character_list()
+                    .characters
+                    .iter()
+                    .find(|c| c.keeper.is_some_and(|s| s.request == saved.request))
+                    .and_then(|c| c.character.id)
+            {
+                self.controls.witnessed = Some(saved.request);
+                self.select_character = Some(id);
+                client.acknowledge_keeper(saved.request);
+                self.controls.pending = None;
+            } else if self.error.is_none()
+                && client.character_list().characters.is_empty()
+                && matches!(self.controls.mode, Mode::Select {
+                    info_content: Some(InfoContent::LoadingCharacters),
+                    ..
+                })
+            {
+                self.controls.mode = Mode::create(self.controls.pending.as_ref());
+                self.enter_pressed = false;
+            }
+        }
         let (mut messages, _) = self.ui.maintain(
             self.controls
                 .view(&global_state.settings, client, &self.error, &i18n),
@@ -2201,6 +1917,10 @@ impl CharSelectionUi {
             self.enter_pressed = false;
             messages.push(match self.controls.mode {
                 Mode::Select { .. } => Message::EnterWorld,
+                Mode::CreateOrEdit {
+                    character_id: Some(id),
+                    ..
+                } => Message::ConfirmEdit(id),
                 Mode::CreateOrEdit { .. } => Message::CreateCharacter,
             });
         }
@@ -2219,7 +1939,29 @@ impl CharSelectionUi {
 
     pub fn render<'a>(&'a self, drawer: &mut UiDrawer<'_, 'a>) { self.ui.render(drawer); }
 
-    pub fn is_edit(&self) -> bool { matches!(&self.controls.mode, Mode::CreateOrEdit { .. }) }
+    pub fn witness(&self, client: &Client) -> Option<Uuid> {
+        if !matches!(self.controls.mode, Mode::Select {
+            info_content: None,
+            ..
+        }) {
+            return None;
+        }
+        client
+            .character_list()
+            .characters
+            .iter()
+            .find(|c| c.character.id == self.controls.selected)?
+            .keeper
+            .map(|s| s.request)
+            .filter(|id| Some(*id) == self.controls.witnessed)
+    }
+
+    pub fn preview(&self) -> Option<bool> {
+        match self.controls.mode {
+            Mode::CreateOrEdit { rear, .. } => Some(rear),
+            Mode::Select { .. } => None,
+        }
+    }
 }
 
 #[derive(Default)]
@@ -2232,5 +1974,4 @@ struct Sliders {
     accessory: slider::State,
     beard: slider::State,
     height_scale: slider::State,
-    starting_site: slider::State,
 }

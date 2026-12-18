@@ -26,6 +26,7 @@ use world::{
 
 mod charts;
 mod gallery;
+mod register;
 
 #[test]
 #[ignore = "requires an X11 Vulkan display and ORUN_SURVEY_DIR"]

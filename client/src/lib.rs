@@ -1102,6 +1102,7 @@ impl Client {
                 let (mut ingame, mut terrain) = (0.0, 0.0);
                 let stream = match msg {
                     ClientGeneral::RequestCharacterList
+                    | ClientGeneral::RegisterKeeper(_)
                     | ClientGeneral::CreateCharacter { .. }
                     | ClientGeneral::EditCharacter { .. }
                     | ClientGeneral::DeleteCharacter(_)
@@ -1219,27 +1220,6 @@ impl Client {
     pub fn load_character_list(&mut self) {
         self.character_list.loading = true;
         self.send_msg(ClientGeneral::RequestCharacterList);
-    }
-
-    /// New character creation
-    pub fn create_character(
-        &mut self,
-        alias: String,
-        mainhand: Option<String>,
-        offhand: Option<String>,
-        body: comp::Body,
-        hardcore: bool,
-        start_site: Option<SiteId>,
-    ) {
-        self.character_list.loading = true;
-        self.send_msg(ClientGeneral::CreateCharacter {
-            alias,
-            mainhand,
-            offhand,
-            body,
-            hardcore,
-            start_site,
-        });
     }
 
     pub fn edit_character(&mut self, alias: String, id: CharacterId, body: comp::Body) {
@@ -3072,6 +3052,7 @@ impl Client {
                 self.character_list.loading = false;
             },
             ServerGeneral::CharacterActionError(error) => {
+                self.character_list.loading = false;
                 warn!("CharacterActionError: {:?}.", error);
                 events.push(Event::CharacterError(error));
             },

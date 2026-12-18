@@ -1,0 +1,7 @@
+ItemDef(
+    legacy_name: "Quay sandals",
+    legacy_description: "Issued at the Freeport register.",
+    kind: Armor((kind: Foot, stats: Direct((protection: Some(Normal(1.0)))),)),
+    quality: Low,
+    tags: [],
+)

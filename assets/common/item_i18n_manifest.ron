@@ -1,5 +1,18 @@
 (
     map: {
+        Simple("common.items.keeper.orun"): "keeper-kit-orun",
+        Simple("common.items.keeper.pelagos"): "keeper-kit-pelagos",
+        Simple("common.items.keeper.mordane"): "keeper-kit-mordane",
+        Simple("common.items.keeper.nivora"): "keeper-kit-nivora",
+        Simple("common.items.keeper.thess"): "keeper-kit-thess",
+        Simple("common.items.keeper.avarn"): "keeper-kit-avarn",
+        Simple("common.items.keeper.book"): "keeper-kit-book",
+        Simple("common.items.keeper.compass"): "keeper-kit-compass",
+        Simple("common.items.keeper.whistle"): "keeper-kit-whistle",
+        Simple("common.items.keeper.seed"): "keeper-kit-seed",
+        Simple("common.items.keeper.trousers"): "keeper-kit-trousers",
+        Simple("common.items.keeper.shoes"): "keeper-kit-shoes",
+        Simple("common.items.keeper.glider"): "keeper-kit-glider",
         Simple(
             "common.items.testing.test_bag_18_slot",
         ): "common-items-testing-test_bag_18_slot",

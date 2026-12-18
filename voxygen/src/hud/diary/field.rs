@@ -12,7 +12,7 @@ pub(in crate::hud) mod catchment;
 mod expedition;
 pub(in crate::hud) mod nell;
 
-pub(super) const WIDGETS: usize = 195;
+pub(super) const WIDGETS: usize = 205;
 const INK: Color = Color::Rgba(0.11, 0.19, 0.19, 1.);
 const JADE: Color = Color::Rgba(0.06, 0.34, 0.30, 1.);
 const RUST: Color = Color::Rgba(0.57, 0.23, 0.11, 1.);

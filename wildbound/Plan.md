@@ -16,6 +16,12 @@ Develop and push on `main`. Spend at least 60% of development effort on gameplay
 | Travel | [Mordane](Orun.md#the-mordane-whistle) caldera, shared ore or vent decision, Tempertoe capture, Global Stable transfers, fired seals for pump repair, Spring Cut tools, Pelagos contact, flooded span, deck, packet, reed screen, twin intake, Shellscript, Saltspoon and shared voyage log | One shared expedition at a time. Either destination can be first. |
 | Presentation | Voxygen, Foundry voxel parts, pose studies, in-world terrain changes and bilingual guidance | Captures use the renderer offline. The first full journal and scalable art workflow still need work. |
 
+## Arrival on Orun
+
+The [Freeport register](Orun.md#freeport-register) links a keeper to one of six starter outfits and a first lead. New keepers can go straight to the copper ring. The witness on the desk and the ink on Nell's slip connect the opening to the south bell. A failed shot now leaves a visible firing lane.
+
+Next, carry the brass key to a public practice bench on established homes. Let a keeper try a nozzle after the shared wheel has already been solved. Follow with the three waxed circles and a personal rubbing, then the repeated knock at the bowl. Keep every shortcut open. A separate art pass can extend the native face, voice and marking sets.
+
 ## Catchment decisions
 
 The first five [Water watch](Orun.md#water-watch) observations link the living seam, passage clearance, colony migration, planting and irrigation. A gardener can bank two recovered beads for dusk while the host decides whether to release a measure in daylight. The room persists the current observation, the last recovery and a separate quiet interval per cause. The director samples measured deficits and leaves all changes to the ordinary game actions.

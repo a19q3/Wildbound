@@ -54,6 +54,7 @@ impl CharacterScreenResponse {
             CharacterScreenResponseKind::CharacterData(box Err(_))
                 | CharacterScreenResponseKind::CharacterList(Err(_))
                 | CharacterScreenResponseKind::CharacterCreation(Err(_))
+                | CharacterScreenResponseKind::CharacterEdit(Err(_))
         )
     }
 }

@@ -1,5 +1,7 @@
 //! Structs representing a playable Character
 
+pub mod register;
+
 use crate::{comp, comp::inventory::Inventory};
 use serde::{Deserialize, Serialize};
 
@@ -28,6 +30,7 @@ pub struct Character {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct CharacterItem<Location> {
     pub character: Character,
+    pub keeper: Option<register::Stamp>,
     pub body: comp::Body,
     pub hardcore: bool,
     pub inventory: Inventory,

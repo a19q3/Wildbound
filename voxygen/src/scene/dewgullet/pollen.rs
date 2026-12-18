@@ -58,7 +58,20 @@ fn wings(
     yaw: f32,
     opening: f32,
 ) {
-    let root = Mat4::<f32>::rotation_z(yaw);
+    pose(r, animal, plot, time, pos, yaw, opening, 1.);
+}
+
+pub(super) fn pose(
+    r: &mut Renderer,
+    animal: &mut Carrier,
+    plot: Plot,
+    time: f32,
+    pos: Vec3<f32>,
+    yaw: f32,
+    opening: f32,
+    scale: f32,
+) {
+    let root = Mat4::<f32>::rotation_z(yaw) * Mat4::scaling_3d(Vec3::broadcast(scale));
     let tr = Mat4::<f32>::translation_3d;
     let mut bones = [hidden(); 16];
     let flying = plot.leg().is_some();

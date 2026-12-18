@@ -23,6 +23,7 @@ use common_net::msg::orun::{
 use vek::*;
 
 pub(crate) mod coast;
+pub(crate) mod quay;
 mod ride;
 pub(crate) use ride::Rides;
 mod builder;
@@ -59,6 +60,7 @@ struct Pose {
     size: f32,
     moving: bool,
     peek: bool,
+    tuck: f32,
 }
 
 pub struct Carrier {
@@ -167,7 +169,7 @@ impl Carrier {
                 sleeping: d.sleeping,
                 size: 1.,
                 moving: d.owner.is_none() || d.working,
-                peek: false,
+                peek: false, tuck: 0.,
             },
             time,
             ear_cue,
@@ -181,7 +183,7 @@ impl Carrier {
         self.last = None;
         self.pose(r, Pose {
             pos, yaw, action: if work { Pour } else { Home },
-            pouch: if work { 2 } else { 0 }, sleeping: false, size: 1., moving: false, peek: false,
+            pouch: if work { 2 } else { 0 }, sleeping: false, size: 1., moving: false, peek: false, tuck: 0.,
         }, 1.85, false);
     }
 
@@ -251,7 +253,7 @@ impl Carrier {
         let head = torso
             * pivot(
                 Vec3::new(0., 0.21, 0.74),
-                Mat4::rotation_z(if angry { 0.26 * (time * 15.).sin() } else { 0. })
+                Mat4::rotation_z(if angry { 0.26 * (time * 15.).sin() } else { 0.36 * d.tuck })
                     * Mat4::rotation_x(nod),
             );
         let mut bones = [Mat4::scaling_3d(Vec3::broadcast(0.00001)); 16];
@@ -290,7 +292,7 @@ impl Carrier {
         bones[8] = torso
             * pivot(
                 Vec3::new(0., -0.55, 0.58),
-                Mat4::rotation_z(0.38 * swing + 0.10 * breathing),
+                Mat4::rotation_z(0.38 * swing + 0.10 * breathing + if angry && ear_cue { 0.84 } else { 0. }),
             );
         // Borrow the native fore/hind phase offsets. World distance already
         // advances the cycle, so no additional elapsed-time floor here.
@@ -319,6 +321,16 @@ impl Carrier {
                 leg.position.z.max(0.) * 0.092
             };
             bones[9 + i] = root * tr(Vec3::new(0., leg.position.y * 0.064, lift));
+        }
+        if d.tuck > 0. {
+            // Pivot at the shoulders. Draw one forefoot in and lay the
+            // other over it before taking the first step home.
+            for (i,side) in [-1.,1.].into_iter().enumerate() {
+                let joint=Vec3::new(side*0.258,0.17,0.47);
+                let cross=Mat4::rotation_y(side*0.52*d.tuck);
+                let lift=if i==0 { -0.17 } else { 0.33 };
+                bones[9+i]=root*pivot(joint,cross*Mat4::rotation_x(lift*d.tuck));
+            }
         }
         if sleepy || time.rem_euclid(4.76) < 0.14 {
             bones[13] = head;
@@ -422,7 +434,7 @@ impl Colony {
                 sleeping: false,
                 size: wild::SIZE[index],
                 moving,
-                peek: false,
+                peek: false, tuck: 0.,
             };
             let animal = member.get_or_insert_with(|| base.instance(renderer));
             animal.pose(
@@ -617,6 +629,8 @@ pub fn family_shadows(f: Family, rides: Rides) -> impl Iterator<Item = (Vec3<f32
 #[derive(Default)]
 pub struct FamilyFigures {
     apron: Option<Carrier>,
+    trace: Option<Carrier>,
+    wet: bool,
     wheel_visible: bool,
     signs: mist::Markers,
     slots: [Option<(Look, Carrier)>; 2 + wild::COUNT],
@@ -636,7 +650,13 @@ impl FamilyFigures {
         self.mask = 0;
         self.wheel_visible = family.is_some() && visible(common_net::msg::orun::spray::mark());
         let Some(f) = family else { self.signs.clear(); return };
-        if self.wheel_visible { spray::draw(&mut self.apron, renderer, f.shoal.wheel); }
+        if self.wheel_visible {
+            spray::draw(&mut self.apron, renderer, f.shoal.wheel);
+            self.wet = spray::wet_line(f.shoal.wheel);
+            if self.wet {
+                self.trace.get_or_insert_with(|| spray::trace(renderer));
+            }
+        }
         self.signs.update(renderer, f, time, &visible);
         let mut adult = mist::pose(f, time);
         if let Some((at, facing)) = observer {
@@ -655,7 +675,7 @@ impl FamilyFigures {
             (y.birth.look, Pose {
                 pos: y.pos, yaw: y.yaw, action, pouch,
                 sleeping: !f.night && !ready && !y.relay.active(), size: 0.76,
-                moving: y.assigned || y.relay.active(), peek: false,
+                moving: y.assigned || y.relay.active(), peek: false, tuck: 0.,
             })
         });
         let runners = f.shoal.roost.into_iter().enumerate().map(|(i,seat)| {
@@ -672,7 +692,7 @@ impl FamilyFigures {
             };
             Some((Look::resolve(0),Pose {
                 pos, yaw, action, pouch:if r.full {2} else {0}, sleeping:false,
-                size:wild::SIZE[r.origin as usize], moving:matches!(action,Haul|Return), peek:false,
+                size:wild::SIZE[r.origin as usize], moving:matches!(action,Haul|Return), peek:false, tuck:0.,
             }))
         });
         for (i, entry) in [Some((Look::resolve(1), adult)), young].into_iter().chain(runners).enumerate() {
@@ -697,5 +717,6 @@ impl FamilyFigures {
         self.slots.iter().enumerate().filter_map(|(i, slot)| {
             if self.mask & (1 << i) != 0 { slot.as_ref().map(|(_, c)| c) } else { None }
         }).chain(self.signs.visible()).chain(self.apron.iter().filter(|_| self.wheel_visible))
+            .chain(self.trace.iter().filter(|_| self.wheel_visible && self.wet))
     }
 }

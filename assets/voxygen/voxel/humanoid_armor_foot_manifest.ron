@@ -8,6 +8,10 @@
             vox_spec: ("armor.misc.foot.dark", (-2.5, -3.5, -2.0)),
             color: None
         ),
+        "common.items.keeper.shoes": (
+            vox_spec: ("armor.misc.foot.cloth_sandal", (-2.5, -3.5, -2.0)),
+            color: None
+        ),
         "common.items.armor.assassin.foot": (
             vox_spec: ("armor.assassin.foot", (-2.5, -3.5, -2.0)),
             color: None

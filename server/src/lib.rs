@@ -792,6 +792,7 @@ impl Server {
                     .map(Content::legacy);
                 CharacterItem {
                     character: c.character,
+                    keeper: c.keeper,
                     body: c.body,
                     hardcore: c.hardcore,
                     inventory: c.inventory,

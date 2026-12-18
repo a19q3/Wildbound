@@ -140,6 +140,10 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
                                 clue, delta: Vec3::new(-189.,134.,0.), done: mode>=19,
                             }),
                             next: (mode<19).then_some(Stop::Wheel),
+                            stamp: (mode!=18).then_some(common::character::register::Stamp{
+                                entry:Default::default(),request:common::uuid::Uuid::nil(),starter:true,
+                            }),
+                            lead: Some(common::character::register::Keepsake::Book),
                             answered: mode>=19, heard:mode==20, quiet:false, guest:mode==18,
                             runner: (mode!=17).then_some((common::uuid::Uuid::nil(),"Pepper")),
                             count: if mode == 18 {3} else {1},
@@ -297,6 +301,7 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
                 };
                 use client::orun::nell::Pencil;
                 assert_eq!(matches!(click(590., 754.), Some(Event::Mark(Pencil::Quiet(true)))), mode < 20);
+                assert_eq!(matches!(click(880.,755.),Some(Event::Mark(Pencil::TurnLead))),mode==17);
                 if mode == 18 {
                     assert!(matches!(click(675., 170.), Some(Event::Paw(1))));
                     assert!(matches!(click(1050., 205.), Some(Event::Mark(Pencil::Name(_, s))) if s == "Pepper"));

@@ -1,0 +1,7 @@
+ItemDef(
+    legacy_name: "Practice glider",
+    legacy_description: "Issued at the Freeport register.",
+    kind: Glider,
+    quality: Low,
+    tags: [],
+)

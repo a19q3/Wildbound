@@ -3,6 +3,7 @@
 //! far from the original target. Only the server can resolve its outcome.
 pub mod field;
 pub mod nell;
+mod register;
 mod invitation;
 mod care;
 mod crew;
@@ -140,7 +141,7 @@ pub(crate) struct Journal {
 }
 
 impl Journal {
-    fn open(root: &Path, profile: &Profile, actor: Uuid, now: Instant) -> io::Result<Self> {
+    fn account_path(root: &Path, profile: &Profile, actor: Uuid) -> io::Result<PathBuf> {
         let campaign = &profile.campaign;
         if campaign.is_empty()
             || campaign.len() > 64
@@ -151,7 +152,11 @@ impl Journal {
         {
             return Err(io::Error::other("Invalid Orun account or campaign"));
         }
-        let path = root.join(format!("orun-{campaign}-{actor}.pending"));
+        Ok(root.join(format!("orun-{campaign}-{actor}.pending")))
+    }
+
+    fn open(root: &Path, profile: &Profile, actor: Uuid, now: Instant) -> io::Result<Self> {
+        let path = Self::account_path(root, profile, actor)?;
         let mut journal = Self {
             book: field::Book::load(&path),
             margin: nell::Margin::load(&path),
@@ -826,6 +831,7 @@ impl Client {
                 },
             }
         }
+        self.inspect_crossing();
         if self.orun_status == OrunStatus::Active
             && self.orun_dew.is_some()
             && let Some(journal) = &mut self.orun_journal

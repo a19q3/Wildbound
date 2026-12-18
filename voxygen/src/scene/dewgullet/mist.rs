@@ -34,6 +34,7 @@ pub(super) fn pose(f: Family, time: f32) -> Pose {
             _ => 2,
         },
         peek: false,
+        tuck: 0.,
         sleeping: !f.night || !l.covered && f.keeper.is_none(),
         size: 0.96,
         moving: matches!(action, Haul | Return),

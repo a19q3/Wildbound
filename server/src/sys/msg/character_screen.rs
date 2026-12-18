@@ -1,10 +1,3 @@
-#[cfg(not(feature = "worldgen"))]
-use crate::test_world::World;
-#[cfg(feature = "worldgen")]
-use common_net::msg::WorldMapMsg;
-#[cfg(feature = "worldgen")]
-use world::{IndexOwned, World};
-
 use crate::{
     EditableSettings,
     automod::AutoMod,
@@ -12,16 +5,13 @@ use crate::{
     client::Client,
     persistence::{character_loader::CharacterLoader, character_updater::CharacterUpdater},
 };
-#[cfg(feature = "worldgen")]
-use common::terrain::TerrainChunkSize;
 use common::{
-    comp::{Admin, AdminRole, ChatType, Content, Player, Presence, Waypoint},
+    comp::{Admin, AdminRole, ChatType, Content, Player, Presence},
     event::{
         ChatEvent, ClientDisconnectEvent, DeleteCharacterEvent, EmitExt, InitializeCharacterEvent,
         InitializeSpectatorEvent,
     },
     event_emitters,
-    resources::Time,
     uid::Uid,
 };
 use common_ecs::{Job, Origin, Phase, System};
@@ -164,95 +154,18 @@ impl Sys {
                         .load_character_list(entity, player.uuid().to_string())
                 }
             },
-            ClientGeneral::CreateCharacter {
-                alias,
-                mainhand,
-                offhand,
-                body,
-                hardcore,
-                #[cfg(feature = "worldgen")]
-                start_site,
-                #[cfg(not(feature = "worldgen"))]
-                    start_site: _,
-            } => {
-                if !common::character::verify_character_name(&alias) {
+            ClientGeneral::CreateCharacter { .. } => {
+                client.send(ServerGeneral::CharacterActionError(
+                    "Use the Freeport register to create a keeper".into(),
+                ))?;
+            },
+            ClientGeneral::RegisterKeeper(form) => {
+                if !form.valid() || data.censor.check(&form.name) {
                     client.send(ServerGeneral::CharacterActionError(
-                        "That name is too long".to_owned(),
+                        "Check the keeper name and appearance".into(),
                     ))?;
-                } else if data.censor.check(&alias) {
-                    debug!(?alias, "denied alias as it contained a banned word");
-                    client.send(ServerGeneral::CharacterActionError(format!(
-                        "Alias '{}' contains a banned word",
-                        alias
-                    )))?;
                 } else if let Some(player) = data.players.get(entity) {
-                    #[cfg(feature = "worldgen")]
-                    let waypoint = start_site.and_then(|site_idx| {
-                        // Don't allow starting here if it's not a possible starting site.
-                        if !data
-                            .world_map_msg
-                            .possible_starting_sites
-                            .contains(&site_idx)
-                        {
-                            return None;
-                        }
-
-                        // TODO: This corresponds to the ID generation logic in
-                        // `world/src/lib.rs`. Really, we should have
-                        // a way to consistently refer to sites, but that's a job for rtsim2
-                        // and the site changes that it will require. Until then, this code is
-                        // very hacky.
-                        data.world
-                            .civs()
-                            .sites
-                            .iter()
-                            .find(|(_, site)| site.site_tmp.map(|i| i.id()) == Some(site_idx))
-                            .map(Some)
-                            .unwrap_or_else(|| {
-                                tracing::error!(
-                                    "Tried to create character with starting site index {}, but \
-                                     such a site does not exist",
-                                    site_idx
-                                );
-                                None
-                            })
-                            .map(|(_, site)| {
-                                let wpos2d = TerrainChunkSize::center_wpos(site.center);
-                                Waypoint::new(
-                                    data.world.find_accessible_pos(
-                                        data.index.as_index_ref(),
-                                        wpos2d,
-                                        false,
-                                    ),
-                                    *data.time,
-                                )
-                            })
-                    });
-                    #[cfg(not(feature = "worldgen"))]
-                    let waypoint = Some(Waypoint::new(
-                        data.world.get_center().with_z(10).as_(),
-                        *data.time,
-                    ));
-                    if let Err(error) = character_creator::create_character(
-                        entity,
-                        player.uuid().to_string(),
-                        alias,
-                        mainhand.clone(),
-                        offhand.clone(),
-                        body,
-                        hardcore,
-                        character_updater,
-                        waypoint,
-                    ) {
-                        debug!(
-                            ?error,
-                            ?mainhand,
-                            ?offhand,
-                            ?body,
-                            "Denied creating character because of invalid input."
-                        );
-                        client.send(ServerGeneral::CharacterActionError(error.to_string()))?;
-                    }
+                    character_updater.create_character(entity, player.uuid().to_string(), form);
                 }
             },
             ClientGeneral::EditCharacter { id, alias, body } => {
@@ -323,13 +236,6 @@ pub struct ReadData<'a> {
     editable_settings: ReadExpect<'a, EditableSettings>,
     censor: ReadExpect<'a, Arc<censor::Censor>>,
     automod: ReadExpect<'a, AutoMod>,
-    time: ReadExpect<'a, Time>,
-    world: ReadExpect<'a, Arc<World>>,
-
-    #[cfg(feature = "worldgen")]
-    index: ReadExpect<'a, IndexOwned>,
-    #[cfg(feature = "worldgen")]
-    world_map_msg: ReadExpect<'a, WorldMapMsg>,
 }
 
 /// This system will handle new messages from clients

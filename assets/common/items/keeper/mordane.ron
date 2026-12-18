@@ -1,0 +1,7 @@
+ItemDef(
+    legacy_name: "Furnace apron",
+    legacy_description: "Issued at the Freeport register.",
+    kind: Armor((kind: Chest, stats: Direct((protection: Some(Normal(3.0)))),)),
+    quality: Low,
+    tags: [],
+)

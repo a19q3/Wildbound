@@ -28,6 +28,30 @@
             vox_spec: ("armor.misc.chest.grayscale", (-7.0, -3.5, 2.0)),
             color: Some((29, 26, 33))
         ),
+        "common.items.keeper.orun": (
+            vox_spec: ("keeper.orun", (-7.0, -5.5, 2.0)),
+            color: None
+        ),
+        "common.items.keeper.pelagos": (
+            vox_spec: ("keeper.pelagos", (-7.0, -5.5, 2.0)),
+            color: None
+        ),
+        "common.items.keeper.mordane": (
+            vox_spec: ("keeper.mordane", (-7.0, -5.5, 2.0)),
+            color: None
+        ),
+        "common.items.keeper.nivora": (
+            vox_spec: ("keeper.nivora", (-7.0, -5.5, 2.0)),
+            color: None
+        ),
+        "common.items.keeper.thess": (
+            vox_spec: ("keeper.thess", (-7.0, -5.5, 2.0)),
+            color: None
+        ),
+        "common.items.keeper.avarn": (
+            vox_spec: ("keeper.avarn", (-7.0, -5.5, 2.0)),
+            color: None
+        ),
         "common.items.armor.ferocious.chest": (
             vox_spec: ("armor.ferocious.chest", (-7.0, -3.5, 2.0)),
             color: None

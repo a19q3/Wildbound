@@ -129,6 +129,7 @@ pub enum ClientGeneral {
     OrunPump(super::orun::pump::Operate),
     OrunDew(super::orun::dew::Talk),
     OrunVoyage(super::orun::voyage::Request),
+    RegisterKeeper(common::character::register::Application),
 }
 
 impl ClientMsg {
@@ -146,6 +147,7 @@ impl ClientMsg {
                     && match g {
                         ClientGeneral::RequestCharacterList
                         | ClientGeneral::CreateCharacter { .. }
+                        | ClientGeneral::RegisterKeeper(_)
                         | ClientGeneral::EditCharacter { .. }
                         | ClientGeneral::DeleteCharacter(_) => {
                             presence.is_none()

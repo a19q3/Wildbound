@@ -66,6 +66,21 @@ def paint(x, y, z):
             yield bone, color
 
 
+def splash_line(x,y,z):
+    # Wet pads on both sides of the brass inlay. Three toe marks and a
+    # short spray of droplets point the same way as the jet.
+    if z>.05:
+        return
+    for n,(u,v) in enumerate(((-.80,.09),(-.49,-.10),(-.21,.07),(.13,-.09),(.52,.11),(.82,-.06))):
+        a,b=(x-u)*1.48,(y-v)*(-1 if n%2 else 1)
+        if ((a+.02)/.135)**2+(b/.108)**2<1:
+            yield 0,"deep" if b<-.05 else "water" if a<.05 else "teal"
+        elif (a-.15)**2+(b-.011)**2<.055**2 or (a-.107)**2+(abs(b)-.097)**2<.043**2:
+            yield 0,"teal"
+        elif (a+.146)**2+(b-.146)**2<.035**2 or (a+.081)**2+(b-.21)**2<.024**2:
+            yield 0,"glint"
+
+
 if __name__ == "__main__":
     path = Path(__file__).resolve().parents[2]/"assets/voxygen/voxel/orun/spray.vox"
     data = encode(48, paint, DYES, 16)
@@ -75,3 +90,10 @@ if __name__ == "__main__":
     else:
         path.write_bytes(data)
     print("spray", len(data), "bytes")
+    line=encode(48,splash_line,dict(deep="134355",water="14657d",teal="2698ab",glint="62d0dc"),1)
+    path=path.with_name("splash_line.vox")
+    if "--check" in sys.argv:
+        if line!=path.read_bytes():
+            sys.exit("Rebake the splash line")
+    else:
+        path.write_bytes(line)

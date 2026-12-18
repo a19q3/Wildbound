@@ -1,0 +1,7 @@
+ItemDef(
+    legacy_name: "Unlabelled seeds",
+    legacy_description: "Issued at the Freeport register.",
+    kind: Ingredient(descriptor: ""),
+    quality: Low,
+    tags: [],
+)

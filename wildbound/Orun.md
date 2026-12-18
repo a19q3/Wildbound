@@ -6,6 +6,31 @@ The spring outlet at D has a head of 42 metres. Its lined channel descends to th
 
 A publication check samples the inside of each channel cell and the faces on either side of it. At a drop the upper and lower water cells must touch. The gauge reports the number of wet voxels, which measures covered volume separately from discharge per round. The probe compares an in-place switch in each direction with regeneration from the same overlay.
 
+## Freeport register
+
+After JoyID sign-in, an empty roster opens at the harbour desk. Existing characters stay on the roster. Choose **Freeport Register** to add another keeper. Accept the suggested face and name or adjust them. Drag the view to rotate the mirror. **Back view in daylight** shows the coat at walking distance.
+
+The six origins share the human rig, movement rules, equipment stats and economic rights. Pick a coat and a keepsake independently. The clerk suggests Orun and a field book. The first lead is a bearing on Nell's slip. Press **P** and choose **Change first lead** to cycle through all six or return to Nell's suggestions. Each keeper remembers a separate pin. A change of pin leaves the issued equipment alone.
+
+| Keepsake | Where to look |
+| --- | --- |
+| Copper hammer | Look at the high lip at Broken Arch. The slip remembers the visit when you walk back for wood. |
+| Field book | Follow the marks on the pump apron and try [the wet boot](#the-wet-boot). |
+| Salted compass | Sight the moving coast from the [survey ring](#a-second-heartbeat). Only the host can take the reading. |
+| Worn whistle | Approach the nearest [runner that can answer](#call-a-ledge-runner) on the wet bank. |
+| Guard's blade | Walk with the water carrier and watch where it spills. |
+| Loose seeds | Visit the [south bell](#the-south-bell) when a wild pollinator is present. |
+
+The hammer and short sword start in hand. The other four keepsakes go in a pocket. The whistle, field book, compass and seed packet serve as mementos. Their leads use the same existing interactions available to any keeper. The blade points to the carrier and its unsafe climb. There is no separate escort combat mission. A live jet, invitation, full jug or bowl experiment can take precedence over the initial lead.
+
+Choose **Sign register**. The server writes the character, inventory and receipt in a single transaction. On confirmation a Pleatwing crosses the page. Its violet tracks reappear on Nell's filter brush entry. Enter the world to start by the copper ring. You can leave the desk while the witness is still moving.
+
+The character name is separate from the optional JoyID account handle. The register performs no payment, mint or custody operation. The SQLite character store scopes a receipt to a player and a request. A second submission of the same application returns the original keeper while a conflicting request fails. Deleting a keeper retires its receipt. Only the first keeper for a player in that store gets cheese and a minor potion. Earlier characters count as already provisioned. A cosmetic edit preserves the registered origin, body type, height and inventory. Old bodies remain playable with no invented origin.
+
+The desktop keeps an unanswered application next to the private campaign journal as `.keeper.pending`. After reconnect, it selects an already committed keeper from the roster or offers the pending form again. This local retry aid cannot restore a missing character database. Back up the SQLite store with the rest of the home.
+
+Run `./wildbound/play register` to check the Foundry assets and draw six front and rear views plus two signature frames under `target/orun-evidence/orun/register`. These are offline Voxygen renders of the live desk and model code. They omit the menu overlay and login.
+
 ## Nell's repairs
 
 At the pump house, open **P** (Diary) to read the slip from Nell. The six prints under Pump No. 1 belong to the ledge family. Her note suggests a route and gives live bearings to all six stops. The smaller slip follows your current lead. You can put it away, use a species pin instead, or open **Nell** at the foot of Field notes to bring it back. A water alert takes priority during ordinary work.
@@ -19,7 +44,7 @@ At the pump house, open **P** (Diary) to read the slip from Nell. The six prints
 
 The first occupied roost for each keeper also has a travelling pose. Walk away after the runner settles. It hops onto the left pack strap, taking its light with it at night. It hops back before you enter the send radius. A wheel call, a water trip or a missing keeper pose takes priority. The seat is a visual attachment to a streamed keeper on Orun. Its work position, water supply, custody and transfer rules still come from the room.
 
-Only local annotations, slip visibility and the completed playback flag live in the adjacent `.nell.json` file. Losing that file leaves the shared observations intact.
+Only local annotations, keeper pins, first inspections, slip visibility and the completed playback flag live in the adjacent `.nell.json` file. Losing that file leaves the shared observations intact.
 
 ## Field notes
 
@@ -143,7 +168,7 @@ The first two runs keep the crossing loaded. The first resolves every carrier ti
 
 The Spring Cut silt ridge loads from the room joint. Builds `2d40154dbd` through `29fc6958cf` included the ridge overlay code in the terrain digest. Protocol 25 clients and servers on current main read both version 6 save identifiers, including pending actions. A restored room keeps its recorded identifier for existing voyages. Peers still compare the exact advertised package and protocol on login.
 
-Room protocol 42 retains the verification plan introduced in version 13. The server sends it on entry and after ledger recovery. For the version 6 map it covers 59 sets of cells in 19 chunks and takes 9,082 bytes before transport compression. Each settlement snapshot selects the expected SHA-256 digest for each set. These chunks use lossless terrain encoding so the client can check paint as well as collision. All changes still arrive through native block or chunk messages.
+Room protocol 43 retains the verification plan introduced in version 13. The server sends it on entry and after ledger recovery. For the version 6 map it covers 59 sets of cells in 19 chunks and takes 9,082 bytes before transport compression. Each settlement snapshot selects the expected SHA-256 digest for each set. These chunks use lossless terrain encoding so the client can check paint as well as collision. All changes still arrive through native block or chunk messages.
 
 A free edit adds a separate record for a four-cell-high band of its chunk. The latest material at each changed coordinate, including empty air, is checked against the native terrain. The room restores these cells after generation and terrain persistence, and advances visible revisions after loaded collision agrees. The campaign ledger stores signed soil and timber changes with each operation. Opening an older version 6 save starts with zero soil and no free edits.
 
@@ -257,6 +282,8 @@ Look one pace south of the starting point for a copper ring between reeds and a 
 2. Move north or south onto either blue tile. Hold there until the shot, 4.5 seconds after the call. Keep the line clear of other players. A jump or running back to the doorway will miss the catch. Wet boots cost no cargo. Let a startled runner settle or try another one.
 3. On a clean shot the little wheel turns backwards. Follow the arrow northeast to Broken Arch or follow the caller's runner home. On arrival it welcomes a hand for seven seconds. Step close and use **Interact**. Any keeper can take the offer. Pin Dewgullet on page 001 to follow it. After the offer, the bearing can point up the ridge to the broken step. The night tracks still take priority when you are comparing them.
 4. The reversed wheel reveals a reed screen for the whole room. Once your own runner has gathered a drop at dusk, **Sneak + Interact** on the ring aims it at the herbs. Sidestep again. A miss spends that runner's drop. A hit waters one row. If a jug or another worker has claimed the last row by impact, a clean shot keeps the water in the pouch. You can always use the regular delivery from the roost instead.
+
+When the shot hits boots or misses the wheel, the runner looks down and crosses its forefeet. Wet marks show the firing lane until the next call. The marks have no collision and consume no water. The two recovery views in the ledge gallery advance the pose of the recorded obstructed shot.
 
 The wild spray spins the wheel without adding water to the farm. If no wild runners remain, a keeper can spend one owned drop to uncover the screen. Only its keeper can call a roost animal. A runner on this trip cannot take a second order or refill at dusk. The new wheel state defaults to idle in older terrain version 6 campaigns.
 
@@ -639,7 +666,7 @@ The voyage log records the tide, time and observer. A clean jaw means a crew has
 
 At A, fit the fixed cistern at (117, 402) and divert Spring Cut. When the screen catches the second measure at night, a white crust builds on the copper inlet. It stays there even if both rows drink the water. During the day, leave the spring diverted and check that the pump is working. When the cistern is empty, the host can press **Interact** to scrape the screen. The fresh flow supplies one measure. Leave it for dusk or use **Interact** to water a row now. **Sneak + Interact** still packs an empty liner. Crust does not stack. Another night catch can restore it. The jug stays untouched.
 
-Room protocol 42 keeps the landing of an expedition already at sea. The skimmer appears on newly accepted voyages. Existing home terrain and reed screens remain usable.
+Room protocol 43 keeps the landing of an expedition already at sea. The skimmer appears on newly accepted voyages. Existing home terrain and reed screens remain usable.
 
 ## Return at high water
 

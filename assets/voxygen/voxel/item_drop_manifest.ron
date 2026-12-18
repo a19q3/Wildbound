@@ -1,5 +1,18 @@
 //  specifier
 ({
+    Simple("common.items.keeper.orun"): "voxel.keeper.orun",
+    Simple("common.items.keeper.pelagos"): "voxel.keeper.pelagos",
+    Simple("common.items.keeper.mordane"): "voxel.keeper.mordane",
+    Simple("common.items.keeper.nivora"): "voxel.keeper.nivora",
+    Simple("common.items.keeper.thess"): "voxel.keeper.thess",
+    Simple("common.items.keeper.avarn"): "voxel.keeper.avarn",
+    Simple("common.items.keeper.book"): "voxel.keeper.book",
+    Simple("common.items.keeper.compass"): "voxel.keeper.compass",
+    Simple("common.items.keeper.whistle"): "voxel.keeper.whistle",
+    Simple("common.items.keeper.seed"): "voxel.keeper.seed",
+    Simple("common.items.keeper.trousers"): "voxel.armor.misc.pants.worker_brown",
+    Simple("common.items.keeper.shoes"): "voxel.armor.misc.foot.cloth_sandal",
+    Simple("common.items.keeper.glider"): "voxel.glider.basic_white",
     // Bows
     ModularWeapon(("common.items.modular.weapon.primary.bow.bow", "common.items.log.wood", Two)): "voxel.weapon.bow.bow.wood",
     ModularWeapon(("common.items.modular.weapon.primary.bow.composite", "common.items.log.wood", Two)): "voxel.weapon.bow.composite.wood",

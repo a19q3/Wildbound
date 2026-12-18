@@ -267,6 +267,58 @@
         "voxel.weapon.bow.warbow.eldwood",
         (0.0, 0.0, 0.0), (90.0, 90.0, 0.0), 1.0,
     ),
+    Simple("common.items.keeper.orun"): VoxTrans(
+        "voxel.keeper.orun",
+        (0.0, 0.0, 0.0), (-120.0, 210.0,15.0), 1.0,
+    ),
+    Simple("common.items.keeper.pelagos"): VoxTrans(
+        "voxel.keeper.pelagos",
+        (0.0, 0.0, 0.0), (-120.0, 210.0,15.0), 1.0,
+    ),
+    Simple("common.items.keeper.mordane"): VoxTrans(
+        "voxel.keeper.mordane",
+        (0.0, 0.0, 0.0), (-120.0, 210.0,15.0), 1.0,
+    ),
+    Simple("common.items.keeper.nivora"): VoxTrans(
+        "voxel.keeper.nivora",
+        (0.0, 0.0, 0.0), (-120.0, 210.0,15.0), 1.0,
+    ),
+    Simple("common.items.keeper.thess"): VoxTrans(
+        "voxel.keeper.thess",
+        (0.0, 0.0, 0.0), (-120.0, 210.0,15.0), 1.0,
+    ),
+    Simple("common.items.keeper.avarn"): VoxTrans(
+        "voxel.keeper.avarn",
+        (0.0, 0.0, 0.0), (-120.0, 210.0,15.0), 1.0,
+    ),
+    Simple("common.items.keeper.book"): VoxTrans(
+        "voxel.keeper.book",
+        (0.0, 0.0, 0.0), (-120.0, 210.0,15.0), 1.0,
+    ),
+    Simple("common.items.keeper.compass"): VoxTrans(
+        "voxel.keeper.compass",
+        (0.0, 0.0, 0.0), (-120.0, 210.0,15.0), 1.0,
+    ),
+    Simple("common.items.keeper.whistle"): VoxTrans(
+        "voxel.keeper.whistle",
+        (0.0, 0.0, 0.0), (-120.0, 210.0,15.0), 1.0,
+    ),
+    Simple("common.items.keeper.seed"): VoxTrans(
+        "voxel.keeper.seed",
+        (0.0, 0.0, 0.0), (-120.0, 210.0,15.0), 1.0,
+    ),
+    Simple("common.items.keeper.trousers"): VoxTrans(
+        "voxel.armor.misc.pants.worker_brown",
+        (0.0, 0.0, 0.0), (-120.0, 210.0,15.0), 1.0,
+    ),
+    Simple("common.items.keeper.shoes"): VoxTrans(
+        "voxel.armor.misc.foot.cloth_sandal",
+        (0.0, 0.0, 0.0), (-120.0, 210.0,15.0), 1.0,
+    ),
+    Simple("common.items.keeper.glider"): VoxTrans(
+        "voxel.glider.basic_white",
+        (0.0, 0.0, 0.0), (-120.0, 210.0,15.0), 1.0,
+    ),
     Simple("common.items.weapons.bow.sagitta"): VoxTrans(
         "voxel.weapon.bow.sagitta",
         (0.0, 0.0, 0.0), (90.0, 90.0, 0.0), 1.0,
