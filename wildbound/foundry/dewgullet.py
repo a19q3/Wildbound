@@ -118,7 +118,8 @@ if __name__ == "__main__":
     DEST.mkdir(exist_ok=True)
     for grid in (32,48):
         path=DEST/f"dewgullet{grid}.vox"
-        content=encode(grid, paint, PAINT, 15)
+        # Preserve the original carrier digest stored with existing homes.
+        content=encode(grid, paint, PAINT, 15, palette_start=16)
         if "--check" in sys.argv:
             if content != path.read_bytes(): raise SystemExit(f"Stale model {path}")
         else: path.write_bytes(content)

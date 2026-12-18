@@ -1,7 +1,7 @@
 //! A single living joint on the sill of the Spring Cut wash pocket.
 //! A cycle is three room beats. Only a committed change of exposure
 //! counts as a strike. Neither a camera nor an unrelated dig can hurt it.
-use common::orun::sill;
+use common::orun::sill::{self, Bank, Seal, Siphon, Task};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy, Serialize, Deserialize)]
@@ -25,6 +25,8 @@ pub struct Seam {
     dwell: u8,
     pub recovered: bool,
     pub events: i64,
+    #[serde(default)]
+    pub bank: Bank,
 }
 
 impl Seam {
@@ -48,6 +50,7 @@ impl Seam {
             dwell: 0,
             recovered: false,
             events: 0,
+            bank: Bank::default(),
         }
     }
 
@@ -65,6 +68,9 @@ impl Seam {
             && self.irritation <= 9
             && self.dwell <= 2
             && self.events >= 0
+            && (!self.bank.ridge || self.bank.seal == Seal::Bare)
+            && !matches!(self.bank.seal, Seal::Wet(0 | 5..))
+            && (self.bank.siphon == Siphon::Empty || (exposed && rinsed))
     }
 
     pub fn edit(&mut self, revision: i64, exposed: bool, rinsed: bool, load: u8) {
@@ -79,6 +85,12 @@ impl Seam {
         self.revision = revision;
         self.exposed = exposed;
         self.rinsed = rinsed;
+        if !exposed || !rinsed {
+            self.bank.siphon = Siphon::Empty;
+        }
+        if rinsed && self.bank.seal == Seal::Drying {
+            self.bank.seal = Seal::Bare;
+        }
         self.load = load;
         self.last_warning = self.last_warning.max(self.irritation);
         self.events += 1;
@@ -94,14 +106,64 @@ impl Seam {
         self.events += 1;
     }
 
-    fn pulse(&mut self, present: bool) {
+    pub fn tended(
+        mut self,
+        revision: i64,
+        event: i64,
+        task: Task,
+        jug: common::orun::jug::Jug,
+    ) -> Option<Self> {
+        if !self.exposed || revision <= self.revision || event != self.events {
+            return None;
+        }
+        let flow = self.bank.wash(sill::Wash::split(
+            self.rinsed,
+            self.mineral,
+            self.flex,
+            self.load,
+        ));
+        if self.bank.task(self.rinsed, self.mineral, flow, jug) != Some(task) {
+            return None;
+        }
+        match task {
+            Task::Prime => self.bank.siphon = Siphon::Filling,
+            Task::Rake => {
+                self.mineral -= 2;
+                self.bank.ridge = true;
+            },
+            Task::Press | Task::Haul => {
+                self.bank.ridge = false;
+                self.bank.seal = Seal::Wet(4);
+            },
+        }
+        self.revision = revision;
+        self.events += 1;
+        Some(self)
+    }
+
+    fn pulse(&mut self, present: bool, returned: u8) {
+        let before = self.bank;
+        if self.bank.siphon == Siphon::Filling {
+            self.bank.siphon = Siphon::Running;
+        }
+        self.bank.seal = match self.bank.seal {
+            Seal::Wet(_) if !self.rinsed && present => Seal::Drying,
+            Seal::Drying if !self.rinsed && present => Seal::Set,
+            Seal::Wet(1) if self.rinsed => Seal::Bare,
+            Seal::Wet(n) if self.rinsed => Seal::Wet(n - 1),
+            other => other,
+        };
+        if self.bank != before {
+            self.events += 1;
+        }
         let strained = self.load > sill::LIMIT;
         if self.rinsed {
             // Even a blocked vent gets surface wash. Internal circulation
             // resumes as the deposit thins. Load has to be relieved first.
-            self.mineral = self.mineral.saturating_sub(2);
+            // Recovered vent water does useful work only while the joint leaks.
+            self.mineral = self.mineral.saturating_sub(2 + returned);
             if self.mineral == 0 && !strained {
-                self.irritation = self.irritation.saturating_sub(1);
+                self.irritation = self.irritation.saturating_sub(1 + returned);
             }
         } else if present && self.exposed {
             self.mineral = (self.mineral + 1).min(6);
@@ -124,7 +186,8 @@ impl Seam {
         }
     }
 
-    /// Grace and bounded absence can only heal. Do not advance the bowl,
+    /// Flow continues during bounded absence, including wet clay erosion.
+    /// Never add irritation or dry crust. Do not advance the bowl,
     /// colony, or the active clock. Carry incomplete wash cycles over.
     pub fn rinse_away(&mut self, elapsed_ms: u32) {
         self.away_cycles = 0;
@@ -142,8 +205,9 @@ impl Seam {
     fn run(&mut self, mut count: u64, present: bool) {
         while count > 0 {
             let old = *self;
-            let flow = sill::Wash::split(old.rinsed, old.mineral, old.flex, old.load);
-            self.pulse(present);
+            let raw = sill::Wash::split(old.rinsed, old.mineral, old.flex, old.load);
+            let flow = old.bank.wash(raw);
+            self.pulse(present, raw.vent - flow.vent);
             let n = if *self == old { count } else { 1 };
             if old.rinsed {
                 self.supplied += u64::from(sill::FEED) * n;
@@ -221,5 +285,63 @@ mod tests {
             }
         }
         assert_eq!((c.mineral, c.irritation, c.events), (0, 0, 5));
+    }
+}
+
+#[cfg(test)]
+mod bank_tests {
+    use super::*;
+    use common::orun::jug::Jug;
+
+    #[test]
+    fn returned_flow_relaxes_the_joint_earlier_without_extra_supply() {
+        let mut plain = Seam::new(0, 0, false, true, 2);
+        plain.edit(1, true, false, 2);
+        plain.advance(4);
+        plain.edit(2, true, true, 2);
+        let mut repaired = plain;
+        repaired.bank.seal = Seal::Set;
+        repaired = repaired
+            .tended(3, repaired.events, Task::Prime, Jug::default())
+            .unwrap();
+        repaired.advance(10);
+        plain.advance(10);
+        assert!(repaired.recovered && !plain.recovered);
+        assert_eq!(repaired.supplied, plain.supplied);
+        assert!(repaired.vented < plain.vented);
+        assert_eq!(repaired.supplied, repaired.rinsed_units + repaired.vented);
+    }
+
+    #[test]
+    fn water_and_mud_are_spent_even_when_the_patch_washes_off() {
+        let mut s = Seam::new(0, 0, true, false, 2);
+        s.advance(2);
+        let empty = Jug::default();
+        let dry = sill::Wash::default();
+        let task = |s: Seam, jug| s.bank.task(s.rinsed, s.mineral, dry, jug);
+        assert_eq!(task(s, empty), Some(Task::Rake));
+        assert_eq!(s.tended(1, s.events + 1, Task::Rake, empty), None);
+        s = s.tended(1, s.events, Task::Rake, empty).unwrap();
+        assert_eq!(s.tended(2, s.events, Task::Rake, empty), None);
+        assert_eq!(task(s, empty), None);
+        let full = Jug {
+            carried: 2,
+            ..empty
+        };
+        assert_eq!(task(s, full), Some(Task::Haul));
+        assert_eq!(s.tended(2, s.events, Task::Haul, empty), None);
+        s = s.tended(2, s.events, Task::Haul, full).unwrap();
+        s.advance(3);
+        s.edit(3, true, true, 2);
+        assert_eq!(s.bank, Bank::default());
+        s.edit(4, true, false, 2);
+        s.advance(5);
+        s = s.tended(5, s.events, Task::Rake, empty).unwrap();
+        s.edit(6, true, true, 2);
+        s = s.tended(7, s.events, Task::Press, empty).unwrap();
+        s.advance(9);
+        assert_eq!(s.bank, Bank::default());
+        assert_eq!(s.supplied, 12);
+        assert_eq!(s.supplied, s.rinsed_units + s.vented);
     }
 }

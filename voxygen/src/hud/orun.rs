@@ -20,6 +20,7 @@ pub(super) fn label(feedback: Feedback) -> &'static str {
 
 fn outcome(result: Outcome, replay: bool) -> &'static str {
     match result {
+        Outcome::SillTended => "orun-bank-tended",
         Outcome::SillCleared => "orun-sill-cleared",
         Outcome::TankBuilt => "orun-tank-built",
         Outcome::TankLifted => "orun-tank-lifted",
@@ -300,11 +301,18 @@ pub(super) fn spring_card(
     ui: &mut UiCell<'_>, ids: &super::Ids, fonts: &super::Fonts, i18n: &i18n::Localization,
     joint: client::orun::pump::Joint,
 ) {
+    use common::orun::sill::Seal;
     let wash = joint.wash();
+    let cycles = match joint.bank.seal {
+        Seal::Wet(n) if joint.rinsed => i32::from(n),
+        Seal::Wet(_) => 2,
+        Seal::Drying => 1,
+        _ => 0,
+    };
     let args = i18n::fluent_args! {
         "crust" => i32::from(joint.mineral), "pain" => i32::from(joint.irritation),
         "load" => i32::from(joint.load), "peak" => i32::from(joint.last_warning),
-        "wash" => i32::from(wash.through), "vent" => i32::from(wash.vent),
+        "wash" => i32::from(wash.through), "vent" => i32::from(wash.vent), "cycles" => cycles,
     };
     let ink = Color::Rgba(0.98, 0.91, 0.76, 1.);
     let signal = if joint.flex || joint.load > common::orun::sill::LIMIT {
@@ -327,8 +335,17 @@ pub(super) fn spring_card(
 }
 
 fn spring_hint(sill: client::orun::pump::Joint) -> &'static str {
+    use common::orun::sill::{Seal, Siphon};
     match sill {
         s if s.load > common::orun::sill::LIMIT => "orun-sill-rib",
+        s if s.exposed && matches!(s.bank.seal, Seal::Wet(_) | Seal::Drying) =>
+            if s.rinsed { "orun-bank-drain" } else { "orun-bank-dry" },
+        s if s.exposed && s.bank.ridge && s.rinsed => "orun-bank-ready",
+        s if s.exposed && s.bank.ridge => "orun-bank-ridge",
+        s if s.bank.siphon != Siphon::Empty => "orun-bank-flow",
+        s if s.exposed && s.bank.seal == Seal::Bare && !s.rinsed && s.mineral >= 2 => "orun-bank-silt",
+        s if s.exposed && s.rinsed && s.wash().vent > 0 => "orun-bank-vent",
+        s if s.exposed && !s.rinsed && s.bank.seal == Seal::Set => "orun-bank-set",
         s if s.exposed && s.mineral >= 4 => "orun-sill-plug",
         s if s.flex && !s.rinsed => "orun-sill-warning",
         s if s.flex => "orun-sill-ease",

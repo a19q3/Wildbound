@@ -6,7 +6,7 @@ The fork starts at [Veloren’s GitHub mirror](https://github.com/veloren/velore
 
 ## Verify the native base
 
-In a full checkout, fetch GitLab's history and run the ancestry and content gate from the root. The output includes every LFS content digest. The verifier compares both pinned Git snapshots, including SHA-256 and byte length for every LFS object. Use a separate archive of the reference revision to verify the materialized files as well. The current product tree omits retired assets.
+For an optional audit of upstream provenance, fetch GitLab's history in a full checkout and run the comparison from the root. The output includes every LFS content digest. The verifier compares both pinned Git snapshots, including SHA-256 and byte length for every LFS object. Use a separate archive of the reference revision to verify the materialized files as well. The current product tree omits retired assets.
 
 ```sh
 git fetch https://gitlab.com/veloren/veloren.git master

@@ -46,3 +46,71 @@ impl Wash {
         }
     }
 }
+
+/// The east landing has room for one two-unit ridge. The same material
+/// can be pressed into the joint. Water comes from the wash or the jug.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Task {
+    Prime,
+    Rake,
+    Press,
+    Haul,
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Seal {
+    #[default]
+    Bare,
+    Wet(u8),
+    Drying,
+    Set,
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Siphon {
+    #[default]
+    Empty,
+    Filling,
+    Running,
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Bank {
+    pub ridge: bool,
+    pub seal: Seal,
+    pub siphon: Siphon,
+}
+
+impl Bank {
+    pub fn task(self, wet: bool, crust: u8, wash: Wash, jug: super::jug::Jug) -> Option<Task> {
+        if self.seal == Seal::Bare {
+            if self.ridge {
+                if wet {
+                    return Some(Task::Press);
+                }
+                // Use the jug's single return-flow slot. The two crop
+                // units are always recoverable from a fresh draw.
+                if jug.carried > 0 && jug.spilled == 0 {
+                    return Some(Task::Haul);
+                }
+            } else if !wet && crust >= 2 {
+                return Some(Task::Rake);
+            }
+        }
+        (wet && wash.vent > 0
+            && self.siphon == Siphon::Empty
+            && matches!(self.seal, Seal::Bare | Seal::Set))
+        .then_some(Task::Prime)
+    }
+
+    pub fn wash(self, mut flow: Wash) -> Wash {
+        // The fixed intake empties below the lip. Prime from a vented
+        // unit for one cycle before routing one unit past the choke.
+        let saved = u8::from(self.siphon == Siphon::Running) + u8::from(self.seal == Seal::Set);
+        let returned = flow.vent.min(saved);
+        flow.through += returned;
+        flow.vent -= returned;
+        flow
+    }
+}

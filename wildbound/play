@@ -121,6 +121,12 @@ page = Path("wildbound/routes.html").read_text()
 print(out / "index.html")
 REPORT
     ;;
+ channel)
+    export ORUN_WASH_DIR="$PWD/target/orun-evidence/orun/wash" WGPU_BACKEND=vulkan
+    mkdir -p "$ORUN_WASH_DIR"
+    cargo test --locked -p wildbound-voxygen --no-default-features --features simd,singleplayer,shaderc-from-source \
+      --lib scene::lod::survey::gallery::photograph_channel -- --exact --ignored --nocapture
+    python3 -B wildbound/foundry/channel.py --board "$ORUN_WASH_DIR" ;;
  wash)
     : "${ORUN_TEST_DATABASE:?Use a disposable local database named wildbound_test...}"
     unset ORUN_DATABASE ORUN_HOST_ID ORUN_GUEST_IDS ORUN_TEST_DROP_GUEST
@@ -360,5 +366,5 @@ RON
       printf '(graphics: (terrain_view_distance: 5, entity_view_distance: 5))\n' >"$cfg"
     fi
     exec "$bin/wildbound" --server 127.0.0.1:24114 ;;
- *) echo 'Usage: wildbound/play {build|probe|walk|relief|inlet|family|gallery|plate|dew|nursery|ecology|colony|spore|spore-chain|spore-growth|spore-growth-recover|spore-growth-registry [--joyid] [--dispute] [--resale[=1..4]]|spore-registry|spore-film|spore-growth-film [--joyid]|spore-recover|station|orders|station-orders|habitat [seed]|watershed [seed]|startup|crossing|work|chalk|recovery|jobs|voyage|delta|away|replay|routes|tank|wash|crew|account|home|solo|server|serve-home|settle-home|host|visitor}' >&2; exit 2 ;;
+ *) echo 'Usage: wildbound/play {build|probe|walk|relief|inlet|family|gallery|plate|dew|nursery|ecology|colony|spore|spore-chain|spore-growth|spore-growth-recover|spore-growth-registry [--joyid] [--dispute] [--resale[=1..4]]|spore-registry|spore-film|spore-growth-film [--joyid]|spore-recover|station|orders|station-orders|habitat [seed]|watershed [seed]|startup|crossing|work|chalk|recovery|jobs|voyage|delta|away|replay|routes|tank|channel|wash|crew|account|home|solo|server|serve-home|settle-home|host|visitor}' >&2; exit 2 ;;
 esac

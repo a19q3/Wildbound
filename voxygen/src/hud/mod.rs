@@ -1816,7 +1816,16 @@ impl Hud {
                     ) {
                         None
                     } else if self.brush_sill {
-                        Some(if client.orun_is_host { "orun-sill-brush" } else { "orun-gallery-host" })
+                        use common::orun::sill::Task;
+                        Some(if !client.orun_is_host { "orun-gallery-host" } else {
+                            match client.sill_task() {
+                                Some(Task::Prime) => "orun-bank-prime",
+                                Some(Task::Rake) => "orun-bank-rake",
+                                Some(Task::Press) => "orun-bank-press",
+                                Some(Task::Haul) => "orun-bank-haul",
+                                None => "orun-sill-brush",
+                            }
+                        })
                     } else if let Some(edit) = self.gallery_target {
                         Some(if !client.orun_is_host {
                             "orun-gallery-host"

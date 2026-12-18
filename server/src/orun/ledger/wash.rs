@@ -50,6 +50,7 @@ pub(super) fn read(raw: Option<&str>, ms: i64, s: Snapshot) -> Result<Seam> {
 
 pub(super) fn view(c: Seam) -> Joint {
     Joint {
+        bank: c.bank,
         supplied: c.supplied,
         rinsed_units: c.rinsed_units,
         vented: c.vented,

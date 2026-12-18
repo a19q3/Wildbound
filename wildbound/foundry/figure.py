@@ -3,8 +3,11 @@ from struct import pack
 from arch import chunk
 
 
-def encode(grid, paint, colors, count):
-    paint_ids = {key: i+16 for i,key in enumerate(colors)}
+def encode(grid, paint, colors, count, *, palette_start=22):
+    # DotVox maps the byte to a zero-based palette slot. Voxygen reserves
+    # 16 for hollow cells and 17..21 for material substitutions.
+    assert 0 <= palette_start and palette_start + len(colors) <= 255
+    paint_ids = {key: i+palette_start for i,key in enumerate(colors)}
     palette = bytearray(1024)
     for key,i in paint_ids.items():
         palette[i*4:i*4+4] = bytes.fromhex(colors[key]+"ff")

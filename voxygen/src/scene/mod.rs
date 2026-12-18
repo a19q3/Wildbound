@@ -131,6 +131,7 @@ pub struct Scene {
     colony: dewgullet::Colony,
     family: dewgullet::FamilyFigures,
     builder: dewgullet::Builder,
+    channel_figures: dewgullet::ChannelFigures,
     tether_mgr: TetherMgr,
     pub sfx_mgr: SfxMgr,
     pub music_mgr: MusicMgr,
@@ -383,6 +384,7 @@ impl Scene {
             colony: Default::default(),
             family: Default::default(),
             builder: Default::default(),
+            channel_figures: Default::default(),
             tether_mgr: TetherMgr::new(renderer),
             sfx_mgr: SfxMgr::default(),
             music_mgr: MusicMgr::new(&calendar),
@@ -972,6 +974,11 @@ impl Scene {
             }
         }
         if let Some(pulse) = scene_data.client.orun_pulse() {
+            for p in dewgullet::ChannelFigures::landing() {
+                if p.distance(viewpoint_pos) < SHADOW_MAX_DIST {
+                    shadows.push(Shadow::new(p, 0.82));
+                }
+            }
             for slot in 0..6 {
                 if let Some((pos, _, _)) = pulse.wild(slot)
                     && pos.distance(viewpoint_pos) < SHADOW_MAX_DIST
@@ -1138,6 +1145,12 @@ impl Scene {
                 && scene_data.state.get_block(y.feet - Vec3::unit_z()).is_some()
         });
         self.builder.update(renderer, yard, scene_data.state.get_time() as f32);
+        let bank = scene_data.client.orun_pulse().filter(|_| {
+            let ledge = dewgullet::ChannelFigures::landing()[1];
+            scene_data.client.orun.is_some() && ledge.distance(self.camera.get_focus_pos()) <= 64.
+                && scene_data.state.get_block(ledge.map(|v| v.floor() as i32) - Vec3::unit_z()).is_some()
+        });
+        self.channel_figures.update(renderer, bank.map(|p|p.joint), scene_data.state.get_time() as f32);
         self.family.update(renderer, scene_data.client.dewgullet().and_then(|d| d.family),
             scene_data.state.get_time() as f32, |p| {
                 p.distance(self.camera.get_focus_pos()) <= 125.
@@ -1632,7 +1645,7 @@ impl Scene {
                     if self.dew_visible && let Some(dew) = &self.dew {
                         dew.shadow(&mut shadow_pass.draw_figure_shadows());
                     }
-                    for animal in self.colony.visible().chain(self.family.visible()).chain(self.builder.visible()) {
+                    for animal in self.colony.visible().chain(self.family.visible()).chain(self.builder.visible()).chain(self.channel_figures.visible()) {
                         animal.shadow(&mut shadow_pass.draw_figure_shadows());
                     }
                     // Render figure directed shadows.
@@ -1688,7 +1701,7 @@ impl Scene {
             if self.dew_visible && let Some(dew) = &self.dew {
                 dew.draw(&mut first_pass.draw_figures());
             }
-            for animal in self.colony.visible().chain(self.family.visible()).chain(self.builder.visible()) {
+            for animal in self.colony.visible().chain(self.family.visible()).chain(self.builder.visible()).chain(self.channel_figures.visible()) {
                 animal.draw(&mut first_pass.draw_figures());
             }
             self.figure_mgr.render(

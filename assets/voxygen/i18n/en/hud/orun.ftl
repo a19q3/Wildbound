@@ -476,3 +476,17 @@ orun-fp-work = Irrigated the herb beds
 orun-fp-transfer = Buyer became the beneficiary
 orun-fp-rest = Restored stamina
 orun-fp-details = Order details
+
+orun-bank-tended = Your companion tended the channel.
+orun-bank-rake = [{ $key }] Rillcomb · rake two layers into a ridge
+orun-bank-press = [{ $key }] Claypalm · patch with wet silt, then divert the spring
+orun-bank-haul = [{ $key }] Claypalm · use one jug measure to wet the patch
+orun-bank-prime = [{ $key }] Spoutail · prime a siphon from the leaking stream
+orun-bank-drain = Divert now. Cycles to washout · { $cycles }
+orun-bank-dry = Keep dry. Cycles to set · { $cycles }
+orun-bank-ridge = Bring a jug or restore flow for Claypalm.
+orun-bank-ready = Sneak at the lip to press the wet clay.
+orun-bank-silt = Sneak to rake. Brushing discards the silt.
+orun-bank-vent = Sneak at the lip to prime Spoutail’s siphon.
+orun-bank-flow = Spoutail needs a wet intake to keep siphoning.
+orun-bank-set = Clay set. Restore the spring to rinse.

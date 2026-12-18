@@ -23,7 +23,9 @@ use common_net::msg::orun::{
 use vek::*;
 
 mod builder;
+mod channel;
 pub use builder::Builder;
+pub use channel::ChannelFigures;
 
 struct Pose {
     pos: Vec3<f32>,

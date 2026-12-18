@@ -197,6 +197,19 @@ The room saves the readings with the gallery and pump. A pre-existing excavation
 
 Run `./wildbound/play wash` with the disposable `ORUN_TEST_DATABASE` and an X11 Vulkan display. Open `target/orun-evidence/orun/wash/index.html`. Four automated clients observe A through D on a scripted room clock. One run keeps the room loaded. The other unloads both banks and restarts after 18 seconds of dry exposure. Compare the ten checkpoints and fixed Voxygen views. With the crust brushed away, relaxation takes 27 seconds of renewed flow. The separate six-schedule simulation includes the same dry interval without brushing, which takes 33 seconds of renewed flow.
 
+## Channel companions at Spring Cut
+
+Three wild helpers live on the east landing at D. Expose the joint as above. Stand in the passage at east 344, south 246 and aim at the chalk floor just inside the opening to the north. **Interact** brushes by hand. **Sneak + Interact** calls the helper shown in the prompt. The host directs the work. Other keepers see the same repair and flow.
+
+1. Divert the spring at the board. Wait for two dry cycles. Call Rillcomb to rake two layers of crust into a single ridge. Brushing instead discards the loose material.
+2. Choose a water source for Claypalm. Restore the spring, return to the lip, press the wet ridge and divert again before the fourth wet cycle ends. Alternatively bring an unspilled jug from Reed Pool and press while dry. That spends one measure from the same reserve as emergency watering. No trip to the board is needed to wet the clay.
+3. Keep the joint dry for two active cycles. The display counts down. Flooding the drying patch or leaving fresh clay under running water for four cycles washes it away. The ridge and water stay spent. A dry repair waits while the room sleeps. Wet flow continues during credited absence.
+4. Restore the spring. Set clay redirects one leaking unit. If the joint is still venting, call Spoutail. Its tail primes for one cycle and redirects one more unit until the intake dries or the opening is filled. Each recovered unit clears an extra layer and helps the clean, supported joint relax sooner. The branch still receives three units. The repair cannot create irrigation water or support an overloaded roof.
+
+The crew works at fixed stations. Its poses reflect the saved work. These helpers do not yet roam, block the passage or enter the stable.
+
+Run `./wildbound/play channel` with X11 and Vulkan to open a study in `target/orun-evidence/orun/wash/channel.html`. The four fixed views and three portraits use a local room trace from `./wildbound/play wash` if present. Otherwise Voxygen renders an independent pose study without a database. Regenerate the three models and their shared manifest with `python3 -B wildbound/foundry/channel.py` or use `--check` to compare the files in place.
+
 ## Broken Arch
 
 After a harvest, the host can use Network → Invite a visitor to find and admit a builder. Select **Assign step at B** beside the invitation after confirming the player. Repeating the search for an admitted visitor uses the same slot. The name identifies the search result. The room binds the job to that player’s permanent ID. The host can revoke it from the same panel, including after starting another search.

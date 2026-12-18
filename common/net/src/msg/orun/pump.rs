@@ -108,11 +108,18 @@ pub struct Joint {
     pub supplied: u64,
     pub rinsed_units: u64,
     pub vented: u64,
+    #[serde(default)]
+    pub bank: orun::sill::Bank,
 }
 
 impl Joint {
     pub fn wash(self) -> orun::sill::Wash {
-        orun::sill::Wash::split(self.rinsed, self.mineral, self.flex, self.load)
+        self.bank.wash(orun::sill::Wash::split(self.rinsed, self.mineral, self.flex, self.load))
+    }
+
+    pub fn task(self, jug: orun::jug::Jug) -> Option<orun::sill::Task> {
+        if !self.exposed { return None; }
+        self.bank.task(self.rinsed, self.mineral, self.wash(), jug)
     }
 }
 

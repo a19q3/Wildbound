@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "habitat": "orun.d.gallery.01",
+  "species": [
+    {
+      "id": "wildbound:spoutail",
+      "guide": 5,
+      "work": "prime",
+      "grid": 48,
+      "model": "voxygen.voxel.orun.spoutail",
+      "bones": [
+        "trunk",
+        "mask",
+        "foot_l",
+        "foot_r",
+        "arm_l",
+        "arm_r",
+        "crook"
+      ]
+    },
+    {
+      "id": "wildbound:rillcomb",
+      "guide": 7,
+      "work": "rake",
+      "grid": 48,
+      "model": "voxygen.voxel.orun.rillcomb",
+      "bones": [
+        "trunk",
+        "mask",
+        "foot_l",
+        "foot_r",
+        "arm_l",
+        "arm_r",
+        "comb"
+      ]
+    },
+    {
+      "id": "wildbound:claypalm",
+      "guide": 8,
+      "work": "press",
+      "grid": 48,
+      "model": "voxygen.voxel.orun.claypalm",
+      "bones": [
+        "trunk",
+        "mask",
+        "foot_l",
+        "foot_r",
+        "arm_l",
+        "arm_r",
+        "clay"
+      ]
+    }
+  ]
+}

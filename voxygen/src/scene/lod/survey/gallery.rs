@@ -440,6 +440,86 @@ fn photograph_tanks() {
 }
 
 #[test]
+#[ignore = "requires Vulkan and ORUN_WASH_DIR"]
+fn photograph_channel() {
+    use crate::scene::dewgullet::ChannelFigures;
+    let output = std::env::var_os("ORUN_WASH_DIR").unwrap();
+    let dir = Path::new(&output);
+    use common::orun::sill::{Bank, Seal, Siphon};
+    let trace = dir.join("bank.ron");
+    let frames = if trace.exists() {
+        let recorded: Vec<(common::orun::Snapshot, Pulse)> =
+            ron::from_str(&fs::read_to_string(trace).unwrap()).unwrap();
+        recorded
+            .into_iter()
+            .map(|(s, p)| (s.gallery, s.diverted, p))
+            .collect::<Vec<_>>()
+    } else {
+        // The art shortcut also works before the first local room run.
+        let wall = [2, 5, 6, 7, 14, 17, 18, 19, 26, 29, 30, 31]
+            .into_iter()
+            .fold(0u64, |mask, i| mask | (1u64 << i));
+        [
+            Bank::default(),
+            Bank {
+                ridge: true,
+                ..Bank::default()
+            },
+            Bank {
+                seal: Seal::Wet(4),
+                ..Bank::default()
+            },
+            Bank {
+                seal: Seal::Set,
+                siphon: Siphon::Running,
+                ridge: false,
+            },
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(i, bank)| {
+            let mut p = Pulse::default();
+            p.joint.exposed = true;
+            p.joint.flex = true;
+            p.joint.bank = bank;
+            p.joint.rinsed = i >= 2;
+            p.joint.mineral = [4, 2, 2, 0][i];
+            (wall, i < 2, p)
+        })
+        .collect()
+    };
+    assert_eq!(frames.len(), 4);
+    let feet = ChannelFigures::landing();
+    let focus = feet[1].map(f32::floor);
+    let centre = feet[1] - focus;
+    let mut views = Vec::new();
+    for (i, name) in ["bank-blocked", "bank-ridge", "bank-patch", "bank-flow"]
+        .into_iter()
+        .enumerate()
+    {
+        let (mask, diverted, p) = frames[i];
+        views.push((
+            name,
+            mask,
+            diverted,
+            centre + Vec3::new(3.36, -0.20, 1.31),
+            centre + Vec3::new(0., 0., 0.67),
+            Some(p),
+        ));
+    }
+    for (id, frame, name, offset) in [
+        (0, 3, "bank-spoutail", Vec3::new(1.12, -0.93, 0.42)),
+        (1, 1, "bank-rillcomb", Vec3::new(1.02, 0.47, 0.28)),
+        (2, 2, "bank-claypalm", Vec3::new(1.88, -0.42, 0.41)),
+    ] {
+        let (mask, diverted, p) = frames[frame];
+        let target = feet[id] - focus + Vec3::unit_z() * [0.80, 0.48, 0.82][id];
+        views.push((name, mask, diverted, target + offset, target, Some(p)));
+    }
+    capture(dir, gallery::key(), focus, &views);
+}
+
+#[test]
 #[ignore = "requires Vulkan and the Spring Cut four-observer trial"]
 fn photograph_wash() {
     let output = std::env::var_os("ORUN_WASH_DIR").unwrap();
@@ -506,6 +586,7 @@ fn study(
         (!animals.is_empty()).then(|| common_net::msg::orun::species::comparison().unwrap());
     let mut loaded = None;
     let mut family = crate::scene::dewgullet::FamilyFigures::default();
+    let mut channel = crate::scene::dewgullet::ChannelFigures::default();
     for (i, &(name, mask, diverted, eye, look, pulse)) in views.iter().enumerate() {
         let frame = animals.get(i);
         let basin = tanks.get(i);
@@ -561,6 +642,14 @@ fn study(
             shadows=marks.len();
             r.update_consts(&mut data.shadows,&marks);
             assert_eq!(colony.visible().count(),6);
+        }
+        if name.starts_with("bank-") {
+            channel.update(r, pulse.map(|p| p.joint), pose_time);
+            let marks = crate::scene::dewgullet::ChannelFigures::landing()
+                .map(|pos| Shadow::new(pos, 0.82));
+            r.update_consts(&mut data.shadows, &marks);
+            shadows = marks.len();
+            assert_eq!(channel.visible().count(), 3);
         }
         let overlay = frame.map(|f| f.ground).unwrap_or(Overlay {
             felled: !work.is_empty() || crew.is_some() || basin.is_some(),
@@ -744,7 +833,7 @@ fn study(
                 if let Some(animal) = &animal {
                     animal.draw(&mut pass.draw_figures());
                 }
-                for member in colony.visible().chain(family.visible()).chain(builder.visible()) {
+                for member in colony.visible().chain(family.visible()).chain(builder.visible()).chain(channel.visible()) {
                     member.draw(&mut pass.draw_figures());
                 }
                 pass.draw_skybox(&sky);

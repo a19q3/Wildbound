@@ -780,9 +780,10 @@ impl Room {
             _ if actor != r.host => {
                 return reject(Outcome::HostOnly);
             },
-            Intent::ClearSill { .. } => orun::sill::brush_target(),
+            Intent::WaterHerbs | Intent::TendSill { task: orun::sill::Task::Haul, .. }
+                if r.crossing.pending() => return reject(Outcome::Busy),
+            Intent::ClearSill { .. } | Intent::TendSill { .. } => orun::sill::brush_target(),
             Intent::DrawWater => orun::jug::pool(),
-            Intent::WaterHerbs if r.crossing.pending() => return reject(Outcome::Busy),
             Intent::WaterHerbs => orun::jug::bed(),
             Intent::SetSluice { .. } => orun::board(),
             Intent::SetPlank { .. } => orun::plank_rim(),
@@ -815,7 +816,7 @@ impl Room {
                 {
                     Some(Outcome::Obstructed)
                 },
-                Intent::ClearSill { .. } if !clear_lip(terrain, eye) => Some(Outcome::Obstructed),
+                Intent::ClearSill { .. } | Intent::TendSill { .. } if !clear_lip(terrain, eye) => Some(Outcome::Obstructed),
                 Intent::Gallery(edit) if !edit.dig && gallery_occupied => {
                     Some(Outcome::GalleryOccupied)
                 },

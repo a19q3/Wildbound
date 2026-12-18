@@ -342,3 +342,142 @@ fn four_observers_follow_one_wash() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+#[ignore = "requires a disposable ORUN_TEST_DATABASE"]
+fn blocked_channel() -> Result<()> {
+    channel_route(false)?;
+    channel_route(true)
+}
+
+fn channel_route(haul: bool) -> Result<()> {
+    use common::orun::sill::{Seal, Siphon, Task};
+    let dsn = std::env::var("ORUN_TEST_DATABASE")?;
+    assert!(
+        dsn.parse::<postgres::Config>()?
+            .get_dbname()
+            .is_some_and(|v| v.starts_with("wildbound_test"))
+    );
+    let mut wire = Wire::listen()?;
+    let ids = std::array::from_fn(|_| Uuid::new_v4());
+    let profile = common_net::msg::orun_profile(format!("bank-{}", ids[0]));
+    let enter = |w: &mut Wire| Trial::start(w, &profile, &dsn, ids[0], ids[1]);
+    let mut t = enter(&mut wire)?;
+    let mut w = Watchers::enter(&mut wire, &mut t, ids)?;
+    let board = district::water::native(orun::SITES[3].1);
+    let ledge = cell(344, 246);
+    let task = |t: &Trial, p: Pulse, task| Intent::TendSill {
+        epoch: t.snapshot().epoch,
+        event: p.joint.events,
+        task,
+    };
+    t.stand(true, cell(347, 246));
+    for i in [19, 7, 31, 18, 6, 30, 17, 5, 29] {
+        t.submit(true, dig(i), Dug);
+    }
+    t.stand(true, ledge);
+    for i in [SILL, 14, 26] {
+        t.submit(true, dig(i), Dug);
+    }
+    t.stand(true, board);
+    t.submit(true, Intent::SetSluice { diverted: true }, Opened);
+    w.advance(&mut t, 4)?;
+    t.stand(true, ledge);
+    let crust = w.observe(&mut t);
+    let mut samples = vec![(t.snapshot(), crust)];
+    t.submit(true, task(&t, crust, Task::Prime), Stale);
+    let rake = task(&t, crust, Task::Rake);
+    let denied = Command {
+        id: Uuid::new_v4(),
+        expected: t.snapshot().revision,
+        intent: rake,
+    };
+    t.send(false, denied);
+    t.ack(false, denied, HostOnly, false);
+    let done = t.submit(true, rake, SillTended);
+    t.send(true, done);
+    replies(&mut t.room, &t.state, 10, done.id);
+    t.sync();
+    t.ack(true, done, SillTended, true);
+    t.submit(true, rake, Stale);
+    let ridge = w.observe(&mut t);
+    assert!(ridge.joint.bank.ridge);
+    assert_eq!(ridge.joint.mineral + 2, crust.joint.mineral);
+    t.submit(true, task(&t, ridge, Task::Haul), Stale);
+    samples.push((t.snapshot(), ridge));
+    if haul {
+        t.load(district::terrace::pool_key());
+        t.stand(
+            true,
+            district::water::native(orun::jug::POOL) + Vec3::unit_y(),
+        );
+        t.submit(true, Intent::DrawWater, Filled);
+        let before = t.snapshot().jug;
+        assert_eq!(before.carried, 2);
+        t.stand(true, ledge);
+        let hauled = t.submit(true, task(&t, ridge, Task::Haul), SillTended);
+        t.send(true, hauled);
+        replies(&mut t.room, &t.state, 10, hauled.id);
+        t.sync();
+        t.ack(true, hauled, SillTended, true);
+        let used = t.snapshot().jug;
+        assert_eq!(
+            (used.carried, used.spilled, used.remaining()),
+            (1, 1, before.remaining())
+        );
+        w.advance(&mut t, 2)?;
+        assert_eq!(w.observe(&mut t).joint.bank.seal, Seal::Set);
+        w.leave(&mut t);
+        t.stop();
+        let t = enter(&mut wire)?;
+        assert_eq!(t.snapshot().jug, used);
+        t.stop();
+        return Ok(());
+    }
+    t.stand(true, board);
+    t.submit(true, Intent::SetSluice { diverted: false }, Closed);
+    t.stand(true, ledge);
+    let flow = w.observe(&mut t);
+    t.submit(true, task(&t, flow, Task::Press), SillTended);
+    let pressed = w.observe(&mut t);
+    assert_eq!(pressed.joint.bank.seal, Seal::Wet(4));
+    samples.push((t.snapshot(), pressed));
+    t.stand(true, board);
+    t.submit(true, Intent::SetSluice { diverted: true }, Opened);
+    w.advance(&mut t, 1)?;
+    assert_eq!(w.observe(&mut t).joint.bank.seal, Seal::Drying);
+    w.leave(&mut t);
+    t.stop();
+    let mut t = enter(&mut wire)?;
+    let mut w = Watchers::enter(&mut wire, &mut t, ids)?;
+    assert_eq!(w.observe(&mut t).joint.bank.seal, Seal::Drying);
+    w.advance(&mut t, 1)?;
+    assert_eq!(w.observe(&mut t).joint.bank.seal, Seal::Set);
+    t.stand(true, board);
+    t.submit(true, Intent::SetSluice { diverted: false }, Closed);
+    t.stand(true, ledge);
+    let wet = w.observe(&mut t);
+    t.submit(true, task(&t, wet, Task::Prime), SillTended);
+    let priming = w.observe(&mut t);
+    assert_eq!(priming.joint.bank.siphon, Siphon::Filling);
+    w.advance(&mut t, 1)?;
+    let running = w.observe(&mut t);
+    assert_eq!(running.joint.bank.siphon, Siphon::Running);
+    assert_eq!(running.joint.wash().through, 3);
+    samples.push((t.snapshot(), running));
+    w.advance(&mut t, 1)?;
+    let end = w.observe(&mut t).joint;
+    assert_eq!(end.rinsed_units - running.joint.rinsed_units, 3);
+    assert_eq!(end.supplied, end.rinsed_units + end.vented);
+    t.stand(true, board);
+    t.submit(true, Intent::SetSluice { diverted: true }, Opened);
+    assert_eq!(w.observe(&mut t).joint.bank.siphon, Siphon::Empty);
+    w.leave(&mut t);
+    t.stop();
+    if let Some(root) = std::env::var_os("ORUN_WASH_DIR") {
+        let dir = std::path::Path::new(&root);
+        std::fs::create_dir_all(dir)?;
+        std::fs::write(dir.join("bank.ron"), ron::to_string(&samples)?)?;
+    }
+    Ok(())
+}

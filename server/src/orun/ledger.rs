@@ -28,6 +28,7 @@ pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + S
 // refusals such as an occupied target may be retried after moving.
 const RECEIPTS: &[(&str, Outcome)] = &[
     ("sill_cleared", Outcome::SillCleared),
+    ("sill_tended", Outcome::SillTended),
     ("tank_built", Outcome::TankBuilt),
     ("tank_lifted", Outcome::TankLifted),
     ("tank_filled", Outcome::TankFilled),
@@ -573,6 +574,7 @@ impl Ledger {
         let actor = actor.to_string();
         let key = request.id.to_string();
         let digest = request.digest();
+        let mut tended = None;
         let mut ack = Receipt {
             id: request.id,
             revision: current,
@@ -641,6 +643,13 @@ impl Ledger {
                         Some(("orun.work.v1", result))
                     }
                 },
+                Intent::TendSill { epoch: seen, event, task }
+                    if seen == epoch && !request.id.is_nil() && request.expected == current =>
+                {
+                    tended = self.sill.tended(current.checked_add(1).ok_or("room revision overflow")?,
+                        event, task, previous.jug);
+                    tended.map(|_| ("orun.d.bank.v1", Outcome::SillTended))
+                },
                 Intent::ClearSill { epoch: seen, event, mineral }
                     if seen == epoch && !request.id.is_nil()
                         && self.sill.can_clear(event, mineral) =>
@@ -695,7 +704,15 @@ impl Ledger {
                 let renewed_chunks;
                 let chunks = match request.intent {
                     Intent::Crew { .. } | Intent::Tank { .. } => unreachable!(),
-                    Intent::ClearSill { .. } => {
+                    Intent::TendSill { task: orun::sill::Task::Haul, .. } => {
+                        let mut next = previous.jug;
+                        next.carried -= 1;
+                        next.spilled += 1;
+                        save_jug(&mut tx, id, ack.revision, next)?;
+                        renewed_chunks = [orun::gallery::key(), arch::key()];
+                        &renewed_chunks[..]
+                    },
+                    Intent::ClearSill { .. } | Intent::TendSill { .. } => {
                         transfer_chunk = [orun::gallery::key()];
                         &transfer_chunk[..]
                     },
@@ -834,6 +851,7 @@ impl Ledger {
                     sill.edit(state.revision, exposed, wet, orun::sill::rib_load(state.gallery));
                 },
                 Outcome::SillCleared => sill.clear(state.revision),
+                Outcome::SillTended => sill = tended.ok_or("missing channel work")?,
                 _ => {},
             }
             if sill != self.sill {
