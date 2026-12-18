@@ -71,7 +71,7 @@ pub(super) enum Completion {
     Builder(Snapshot, Option<Uuid>, Option<Entity>),
     Step(Option<(Snapshot, Option<common::orun::work::Edit>)>),
     Unavailable,
-    Action(Entity, Uuid, Snapshot, Receipt, Option<common::orun::work::Edit>, common_net::msg::orun::pump::Joint),
+    Action(Entity, Uuid, Snapshot, Receipt, Option<common::orun::work::Edit>, Pulse),
 }
 
 struct Worker {
@@ -318,8 +318,8 @@ impl Worker {
                         Outcome::Decked | Outcome::Reclaimed) => Some(edit),
                     _ => None,
                 };
-                let joint = self.store.as_ref().unwrap().pump.joint;
-                Ok(Some(Completion::Action(entity, actor, state, ack, work, joint)))
+                let pump = self.store.as_ref().unwrap().pump;
+                Ok(Some(Completion::Action(entity, actor, state, ack, work, pump)))
             },
             #[cfg(test)]
             Job::InterruptSettlement => {

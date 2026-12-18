@@ -23,7 +23,7 @@ Use X11 and Vulkan. Most preview commands can generate local poses. The wild enc
 | `./wildbound/play terrace` | Compare spacing, planting, shade and dew recovery on the [seed terrace](wildbound/Orun.md#the-seed-terrace) in `target/orun-evidence/orun/terrace/index.html`. |
 | `./wildbound/play wing` | Replay [the wild south bell encounter](wildbound/Orun.md#the-south-bell) in `target/orun-evidence/orun/wing/index.html`. Set a disposable `ORUN_TEST_DATABASE` to record the two keepers first. |
 | `./wildbound/play pollen` | Follow [Pleatwing in the herb garden](wildbound/Orun.md#pleatwing-in-the-herb-garden) at `target/orun-evidence/orun/pollen/index.html`. Uses saved observations when present. |
-| `./wildbound/play channel` | Inspect the [Spring Cut repair](wildbound/Orun.md#channel-companions-at-spring-cut) at `target/orun-evidence/orun/wash/channel.html`. Uses local room observations when available. |
+| `./wildbound/play channel` | Inspect [the west post](wildbound/Orun.md#the-warning) and [Spring Cut repair](wildbound/Orun.md#channel-companions-at-spring-cut) at `target/orun-evidence/orun/wash/channel.html`. Uses local room observations when available. |
 
 <details>
 <summary>Optional checks for individual systems</summary>
@@ -142,6 +142,8 @@ At D, face the ochre rock west of the sluice and press Interact on individual bl
 
 Keep to the centre aisle for a safe crossing. The ring on the north wall marks [Orun’s living seam](wildbound/Orun.md#living-seam-at-spring-cut). Cutting it exposes the joint. Restore the spring, brush off deposits and support the roof to let it relax. Run `./wildbound/play wash` with the disposable test database and a Vulkan display to compare the live and restarted room.
 
+Circle west to hear [the warning](wildbound/Orun.md#the-warning). Aim at the brass cups beside the wild Wedgeknuckle. Press **Interact** three times a second apart. Leave the fourth beat silent. Once Orun answers, **Interact** fits a roof support and **Sneak + Interact** carves a bypass. You can repeat the rhythm to change the fitting.
+
 At the exposed lip, use **Sneak + Interact** to call [the three Spring Cut helpers](wildbound/Orun.md#channel-companions-at-spring-cut). Rillcomb rakes loose silt into a ridge. Claypalm uses it to seal a leak with spring or carried water. Spoutail can redirect a second leaking unit. Aim at the ridge itself to shovel it out of the way.
 
 ### Build away from the repair sites
@@ -170,7 +172,7 @@ See [the crossing guide](wildbound/Orun.md#first-voyage-to-pelagos) for the gues
 
 ### Room compatibility
 
-Build both ends for room protocol 38. Follow [The missing shift](wildbound/Orun.md#the-missing-shift) from Reed Pool to Mist Saddle and shade the lamp at the Night Garden. A Veilmist Dewgullet can grow a food pod before you breed the first night carrier. Any two residents can split the tracking.
+Build both ends for room protocol 39. Follow [The missing shift](wildbound/Orun.md#the-missing-shift) from Reed Pool to Mist Saddle and shade the lamp at the Night Garden. A Veilmist Dewgullet can grow a food pod before you breed the first night carrier. Any two residents can split the tracking.
 
 The [broken ring and pump bowl](wildbound/Orun.md#a-second-heartbeat) share a survey plate. Complete three observations in any order to see the coast answer the pump. The voyage log follows [Shellscript across the flooded span](wildbound/Orun.md#follow-shellscript) and records the shared east pull. The pump pulse includes [Water watch](wildbound/Orun.md#water-watch), and the new garden actions move water between beads, the fixed cistern and dry rows. Hosted operators should apply the updated `signin/schema.sql` before starting the new rooms so the registry accepts ledge runners and Pleatwing couriers. The chart uses separate landing packages and the existing version 6 home terrain. The carrier readout shows which part of irrigation is waiting, the remaining time on a cycle and how to recover. The pump now carries the Spring Cut readings and the host can clear deposits. Clients verify the cistern footprint, water level and cleared cells alongside the existing construction and route checks. Existing version 6 campaigns keep their terrain, soil, animals and pending actions. On first open the room records the garden encounter and one starter pod. The exchange, plugin and site-price messages remain removed. Old keyboard and controller settings discard the retired trade binding. RTSim clears retired jobs when restoring named saves. Group invitations, equipment, crafting, NPC conversations and the campaign ledger remain available. The server CLI accepts a permanent player UUID for admin changes.
 
@@ -294,7 +296,7 @@ A full jug holds two units. An uphill crossing of the bare step spills one. Fit 
 
 Continue past the pool to the split ridge at Spring Cut. Use Interact by the copper board two metres east of the ridge centre. The board turns teal when the lower beds receive water. The old cut drains, opening a shorter walk back to the arch. Activate it again to reverse the diversion.
 
-Keep your existing terrain version 6 campaign, including saves and pending actions from the Spring Cut builds. Update client and server together to protocol 38. Keep version 5 campaigns and pending actions with build `2325aec081`, version 4 campaigns and pending actions with build `5e600dc249`, and versions 1–3 with their original builds. There is no automatic save migration. For the same solo owner, use separate local data and a separate database for a new playtest. A campaign or protocol mismatch stops the connection before the JoyID prompt.
+Keep your existing terrain version 6 campaign, including saves and pending actions from the Spring Cut builds. Update client and server together to protocol 39. Keep version 5 campaigns and pending actions with build `2325aec081`, version 4 campaigns and pending actions with build `5e600dc249`, and versions 1–3 with their original builds. There is no automatic save migration. For the same solo owner, use separate local data and a separate database for a new playtest. A campaign or protocol mismatch stops the connection before the JoyID prompt.
 
 If the host disconnects, visitors see the remaining time in the 90-second grace period. Manual watering, harvests, repairs, gate changes and invitations pause. Assigned irrigation continues through grace and up to eight hours after suspension. A database interruption also pauses changes. The server reconnects and checks the committed terrain and shared stock before accepting input. A server restart cannot extend the original grace deadline.
 

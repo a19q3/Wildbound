@@ -128,12 +128,16 @@ pub struct Joint {
     pub vented: u64,
     #[serde(default)]
     pub bank: orun::sill::Bank,
+    #[serde(default)]
+    pub trial: orun::warning::Trial,
 }
 
 impl Joint {
-    pub fn wash(self) -> orun::sill::Wash {
+    pub fn before_groove(self) -> orun::sill::Wash {
         self.bank.wash(orun::sill::Wash::split(self.rinsed, self.mineral, self.flex, self.load))
     }
+
+    pub fn wash(self) -> orun::sill::Wash { self.trial.wash(self.before_groove()) }
 
     pub fn task(self, jug: orun::jug::Jug) -> Option<orun::sill::Task> {
         if !self.exposed { return None; }

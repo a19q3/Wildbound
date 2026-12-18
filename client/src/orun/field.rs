@@ -103,6 +103,8 @@ pub enum Sign {
     Lens,
     Sight,
     Store,
+    Strut,
+    Groove,
 }
 
 impl Sign {
@@ -110,7 +112,7 @@ impl Sign {
         use Sign::*;
         match self {
             Whistle | Recoil | Friend | Relay | Webbing | Condensation | Shutter | Nightpod | FirstLight => Dewgullet,
-            Order => Wedgeknuckle,
+            Order | Strut | Groove => Wedgeknuckle,
             Call | Fold | Open | Honey | Marsh | Cross => Pleatwing,
             Hole | Plant => Thimbleroot,
             Prime => Spoutail,
@@ -137,7 +139,9 @@ impl Sign {
                 sill::Task::Prime => Self::Prime,
                 sill::Task::Rake => Self::Rake,
                 sill::Task::Press | sill::Task::Haul => Self::Press,
-                sill::Task::Scatter => return None,
+                sill::Task::Strut => Self::Strut,
+                sill::Task::Groove => Self::Groove,
+                sill::Task::Knock | sill::Task::Scatter => return None,
             },
             _ => return None,
         })
@@ -330,6 +334,8 @@ impl Client {
                 common_net::msg::orun::mist::Site::Lamp.feet()
             },
             Dewgullet => pump::doorway(),
+            Wedgeknuckle if self.west_post() || (self.orun?.yard.is_none()
+                && self.orun_pulse().is_some_and(|p| p.sight.is_some())) => orun::warning::target(),
             Wedgeknuckle => self.orun?.yard.map_or_else(
                 || orun::feet(Vec3::new(122, 384, 24)),
                 |y| crew::centre(y.source),
@@ -440,6 +446,17 @@ mod tests {
         })
         .unwrap();
         assert_eq!(open(actor).book.notes.len(), 2);
+    }
+
+    #[test]
+    fn only_a_finished_cut_adds_a_west_post_note() {
+        let work = |task, outcome| Sign::work(Intent::TendSill { epoch: 1, event: 4, task }, outcome);
+        assert_eq!(work(sill::Task::Knock, Outcome::SillTended), None);
+        for (task, sign) in [(sill::Task::Strut, Sign::Strut), (sill::Task::Groove, Sign::Groove)] {
+            assert_eq!(work(task, Outcome::Stale), None);
+            assert_eq!(work(task, Outcome::SillTended), Some(sign));
+            assert_eq!(sign.page(), Wedgeknuckle);
+        }
     }
 
     #[test]

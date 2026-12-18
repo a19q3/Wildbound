@@ -1,7 +1,7 @@
 pub mod camera;
 pub mod debug;
 mod dewgullet;
-pub(crate) use dewgullet::{field_portrait, portrait as dewgullet_portrait};
+pub(crate) use dewgullet::{post_impact, field_portrait, portrait as dewgullet_portrait};
 pub mod figure;
 pub mod lod;
 pub mod math;
@@ -137,6 +137,7 @@ pub struct Scene {
     saltspoon: dewgullet::Saltspoon,
     tempertoe: dewgullet::Tempertoe,
     guides: dewgullet::Guides,
+    drummer: dewgullet::Drummer,
     channel_figures: dewgullet::ChannelFigures,
     tether_mgr: TetherMgr,
     pub sfx_mgr: SfxMgr,
@@ -396,6 +397,7 @@ impl Scene {
             saltspoon: Default::default(),
             tempertoe: Default::default(),
             guides: Default::default(),
+            drummer: Default::default(),
             channel_figures: Default::default(),
             tether_mgr: TetherMgr::new(renderer),
             sfx_mgr: SfxMgr::default(),
@@ -932,6 +934,11 @@ impl Scene {
                 .chain(dewgullet::Guides::lights(f.survey, f.night))
                 .filter(|l| l.get_pos().distance_squared(viewpoint_pos) < max_light_dist));
         }
+        if let Some(p) = scene_data.client.orun_pulse()
+            && dewgullet::Drummer::feet(p).distance_squared(viewpoint_pos) < max_light_dist
+        {
+            lights.push(dewgullet::Drummer::light(p));
+        }
         let tapping = scene_data.client.orun_pulse().and_then(|pulse|
             dewgullet::Tapping::resident(scene_data.client.expedition_chart(), pulse.ms,
                 scene_data.client.kiln()?, pulse.joint.bank.ridge));
@@ -999,7 +1006,7 @@ impl Scene {
             }
         }
         if let Some(pulse) = scene_data.client.orun_pulse() {
-            for p in self.channel_figures.shadow_feet(pulse.joint) {
+            for p in self.channel_figures.shadow_feet(pulse.joint).into_iter().chain([dewgullet::Drummer::feet(pulse)]) {
                 if p.distance(viewpoint_pos) < SHADOW_MAX_DIST {
                     shadows.push(Shadow::new(p, 0.82));
                 }
@@ -1222,6 +1229,7 @@ impl Scene {
                 && scene_data.state.get_block(p.as_::<i32>() - Vec3::unit_z()).is_some()
         });
         self.guides.update(renderer, spring.map(|f| (f.survey, f.night)), scene_data.state.get_time() as f32);
+        self.drummer.update(renderer, bank);
         self.channel_figures.update(renderer, bank.map(|p|p.joint), scene_data.state.get_time() as f32);
         self.family.update(renderer, scene_data.client.dewgullet().and_then(|d| d.family),
             scene_data.state.get_time() as f32, Some((entity_pos, viewpoint_ori * Vec3::unit_y())), |p| {
@@ -1718,7 +1726,7 @@ impl Scene {
                     if self.dew_visible && let Some(dew) = &self.dew {
                         dew.shadow(&mut shadow_pass.draw_figure_shadows());
                     }
-                    for animal in self.colony.visible().chain(self.family.visible()).chain(self.builder.visible()).chain(self.channel_figures.visible()).chain(self.pollinator.visible()).chain(self.guides.visible()).chain(self.copperfin.visible()).chain(self.shellscript.visible()).chain(self.saltspoon.visible()).chain(self.tempertoe.visible()) {
+                    for animal in self.colony.visible().chain(self.family.visible()).chain(self.builder.visible()).chain(self.channel_figures.visible()).chain(self.drummer.visible()).chain(self.pollinator.visible()).chain(self.guides.visible()).chain(self.copperfin.visible()).chain(self.shellscript.visible()).chain(self.saltspoon.visible()).chain(self.tempertoe.visible()) {
                         animal.shadow(&mut shadow_pass.draw_figure_shadows());
                     }
                     // Render figure directed shadows.
@@ -1774,7 +1782,7 @@ impl Scene {
             if self.dew_visible && let Some(dew) = &self.dew {
                 dew.draw(&mut first_pass.draw_figures());
             }
-            for animal in self.colony.visible().chain(self.family.visible()).chain(self.builder.visible()).chain(self.channel_figures.visible()).chain(self.pollinator.visible()).chain(self.guides.visible()).chain(self.copperfin.visible()).chain(self.shellscript.visible()).chain(self.saltspoon.visible()).chain(self.tempertoe.visible()) {
+            for animal in self.colony.visible().chain(self.family.visible()).chain(self.builder.visible()).chain(self.channel_figures.visible()).chain(self.drummer.visible()).chain(self.pollinator.visible()).chain(self.guides.visible()).chain(self.copperfin.visible()).chain(self.shellscript.visible()).chain(self.saltspoon.visible()).chain(self.tempertoe.visible()) {
                 animal.draw(&mut first_pass.draw_figures());
             }
             self.figure_mgr.render(

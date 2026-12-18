@@ -97,6 +97,7 @@ pub struct PlayerDebugLines {
 
 pub struct SessionState {
     scene: Scene,
+    post_sound: Option<(i64, bool)>,
     orun_sound: Option<(i64, bool)>,
     dew_voice: Option<i64>,
     survey_voice: Option<common_net::msg::orun::spring::Survey>,
@@ -186,6 +187,7 @@ impl SessionState {
             selected_block: Block::new(BlockKind::Misc, Rgb::broadcast(255)),
             walk_forward_dir,
             walk_right_dir,
+            post_sound: None,
             orun_sound: None,
             dew_voice: None,
             survey_voice: None,
@@ -1858,7 +1860,16 @@ impl PlayState for SessionState {
                     let lifted = warm && self.orun_sound.is_some_and(|(_, old)| !old);
                     use common_net::msg::orun::voyage::{Port, Station};
                     let chart = client.expedition_chart();
-                    let sound = if next && chart.port == Port::Mordane {
+                    let west = client.west_post();
+                    if !west { self.post_sound = None; }
+                    let sound = if west {
+                        crate::scene::post_impact(pulse)
+                            .filter(|&hit| self.post_sound.replace(hit) != Some(hit))
+                            .map(|(_, echo)| {
+                                let event = if echo { SfxEvent::OrunHollow } else { SfxEvent::OrunTap };
+                                (common::orun::warning::target(), event, 0.86)
+                            })
+                    } else if next && chart.port == Port::Mordane {
                         let vent = Station::Vent.pos();
                         let source = if client.position().is_some_and(|p| p.x < vent.x + 8.) {
                             vent
@@ -1902,6 +1913,7 @@ impl PlayState for SessionState {
                     self.orun_sound = Some((last, pulse.warm()));
                 } else {
                     self.orun_sound = None;
+                    self.post_sound = None;
                 }
             }
             // Maintain the UI.

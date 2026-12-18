@@ -27,6 +27,8 @@ pub struct Seam {
     pub events: i64,
     #[serde(default)]
     pub bank: Bank,
+    #[serde(default)]
+    pub trial: common::orun::warning::Trial,
     // A learned response at this particular intake, not personal ownership.
     #[serde(default)]
     knows_intake: bool,
@@ -54,6 +56,7 @@ impl Seam {
             recovered: false,
             events: 0,
             bank: Bank::default(),
+            trial: Default::default(),
             knows_intake: false,
         }
     }
@@ -72,6 +75,8 @@ impl Seam {
             && self.irritation <= 9
             && self.dwell <= 2
             && self.events >= 0
+            && self.trial.last_ms >= 0
+            && self.trial.last_ms / sill::CYCLE_MS <= cycle
             && (!self.bank.ridge || self.bank.seal == Seal::Bare)
             && !matches!(self.bank.seal, Seal::Wet(0 | 5..))
             && (self.bank.siphon == Siphon::Empty || (exposed && rinsed))
@@ -114,6 +119,20 @@ impl Seam {
         self.events += 1;
     }
 
+    pub fn knock(mut self, revision: i64, event: i64, ms: i64, task: Task) -> Option<Self> {
+        if revision <= self.revision || self.events != event || ms < self.trial.last_ms {
+            return None;
+        }
+        // Finish any pending rinse with the old fitting before changing it.
+        self.advance(ms / sill::CYCLE_MS);
+        if !self.trial.strike(ms, task) {
+            return None;
+        }
+        self.revision = revision;
+        self.events += 1;
+        Some(self)
+    }
+
     pub fn tended(
         mut self,
         revision: i64,
@@ -124,20 +143,24 @@ impl Seam {
         if revision <= self.revision || event != self.events {
             return None;
         }
-        let flow = self.bank.wash(sill::Wash::split(
+        let raw = sill::Wash::split(
             self.rinsed,
             self.mineral,
             self.flex,
-            self.load,
-        ));
+            self.trial.load(self.load),
+        );
+        let flow = self.trial.wash(self.bank.wash(raw));
         if task == Task::Scatter {
             if !self.bank.ridge {
                 return None;
             }
-        } else if !self.exposed || self.bank.task(self.rinsed, self.mineral, flow, jug) != Some(task) {
+        } else if !self.exposed
+            || self.bank.task(self.rinsed, self.mineral, flow, jug) != Some(task)
+        {
             return None;
         }
         match task {
+            Task::Knock | Task::Strut | Task::Groove => return None,
             Task::Scatter => self.bank.ridge = false,
             Task::Prime => self.bank.siphon = Siphon::Filling,
             Task::Rake => {
@@ -182,7 +205,7 @@ impl Seam {
         if self.bank != before {
             self.events += 1;
         }
-        let strained = self.load > sill::LIMIT;
+        let strained = self.trial.load(self.load) > sill::LIMIT;
         if self.rinsed {
             // Even a blocked vent gets surface wash. Internal circulation
             // resumes as the deposit thins. Load has to be relieved first.
@@ -231,8 +254,9 @@ impl Seam {
     fn run(&mut self, mut count: u64, present: bool) {
         while count > 0 {
             let old = *self;
-            let raw = sill::Wash::split(old.rinsed, old.mineral, old.flex, old.load);
-            let flow = old.bank.wash(raw);
+            let raw =
+                sill::Wash::split(old.rinsed, old.mineral, old.flex, old.trial.load(old.load));
+            let flow = old.trial.wash(old.bank.wash(raw));
             self.pulse(present, raw.vent - flow.vent, flow.vent > 0);
             let n = if *self == old { count } else { 1 };
             if old.rinsed {
@@ -255,6 +279,44 @@ impl Seam {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_ore_heel_and_the_groove_share_one_socket() {
+        let fit = |mut seam: Seam, task: Task| {
+            for (ms, action) in [
+                (0, Task::Knock),
+                (1000, Task::Knock),
+                (2000, Task::Knock),
+                (4000, task),
+            ] {
+                seam = seam
+                    .knock(seam.revision + 1, seam.events, ms, action)
+                    .unwrap();
+            }
+            seam
+        };
+        let loaded = Seam::new(0, 0, true, true, 6);
+        let mut prop = fit(loaded, Task::Strut);
+        let mut bypass = fit(loaded, Task::Groove);
+        let mut bare = loaded;
+        for s in [&mut prop, &mut bypass, &mut bare] {
+            s.advance(10);
+            assert_eq!(s.supplied, 30);
+            assert_eq!(s.rinsed_units + s.vented, 30);
+            assert!(s.valid(10, 4, true, true, 6));
+        }
+        assert_eq!(prop.irritation, 0);
+        assert!(!prop.flex);
+        assert!(bypass.flex && bare.flex);
+        assert!(prop.rinsed_units > bypass.rinsed_units && bypass.rinsed_units > bare.rinsed_units);
+        assert_eq!(bare.vented - bypass.vented, 9);
+        let old = bypass.vented;
+        bypass.rinse_away(3000);
+        assert_eq!(bypass.vented - old, 1);
+        let mut dry = fit(Seam::new(0, 0, true, false, 2), Task::Groove);
+        dry.advance(6);
+        assert_eq!((dry.supplied, dry.rinsed_units, dry.vented), (0, 0, 0));
+    }
 
     #[test]
     fn overload_needs_support_and_cannot_injure_an_absent_keeper() {

@@ -42,7 +42,9 @@ pub(super) fn read(raw: Option<&str>, ms: i64, s: Snapshot) -> Result<Seam> {
         ));
     };
     let sill: Seam = serde_json::from_str(data)?;
-    if !sill.valid(cycle, s.revision, open, wet, sill::rib_load(s.gallery)) {
+    if sill.trial.last_ms > ms
+        || !sill.valid(cycle, s.revision, open, wet, sill::rib_load(s.gallery))
+    {
         return Err("D wash state disagrees with committed terrain or pulse".into());
     }
     Ok(sill)
@@ -51,10 +53,11 @@ pub(super) fn read(raw: Option<&str>, ms: i64, s: Snapshot) -> Result<Seam> {
 pub(super) fn view(c: Seam) -> Joint {
     Joint {
         bank: c.bank,
+        trial: c.trial,
         supplied: c.supplied,
         rinsed_units: c.rinsed_units,
         vented: c.vented,
-        load: c.load,
+        load: c.trial.load(c.load),
         away_cycles: c.away_cycles,
         last_warning: c.last_warning,
         exposed: c.exposed,
@@ -85,6 +88,59 @@ mod tests {
         vol::ReadVol,
     };
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn old_sills_load_without_a_fitting_and_preserve_their_water() -> Result<()> {
+        let mut seam = Seam::new(0, 0, true, true, 6);
+        seam.advance(12);
+        let mut old = serde_json::to_value(seam)?;
+        old.as_object_mut().unwrap().remove("trial");
+        assert_eq!(serde_json::from_value::<Seam>(old)?, seam);
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requires ORUN_TEST_DATABASE"]
+    fn the_third_knock_survives_recovery_between_heartbeats() -> Result<()> {
+        use common::orun::{sill::Task, warning::Cue};
+        let dsn = std::env::var("ORUN_TEST_DATABASE")?;
+        assert!(
+            dsn.parse::<postgres::Config>()?
+                .get_dbname()
+                .is_some_and(|s| s.starts_with("wildbound_test"))
+        );
+        let host = Uuid::new_v4();
+        let profile = Profile::new(format!("post-{host}"));
+        let (mut db, mut s) = Ledger::open(&dsn, &profile, host)?;
+        s.epoch = db.heartbeat_at(true, 1, Instant::now())?.0;
+        // Advance the elapsed time between commands without publishing a
+        // heartbeat. The final tap also crosses a three-second wash boundary.
+        for delay in [1430, 1000, 1000] {
+            db.active_at = Some(Instant::now() - Duration::from_millis(delay));
+            let command = Command {
+                id: Uuid::new_v4(),
+                expected: s.revision,
+                intent: Intent::TendSill {
+                    epoch: s.epoch,
+                    event: db.pump.joint.events,
+                    task: Task::Knock,
+                },
+            };
+            let (next, ack) = db.execute(host, s.epoch, command, None)?;
+            assert_eq!(ack.outcome, Outcome::SillTended);
+            s = next;
+        }
+        let p = db.pump;
+        assert_eq!(p.joint.trial.cue(p.ms), Cue::Quiet);
+        assert_eq!(p.joint.supplied, 3);
+        let publisher = db.publisher;
+        drop(db);
+        let (db, _) = Ledger::recover(&dsn, &profile, host, publisher)?;
+        assert_eq!(db.pump.ms, p.ms);
+        assert_eq!(db.pump.joint, p.joint);
+        assert_eq!(db.pump.joint.trial.cue(p.ms + 2000), Cue::Answer);
+        Ok(())
+    }
 
     #[test]
     fn compare_return_flows() -> Result<()> {

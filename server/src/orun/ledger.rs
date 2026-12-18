@@ -584,7 +584,11 @@ impl Ledger {
         request: Command,
         denial: Option<Outcome>,
     ) -> Result<(Snapshot, Receipt)> {
-        let shock = self.chart.tools.shock(self.pump_time(std::time::Instant::now()));
+        let sent = std::time::Instant::now();
+        let now = self.pump_time(sent);
+        let shock = self.chart.tools.shock(now);
+        let timed = matches!(request.intent, Intent::TendSill { task, .. } if task.at_post());
+        let colony = timed.then(|| self.colony_at(now)).transpose()?;
         let id = &self.id;
         let mut tx = crate::orun::home::write(&mut self.db, &self.id, self.home.as_ref())?;
         let row = tx.query_one(
@@ -672,9 +676,22 @@ impl Ledger {
                 Intent::TendSill { epoch: seen, event, task }
                     if seen == epoch && !request.id.is_nil() && request.expected == current =>
                 {
-                    tended = self.sill.tended(current.checked_add(1).ok_or("room revision overflow")?,
-                        event, task, previous.jug);
-                    tended.map(|_| ("orun.d.bank.v1", Outcome::SillTended))
+                    let rev = current.checked_add(1).ok_or("room revision overflow")?;
+                    if task.at_post() {
+                        if self.chart.port != common_net::msg::orun::voyage::Port::Orun {
+                            None
+                        } else {
+                            tended = self.sill.knock(rev, event, now, task);
+                            tended.map(|_| (match task {
+                                orun::sill::Task::Strut => "orun.d.strut",
+                                orun::sill::Task::Groove => "orun.d.groove",
+                                _ => "orun.d.knock",
+                            }, Outcome::SillTended))
+                        }
+                    } else {
+                        tended = self.sill.tended(rev, event, task, previous.jug);
+                        tended.map(|_| ("orun.d.bank.v1", Outcome::SillTended))
+                    }
                 },
                 Intent::ClearSill { epoch: seen, event, mineral }
                     if seen == epoch && !request.id.is_nil()
@@ -885,7 +902,18 @@ impl Ledger {
                     &[id, &serde_json::to_string(&sill)?])?;
             }
         }
+        let clock = colony.filter(|_| !ack.replay && ack.outcome == Outcome::SillTended);
+        if let Some(c) = clock {
+            tx.execute("UPDATE orun_rooms SET pulse_ms=$2,habitat=$3 WHERE campaign=$1",
+                &[id, &now, &serde_json::to_string(&c)?])?;
+        }
         tx.commit()?;
+        if let Some(c) = clock {
+            self.colony = c;
+            self.pump.colony = ecology::view(c);
+            self.pump.ms = now;
+            self.active_at = self.active_at.map(|at| at.max(sent));
+        }
         self.sill = sill;
         self.pump.joint = wash::view(sill);
         if !ack.replay && matches!(ack.outcome,

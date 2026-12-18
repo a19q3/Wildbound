@@ -4,6 +4,7 @@ pub mod crew;
 pub mod gallery;
 pub mod jug;
 pub mod sill;
+pub mod warning;
 pub mod tank;
 pub mod work;
 pub mod watch;

@@ -7,20 +7,21 @@
 *{box-sizing:border-box}body{margin:0 auto;max-width:1560px;padding:clamp(16px,3vw,54px);background:#eff0e1;color:#163831;font:16px/1.5 system-ui,sans-serif}
 header,footer{display:flex;gap:12px;justify-content:space-between;flex-wrap:wrap;align-items:center;padding:12px 0;border-block:1px solid #95a498}
 header,h2,footer,button small{font:600 12px/1.5 monospace;text-transform:uppercase;letter-spacing:.1em}
-main{display:grid;grid-template-columns:minmax(0,2.55fr) minmax(280px,1fr);align-items:center;gap:4%;margin:2vw 0}
-figure{margin:0}img{display:block;width:100%;height:auto;aspect-ratio:4/3;background:#284c40}
+main{display:grid;grid-template-columns:minmax(0,2.55fr) minmax(280px,1fr);align-items:start;gap:4%;margin:2vw 0}
+figure{margin:0;position:sticky;top:1.5rem}img{display:block;width:100%;height:auto;aspect-ratio:4/3;background:#284c40}
 h1{font:normal clamp(34px,3.5vw,56px)/1.04 Georgia,serif;letter-spacing:-.04em;margin:.3em 0}
 h2{color:#88532e;margin:1.5em 0 .6em}p{max-width:40ch;margin:.7em 0 1.5em}
 button{display:flex;align-items:center;gap:20px;width:100%;background:none;border:0;border-top:1px solid #b3beb0;padding:8px 10px;color:inherit;font:inherit;cursor:pointer;text-align:left}
 button:hover{background:#dce4ce}button[aria-pressed=true]{color:#fff9e9;background:#1e5449}
 button[aria-pressed=true]::after{content:"●";margin-left:auto;color:#ebbe76}button:focus-visible{outline:3px solid #b55620;outline-offset:1px}
-@media(max-width:820px){main{display:block;margin:16px 0}figure{margin-bottom:1em}p{max-width:100%}}
+@media(max-width:820px){main{display:block;margin:16px 0}figure{position:static;margin-bottom:1em}p{max-width:100%}}
 </style>
-<header><strong>Wildbound &nbsp; / &nbsp; Orun &nbsp; / &nbsp; D</strong><span>Spring Cut · East landing</span></header>
+<header><strong>Wildbound &nbsp; / &nbsp; Orun &nbsp; / &nbsp; D</strong><span>Spring Cut · Both landings</span></header>
 <main>
 <figure><a href="bank-flow.png"><img width="1440" height="1080" src="bank-flow.png" alt="Three companions on the east landing"></a></figure>
 <aside>
 <div aria-live="polite"><h1>Spring Cut</h1><p></p></div>
+<h2>West post</h2><nav aria-label="The warning"></nav>
 <h2>Repair sequence</h2><nav aria-label="Repair sequence"></nav>
 <h2>At the lip</h2><nav aria-label="Clay detail"></nav>
 <h2>Field guide</h2><nav aria-label="Field guide"></nav>
@@ -39,7 +40,11 @@ const views = [
  ['007','rillcomb','Rillcomb','The teeth beneath its chin comb dry crust into one ridge at a time. Give the exposed sill two dry cycles to collect enough.'],
  ['008','claypalm','Claypalm','Those broad palms need wet silt. Carry one measure in an unspilled jug to keep the spring diverted throughout the repair.'],
  ['083','smith','Tempertoe','Open the blue vent with a pot in your kit. Answer the next double strike to bring a smith home to the ridge.'],
- ['D → A','fired','A fired seal','Aim at the ridge and use Sneak + Interact. The blue ceramic ring saves a pod on the next pump repair, even if the smith moves away.']
+ ['D → A','fired','A fired seal','Aim at the ridge and use Sneak + Interact. The blue ceramic ring saves a pod on the next pump repair, even if the smith moves away.'],
+ ['I','post-tap','Three taps','The wild Wedgeknuckle strikes the upper post. Tap once a second and count the lit cups.'],
+ ['II','post-echo','One breath','Leave the fourth beat to Orun. Listen for the lower echo and look for grit above the clutch.'],
+ ['III','post-ore','Along the grain','An ore strut takes one unit off the roof. Even with both adjacent columns open the joint can now relax.'],
+ ['IV','post-groove','Across the grain','A glazed bypass recovers one unit of escaping water. The roof carries its full load again.']
 ];
 const nav = document.querySelectorAll('nav');
 const buttons = views.map(([id,key,title,caption],i) => {
@@ -47,15 +52,16 @@ const buttons = views.map(([id,key,title,caption],i) => {
  const tag = document.createElement('small');
  tag.textContent = id;
  button.append(tag,title);
- nav[i < 4 ? 0 : i < 6 ? 1 : i < 9 ? 2 : 3].append(button);
+ nav[i < 4 ? 1 : i < 6 ? 2 : i < 9 ? 3 : i < 11 ? 4 : 0].append(button);
  button.onclick = () => {
   buttons.forEach(b => b.setAttribute('aria-pressed',String(b===button)));
   document.querySelector('h1').textContent = title;
   document.querySelector('p').textContent = caption;
   const image = document.querySelector('img');
-  image.src = image.parentElement.href = 'bank-'+key+'.png';
-  document.querySelector("footer span:last-child").textContent = (i >= 9 ? "Pose study" : "__SOURCE__")+" · Fixed views";
-  image.alt = title+' at Spring Cut, east landing';
+  const west = key.startsWith('post-');
+  image.src = image.parentElement.href = (west ? key : 'bank-'+key)+'.png';
+  document.querySelector("footer span:last-child").textContent = (west ? "__POST_SOURCE__" : i >= 9 ? "Pose study" : "__SOURCE__")+" · Fixed views";
+  image.alt = title+' at Spring Cut, '+(west ? 'west post' : 'east landing');
  };
  return button;
 });

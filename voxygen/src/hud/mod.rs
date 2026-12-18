@@ -1867,9 +1867,9 @@ impl Hud {
                             .set(self.ids.orchard_feedback, ui_widgets);
                     }
                     let mut handling = false;
-                    if let Some((_, joint)) = client.spring_sill() {
-                        orun::spring_card(ui_widgets, &self.ids, &self.fonts, i18n, joint,
-                            client.expedition_chart().tools, client.orun_pulse().map_or(0, |p| p.ms), client.kiln_hint());
+                    if client.spring_sill().is_some() && let Some(pulse) = client.orun_pulse() {
+                        orun::spring_card(ui_widgets, &self.ids, &self.fonts, i18n, pulse,
+                            client.expedition_chart().tools, client.kiln_hint(), client.west_post());
                     } else if let Some(d) = client.dewgullet() && let Some(pos) = client.position() {
                         let close = client.handle_dew(d);
                         handling = client.at_cistern() || (close && !d.working);
@@ -1949,6 +1949,12 @@ impl Hud {
                                 Task::Press => "orun-bank-press",
                                 Task::Haul => "orun-bank-haul",
                                 Task::Scatter => "orun-bank-scatter",
+                                Task::Knock => match client.orun_pulse().map(|p| p.joint.trial.cue(p.ms)) {
+                                    Some(common::orun::warning::Cue::Quiet) => "orun-post-quiet",
+                                    Some(common::orun::warning::Cue::Wait) => "orun-post-wait",
+                                    _ => "orun-post-hit",
+                                },
+                                Task::Strut | Task::Groove => "orun-post-choose",
                             },
                             _ => "orun-sill-brush",
                         })

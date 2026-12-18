@@ -55,7 +55,7 @@ pub struct OrunTread {
 /// stored receipts and the digest of a pending command.
 pub fn orun_profile(campaign: String) -> common::orun::Profile {
     common::orun::Profile {
-        protocol: 38,
+        protocol: 39,
         ..common::orun::Profile::new(campaign)
     }
 }

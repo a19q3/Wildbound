@@ -846,6 +846,7 @@ impl Room {
             },
             Intent::WaterHerbs | Intent::TendSill { task: orun::sill::Task::Haul, .. }
                 if r.crossing.pending() => return reject(Outcome::Busy),
+            Intent::TendSill { task, .. } if task.at_post() => orun::warning::target(),
             Intent::TendSill { task: orun::sill::Task::Scatter, .. } => orun::sill::ridge_target(),
             Intent::ClearSill { .. } | Intent::TendSill { .. } => orun::sill::brush_target(),
             Intent::DrawWater => orun::jug::pool(),
@@ -881,6 +882,8 @@ impl Room {
                 {
                     Some(Outcome::Obstructed)
                 },
+                Intent::TendSill { task, .. }
+                    if task.at_post() && eye.x >= target.x - 0.5 => Some(Outcome::Obstructed),
                 Intent::TendSill { task: orun::sill::Task::Rake, .. }
                     if keepers.iter().any(|&feet| orun::work::occupied(orun::sill::ridge(), feet)) =>
                     Some(Outcome::WorkOccupied),
@@ -1113,14 +1116,13 @@ impl Room {
                         r.valid_until = sent + LEASE;
                     }
                 },
-                Ok(Completion::Action(entity, actor, snapshot, ack, work, joint)) => {
+                Ok(Completion::Action(entity, actor, snapshot, ack, work, pump)) => {
                     // A delayed completion is still a durable edit. The lease
                     // deadline gates new submissions, not committed revisions.
                     if snapshot.epoch != r.state.epoch {
                         continue;
                     }
-                    r.project_ridge(joint.bank.ridge, state);
-                    r.pump.joint = joint;
+                    r.project_pump(pump, state);
                     if let Some(edit) = work { r.put_work(edit, snapshot.revision, Some(state)); }
                     r.project(snapshot, state, tick);
                     if r.drop_guest == VisitorDrop::Armed

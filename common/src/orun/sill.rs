@@ -57,6 +57,13 @@ pub enum Task {
     Press = 2,
     Haul = 3,
     Scatter = 4,
+    Knock = 5,
+    Strut = 6,
+    Groove = 7,
+}
+
+impl Task {
+    pub fn at_post(self) -> bool { matches!(self, Self::Knock | Self::Strut | Self::Groove) }
 }
 
 /// A reserved, normally empty cell just outside the single-file passage.

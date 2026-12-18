@@ -1,6 +1,7 @@
 //! Pulse and edit traffic traverse the native game streams. Keepers at
 //! A, B and C hear the same event while the host tends the joint at D.
 use super::*;
+mod warning;
 use crate::orun::worker::Job;
 use Outcome::*;
 use common::orun::{gallery, sill::SILL};
@@ -96,10 +97,14 @@ impl Watchers {
     }
 
     fn advance(&mut self, t: &mut Trial, cycles: u64) -> Result<()> {
+        self.advance_ms(t, 3000 * cycles)
+    }
+
+    fn advance_ms(&mut self, t: &mut Trial, ms: u64) -> Result<()> {
         let r = t.room.0.as_mut().unwrap();
         let (tx, rx) = std::sync::mpsc::sync_channel(1);
-        r.pulse += Duration::from_secs(3 * cycles);
-        let tick = r.pump.ms / 1000 + 3 * cycles as i64;
+        r.pulse += Duration::from_millis(ms);
+        let tick = (r.pump.ms + ms as i64) / 1000;
         r.jobs
             .send(Job::Heartbeat {
                 crew: vec![r.host],

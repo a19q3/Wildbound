@@ -612,6 +612,31 @@ fn photograph_channel() {
         views.push((name, mask, diverted, lip + Vec3::new(0.38, -1.23, 1.08),
             lip + Vec3::new(0., 0., 0.07), Some(p)));
     }
+    use common::orun::warning::{self, Cut, Knock};
+    let post = dir.join("post.ron");
+    let recorded = if post.exists() {
+        let samples: Vec<(common::orun::Snapshot, Pulse)> =
+            ron::from_str(&fs::read_to_string(post).unwrap()).unwrap();
+        assert_eq!(samples.len(), 4);
+        Some(samples)
+    } else { None };
+    let aim = warning::post().as_::<f32>() - focus + Vec3::new(-0.39, 0.52, -0.04);
+    for (i, name) in ["post-tap", "post-echo", "post-ore", "post-groove"].into_iter().enumerate() {
+        let (mask, diverted, p) = if let Some(samples) = &recorded {
+            let (s, p) = samples[i];
+            (s.gallery, s.diverted, p)
+        } else {
+            let mut p = Pulse::default();
+            p.joint.rinsed = true;
+            p.joint.load = if i == 2 { 5 } else { 6 };
+            p.joint.trial.cut = [Cut::Uncut, Cut::Uncut, Cut::Strut, Cut::Groove][i];
+            p.joint.trial.knock = [Knock::Two, Knock::Three, Knock::Idle, Knock::Idle][i];
+            p.joint.trial.last_ms = 1000;
+            p.ms = [1000, 3050, 1000, 1000][i];
+            (0, false, p)
+        };
+        views.push((name, mask, diverted, aim + Vec3::new(-1.96, -2.38, 0.62), aim, Some(p)));
+    }
     capture(dir, gallery::key(), focus, &views);
 }
 
@@ -755,6 +780,7 @@ fn study(
     let mut loaded = None;
     let mut family = crate::scene::dewgullet::FamilyFigures::default();
     let mut channel = crate::scene::dewgullet::ChannelFigures::default();
+    let mut drummer = crate::scene::dewgullet::Drummer::default();
     let mut guide = foundry::Stage::default();
     let mut pollinator = crate::scene::dewgullet::Pollinator::default();
     let mut guides = crate::scene::dewgullet::Guides::default();
@@ -838,6 +864,17 @@ fn study(
             r.update_consts(&mut data.shadows, &marks);
             shadows = marks.len();
             assert_eq!(channel.visible().count(), 3);
+        } else {
+            channel.update(r, None, pose_time);
+        }
+        drummer.update(r, pulse.filter(|_| name.starts_with("post-")));
+        if name.starts_with("post-") {
+            let feet = crate::scene::dewgullet::Drummer::feet(pulse.unwrap());
+            r.update_consts(&mut data.shadows, &[Shadow::new(feet, 0.84)]);
+            shadows = 1;
+            r.update_consts(&mut data.lights, &[crate::scene::dewgullet::Drummer::light(pulse.unwrap())]);
+            lights = 1;
+            assert_eq!(drummer.visible().count(), 2);
         }
         if let Some((plot, opening)) = plots.get(i).copied().or_else(|| relatives.map(|f| (crate::scene::dewgullet::visible_plot(f), 0.))) {
             pollinator.update(r, Some(plot), pose_time, opening);
@@ -1126,7 +1163,7 @@ fn study(
                 if let Some(animal) = animal.as_ref().or(portrait) {
                     animal.draw(&mut pass.draw_figures());
                 }
-                for member in colony.visible().chain(family.visible()).chain(builder.visible()).chain(channel.visible()).chain(pollinator.visible()).chain(guides.visible()).chain(fish.visible()).chain(shell.visible()).chain(salt.visible()).chain(tempertoe.visible()) {
+                for member in colony.visible().chain(family.visible()).chain(builder.visible()).chain(channel.visible()).chain(drummer.visible()).chain(pollinator.visible()).chain(guides.visible()).chain(fish.visible()).chain(shell.visible()).chain(salt.visible()).chain(tempertoe.visible()) {
                     member.draw(&mut pass.draw_figures());
                 }
                 pass.draw_skybox(&sky);

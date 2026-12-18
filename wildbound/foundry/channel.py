@@ -157,10 +157,17 @@ def board(directory):
     for view in ("blocked", "ridge", "patch", "flow", "wet", "cured", "spoutail", "rillcomb", "claypalm", "smith", "fired"):
         if not (directory / f"bank-{view}.png").is_file():
             raise SystemExit(f"Missing Voxygen view {view}")
-    source = "Recorded room" if (directory / "bank.ron").is_file() else "Pose study"
+    for view in ("tap", "echo", "ore", "groove"):
+        if not (directory / f"post-{view}.png").is_file():
+            raise SystemExit(f"Missing west post view {view}")
+
+    def source(name):
+        return "Recorded room" if (directory / f"{name}.ron").is_file() else "Pose study"
+
     template = Path(__file__).with_suffix(".html").read_text()
     page = directory / "channel.html"
-    page.write_text(template.replace("__SOURCE__", source))
+    page.write_text(template.replace("__SOURCE__", source("bank"))
+                    .replace("__POST_SOURCE__", source("post")))
     print(page)
 
 

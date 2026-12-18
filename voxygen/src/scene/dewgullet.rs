@@ -23,6 +23,9 @@ use common_net::msg::orun::{
 use vek::*;
 
 mod builder;
+mod warning;
+pub use warning::Drummer;
+pub(crate) use warning::impact as post_impact;
 mod channel;
 mod pollen;
 mod mist;

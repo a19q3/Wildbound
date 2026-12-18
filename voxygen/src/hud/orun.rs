@@ -301,14 +301,16 @@ pub(super) fn instrument(
 
 pub(super) fn spring_card(
     ui: &mut UiCell<'_>, ids: &super::Ids, fonts: &super::Fonts, i18n: &i18n::Localization,
-    joint: client::orun::pump::Joint,
+    pulse: client::orun::pump::Pulse,
     tools: common_net::msg::orun::voyage::furnace::Tools,
-    ms: i64,
     kiln: Option<&'static str>,
+    west: bool,
 ) {
     use common::orun::sill::Seal;
+    let (joint, ms) = (pulse.joint, pulse.ms);
     let wash = joint.wash();
-    let hint = if let Some(key) = kiln { key }
+    let hint = if west { post_hint(pulse) }
+    else if let Some(key) = kiln { key }
     else if joint.exposed || tools == Default::default() {
         spring_hint(joint)
     } else if tools.shock(ms) == 0 { "orun-kiln-safe" }
@@ -321,6 +323,13 @@ pub(super) fn spring_card(
         _ => 0,
     };
     let args = i18n::fluent_args! {
+        "knocks" => match joint.trial.knock {
+            _ if joint.trial.cue(ms) == common::orun::warning::Cue::Slow => 0,
+            common::orun::warning::Knock::One => 1,
+            common::orun::warning::Knock::Two => 2,
+            common::orun::warning::Knock::Three => 3,
+            _ => 0,
+        },
         "beat" => common_net::msg::orun::voyage::furnace::beat(ms),
         "shock" => i32::from(tools.shock(ms)),
         "crust" => i32::from(joint.mineral), "pain" => i32::from(joint.irritation),
@@ -336,7 +345,7 @@ pub(super) fn spring_card(
     Rectangle::fill([428., 94.]).rgba(0.06, 0.17, 0.18, 0.94)
         .top_left_with_margins_on(ui.window, 30., 18.).set(ids.dew_back, ui);
     for (id, key, color, y) in [
-        (ids.dew_line, "orun-sill-title", signal, 9.),
+        (ids.dew_line, if west { "orun-post-title" } else { "orun-sill-title" }, signal, 9.),
         (ids.dew_guide, "orun-sill-meter", ink, 35.),
         (ids.pump_action, hint, signal, 61.),
     ] {
@@ -344,6 +353,27 @@ pub(super) fn spring_card(
         Text::new(&line).font_id(fonts.cyri.conrod_id).font_size(fonts.cyri.scale(14))
             .color(color).top_left_with_margins_on(ids.dew_back, y, 12.)
             .graphics_for(ids.dew_back).set(id, ui);
+    }
+}
+
+fn post_hint(pulse: client::orun::pump::Pulse) -> &'static str {
+    use common::orun::warning::{Cue, Cut};
+    let j = pulse.joint;
+    match j.trial.cue(pulse.ms) {
+        Cue::Wait => "orun-post-wait",
+        Cue::Tap => "orun-post-now",
+        Cue::Quiet => "orun-post-quiet",
+        Cue::Answer if !j.rinsed => "orun-post-dry",
+        Cue::Answer => "orun-post-wet",
+        Cue::Fast => "orun-post-fast",
+        Cue::Slow => "orun-post-slow",
+        Cue::Fourth => "orun-post-fourth",
+        Cue::Listen => match j.trial.cut {
+            Cut::Uncut if pulse.sight.is_some() => "orun-post-ring",
+            Cut::Uncut => "orun-post-listen",
+            Cut::Strut => "orun-post-strut",
+            Cut::Groove => "orun-post-groove",
+        }
     }
 }
 

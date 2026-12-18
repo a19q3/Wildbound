@@ -559,12 +559,23 @@ impl Client {
         }
     }
 
+    pub fn west_post(&self) -> bool {
+        let post = orun::warning::target();
+        self.orun.is_some() && self.position().is_some_and(|p|
+            p.x < post.x - 0.5 && (p + Vec3::unit_z()).distance(post) < 6.)
+    }
+
     pub fn sill_action(&self, hit: Vec3<i32>) -> Option<Intent> {
         use orun::sill;
         let room = self.orun?;
-        let joint = self.orun_pulse()?.joint;
+        let pulse = self.orun_pulse()?;
+        let joint = pulse.joint;
         let epoch = room.epoch;
         let event = joint.events;
+        if hit == orun::warning::post() && self.west_post() && self.in_reach(orun::warning::target()) {
+            let sneak = self.current::<CharacterState>().is_some_and(|s| s.is_stealthy());
+            return Some(Intent::TendSill { epoch, event, task: joint.trial.task(pulse.ms, sneak) });
+        }
         if hit == sill::ridge() && joint.bank.ridge && self.in_reach(sill::ridge_target()) {
             return Some(Intent::TendSill { epoch, event, task: sill::Task::Scatter });
         }

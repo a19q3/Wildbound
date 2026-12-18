@@ -13,7 +13,7 @@ Open the diary with **P**. In Orun it opens your field notes. Choose one of twel
 - Select **Voyage log** below the species to see the crew's shared route, high-water gap, fitted deck and old intake. On the delta the white square follows you within the chart. The lower half links the first reed screen to its case and the latest valve setting to its keeper and outcome. The contact number and time use the active campaign clock. Select any species to return to your personal notes.
 - For a first outing, track Pleatwing. The bearing picks the sun cup when both rows are wet and the violet when water is scarce. Choose either flower freely. Once a courier carries pollen, the marker returns to the south bell.
 - At the Night Garden, Sighstep advances one stop per hollow note. Palesleeve leads from the lens to the sighting ring and then to the bank. Moonseam starts on the shore. Follow its ridge at night.
-- Pitch a work flag to move the Wedgeknuckle marker to the pile. Thimbleroot follows the next planting hole. The Spring Cut helpers share the work face. Bring a keeper with permission for the action you want to try.
+- Once you align the ring at G, pin Wedgeknuckle to find the west post at D. An active work pile takes priority outside the west landing. Thimbleroot follows the next planting hole. The Spring Cut helpers share the work face. Bring a keeper with permission for the action you want to try.
 
 The bearing is a straight line. Check the terrain and the local prompt for safe footing and available actions. Bearings pause on either expedition. A pin lasts for the current play session.
 
@@ -128,7 +128,7 @@ The first two runs keep the crossing loaded. The first resolves every carrier ti
 
 The Spring Cut silt ridge loads from the room joint. Builds `2d40154dbd` through `29fc6958cf` included the ridge overlay code in the terrain digest. Protocol 25 clients and servers on current main read both version 6 save identifiers, including pending actions. A restored room keeps its recorded identifier for existing voyages. Peers still compare the exact advertised package and protocol on login.
 
-Room protocol 38 retains the verification plan introduced in version 13. The server sends it on entry and after ledger recovery. For the version 6 map it covers 59 sets of cells in 19 chunks and takes 9,082 bytes before transport compression. Each settlement snapshot selects the expected SHA-256 digest for each set. These chunks use lossless terrain encoding so the client can check paint as well as collision. All changes still arrive through native block or chunk messages.
+Room protocol 39 retains the verification plan introduced in version 13. The server sends it on entry and after ledger recovery. For the version 6 map it covers 59 sets of cells in 19 chunks and takes 9,082 bytes before transport compression. Each settlement snapshot selects the expected SHA-256 digest for each set. These chunks use lossless terrain encoding so the client can check paint as well as collision. All changes still arrive through native block or chunk messages.
 
 A free edit adds a separate record for a four-cell-high band of its chunk. The latest material at each changed coordinate, including empty air, is checked against the native terrain. The room restores these cells after generation and terrain persistence, and advances visible revisions after loaded collision agrees. The campaign ledger stores signed soil and timber changes with each operation. Opening an older version 6 save starts with zero soil and no free edits.
 
@@ -249,11 +249,28 @@ The middle path at south 246 clears the passage without touching the joint. To f
 
 The board at east 352, south 246 diverts the spring to the crops. While the exposed joint is dry, crust and irritation grow every third pump beat. Two cycles at six or more irritation contract the joint. Aim at the chalk on the floor under the opening and press Interact to brush it off. Close the board to restore the rinse. A narrow stream and a wider side jet show how much of the three-unit branch passes through and how much escapes. Both draw from the existing spring. Brushing yields no material.
 
-Leave the two adjacent north columns intact. Removing both while the joint is open puts six units on the fixed support, above its limit of five. Step outside, make sure everyone has left the lower passage and use Sneak + Interact to backfill a column. With support and clean water the joint relaxes after three cycles at two or less irritation. The ring keeps a green trace of recovery, including after backfill. There is no permanent injury.
+Leave the two adjacent north columns intact. Removing both while the joint is open puts six units on the fixed support, above its limit of five. The [west post](#the-warning) offers an alternative to rebuilding. Step outside, make sure everyone has left the lower passage and use Sneak + Interact to backfill a column. With support and clean water the joint relaxes after three cycles at two or less irritation. The ring keeps a green trace of recovery, including after backfill. There is no permanent injury.
 
 The room saves the readings with the gallery and pump. A pre-existing excavation starts at rest. While the host is away, wet rock can recover through the grace period and up to eight hours of suspension. Dry rock takes no further damage. The room records each credited interval once, leaving the active pump clock unchanged.
 
 Run `./wildbound/play wash` with the disposable `ORUN_TEST_DATABASE` and an X11 Vulkan display. Open `target/orun-evidence/orun/wash/index.html`. Four automated clients observe A through D on a scripted room clock. One run keeps the room loaded. The other unloads both banks and restarts after 18 seconds of dry exposure. Compare the ten checkpoints and fixed Voxygen views. With the crust brushed away, relaxation takes 27 seconds of renewed flow. The separate six-schedule simulation includes the same dry interval without brushing, which takes 33 seconds of renewed flow.
+
+## The warning
+
+Stand on the west landing at east 340, south 245. Look northeast at the three brass cups on the upper timber at east 342, south 244. The wild Wedgeknuckle strikes three times, drops its chisel and listens. Pale dust follows each impact. An aligned survey plate at G gives you a clue about the pause. You can play this encounter before opening the passage.
+
+As host, aim at the cups and tap **Interact** three times, one second apart. Start on any beat. Each cup lights up in turn. Leave the fourth beat empty. Two seconds after the third tap the shell answers with a deeper note. Look for the test trickle over the eggs. If the shelf stays dry, close the stop board to return the spring. You can choose a cut even when the spring is dry.
+
+| After the reply | Fitting | Effect |
+| --- | --- | --- |
+| **Interact** along the grain | Ore strut | Use the ore in place. The rib carries one less unit. A load of six drops to five and the joint can relax with clean water. |
+| **Sneak + Interact** across the grain | Glazed groove | The rib bears the full load. Each rinse returns up to one unit of spill left after the clay seal and siphon. No leak means no extra water. |
+
+The post has one socket. Repeat the rhythm to replace its fitting. A rushed tap, a missed beat or a fourth tap costs no material. The current fitting stays in service. A cut changes the next wash and leaves the excavation, jug and crops alone. The shelf is a visual warning. No nursery eggs are consumed. The drummer stays at the post while the construction worker continues its orders.
+
+The active room clock allows 575–1,425 ms between knocks. A delayed fourth knock can never select a cut. The room saves the last knock and fitting with the seam, including through a restart. Only a confirmed cut adds a personal observation to page 002. Earlier terrain version 6 saves start with an empty socket.
+
+Run `./wildbound/play wash` then `./wildbound/play channel` to inspect the four west views in `target/orun-evidence/orun/wash/channel.html`. The four-client run overloads the rib, rescues it with the strut, swaps to the groove and reloads the same excavation. The recorder saves the tap, reply and both cuts in `post.ron`. Without that trace the page labels these views as pose studies.
 
 ## Channel companions at Spring Cut
 
@@ -556,7 +573,7 @@ The voyage log records the tide, time and observer. A clean jaw means a crew has
 
 At A, fit the fixed cistern at (117, 402) and divert Spring Cut. When the screen catches the second measure at night, a white crust builds on the copper inlet. It stays there even if both rows drink the water. During the day, leave the spring diverted and check that the pump is working. When the cistern is empty, the host can press **Interact** to scrape the screen. The fresh flow supplies one measure. Leave it for dusk or use **Interact** to water a row now. **Sneak + Interact** still packs an empty liner. Crust does not stack. Another night catch can restore it. The jug stays untouched.
 
-Room protocol 38 keeps the landing of an expedition already at sea. The skimmer appears on newly accepted voyages. Existing home terrain and reed screens remain usable.
+Room protocol 39 keeps the landing of an expedition already at sea. The skimmer appears on newly accepted voyages. Existing home terrain and reed screens remain usable.
 
 ## Return at high water
 
