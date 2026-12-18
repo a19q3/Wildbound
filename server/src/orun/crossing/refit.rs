@@ -148,9 +148,75 @@ fn replace_a_loaded_column_across_the_seam_and_reuse_a_tread_after_restart() -> 
     t.submit(true, upgrade, Refitted);
     t.submit(true, swap(beam, Beam, Lintel), NeedSpan);
     t.submit(true, work(beam, Cut), Bearing);
-    t.submit(true, work(end, Cut), Reclaimed);
-    t.submit(true, work(beam, Cut), Reclaimed);
-    t.submit(true, work(post, Cut), Reclaimed);
+    let review = |t: &Trial, pos| {
+        let (_, parts) = frame(t);
+        orun::work::salvage::Review::survey(pos, |q| {
+            parts.iter().find(|e| e.pos == q).map(|e| e.tile)
+        })
+        .unwrap()
+    };
+    let take = |pos, tile| Intent::Reclaim(Edit { pos, tile });
+    let order = review(&t, post);
+    assert_eq!(order.parts.iter().map(|e| e.tile).collect::<Vec<_>>(), [
+        Floor, Beam, Pier
+    ]);
+    let shore = beam - up;
+    assert!(order.shores.contains(&Edit {
+        pos: shore,
+        tile: Post
+    }));
+    let mut salvage = vec![frame(&t)];
+    t.submit(true, take(post, Pier), Bearing);
+    t.submit(false, take(end, Floor), HostOnly);
+    t.submit(true, take(end, Stair), Stale);
+    t.submit(true, take(shore, Post), Stale);
+    t.submit(true, take(end, Cut), Stale);
+    assert_eq!(frame(&t), salvage[0]);
+    let old = Command {
+        id: Uuid::new_v4(),
+        expected: t.snapshot().revision,
+        intent: take(end, Floor),
+    };
+    t.submit(true, work(shore, Post), Built);
+    assert_eq!(t.snapshot().joinery.boards, Some(0));
+    assert_eq!(review(&t, post).parts.len(), 1);
+    salvage.push(frame(&t));
+    reply(&mut t, old, Stale, false);
+    let taken = t.submit(true, take(post, Pier), Reclaimed);
+    assert_eq!(t.snapshot().bricks, Some(4));
+    salvage.push(frame(&t));
+    t.stop();
+    let mut t = start(&mut wire)?;
+    stand(&mut t);
+    reply(&mut t, taken, Reclaimed, true);
+    reply(
+        &mut t,
+        Command {
+            intent: take(post, Post),
+            ..taken
+        },
+        IdConflict,
+        false,
+    );
+    assert_eq!(t.snapshot().bricks, Some(4));
+    for peer in [&mut t.a, &mut t.b] {
+        peer.refresh(&t.state);
+        for (p, tile) in [(post, Cut), (shore, Post), (beam, Beam), (end, Floor)] {
+            assert_eq!(peer.view.get(p).ok().copied(), Some(tile.block()));
+        }
+    }
+    t.submit(true, take(shore, Post), Bearing);
+    t.submit(true, work(post, Pier), Built);
+    // This post now has a beam directly overhead with an independent seat.
+    t.submit(true, take(shore, Post), Reclaimed);
+    assert_eq!(t.snapshot().joinery.boards, Some(1));
+    assert_eq!(review(&t, post).parts, order.parts);
+    for part in order.parts {
+        let before = t.snapshot().revision;
+        t.submit(true, Intent::Reclaim(part), Reclaimed);
+        assert_eq!(t.snapshot().revision, before + 1);
+        salvage.push(frame(&t));
+    }
     assert_eq!(
         (t.snapshot().bricks, t.snapshot().joinery.boards),
         (Some(4), Some(4))
@@ -158,6 +224,10 @@ fn replace_a_loaded_column_across_the_seam_and_reuse_a_tread_after_restart() -> 
     t.stop();
     if let Some(dir) = std::env::var_os("ORUN_REFIT_DIR") {
         std::fs::create_dir_all(&dir)?;
+        std::fs::write(
+            std::path::Path::new(&dir).join("salvage.ron"),
+            ron::to_string(&salvage)?,
+        )?;
         std::fs::write(
             std::path::Path::new(&dir).join("refit.ron"),
             ron::to_string(&frames)?,

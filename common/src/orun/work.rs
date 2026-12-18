@@ -2,6 +2,7 @@
 //! chalk preview, the authoritative room and the native chunk projection.
 mod joinery;
 mod refit;
+pub mod salvage;
 pub use refit::Refit;
 pub mod orders;
 pub mod plan;
@@ -412,32 +413,26 @@ impl Edit {
         }
     }
 
-    /// The preview and the locked ledger quote the same operation. Only a
-    /// repeated use of the matching station tool processes a batch.
-    pub fn quote(
-        self,
-        stock: Bill,
-        cycle: Option<Cycle>,
-        installed: impl Fn(Vec3<i32>) -> Option<Tile>,
-    ) -> Result<(Outcome, Bill), Outcome> {
+    // The same contacts decide new placements, preserved parts in a
+    // refit and the order in which an existing frame can come down.
+    fn placement(self, installed: impl Fn(Vec3<i32>) -> Option<Tile>) -> Result<Outcome, Outcome> {
         use Tile::*;
         let p = self.pos;
         let up = Vec3::unit_z();
-        let old = installed(p);
         let below = installed(p - up);
         let axes = [Vec3::unit_x(), Vec3::unit_y()];
         let neighbours = |q: Vec3<i32>| axes.into_iter().flat_map(move |d| [q + d, q - d]);
         let seat = |q: Vec3<i32>| matches!(installed(q - up), Some(Pier | Lintel));
-        let spans = |q: Vec3<i32>, removed: Option<Vec3<i32>>| {
+        let spans = |q: Vec3<i32>| {
             axes.into_iter().any(|d| {
                 [q + d, q - d]
                     .into_iter()
-                    .all(|v| Some(v) != removed && installed(v) == Some(Pier))
+                    .all(|v| installed(v) == Some(Pier))
             })
         };
-        let supported = |q, tile, removed: Option<Vec3<i32>>| {
+        let supported = |q, tile| {
             let has = |v, choices: &[Tile]| {
-                Some(v) != removed && installed(v).is_some_and(|t| choices.contains(&t))
+                installed(v).is_some_and(|t| choices.contains(&t))
             };
             match tile {
                 // Only columns carry beams. Two unsupported beams can
@@ -454,6 +449,53 @@ impl Edit {
                 _ => true,
             }
         };
+        Ok(match self.tile {
+            Fill | Footing
+                if below.is_some_and(|t| {
+                    !matches!(t, Fill | Footing | Sleeve | Valve | ShutValve)
+                }) =>
+            {
+                return Err(Outcome::Bearing);
+            },
+            Fill => Outcome::Packed,
+            Footing => Outcome::Founded,
+            Deck if below != Some(Footing) => return Err(Outcome::Bearing),
+            Deck => Outcome::Decked,
+            _ if below == Some(Gutter) => return Err(Outcome::OpenTop),
+            Gutter if installed(p + up).is_some_and(|t| t != Cut) => {
+                return Err(Outcome::OpenTop);
+            },
+            Press | Splitter | Kiln if below != Some(Footing) => return Err(Outcome::NeedBase),
+            Pier if !matches!(below, Some(Footing | Pier)) => return Err(Outcome::NeedPier),
+            Lintel if !spans(p) => return Err(Outcome::NeedSpan),
+            Roof if !seat(p)
+                && !neighbours(p).any(|q| installed(q) == Some(Roof) && seat(q)) =>
+            {
+                return Err(Outcome::NeedRoofSeat);
+            },
+            Post if below
+                .is_some_and(|t| !matches!(t, Fill | Footing | Deck | Post | Pier | Floor)) =>
+            {
+                return Err(Outcome::NeedPost);
+            },
+            Beam | Panel | Floor if !supported(p, self.tile) => return Err(Outcome::NeedPost),
+            Stair if !supported(p, Stair) => return Err(Outcome::NeedStair),
+            Cut => unreachable!(),
+            _ => Outcome::Built,
+        })
+    }
+
+    /// The preview and the locked ledger quote the same operation. Only a
+    /// repeated use of the matching station tool processes a batch.
+    pub fn quote(
+        self,
+        stock: Bill,
+        cycle: Option<Cycle>,
+        installed: impl Fn(Vec3<i32>) -> Option<Tile>,
+    ) -> Result<(Outcome, Bill), Outcome> {
+        use Tile::*;
+        let p = self.pos;
+        let old = installed(p);
         if cycle.is_some_and(|c| c.order.is_some()) {
             return Err(Outcome::OrderActive);
         }
@@ -464,18 +506,7 @@ impl Edit {
             if cycle.is_some_and(|c| !c.warm()) && old.is_some_and(|t| t.saw() || t == Kiln) {
                 return Err(Outcome::CollectFirst);
             }
-            if installed(p + up).is_some_and(|t| t != Cut)
-                || neighbours(p)
-                    .chain(neighbours(p + up))
-                    .any(|q| installed(q).is_some_and(|t| !supported(q, t, Some(p))))
-                || neighbours(p).any(|q| match (old, installed(q)) {
-                    (Some(Pier), Some(Lintel)) => !spans(q, Some(p)),
-                    (Some(Roof), Some(Roof)) if !seat(q) => {
-                        !neighbours(q).any(|v| v != p && installed(v) == Some(Roof) && seat(v))
-                    },
-                    _ => false,
-                })
-            {
+            if salvage::dependant(p, None, &installed).is_some() {
                 return Err(Outcome::Bearing);
             }
             return match old {
@@ -512,40 +543,7 @@ impl Edit {
             if old.is_some_and(|t| t != Cut) {
                 return Err(Outcome::Stale);
             }
-            let outcome = match self.tile {
-                Fill | Footing
-                    if below.is_some_and(|t| {
-                        !matches!(t, Fill | Footing | Sleeve | Valve | ShutValve)
-                    }) =>
-                {
-                    return Err(Outcome::Bearing);
-                },
-                Fill => Outcome::Packed,
-                Footing => Outcome::Founded,
-                Deck if below != Some(Footing) => return Err(Outcome::Bearing),
-                Deck => Outcome::Decked,
-                _ if below == Some(Gutter) => return Err(Outcome::OpenTop),
-                Gutter if installed(p + up).is_some_and(|t| t != Cut) => {
-                    return Err(Outcome::OpenTop);
-                },
-                Press | Splitter | Kiln if below != Some(Footing) => return Err(Outcome::NeedBase),
-                Pier if !matches!(below, Some(Footing | Pier)) => return Err(Outcome::NeedPier),
-                Lintel if !spans(p, None) => return Err(Outcome::NeedSpan),
-                Roof if !seat(p)
-                    && !neighbours(p).any(|q| installed(q) == Some(Roof) && seat(q)) =>
-                {
-                    return Err(Outcome::NeedRoofSeat);
-                },
-                Post if below
-                    .is_some_and(|t| !matches!(t, Fill | Footing | Deck | Post | Pier | Floor)) =>
-                {
-                    return Err(Outcome::NeedPost);
-                },
-                Beam | Panel | Floor if !supported(p, self.tile, None) => return Err(Outcome::NeedPost),
-                Stair if !supported(p, Stair, None) => return Err(Outcome::NeedStair),
-                Cut => unreachable!(),
-                _ => Outcome::Built,
-            };
+            let outcome = self.placement(&installed)?;
             let c = self.tile.cost();
             (outcome, -c)
         };
@@ -703,7 +701,13 @@ impl Edit {
             // Do not undermine a built-in instrument or open a hole under
             // a liquid without a measured hydraulic edge.
             let above = read(p + up)?;
-            if protected(p + up) || above.kind().is_liquid() || (above.is_solid() && !soil(above)) {
+            // A separately supported span may cross over the gap. Never
+            // treat an unrelated solid as the span in our work records.
+            let bridge = installed(p + up).filter(|t| *t != Tile::Cut);
+            if protected(p + up) || above.kind().is_liquid()
+                || bridge.is_some_and(|t| t.block() != above)
+                || (bridge.is_none() && above.is_solid() && !soil(above))
+            {
                 return Err(Outcome::Protected);
             }
         } else {

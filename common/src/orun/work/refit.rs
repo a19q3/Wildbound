@@ -138,51 +138,10 @@ impl Refit {
     /// The chalk marks the first part that would lose its support. Inspect
     /// in a fixed order so every keeper sees the same part on a shared seam.
     pub fn bearings(self, installed: impl Fn(Vec3<i32>) -> Option<Tile>) -> Result<(), Vec3<i32>> {
-        use Tile::*;
-        let Edit { pos: p, tile } = self.edit;
-        let up = Vec3::unit_z();
-        let after = |q| if q == p { Some(tile) } else { installed(q) };
-        // A socket can support the cell above, a side span, a stair on
-        // the next level, or a seated roof that carries an adjacent eave.
-        let neighbours = [
-            Vec3::unit_x(),
-            -Vec3::unit_x(),
-            Vec3::unit_y(),
-            -Vec3::unit_y(),
-        ];
-        for q in [p + up]
-            .into_iter()
-            .chain(neighbours.into_iter().flat_map(|d| [p + d, p + d + up]))
-        {
-            let Some(dep) = installed(q).filter(|t| *t != Cut) else {
-                continue;
-            };
-            if q == p + up && !dep.can_rest_on(tile) {
-                return Err(q);
-            }
-            if matches!(
-                dep,
-                Footing
-                    | Fill
-                    | Deck
-                    | Press
-                    | Splitter
-                    | Kiln
-                    | Pier
-                    | Lintel
-                    | Roof
-                    | Post
-                    | Beam
-                    | Panel
-                    | Floor
-                    | Stair
-            ) {
-                Edit { pos: q, tile: dep }
-                    .quote(dep.cost(), None, |v| if v == q { None } else { after(v) })
-                    .map_err(|_| q)?;
-            }
+        match super::salvage::dependant(self.edit.pos, Some(self.edit.tile), &installed) {
+            Some(q) => Err(q),
+            None => Ok(()),
         }
-        Ok(())
     }
 }
 

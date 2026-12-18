@@ -10,6 +10,7 @@ mod care;
 mod crew;
 pub mod drawing;
 pub mod refit;
+pub mod salvage;
 mod tank;
 mod voyage;
 mod spring;

@@ -7,7 +7,7 @@ use common::orun::{
     work::{Bill, Tile},
 };
 
-fn name(tile: Tile) -> &'static str {
+pub(super) fn name(tile: Tile) -> &'static str {
     use Tile::*;
     match tile {
         Fill => "orun-refit-earth",
@@ -21,11 +21,22 @@ fn name(tile: Tile) -> &'static str {
         Stair => "orun-refit-stair",
         Roof => "orun-refit-roof",
         Panel => "orun-refit-panel",
-        _ => unreachable!("no refit for a live machine"),
+        Press => "orun-salvage-press",
+        Splitter => "orun-salvage-splitter",
+        Coppice => "orun-salvage-coppice",
+        ReedBed => "orun-salvage-reeds",
+        SplitBlock => "orun-salvage-saw",
+        Twister => "orun-salvage-twister",
+        Bench => "orun-salvage-bench",
+        Kiln => "orun-salvage-kiln",
+        Gutter => "orun-salvage-gutter",
+        Sleeve => "orun-salvage-sleeve",
+        Valve | ShutValve => "orun-salvage-valve",
+        Cut => "orun-chalk-cut",
     }
 }
 
-fn materials(i18n: &i18n::Localization, delta: Bill, hand: Bill) -> String {
+pub(super) fn materials(i18n: &i18n::Localization, delta: Bill, hand: Bill) -> String {
     let changes = delta
         .lines()
         .map(|(item, n)| {

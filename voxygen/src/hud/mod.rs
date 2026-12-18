@@ -1340,6 +1340,7 @@ pub struct Hud {
     pub(crate) tank_turn: Option<u8>,
     pub(crate) drawing: Option<client::orun::drawing::Tool>,
     pub(crate) refit: Option<client::orun::refit::Draft>,
+    pub(crate) salvage: Option<client::orun::salvage::Tool>,
     pub(crate) chalk_target: Option<common::orun::work::Edit>,
     pub(crate) hammer: sounding::Hammer,
     pub(crate) sill_hit: Option<vek::Vec3<i32>>,
@@ -1463,6 +1464,7 @@ impl Hud {
             tank_turn: None,
             drawing: None,
             refit: None,
+            salvage: None,
             chalk_target: None,
             hammer: Default::default(),
             sill_hit: None,
@@ -1736,6 +1738,9 @@ impl Hud {
                         .map(|key| key.display_string()).unwrap_or_default();
                     if let Some(card) = client.voyage_chalk() {
                         orun::voyage_card(ui_widgets, &self.ids, &self.fonts, i18n, card, binding);
+                    } else if let Some(tool) = &self.salvage {
+                        orun::salvage::card(ui_widgets, &self.ids, &self.fonts, i18n,
+                            tool, stock, client.orun_builder.is_some(), binding);
                     } else if let Some(draft) = self.refit {
                         orun::refit::card(ui_widgets, &self.ids, &self.fonts, i18n, client,
                             draft, stock, binding);

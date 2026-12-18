@@ -3,6 +3,7 @@
 pub(super) mod sight;
 pub(super) mod drawing;
 pub(super) mod refit;
+pub(super) mod salvage;
 use client::orun::Feedback;
 use common::orun::Outcome;
 
@@ -785,6 +786,7 @@ pub(super) fn work_card(
         Some(_) => "orun-order-browse",
         None if tile == Tile::Cut && preview.zip(site).is_some_and(|((e,_),old)|
             common::orun::work::Refit::first(e.pos, old).is_some()) => "orun-refit-enter",
+        None if tile == Tile::Cut && site.is_some_and(|t| t != Tile::Cut) => "orun-salvage-enter",
         None => "orun-chalk-keys",
     };
     let pick = i18n.get_msg(match order.filter(|o| o.can_rush() && free.is_some()) {

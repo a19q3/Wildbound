@@ -733,8 +733,10 @@ impl Ledger {
         // placement path, with an extra check against the locked plan.
         let digest = request.digest();
         let planned = matches!(request.intent, Intent::FitPart(_));
+        let reclaim = if let Intent::Reclaim(part) = request.intent { Some(part) } else { None };
         let refit = if let Intent::Refit(op) = request.intent { Some(op) } else { None };
         let request = match request.intent {
+            Intent::Reclaim(part) => Command { intent: Intent::Work(part.removal()), ..request },
             Intent::Refit(op) => Command { intent: Intent::Work(op.edit), ..request },
             Intent::FitPart(edit) => Command { intent: Intent::Work(edit), ..request },
             _ => request,
@@ -742,6 +744,7 @@ impl Ledger {
         let shared_work = match (&self.home, request.intent) {
             (Some(h), Intent::Work(edit)) => {
                 refit.is_none_or(|op| h.workshop(actor).is_some_and(|w| op.permits(w)))
+                    && reclaim.is_none_or(|e| h.workshop(actor).is_some_and(|w| w.permits(e)))
                     && h.can_build(&mut tx, id, actor, edit)?
                     && !(edit.tile == orun::work::Tile::Cut && !h.workshop(actor).is_some_and(|s| s.timber)
                         && matches!(works::installed(&mut tx, id, edit.pos)?, Some(orun::work::Tile::Deck | orun::work::Tile::Kiln)))
@@ -814,6 +817,15 @@ impl Ledger {
             let transfer = reserve.change(request.intent);
             let mut bill = orun::work::Bill::default();
             let change = match request.intent {
+                Intent::Work(e) if let Some(part) = reclaim
+                    && (request.id.is_nil() || part.tile == orun::work::Tile::Cut
+                        || works::installed(&mut tx, id, e.pos)? != Some(part.tile)) =>
+                {
+                    // A delayed review cannot turn into an excavation or
+                    // salvage a different keeper's replacement.
+                    ack.outcome = Outcome::Stale;
+                    None
+                },
                 Intent::Work(_) if refit.is_some() && request.id.is_nil() => {
                     ack.outcome = Outcome::Stale;
                     None
@@ -946,7 +958,7 @@ impl Ledger {
                 let renewed_chunks;
                 let chunks = match request.intent {
                     Intent::Crew { .. } | Intent::Tank { .. } | Intent::Production(_) |
-                    Intent::Drawing(_) | Intent::FitPart(_) | Intent::Refit(_) => unreachable!(),
+                    Intent::Drawing(_) | Intent::FitPart(_) | Intent::Refit(_) | Intent::Reclaim(_) => unreachable!(),
                     Intent::TendSill { task: orun::sill::Task::Haul, .. } => {
                         let mut next = previous.jug;
                         next.carried -= 1;

@@ -813,7 +813,7 @@ impl Room {
             Intent::Spill => return reject(Outcome::Unavailable),
             // Replays must reach the saved receipt even after the grant is spent.
             Intent::SetPlank { fitted: true } => orun::plank_rim(),
-            Intent::Work(edit) | Intent::FitPart(edit) => edit.target(),
+            Intent::Work(edit) | Intent::FitPart(edit) | Intent::Reclaim(edit) => edit.target(),
             Intent::Drawing(_) => eye,
             Intent::Refit(op) => op.edit.target(),
             Intent::Production(req) => req.site().target(),
@@ -862,7 +862,13 @@ impl Room {
                 Intent::Crew { epoch, order } =>
                     r.order_denial(actor, epoch, order, terrain, position, keepers),
                 Intent::Production(req) => r.production_denial(req, terrain, position),
-                Intent::Drawing(_) | Intent::Refit(_) if request.expected != r.state.revision => Some(Outcome::Stale),
+                Intent::Drawing(_) | Intent::Refit(_) | Intent::Reclaim(_) if request.expected != r.state.revision => Some(Outcome::Stale),
+                Intent::Reclaim(part) if part.tile == orun::work::Tile::Cut
+                    || r.work_tile(part.pos) != Some(part.tile) => Some(Outcome::Stale),
+                Intent::Reclaim(part) if actor != r.host
+                    && !r.home.as_ref().and_then(|h| h.workshop(actor)).is_some_and(|w| w.permits(part)) =>
+                    Some(Outcome::HostOnly),
+                Intent::Reclaim(part) => r.work_denial(part.removal(), terrain, position, keepers),
                 Intent::Refit(op) => r.refit_denial(actor, op, terrain, position, keepers),
                 Intent::Drawing(op) => r.drawing_denial(op, terrain, position),
                 Intent::FitPart(e) if !r.state.joinery.drawing.is_some_and(|d| d.includes(e))
@@ -920,6 +926,7 @@ impl Room {
         };
         let survey = match request.intent {
             Intent::Production(req) if denial.is_none() => r.survey_benches(req.site(), terrain),
+            Intent::Reclaim(part) if denial.is_none() => r.survey_benches(part.removal(), terrain),
             Intent::Refit(op) if denial.is_none() => r.survey_benches(op.edit, terrain),
             Intent::Work(e) | Intent::FitPart(e) if denial.is_none() => r.survey_benches(e, terrain),
             _ => Default::default(),

@@ -165,7 +165,11 @@ const views=voyage?[
 ]:refit?[
   ['Carry the beam','01-timber','02-brick','Wooden post','Brick pier','The beam reaches across the chunk boundary. Pulling out the post would leave the beam unsupported. Exchange it for a brick pier in one operation and recover one board.'],
   ['Find the load','02-brick','05-bearing','Brick on a footing','Refit refused','The red footing cannot change to packed earth while the amber pier rests on it. The failed attempt changes neither the structure nor the shared stock.'],
-  ['Reuse a board','03-floor','04-tread','Upper floor','Stair tread','After a restart the keeper returns the post to timber, using the last board. The far floor changes into a tread on a footing using just the board already in place.']
+  ['Reuse a board','03-floor','04-tread','Upper floor','Stair tread','After a restart the keeper returns the post to timber, using the last board. The far floor changes into a tread on a footing using just the board already in place.'],
+  ['Read the load','06-load','07-prop','Dismantle from the edge','Keep the span','Blue marks the pier. Take the green floor first, then the amber beam and finally the pier. Or switch to the other option and spend one board on the green post below the beam.'],
+  ['Change seats','08-shored','09-held','New support in place','One brick recovered','The centre post takes the load. The old pier comes out without disturbing the beam or floor. Both keepers see the same span after a restart.'],
+  ['Take it down','06-load','10-floor','Original assembly','Floor returned','The keeper restores the pier and recovers the temporary post. After removing the floor, the green arrow moves to the beam. Each cut needs its own confirmation.'],
+  ['Last support','11-beam','12-clear','Two boards recovered','Two footings left','The last cut returns a brick. The two footings stay in place. The four boards and four bricks can now go into a new frame.']
 ]:span?[
   ['Missed footing','01-gap','02-clear','Spacing 2','Spacing 3','A footing lands in the excavation. Set a post on the near bank, lift the plan and move the supports one cell farther apart. The same five-cell span now needs four soil instead of six.'],
   ['Near bank','02-clear','03-base','Reused post','First footing','After the restart the post is still there. Wedgeknuckle takes two soil to the first footing. Purple straps mark the paid load.'],

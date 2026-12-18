@@ -20,6 +20,7 @@ pub(super) fn material(item: &str) -> &'static str {
         "clay" => "orun-plan-clay",
         "gutter" => "orun-plan-gutter",
         "sleeve" => "orun-plan-pipe",
+        "blank" => "orun-salvage-blank",
         _ => unreachable!("unlisted drawing material"),
     }
 }

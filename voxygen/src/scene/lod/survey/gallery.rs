@@ -603,10 +603,29 @@ fn photograph_refit() {
         assert_eq!(s.joinery.boards, Some(i64::from(matches!(i, 1 | 2))));
         if matches!(i, 1 | 4) { assert_eq!(s.revision, trace[i-1].0.revision + 1); }
     }
-    let views = ["01-timber", "02-brick", "05-bearing", "03-floor", "04-tread"].map(|name|
-        (name, 0, false, Vec3::new(-4.2, -0.4, 2.6), Vec3::new(0.5, 1.5, 0.2), None));
+    let loads: WorkshopTrace = ron::from_str(&fs::read_to_string(dir.join("salvage.ron")).unwrap()).unwrap();
+    let beam = post + Vec3::unit_y();
+    let shore = beam - Vec3::unit_z();
+    assert_eq!(loads.len(), 6);
+    for (i, (s, edits)) in loads.iter().enumerate() {
+        let at = |p| edits.iter().find(|e| e.pos == p).map(|e| e.tile).unwrap_or(Cut);
+        assert_eq!(at(post), [Pier, Pier, Cut, Pier, Pier, Cut][i]);
+        assert_eq!(at(shore), if matches!(i, 1 | 2) { Post } else { Cut });
+        assert_eq!(at(beam), if i < 4 { Beam } else { Cut });
+        assert_eq!(at(beam + Vec3::unit_y()), if i < 3 { Floor } else { Cut });
+        assert_eq!(s.joinery.boards, Some([1, 0, 0, 2, 4, 4][i]));
+        assert_eq!(s.bricks, Some([3, 3, 4, 3, 3, 4][i]));
+    }
+    assert!(loads[3].0.epoch > loads[2].0.epoch);
+    // Show the two choices over the very same loaded span.
+    let mut stages = trace;
+    stages.push(loads[0].clone());
+    stages.extend(loads);
+    let views = ["01-timber", "02-brick", "05-bearing", "03-floor", "04-tread",
+        "06-load", "07-prop", "08-shored", "09-held", "10-floor", "11-beam", "12-clear"]
+        .map(|name|(name, 0, false, Vec3::new(-4.2, -0.4, 2.6), Vec3::new(0.5, 1.5, 0.2), None));
     study(&dir, post.xy().wpos_to_cpos(), post.as_(), &views, Subjects {
-        refits: Some(&trace),
+        refits: Some(&stages),
         ..Default::default()
     });
 }
@@ -1486,6 +1505,20 @@ fn study(
         }
         let mut builder = crate::scene::dewgullet::Builder::default();
         let mut marks = crate::scene::Debug::new();
+        if let Some(samples) = refits && matches!(name,"06-load" | "07-prop" | "10-floor" | "11-beam") {
+            use common::orun::work::salvage::Review;
+            let root = focus.as_::<i32>();
+            let load = Review::survey(root,|p| samples[i].1.iter().find(|e|e.pos==p).map(|e|e.tile)).unwrap();
+            let shore = (name == "07-prop").then(|| {
+                let prop = root + Vec3::unit_y() - Vec3::unit_z();
+                *load.shores.iter().find(|e|e.pos==prop && e.tile==Tile::Post).unwrap()
+            });
+            let lines = client::orun::salvage::marks(&load,shore,true);
+            assert_eq!(lines.iter().filter(|(_,ink)| *ink==client::orun::drawing::Ink::Next).count(),1);
+            let id = marks.add_shape(crate::scene::DebugShape::Drawing(lines));
+            marks.set_context(id, [0.; 4], [1.; 4], [0., 0., 0., 1.]);
+            marks.maintain(r);
+        }
         if let Some(samples) = refits && name == "05-bearing" {
             use common::orun::work::{Bill, Refit, Tile};
             let (s, edits) = &samples[i];

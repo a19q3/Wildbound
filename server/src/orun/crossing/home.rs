@@ -278,9 +278,13 @@ fn two_official_residents_share_a_press_without_host_powers() -> Result<()> {
     t.stand(true,cell(122,385));
     t.submit(true,work(column,Post),Outcome::Built);
     t.submit(false,refit(Post,Pier),Outcome::Refitted);
+    let reclaim = Intent::Reclaim(Edit {pos: column, tile: Pier});
+    t.submit(false,reclaim,Outcome::Reclaimed);
+    t.submit(true,work(column,Pier),Outcome::Built);
     assert_eq!((t.snapshot().bricks, t.snapshot().joinery.boards), (Some(3),Some(2)));
     f.db.execute("UPDATE wb_workshop SET timber=false WHERE campaign=$1",&[&id])?;
     t.submit(false,refit(Pier,Post),Outcome::HostOnly);
+    t.submit(false,reclaim,Outcome::HostOnly);
     assert_eq!((t.snapshot().bricks, t.snapshot().joinery.boards), (Some(3),Some(2)));
     t.stand(true,cell(122,387));
     t.submit(true,split,Outcome::HostOnly);
