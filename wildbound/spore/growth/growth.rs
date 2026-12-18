@@ -180,6 +180,66 @@ impl ChannelPlan {
         Ok(progress)
     }
 
+    // A standalone update uses the delivered RNA outpoint, not the frozen
+    // one. The live Spore is read as a dependency and never spent here.
+    fn rest<const K: u8>(&self, req: &Value, verify: bool) -> Result<Value> {
+        let proof = &req["proof"];
+        let progress = self.settled::<K>(proof)?;
+        let old = checked(Checkpoint::parse(&bytes(&proof["checkpoint"])?))?;
+        let before = fixed::<8>(&progress["snapshot"])?;
+        let point = fixed::<36>(&req["point"])?;
+        let action = [1, 1, 4];
+        let mut after = checked(Rules::<K>::advance(&before, &action))?;
+        if !verify && req["excess"] == true {
+            // Negative fixture with a genuine issuer signature over the
+            // wrong amount. Only the application program rejects it.
+            after[3] += 1;
+        }
+        let step = Step {
+            before: &before,
+            after: &after,
+            action: &action,
+            evidence: &[],
+        };
+        let next = checked(old.successor(&self.args, step))?;
+        if verify {
+            let signed =
+                WitnessArgs::from_slice(&bytes(&req["witness"])?).map_err(|_| "wallet witness")?;
+            let field = signed
+                .input_type()
+                .to_opt()
+                .ok_or("no RNA event")?
+                .raw_data();
+            let event = checked(Step::parse(&field))?;
+            checked(Rules::<K>::validate(&self.args, old, event))?;
+            if checked(old.successor(&self.args, event))? != next
+                || req["checkpoint"] != hx(next.encode())
+            {
+                return Err("wrong rested checkpoint");
+            }
+            checked(next.authorize(&self.args, &point, self.verification, event.evidence))?;
+            return Ok(
+                json!({"revision":next.revision,"history":hx(next.history_root),"snapshot":hx(after),
+                "skill":progress["skill"],"jobs":progress["jobs"],"stamina":after[3]}),
+            );
+        }
+        let key = issuer()?;
+        let mut evidence = key.verifying_key().to_sec1_point(true).as_bytes().to_vec();
+        evidence.extend(sign(&key, next.receipt(&self.args, &point))?);
+        checked(next.authorize(&self.args, &point, self.verification, &evidence))?;
+        let event = checked(
+            Step {
+                evidence: &evidence,
+                ..step
+            }
+            .encode(),
+        )?;
+        let witness = WitnessArgs::new_builder()
+            .input_type(Some(Bytes::from(event)))
+            .build();
+        Ok(json!({"witness":hx(witness.as_slice()),"checkpoint":hx(next.encode())}))
+    }
+
     fn review<const K: u8>(&self, data: &Value) -> Result<Value> {
         let records: [Record; 4] =
             serde_json::from_value(data.clone()).map_err(|_| "expected four records")?;
@@ -285,6 +345,8 @@ fn asset<const K: u8>(req: &Value, kind: Kind) -> Result<Value> {
         cooperative: kind == Kind::Dewgullet,
     };
     match req["phase"].as_str() {
+        Some("rest") => plan.rest::<K>(req, false),
+        Some("verify_rest") => plan.rest::<K>(req, true),
         Some("settled") => plan.settled::<K>(&req["proof"]),
         Some("plan") => plan.plan::<K>(),
         Some("review") => plan.review::<K>(&req["records"]),

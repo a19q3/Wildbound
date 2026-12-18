@@ -71,6 +71,10 @@ The Dewgullet closes cooperatively. For the Keeper, the first signed turn is pub
 
 The [application state](growth/policy.rs) is eight bytes. It carries format version 1, class, proficiency, stamina and a little-endian 32-bit completed job count. An action carries version 1, actor index and one byte for the operation. Values 1 and 2 teach the two class-specific skills. Value 3 performs the job and 4 restores up to ten stamina without erasing experience.
 
+### Independent RNA updates
+
+After the first restart Bob spends each delivered RNA while referencing the corresponding Spore as a live dependency. His wallet signs the transaction with the event inside its witness. The issuer signs against the new RNA outpoint. Both individuals reach revision four. Stamina rises from 63 to 73 and from 62 to 72 with the same skills and job counts. The runner checks that the RNA Type refuses a signed eleven-unit increase and refuses a missing Spore. It restarts the node again to check the untouched identities and the two live successors.
+
 ### Offline recovery
 
 Use the directory printed by the growth command. Replace `RUN` below with its actual directory name.
@@ -80,11 +84,12 @@ asset=target/orun-evidence/spore/recovery/RUN/dewgullet
 ./wildbound/play spore-growth-recover "$asset" alice
 ./wildbound/play spore-growth-recover "$asset" bob
 ./wildbound/play spore-growth-recover "$asset" settlement
+./wildbound/play spore-growth-recover "$asset" rest
 ```
 
-Each option needs the trusted `anchor.json` from funding, the pinned source archives and cached Rust dependencies. The participant options read only the named replica and check all four agreed versions. The settlement option reads only `settlement.json` alongside the anchor. It recovers the skill from the RNA batch in the actual closing witness, the final checkpoint and the signed close or disputed publication. It cannot recover private intermediate approvals. Preserve both participant copies before signing. They are separate files on the test host, with no independent remote storage.
+Each option needs the trusted `anchor.json` from funding, the pinned source archives and cached Rust dependencies. The participant options read only the named replica and check all four agreed versions. The settlement option reads only `settlement.json` alongside the anchor. It recovers the skill from the RNA batch in the actual closing witness, the final checkpoint and the signed close or disputed publication. It cannot recover private intermediate approvals. The `rest` option also checks `rest.json` against the delivered checkpoint and verifies the subsequent issuer receipt. Preserve both participant copies before signing. They are separate files on the test host, with no independent remote storage.
 
-The runner checks canonical inclusion, recipient, capacity and fees against the node after restart. `target/orun-evidence/spore/growth.json` records 12 canonical transactions, 17 refused candidates, two replacement inclusions, build identities and post-shutdown recovery checks. Keep the original funding and observation files from a trusted source. Offline replay verifies commitments and signatures. It cannot establish current chain ownership or finality. This exercise leaves production listings disabled.
+The runner checks canonical inclusion, recipient, capacity and fees against the node after restart. `target/orun-evidence/spore/growth.json` records 14 canonical transactions, 21 refused candidates, two replacement inclusions, build identities and post-shutdown recovery checks. Keep the original funding and observation files from a trusted source. Offline replay verifies commitments and signatures. It cannot establish current chain ownership or finality. This exercise leaves production listings disabled.
 
 ## Two-home registry exercise
 

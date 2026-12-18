@@ -38,8 +38,15 @@ fn wallet_sign(req: &Value) -> Value {
             continue;
         }
         let first = indexes[0];
+        // A wallet-owned RNA input already carries its update in input_type.
+        // Preserve it while zeroing only the lock for the signing digest.
+        let template = if out[first].is_empty() {
+            WitnessArgs::default()
+        } else {
+            WitnessArgs::from_slice(&out[first]).expect("wallet witness")
+        };
         let witness = |bytes: Vec<u8>| {
-            WitnessArgs::new_builder()
+            template.clone().as_builder()
                 .lock(Some(Bytes::from(bytes)))
                 .build()
                 .as_bytes()

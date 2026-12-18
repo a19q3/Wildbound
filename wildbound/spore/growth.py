@@ -207,9 +207,9 @@ def settled(folder):
     return dict(kind=anchor["kind"], identity=anchor["identity"], progress=result)
 
 
-def expect_rejection(anchor, proof, error):
+def expect_rejection(anchor, proof, error, phase="settled", **extra):
     proc = subprocess.run([os.environ["REPLAY"], "--chain"],
-                          input=json.dumps(dict(op="growth", phase="settled", proof=proof, **anchor)),
+                          input=json.dumps(dict(op="growth", phase=phase, proof=proof, **anchor, **extra)),
                           capture_output=True, text=True, timeout=15)
     check(proc.returncode == 1 and error in proc.stderr, "wrong offline rejection")
 
@@ -266,9 +266,66 @@ def audit(net, report, directory):
         check(change - int(tx["outputs"][-1]["capacity"], 16) == FEE, "fee taken from trade")
 
 
+def rest(net, asset, folder):
+    kind = asset["kind"]
+    spore, rna = asset["paid"][2:]
+    current, checkpoint = net.cell(rna)
+    original = net.cell(spore)
+    anchor = load(folder / "anchor.json")
+    proof = load(folder / "settlement.json")
+    check(current["lock"] == WALLET[1] and proof["checkpoint"] == checkpoint, "unrecognized buyer")
+    point = hx(packed(rna))
+
+    def spend(label, update, live=True, reject=None):
+        deps = [*net.deps, spore] if live else net.deps
+        return net.submit(kind + "_" + label, [rna, net.coin], [(current, update["checkpoint"])],
+                          deps, update["witness"], reject=reject)
+
+    bad = helper("growth", phase="rest", proof=proof, point=point, excess=True, **anchor)
+    spend("excess_rest", bad, reject="ValidationFailure: see error code 76 ")
+    valid = helper("growth", phase="rest", proof=proof, point=point, **anchor)
+    spend("missing_spore", valid, live=False, reject="ValidationFailure: see error code 75 ")
+    successor, = spend("rest", valid)
+    check(net.cell(spore) == original and net.cell(successor) == (current, valid["checkpoint"]),
+          "standalone update changed asset identity or ownership")
+    return successor
+
+
+def audit_rest(net, asset, folder):
+    spore, old = asset["paid"][2:]
+    new = asset["rested"]
+    row = net.rpc("get_transaction", new["tx_hash"])
+    status, tx = row["tx_status"], row["transaction"]
+    check(status["status"] == "committed" and net.rpc("get_block_hash", status["block_number"]) == status["block_hash"]
+          and tx["inputs"][0]["previous_output"] == old
+          and tx["cell_deps"][-1] == dict(out_point=spore, dep_type="code")
+          and net.rpc("get_live_cell", old, False)["status"] != "live", "rest lineage changed")
+    anchor = load(folder / "anchor.json")
+    cell, checkpoint = net.cell(new)
+    pair, data = net.cell(spore)
+    check(data == anchor["native"] and script_hash(pair["type"]) == anchor["spore"]
+          and script_hash(cell["type"]) == anchor["rna"] and cell["lock"] == pair["lock"] == WALLET[1]
+          and cell["capacity"] == hex(350 * CKB) and pair["capacity"] == hex(407 * CKB), "changed pair")
+    record = dict(point=hx(packed(old)), checkpoint=checkpoint, witness=tx["witnesses"][0])
+    save(folder / "rest.json", record)
+    progress = rested(folder)
+    check(progress["revision"] == 4 and progress["stamina"] == asset["progress"]["stamina"] + 10
+          and progress["skill"] == asset["progress"]["skill"] and progress["jobs"] == 1,
+          "rest lost skill or changed completed work")
+    return progress
+
+
+def rested(folder):
+    return helper("growth", phase="verify_rest", proof=load(folder / "settlement.json"),
+                  **load(folder / "anchor.json"), **load(folder / "rest.json"))
+
+
 def main():
     if sys.argv[1:2] == ["recover"]:
-        check(len(sys.argv) == 4, "usage: spore-growth-recover DIRECTORY alice|bob|settlement")
+        check(len(sys.argv) == 4, "usage: spore-growth-recover DIRECTORY alice|bob|settlement|rest")
+        if sys.argv[3] == "rest":
+            print(json.dumps(rested(Path(sys.argv[2])), indent=2))
+            return
         if sys.argv[3] == "settlement":
             print(json.dumps(settled(Path(sys.argv[2])), indent=2))
             return
@@ -295,6 +352,14 @@ def main():
             restored = load(report)
             audit(net, restored, directory)
             check(net.rpc("get_tip_header")["hash"] == restored["tip"], "unexpected resubmission")
+            for asset in restored["assets"]:
+                asset["rested"] = rest(net, asset, directory / asset["kind"])
+            restored.update(transactions=net.committed, rejected=net.rejected, tip=net.rpc("get_tip_header")["hash"])
+        with running([os.environ["CKB_BIN"], "-C", net.root / "node", "run"], net.root / "rest.log") as proc:
+            ready(proc, lambda: net.rpc("get_tip_header"))
+            check(net.rpc("get_tip_header")["hash"] == restored["tip"], "rest changed after restart")
+            for asset in restored["assets"]:
+                asset["after_rest"] = audit_rest(net, asset, directory / asset["kind"])
     for asset in restored["assets"]:
         folder = directory / asset["kind"]
         proof = load(folder / "settlement.json")
@@ -304,11 +369,15 @@ def main():
         expect_rejection(changed, proof, "birth or policy differs")
         expect_rejection(anchor, dict(proof, checkpoint="0x"), "wrong delivered checkpoint")
         expect_rejection(anchor, dict(proof, authorization="0x"), "unexpected signed delivery")
+        record = load(folder / "rest.json")
+        record["point"] = anchor["frozen"]
+        expect_rejection(anchor, proof, "invalid Spore/RNA evidence", "verify_rest", **record)
+        check(rested(folder) == asset["after_rest"], "standalone recovery mismatch")
         check(settled(folder)["progress"] == asset["progress"], "settled recovery mismatch")
         for party in ("alice", "bob"):
             _, versions = recover(directory / asset["kind"], party)
             check(versions[-1]["progress"] == asset["progress"], "offline recovery mismatch")
-    restored.update(restart_checked=True, offline_replicas_checked=4, settlement_proofs_checked=2, offline_rejections=6)
+    restored.update(restart_checked=True, offline_replicas_checked=4, settlement_proofs_checked=2, offline_rejections=8)
     save(report, restored)
     print("verified", len(restored["transactions"]), "canonical transactions,",
           len(restored["rejected"]), "rejections, two reorgs and four offline copies")
