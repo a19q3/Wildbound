@@ -560,7 +560,10 @@ impl Client {
 
     pub fn work_preview(&self, edit: orun::work::Edit) -> Result<(), Outcome> {
         let room = self.orun.ok_or(Outcome::Unavailable)?;
-        if !self.orun_is_host {
+        let shared = self.orun_workshop.is_some_and(|site| site.permits(edit))
+            && !(edit.tile == orun::work::Tile::Cut
+                && self.orun_sync.tile(edit.pos) == Some(orun::work::Tile::Deck));
+        if !self.orun_is_host && !shared {
             let Some(y) = room.yard else {return Err(Outcome::HostOnly)};
             if !y.contains(edit.pos) { return Err(Outcome::OutsideYard); }
             if !self.crew_player().is_some_and(|id| y.permits(id, edit)) {
@@ -803,6 +806,7 @@ impl Client {
             }
             self.orun = Some(update.state);
             self.orun_is_host = update.is_host;
+            self.orun_workshop = update.workshop;
         }
         if let Some(receipt) = update.receipt
             && let Some(journal) = &mut self.orun_journal

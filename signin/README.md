@@ -47,6 +47,17 @@ Pin the [worker](#home-worker) to the returned campaign using `WILDBOUND_HOME_SL
 
 After JoyID authentication, `POST /v1/worlds` lists published titles and IDs. `POST /v1/enter` takes a campaign, enrolls a resident once, and returns the shared lease and endpoint. The client waits for a joinable instance before requesting a single-use ticket. Existing private seats do not grant entry. Set `listed=false` during maintenance to stop new admissions. Keep the directory row in place. An issuer and network with no directory rows still supports the private development harness.
 
+### Public workshop
+
+An official server starts without a public workshop. Register a surveyed site in the issuer database to authorize shared earthworks. For example, on a fresh Orun world the following command selects the eastern work yard. Replace the campaign placeholder with the ID returned by the directory setup.
+
+```sql
+INSERT INTO wb_workshop(campaign,east,south,level)
+VALUES ('<campaign>',129,385,24);
+```
+
+Registered residents share the world soil, brick and tile bins within the marked volume. The grant covers digging, packing, foundations, presses, splitters, piers, lintels, roofs and their removal. Keep sensitive structures out of the volume. This is a shared construction site, including shared salvage. The grant excludes timber decks, changes to the sluice, crew administration and cistern controls. Existing terrain reservations, support and exit checks remain in force. Remove the workshop row to withdraw permission. The ledger rechecks the site and enrollment when committing each job.
+
 ## Home worker
 
 Run the control service first to install the home and membership tables. The operator worker connects to the same PostgreSQL database as the issuer. Keep that database separate from local Orun saves and keep its connection details on the operator machine. The operator needs the built game checkout, Node dependencies and a persistent home directory. The example uses a local PostgreSQL socket with peer authentication.

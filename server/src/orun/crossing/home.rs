@@ -116,6 +116,113 @@ fn official_rosters_replace_private_seats_on_the_worker() -> Result<()> {
 
 #[test]
 #[ignore = "needs a disposable ORUN_TEST_DATABASE"]
+fn official_workshop_grant_stops_at_the_survey_marks_and_revokes_in_flight() -> Result<()> {
+    use common::orun::work::Tile::*;
+    let mut f = Home::new()?;
+    let id = f.profile.campaign.clone();
+    f.db.execute(
+        "INSERT INTO wb_world(campaign,issuer,title,endpoint)
+         VALUES($1,'https://work.example.test',$1,'work.invalid:24114')", &[&id],
+    )?;
+    f.db.execute(
+        "INSERT INTO wb_world_resident(campaign,player) VALUES($1,$2::text::uuid)",
+        &[&id, &f.guest.to_string()],
+    )?;
+    f.db.execute("INSERT INTO wb_workshop VALUES($1,129,385,24)", &[&id])?;
+    let instance = f.reserve()?;
+    let (mut db, mut s) = Ledger::hosted(&f.dsn, &f.profile, f.admin, instance)?;
+    let (epoch, _) = db.heartbeat(true, 1)?;
+    let cell = |x,y,h| orun::world(Vec2::new(x,y)).with_z(orun::SEA+h);
+    let mut apply = |player, intent, outcome| -> Result<()> {
+        let command = Command { id: Uuid::new_v4(), expected: s.revision, intent };
+        let (after, ack) = db.execute(player, epoch, command, None)?;
+        assert_eq!(ack.outcome, outcome, "{intent:?}");
+        if outcome == Outcome::HostOnly { assert_eq!(after.revision, s.revision); }
+        s = after;
+        Ok(())
+    };
+    let p = f.guest;
+    apply(f.resident, work(cell(124,385,23), Cut), Outcome::HostOnly)?;
+    apply(p, work(cell(123,385,23), Cut), Outcome::HostOnly)?;
+    apply(p, work(cell(124,385,20), Cut), Outcome::HostOnly)?;
+    apply(p, work(cell(124,385,33), Cut), Outcome::HostOnly)?;
+    apply(p, work(cell(124,385,25), Deck), Outcome::HostOnly)?;
+    apply(p, Intent::SetSluice { diverted: true }, Outcome::HostOnly)?;
+    for x in 125..131 {
+        apply(p, work(cell(x,385,23), Cut), Outcome::Excavated)?;
+    }
+    apply(p, work(cell(124,385,24), Footing), Outcome::Founded)?;
+    let batch = work(cell(124,385,25), Press);
+    apply(p, batch, Outcome::Built)?;
+    f.db.execute("DELETE FROM wb_workshop WHERE campaign=$1", &[&id])?;
+    apply(p, batch, Outcome::HostOnly)?;
+    assert_eq!((s.fill, s.bricks), (2, None));
+    db.close(2)?;
+    Ok(())
+}
+
+#[test]
+#[ignore = "needs a disposable ORUN_TEST_DATABASE"]
+fn two_official_residents_share_a_press_without_host_powers() -> Result<()> {
+    use common::orun::work::Tile::*;
+    let mut f = Home::new()?;
+    let id = f.profile.campaign.clone();
+    f.db.execute(
+        "INSERT INTO wb_world(campaign,issuer,title,endpoint)
+         VALUES($1,'https://studio.example.test',$1,'studio.invalid:24114')", &[&id],
+    )?;
+    for player in [f.resident, f.guest] {
+        f.db.execute(
+            "INSERT INTO wb_world_resident(campaign,player) VALUES($1,$2::text::uuid)",
+            &[&id, &player.to_string()],
+        )?;
+    }
+    f.db.execute("INSERT INTO wb_workshop VALUES($1,128,385,24)", &[&id])?;
+    let instance = f.reserve()?;
+    let mut wire = Wire::listen()?;
+    let mut state = State::server(
+        State::pools(GameMode::Server),
+        MapSizeLg::new(Vec2::new(7, 7)).unwrap(),
+        Arc::new(TerrainChunk::water(0)),
+        |_| {},
+    );
+    state.ecs_mut().register::<Client>();
+    state.ecs_mut().register::<Presence>();
+    crate::events::register_event_busses(state.ecs_mut());
+    let mut room = Room::hosted(f.profile.clone(), instance, f.dsn.clone()).unwrap();
+    regenerate(&mut state, &room);
+    let mut a = wire.join(&mut state, &room, f.resident, false)?;
+    sync(&mut room, &state, "active");
+    let mut b = wire.join(&mut state, &room, f.guest, false)?;
+    sync(&mut room, &state, "active");
+    for peer in [&mut a, &mut b] {
+        peer.synced(&room);
+        assert!(peer.events.borrow().iter().any(|e| e["update"]["workshop"]["east"] == 128));
+    }
+    let mut t = Trial { state, room, a, b };
+    let cell = |x, y| orun::world(Vec2::new(x, y)).with_z(orun::SEA + 24);
+    let up = Vec3::unit_z();
+    for x in [124, 123] {
+        for y in [382, 383, 384] {
+            t.stand(true, cell(122, y));
+            t.submit(true, work(cell(x, y) - up, Cut), Outcome::Excavated);
+        }
+    }
+    let base = cell(124, 385);
+    t.stand(true, cell(122, 385));
+    t.submit(true, work(base, Footing), Outcome::Founded);
+    t.submit(true, work(base + up, Press), Outcome::Built);
+    t.stand(false, cell(122, 386));
+    t.submit(false, work(base + up, Press), Outcome::Pressed);
+    assert_eq!(t.snapshot().bricks, Some(4));
+    t.submit(false, work(cell(122, 387) - up, Cut), Outcome::HostOnly);
+    assert_eq!(t.snapshot().fill, 0);
+    t.stop();
+    Ok(())
+}
+
+#[test]
+#[ignore = "needs a disposable ORUN_TEST_DATABASE"]
 fn a_new_instance_fences_the_connected_writer() -> Result<()> {
     let mut f = Home::new()?;
     let old = f.reserve()?;
@@ -229,6 +336,9 @@ fn eviction_preserves_one_grace_deadline_and_the_saved_tick() -> Result<()> {
 fn sync(room: &mut Room, state: &State, phase: &str) {
     wait_for(phase, || {
         room.drain(state, 9);
+        // A heartbeat can also move water across the doorway. A phase
+        // change waits for the corresponding native block changes.
+        state.apply_terrain_changes(|_, _| {});
         room.publish(state, 9);
         let r = room.0.as_ref().unwrap();
         (match phase {

@@ -115,6 +115,10 @@ With `ORUN_TEST_DATABASE` pointing at a disposable local database named `wildbou
 
 Run `./wildbound/play chalk` on an X11 Vulkan display to repeat the work test and render ten fixed-camera views from its receipts. Open `target/orun-evidence/orun/work/index.html` to compare each pair. Frame 07 shows the rejected attempt to dig out a loaded footing. Frame 08 should still contain both blocks. These offline views use the native Voxygen mesher and terrain shader. They omit the keeper and HUD.
 
+### Public workshop
+
+On an [official server with a surveyed workshop](../signin/README.md#public-workshop), press **Z** to read its centre and height limits. Work within five cells of the centre on each horizontal axis, from three cells below the survey level to eight above it. Residents may use the common soil, bricks and roof tiles there. Anything built with the public grant can be dismantled by another resident if it carries no load. The original protected sites remain protected. Timber requires a separate grant.
+
 ### From spoil to a covered opening
 
 Keep the orchard log for the bridge. The following build uses six loads of excavated soil and the ordinary chalk. The worksite owner can start as soon as they find suitable ground. The existing footing and deck allowance does not give another keeper permission to spend the workshop stock.

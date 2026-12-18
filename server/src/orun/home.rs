@@ -2,7 +2,7 @@
 //! scheduler namespace. The control service and worker share the same
 //! PostgreSQL row lock, always taken before locking the settlement.
 use super::ledger::{Phase, Result};
-use common::uuid::Uuid;
+use common::{orun::work::Workshop, uuid::Uuid};
 use postgres::{Client, NoTls, Transaction};
 use std::{collections::HashSet, time::Duration};
 
@@ -15,6 +15,7 @@ pub(super) struct Lease {
     pub roster: i64,
     pub members: HashSet<Uuid>,
     pub residents: HashSet<Uuid>,
+    workshop: Option<Workshop>,
     pub draining: bool,
 }
 
@@ -38,7 +39,13 @@ fn read(tx: &mut Transaction<'_>, id: &str, instance: Uuid) -> Result<Lease> {
          AND phase IN ('starting','ready','active','grace') FOR UPDATE",
         &[&id, &instance.to_string()],
     )?;
+    let workshop = tx.query_opt(
+        "SELECT east,south,level FROM wb_workshop JOIN wb_world USING(campaign)
+         WHERE campaign=$1 AND listed",
+        &[&id],
+    )?.map(|r| Workshop { east: r.get(0), south: r.get(1), level: r.get(2) });
     let mut home = Lease {
+        workshop,
         instance,
         generation: row.get(0),
         roster: row.get(1),
@@ -117,6 +124,28 @@ impl super::ledger::Ledger {
 }
 
 impl Lease {
+    pub(super) fn workshop(&self, actor: Uuid) -> Option<Workshop> {
+        self.workshop.filter(|_| self.residents.contains(&actor))
+    }
+
+    // A sign can move while a preview or a command is in flight. Recheck
+    // both membership and the address under the same lock as the bill.
+    pub(super) fn can_build(
+        &self, tx: &mut Transaction<'_>, id: &str, actor: Uuid, edit: common::orun::work::Edit,
+    ) -> Result<bool> {
+        let Some(site) = self.workshop(actor).filter(|site| site.permits(edit)) else {
+            return Ok(false);
+        };
+        Ok(tx.query_opt(
+            "SELECT 1 FROM wb_workshop s JOIN wb_world w USING(campaign)
+             JOIN wb_world_resident r USING(campaign)
+             WHERE campaign=$1 AND w.listed AND r.player=$2::text::uuid
+               AND (s.east,s.south,s.level)=($3,$4,$5)
+             FOR SHARE OF s,w,r",
+            &[&id, &actor.to_string(), &site.east, &site.south, &site.level],
+        )?.is_some())
+    }
+
     pub(super) fn renew(&self, tx: &mut Transaction<'_>, id: &str, phase: Phase) -> Result<bool> {
         // A first empty heartbeat means the listener is ready. It is not a
         // wake of the production clocks. End an abandoned join separately.

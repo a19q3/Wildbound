@@ -105,6 +105,27 @@ pub struct Edit {
     pub tile: Tile,
 }
 
+/// A shared earthworks grant. Coordinates use the survey marks on the
+/// chalk card. Never grant the orchard log, cistern or general host powers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Workshop {
+    pub east: i32,
+    pub south: i32,
+    pub level: i32,
+}
+
+impl Workshop {
+    pub fn permits(self, edit: Edit) -> bool {
+        if edit.tile == Tile::Deck || reserved(edit.pos) {
+            return false;
+        }
+        let p = local(edit.pos.xy());
+        p.x.abs_diff(self.east) <= 5
+            && p.y.abs_diff(self.south) <= 5
+            && (-3..=8).contains(&(edit.pos.z - super::SEA - self.level))
+    }
+}
+
 pub fn in_bounds(pos: Vec3<i32>) -> bool {
     let min = exploration::MIN;
     (min.x..min.x + exploration::SIDE).contains(&pos.x)

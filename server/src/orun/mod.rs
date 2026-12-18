@@ -72,6 +72,7 @@ use world::orun as district;
 
 #[derive(Default)]
 struct Published {
+    workshop: Option<orun::work::Workshop>,
     state: Option<Snapshot>,
     status: Option<OrunStatus>,
     builder: Option<Option<Uuid>>,
@@ -787,6 +788,7 @@ impl Room {
             client.send_fallible(ServerGeneral::Orun(Update {
                 state: r.state,
                 is_host: actor == r.host,
+                workshop: r.home.as_ref().and_then(|h| h.workshop(actor)),
                 receipt: Some(Receipt {
                     id: request.id,
                     revision: r.state.revision,
@@ -851,7 +853,9 @@ impl Room {
                 Intent::Tank { epoch, op } => r.tank_denial(actor, epoch, op, terrain, position, keepers),
                 Intent::Crew { epoch, order } =>
                     r.order_denial(actor, epoch, order, terrain, position, keepers),
-                Intent::Work(e) if actor != r.host && !r.state.yard.is_some_and(|y|y.permits(actor,e)) =>
+                Intent::Work(e) if actor != r.host
+                    && !r.home.as_ref().and_then(|h| h.workshop(actor)).is_some_and(|site| site.permits(e))
+                    && !r.state.yard.is_some_and(|y|y.permits(actor,e)) =>
                     Some(Outcome::HostOnly),
                 Intent::Work(_) if request.expected != r.state.revision => Some(Outcome::Stale),
                 Intent::Work(edit) => r.work_denial(edit, terrain, position, keepers),
@@ -1333,7 +1337,8 @@ impl Room {
             {
                 last.pump = Some(r.pump);
             }
-            if status != OrunStatus::Recovering && last.state != Some(r.state) {
+            let workshop = r.home.as_ref().and_then(|h| h.workshop(p.uuid()));
+            if status != OrunStatus::Recovering && (last.state != Some(r.state) || last.workshop != workshop) {
                 if last.state.is_none()
                     && c.send(ServerGeneral::OrunChecks(r.checks.clone())).is_err()
                 {
@@ -1348,12 +1353,14 @@ impl Room {
                 let update = Update {
                     state: r.state,
                     is_host: p.uuid() == r.host,
+                    workshop,
                     receipt: None,
                 };
                 if c.send(ServerGeneral::Orun(update)).is_err() {
                     continue;
                 }
                 last.state = Some(r.state);
+                last.workshop = workshop;
             }
             let builder = r.builder.filter(|id| p.uuid() == r.host || p.uuid() == *id);
             if last.builder != Some(builder) && c.send(ServerGeneral::OrunBuilder(builder)).is_ok() {
@@ -1390,6 +1397,7 @@ impl Room {
                     .send(ServerGeneral::Orun(Update {
                         state: r.state,
                         is_host: actor == r.host,
+                        workshop: r.home.as_ref().and_then(|h| h.workshop(actor)),
                         receipt: Some(ack),
                     }))
                     .is_ok()

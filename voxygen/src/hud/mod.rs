@@ -1736,6 +1736,7 @@ impl Hud {
                     } else {
                         orun::work_card(ui_widgets, &self.ids, &self.fonts, i18n, stock, tile,
                             self.chalk_target.map(|edit| (edit, client.work_preview(edit))),
+                            client.orun_workshop,
                             tile.station() && self.chalk_target.is_some_and(|e| client.sample_work(e.pos) == tile),
                             client.crew_control(tile, self.chalk_target).0,
                             client.orun_feedback(), binding);

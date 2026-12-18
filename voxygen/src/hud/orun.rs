@@ -512,6 +512,7 @@ pub(super) fn work_card(
     ui: &mut UiCell<'_>, ids: &super::Ids, fonts: &super::Fonts, i18n: &i18n::Localization,
     room: common::orun::Snapshot, tile: common::orun::work::Tile,
     preview: Option<(common::orun::work::Edit, Result<(), Outcome>)>,
+    workshop: Option<common::orun::work::Workshop>,
     processing: bool,
     crew_hint: &'static str,
     feedback: Option<Feedback>, key: impl Fn(super::GameInput) -> String,
@@ -548,6 +549,13 @@ pub(super) fn work_card(
     });
     let target = match preview {
         None => i18n.get_msg("orun-chalk-aim").to_string(),
+        Some((_, Err(Outcome::HostOnly))) if workshop.is_some() => {
+            i18n.get_msg(if tile == Tile::Deck {
+                "orun-mason-public-timber"
+            } else {
+                "orun-mason-outside"
+            }).to_string()
+        },
         Some((_, Err(reason))) => i18n.get_msg(outcome(reason, false)).to_string(),
         Some((e, Ok(()))) => {
             let p = local(e.pos.xy());
@@ -568,13 +576,18 @@ pub(super) fn work_card(
         "order" => key(GameInput::Interact), "sneak" => key(GameInput::Sneak)
     };
     let hint = i18n.get_msg_ctx(match tile {
+        Tile::Cut | Tile::Fill | Tile::Footing | Tile::Deck if workshop.is_some() => "orun-mason-public-hint",
         Tile::Press | Tile::Splitter if processing => "orun-mason-batch",
         Tile::Press | Tile::Splitter => "orun-mason-use",
         Tile::Pier | Tile::Lintel => "orun-mason-support",
         Tile::Roof => "orun-mason-eaves",
         _ => crew_hint,
     }, &args);
-    let site = room.yard.map(|y| {
+    let site = workshop.map(|w| {
+        i18n.get_msg_ctx("orun-mason-public", &i18n::fluent_args! {
+            "east" => w.east, "south" => w.south, "low" => w.level - 3, "high" => w.level + 8,
+        }).to_string()
+    }).or_else(|| room.yard.map(|y| {
         use common::orun::crew::Pause;
         let p = local(y.source.xy());
         let dst = local(y.job.map_or(y.feet, |j| j.target).xy());
@@ -601,7 +614,7 @@ pub(super) fn work_card(
             "deck" => i32::from(y.grant.is_some_and(|g|g.deck))
         };
         i18n.get_msg_ctx(status, &args).to_string()
-    }).unwrap_or_default();
+    })).unwrap_or_default();
     let end = if site.is_empty() {123.} else {145.};
     let h = end + if reply.is_empty() { 0. } else { 22. };
     Rectangle::fill([452., h]).rgba(0.96, 0.92, 0.81, 0.98)

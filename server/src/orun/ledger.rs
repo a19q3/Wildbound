@@ -642,6 +642,14 @@ impl Ledger {
         let owner: &str = row.get(1);
         let fitting = matches!(request.intent, Intent::SetPlank { fitted: true });
         let actor_id = actor;
+        let shared_work = match (&self.home, request.intent) {
+            (Some(h), Intent::Work(edit)) => {
+                h.can_build(&mut tx, id, actor, edit)?
+                    && !(edit.tile == orun::work::Tile::Cut
+                        && works::installed(&mut tx, id, edit.pos)? == Some(orun::work::Tile::Deck))
+            },
+            _ => false,
+        };
         let assigned = fitting && self.builder == Some(actor);
         let actor = actor.to_string();
         let key = request.id.to_string();
@@ -676,7 +684,7 @@ impl Ledger {
             ack.outcome = crew::order(&mut tx, id, actor_id, owner, request, denial, &mut ack)?;
         } else if matches!(request.intent, Intent::Work(_)) && request.expected != current {
             ack.outcome = Outcome::Stale;
-        } else if request.intent != Intent::FellOrchardTree && actor != owner && !assigned
+        } else if request.intent != Intent::FellOrchardTree && actor != owner && !assigned && !shared_work
             && !matches!(request.intent, Intent::TendSill { task, .. } if task.carry())
             && !matches!(request.intent, Intent::Work(e)
                 if snapshot(&mut tx,id)?.yard.is_some_and(|y|y.permits(actor_id,e)))
@@ -837,7 +845,7 @@ impl Ledger {
                     },
                     Intent::Work(edit) => {
                         works::commit(&mut tx, id, edit, ack.revision, bill)?;
-                        if actor != owner {
+                        if actor != owner && !shared_work {
                             crew::spend(&mut tx, id, previous, actor_id, edit)?;
                         }
                         transfer_chunk = [edit.pos.xy().wpos_to_cpos()];
