@@ -9,6 +9,7 @@ mod voyage;
 mod wash;
 mod works;
 mod production;
+mod freight;
 mod tank;
 mod crew;
 use super::home;

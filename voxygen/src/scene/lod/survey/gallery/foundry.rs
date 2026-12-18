@@ -68,6 +68,7 @@ impl Stage {
                         cursor: 1,
                         carrying: true,
                         taps: 1,
+                        freight: None,
                         pause: None,
                     }),
                 };

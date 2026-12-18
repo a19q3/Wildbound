@@ -524,6 +524,59 @@ fn photograph_nursery() {
     study(dir, world::orun_nursery::bench_key(), anchor, &views, Subjects { animals: &frames, ..Default::default() });
 }
 
+type FreightTrace = (Vec<common::orun::Snapshot>, Vec<common::orun::work::Edit>);
+
+#[test]
+#[ignore = "requires Vulkan and the two-peer freight trace"]
+fn photograph_freight() {
+    use common::orun::crew::{Pause, centre};
+    let dir = std::path::PathBuf::from(std::env::var_os("ORUN_FREIGHT_DIR").unwrap());
+    let trace: FreightTrace =
+        ron::from_str(&fs::read_to_string(dir.join("freight.ron")).unwrap()).unwrap();
+    let frames = &trace.0;
+    let job = |i: usize| frames[i].yard.unwrap().job.unwrap();
+    assert_eq!(frames.len(), 5);
+    assert!(!job(0).carrying && job(1).carrying);
+    assert_eq!(job(2).pause, Some(Pause::Occupied));
+    assert!(job(3).carrying && !job(4).carrying);
+    assert_eq!(frames[4].joinery.coal, Some(2));
+    let flag = frames[0].yard.unwrap().source;
+    let focus = flag.as_::<f32>();
+    let views = [
+        "01-dispatch",
+        "02-pickup",
+        "03-obstruction",
+        "04-return",
+        "05-next",
+    ]
+    .into_iter()
+    .enumerate()
+    .map(|(i, name)| {
+        let pos = centre(frames[i].yard.unwrap().feet) - focus;
+        let (eye, look) = if i == 1 {
+            (
+                pos + Vec3::new(-2.8, 2.45, 2.45),
+                pos + Vec3::new(0., -0.32, 0.6),
+            )
+        } else if i == 3 {
+            (
+                pos + Vec3::new(-2.1, -2.9, 2.65),
+                pos + Vec3::unit_z() * 0.65,
+            )
+        } else if i == 4 {
+            (Vec3::new(-2.2, 2.75, 4.), Vec3::new(1.4, -0.12, 0.5))
+        } else {
+            (Vec3::new(-3.1, -6.9, 7.6), Vec3::new(2., -1., 0.63))
+        };
+        (name, 0, false, eye, look, None)
+    })
+    .collect::<Vec<_>>();
+    study(&dir, flag.xy().wpos_to_cpos(), focus, &views, Subjects {
+        freight: Some(&trace),
+        ..Default::default()
+    });
+}
+
 type CrewTrace = (Vec<common::orun::Snapshot>, [common::orun::work::Edit; 4]);
 
 #[test]
@@ -935,6 +988,7 @@ struct Subjects<'a> {
     colonies: &'a [Pulse],
     work: &'a [WorkStep],
     crew: Option<&'a CrewTrace>,
+    freight: Option<&'a FreightTrace>,
     tanks: &'a [TankFrame],
     groves: &'a [common_net::msg::orun::wing::Grove],
     plots: &'a [(common_net::msg::orun::pollen::Plot, f32)],
@@ -946,7 +1000,7 @@ fn study(
     key: Vec2<i32>,
     focus: Vec3<f32>,
     views: &[View],
-    Subjects { animals, colonies, work, crew, tanks, plots, groves, surveys, distant }: Subjects<'_>,
+    Subjects { animals, colonies, work, crew, freight, tanks, plots, groves, surveys, distant }: Subjects<'_>,
 ) {
     fs::create_dir_all(dir).unwrap();
     let (_events, _runtime, mut renderer, mut data) = studio();
@@ -1191,7 +1245,7 @@ fn study(
             actor
         });
         let overlay = frame.map(|f| f.ground).unwrap_or(Overlay {
-            felled: !work.is_empty() || crew.is_some() || basin.is_some(),
+            felled: !work.is_empty() || crew.is_some() || freight.is_some() || basin.is_some(),
             jug: basin.map(|b| b.0.jug).unwrap_or_default(),
             gallery: mask,
             diverted,
@@ -1271,6 +1325,32 @@ fn study(
             }
         }
         let mut builder = crate::scene::dewgullet::Builder::default();
+        let mut marks = crate::scene::Debug::new();
+        if let Some((samples, edits)) = freight {
+            use common::orun::crew::{Ground, Pause, centre};
+            for e in edits {
+                grid.set(e.pos, e.tile.block()).unwrap();
+            }
+            let y = samples[i].yard.unwrap();
+            let j = y.job.unwrap();
+            let actors = (j.pause == Some(Pause::Occupied)).then(|| centre(y.source));
+            let ground = Ground {
+                grid: &grid,
+                actors: actors.as_slice(),
+            };
+            let mut chalk = crate::scene::freight::Chalk::default();
+            let trail = chalk.trace(y, j.target, j.carrying, ground);
+            if i == 2 {
+                assert_eq!(trail, Err(y.source));
+            } else {
+                assert!(trail.is_ok());
+            }
+            chalk.draw(&mut marks, Some((y.source, j.target, trail)));
+            marks.maintain(r);
+            builder.update(r, Some(y), 1.67);
+            r.update_consts(&mut data.shadows, &[Shadow::new(centre(y.feet), 1.1)]);
+            shadows = 1;
+        }
         if let Some((samples, edits)) = crew {
             for edit in &edits[..2 + i.saturating_sub(3)] {
                 grid.set(edit.pos, edit.tile.block()).unwrap();
@@ -1336,7 +1416,7 @@ fn study(
         }
         let view = Mat4::look_at_rh(eye, look, Vec3::unit_z());
         let proj = perspective_rh_zo_general(
-            (if work.is_empty() && crew.is_none() && basin.is_none() { 68_f32 } else { 52_f32 }).to_radians(),
+            (if work.is_empty() && crew.is_none() && freight.is_none() && basin.is_none() { 68_f32 } else { 52_f32 }).to_radians(),
             size.x as f32 / size.y as f32,
             1. / FAR_PLANE,
             1. / NEAR_PLANE,
@@ -1396,6 +1476,7 @@ fn study(
                     member.draw(&mut pass.draw_figures());
                 }
                 pass.draw_skybox(&sky);
+                if freight.is_some() { marks.render(&mut pass.draw_debug()); }
                 let mut fluid = pass.draw_fluid();
                 for (_, model, _, locals, _) in &models {
                     if let Some(model) = model {

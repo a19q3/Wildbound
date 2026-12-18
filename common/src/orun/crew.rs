@@ -1,7 +1,9 @@
-//! The chalk pile bounds a single construction crew. Material in either
-//! phase of a job is already absent from available campaign stock.
-use super::work::{self, Edit, Tile};
+//! The flag bounds a single work crew. Footings reserve soil up front.
+//! Freight stays on the rack until pickup and in transit until handoff.
+mod ground;
+use super::work::{self, Edit, Tile, orders::Product};
 use crate::uuid::Uuid;
+pub use ground::{Ground, Trail, at_rack};
 use serde::{Deserialize, Serialize};
 use vek::Vec3;
 
@@ -18,6 +20,8 @@ pub enum Order {
     Cancel,
     Adopt,
     Pack,
+    Supply { rack: Vec3<i32>, product: Product },
+    Receive { job: Uuid, cursor: u32 },
 }
 
 impl Order {
@@ -31,8 +35,20 @@ impl Order {
             Self::Cancel => 4,
             Self::Adopt => 5,
             Self::Pack => 6,
+            Self::Supply { .. } => 7,
+            Self::Receive { .. } => 8,
         }]);
         match self {
+            Self::Receive { job, cursor } => {
+                hash.update(job.as_bytes());
+                hash.update(cursor.to_le_bytes());
+            },
+            Self::Supply { rack, product } => {
+                hash.update([product as u8]);
+                for v in rack.into_array() {
+                    hash.update(v.to_le_bytes());
+                }
+            },
             Self::Pitch(p) | Self::Brace(p) => {
                 for v in p.into_array() {
                     hash.update(v.to_le_bytes());
@@ -61,6 +77,14 @@ pub enum Pause {
     NoExit,
     /// The order was cancelled. The named unit can only be returned.
     StoreFull,
+    Rack,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Freight {
+    pub product: Product,
+    /// Includes the current trip. Each trip carries one pair.
+    pub trips: u8,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -74,6 +98,20 @@ pub struct Haul {
     pub carrying: bool,
     pub taps: u8,
     pub pause: Option<Pause>,
+    #[serde(default)]
+    pub freight: Option<Freight>,
+}
+
+impl Haul {
+    // Walking advances the cursor without advancing the room revision.
+    // A receipt belongs to the exact step the keeper could reach.
+    pub fn recall(self) -> Order {
+        if self.freight.is_some() && self.carrying {
+            Order::Receive { job: self.id, cursor: self.cursor }
+        } else {
+            Order::Cancel
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -109,10 +147,10 @@ impl Yard {
     pub fn held(self, p: Vec3<i32>) -> bool {
         work::occupied(p, centre(self.feet))
             || work::occupied(p, centre(self.source))
-            || self
-                .job
-                .is_some_and(|j| j.pause != Some(Pause::StoreFull)
-                    && (p == j.target || p == j.target - Vec3::unit_z()))
+            || self.job.is_some_and(|j| {
+                j.pause != Some(Pause::StoreFull)
+                    && (p == j.target || p == j.target - Vec3::unit_z())
+            })
     }
 
     pub fn valid(self) -> bool {
@@ -129,6 +167,18 @@ impl Yard {
                     && j.route_revision >= 0
                     && j.taps <= TAPS
                     && (j.carrying || j.taps == 0)
+                    && match j.freight {
+                        None => j.pause != Some(Pause::Rack),
+                        Some(f) => {
+                            j.taps == 0
+                                && (1..=2).contains(&f.trips)
+                                && !matches!(
+                                    j.pause,
+                                    Some(Pause::StoreFull | Pause::NoExit | Pause::Bearing)
+                                )
+                                && !(j.carrying && j.pause == Some(Pause::Rack))
+                        },
+                    }
             })
     }
 }

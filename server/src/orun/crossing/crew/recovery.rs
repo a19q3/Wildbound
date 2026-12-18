@@ -17,7 +17,7 @@ enum Cut {
 impl Trial {
     // Disconnect the room writer without sending Stop or applying any
     // outstanding completions. The next room must use PostgreSQL alone.
-    fn lose_writer(mut self) {
+    pub(super) fn lose_writer(mut self) {
         let r = self.room.0.take().unwrap();
         drop(r.jobs);
         r.worker.unwrap().join().unwrap();
@@ -25,7 +25,7 @@ impl Trial {
         self.b.disconnect(&mut self.state);
     }
 
-    fn retry(&mut self, c: Command, outcome: Outcome, revision: i64) {
+    pub(super) fn retry(&mut self, c: Command, outcome: Outcome, revision: i64) {
         self.send(true, c);
         replies(&mut self.room, &self.state, 10, c.id);
         self.sync();

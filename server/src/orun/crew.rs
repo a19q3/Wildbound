@@ -4,17 +4,13 @@ use super::{Job, Room, Session, district};
 use common::{
     orun::{
         self, Outcome,
-        crew::{Haul, Order, Pause, STEP_MS, Yard, centre},
+        crew::{Ground, Haul, Order, Pause, STEP_MS, Yard, centre},
         work::{self, Edit, Tile},
     },
     terrain::{CoordinateConversions, TerrainGrid},
     uuid::Uuid,
-    vol::ReadVol,
 };
-use std::{
-    collections::{HashSet, VecDeque},
-    time::Duration,
-};
+use std::time::Duration;
 use vek::{Vec2, Vec3};
 
 // Cover the search square and the exit check on every side of the target.
@@ -53,79 +49,12 @@ pub(super) enum Step {
     Walk(Vec3<i32>),
     Pick,
     Tap,
+    Deliver,
     Wait(Pause),
 }
 
 pub(super) fn at_face(p: Vec3<i32>, target: Vec3<i32>) -> bool {
     p.z == target.z && p.x.abs_diff(target.x) + p.y.abs_diff(target.y) == 1
-}
-
-struct Ground<'a> {
-    grid: &'a TerrainGrid,
-    actors: &'a [Vec3<f32>],
-}
-impl Ground<'_> {
-    fn clear(&self, p: Vec3<i32>) -> bool {
-        self.grid.contains_key_real(p.xy().wpos_to_cpos())
-            && self
-                .grid
-                .get(p)
-                .is_ok_and(|b| !b.is_solid() && !b.kind().is_liquid())
-    }
-
-    fn stands(&self, p: Vec3<i32>) -> bool {
-        self.clear(p)
-            && self.clear(p + Vec3::unit_z())
-            && self
-                .grid
-                .get(p - Vec3::unit_z())
-                .is_ok_and(|b| b.is_solid())
-    }
-
-    fn taken(&self, p: Vec3<i32>) -> bool { self.actors.iter().any(|a| work::occupied(p, *a)) }
-
-    fn path(
-        &self,
-        y: Yard,
-        goal: impl Fn(Vec3<i32>) -> bool,
-        target: Vec3<i32>,
-    ) -> Option<Vec3<i32>> {
-        if !self.stands(y.feet) {
-            return None;
-        }
-        let mut seen = HashSet::from([y.feet]);
-        let mut queue = VecDeque::from([(y.feet, None)]);
-        while let Some((p, first)) = queue.pop_front() {
-            if goal(p) {
-                return Some(first.unwrap_or(p));
-            }
-            for axis in [
-                Vec3::unit_x(),
-                Vec3::unit_y(),
-                -Vec3::unit_x(),
-                -Vec3::unit_y(),
-            ] {
-                for rise in [0, 1, -1] {
-                    let q = p + axis + Vec3::unit_z() * rise;
-                    if !y.contains(q)
-                        || seen.contains(&q)
-                        || q == target
-                        || self.taken(q)
-                        || !self.stands(q)
-                    {
-                        continue;
-                    }
-                    let lower = if rise < 0 { q } else { p };
-                    if rise != 0 && !self.clear(lower + Vec3::unit_z() * 2) {
-                        continue;
-                    }
-                    seen.insert(q);
-                    queue.push_back((q, Some(first.unwrap_or(q))));
-                }
-            }
-        }
-        None
-    }
 }
 
 impl Session {
@@ -159,6 +88,45 @@ impl Session {
                     2,
                 )
                 .or_else(|| (!ground.stands(pos)).then_some(Outcome::NoApproach)),
+            Order::Supply { rack, product } => {
+                if actor != self.host {
+                    return Some(Outcome::HostOnly);
+                }
+                let Some(y) = self.state.yard.filter(|y| y.contains(rack)) else {
+                    return Some(Outcome::OutsideYard);
+                };
+                if y.job.is_some() {
+                    return Some(Outcome::Reserved);
+                }
+                let req = work::orders::Request {
+                    pos: rack,
+                    product,
+                    action: work::orders::Action::Collect,
+                };
+                self.production_denial(req, grid, feet)
+            },
+            Order::Receive { .. } => {
+                let Some(y) = self
+                    .state
+                    .yard
+                    .filter(|y| y.job.is_some_and(|j| j.recall() == order))
+                else {
+                    return Some(Outcome::Stale);
+                };
+                // A handoff must happen beside the carrier, even when its
+                // return walk is blocked. A diagonal can cut through a wall.
+                let cell = feet.map(|v| v.floor() as i32);
+                if cell != y.feet
+                    && (cell.z.abs_diff(y.feet.z) > 1 || !at_face(cell.with_z(y.feet.z), y.feet))
+                {
+                    return Some(Outcome::OutOfReach);
+                }
+                let low = if cell.z < y.feet.z { cell } else { y.feet };
+                (!ground.stands(cell)
+                    || !ground.stands(y.feet)
+                    || (cell.z != y.feet.z && !ground.clear(low + Vec3::unit_z() * 2)))
+                .then_some(Outcome::Obstructed)
+            },
             Order::Brace(pos) => {
                 let Some(y) = self.state.yard else {
                     return Some(Outcome::OutsideYard);
@@ -201,6 +169,46 @@ impl Session {
         let target = j.target;
         if footprint(y, j).any(|key| !ground.grid.contains_key_real(key)) {
             return Step::Wait(Pause::Unloaded);
+        }
+        if let Some(freight) = j.freight {
+            if !j.carrying {
+                let Some(rack) = self
+                    .work_clock(target)
+                    .and_then(|c| c.order)
+                    .filter(|o| o.product == freight.product)
+                else {
+                    return Step::Wait(Pause::Obstacle);
+                };
+                if rack.ready == 0 {
+                    return Step::Wait(Pause::Rack);
+                }
+            }
+            if ground.taken(y.feet) {
+                return Step::Wait(Pause::Occupied);
+            }
+            let Some(route) = ground.delivery(y, target, j.carrying) else {
+                let empty = Ground {
+                    grid: ground.grid,
+                    actors: &[],
+                };
+                return Step::Wait(if empty.delivery(y, target, j.carrying).is_some() {
+                    Pause::Occupied
+                } else {
+                    Pause::Obstacle
+                });
+            };
+            if j.carrying {
+                return route
+                    .loaded
+                    .get(1)
+                    .copied()
+                    .map_or(Step::Deliver, Step::Walk);
+            }
+            return route
+                .approach
+                .get(1)
+                .copied()
+                .map_or(Step::Pick, Step::Walk);
         }
         if ground.taken(target) || ground.taken(y.feet) {
             return Step::Wait(Pause::Occupied);
@@ -300,8 +308,19 @@ impl Session {
             return;
         }
         let survey = if matches!(step, Step::Tap) {
-            self.survey_benches(Edit { pos: j.target, tile: Tile::Footing }, grid)
-        } else { Default::default() };
-        self.crew_pending = self.jobs.try_send(Job::Step(self.state, step, survey)).is_ok();
+            self.survey_benches(
+                Edit {
+                    pos: j.target,
+                    tile: Tile::Footing,
+                },
+                grid,
+            )
+        } else {
+            Default::default()
+        };
+        self.crew_pending = self
+            .jobs
+            .try_send(Job::Step(self.state, step, survey))
+            .is_ok();
     }
 }

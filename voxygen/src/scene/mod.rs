@@ -3,6 +3,7 @@ pub mod debug;
 mod dewgullet;
 pub(crate) use dewgullet::{post_impact, field_portrait, portrait as dewgullet_portrait};
 pub mod figure;
+mod freight;
 pub mod lod;
 pub mod math;
 pub mod particle;
@@ -112,6 +113,7 @@ pub struct Scene {
     skybox: Skybox,
     terrain: Terrain<TerrainChunk>,
     pub debug: Debug,
+    freight: freight::Chalk,
     pub lod: Lod,
     loaded_distance: f32,
     /// x coordinate is sea level (minimum height for any land chunk), and y
@@ -376,6 +378,7 @@ impl Scene {
             },
             terrain,
             debug: Debug::new(),
+            freight: freight::Chalk::default(),
             lod,
             loaded_distance: 0.0,
             map_bounds: Vec2::new(
@@ -1163,7 +1166,8 @@ impl Scene {
         // Maintain tethers.
         self.tether_mgr.maintain(renderer, client, focus_pos);
 
-        // Maintain debug shapes
+        let aim = self.select_pos.filter(|_| self.work_mode.is_some() && self.tank_turn.is_none());
+        self.freight.update(&mut self.debug, scene_data, aim);
         self.debug.maintain(renderer);
 
         // Maintain the terrain.

@@ -84,10 +84,14 @@ impl Session {
         survey
     }
 
+    pub(super) fn work_clock(&self, p: Vec3<i32>) -> Option<work::Cycle> {
+        self.works.get(&address(p))?.cycle(p)
+    }
+
     pub(super) fn production_denial(
         &self, req: work::orders::Request, grid: &TerrainGrid, feet: Vec3<f32>,
     ) -> Option<Outcome> {
-        let cycle = self.works.get(&address(req.pos)).and_then(|p| p.cycle(req.pos));
+        let cycle = self.work_clock(req.pos);
         req.check(grid, feet, cycle, |p| self.works.get(&address(p))?.tile(p),
             |p| self.checks.iter().any(|c| c.covers(p))).err()
     }

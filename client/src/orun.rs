@@ -573,14 +573,27 @@ impl Client {
         let cycle = self.orun_sync.patch(edit.pos).and_then(|p| p.cycle(edit.pos));
         if !self.orun_is_host || !matches!(self.orun_feedback(), None | Some(Feedback::Result(_)))
             || room.tank.is_some_and(|t| t.plan.holds(edit.pos))
-            || room.yard.is_some_and(|y| y.held(edit.pos))
         { return true; }
+        let sneak = self.current::<CharacterState>().is_some_and(|s| s.is_stealthy());
+        if let Some(j) = room.yard.and_then(|y| y.job)
+            && j.target == edit.pos && j.freight.is_some()
+        {
+            if sneak { self.order_crew(j.recall()); }
+            return true;
+        }
+        if room.yard.is_some_and(|y| y.held(edit.pos)) { return true; }
         let (product, action) = if let Some(order) = cycle.and_then(|c| c.order) {
+            if sneak {
+                if room.yard.is_some_and(|y| y.job.is_none() && y.contains(edit.pos)) {
+                    self.order_crew(orun::crew::Order::Supply {rack:edit.pos, product:order.product});
+                }
+                return true;
+            }
             if order.mode == Mode::Finish { return true; }
             (order.product, Action::Stop)
         } else if cycle.is_some_and(|c| !c.warm()) {
             return true;
-        } else if self.current::<CharacterState>().is_some_and(|s| s.is_stealthy()) {
+        } else if sneak {
             (product, Action::KeepFour)
         } else {
             (product, Action::MakeTwo)

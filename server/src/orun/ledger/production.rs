@@ -13,7 +13,7 @@ use common::{
 };
 use postgres::Transaction;
 
-fn commit(
+pub(super) fn commit(
     tx: &mut Transaction<'_>,
     id: &str,
     prior: Snapshot,

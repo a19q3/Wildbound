@@ -44,6 +44,8 @@ impl Product {
         }
     }
 
+    pub fn pair(self) -> Bill { self.recipe().output }
+
     fn output(self, ready: u8) -> Bill {
         let n = i64::from(ready);
         match self {
@@ -86,6 +88,16 @@ pub struct Order {
 }
 
 impl Order {
+    /// A keeper dispatches at most two pairs. A finishing order can
+    /// promise only the items already on the rack or paid for.
+    pub fn trips(self) -> u8 {
+        match self.mode {
+            Mode::Two => 1,
+            Mode::Four => CAPACITY / BATCH,
+            Mode::Finish => self.ready / BATCH + u8::from(self.running),
+        }
+    }
+
     pub(super) fn valid(self, tile: Tile, c: Cycle) -> bool {
         self.product.station() == tile
             && matches!(self.ready, 0 | 2 | 4)
@@ -156,6 +168,32 @@ impl Request {
         sheltered: bool,
         free: Bill,
     ) -> Result<(Outcome, Change), Outcome> {
+        self.change(prior, now, sheltered, free, CAPACITY)
+    }
+
+    /// Withhold the credit until the carrier reaches the flag or a keeper.
+    pub fn pick(self, prior: Cycle, now: i64) -> Result<Change, Outcome> {
+        if self.action != Action::Collect {
+            return Err(Outcome::Stale);
+        }
+        let (_, change) = self.change(Some(prior), now, false, Bill::default(), BATCH)?;
+        if change.bill != self.product.pair() {
+            return Err(Outcome::Stale);
+        }
+        Ok(Change {
+            cycle: change.cycle,
+            bill: Bill::default(),
+        })
+    }
+
+    fn change(
+        self,
+        prior: Option<Cycle>,
+        now: i64,
+        sheltered: bool,
+        free: Bill,
+        limit: u8,
+    ) -> Result<(Outcome, Change), Outcome> {
         let product = self.product;
         if prior.is_some_and(|c| !c.valid(product.station())) {
             return Err(Outcome::Stale);
@@ -202,8 +240,9 @@ impl Request {
             .ok_or(Outcome::Stale)?;
         let (result, bill) = match self.action {
             Action::Collect if order.ready != 0 => {
-                let bill = product.output(order.ready);
-                order.ready = 0;
+                let qty = order.ready.min(limit);
+                let bill = product.output(qty);
+                order.ready -= qty;
                 (Outcome::Collected, bill)
             },
             Action::Collect => return Err(Outcome::Working),
@@ -394,5 +433,45 @@ mod tests {
             .1;
         assert_eq!(end.bill.boards, 2);
         assert!(end.cycle.is_none());
+    }
+}
+
+#[cfg(test)]
+mod freight_tests {
+    use super::*;
+    #[test]
+    fn a_carrier_removes_one_pair_without_crediting_shared_stock() {
+        let req = Request {
+            pos: Vec3::zero(),
+            product: Product::Charcoal,
+            action: Action::KeepFour,
+        };
+        let log = req.product.recipe().input;
+        let (_, first) = req.apply(None, 0, false, log).unwrap();
+        let second = first.cycle.unwrap().produce(25_000, log).unwrap();
+        let rack = second
+            .cycle
+            .unwrap()
+            .produce(40_000, log)
+            .unwrap()
+            .cycle
+            .unwrap();
+        assert_eq!(rack.order.unwrap().trips(), 2);
+        let req = Request {
+            action: Action::Collect,
+            ..req
+        };
+        let one = req.pick(rack, 41_000).unwrap();
+        assert_eq!(one.bill, Bill::default());
+        let remaining = one.cycle.unwrap();
+        assert_eq!(remaining.order.unwrap().ready, 2);
+        let last = req.pick(remaining, 42_000).unwrap();
+        assert_eq!(last.bill, Bill::default());
+        assert_eq!(req.pick(last.cycle.unwrap(), 43_000), Err(Outcome::Working));
+        let wrong = Request {
+            product: Product::Copper,
+            ..req
+        };
+        assert_eq!(wrong.pick(rack, 44_000), Err(Outcome::Stale));
     }
 }

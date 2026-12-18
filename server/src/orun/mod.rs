@@ -817,6 +817,7 @@ impl Room {
             Intent::Production(req) => req.site().target(),
             Intent::Tank { .. } => eye, // The operation determines the working face.
             Intent::Crew { order, .. } => match order {
+                orun::crew::Order::Supply {rack:p,..} |
                 orun::crew::Order::Pitch(p) | orun::crew::Order::Brace(p) =>
                     orun::crew::centre(p) + Vec3::unit_z() * 0.5,
                 orun::crew::Order::Pack => r.state.yard.map_or(eye, |y| orun::crew::centre(y.source)),

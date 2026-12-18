@@ -1,7 +1,8 @@
 //! The room row serialises hand edits, supply reservations and worker
-//! progress. The job owns the two loads from order until install or refund.
+//! progress. A brace prepays soil. Freight is paid out only on delivery.
 use super::{
-    Command, Intent, Ledger, Outcome, Receipt, Result, Snapshot, Uuid, record_edit, snapshot, works,
+    Command, Intent, Ledger, Outcome, Receipt, Result, Snapshot, Uuid, freight, record_edit,
+    snapshot, works,
 };
 use crate::orun::crew::Step;
 use common::{
@@ -111,6 +112,7 @@ pub(super) fn order(
     let mut yard = s.yard;
     let mut reserve = None;
     let mut refund = None;
+    let mut handoff = None;
     let resource = match (order, &mut yard) {
         (Order::Pitch(source), None) if !work::reserved(source) => {
             let worker = tx
@@ -183,12 +185,49 @@ pub(super) fn order(
                 route_revision: s.revision,
                 cursor: 0,
                 carrying: false,
+                freight: None,
                 taps: 0,
                 pause: None,
             };
             y.job = Some(j);
             reserve = Some((y.worker, j.id));
             "reserve"
+        },
+        (Order::Supply { rack, product }, Some(y)) if y.job.is_none() => {
+            let load = match freight::dispatch(tx, id, *y, rack, product)? {
+                Ok(load) => load,
+                Err(reason) => return Ok(reason),
+            };
+            y.job = Some(Haul {
+                id: Uuid::new_v4(),
+                actor,
+                target: rack,
+                epoch,
+                route_revision: s.revision,
+                cursor: 0,
+                carrying: false,
+                freight: Some(load),
+                taps: 0,
+                pause: None,
+            });
+            "dispatch"
+        },
+        (Order::Cancel | Order::Receive { .. }, Some(y))
+            if y.job.is_some_and(|j| j.freight.is_some()) =>
+        {
+            if !host {
+                return Ok(Outcome::HostOnly);
+            }
+            let j = y.job.take().unwrap();
+            if j.recall() != order {
+                return Ok(Outcome::Stale);
+            }
+            if j.carrying {
+                handoff = Some((*y, j));
+                "receive"
+            } else {
+                "recall"
+            }
         },
         (Order::Cancel, Some(y)) if y.job.is_some() => {
             let j = y.job.take().unwrap();
@@ -243,6 +282,9 @@ pub(super) fn order(
             "INSERT INTO orun_braces(campaign,unit,worker,ordered) VALUES ($1,$2,$3,$4)",
             &[&id, &unit.to_string(), &worker.to_string(), &rev],
         )?;
+    }
+    if let Some((y, j)) = handoff {
+        freight::deliver(tx, id, y, j, rev)?;
     }
     if let Some((y, j)) = refund {
         settle(tx, id, y, j, rev, false)?;
@@ -333,6 +375,7 @@ impl Ledger {
         j.route_revision = s.revision;
         j.pause = None;
         let mut installed = None;
+        let mut completed = false;
         match step {
             Step::Wait(reason) => j.pause = Some(reason),
             Step::Walk(p)
@@ -344,7 +387,36 @@ impl Ledger {
                 j.cursor = j.cursor.checked_add(1).ok_or("work cursor exhausted")?;
                 j.taps = 0;
             },
-            Step::Pick if !j.carrying && y.feet == y.source => {
+            Step::Pick
+                if !j.carrying
+                    && j.freight.is_some()
+                    && common::orun::crew::at_rack(y.feet, j.target) =>
+            {
+                let Some(site) = freight::pick(&mut tx, id, s, y, j, now)? else {
+                    return Ok(None);
+                };
+                installed = Some(site);
+                j.carrying = true;
+            },
+            Step::Deliver if j.carrying && y.feet == y.source && j.freight.is_some() => {
+                let load = j.freight.unwrap();
+                let rev = record_edit(
+                    &mut tx,
+                    id,
+                    &y.worker.to_string(),
+                    s.epoch,
+                    s.revision,
+                    "orun.002.deliver",
+                    &format!("drop:{}:{}", j.id, load.trips),
+                )?;
+                freight::deliver(&mut tx, id, y, j, rev)?;
+                completed = load.trips == 1;
+                if !completed {
+                    j.carrying = false;
+                    j.freight.as_mut().unwrap().trips -= 1;
+                }
+            },
+            Step::Pick if j.freight.is_none() && !j.carrying && y.feet == y.source => {
                 tx.query_one(
                     "UPDATE orun_braces SET picked_up=true WHERE campaign=$1 AND unit=$2 AND
                      worker=$3 AND NOT picked_up AND settled IS NULL RETURNING ordered",
@@ -352,7 +424,11 @@ impl Ledger {
                 )?;
                 j.carrying = true;
             },
-            Step::Tap if j.carrying && crate::orun::crew::at_face(y.feet, j.target) => {
+            Step::Tap
+                if j.freight.is_none()
+                    && j.carrying
+                    && crate::orun::crew::at_face(y.feet, j.target) =>
+            {
                 if j.taps < TAPS {
                     j.taps += 1;
                 } else {
@@ -383,19 +459,22 @@ impl Ledger {
                         &[id, &k.x, &k.y, &rev],
                     )?;
                     installed = Some(edit);
+                    completed = true;
                 }
             },
             _ => return Ok(None),
         }
-        y.job = installed.is_none().then_some(j);
+        y.job = (!completed).then_some(j);
         save(&mut tx, id, Some(y))?;
         let after = snapshot(&mut tx, id)?;
         #[cfg(test)]
-        if installed.is_some() && std::mem::take(&mut self.interrupt_settlement) {
+        if (installed.is_some() || step == Step::Deliver)
+            && std::mem::take(&mut self.interrupt_settlement)
+        {
             return Err("test interrupted placement before commit".into());
         }
         tx.commit()?;
-        self.route_dirty |= installed.is_some();
+        self.route_dirty |= installed.is_some() && j.freight.is_none();
         Ok(Some((after, installed)))
     }
 }

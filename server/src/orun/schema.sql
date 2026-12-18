@@ -224,9 +224,30 @@ UPDATE orun_work SET bill=jsonb_strip_nulls(jsonb_build_object(
     'brick', NULLIF(brick_delta,0), 'shingle', NULLIF(shingle_delta,0)
 )) WHERE bill IS NULL;
 ALTER TABLE orun_work ALTER COLUMN bill SET NOT NULL;
+-- Cargo has left its rack but remains outside stock until the same
+-- worker reaches the flag or transfers it directly to the keeper.
+CREATE TABLE IF NOT EXISTS orun_freight (
+    campaign text NOT NULL REFERENCES orun_rooms,
+    job uuid NOT NULL,
+    worker uuid NOT NULL,
+    trip smallint NOT NULL CHECK (trip IN (1,2)),
+    item text NOT NULL CHECK (item IN ('board','charcoal','sleeve','blank')),
+    picked bigint NOT NULL,
+    delivered bigint CHECK (delivered > picked),
+    PRIMARY KEY (campaign,job,trip),
+    UNIQUE (campaign,picked),
+    UNIQUE (campaign,delivered),
+    FOREIGN KEY (campaign,picked) REFERENCES orun_work,
+    FOREIGN KEY (campaign,delivered) REFERENCES orun_edits
+);
+CREATE UNIQUE INDEX IF NOT EXISTS orun_freight_loaded ON orun_freight(campaign,worker)
+    WHERE delivered IS NULL;
 CREATE OR REPLACE VIEW orun_work_line AS
     SELECT campaign,revision,recipe,entry.key AS item,entry.value::bigint AS quantity
-    FROM orun_work CROSS JOIN LATERAL jsonb_each_text(bill) entry;
+    FROM orun_work CROSS JOIN LATERAL jsonb_each_text(bill) entry
+    UNION ALL
+    SELECT campaign, delivered, 'freight.v1', item, 2::bigint FROM orun_freight
+    WHERE delivered IS NOT NULL;
 CREATE TABLE IF NOT EXISTS orun_cycle (
     campaign text NOT NULL,
     x integer NOT NULL, y integer NOT NULL, z integer NOT NULL,

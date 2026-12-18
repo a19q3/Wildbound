@@ -165,6 +165,17 @@ Try ordering four boards with an empty timber bin. Prune a coppice, then watch t
 
 The two-peer run in `./wildbound/play work` starts two empty kilns with one salvaged log between them, restarts the room, collects from both and retries a lost collection receipt.
 
+### Haul to the flag
+
+1. Take out the chalk with **Z**. In Dig mode, aim at firm ground and press **E** to pitch the supply pile. Try east 121, south 382. Wedgeknuckle works within eight cells of the flag on each horizontal axis and three vertically.
+2. Use the station tool to order boards, charcoal, sealed pipes or copper blanks. Aim at the station again and press **Sneak + E** while the order is active. The owner can dispatch the worker even before the ingredients arrive. An existing footing job must finish or be cancelled first.
+3. Look down with chalk out. Blue arrows lead to the rack. Amber arrows lead home. Give the worker two clear cells of height, dry footing and steps no higher than one cell. A red cross marks a blockage or the worker when no route can be identified. Clear both the rack and the flag.
+4. Wedgeknuckle checks the round trip before lifting a pair. The rack loses two pieces at pickup. Shared stock increases only when the worker reaches the flag or hands the load to you. A two-piece order sends the worker once. A four-piece order sends it twice, then the station keeps restocking. A stopped order can send only its remaining finished and paid pairs.
+
+The rack is reserved during the job. To end a delivery, aim at the ground in Dig mode and press **Sneak + E**. Before pickup this releases the rack and leaves production alone. After pickup stand alongside Wedgeknuckle on solid ground, at most one step above or below it, to take the pair into shared stock. A handoff ends the remaining trips. The original station order can still be stopped separately.
+
+Run `./wildbound/play freight` with a disposable `ORUN_TEST_DATABASE` to exercise the cross-chunk kiln route with two peers. The test seals the way home, blocks the flag, restarts in transit, interrupts a delivery before commit and retries a handoff. Voxygen replays five snapshots through Vulkan in `target/orun-evidence/orun/freight`.
+
 ## Portable cistern
 
 The host can build one lined cistern before bonding with Dewgullet. The starter elbow fits either the tank or the fixed trough at A. If it is in use, empty and pack that trough or [make a second elbow](#copper-and-isolation-valves). The wild colony's plate tank has a separate water supply.
@@ -251,9 +262,9 @@ The first two runs keep the crossing loaded. The first resolves every carrier ti
 
 The Spring Cut silt ridge loads from the room joint. Builds `2d40154dbd` through `29fc6958cf` included the ridge overlay code in the terrain digest. Protocol 25 clients and servers on current main read both version 6 save identifiers, including pending actions. A restored room keeps its recorded identifier for existing voyages. Peers still compare the exact advertised package and protocol on login.
 
-Room protocol 45 carries workshop orders and rack contents. Existing manual batches keep their clocks and have no order. Protocol 44 introduced copper stocks and valve states. Use matching client and server builds. The copper survey colours six existing rock cells. It preserves the version 6 campaign identity, pending actions and the recorded origins of existing voyages. Older galleries start with no copper extracted. An open cell must be backfilled before its first ore extraction.
+Room protocol 46 carries delivery jobs and handoffs. Protocol 45 introduced workshop orders and rack contents. Existing manual batches keep their clocks and have no order. Protocol 44 introduced copper stocks and valve states. Use matching client and server builds. The copper survey colours six existing rock cells. It preserves the version 6 campaign identity, pending actions and the recorded origins of existing voyages. Older galleries start with no copper extracted. An open cell must be backfilled before its first ore extraction.
 
-Room protocol 45 retains the verification plan introduced in version 13. The server sends it on entry and after ledger recovery. For the version 6 map it covers 59 sets of cells in 19 chunks and takes 9,082 bytes before transport compression. Each settlement snapshot selects the expected SHA-256 digest for each set. These chunks use lossless terrain encoding so the client can check paint as well as collision. All changes still arrive through native block or chunk messages.
+Room protocol 46 retains the verification plan introduced in version 13. The server sends it on entry and after ledger recovery. For the version 6 map it covers 59 sets of cells in 19 chunks and takes 9,082 bytes before transport compression. Each settlement snapshot selects the expected SHA-256 digest for each set. These chunks use lossless terrain encoding so the client can check paint as well as collision. All changes still arrive through native block or chunk messages.
 
 A free edit adds a separate record for a four-cell-high band of its chunk. The latest material at each changed coordinate, including empty air, is checked against the native terrain. The room restores these cells after generation and terrain persistence, and advances visible revisions after loaded collision agrees. The campaign ledger stores signed soil and timber changes with each operation. Opening an older version 6 save starts with zero soil and no free edits.
 

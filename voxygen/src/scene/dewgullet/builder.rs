@@ -75,7 +75,8 @@ impl Builder {
         let face = if t < 1. && delta != Vec3::zero() {
             delta
         } else if let Some(j) = y.job {
-            centre(if j.carrying { j.target } else { y.source }) - pos
+            let heading_out = j.carrying != j.freight.is_some();
+            centre(if heading_out { j.target } else { y.source }) - pos
         } else if y.feet != y.source {
             centre(y.source) - pos
         } else {
@@ -131,6 +132,9 @@ impl Builder {
                 Mat4::scaling_3d(Vec3::broadcast(0.00001))
             } else if j.carrying {
                 torso
+            } else if j.freight.is_some() {
+                // The only visible parcel is the one picked up at the rack.
+                Mat4::scaling_3d(Vec3::broadcast(0.00001))
             } else {
                 pile * tr(Vec3::new(0., -0.23, -0.437))
             };

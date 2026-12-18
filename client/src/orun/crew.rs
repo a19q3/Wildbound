@@ -61,6 +61,10 @@ impl Client {
             if j.pause == Some(common::orun::crew::Pause::StoreFull) && (host || mine) {
                 return ("orun-crew-return", Some(Order::Cancel));
             }
+            if host && j.freight.is_some() {
+                let hint = if j.carrying { "orun-haul-receive" } else { "orun-haul-recall" };
+                return (hint, sneak.then_some(j.recall()));
+            }
             if sneak && (host || mine) {
                 return ("orun-crew-cancel", Some(Order::Cancel));
             }
