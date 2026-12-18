@@ -112,6 +112,11 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
                             last: (mode != 6).then_some(last),
                         }),
                         home: mode != 12,
+                        forecast: Some(client::orun::NightPlan {
+                            rows: 1,
+                            draw: (mode == 10).then_some(0),
+                            store: (mode == 10).then_some(2),
+                        }),
                         position: Some(common::orun::feet(common::orun::SITES[0].1)),
                     }
                 }),
@@ -166,6 +171,10 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
                                         && bb.max.x <= 1198
                                         && bb.max.y <= 838
                                 );
+                                if mode >= 6 && p.rect.left() > 180. && p.rect.top() > 328. {
+                                    assert!(bb.max.y < 108 && bb.max.x < 1172,
+                                        "{locale} water forecast outside header");
+                                }
                                 if mode == 0 && (419. - p.rect.top() - 222.).abs() < 1. {
                                     assert!(
                                         bb.max.y < 374,

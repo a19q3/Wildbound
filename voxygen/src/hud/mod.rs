@@ -1848,6 +1848,7 @@ impl Hud {
                         let here = common::orun::local(pos.xy().as_::<i32>());
                         let there = common::orun::local(d.pos.xy().as_::<i32>());
                         let service = client.pump_card();
+                        let night = if client.at_cistern() { client.night_plan() } else { None };
                         let screen = client.at_cistern().then(|| client.reed_stamp()).flatten();
                         let hint = if let Some(card) = &service {
                             card.hint
@@ -1866,6 +1867,8 @@ impl Hud {
                             "sneak" => global_state.settings.controls.get_binding(GameInput::Sneak)
                                 .map(|b| b.display_string()).unwrap_or_default(),
                             "stamp" => screen.as_deref().unwrap_or_default(),
+                            "night" => i32::from(night.map_or(0, |plan| plan.rows)),
+                            "after" => i32::from(night.and_then(|plan| plan.draw).unwrap_or(0)),
                             "left" => i32::from(service.as_ref().map_or(0, |card| card.seconds)),
                             "hatch" => i32::from(d.family.map_or(0, |f| f.seconds)),
                             "pods" => i32::from(d.family.map_or(0, |f| f.pods)),

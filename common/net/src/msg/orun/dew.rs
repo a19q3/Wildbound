@@ -132,3 +132,42 @@ impl Dew {
 
     pub fn nearby(self, keeper: Vec3<f32>) -> bool { self.pos.distance(keeper) <= 3.4 }
 }
+
+/// Automatic irrigation in one dry night round, before any worker arrives.
+/// A forecast runs this on a copy. Only the room commits the result.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Irrigation {
+    Sluice,
+    Pipe,
+    Cistern,
+}
+
+pub fn night_water(
+    s: &mut common::orun::Snapshot, cistern: &mut Option<u8>, bonded: bool, reed_filter: bool,
+) -> Option<Irrigation> {
+    use common::orun::jug::ROWS;
+    if !bonded && s.tank.is_none() && cistern.is_none() {
+        return None;
+    }
+    let limit = ROWS - s.jug.carried;
+    let lower = s.jug.watered == 0 && limit > 0 && s.diverted && s.crop_flow >= 2;
+    s.jug.watered += i16::from(lower);
+    // The reed screen catches the second measure of the same pulse.
+    if lower && reed_filter && let Some(n) = cistern {
+        *n = (*n + 1).min(CAPACITY);
+    }
+    if let Some(tank) = s.tank.as_mut()
+        && tank.release(&mut s.jug) > 0
+    {
+        return Some(Irrigation::Pipe);
+    }
+    if let Some(n) = cistern {
+        let amount = (*n).min((limit - s.jug.watered).max(0) as u8);
+        if amount > 0 {
+            *n -= amount;
+            s.jug.watered += i16::from(amount);
+            return Some(Irrigation::Cistern);
+        }
+    }
+    lower.then_some(Irrigation::Sluice)
+}

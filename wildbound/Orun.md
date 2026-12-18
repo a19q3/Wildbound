@@ -25,6 +25,10 @@ The client keeps notes in `orun-<campaign>-<player>.field.json` under the user d
 
 Press **P** when the amber bearing appears, or choose **Water watch** below the species list. A pinned species keeps its bearing. The observation belongs to the whole home. It stays open while you work elsewhere and survives a restart. Closing the book or opening a different page has no effect on the simulation.
 
+**Plan for dusk.** The number at the top right predicts how many of the two rows would get water in one automatic refill after both dry. It uses the current sluice and flow, any returned reed screen, stored water, pipe height and the space reserved by the jug. It excludes future deliveries and rainfall. At the copper fitting the second line shows the result of spending one measure now. At the ring, the book can also show the result of storing two beads instead.
+
+For example, with the sluice closed, an empty jug, one measure in the fixed bay, one dry row and two collected beads, leaving the bay alone waters one row at night. Using the tap now leaves zero for the night. Banking the beads brings the night forecast to two. Change the diversion at Spring Cut to see how much of the trip you can avoid.
+
 Try it at A. Fill the plate tank, then follow the water to the southern bank. Wait for pairs to move or brace the plate to restore the old current. The number counts animals still without a wet place. Once a pair leaves, its members no longer count against the old bank.
 
 | Sign | What clears it | A choice to make |

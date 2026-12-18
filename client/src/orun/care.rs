@@ -295,7 +295,44 @@ impl NurseryCard {
     }
 }
 
+/// Compare one refill under the current layout. Rows dry at dusk. Keep the
+/// jug reservation and exclude future trips, refills and construction.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NightPlan {
+    pub rows: i16,
+    pub draw: Option<i16>,
+    pub store: Option<i16>,
+}
+
+impl NightPlan {
+    fn read(d: Dew, room: Snapshot, screen: bool) -> Self {
+        let rows = |mut bay| {
+            let mut s = room;
+            s.jug.watered = 0;
+            common_net::msg::orun::dew::night_water(&mut s, &mut bay, d.owner.is_some(), screen);
+            s.jug.watered
+        };
+        let draw = Care::release(d.cistern, d.sleeping, &room)
+            .and_then(|_| d.cistern)
+            .map(|stored| rows(Some(stored - 1)));
+        let store = d.family.and_then(|f| {
+            match f.plot.tend(Spot::Basin, f.pods, room.jug, d.cistern, true) {
+                Some(Tend::Store(stored)) => Some(rows(Some(stored + 1))),
+                _ => None,
+            }
+        });
+        Self { rows: rows(d.cistern), draw, store }
+    }
+}
+
 impl Client {
+    pub fn night_plan(&self) -> Option<NightPlan> {
+        if self.expedition_chart().port != common_net::msg::orun::voyage::Port::Orun {
+            return None;
+        }
+        Some(NightPlan::read(self.dewgullet()?, self.orun?, self.expedition_chart().filter))
+    }
+
     pub fn pump_card(&self) -> Option<PumpCard> {
         let sneak = self
             .current::<CharacterState>()
@@ -499,6 +536,42 @@ mod tests {
             service: None,
         };
         (day, room)
+    }
+
+    #[test]
+    fn a_dry_night_preview_preserves_every_reservation_and_counts_the_screen_once() {
+        let (mut d, mut s) = garden_fixture();
+        d.cistern = Some(1);
+        d.family.as_mut().unwrap().plot.terrace.beads = PER_ROW;
+        s.jug.watered = 1;
+        assert_eq!(NightPlan::read(d, s, false), NightPlan { rows: 1, draw: Some(0), store: Some(2) });
+        assert_eq!((d.cistern, d.family.unwrap().plot.terrace.beads, s.jug.watered), (Some(1), 2, 1));
+        s.diverted = true;
+        s.crop_flow = 2;
+        assert_eq!(NightPlan::read(d, s, false).draw, Some(1));
+        assert_eq!(NightPlan::read(d, s, true).draw, Some(2));
+        s.jug.carried = 1;
+        assert_eq!(NightPlan::read(d, s, true), NightPlan { rows: 1, draw: None, store: Some(1) });
+        s.jug.carried = 0;
+        s.crop_flow = 1;
+        assert_eq!(NightPlan::read(d, s, true).rows, 1);
+        d.cistern = None;
+        assert_eq!(NightPlan::read(d, s, true), NightPlan { rows: 0, draw: None, store: None });
+    }
+
+    #[test]
+    fn the_outlook_uses_the_actual_outlet_head_and_never_spends_the_portable_tank() {
+        use common::orun::tank::{self, Plan, Tank};
+        let (d, mut s) = garden_fixture();
+        for height in 1..=2 {
+            let outlet = tank::header() + vek::Vec3::new(0, 1, height);
+            let plan = Plan { outlet, turn: 0, recipe: tank::RECIPE };
+            let mut t = Tank::new(Uuid::new_v4(), plan, true);
+            t.store(2);
+            s.tank = Some(t);
+            assert_eq!(NightPlan::read(d, s, false).rows, height as i16);
+            assert_eq!(s.tank, Some(t));
+        }
     }
 
     #[test]

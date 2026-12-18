@@ -14,7 +14,7 @@ mod wild;
 pub use wild::WildCard;
 pub use spring::SpringCard;
 pub use voyage::VoyageCard;
-pub use care::{FlowerCard, NurseryCard, PumpCard, TerraceCard};
+pub use care::{FlowerCard, NightPlan, NurseryCard, PumpCard, TerraceCard};
 mod terrain;
 use crate::{Client, joyid};
 use common::{

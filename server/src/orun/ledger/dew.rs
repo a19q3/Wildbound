@@ -332,41 +332,15 @@ impl Carrier {
             || self.cistern.is_some_and(|n| n < CAPACITY)
     }
 
-    // The sluice reaches only the low bed. Both automated sources leave
-    // room for every unit already reserved in the keeper's hand jug.
     fn night_water(&mut self, s: &mut Snapshot) -> Option<&'static str> {
-        if self.owner.is_none() && s.tank.is_none() && self.cistern.is_none() {
-            return None;
-        }
-        let limit = jug::ROWS - s.jug.carried;
-        let lower = s.jug.watered == 0 && limit > 0 && s.diverted && s.crop_flow >= 2;
-        s.jug.watered += i16::from(lower);
-        // The returned reed screen catches the second unit of the same
-        // diverted pulse at the lined bay. Never debit a hand-held unit.
-        if lower && self.reed_filter && let Some(n) = &mut self.cistern {
-            *n = (*n + 1).min(CAPACITY);
-        }
-        if let Some(tank) = s.tank.as_mut()
-            && tank.release(&mut s.jug) > 0
-        {
-            self.wet = MOISTURE;
-            return Some("outlet");
-        }
-        let stored = self
-            .cistern
-            .unwrap_or(0)
-            .min((limit - s.jug.watered).max(0) as u8);
-        if stored > 0 {
-            self.cistern = Some(self.cistern? - stored);
-            s.jug.watered += i16::from(stored);
-            self.wet = MOISTURE;
-            Some("release")
-        } else if lower {
-            self.wet = MOISTURE;
-            Some("gravity")
-        } else {
-            None
-        }
+        use common_net::msg::orun::dew::{Irrigation, night_water};
+        let source = night_water(s, &mut self.cistern, self.owner.is_some(), self.reed_filter)?;
+        self.wet = MOISTURE;
+        Some(match source {
+            Irrigation::Pipe => "outlet",
+            Irrigation::Cistern => "release",
+            Irrigation::Sluice => "gravity",
+        })
     }
 
     // The spring replenishes the shallows between rounds. The keeper's

@@ -46,6 +46,7 @@ pub(in crate::hud) fn hint(
 
 pub(super) struct Reading {
     pub watch: Option<Watch>,
+    pub forecast: Option<client::orun::NightPlan>,
     pub position: Option<Vec3<f32>>,
     pub home: bool,
 }
@@ -104,7 +105,29 @@ impl Reading {
             JADE,
             &format!("{}     {found} / 12", lang.get_msg("orun-field")),
         );
-        line(510., 55., 618., 21, JADE, &msg("heading"));
+        line(510., 55., 279., 21, JADE, &msg("heading"));
+        if let Some(plan) = self.forecast.filter(|_| live.is_some()) {
+            line(
+                800.,
+                41.,
+                334.,
+                18,
+                INK,
+                &format!("{}   {} / 2", msg("night"), plan.rows),
+            );
+            let mut changes = Vec::new();
+            for (key, value) in [("draw", plan.draw), ("store", plan.store)] {
+                if let Some(n) = value {
+                    changes.push(format!("{}  {n}/2", msg(key)));
+                }
+            }
+            let detail = if changes.is_empty() {
+                msg("passive")
+            } else {
+                changes.join("   ·   ")
+            };
+            line(800., 71., 334., 15, JADE, &detail);
+        }
         if let Some(n) = alarm {
             let (key, target) = site(n.cause);
             let direction = self
