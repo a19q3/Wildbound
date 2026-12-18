@@ -387,8 +387,11 @@ fn spring_cut_gallery_and_dry_roof_share_plan_coordinates() {
     // Dig from both mouths. Two metres suffice for a keeper. A tall load
     // still needs the upper four blocks removed.
     for i in [7, 19, 6, 18, 4, 16, 5, 17] {
+        assert_eq!(orun::sounding::read(lower.overlay.gallery, Default::default(), i).unwrap().tone,
+            orun::sounding::Tone::Hollow);
         cut(&mut lower, i, true);
     }
+    assert_eq!(orun::sounding::passage(lower.overlay.gallery), 15);
     assert_eq!(path(&lower, 2), Some(7000));
     assert_ne!(path(&lower, 3), Some(7000));
     lower.approach(west, true);
@@ -399,6 +402,7 @@ fn spring_cut_gallery_and_dry_roof_share_plan_coordinates() {
     lower.approach(east, true);
     let full = lower.overlay;
     cut(&mut lower, 7, false);
+    assert_eq!(orun::sounding::passage(lower.overlay.gallery), 7);
     assert_ne!(path(&lower, 2), Some(7000));
     lower.save("gallery.json");
 
@@ -418,8 +422,22 @@ fn spring_cut_gallery_and_dry_roof_share_plan_coordinates() {
         lower.samples.len(), upper.samples.len(), reopened.samples.len());
 }
 
-/// Drive a keeper to each survey station with native movement. Use the actual
-/// stopping position for Interact, including the smaller sighting ring.
+#[test]
+fn reach_the_rescue_bell_before_any_excavation() {
+    use orun::{clutch::Trail, sill::Task, sounding};
+    let mut walk = Walk::at(Overlay::default(), Trail::Turn.point());
+    walk.approach(Trail::North.point(), false);
+    walk.approach(Trail::Shoulder.point(), false);
+    walk.approach(Vec3::new(340, 245, 42), true);
+    walk.approach(Vec3::new(340, 248, 42), true);
+    let eyes = walk.pos() + Vec3::unit_z();
+    for task in [Task::CastHead, Task::Shore] {
+        let target = sounding::target(task);
+        assert!(eyes.x < target.x - 0.5 && eyes.distance(target) <= orun::REACH);
+    }
+    assert_eq!(walk.overlay.gallery, 0);
+}
+
 #[test]
 fn west_clutch_reaches_the_roof_on_foot() {
     use orun::clutch;

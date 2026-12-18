@@ -306,6 +306,7 @@ pub(super) fn spring_card(
     kiln: Option<&'static str>,
     west: bool,
     trail: Option<common::orun::clutch::Trail>,
+    pinned: bool,
 ) {
     use common::orun::{clutch::{FLOOD, Nest, Route, Trail}, sill::Seal};
     let (joint, ms) = (pulse.joint, pulse.ms);
@@ -375,7 +376,8 @@ pub(super) fn spring_card(
         Color::Rgba(0.49, 0.93, 0.87, 1.)
     };
     Rectangle::fill([428., 120.]).rgba(0.06, 0.17, 0.18, 0.94)
-        .top_left_with_margins_on(ui.window, 30., 18.).set(ids.dew_back, ui);
+        .top_left_with_margins_on(ui.window, if pinned { 182. } else { 30. }, 18.)
+        .set(ids.dew_back, ui);
     for (id, key, color, y) in [
         (ids.dew_line, if west { "orun-post-title" } else { "orun-sill-title" }, signal, 9.),
         (ids.dew_guide, "orun-sill-meter", ink, 35.),

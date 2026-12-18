@@ -25,7 +25,7 @@ Use X11 and Vulkan. Most preview commands can generate local poses. The wild enc
 | `./wildbound/play register` | Render six keeper outfits from both sides and the Pleatwing signature scene through Voxygen. |
 | `./wildbound/play wing` | Replay [the wild south bell encounter](wildbound/Orun.md#the-south-bell) in `target/orun-evidence/orun/wing/index.html`. Set a disposable `ORUN_TEST_DATABASE` to record the two keepers first. |
 | `./wildbound/play pollen` | Follow [Pleatwing in the herb garden](wildbound/Orun.md#pleatwing-in-the-herb-garden) at `target/orun-evidence/orun/pollen/index.html`. Uses saved observations when present. |
-| `./wildbound/play channel` | Inspect [the wild clutch](wildbound/Orun.md#rescue-the-wild-clutch), [the west post](wildbound/Orun.md#the-warning) and [Spring Cut repair](wildbound/Orun.md#channel-companions-at-spring-cut) at `target/orun-evidence/orun/wash/channel.html`. Uses local room observations when available. |
+| `./wildbound/play channel` | Inspect [the wild clutch](wildbound/Orun.md#rescue-the-wild-clutch), [the listening head](wildbound/Orun.md#the-listening-head), [the west post](wildbound/Orun.md#the-warning) and [Spring Cut repair](wildbound/Orun.md#channel-companions-at-spring-cut) at `target/orun-evidence/orun/wash/channel.html`. Uses local room observations when available. |
 
 <details>
 <summary>Optional checks for individual systems</summary>
@@ -141,6 +141,8 @@ Run `./wildbound/play habitat 0` and open `target/orun-evidence/habitat/v1-0/ind
 Each body directory holds `body.json`, `relief.bin`, integer survey inputs in `habitat.bin` and a separate `passage.json` checkpoint. Repeating the command verifies them before refreshing the page. Set `ORUN_HABITAT_DIR` for a separate series. No campaign workers, injuries, structures or inventory pass to the offspring. These are offline population experiments. The seven live sites and saves are unchanged.
 
 ### Dig through Spring Cut
+
+Follow the tapping paw on Nell’s wet rubbing or go straight to the bronze bell on the southwest post. Press **H** to hear the practice echo. The host can fit a [listening head](wildbound/Orun.md#the-listening-head) with one fill or copy the rescued family's marks for free. Everyone can then sound the wall with **H** to see how a cut would change the load. The lower socket takes one timber.
 
 At D, face the ochre rock west of the sluice and press Interact on individual blocks. Sneak to backfill. The [gallery notes](wildbound/Orun.md#spring-cut-gallery) describe the two levels, the wash pocket and the native walking test. Run `./wildbound/play gallery` for a Voxygen before-and-after comparison.
 

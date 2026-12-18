@@ -4,6 +4,7 @@ pub mod clutch;
 pub mod crew;
 pub mod gallery;
 pub mod jug;
+pub mod sounding;
 pub mod sill;
 pub mod warning;
 pub mod tank;

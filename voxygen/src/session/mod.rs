@@ -676,6 +676,7 @@ impl PlayState for SessionState {
             self.hud.gallery_target = terrain_target.and_then(|target| {
                 client.gallery_edit(target.position_int(), target.kind.0)
             });
+            self.hud.aim_hammer(&client, terrain_target.map(|hit| hit.position_int()));
 
             match get_interactables(
                 &client,
@@ -977,7 +978,7 @@ impl PlayState for SessionState {
                                 }
                             },
                             GameInput::Greet => {
-                                if state {
+                                if state && !(controlling_char && self.hud.chalk.is_none() && self.hud.hammer.strike()) {
                                     self.client.borrow_mut().utter(UtteranceKind::Greeting);
                                 }
                             },
@@ -1786,6 +1787,10 @@ impl PlayState for SessionState {
             let reply = self.hud.nell_playback();
             self.scene.answer_across_inlet(reply.map(|(time,_)|time));
             let sfx_triggers = self.scene.sfx_mgr.triggers.read();
+            if let Some((point, sound)) = self.hud.hammer.note() {
+                global_state.audio.emit_sfx(sfx_triggers.0.get_key_value(&sound),
+                    point, Some(0.86), SfxTag::Interaction);
+            }
             {
                 use client::orun::pump;
                 let client = self.client.borrow();
@@ -1932,6 +1937,10 @@ impl PlayState for SessionState {
                                 (feet - Vec3::unit_z(), SfxEvent::OrunTap, 0.62)
                             }
                         })
+                    } else if self.hud.hammer.listening() {
+                        // A background knock must not add a beat to a deliberate reading.
+                        self.post_sound = crate::scene::post_impact(pulse);
+                        None
                     } else if west {
                         crate::scene::post_impact(pulse)
                             .filter(|&hit| self.post_sound.replace(hit) != Some(hit))

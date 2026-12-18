@@ -3,7 +3,7 @@ use super::*;
 use common::orun::{
     BEAT_MS,
     clutch::{self, FLOOD, Nest, Route},
-    gallery, sill,
+    gallery, sill, sounding,
     warning::{self, Cue, Cut, Knock, PATTERN, RETURN},
 };
 use common_net::msg::orun::pump::Pulse;
@@ -33,6 +33,7 @@ pub struct Drummer {
     animal: Option<Carrier>,
     panel: Option<Carrier>,
     nursery: Option<Carrier>,
+    bell: Option<Carrier>,
     active: bool,
 }
 
@@ -86,6 +87,7 @@ impl Drummer {
             .iter()
             .chain(&self.panel)
             .chain(&self.nursery)
+            .chain(&self.bell)
             .filter(|_| self.active)
     }
 
@@ -168,6 +170,22 @@ impl Drummer {
         self.panel
             .get_or_insert_with(|| pollen::build(r, "warning", 10))
             .upload(r, pos, still, parts);
+
+        let mut bell = [pollen::hidden(); 16];
+        bell[0] = still;
+        if trial.rack.head != sounding::Head::Bare {
+            bell[1] = still;
+        }
+        if trial.rack.shored {
+            bell[2] = tr(Vec3::new(-0.76, 0., 0.09)) * Mat4::rotation_y(0.88);
+            bell[4] = still;
+        }
+        if trial.rack.head == sounding::Head::Traced {
+            bell[3] = still;
+        }
+        let base = sounding::timber(false).as_::<f32>() + Vec3::new(0., 0.5, 0.);
+        self.bell.get_or_insert_with(|| pollen::build(r, "sounding", 5))
+            .upload(r, base, still, bell);
 
         let c = p.joint.clutch;
         let mut nest = [pollen::hidden(); 16];

@@ -13,6 +13,13 @@ use common_net::msg::{
 
 fn cell(x: i32, y: i32) -> Vec3<i32> { orun::world(Vec2::new(x, y)).with_z(orun::SEA + 42) }
 
+fn replay(t: &mut Trial, host: bool, command: Command) {
+    t.send(host, command);
+    replies(&mut t.room, &t.state, 10, command.id);
+    t.sync();
+    t.ack(host, command, SillTended, true);
+}
+
 struct Watchers {
     more: [Peer; 2],
     worst_us: u128,

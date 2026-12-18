@@ -14,6 +14,7 @@ mod loot_scroller;
 mod map;
 mod minimap;
 mod orun;
+mod sounding;
 mod overhead;
 mod overitem;
 mod popup;
@@ -236,6 +237,13 @@ widget_ids! {
         field_pin,
         field_distance,
         nell_clue,
+        sound_sheet,
+        sound_rock,
+        sound_walk,
+        sound_here,
+        sound_name,
+        sound_load,
+        sound_tip,
         nell_shadow,
         nell_word,
         orchard_tab,
@@ -1325,6 +1333,7 @@ pub struct Hud {
     pub(crate) chalk: Option<common::orun::work::Tile>,
     pub(crate) tank_turn: Option<u8>,
     pub(crate) chalk_target: Option<common::orun::work::Edit>,
+    pub(crate) hammer: sounding::Hammer,
     pub(crate) sill_hit: Option<vek::Vec3<i32>>,
     pub(crate) gallery_target: Option<common::orun::gallery::Edit>,
     to_focus: Option<Option<widget::Id>>,
@@ -1445,6 +1454,7 @@ impl Hud {
             chalk: None,
             tank_turn: None,
             chalk_target: None,
+            hammer: Default::default(),
             sill_hit: None,
             gallery_target: None,
             to_focus: None,
@@ -1916,7 +1926,12 @@ impl Hud {
                     let mut handling = false;
                     if client.spring_sill().is_some() && let Some(pulse) = client.orun_pulse() {
                         orun::spring_card(ui_widgets, &self.ids, &self.fonts, i18n, pulse,
-                            client.expedition_chart().tools, client.kiln_hint(), client.west_post(), client.clutch_trail());
+                            client.expedition_chart().tools, client.kiln_hint(), client.west_post(), client.clutch_trail(),
+                            self.show.tracked.is_some() || self.show.nell_hint.is_some() || self.show.watch_hint);
+                        if let Some(strike) = self.hammer.reading() {
+                            sounding::draw(ui_widgets, &self.ids, self.fonts.cyri.conrod_id,
+                                self.fonts.cyri.scale(14), i18n, strike);
+                        }
                     } else if let Some(d) = client.dewgullet() && let Some(pos) = client.position() {
                         let close = client.handle_dew(d);
                         handling = client.at_cistern() || (close && !d.working);
@@ -1986,6 +2001,8 @@ impl Hud {
                         None | Some(client::orun::Feedback::Result(_))
                     ) {
                         None
+                    } else if !client.orun_is_host && self.hammer.timber().is_some() {
+                        Some("orun-sound-watch")
                     } else if let Some(hit) = self.sill_hit {
                         use common::orun::{Intent, sill::Task};
                         client.sill_action(hit).map(|action| match action {
@@ -2011,9 +2028,20 @@ impl Hud {
                                 Task::ReturnEggs => "orun-clutch-back",
                                 Task::FitFlume => "orun-clutch-fit",
                                 Task::PackFlume => "orun-clutch-pack",
+                                Task::TraceHead => "orun-sound-trace",
+                                Task::CastHead if stock.fill == 0 => "orun-sound-soil",
+                                Task::CastHead => "orun-sound-cast",
+                                Task::Shore if stock.logs == 0 => "orun-sound-log",
+                                Task::Shore => "orun-sound-shore",
+                                Task::Unshore => "orun-sound-pack",
                             },
                             _ => "orun-sill-brush",
                         })
+                    } else if let Some(face) = self.hammer.timber() {
+                        Some(if face { "orun-sound-practice" }
+                            else if client.orun_pulse().is_some_and(|p| p.joint.trial.rack.shored) {
+                                "orun-sound-propped"
+                            } else { "orun-sound-watch" })
                     } else if let Some(edit) = self.gallery_target {
                         Some(if !client.orun_is_host {
                             "orun-gallery-host"
@@ -2079,12 +2107,20 @@ impl Hud {
                                 GameInput::Chalk
                             } else { GameInput::Interact })
                     {
-                        let prompt = i18n
+                        let hear = global_state.settings.controls.get_binding(GameInput::Greet)
+                            .map(|b| b.display_string()).unwrap_or_default();
+                        let mut prompt = i18n
                             .get_msg_ctx(action, &i18n::fluent_args! {
+                                "hear"=>hear.as_str(),
                                 "key"=>key.display_string(),
                                 "sneak"=>global_state.settings.controls.get_binding(GameInput::Sneak)
                                     .map(|b| b.display_string()).unwrap_or_default()
                             });
+                        if self.gallery_target.is_some() && self.sill_hit.is_none() && self.hammer.timber().is_none() {
+                            let label = if self.hammer.can_strike() { "orun-sound-aim" } else { "orun-sound-find" };
+                            prompt.to_mut().push_str("  ·  ");
+                            prompt.to_mut().push_str(&i18n.get_msg_ctx(label, &i18n::fluent_args! { "hear"=>hear }));
+                        }
                         Text::new(&prompt)
                             .font_id(self.fonts.cyri.conrod_id)
                             .font_size(self.fonts.cyri.scale(19))

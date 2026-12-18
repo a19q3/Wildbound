@@ -65,9 +65,17 @@ pub enum Task {
     ReturnEggs = 10,
     FitFlume = 11,
     PackFlume = 12,
+    CastHead = 13,
+    TraceHead = 14,
+    Shore = 15,
+    Unshore = 16,
 }
 
 impl Task {
+    pub fn at_rack(self) -> bool {
+        matches!(self, Self::CastHead | Self::TraceHead | Self::Shore | Self::Unshore)
+    }
+    pub fn west(self) -> bool { self.at_post() || self.at_nest() || self.at_rack() }
     pub fn carry(self) -> bool { matches!(self, Self::LiftEggs | Self::NestEggs | Self::ReturnEggs) }
     pub fn flume(self) -> bool { matches!(self, Self::FitFlume | Self::PackFlume) }
     pub fn at_nest(self) -> bool { self.carry() || self.flume() }

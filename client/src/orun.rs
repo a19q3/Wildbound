@@ -3,6 +3,7 @@
 //! far from the original target. Only the server can resolve its outcome.
 pub mod field;
 pub mod nell;
+pub mod sounding;
 mod register;
 mod invitation;
 mod care;
@@ -586,6 +587,11 @@ impl Client {
         let joint = pulse.joint;
         let epoch = room.epoch;
         let event = joint.events;
+        if let Some(high) = self.at_rack(hit) {
+            let sneak = self.current::<CharacterState>().is_some_and(|s| s.is_stealthy());
+            let task = joint.trial.rack.action(high, joint.clutch.taught(), sneak)?;
+            return Some(Intent::TendSill { epoch, event, task });
+        }
         let high = hit == orun::clutch::roof();
         if high || hit == orun::clutch::shelf() {
             let pos = self.position()?;

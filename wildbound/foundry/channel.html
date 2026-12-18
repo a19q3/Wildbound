@@ -22,6 +22,7 @@ button[aria-pressed=true]::after{content:"●";margin-left:auto;color:#ebbe76}bu
 <aside>
 <div aria-live="polite"><h1>Spring Cut</h1><p></p></div>
 <h2>Wild nursery</h2><nav aria-label="Wild nursery"></nav>
+<h2>Listening head</h2><nav aria-label="Listening head"></nav>
 <h2>West post</h2><nav aria-label="The warning"></nav>
 <h2>Repair sequence</h2><nav aria-label="Repair sequence"></nav>
 <h2>At the lip</h2><nav aria-label="Clay detail"></nav>
@@ -51,7 +52,9 @@ const views = [
  ['03','clutch-roof','The high cradle','Climb the dry north shoulder to the gold pennant. Set the eggs on the capstone above the west post.'],
  ['04','clutch-family','Two little hammers','The young answer one another. Follow their shallow marks on the east sill to make future openings without a painful strike.'],
  ['05','clutch-flume','The timber route','One timber carries spill past the low nest. After three sheltered cycles the family teaches the same cut. Reclaim the timber at the post.'],
- ['06','clutch-marks','The shallow cut','Find the three marks on the east face after backfilling. Follow them to reopen the sill without a fresh shock. The load on the gallery still matters.']
+ ['06','clutch-marks','The shallow cut','Find the three marks on the east face after backfilling. Follow them to reopen the sill without a fresh shock. The load on the gallery still matters.'],
+ ['A','rack-old','The rescue bell','Sound the bronze bell above the empty socket. Two strokes mark boot and shoulder height along the middle of the wall.'],
+ ['B','rack-shored','A shoe under the rib','A blue listening head fits the bell. The timber brace takes one unit of load. Sound the socket before recovering the log.']
 ];
 const nav = document.querySelectorAll('nav');
 const buttons = views.map(([id,key,title,caption],i) => {
@@ -61,16 +64,17 @@ const buttons = views.map(([id,key,title,caption],i) => {
  button.append(tag,title);
  const nursery = key.startsWith('clutch-');
  const post = key.startsWith('post-');
- const group = nursery ? 0 : post ? 1 : i < 4 ? 2 : i < 6 ? 3 : i < 9 ? 4 : 5;
+ const rack = key.startsWith('rack-');
+ const group = nursery ? 0 : rack ? 1 : post ? 2 : i < 4 ? 3 : i < 6 ? 4 : i < 9 ? 5 : 6;
  nav[group].append(button);
  button.onclick = () => {
   buttons.forEach(b => b.setAttribute('aria-pressed',String(b===button)));
   document.querySelector('h1').textContent = title;
   document.querySelector('p').textContent = caption;
   const image = document.querySelector('img');
-  const west = nursery || post;
+  const west = nursery || post || rack;
   image.src = image.parentElement.href = (west ? key : 'bank-'+key)+'.png';
-  document.querySelector("footer span:last-child").textContent = (nursery ? "__CLUTCH_SOURCE__" : post ? "__POST_SOURCE__" : i >= 9 ? "Pose study" : "__SOURCE__")+" · Fixed views";
+  document.querySelector("footer span:last-child").textContent = (rack ? "__RACK_SOURCE__" : nursery ? "__CLUTCH_SOURCE__" : post ? "__POST_SOURCE__" : i >= 9 ? "Pose study" : "__SOURCE__")+" · Fixed views";
   image.alt = title+' at Spring Cut, '+(west && key !== 'clutch-marks' ? 'west post' : 'east landing');
  };
  return button;

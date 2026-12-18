@@ -79,6 +79,7 @@ impl Seam {
             && self.dwell <= 2
             && self.events >= 0
             && self.clutch.valid()
+            && (self.trial.rack.head != common::orun::sounding::Head::Traced || self.clutch.taught())
             && self.trial.last_ms >= 0
             && self.trial.last_ms / sill::CYCLE_MS <= cycle
             && (!self.bank.ridge || self.bank.seal == Seal::Bare)
@@ -136,7 +137,9 @@ impl Seam {
         }
         // Finish any pending rinse with the old fitting before changing it.
         self.advance(ms / sill::CYCLE_MS);
-        let done = if task.at_nest() {
+        let done = if task.at_rack() {
+            self.trial.rack.fit(task, self.clutch.taught())
+        } else if task.at_nest() {
             self.clutch.tend(actor, task)
         } else {
             self.trial.strike(ms, task)
@@ -183,6 +186,10 @@ impl Seam {
             | Task::NestEggs
             | Task::ReturnEggs
             | Task::FitFlume
+            | Task::CastHead
+            | Task::TraceHead
+            | Task::Shore
+            | Task::Unshore
             | Task::PackFlume => return None,
             Task::Scatter => self.bank.ridge = false,
             Task::Prime => self.bank.siphon = Siphon::Filling,

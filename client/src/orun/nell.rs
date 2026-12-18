@@ -129,6 +129,53 @@ impl Margin {
     }
 }
 
+/// The wet paw is a bearing, including when a visitor joins someone
+/// else's excavation. No quest flags to catch up on after a backfill.
+fn paw(joint: pump::Joint, mask: u64, pos: Vec3<f32>) -> Ink {
+    use orun::{clutch, gallery, sill, sounding, warning};
+    let rack = joint.trial.rack;
+    let mark = |clue, point| Ink {
+        done: false,
+        clue,
+        delta: point - pos,
+    };
+    let timber = |high| sounding::timber(high).as_::<f32>() + Vec3::new(-1., 0.5, 0.5);
+    if joint.clutch.nest == clutch::Nest::Low && !joint.clutch.flume && joint.shelf_spill() {
+        return mark("wet-paw", clutch::target(false));
+    }
+    if joint.load > sill::LIMIT {
+        return mark("timber", timber(false));
+    }
+    if rack.head == sounding::Head::Bare {
+        if joint.clutch.taught() {
+            return mark("copy-paw", timber(true));
+        }
+        if rack.shored || joint.trial.cut != warning::Cut::Uncut {
+            return mark("cast-bell", timber(true));
+        }
+        return mark("knocks", warning::target() - Vec3::unit_x() * 1.5);
+    }
+    // Approach from the nearest mouth. A single missing shoulder block
+    // can still close an otherwise finished walk.
+    if let Some((i, point)) = (4..8)
+        .chain(16..20)
+        .filter(|&i| !gallery::is_open(mask, i))
+        .map(|i| {
+            (
+                i,
+                gallery::cell(i).unwrap().as_::<f32>() + Vec3::broadcast(0.5),
+            )
+        })
+        .min_by(|(_, a), (_, b)| a.distance_squared(pos).total_cmp(&b.distance_squared(pos)))
+    {
+        return mark(if i < 12 { "boots" } else { "shoulders" }, point);
+    }
+    Ink {
+        done: true,
+        ..mark("passage", timber(true))
+    }
+}
+
 // Point only at a bank where the runner would accept a call right now.
 // Following a migrating animal into a dry channel will not earn its trust.
 fn whistle(
@@ -382,11 +429,7 @@ impl Client {
                 "petal",
                 common_net::msg::orun::wing::downwind(super::pollen::Bloom::Bell),
             ),
-            ink(
-                false,
-                "knocks",
-                orun::warning::target() - Vec3::unit_x() * 1.5,
-            ),
+            paw(pulse.joint, state.gallery, pos),
             ink(
                 pulse.notes > 0,
                 if self.orun_is_host { "pulse" } else { "guest" },
@@ -473,6 +516,34 @@ impl Client {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn paw_follows_both_arrival_orders_and_a_late_backfill() {
+        use orun::{
+            clutch::{Nest, Route},
+            gallery,
+            sounding::Head,
+            warning::Cut,
+        };
+        let mut j = pump::Joint::default();
+        let pos = gallery::cell(4).unwrap().as_::<f32>() - Vec3::unit_x();
+        let walk = (15 << 4) | (15 << 16);
+        assert_eq!(paw(j, 0, pos).clue, "knocks");
+        j.trial.cut = Cut::Groove;
+        assert_eq!(paw(j, 0, pos).clue, "cast-bell");
+        j.trial.cut = Cut::Uncut;
+        j.clutch.nest = Nest::Family(Route::Roof);
+        assert_eq!(paw(j, 0, pos).clue, "copy-paw");
+        j.trial.rack.head = Head::Traced;
+        assert!(paw(j, walk, pos).done);
+        assert_eq!(paw(j, walk ^ (1 << 17), pos).clue, "shoulders");
+        assert_eq!(paw(j, walk ^ (1 << 7), pos).clue, "boots");
+        j.load = 6;
+        assert_eq!(paw(j, walk, pos).clue, "timber");
+        j.clutch.nest = Nest::Low;
+        j.exposed = true;
+        assert_eq!(paw(j, walk, pos).clue, "wet-paw");
+    }
 
     #[test]
     fn the_answer_depends_only_on_shared_evidence_in_any_order() {

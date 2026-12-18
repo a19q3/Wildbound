@@ -109,6 +109,8 @@ pub enum Sign {
     Flume,
     Spray,
     Windbreak,
+    Sounding,
+    Shore,
 }
 
 impl Sign {
@@ -116,7 +118,7 @@ impl Sign {
         use Sign::*;
         match self {
             Whistle | Recoil | Friend | Relay | Spray | Webbing | Condensation | Shutter | Nightpod | FirstLight => Dewgullet,
-            Order | Strut | Groove | Rescue | Flume => Wedgeknuckle,
+            Order | Strut | Groove | Rescue | Flume | Sounding | Shore => Wedgeknuckle,
             Call | Fold | Open | Honey | Marsh | Cross | Windbreak => Pleatwing,
             Hole | Plant => Thimbleroot,
             Prime => Spoutail,
@@ -147,6 +149,9 @@ impl Sign {
                 sill::Task::Groove => Self::Groove,
                 sill::Task::NestEggs => Self::Rescue,
                 sill::Task::FitFlume => Self::Flume,
+                sill::Task::CastHead | sill::Task::TraceHead => Self::Sounding,
+                sill::Task::Shore => Self::Shore,
+                sill::Task::Unshore => return None,
                 sill::Task::Knock | sill::Task::Scatter | sill::Task::LiftEggs |
                 sill::Task::ReturnEggs | sill::Task::PackFlume => return None,
             },
@@ -484,6 +489,9 @@ mod tests {
             (sill::Task::Groove, Sign::Groove),
             (sill::Task::NestEggs, Sign::Rescue),
             (sill::Task::FitFlume, Sign::Flume),
+            (sill::Task::CastHead, Sign::Sounding),
+            (sill::Task::TraceHead, Sign::Sounding),
+            (sill::Task::Shore, Sign::Shore),
         ] {
             assert_eq!(work(task, Outcome::Stale), None);
             assert_eq!(work(task, Outcome::SillTended), Some(sign));

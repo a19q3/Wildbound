@@ -42,6 +42,8 @@ At the pump house, open **P** (Diary) to read the slip from Nell. The six prints
 5. Stop the wheel at the bowl, try the one-beat valve and visit the broken ring. The three [shared readings](#a-second-heartbeat) work in any order. A visitor can read the same evidence. The arch, names, catches and pollen are optional.
 6. Open Nell's last page and select **Close the book and listen**. Face southwest if you like. Listen for three taps underfoot and a fourth from the sea. Movement and camera control stay live. The title fades, the slip retires and the book keeps a replay button.
 
+The [tapping paw](#the-listening-head) on the wet rubbing leads to the west landing at Spring Cut. The paw stays optional. A keeper who finds the bell first can work from the old rescue marks.
+
 The first occupied roost for each keeper also has a travelling pose. Walk away after the runner settles. It hops onto the left pack strap, taking its light with it at night. It hops back before you enter the send radius. A wheel call, a water trip or a missing keeper pose takes priority. The seat is a visual attachment to a streamed keeper on Orun. Its work position, water supply, custody and transfer rules still come from the room.
 
 Only local annotations, keeper pins, first inspections, slip visibility and the completed playback flag live in the adjacent `.nell.json` file. Losing that file leaves the shared observations intact.
@@ -355,6 +357,20 @@ The post has one socket. Repeat the rhythm to replace its fitting. A rushed tap,
 The active room clock allows 575–1,425 ms between knocks. A delayed fourth knock can never select a cut. The room saves the last knock and fitting with the seam, including through a restart. Fitting a cut, placing the wild eggs on the roof or installing the timber flume adds a personal observation to page 002. Earlier terrain version 6 saves without a clutch record start with both eggs on a dry shelf.
 
 Run `./wildbound/play wash` then `./wildbound/play channel` to inspect the four west views in `target/orun-evidence/orun/wash/channel.html`. The four-client run overloads the rib, rescues it with the strut, swaps to the groove and reloads the same excavation. The recorder saves the tap, reply and both cuts in `post.ron`. Without that trace the page labels these views as pose studies.
+
+## The listening head
+
+Stand on the west landing at east 340, south 248, facing east. The bronze bell is four metres south of the three cups. Before digging through, follow the north stair to east 343, south 237. Go west to east 339, turn south to the shoulder at south 245 and step onto the landing. The two pale strokes below the bell show where a keeper once cut a way out with a clutch.
+
+- Aim high and press **Greet** (default **H**) to hear a practice echo. The same key greets as usual away from the sounding surfaces. The room host can press **Interact** to copy the family's cuts after a [rescue](#rescue-the-wild-clutch). Earlier visitors can try the old marks and the host can cast the head using one fill from a chalk excavation. The blue enamel centre appears for everyone.
+- Aim low and sound the socket to preview the load with or without the brace. **Interact** fits one unreserved timber. **Sneak + Interact** takes it back. Timber and the drummer's ore strut bear the same unit. Try the timber with a glazed groove to support the rib and recover vent water at once. The support changes the load immediately. Water and several quiet cycles still have to relax the joint.
+- Once the head is fitted, anyone can aim at an ochre block and press **H**. A tap followed by an echo marks the maintenance walk. One dry tap means solid rock, three sharp ones mean a bearing column and a double heartbeat marks the living joint. Sneak and sound an opening against a solid face to preview backfill. Only the host can edit. **Interact** still works without the hammer.
+
+The rubbing shows north at the top and west on the left. Each column has one stroke for boots and one for shoulders. Short green marks are open. A red underline identifies the target. The figures compare current and projected load against a limit of five. Clear both levels in the four middle positions to walk through without touching the joint. Changing the wall or its supports invalidates the reading. Listening spends nothing and leaves the drummer's rhythm intact.
+
+Nell's paw follows the nearest remaining gap, even after a later backfill. Flooded eggs and overload take priority. Page 002 records confirmed fittings. The head and timber belong to the shared gallery. They stay there across restarts.
+
+Run `./wildbound/play wash` with a disposable test database and then `./wildbound/play channel`. The listening head views in `target/orun-evidence/orun/wash/channel.html` use the saved four-peer frames when available. Without the recording, the same two cameras use labelled poses. These captures omit the HUD.
 
 ## Rescue the wild clutch
 

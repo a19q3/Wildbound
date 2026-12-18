@@ -588,7 +588,7 @@ impl Ledger {
         let sent = std::time::Instant::now();
         let now = self.pump_time(sent);
         let shock = self.chart.tools.shock(now);
-        let timed = matches!(request.intent, Intent::TendSill { task, .. } if task.at_post() || task.at_nest());
+        let timed = matches!(request.intent, Intent::TendSill { task, .. } if task.west());
         let colony = timed.then(|| self.colony_at(now)).transpose()?;
         let id = &self.id;
         let mut tx = crate::orun::home::write(&mut self.db, &self.id, self.home.as_ref())?;
@@ -679,19 +679,26 @@ impl Ledger {
                     if seen == epoch && !request.id.is_nil() && request.expected == current =>
                 {
                     let rev = current.checked_add(1).ok_or("room revision overflow")?;
-                    if task.at_post() || task.at_nest() {
+                    if task.west() {
                         if self.chart.port != common_net::msg::orun::voyage::Port::Orun {
                             None
                         } else {
                             use orun::sill::Task;
                             tended = self.sill.west(rev, event, now, task, actor_id);
-                            if tended.is_some() && task == Task::FitFlume
+                            if tended.is_some() && matches!(task, Task::FitFlume | Task::Shore)
                                 && previous.logs <= i64::from(self.builder.is_some())
                             {
                                 ack.outcome = Outcome::NeedTimber;
                                 None
+                            } else if tended.is_some() && task == Task::CastHead && previous.fill == 0 {
+                                ack.outcome = Outcome::NeedFill;
+                                None
                             } else {
                                 tended.map(|_| (match task {
+                                    Task::TraceHead => "orun.d.head.trace",
+                                    Task::CastHead => "orun.d.head.cast",
+                                    Task::Shore => "orun.d.shore.fit",
+                                    Task::Unshore => "orun.d.shore.pack",
                                     Task::Strut => "orun.d.strut",
                                     Task::Groove => "orun.d.groove",
                                     Task::FitFlume => "orun.d.flume.fit",
@@ -770,9 +777,16 @@ impl Ledger {
                         renewed_chunks = [orun::gallery::key(), arch::key()];
                         &renewed_chunks[..]
                     },
-                    Intent::TendSill { task, .. } if task.flume() => {
-                        let logs = if task == orun::sill::Task::FitFlume { -1 } else { 1 };
-                        works::stock(&mut tx, id, (0, logs))?;
+                    Intent::TendSill { task, .. } if task.flume() || task.at_rack() => {
+                        use orun::sill::Task;
+                        let delta = match task {
+                            Task::FitFlume | Task::Shore => (0, -1),
+                            Task::PackFlume | Task::Unshore => (0, 1),
+                            Task::CastHead => (-1, 0),
+                            Task::TraceHead => (0, 0),
+                            _ => unreachable!(),
+                        };
+                        works::stock(&mut tx, id, delta)?;
                         transfer_chunk = [orun::gallery::key()];
                         &transfer_chunk[..]
                     },

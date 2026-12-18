@@ -48,6 +48,8 @@ Prioritize the three existing islands. Next, extend the body adapters to working
 
 [Nell's repair slip](Orun.md#nells-repairs) follows the runner, the broken tread, the herb beds, the pollen crossing and the two instruments. The diary can be put away. The room remembers discoveries regardless of order. The local book remembers names by individual. Each keeper's first ledge runner can ride on the pack between jobs.
 
+[The listening head](Orun.md#the-listening-head) continues the tapping paw at Spring Cut. The wet rubbing follows the current excavation. A newcomer can practice at the bell, use a soil mould or copy the family's marks, then hear which cuts spare the living joint. A timber brace shares the ore strut's bearing and leaves the groove available for water. Next, carry the ring observation into the route chart so the two shores give the keeper a bearing for a first voyage.
+
 The distant bell tower and its sleeping head use a six-part Foundry figure. On the last page three taps underfoot precede a fourth from the southwest and the title. The camera stays free. Further work includes environmental sound, the workshop props and a score for the approach to the ring.
 
 ## A second heartbeat
@@ -123,7 +125,7 @@ Routine work and experience use server records. Evaluate bounded, expiring grant
 - Use [`./wildbound/play tank`](Orun.md#portable-cistern) for four water balances and the corresponding Voxygen views.
 - Use [`./wildbound/play art`](../README.md#preview-the-companions) to compare twelve live rigs without a server. Add `bake` to regenerate the source-derived models.
 - Use [`./wildbound/play spring`](Orun.md#finding-the-veilmist-spring) to compare the three leads and the north bank in ten native frames.
-- Use [`./wildbound/play channel`](Orun.md#channel-companions-at-spring-cut) for the three east landing companions and four repair states, with or without a room recording.
+- Use [`./wildbound/play channel`](Orun.md#channel-companions-at-spring-cut) for the east landing companions, the clutch, the post and both states of the rescue bell, with or without a room recording.
 - Use [`./wildbound/play wash`](Orun.md#living-seam-at-spring-cut) for ten Spring Cut views, the four-client replay and six return times.
 - Use [`./wildbound/play nursery`](Orun.md#night-nursery) to check a timed hatch, a blocked route, interrupted travel and night irrigation.
 - Use `./wildbound/play walk`, `inlet`, `family` and `watershed` for movement, regeneration and offline inheritance.

@@ -95,6 +95,8 @@ mod tests {
         let mut seam = Seam::new(0, 0, true, true, 6);
         seam.advance(12);
         let mut old = serde_json::to_value(seam)?;
+        old["trial"].as_object_mut().unwrap().remove("rack");
+        assert_eq!(serde_json::from_value::<Seam>(old.clone())?, seam);
         old.as_object_mut().unwrap().remove("trial");
         old.as_object_mut().unwrap().remove("clutch");
         // Upgrades retain all old readings without replaying old spills

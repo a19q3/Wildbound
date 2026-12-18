@@ -856,6 +856,7 @@ impl Room {
             Intent::WaterHerbs | Intent::TendSill { task: orun::sill::Task::Haul, .. }
                 if r.crossing.pending() => return reject(Outcome::Busy),
             Intent::TendSill { task, .. } if task.flume() => orun::clutch::target(false),
+            Intent::TendSill { task, .. } if task.at_rack() => orun::sounding::target(task),
             Intent::TendSill { task, .. } if task.at_post() => orun::warning::target(),
             Intent::TendSill { task: orun::sill::Task::Scatter, .. } => orun::sill::ridge_target(),
             Intent::ClearSill { .. } | Intent::TendSill { .. } => orun::sill::brush_target(),
@@ -895,7 +896,7 @@ impl Room {
                 Intent::TendSill { task: orun::sill::Task::NestEggs, .. }
                     if position.z < target.z - 0.1 => Some(Outcome::Obstructed),
                 Intent::TendSill { task, .. }
-                    if (task.at_post() || task.at_nest() && task != orun::sill::Task::NestEggs)
+                    if task.west() && task != orun::sill::Task::NestEggs
                         && eye.x >= target.x - 0.5 => Some(Outcome::Obstructed),
                 Intent::TendSill { task: orun::sill::Task::Rake, .. }
                     if keepers.iter().any(|&feet| orun::work::occupied(orun::sill::ridge(), feet)) =>

@@ -35,13 +35,6 @@ fn open(t: &mut Trial) {
     assert_eq!(t.snapshot().crop_flow, 2);
 }
 
-fn replay(t: &mut Trial, host: bool, command: Command) {
-    t.send(host, command);
-    replies(&mut t.room, &t.state, 10, command.id);
-    t.sync();
-    t.ack(host, command, SillTended, true);
-}
-
 #[test]
 #[ignore = "requires disposable ORUN_TEST_DATABASE"]
 fn a_visitor_saves_the_clutch_or_the_host_builds_a_flume() -> Result<()> {
@@ -66,8 +59,8 @@ fn a_visitor_saves_the_clutch_or_the_host_builds_a_flume() -> Result<()> {
         let mut w = Watchers::enter(&mut wire, &mut t, ids)?;
         w.advance(&mut t, 3)?;
         let original = t.snapshot();
+        t.stand(true, west);
         if timber {
-            t.stand(true, west);
             t.room.assign_tread(ids[0], common_net::msg::OrunTread {
                 epoch: original.epoch,
                 expected: original.revision,
@@ -75,7 +68,17 @@ fn a_visitor_saves_the_clutch_or_the_host_builds_a_flume() -> Result<()> {
             });
             w.advance(&mut t, 1)?;
             assert_eq!(t.room.0.as_ref().unwrap().builder, Some(ids[1]));
-            submit(&mut t, true, Task::FitFlume, NeedTimber);
+        }
+        // A reserved log and an empty store must both leave the timber
+        // and the two sockets untouched.
+        submit(&mut t, true, Task::FitFlume, NeedTimber);
+        t.stand(true, cell(340, 248));
+        submit(&mut t, true, Task::Shore, NeedTimber);
+        assert_eq!(t.snapshot().logs, original.logs);
+        let joint = w.observe(&mut t).joint;
+        assert!(!joint.trial.rack.shored && !joint.clutch.flume);
+        if timber {
+            t.stand(true, west);
             t.room.assign_tread(ids[0], common_net::msg::OrunTread {
                 epoch: t.snapshot().epoch,
                 expected: t.snapshot().revision,
@@ -98,8 +101,6 @@ fn a_visitor_saves_the_clutch_or_the_host_builds_a_flume() -> Result<()> {
                 Nest::Family(Route::Timber)
             );
         } else {
-            t.stand(true, west);
-            submit(&mut t, true, Task::FitFlume, NeedTimber);
             expose(&mut t);
             open(&mut t);
             w.advance(&mut t, 8)?;
@@ -191,6 +192,13 @@ fn a_visitor_saves_the_clutch_or_the_host_builds_a_flume() -> Result<()> {
         let second = w.observe(&mut t);
         assert!(second.joint.exposed && second.joint.irritation == 0);
         assert_eq!(second.joint.last_warning, marked.joint.last_warning);
+        t.stand(true, cell(340, 248));
+        let fill = t.snapshot().fill;
+        submit(&mut t, true, Task::CastHead, Stale);
+        let trace = submit(&mut t, true, Task::TraceHead, SillTended);
+        replay(&mut t, true, trace);
+        assert_eq!(w.observe(&mut t).joint.trial.rack.head, orun::sounding::Head::Traced);
+        assert_eq!(t.snapshot().fill, fill);
         w.leave(&mut t);
         t.stop();
     }

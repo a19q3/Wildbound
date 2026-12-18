@@ -51,6 +51,8 @@ pub enum Cue {
 #[serde(deny_unknown_fields)]
 pub struct Trial {
     pub cut: Cut,
+    #[serde(default)]
+    pub rack: super::sounding::Rack,
     pub knock: Knock,
     pub last_ms: i64,
 }
@@ -108,7 +110,10 @@ impl Trial {
 
     // Bear one unit on the iron heel, or catch one unit of residual
     // side flow downstream of the clay patch and the siphon.
-    pub fn load(self, weight: u8) -> u8 { weight.saturating_sub(u8::from(self.cut == Cut::Strut)) }
+    pub fn load(self, weight: u8) -> u8 {
+        // Timber and iron share one heel. Two props never double the bearing.
+        weight.saturating_sub(u8::from(self.cut == Cut::Strut || self.rack.shored))
+    }
 
     pub fn wash(self, mut flow: Wash) -> Wash {
         if self.cut == Cut::Groove && flow.vent > 0 {

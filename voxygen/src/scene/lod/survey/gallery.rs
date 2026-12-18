@@ -688,6 +688,31 @@ fn photograph_channel() {
         };
         views.push((name, mask, diverted, look + offset, look, Some(p)));
     }
+    use common::orun::sounding::{self, Head};
+    let record = dir.join("rack.ron");
+    let rack = record.exists().then(|| {
+        let samples: Vec<(common::orun::Snapshot, Pulse)> =
+            ron::from_str(&fs::read_to_string(record).unwrap()).unwrap();
+        assert_eq!(samples.len(), 2);
+        samples
+    });
+    let look = sounding::timber(false).as_::<f32>() - focus + Vec3::new(-0.32, 0.5, 0.97);
+    for (i, name) in ["rack-old", "rack-shored"].into_iter().enumerate() {
+        let (mask, diverted, p) = if let Some(samples) = &rack {
+            let (s, p) = samples[i];
+            assert_eq!(p.joint.trial.rack.shored, i == 1);
+            assert_eq!(p.joint.trial.rack.head, if i == 0 { Head::Bare } else { Head::Cast });
+            (s.gallery, s.diverted, p)
+        } else {
+            let mut p = Pulse::default();
+            if i == 1 {
+                p.joint.trial.rack.head = Head::Cast;
+                p.joint.trial.rack.shored = true;
+            }
+            (0, false, p)
+        };
+        views.push((name, mask, diverted, look + Vec3::new(-2.48, 1.13, 0.51), look, Some(p)));
+    }
     capture(dir, gallery::key(), focus, &views);
 }
 
@@ -941,7 +966,7 @@ fn study(
         } else {
             channel.update(r, None, pose_time);
         }
-        let west = name.starts_with("post-") || name.starts_with("clutch-");
+        let west = name.starts_with("post-") || name.starts_with("clutch-") || name.starts_with("rack-");
         drummer.update(r, pulse.filter(|_| west), None);
         if west {
             let feet = crate::scene::dewgullet::Drummer::feet(pulse.unwrap());
@@ -950,7 +975,7 @@ fn study(
             let glow = crate::scene::dewgullet::Drummer::lights(pulse.unwrap());
             r.update_consts(&mut data.lights, &glow);
             lights = glow.len();
-            assert_eq!(drummer.visible().count(), 3);
+            assert_eq!(drummer.visible().count(), 4);
         }
         if let Some((plot, opening)) = plots.get(i).copied().or_else(|| relatives.map(|f| (crate::scene::dewgullet::visible_plot(f), 0.))) {
             pollinator.update(r, Some(plot), pose_time, opening);
