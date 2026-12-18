@@ -1,7 +1,7 @@
 //! The campaign row is locked before reading a bill. No user-supplied
 //! block, price or credit crosses the room boundary.
 use super::{Ledger, Outcome, Result, Snapshot};
-use common::orun::work::{self, Edit, Tile};
+use common::orun::work::{self, Bill, Edit, Tile};
 use postgres::Transaction;
 use vek::Vec3;
 
@@ -11,6 +11,11 @@ fn tile(code: i16) -> Result<Tile> {
         1 => Tile::Fill,
         2 => Tile::Footing,
         3 => Tile::Deck,
+        4 => Tile::Press,
+        5 => Tile::Pier,
+        6 => Tile::Lintel,
+        7 => Tile::Splitter,
+        8 => Tile::Roof,
         _ => return Err("unknown Orun work material".into()),
     })
 }
@@ -72,51 +77,31 @@ pub(super) fn price(
     e: Edit,
     state: Snapshot,
     held: bool,
-) -> Result<(Outcome, (i64, i64))> {
-    let stale = (Outcome::Stale, (0, 0));
+) -> Result<(Outcome, Bill)> {
     if work::reserved(e.pos) {
-        return Ok(stale);
+        return Ok((Outcome::Stale, Bill::default()));
     }
-    let old = installed(tx, id, e.pos)?;
-    if e.tile == Tile::Cut {
-        if installed(tx, id, e.pos + Vec3::unit_z())?.is_some_and(|t| t != Tile::Cut) {
-            return Ok(stale);
-        }
-        let quote = match old {
-            None => (Outcome::Excavated, (1, 0)),
-            Some(Tile::Cut) => stale,
-            Some(t) => (Outcome::Reclaimed, t.cost()),
-        };
-        let (soil, _) = quote.1;
-        if soil > 0 && !accepts_soil(tx, id, soil)? {
-            return Ok((Outcome::StoreFull, (0, 0)));
-        }
-        return Ok(quote);
+    // A one-cell overhang can depend on a second neighbour's direct seat.
+    // Read across chunk boundaries under the same lock as the material bill.
+    let mut local = std::collections::HashMap::new();
+    for row in tx.query(
+        "SELECT DISTINCT ON (x,y,z) x,y,z,tile FROM orun_work WHERE campaign=$1
+           AND x BETWEEN $2::integer-2 AND $2::integer+2
+           AND y BETWEEN $3::integer-2 AND $3::integer+2
+           AND z BETWEEN $4::integer-1 AND $4::integer+1
+           ORDER BY x,y,z,revision DESC",
+        &[&id, &e.pos.x, &e.pos.y, &e.pos.z],
+    )? {
+        let pos = Vec3::<i32>::new(row.get(0), row.get(1), row.get(2));
+        local.insert(pos, tile(row.get(3))?);
     }
-    if old.is_some_and(|t| t != Tile::Cut) {
-        return Ok(stale);
+    match e.quote(Bill::available(state, held), |q| local.get(&q).copied()) {
+        Err(reason) => Ok((reason, Bill::default())),
+        Ok((_, bill)) if bill.fill > 0 && !accepts_soil(tx, id, bill.fill)? => {
+            Ok((Outcome::StoreFull, Bill::default()))
+        },
+        Ok(order) => Ok(order),
     }
-    let below = installed(tx, id, e.pos - Vec3::unit_z())?;
-    if below == Some(Tile::Cut)
-        || below == Some(Tile::Deck)
-        || (e.tile == Tile::Deck && below != Some(Tile::Footing))
-    {
-        return Ok(stale);
-    }
-    let (fill, logs) = e.tile.cost();
-    if state.fill < fill {
-        return Ok((Outcome::NeedFill, (0, 0)));
-    }
-    if logs > 0 && state.logs - i64::from(held) < logs {
-        return Ok((Outcome::NeedTimber, (0, 0)));
-    }
-    let outcome = match e.tile {
-        Tile::Fill => Outcome::Packed,
-        Tile::Footing => Outcome::Founded,
-        Tile::Deck => Outcome::Decked,
-        Tile::Cut => unreachable!(),
-    };
-    Ok((outcome, (-fill, -logs)))
 }
 
 pub(super) fn commit(
@@ -124,14 +109,23 @@ pub(super) fn commit(
     id: &str,
     edit: Edit,
     revision: i64,
-    delta: (i64, i64),
+    delta: Bill,
 ) -> Result<()> {
-    stock(tx, id, delta)?;
+    apply(tx, id, delta)?;
     record(tx, id, edit, revision, delta)
 }
 
 pub(super) fn stock(tx: &mut Transaction<'_>, id: &str, delta: (i64, i64)) -> Result<()> {
-    for (item, quantity) in [("fill", delta.0), ("log", delta.1)] {
+    apply(tx, id, Bill::new(delta.0, delta.1, 0, 0))
+}
+
+fn apply(tx: &mut Transaction<'_>, id: &str, delta: Bill) -> Result<()> {
+    for (item, quantity) in [
+        ("fill", delta.fill),
+        ("log", delta.logs),
+        ("brick", delta.bricks),
+        ("shingle", delta.shingles),
+    ] {
         if quantity < 0 {
             tx.query_one(
                 "UPDATE orun_stock SET quantity=quantity+$3
@@ -155,12 +149,13 @@ pub(super) fn record(
     id: &str,
     edit: Edit,
     revision: i64,
-    delta: (i64, i64),
+    delta: Bill,
 ) -> Result<()> {
     let p = edit.pos;
     tx.execute(
-        "INSERT INTO orun_work(campaign,revision,x,y,z,tile,fill_delta,log_delta)
-         VALUES($1,$2,$3,$4,$5,$6,$7,$8)",
+        "INSERT INTO \
+         orun_work(campaign,revision,x,y,z,tile,fill_delta,log_delta,brick_delta,shingle_delta)
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
         &[
             &id,
             &revision,
@@ -168,8 +163,10 @@ pub(super) fn record(
             &p.y,
             &p.z,
             &(edit.tile as i16),
-            &(delta.0 as i16),
-            &(delta.1 as i16),
+            &(delta.fill as i16),
+            &(delta.logs as i16),
+            &(delta.bricks as i16),
+            &(delta.shingles as i16),
         ],
     )?;
     Ok(())

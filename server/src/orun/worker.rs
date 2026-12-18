@@ -333,7 +333,7 @@ impl Worker {
                 let work = match command.intent {
                     common::orun::Intent::Work(edit) if !ack.replay && matches!(ack.outcome,
                         Outcome::Excavated | Outcome::Packed | Outcome::Founded |
-                        Outcome::Decked | Outcome::Reclaimed) => Some(edit),
+                        Outcome::Decked | Outcome::Built | Outcome::Reclaimed) => Some(edit),
                     _ => None,
                 };
                 let pump = self.store.as_ref().unwrap().pump;

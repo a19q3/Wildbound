@@ -342,6 +342,8 @@ mod tests {
             revision: 0,
             felled: true,
             fill: 0,
+            bricks: None,
+            shingles: None,
             logs: 0,
             planked: true,
             diverted: false,

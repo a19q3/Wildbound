@@ -190,6 +190,12 @@ pub struct Snapshot {
     pub logs: i64,
     #[serde(default)]
     pub fill: i64,
+    // A store row first appears on production. An empty bin stays available
+    // to the chalk palette after the last unit is spent.
+    #[serde(default)]
+    pub bricks: Option<i64>,
+    #[serde(default)]
+    pub shingles: Option<i64>,
     #[serde(default)]
     pub yard: Option<crew::Yard>,
     #[serde(default)]
@@ -253,6 +259,15 @@ pub enum Outcome {
     TankFull,
     SillCleared,
     SillTended,
+    Built,
+    Pressed,
+    SplitTiles,
+    NeedBrick,
+    NeedShingle,
+    NeedPier,
+    NeedSpan,
+    NeedRoofSeat,
+    NeedBase,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]

@@ -171,7 +171,7 @@ pub(super) fn order(
                 debit(y, actor, edit)?;
             }
             let (result, delta) = works::price(tx, id, edit, s, false)?;
-            if delta != (-2, 0) {
+            if delta != common::orun::work::Bill::new(-2, 0, 0, 0) {
                 return Ok(result);
             }
             let j = Haul {
@@ -359,7 +359,7 @@ impl Ledger {
                     };
                     let (_, bill) =
                         works::price(&mut tx, id, edit, Snapshot { fill: 2, ..s }, false)?;
-                    if bill != (-2, 0) {
+                    if bill != common::orun::work::Bill::new(-2, 0, 0, 0) {
                         return Ok(None);
                     }
                     let rev = record_edit(

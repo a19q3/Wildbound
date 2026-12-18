@@ -49,6 +49,15 @@ const RECEIPTS: &[(&str, Outcome)] = &[
     ("packed", Outcome::Packed),
     ("founded", Outcome::Founded),
     ("decked", Outcome::Decked),
+    ("built", Outcome::Built),
+    ("pressed", Outcome::Pressed),
+    ("split_tiles", Outcome::SplitTiles),
+    ("need_brick", Outcome::NeedBrick),
+    ("need_shingle", Outcome::NeedShingle),
+    ("need_pier", Outcome::NeedPier),
+    ("need_span", Outcome::NeedSpan),
+    ("need_roof_seat", Outcome::NeedRoofSeat),
+    ("need_base", Outcome::NeedBase),
     ("reclaimed", Outcome::Reclaimed),
     ("need_fill", Outcome::NeedFill),
     ("dug", Outcome::Dug),
@@ -98,7 +107,9 @@ fn snapshot(db: &mut impl GenericClient, id: &str) -> Result<Snapshot> {
       j.carried, j.watered, j.spilled,
       COALESCE((SELECT openings FROM orun_gallery WHERE campaign=$1),0),
       COALESCE((SELECT quantity FROM orun_stock WHERE campaign=$1 AND item='fill'),0),r.yard,
-      (SELECT balance FROM orun_tanks WHERE campaign=$1 AND NOT packed)
+      (SELECT balance FROM orun_tanks WHERE campaign=$1 AND NOT packed),
+      (SELECT quantity FROM orun_stock WHERE campaign=$1 AND item='brick'),
+      (SELECT quantity FROM orun_stock WHERE campaign=$1 AND item='shingle')
       FROM orun_rooms r LEFT JOIN orun_jug j USING (campaign) WHERE campaign=$1",
         &[&id, &TREE_ID],
     )?;
@@ -108,6 +119,8 @@ fn snapshot(db: &mut impl GenericClient, id: &str) -> Result<Snapshot> {
         felled: row.get(2),
         logs: row.get(3),
         fill: row.get(11),
+        bricks: row.get(14),
+        shingles: row.get(15),
         yard: crew::read(row.get(12))?,
         tank: tank::read(row.get(13))?,
         diverted: row.get(4),
@@ -683,7 +696,7 @@ impl Ledger {
                 && reserve.watered == 0 && reserve.carried == 0;
             if renew { reserve.spilled = 0; }
             let transfer = reserve.change(request.intent);
-            let mut bill = (0, 0);
+            let mut bill = orun::work::Bill::default();
             let change = match request.intent {
                 Intent::Work(e) if previous.tank.is_some_and(|t| t.plan.holds(e.pos)) => {
                     ack.outcome = Outcome::Reserved;
@@ -696,7 +709,7 @@ impl Ledger {
                 Intent::Work(edit) if request.expected == current => {
                     let (result, delta) = works::price(&mut tx, id, edit, previous, self.builder.is_some())?;
                     bill = delta;
-                    if delta == (0, 0) {
+                    if delta == orun::work::Bill::default() {
                         ack.outcome = result;
                         None
                     } else {
@@ -980,7 +993,7 @@ impl Ledger {
         self.sill = sill;
         self.pump.joint = wash::view(sill);
         if !ack.replay && matches!(ack.outcome,
-            Outcome::TankBuilt | Outcome::TankPacked | Outcome::Excavated | Outcome::Packed | Outcome::Founded | Outcome::Decked | Outcome::Reclaimed |
+            Outcome::TankBuilt | Outcome::TankPacked | Outcome::Excavated | Outcome::Packed | Outcome::Founded | Outcome::Decked | Outcome::Built | Outcome::Reclaimed |
             Outcome::Felled | Outcome::Fitted | Outcome::Salvaged | Outcome::Dug | Outcome::Backfilled |
             Outcome::Opened | Outcome::Closed)
         {

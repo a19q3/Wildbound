@@ -45,11 +45,20 @@ fn outcome(result: Outcome, replay: bool) -> &'static str {
         Outcome::NeedFill => "orun-chalk-need",
         Outcome::NoExit => "orun-chalk-exit",
         Outcome::Excavated | Outcome::Packed | Outcome::Founded | Outcome::Decked
-            | Outcome::Reclaimed if replay => "orun-chalk-confirmed",
+            | Outcome::Built | Outcome::Pressed | Outcome::SplitTiles | Outcome::Reclaimed if replay => "orun-chalk-confirmed",
         Outcome::Excavated => "orun-chalk-dug",
         Outcome::Packed => "orun-chalk-packed",
         Outcome::Founded => "orun-chalk-founded",
         Outcome::Decked => "orun-chalk-decked",
+        Outcome::Built => "orun-mason-built",
+        Outcome::Pressed => "orun-mason-pressed",
+        Outcome::SplitTiles => "orun-mason-split",
+        Outcome::NeedBase => "orun-mason-base",
+        Outcome::NeedBrick => "orun-mason-brick",
+        Outcome::NeedShingle => "orun-mason-shingle",
+        Outcome::NeedPier => "orun-mason-column",
+        Outcome::NeedSpan => "orun-mason-span",
+        Outcome::NeedRoofSeat => "orun-mason-seat",
         Outcome::Reclaimed => "orun-chalk-return",
         Outcome::Dug | Outcome::Backfilled if replay => "orun-gallery-confirmed",
         Outcome::Dug => "orun-gallery-dug",
@@ -503,6 +512,7 @@ pub(super) fn work_card(
     ui: &mut UiCell<'_>, ids: &super::Ids, fonts: &super::Fonts, i18n: &i18n::Localization,
     room: common::orun::Snapshot, tile: common::orun::work::Tile,
     preview: Option<(common::orun::work::Edit, Result<(), Outcome>)>,
+    processing: bool,
     crew_hint: &'static str,
     feedback: Option<Feedback>, key: impl Fn(super::GameInput) -> String,
 ) {
@@ -519,9 +529,22 @@ pub(super) fn work_card(
         Tile::Fill => "orun-chalk-fill",
         Tile::Footing => "orun-chalk-foot",
         Tile::Deck => "orun-chalk-deck",
+        Tile::Press if processing => "orun-mason-run-press",
+        Tile::Splitter if processing => "orun-mason-run-splitter",
+        Tile::Press => "orun-mason-press",
+        Tile::Pier => "orun-mason-pier",
+        Tile::Lintel => "orun-mason-lintel",
+        Tile::Splitter => "orun-mason-splitter",
+        Tile::Roof => "orun-mason-roof",
     });
-    let stock = i18n.get_msg_ctx("orun-chalk-stock", &i18n::fluent_args! {
+    let stock_key = match (room.bricks, room.shingles) {
+        (None, None) => "orun-mason-raw",
+        (_, None) => "orun-mason-stock",
+        _ => "orun-chalk-stock",
+    };
+    let stock = i18n.get_msg_ctx(stock_key, &i18n::fluent_args! {
         "earth" => room.fill, "logs" => room.logs,
+        "bricks" => room.bricks.unwrap_or_default(), "tiles" => room.shingles.unwrap_or_default(),
     });
     let target = match preview {
         None => i18n.get_msg("orun-chalk-aim").to_string(),
@@ -544,7 +567,13 @@ pub(super) fn work_card(
     let args = i18n::fluent_args! {
         "order" => key(GameInput::Interact), "sneak" => key(GameInput::Sneak)
     };
-    let hint = i18n.get_msg_ctx(crew_hint, &args);
+    let hint = i18n.get_msg_ctx(match tile {
+        Tile::Press | Tile::Splitter if processing => "orun-mason-batch",
+        Tile::Press | Tile::Splitter => "orun-mason-use",
+        Tile::Pier | Tile::Lintel => "orun-mason-support",
+        Tile::Roof => "orun-mason-eaves",
+        _ => crew_hint,
+    }, &args);
     let site = room.yard.map(|y| {
         use common::orun::crew::Pause;
         let p = local(y.source.xy());

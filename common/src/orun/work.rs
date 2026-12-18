@@ -15,15 +15,29 @@ pub enum Tile {
     Fill = 1,
     Footing = 2,
     Deck = 3,
+    Press = 4,
+    Pier = 5,
+    Lintel = 6,
+    Splitter = 7,
+    Roof = 8,
 }
 
 impl Tile {
-    pub fn next(self) -> Self {
+    /// Discovery affects browsing only. Cost, support and grants determine
+    /// whether a placement can actually commit.
+    pub fn next(self, stores: &super::Snapshot) -> Self {
         match self {
             Self::Cut => Self::Fill,
             Self::Fill => Self::Footing,
             Self::Footing => Self::Deck,
-            Self::Deck => Self::Cut,
+            Self::Deck => Self::Press,
+            Self::Press if stores.bricks.is_none() => Self::Cut,
+            Self::Press => Self::Pier,
+            Self::Pier => Self::Lintel,
+            Self::Lintel => Self::Splitter,
+            Self::Splitter if stores.shingles.is_none() => Self::Cut,
+            Self::Splitter => Self::Roof,
+            Self::Roof => Self::Cut,
         }
     }
 
@@ -33,18 +47,55 @@ impl Tile {
             Self::Fill => Block::new(K::Earth, Rgb::new(155, 100, 60)),
             Self::Footing => Block::new(K::Rock, Rgb::new(116, 143, 149)),
             Self::Deck => Block::new(K::Wood, Rgb::new(188, 121, 58)),
+            Self::Press => Block::new(K::Rock, Rgb::new(94, 119, 109)),
+            Self::Pier => Block::new(K::Rock, Rgb::new(190, 117, 80)),
+            Self::Lintel => Block::new(K::Rock, Rgb::new(225, 171, 105)),
+            Self::Splitter => Block::new(K::Rock, Rgb::new(126, 75, 55)),
+            Self::Roof => Block::new(K::Rock, Rgb::new(52, 106, 120)),
         }
     }
 
-    /// The same bill applies to construction and dismantling. A socketless
-    /// footing is packed from two loads of spoil, a deck from one shared log.
-    pub fn cost(self) -> (i64, i64) {
+    pub fn station(self) -> bool { matches!(self, Self::Press | Self::Splitter) }
+
+    // Salvage returns the installed component. Processing inputs are spent.
+    pub fn cost(self) -> Bill {
         match self {
-            Self::Cut => (0, 0),
-            Self::Fill => (1, 0),
-            Self::Footing => (2, 0),
-            Self::Deck => (0, 1),
+            Self::Cut => Bill::default(),
+            Self::Fill => Bill::new(1, 0, 0, 0),
+            Self::Footing | Self::Press => Bill::new(2, 0, 0, 0),
+            Self::Deck => Bill::new(0, 1, 0, 0),
+            Self::Pier | Self::Lintel => Bill::new(0, 0, 1, 0),
+            Self::Splitter => Bill::new(0, 0, 3, 0),
+            Self::Roof => Bill::new(0, 0, 0, 1),
         }
+    }
+}
+
+#[derive(Clone, Copy, Default, Debug, Eq, PartialEq)]
+pub struct Bill {
+    pub fill: i64,
+    pub logs: i64,
+    pub bricks: i64,
+    pub shingles: i64,
+}
+
+impl Bill {
+    pub fn new(fill: i64, logs: i64, bricks: i64, shingles: i64) -> Self {
+        Self {
+            fill,
+            logs,
+            bricks,
+            shingles,
+        }
+    }
+
+    pub fn available(s: super::Snapshot, held: bool) -> Self {
+        Self::new(
+            s.fill,
+            s.logs - i64::from(held),
+            s.bricks.unwrap_or_default(),
+            s.shingles.unwrap_or_default(),
+        )
     }
 }
 
@@ -93,12 +144,98 @@ fn soil(b: Block) -> bool {
 impl Edit {
     pub fn target(self) -> Vec3<f32> { self.pos.as_::<f32>() + Vec3::broadcast(0.5) }
 
+    /// The preview and the locked ledger quote the same operation. Only a
+    /// repeated use of the matching station tool processes a batch.
+    pub fn quote(
+        self,
+        stock: Bill,
+        installed: impl Fn(Vec3<i32>) -> Option<Tile>,
+    ) -> Result<(Outcome, Bill), Outcome> {
+        use Tile::*;
+        let p = self.pos;
+        let up = Vec3::unit_z();
+        let old = installed(p);
+        let below = installed(p - up);
+        let axes = [Vec3::unit_x(), Vec3::unit_y()];
+        let neighbours = |q: Vec3<i32>| axes.into_iter().flat_map(move |d| [q + d, q - d]);
+        let seat = |q: Vec3<i32>| matches!(installed(q - up), Some(Pier | Lintel));
+        let spans = |q: Vec3<i32>, removed: Option<Vec3<i32>>| {
+            axes.into_iter().any(|d| {
+                [q + d, q - d]
+                    .into_iter()
+                    .all(|v| Some(v) != removed && installed(v) == Some(Pier))
+            })
+        };
+        if self.tile == Cut {
+            if installed(p + up).is_some_and(|t| t != Cut)
+                || neighbours(p).any(|q| match (old, installed(q)) {
+                    (Some(Pier), Some(Lintel)) => !spans(q, Some(p)),
+                    (Some(Roof), Some(Roof)) if !seat(q) => {
+                        !neighbours(q).any(|v| v != p && installed(v) == Some(Roof) && seat(v))
+                    },
+                    _ => false,
+                })
+            {
+                return Err(Outcome::Bearing);
+            }
+            return match old {
+                None => Ok((Outcome::Excavated, Fill.cost())),
+                Some(Cut) => Err(Outcome::Stale),
+                Some(t) => Ok((Outcome::Reclaimed, t.cost())),
+            };
+        }
+        let (outcome, delta) = if self.tile.station() && old == Some(self.tile) {
+            match self.tile {
+                Press => (Outcome::Pressed, Bill::new(-2, 0, 4, 0)),
+                Splitter => (Outcome::SplitTiles, Bill::new(0, 0, -1, 3)),
+                _ => unreachable!(),
+            }
+        } else {
+            if old.is_some_and(|t| t != Cut) {
+                return Err(Outcome::Stale);
+            }
+            let outcome = match self.tile {
+                Fill | Footing if below.is_some_and(|t| !matches!(t, Fill | Footing)) => {
+                    return Err(Outcome::Bearing);
+                },
+                Fill => Outcome::Packed,
+                Footing => Outcome::Founded,
+                Deck if below != Some(Footing) => return Err(Outcome::Bearing),
+                Deck => Outcome::Decked,
+                Press | Splitter if below != Some(Footing) => return Err(Outcome::NeedBase),
+                Pier if !matches!(below, Some(Footing | Pier)) => return Err(Outcome::NeedPier),
+                Lintel if !spans(p, None) => return Err(Outcome::NeedSpan),
+                Roof if !seat(p)
+                    && !neighbours(p).any(|q| installed(q) == Some(Roof) && seat(q)) =>
+                {
+                    return Err(Outcome::NeedRoofSeat);
+                },
+                Cut => unreachable!(),
+                _ => Outcome::Built,
+            };
+            let c = self.tile.cost();
+            (outcome, Bill::new(-c.fill, -c.logs, -c.bricks, -c.shingles))
+        };
+        if stock.fill < -delta.fill {
+            return Err(Outcome::NeedFill);
+        }
+        if delta.logs < 0 && stock.logs < -delta.logs {
+            return Err(Outcome::NeedTimber);
+        }
+        if stock.bricks < -delta.bricks {
+            return Err(Outcome::NeedBrick);
+        }
+        if stock.shingles < -delta.shingles {
+            return Err(Outcome::NeedShingle);
+        }
+        Ok((outcome, delta))
+    }
+
     pub fn check(
         self,
         terrain: &TerrainGrid,
         feet: Vec3<f32>,
-        fill: i64,
-        logs: i64,
+        stock: Bill,
         installed: impl Fn(Vec3<i32>) -> Option<Tile>,
         protected: impl Fn(Vec3<i32>) -> bool,
     ) -> Result<(), Outcome> {
@@ -128,6 +265,7 @@ impl Edit {
         let up = Vec3::unit_z();
         // Centre rays can hit the bank in front of a visible floor.
         // Test the centres of the faces that actually face the keeper.
+        let processing = self.tile.station() && previous == Some(self.tile);
         let visible = |point| {
             let mut first = None;
             let mut loaded = true;
@@ -142,12 +280,13 @@ impl Edit {
                 .until(Block::is_solid)
                 .cast();
             loaded
-                && match self.tile {
-                    Tile::Cut => first == Some(p) && matches!(hit, Ok(Some(_))),
-                    _ => matches!(hit, Ok(None)),
+                && if self.tile == Tile::Cut || processing {
+                    first == Some(p) && matches!(hit, Ok(Some(_)))
+                } else {
+                    matches!(hit, Ok(None))
                 }
         };
-        if self.tile == Tile::Cut {
+        if self.tile == Tile::Cut || processing {
             let center = self.target();
             let seen = [Vec3::unit_x(), Vec3::unit_y(), Vec3::unit_z()]
                 .into_iter()
@@ -158,9 +297,10 @@ impl Edit {
             if !seen || !(soil(old) || previous == Some(Tile::Deck)) {
                 return Err(Outcome::Obstructed);
             }
-            if installed(p + up).is_some_and(|t| t != Tile::Cut) {
-                return Err(Outcome::Bearing);
+            if processing {
+                return self.quote(stock, installed).map(|_| ());
             }
+            self.quote(stock, &installed)?;
             // Do not undermine a built-in instrument or open a hole under
             // a liquid without a measured hydraulic edge.
             let above = read(p + up)?;
@@ -172,19 +312,11 @@ impl Edit {
                 return Err(Outcome::Obstructed);
             }
             let base = p - up;
-            let supported = match self.tile {
-                Tile::Deck => installed(base) == Some(Tile::Footing),
-                _ => soil(read(base)?) && !protected(base),
-            };
-            if !supported {
+            self.quote(stock, installed)?;
+            if matches!(self.tile, Tile::Fill | Tile::Footing)
+                && (!soil(read(base)?) || protected(base))
+            {
                 return Err(Outcome::Bearing);
-            }
-            let (earth, timber) = self.tile.cost();
-            if fill < earth {
-                return Err(Outcome::NeedFill);
-            }
-            if logs < timber {
-                return Err(Outcome::NeedTimber);
             }
         }
         Ok(())
@@ -251,4 +383,76 @@ pub fn blocks_exit(
         false
     };
     !pass(true) && pass(false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use Tile::*;
+    use std::collections::HashMap;
+
+    #[test]
+    fn a_lintel_needs_two_piers_and_eaves_stop_after_one_cell() {
+        let p = Vec3::<i32>::zero();
+        let x = Vec3::unit_x();
+        let up = Vec3::unit_z();
+        let mut built = HashMap::new();
+        let quote = |built: &HashMap<_, _>, pos, tile| {
+            Edit { pos, tile }.quote(Bill::new(0, 0, 8, 4), |q| built.get(&q).copied())
+        };
+        built.insert(p - x, Pier);
+        assert_eq!(quote(&built, p, Lintel), Err(Outcome::NeedSpan));
+        built.insert(p + x, Pier);
+        assert!(quote(&built, p, Lintel).is_ok());
+        built.insert(p, Lintel);
+        assert_eq!(quote(&built, p - x, Cut), Err(Outcome::Bearing));
+        let ridge = p + up;
+        assert!(quote(&built, ridge, Roof).is_ok());
+        built.insert(ridge, Roof);
+        let edge = ridge + Vec3::unit_y();
+        assert!(quote(&built, edge, Roof).is_ok());
+        built.insert(edge, Roof);
+        assert_eq!(
+            quote(&built, edge + Vec3::unit_y(), Roof),
+            Err(Outcome::NeedRoofSeat)
+        );
+        assert_eq!(quote(&built, ridge, Cut), Err(Outcome::Bearing));
+        assert_eq!(quote(&built, edge, Cut).unwrap().1.shingles, 1);
+        built.remove(&edge);
+        assert!(quote(&built, ridge, Cut).is_ok());
+    }
+
+    #[test]
+    fn a_recipe_needs_its_actual_machine_and_salvage_returns_only_components() {
+        let p = Vec3::zero();
+        let at = |tile, current, stock| {
+            Edit { pos: p, tile }.quote(stock, |q| {
+                if q == p {
+                    current
+                } else if q == p - Vec3::unit_z() {
+                    Some(Footing)
+                } else {
+                    None
+                }
+            })
+        };
+        let soil = Bill::new(2, 0, 0, 0);
+        assert_eq!(at(Press, None, soil).unwrap().1, Bill::new(-2, 0, 0, 0));
+        assert_eq!(
+            at(Press, Some(Press), soil).unwrap().1,
+            Bill::new(-2, 0, 4, 0)
+        );
+        assert_eq!(at(Splitter, None, soil), Err(Outcome::NeedBrick));
+        assert_eq!(at(Press, Some(Splitter), soil), Err(Outcome::Stale));
+        assert_eq!(
+            at(Splitter, Some(Splitter), Bill::new(0, 0, 1, 0))
+                .unwrap()
+                .1,
+            Bill::new(0, 0, -1, 3)
+        );
+        assert_eq!(
+            at(Cut, Some(Splitter), soil).unwrap().1,
+            Bill::new(0, 0, 3, 0)
+        );
+    }
 }

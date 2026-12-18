@@ -310,6 +310,8 @@ fn client_checks_cover_regeneration_and_detect_incomplete_native_updates() {
             epoch: 1,
             revision: i as i64,
             fill: 0,
+            bricks: None,
+            shingles: None,
             logs: i64::from(overlay.felled && !overlay.planked),
             felled: overlay.felled,
             diverted: overlay.diverted,

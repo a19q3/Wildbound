@@ -102,7 +102,7 @@ Start at the pump and walk northeast to the orchard. The host can work on open g
 | Default input | Chalk action |
 | --- | --- |
 | Z or right shoulder + north face button | Take out or put away the chalk |
-| Right mouse or left trigger | Cycle through dig, fill, footing, deck and cistern |
+| Right mouse or left trigger | Cycle through dig, fill, footing, deck, cistern and clay press. The first bricks add pier, lintel and tile splitter. The first tiles add roof. |
 | Middle mouse or the roll binding | Sample a material or rotate the cistern |
 | Left mouse or right trigger | Attempt the displayed operation by hand |
 | Interact (E) | Operate the work site or issue a crew order |
@@ -114,6 +114,18 @@ A turquoise outline marks a locally valid working face. Orange indicates a faile
 With `ORUN_TEST_DATABASE` pointing at a disposable local database named `wildbound_test...`, run `./wildbound/play work`. Two post-admission TCP peers inspect the same native terrain, reopen the campaign and retry prior commands. The report in `target/orun-evidence/orun/work/` includes operations, receipts, the two chunks and the material balances. The test places the actors directly at the work site and exercises the room independently of login and mouse input.
 
 Run `./wildbound/play chalk` on an X11 Vulkan display to repeat the work test and render ten fixed-camera views from its receipts. Open `target/orun-evidence/orun/work/index.html` to compare each pair. Frame 07 shows the rejected attempt to dig out a loaded footing. Frame 08 should still contain both blocks. These offline views use the native Voxygen mesher and terrain shader. They omit the keeper and HUD.
+
+### From spoil to a covered opening
+
+Keep the orchard log for the bridge. The following build uses six loads of excavated soil and the ordinary chalk. The worksite owner can start as soon as they find suitable ground. The existing footing and deck allowance does not give another keeper permission to spend the workshop stock.
+
+1. **Lay a foundation.** Choose a site with a flat three-cell frontage. Dig six loads elsewhere. Spend two on a footing and put a clay press on top for two more.
+2. **Make the first batch.** Aim the press tool at the press itself. The chalk switches from the installation price to the batch recipe. Apply once to turn the remaining two loads into four clay bricks. Middle-click a finished machine to select its tool again.
+3. **Reuse the pad.** Dig the press to get its two soil back. On the same footing, place a tile splitter for three bricks. Aim the splitter tool at the installed block. Split the fourth brick into three roof tiles. Dismantle the splitter to reclaim its three bricks. Processing is final. Dismantling never refunds a spent batch.
+4. **Span the gap.** Spend the returned soil on another footing two cells from the first. Place one brick pier on each footing and a one-brick lintel between their tops. Lay one tile over each of the three supports. This makes a low covered opening. For a walk-through doorway add a matching course to both piers before placing the lintel. Each extra course needs two more bricks.
+5. **Extend or move.** A tile can project one cell from a tile seated directly on a pier or lintel. A projecting tile cannot carry another projection. Remove the unsupported edge first, then the ridge, lintel, piers and footings. An alternate support counts when checking removal.
+
+A material stays in the shared palette when its bin reaches zero. The placement preview and the PostgreSQL transaction use the same recipes and support rules. Every press or splitter operation is a new work revision. Retry a lost receipt with its original command ID. A duplicate cannot mint another batch. The two-peer workshop exercise in `./wildbound/play work` retries a batch after restart and dismantles a roof after another restart.
 
 ## Portable cistern
 

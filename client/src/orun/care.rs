@@ -588,6 +588,8 @@ mod tests {
             felled: true,
             logs: 1,
             fill: 1,
+            bricks: None,
+            shingles: None,
             planked: true,
             gallery: 0,
             jug: jug::Jug {

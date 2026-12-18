@@ -576,7 +576,7 @@ impl Client {
             return Err(Outcome::Busy);
         }
         edit.check(&self.state().terrain(), self.position().ok_or(Outcome::Unavailable)?,
-            room.fill, room.logs - i64::from(self.orun_builder.is_some()),
+            orun::work::Bill::available(room, self.orun_builder.is_some()),
             |p| self.orun_sync.tile(p), |p| self.orun_sync.protected(p))?;
         if self.dewgullet().is_some_and(|dew| orun::work::occupied(edit.pos, dew.pos)
             || dew.family.and_then(|f| f.child).is_some_and(|y| orun::work::occupied(edit.pos, y.pos))) {

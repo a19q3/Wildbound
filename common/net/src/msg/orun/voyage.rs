@@ -158,7 +158,7 @@ pub struct TreadPlan {
 impl TreadPlan {
     pub fn bill() -> (i64, i64) {
         use orun::work::Tile;
-        (Tile::Footing.cost().0, Tile::Deck.cost().1)
+        (Tile::Footing.cost().fill, Tile::Deck.cost().logs)
     }
 
     pub fn affordable(soil: i64, free_logs: i64) -> bool {

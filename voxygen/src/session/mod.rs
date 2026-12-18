@@ -697,9 +697,12 @@ impl PlayState for SessionState {
             if self.hud.chalk.is_some() || !client.nursery_card(0).is_some_and(|c| c.trays) {
                 self.hud.trays = 0;
             }
+            let hit_tile = terrain_target.map(|hit| client.sample_work(hit.position_int()));
             let chalk_edit = |tile| terrain_target.map(|target| common::orun::work::Edit {
                 tile,
-                pos: if tile == common::orun::work::Tile::Cut {
+                pos: if tile == common::orun::work::Tile::Cut
+                    || (tile.station() && hit_tile == Some(tile))
+                {
                     target.position_int()
                 } else { target.kind.0 },
             });
@@ -848,12 +851,14 @@ impl PlayState for SessionState {
                                     },
                                     GameInput::Secondary if self.hud.tank_turn.is_some() => {
                                         self.hud.tank_turn = None;
-                                        self.hud.chalk = Some(common::orun::work::Tile::Cut);
+                                        self.hud.chalk = Some(common::orun::work::Tile::Press);
                                     },
                                     GameInput::Secondary if tile == common::orun::work::Tile::Deck => {
                                         self.hud.tank_turn = Some(0);
                                     },
-                                    GameInput::Secondary => self.hud.chalk = Some(tile.next()),
+                                    GameInput::Secondary => {
+                                        self.hud.chalk = self.client.borrow().orun.as_ref().map(|s| tile.next(s));
+                                    },
                                     GameInput::Roll if let Some(turn) = self.hud.tank_turn => {
                                         self.hud.tank_turn = Some((turn + 1) % 4);
                                     },

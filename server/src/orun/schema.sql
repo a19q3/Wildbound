@@ -125,7 +125,7 @@ CREATE TABLE IF NOT EXISTS orun_receipts (
     command_id text NOT NULL,
     digest bytea NOT NULL,
     revision bigint NOT NULL,
-    result text NOT NULL CHECK (result IN ('felled','stale','opened','closed','fitted','salvaged','need_timber','filled','spilled','watered','dug','backfilled','excavated','packed','founded','decked','reclaimed','need_fill','ordered','store_full','tank_built','tank_lifted','tank_filled','tank_watered','tank_drained','tank_packed','sill_cleared','sill_tended')),
+    result text NOT NULL CHECK (result IN ('felled','stale','opened','closed','fitted','salvaged','need_timber','filled','spilled','watered','dug','backfilled','excavated','packed','founded','decked','built','pressed','split_tiles','need_brick','need_shingle','need_pier','need_span','need_roof_seat','need_base','reclaimed','need_fill','ordered','store_full','tank_built','tank_lifted','tank_filled','tank_watered','tank_drained','tank_packed','sill_cleared','sill_tended')),
     PRIMARY KEY (campaign, actor, command_id)
 );
 
@@ -133,9 +133,9 @@ CREATE TABLE IF NOT EXISTS orun_receipts (
 DO $$ BEGIN
     IF EXISTS (SELECT FROM pg_constraint WHERE conrelid='orun_receipts'::regclass
           AND conname='orun_receipts_result_check'
-          AND position('sill_tended' in pg_get_constraintdef(oid))=0) THEN
+          AND position('split_tiles' in pg_get_constraintdef(oid))=0) THEN
         ALTER TABLE orun_receipts DROP CONSTRAINT orun_receipts_result_check,
-            ADD CONSTRAINT orun_receipts_result_check CHECK (result IN ('felled','stale','opened','closed','fitted','salvaged','need_timber','filled','spilled','watered','dug','backfilled','excavated','packed','founded','decked','reclaimed','need_fill','ordered','store_full','tank_built','tank_lifted','tank_filled','tank_watered','tank_drained','tank_packed','sill_cleared','sill_tended'));
+            ADD CONSTRAINT orun_receipts_result_check CHECK (result IN ('felled','stale','opened','closed','fitted','salvaged','need_timber','filled','spilled','watered','dug','backfilled','excavated','packed','founded','decked','built','pressed','split_tiles','need_brick','need_shingle','need_pier','need_span','need_roof_seat','need_base','reclaimed','need_fill','ordered','store_full','tank_built','tank_lifted','tank_filled','tank_watered','tank_drained','tank_packed','sill_cleared','sill_tended'));
     END IF;
 END $$;
 
@@ -200,15 +200,27 @@ CREATE TABLE IF NOT EXISTS orun_work (
     campaign text NOT NULL,
     revision bigint NOT NULL,
     x integer NOT NULL, y integer NOT NULL, z integer NOT NULL,
-    tile smallint NOT NULL CHECK (tile BETWEEN 0 AND 3),
+    tile smallint NOT NULL,
     fill_delta smallint NOT NULL,
     log_delta smallint NOT NULL,
     PRIMARY KEY (campaign,revision),
-    FOREIGN KEY (campaign,revision) REFERENCES orun_edits,
-    CHECK ((tile=0 AND (fill_delta,log_delta) IN ((1,0),(2,0),(0,1))) OR
-           (tile=1 AND fill_delta=-1 AND log_delta=0) OR
-           (tile=2 AND fill_delta=-2 AND log_delta=0) OR
-           (tile=3 AND fill_delta=0 AND log_delta=-1))
+    FOREIGN KEY (campaign,revision) REFERENCES orun_edits
+);
+ALTER TABLE orun_work
+    ADD COLUMN IF NOT EXISTS brick_delta smallint NOT NULL DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS shingle_delta smallint NOT NULL DEFAULT 0,
+    DROP CONSTRAINT IF EXISTS orun_work_tile_check,
+    DROP CONSTRAINT IF EXISTS orun_work_check,
+    DROP CONSTRAINT IF EXISTS orun_work_bill;
+-- The tile remains in place during processing. Each use has its own
+-- revision and signed material deltas, including the finished batch.
+ALTER TABLE orun_work ADD CONSTRAINT orun_work_bill CHECK (
+    (tile,fill_delta,log_delta,brick_delta,shingle_delta) IN (
+        (0,1,0,0,0),(0,2,0,0,0),(0,0,1,0,0),(0,0,0,1,0),(0,0,0,3,0),(0,0,0,0,1),
+        (1,-1,0,0,0),(2,-2,0,0,0),(3,0,-1,0,0),
+        (4,-2,0,0,0),(4,-2,0,4,0),(5,0,0,-1,0),(6,0,0,-1,0),
+        (7,0,0,-3,0),(7,0,0,-1,3),(8,0,0,0,-1)
+    )
 );
 CREATE INDEX IF NOT EXISTS orun_work_cell ON orun_work (campaign,x,y,z,revision DESC);
 

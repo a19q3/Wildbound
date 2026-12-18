@@ -1499,3 +1499,81 @@ fn free_work_across_native_chunks_reopens_and_salvages_once() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+#[ignore = "requires a disposable ORUN_TEST_DATABASE"]
+fn workshop_batches_reopen_without_duplication_and_support_a_roof() -> Result<()> {
+    use common::orun::work::Tile::*;
+    let dsn = std::env::var("ORUN_TEST_DATABASE")?;
+    assert!(dsn.parse::<postgres::Config>()?.get_dbname()
+        .is_some_and(|s| s.starts_with("wildbound_test")));
+    let (host, guest) = (Uuid::new_v4(), Uuid::new_v4());
+    let profile = common_net::msg::orun_profile(format!("press-{host}"));
+    let mut wire = Wire::listen()?;
+    let start = |wire: &mut Wire| Trial::start(wire, &profile, &dsn, host, guest);
+    let mut t = start(&mut wire)?;
+    let cell = |x, y| orun::world(Vec2::new(x, y)).with_z(orun::SEA + 24);
+    let up = Vec3::unit_z();
+    let base = cell(124, 385);
+    let station = base + up;
+    let bill = |t: &Trial| {
+        let s = t.snapshot();
+        (s.fill, s.bricks.unwrap_or_default(), s.shingles.unwrap_or_default())
+    };
+    assert_eq!(Press.next(&t.snapshot()), Cut);
+    for x in [124, 123] {
+        for y in [382, 383, 384] {
+            t.stand(true, cell(122, y));
+            t.submit(true, work(cell(x, y) - up, Cut), Outcome::Excavated);
+        }
+    }
+    t.stand(true, cell(122, 385));
+    t.submit(true, work(base, Footing), Outcome::Founded);
+    t.submit(true, work(station, Pier), Outcome::NeedBrick);
+    t.submit(true, work(station, Press), Outcome::Built);
+    t.submit(false, work(station, Press), Outcome::HostOnly);
+    assert_eq!(bill(&t), (2, 0, 0));
+    let batch = t.submit(true, work(station, Press), Outcome::Pressed);
+    t.submit(true, work(station, Press), Outcome::NeedFill);
+    assert_eq!(bill(&t), (0, 4, 0));
+    assert_eq!(Press.next(&t.snapshot()), Pier);
+    assert_eq!(Splitter.next(&t.snapshot()), Cut);
+    t.stop();
+    let mut t = start(&mut wire)?;
+    t.stand(true, cell(122, 385));
+    t.send(true, batch);
+    replies(&mut t.room, &t.state, 10, batch.id);
+    t.sync();
+    t.ack(true, batch, Outcome::Pressed, true);
+    assert_eq!(bill(&t), (0, 4, 0));
+    t.submit(true, work(station, Cut), Outcome::Reclaimed);
+    t.submit(true, work(station, Splitter), Outcome::Built);
+    t.submit(true, work(station, Splitter), Outcome::SplitTiles);
+    t.submit(true, work(station, Cut), Outcome::Reclaimed);
+    assert_eq!(bill(&t), (2, 3, 3));
+    t.submit(true, work(station, Pier), Outcome::Built);
+    let other = cell(124, 387);
+    let mid = cell(124, 386) + up;
+    t.stand(true, cell(122, 386));
+    t.submit(true, work(mid, Lintel), Outcome::NeedSpan);
+    t.submit(true, work(other, Footing), Outcome::Founded);
+    t.submit(true, work(other + up, Pier), Outcome::Built);
+    t.submit(true, work(mid, Lintel), Outcome::Built);
+    t.submit(true, work(mid + up, Roof), Outcome::Built);
+    t.submit(true, work(mid, Cut), Outcome::Bearing);
+    t.submit(true, work(station, Cut), Outcome::Bearing);
+    assert_eq!(bill(&t), (0, 0, 2));
+    t.stop();
+    let mut t = start(&mut wire)?;
+    assert_eq!(bill(&t), (0, 0, 2));
+    assert_eq!(t.snapshot().bricks, Some(0));
+    assert_eq!(Press.next(&t.snapshot()), Pier);
+    assert_eq!(Splitter.next(&t.snapshot()), Roof);
+    t.stand(true, cell(122, 386));
+    t.submit(true, work(mid + up, Cut), Outcome::Reclaimed);
+    t.submit(true, work(mid, Cut), Outcome::Reclaimed);
+    t.submit(true, work(station, Cut), Outcome::Reclaimed);
+    assert_eq!(bill(&t), (0, 2, 3));
+    t.stop();
+    Ok(())
+}

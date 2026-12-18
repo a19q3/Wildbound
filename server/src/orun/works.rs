@@ -68,8 +68,7 @@ impl Session {
         if let Err(reason) = edit.check(
             grid,
             feet,
-            fill,
-            self.state.logs - i64::from(self.builder.is_some()),
+            work::Bill::available(common::orun::Snapshot { fill, ..self.state }, self.builder.is_some()),
             |p| self.works.get(&address(p))?.tile(p),
             |p| self.checks.iter().any(|c| c.covers(p)),
         ) {
@@ -138,9 +137,9 @@ mod tests {
             grid.set(start - east + up * z, Block::empty()).unwrap();
         }
         assert!(!blocks_exit(&grid, feet, edit));
-        assert_eq!(edit.check(&grid, feet, 1, 0, |_| None, |_| false), Ok(()));
+        assert_eq!(edit.check(&grid, feet, work::Bill::new(1, 0, 0, 0), |_| None, |_| false), Ok(()));
         assert_eq!(
-            edit.check(&grid, feet, 1, 0, |_| None, |_| true),
+            edit.check(&grid, feet, work::Bill::new(1, 0, 0, 0), |_| None, |_| true),
             Err(Outcome::Protected)
         );
         let under = Edit {
@@ -148,7 +147,7 @@ mod tests {
             tile: Tile::Cut,
         };
         assert_eq!(
-            under.check(&grid, feet, 0, 0, |_| None, |_| false),
+            under.check(&grid, feet, work::Bill::new(0, 0, 0, 0), |_| None, |_| false),
             Err(Outcome::WorkOccupied)
         );
         let hidden = Edit {
@@ -156,7 +155,7 @@ mod tests {
             tile: Tile::Cut,
         };
         assert_eq!(
-            hidden.check(&grid, feet, 0, 0, |_| None, |_| false),
+            hidden.check(&grid, feet, work::Bill::new(0, 0, 0, 0), |_| None, |_| false),
             Err(Outcome::Obstructed)
         );
         let far = Edit {
@@ -164,7 +163,7 @@ mod tests {
             tile: Tile::Fill,
         };
         assert_eq!(
-            far.check(&grid, feet, 1, 0, |_| None, |_| false),
+            far.check(&grid, feet, work::Bill::new(1, 0, 0, 0), |_| None, |_| false),
             Err(Outcome::OutOfReach)
         );
         assert!(work::reserved(Vec3::broadcast(i32::MIN)));

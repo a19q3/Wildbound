@@ -93,9 +93,22 @@ Continue the optional Freeport market alongside gameplay development. Every port
 
 Routine work and experience use server records. Evaluate bounded, expiring grants for batches of permanent lessons. Keep evolution, breeding rights, sale and exit under explicit approval. Measure locked pair capacity, refundable state capacity and fees separately before comparing shared custody and delayed minting. Ordinary deposits and withdrawals remain lower priority.
 
+## Settlement progression
+
+Follow the construction and working settlement sections of the architecture, §19.1–19.5.4. Teach the next operation where its prerequisite becomes useful. Ordinary building draws from in-game stores and works without a wallet balance.
+
+| Stage | What opens it | What changes for the player |
+| --- | --- | --- |
+| Hand work · available | Exposed ground, soil and the orchard log | Cut a path, pack a bank, lay a footing or restore a crossing. |
+| Earthworks · available | A footing and two more loads of soil | [Press bricks and split tiles](Orun.md#from-spoil-to-a-covered-opening). Build piers, bridge a gap and project eaves. Reuse a machine pad to keep timber free. |
+| Joinery · planned | A renewable timber source and a bench | Cut boards and beams, connect stairs and floors, and move supported sections without rebuilding the whole crossing. |
+| Shelter and heat · planned | A roof, cross ventilation, clay and measured fuel | Shelter a kiln, fire weatherproof components and add typed water, heat and power connections. |
+| Crew production · planned | Linked bins, accessible paths and explicit work grants | Reserve stock, assign companion deliveries and expose a stopped job at the broken link. |
+| Shared plans · planned | A surveyed plot and a working assembly | Preview a copy, fund it from new stock and relocate it with recoverable salvage. |
+
 ## Implementation order
 
-1. **Free construction.** The first increment covers individual cells, shared materials, host permissions, support checks and recovery across a chunk seam. Keep the orchard and gallery as optional lessons. Continue with movable stair runs and support paths.
+1. **Free construction.** The first increment covers individual cells, shared materials, host permissions, support checks and recovery across a chunk seam. Keep the orchard and gallery as optional lessons. Use the settlement progression above for the next parts and production chains.
 2. **Breeding.** The first cross runs at A and F. Both live and suspended incubation produce one recorded child, with night activity inherited and irrigation learned separately. Additional families and species remain open.
 3. **Companion construction and cooperation.** The crew test covers a bounded visitor grant, a cross-chunk haul and installation, removal of permission during travel, a takeover after restart and a race for the last log. Carriers now find their way over the room's collision surface. The route comparison covers the bare step and two player-built trails, including a restart during transport. The construction tests compare pickup, arrival, transaction rollback and lost publication against uninterrupted work. A full store holds the original unit for return. Capture and defensive behaviour remain open.
 4. **Persistent settlements.** The portable cistern now connects to a single buried line. Tests compare head, bearing load, overflow and measured withdrawal at two elevations, including a night release, a disconnected outlet and salvage retries after rebuilding. The Spring Cut joint responds to the pump, lost support, clearing and restored wash. Four clients observe its recovery across unload and restart. Hosted homes now run on a leased native worker. The issuer allocates one instance per concurrent wake and the room preserves its clock and roster across replacement. Hosted captures, eggs, births and construction workers have exclusive assignments. A guest can recall an irrigation worker from a sleeping home. The four-keeper replay compares full and mixed schedules through a flooded crossing and a cold restart. Work can continue beyond the last loaded chunk. Assigned irrigation, garden water and reversible wash share one eight-hour suspension allowance. Incubation continues on absolute time. A tipped plate can interrupt irrigation. The host can reassign an idle builder, harvest a hand-watered crop or use a separate emergency meal. A 30-second cycle releases the unstarted repair order and preserves construction, cargo and committed parents.
