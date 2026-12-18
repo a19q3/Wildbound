@@ -31,6 +31,7 @@ pub(super) fn tile(code: i16) -> Result<Tile> {
         21 => Tile::Valve,
         22 => Tile::ShutValve,
         23 => Tile::Beam,
+        24 => Tile::DryingRack,
         _ => return Err("unknown Orun work material".into()),
     })
 }
@@ -165,7 +166,7 @@ pub(super) fn commit(
     revision: i64,
     delta: Bill,
     now: i64,
-    survey: &crate::orun::works::BenchSurvey,
+    survey: &crate::orun::works::StationSurvey,
     outcome: Outcome,
 ) -> Result<()> {
     apply(tx, id, delta)?;
@@ -216,7 +217,7 @@ pub(super) fn record(
     revision: i64,
     delta: Bill,
     now: i64,
-    survey: &crate::orun::works::BenchSurvey,
+    survey: &crate::orun::works::StationSurvey,
     outcome: Outcome,
 ) -> Result<()> {
     let recipe = match outcome {
@@ -295,7 +296,7 @@ pub(super) fn read_order(row: &postgres::Row) -> Result<(Vec3<i32>, Cycle)> {
         "sleeves.v1" => Some(Fire::Ceramic),
         "copper.v1" => Some(Fire::Copper),
         "kiln-warm.v1" => Some(Fire::Warm),
-        "coppice.v1" | "reed.v1" | "split.v1" => None,
+        "coppice.v1" | "reed.v1" | "split.v1" | "drying.v1" => None,
         _ => return Err("unknown workshop recipe".into()),
     };
     Ok((Vec3::new(row.get(0), row.get(1), row.get(2)), Cycle {
@@ -351,7 +352,7 @@ impl Ledger {
     }
 }
 
-// Only a changed work surface, lane or roof can alter a running split.
+// A changed work surface, lane or roof can alter the rate or stop a batch.
 // Charge the old rate up to this edit, then snapshot the new rate. No
 // heartbeat writes are required and distant workshops do not advance here.
 fn update_orders(
@@ -360,7 +361,7 @@ fn update_orders(
     edit: Edit,
     revision: i64,
     now: i64,
-    survey: &crate::orun::works::BenchSurvey,
+    survey: &crate::orun::works::StationSurvey,
     outcome: Outcome,
 ) -> Result<()> {
     let p = edit.pos;
@@ -413,6 +414,11 @@ fn update_orders(
                 continue;
             }
             old.vent(now, blocked)
+        } else if let Some(&open) = survey.get(&q)
+            && t == Tile::DryingRack
+            && old.blocked == open
+        {
+            old.vent(now, !open)
         } else if let Some(&dry) = survey.get(&q)
             && t == Tile::Bench
             && dry != old.sheltered

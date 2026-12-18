@@ -90,6 +90,13 @@ if(nursery){
   document.querySelector('header small').textContent='ORUN  /  A · F  ·  NURSERY'
   document.querySelector('footer').textContent='PostgreSQL records supply the hatching and delivery poses. Voxygen replays them under fixed lighting without players, HUD or plant sprites.'
 }
+const loft=document.documentElement.dataset.field==='loft'
+if(loft){
+  document.title='Wildbound · The reed loft'
+  document.querySelector('h1').textContent='The reed loft'
+  document.querySelector('header small').textContent='ORUN  /  FIBRE  ·  CROSSWIND'
+  document.querySelector('footer').textContent='Voxygen replays the shared workshop from two clients. Chalk shows the roof socket in amber and the working air lane in cyan. Red marks obstructions.'
+}
 const service=document.documentElement.dataset.field==='service'
 if(service){
   document.title='Wildbound · Keep one row watered'
@@ -169,6 +176,11 @@ const views=voyage?[
   ['Shellscript',null,'14-shell','','West blue post','On the first flood, put the chalk away and interact beside the violet marks. Shellscript dips its brush feet and sets off.'],
   ['Ink trail',null,'15-ink','','High-water line','Three strokes cross the open water in eight seconds. The banks carry quarter-metre marks. Go round the south loop or have a friend wait on the other bank.'],
   ['East pull',null,'16-reading','','East blue post','Read the line together or alone. Use the eastern pull to open the nursery sluice on this and later floods. The temporary tread leaves the ink lane clear.']
+]:loft?[
+  ['Catch the wind','loft-01','loft-02','No roof · 6 reeds in store','Drying · 3 reeds left','The order waits for shade without taking supplies. A single reed panel above the rack starts the first pair. Watch the pennant rise above the hanging reeds.'],
+  ['Open a passage','loft-03','loft-04','East side closed · 12 s left','First pair ready','A post cuts off the draft eight seconds into the job. The wet reeds survive a restart. Recover the post and the pair takes the remaining twelve seconds. Two reeds set aside for hand work keep the next pair waiting.'],
+  ['Cover the second pair','loft-05','loft-06','One finished pair · roof missing','Two pairs ready','Release the reserve. The remaining reeds go on the bar. Removing the roof pauses only the wet pair. Put it back to finish the batch.'],
+  ['Carry it home','loft-06','loft-07','Four cords on the rack','Two cords in transit','Wedgeknuckle lifts two coils per trip. The first pair stays out of stock until delivery. One pair remains on the rack for the second walk.']
 ]:service?[
   ['No way round','pipe-01','pipe-02','Seal the middle section','No flow','The three ceramic sections serve two rows. Fitting a closed valve leaves the amber sections without flow. Both measures stay in the tank.'],
   ['Leave a way round','pipe-03','pipe-04','Turn the valve','One row in service','Three open gutters run beside the sealed line. Cyan traces the five sections that will carry water. Close the valve and gravity still reaches the first row. The pump cannot refill through an open gutter.'],

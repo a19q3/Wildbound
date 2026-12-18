@@ -52,6 +52,7 @@ struct Recipes {
     reeds: Recipe,
     split: Recipe,
     twist: Recipe,
+    drying: Recipe,
     gutter: Recipe,
     clay: Recipe,
     charcoal: Recipe,
@@ -69,6 +70,7 @@ impl Product {
     pub fn recipe(self) -> &'static Recipe {
         match self {
             Self::Boards => &RECIPES.split,
+            Self::Cord => &RECIPES.drying,
             Self::Charcoal => &RECIPES.charcoal,
             Self::Sleeves => &RECIPES.sleeves,
             Self::Copper => &RECIPES.copper,
@@ -83,6 +85,7 @@ impl Tile {
             Self::ReedBed => ("reed.v1", &RECIPES.reeds),
             Self::SplitBlock | Self::Bench => ("split.v1", &RECIPES.split),
             Self::Twister => ("twist.v1", &RECIPES.twist),
+            Self::DryingRack => ("drying.v1", &RECIPES.drying),
             _ => return None,
         })
     }
@@ -234,6 +237,11 @@ impl Cycle {
             && self.at >= 0
             && self.order.is_none_or(|order| order.valid(tile, self))
             && match self.fire {
+                None if tile == Tile::DryingRack => {
+                    self.order.is_some()
+                        && !self.sheltered
+                        && self.units <= Self::start(tile, 0, false).units
+                },
                 None => {
                     (tile.growing() || tile.saw())
                         && !self.blocked
@@ -261,7 +269,8 @@ impl Cycle {
 
     pub fn advance(self, now: i64, sheltered: bool) -> Self {
         let at = now.max(self.at);
-        let elapsed = if self.blocked && self.burning() {
+        // Stored kiln heat cools even when the vent is plugged.
+        let elapsed = if self.blocked && !self.warm() {
             0
         } else {
             at.saturating_sub(self.at).saturating_mul(self.rate())

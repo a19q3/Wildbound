@@ -29,10 +29,10 @@ impl Builder {
             assert_eq!(vox.0.models.len(), 10);
             let loads = DotVox::load_expect("voxygen.voxel.orun.wedge_loads");
             let cargo = loads.read();
-            assert_eq!(cargo.0.models.len(), 4);
+            assert_eq!(cargo.0.models.len(), 5);
             let parts = (0..10)
                 .map(|i| Segment::from_vox_model_index(&vox.0, i, None))
-                .chain((0..4).map(|i| Segment::from_vox_model_index(&cargo.0, i, None)))
+                .chain((0..5).map(|i| Segment::from_vox_model_index(&cargo.0, i, None)))
                 .collect();
             Carrier::from_segments(
                 renderer,
@@ -149,6 +149,7 @@ impl Builder {
                         Product::Charcoal => 11,
                         Product::Sleeves => 12,
                         Product::Copper => 13,
+                        Product::Cord => 14,
                     };
                     bones[bone] = if let Some(p) = f.beam.filter(|_| j.taps > 0) {
                         // The pair is only a visual until the ledger commits.

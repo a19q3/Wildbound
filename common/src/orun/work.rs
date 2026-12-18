@@ -1,6 +1,7 @@
 //! One hand-work unit occupies [p, p + 1). The palette is shared by the
 //! chalk preview, the authoritative room and the native chunk projection.
 mod joinery;
+pub mod loft;
 mod refit;
 pub mod salvage;
 pub use refit::Refit;
@@ -42,6 +43,7 @@ pub enum Tile {
     Valve = 21,
     ShutValve = 22,
     Beam = 23,
+    DryingRack = 24,
 }
 
 impl Tile {
@@ -69,7 +71,8 @@ impl Tile {
             Self::Stair => Self::Floor,
             Self::Floor if stores.joinery.cord.is_some() => Self::Panel,
             Self::Panel => Self::Bench,
-            Self::Bench => Self::Gutter,
+            Self::Bench if stores.joinery.cord.is_some() => Self::DryingRack,
+            Self::Bench | Self::DryingRack => Self::Gutter,
             Self::Gutter | Self::Floor | Self::SplitBlock | Self::Twister => Self::Kiln,
             Self::Kiln if stores.joinery.coal.is_some() => Self::Sleeve,
             Self::Kiln | Self::Sleeve if stores.joinery.ore.is_some() => Self::Valve,
@@ -80,6 +83,7 @@ impl Tile {
     pub fn block(self) -> Block {
         match self {
             Self::Cut => Block::empty(),
+            Self::DryingRack => Block::new(K::Wood, Rgb::new(173, 147, 52)),
             Self::Kiln => Block::new(K::Rock, Rgb::new(123, 58, 39)),
             Self::Gutter => Block::new(K::Wood, Rgb::new(53, 148, 146)),
             Self::Valve => Block::new(K::Rock, Rgb::new(43, 182, 138)),
@@ -108,11 +112,12 @@ impl Tile {
 
     fn needs_ground(self) -> bool {
         use Tile::*;
-        matches!(self, Coppice | Gutter | Sleeve | Valve | ShutValve | ReedBed | Twister | SplitBlock | Post | Bench)
+        matches!(self, Coppice | Gutter | Sleeve | Valve | ShutValve | ReedBed | Twister | SplitBlock | Post | Bench | DryingRack)
     }
 
     fn can_rest_on(self, support: Tile) -> bool {
         use Tile::*;
+        if self == DryingRack { return support == Floor; }
         !self.needs_ground() || match support {
             Fill | Footing => true,
             Deck | Floor => !self.growing(),
@@ -159,7 +164,7 @@ impl Tile {
                 boards: 1,
                 ..Bill::default()
             },
-            Self::Panel => Bill {
+            Self::Panel | Self::DryingRack => Bill {
                 boards: 1,
                 cord: 1,
                 ..Bill::default()
@@ -465,6 +470,7 @@ impl Edit {
             Gutter if installed(p + up).is_some_and(|t| t != Cut) => {
                 return Err(Outcome::OpenTop);
             },
+            DryingRack if below != Some(Floor) => return Err(Outcome::NeedLoft),
             Press | Splitter | Kiln if below != Some(Footing) => return Err(Outcome::NeedBase),
             Pier if !matches!(below, Some(Footing | Pier)) => return Err(Outcome::NeedPier),
             Lintel if !spans(p) => return Err(Outcome::NeedSpan),
@@ -529,6 +535,8 @@ impl Edit {
                         (Outcome::Sawing, -r.input)
                     }
                 },
+                // A loaded rack always uses the shared pair order and its collection receipt.
+                DryingRack => return Err(Outcome::OrderActive),
                 Twister => {
                     let r = self.tile.recipe().unwrap().1;
                     (Outcome::Twisted, Bill {

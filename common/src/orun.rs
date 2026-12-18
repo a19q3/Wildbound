@@ -364,6 +364,7 @@ pub enum Outcome {
     PlanLifted,
     PlanNoFrame,
     Refitted,
+    NeedLoft,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]

@@ -127,7 +127,7 @@ CREATE TABLE IF NOT EXISTS orun_receipts (
     command_id text NOT NULL,
     digest bytea NOT NULL,
     revision bigint NOT NULL,
-    result text NOT NULL CHECK (result IN ('felled','stale','opened','closed','fitted','salvaged','need_timber','filled','spilled','watered','dug','backfilled','excavated','packed','founded','decked','built','pressed','split_tiles','harvest_logs','harvest_reeds','twisted','sawing','boards_ready','need_boards','need_cord','need_reeds','need_post','need_stair','working','collect_first','made_gutters','pressed_clay','charring','firing','charred','fired','need_gutter','need_sleeve','need_coal','need_clay','need_can','need_vent','open_top','smelting','smelted','bent_elbow','fitted_valve','opened_valve','closed_valve','need_ore','need_blank','need_elbow','queued','stocking','stopped','collected','order_active','priority_changed','reserves_changed','plan_saved','plan_pinned','plan_lifted','refitted','need_brick','need_shingle','need_pier','need_span','need_roof_seat','need_base','reclaimed','need_fill','ordered','store_full','tank_built','tank_lifted','tank_filled','tank_watered','tank_drained','tank_packed','sill_cleared','sill_tended')),
+    result text NOT NULL CHECK (result IN ('felled','stale','opened','closed','fitted','salvaged','need_timber','filled','spilled','watered','dug','backfilled','excavated','packed','founded','decked','built','pressed','split_tiles','harvest_logs','harvest_reeds','twisted','sawing','boards_ready','need_boards','need_cord','need_reeds','need_post','need_stair','working','collect_first','made_gutters','pressed_clay','charring','firing','charred','fired','need_gutter','need_sleeve','need_coal','need_clay','need_can','need_vent','open_top','smelting','smelted','bent_elbow','fitted_valve','opened_valve','closed_valve','need_ore','need_blank','need_elbow','queued','stocking','stopped','collected','order_active','priority_changed','reserves_changed','plan_saved','plan_pinned','plan_lifted','refitted','need_brick','need_shingle','need_pier','need_span','need_roof_seat','need_base','need_loft','reclaimed','need_fill','ordered','store_full','tank_built','tank_lifted','tank_filled','tank_watered','tank_drained','tank_packed','sill_cleared','sill_tended')),
     PRIMARY KEY (campaign, actor, command_id)
 );
 
@@ -135,9 +135,9 @@ CREATE TABLE IF NOT EXISTS orun_receipts (
 DO $$ BEGIN
     IF EXISTS (SELECT FROM pg_constraint WHERE conrelid='orun_receipts'::regclass
           AND conname='orun_receipts_result_check'
-          AND position('refitted' in pg_get_constraintdef(oid))=0) THEN
+          AND position('need_loft' in pg_get_constraintdef(oid))=0) THEN
         ALTER TABLE orun_receipts DROP CONSTRAINT orun_receipts_result_check,
-            ADD CONSTRAINT orun_receipts_result_check CHECK (result IN ('felled','stale','opened','closed','fitted','salvaged','need_timber','filled','spilled','watered','dug','backfilled','excavated','packed','founded','decked','built','pressed','split_tiles','harvest_logs','harvest_reeds','twisted','sawing','boards_ready','need_boards','need_cord','need_reeds','need_post','need_stair','working','collect_first','made_gutters','pressed_clay','charring','firing','charred','fired','need_gutter','need_sleeve','need_coal','need_clay','need_can','need_vent','open_top','smelting','smelted','bent_elbow','fitted_valve','opened_valve','closed_valve','need_ore','need_blank','need_elbow','queued','stocking','stopped','collected','order_active','priority_changed','reserves_changed','plan_saved','plan_pinned','plan_lifted','refitted','need_brick','need_shingle','need_pier','need_span','need_roof_seat','need_base','reclaimed','need_fill','ordered','store_full','tank_built','tank_lifted','tank_filled','tank_watered','tank_drained','tank_packed','sill_cleared','sill_tended'));
+            ADD CONSTRAINT orun_receipts_result_check CHECK (result IN ('felled','stale','opened','closed','fitted','salvaged','need_timber','filled','spilled','watered','dug','backfilled','excavated','packed','founded','decked','built','pressed','split_tiles','harvest_logs','harvest_reeds','twisted','sawing','boards_ready','need_boards','need_cord','need_reeds','need_post','need_stair','working','collect_first','made_gutters','pressed_clay','charring','firing','charred','fired','need_gutter','need_sleeve','need_coal','need_clay','need_can','need_vent','open_top','smelting','smelted','bent_elbow','fitted_valve','opened_valve','closed_valve','need_ore','need_blank','need_elbow','queued','stocking','stopped','collected','order_active','priority_changed','reserves_changed','plan_saved','plan_pinned','plan_lifted','refitted','need_brick','need_shingle','need_pier','need_span','need_roof_seat','need_base','need_loft','reclaimed','need_fill','ordered','store_full','tank_built','tank_lifted','tank_filled','tank_watered','tank_drained','tank_packed','sill_cleared','sill_tended'));
     END IF;
 END $$;
 
@@ -233,7 +233,7 @@ CREATE TABLE IF NOT EXISTS orun_freight (
     job uuid NOT NULL,
     worker uuid NOT NULL,
     trip smallint NOT NULL CHECK (trip IN (1,2)),
-    item text NOT NULL CHECK (item IN ('board','charcoal','sleeve','blank')),
+    item text NOT NULL,
     picked bigint NOT NULL,
     delivered bigint CHECK (delivered > picked),
     PRIMARY KEY (campaign,job,trip),
@@ -242,6 +242,9 @@ CREATE TABLE IF NOT EXISTS orun_freight (
     FOREIGN KEY (campaign,picked) REFERENCES orun_work,
     FOREIGN KEY (campaign,delivered) REFERENCES orun_edits
 );
+ALTER TABLE orun_freight DROP CONSTRAINT IF EXISTS orun_freight_item_check;
+ALTER TABLE orun_freight ADD CONSTRAINT orun_freight_item_check
+    CHECK (item IN ('board','charcoal','sleeve','blank','cord'));
 CREATE UNIQUE INDEX IF NOT EXISTS orun_freight_loaded ON orun_freight(campaign,worker)
     WHERE delivered IS NULL;
 CREATE OR REPLACE VIEW orun_work_line AS
@@ -276,7 +279,11 @@ ALTER TABLE orun_work ADD CONSTRAINT orun_work_bill CHECK (
     -- A refit exchanges the previous component for the new one in place.
     -- Accept only the signed difference for a compatible source. A stair
     -- and a floor share a board. A pier and a lintel share a brick.
-    AND CASE WHEN recipe='refit.v1' THEN
+    AND CASE WHEN tile=24 THEN
+        (recipe IS NOT DISTINCT FROM 'drying.v1' AND bill='{"board":-1,"cord":-1}'::jsonb)
+        OR (recipe IS NOT DISTINCT FROM 'order.v1' AND bill IN
+            ('{}'::jsonb,'{"reed":-3}'::jsonb,'{"cord":2}'::jsonb,'{"cord":4}'::jsonb))
+    WHEN recipe='refit.v1' THEN
         (tile=1 AND bill='{"fill":1}'::jsonb)
         OR (tile=2 AND bill='{"fill":-1}'::jsonb)
         OR (tile=3 AND bill='{"board":1,"log":-1}'::jsonb)

@@ -12,6 +12,7 @@ pub mod drawing;
 pub mod refit;
 pub mod salvage;
 pub mod service;
+pub mod loft;
 mod tank;
 mod voyage;
 mod spring;
@@ -623,9 +624,14 @@ impl Client {
 
     fn rack(&self, edit: orun::work::Edit) -> Option<orun::work::orders::Request> {
         use orun::work::orders::{Action, Product, Request};
-        Product::select(edit.tile, self.orun_sync.tile(edit.pos)?)?;
-        let product = self.orun_sync.patch(edit.pos)?.cycle(edit.pos)?.order?.product;
-        Some(Request {pos:edit.pos, product, action:Action::Collect})
+        let selected = Product::select(edit.tile, self.orun_sync.tile(edit.pos)?)?;
+        let active = self.orun_sync.patch(edit.pos)?.cycle(edit.pos).and_then(|c| c.order);
+        let (product, action) = match active {
+            Some(o) => (o.product, Action::Collect),
+            None if selected == Product::Cord => (selected, Action::MakeTwo),
+            None => return None,
+        };
+        Some(Request {pos: edit.pos, product, action})
     }
 
     pub fn work_preview(&self, edit: orun::work::Edit) -> Result<(), Outcome> {
@@ -657,7 +663,8 @@ impl Client {
             if !self.orun_is_host { return Err(Outcome::HostOnly); }
             req.check(&self.state().terrain(), self.position().ok_or(Outcome::Unavailable)?,
                 cycle, |p| self.orun_sync.tile(p), |p| self.orun_sync.protected(p))?;
-            return if cycle.and_then(|c| c.order).is_some_and(|o| o.ready > 0) {
+            return if req.action == orun::work::orders::Action::MakeTwo
+                || cycle.and_then(|c| c.order).is_some_and(|o| o.ready > 0) {
                 Ok(())
             } else { Err(Outcome::OrderActive) };
         }

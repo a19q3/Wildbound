@@ -926,10 +926,10 @@ impl Room {
             }
         };
         let survey = match request.intent {
-            Intent::Production(req) if denial.is_none() => r.survey_benches(req.site(), terrain),
-            Intent::Reclaim(part) if denial.is_none() => r.survey_benches(part.removal(), terrain),
-            Intent::Refit(op) if denial.is_none() => r.survey_benches(op.edit, terrain),
-            Intent::Work(e) | Intent::FitPart(e) if denial.is_none() => r.survey_benches(e, terrain),
+            Intent::Production(req) if denial.is_none() => r.survey_stations(req.site(), terrain),
+            Intent::Reclaim(part) if denial.is_none() => r.survey_stations(part.removal(), terrain),
+            Intent::Refit(op) if denial.is_none() => r.survey_stations(op.edit, terrain),
+            Intent::Work(e) | Intent::FitPart(e) if denial.is_none() => r.survey_stations(e, terrain),
             _ => Default::default(),
         };
         let job = Job::Action(entity, actor, r.state.epoch, request, denial, survey);

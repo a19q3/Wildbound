@@ -28,20 +28,8 @@ fn cycle(t: &Trial, pos: Vec3<i32>) -> Cycle {
     read(&t.a).expect("both peers received the station clock")
 }
 
-#[test]
-#[ignore = "requires a disposable ORUN_TEST_DATABASE"]
-fn joinery_from_four_soil_six_logs_and_six_reeds_survives_a_wet_restart() -> Result<()> {
-    let dsn = std::env::var("ORUN_TEST_DATABASE")?;
-    assert!(
-        dsn.parse::<postgres::Config>()?
-            .get_dbname()
-            .is_some_and(|s| s.starts_with("wildbound_test"))
-    );
-    let crew = [Uuid::new_v4(), Uuid::new_v4()];
-    let profile = common_net::msg::orun_profile(format!("join-{}", crew[0]));
-    let mut wire = Wire::listen()?;
-    let start = |wire: &mut Wire| Trial::start(wire, &profile, &dsn, crew[0], crew[1]);
-    let mut t = start(&mut wire)?;
+// The two workshops use the same starter clearing, tools and hand recipes.
+fn prepare(t: &mut Trial, crew: [Uuid; 2], extra_harvests: usize) -> Result<()> {
     let cell = |x, y| orun::world(Vec2::new(x, y)).with_z(orun::SEA + 24);
     let up = Vec3::unit_z();
     for x in [124, 123] {
@@ -67,7 +55,7 @@ fn joinery_from_four_soil_six_logs_and_six_reeds_survives_a_wet_restart() -> Res
     t.submit(true, logs, Outcome::Working);
     assert_eq!(t.snapshot().fill, 0);
     for i in 0..3 {
-        advance(&mut t, crew, 46)?;
+        advance(t, crew, 46)?;
         t.stand(true, cell(122, 384));
         t.submit(true, logs, Outcome::HarvestLogs);
         if i < 2 {
@@ -89,10 +77,15 @@ fn joinery_from_four_soil_six_logs_and_six_reeds_survives_a_wet_restart() -> Res
     for _ in 0..4 {
         t.submit(true, split, Outcome::Sawing);
         t.submit(true, work(cell(124, 386), Cut), Outcome::CollectFirst);
-        advance(&mut t, crew, 29)?;
+        advance(t, crew, 29)?;
         t.submit(true, split, Outcome::Working);
-        advance(&mut t, crew, 1)?;
+        advance(t, crew, 1)?;
         t.submit(true, split, Outcome::BoardsReady);
+    }
+    for _ in 0..extra_harvests {
+        advance(t, crew, 31)?;
+        t.stand(true, cell(122, 385));
+        t.submit(true, harvest, Outcome::HarvestReeds);
     }
     for (y, _) in tools {
         t.stand(true, cell(122, y));
@@ -103,6 +96,26 @@ fn joinery_from_four_soil_six_logs_and_six_reeds_survives_a_wet_restart() -> Res
         (s.fill, s.logs, s.joinery.boards, s.joinery.cord),
         (4, 2, Some(8), Some(3))
     );
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires a disposable ORUN_TEST_DATABASE"]
+fn joinery_from_four_soil_six_logs_and_six_reeds_survives_a_wet_restart() -> Result<()> {
+    let dsn = std::env::var("ORUN_TEST_DATABASE")?;
+    assert!(
+        dsn.parse::<postgres::Config>()?
+            .get_dbname()
+            .is_some_and(|s| s.starts_with("wildbound_test"))
+    );
+    let crew = [Uuid::new_v4(), Uuid::new_v4()];
+    let profile = common_net::msg::orun_profile(format!("join-{}", crew[0]));
+    let mut wire = Wire::listen()?;
+    let start = |wire: &mut Wire| Trial::start(wire, &profile, &dsn, crew[0], crew[1]);
+    let mut t = start(&mut wire)?;
+    let cell = |x, y| orun::world(Vec2::new(x, y)).with_z(orun::SEA + 24);
+    let up = Vec3::unit_z();
+    prepare(&mut t, crew, 0)?;
     let bench = cell(124, 385);
     for y in [387, 386] {
         t.stand(true, cell(122, y));
@@ -142,7 +155,7 @@ fn joinery_from_four_soil_six_logs_and_six_reeds_survives_a_wet_restart() -> Res
     t.state.set_block(lane, Footing.block());
     t.state.apply_terrain_changes(|_, _| {});
     let inspection = |t: &Trial| {
-        t.room.0.as_ref().unwrap().survey_benches(
+        t.room.0.as_ref().unwrap().survey_stations(
             orun::work::Edit {
                 pos: bench,
                 tile: Bench,
@@ -192,5 +205,146 @@ fn joinery_from_four_soil_six_logs_and_six_reeds_survives_a_wet_restart() -> Res
     )?;
     assert_eq!(row.get::<_, i64>(0), 3);
     t.stop();
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires a disposable ORUN_TEST_DATABASE"]
+fn a_shaded_loft_stops_in_still_air_and_delivers_two_real_pairs() -> Result<()> {
+    use Outcome::*;
+    use orun::{
+        crew::Order,
+        work::orders::{Action::*, Product::Cord, Request},
+    };
+    let dsn = std::env::var("ORUN_TEST_DATABASE")?;
+    assert!(dsn.parse::<postgres::Config>()?.get_dbname()
+        .is_some_and(|s| s.starts_with("wildbound_test")));
+    let crew = [Uuid::new_v4(), Uuid::new_v4()];
+    let profile = common_net::msg::orun_profile(format!("loft-{}", crew[0]));
+    let mut wire = Wire::listen()?;
+    let start = |wire: &mut Wire| Trial::start(wire, &profile, &dsn, crew[0], crew[1]);
+    let mut t = start(&mut wire)?;
+    prepare(&mut t, crew, 2)?;
+    let cell = |x, y| orun::world(Vec2::new(x, y)).with_z(orun::SEA + 24);
+    let up = Vec3::unit_z();
+    let floor = cell(124, 385);
+    let rack = floor + up;
+    let roof = rack + up * 2;
+    let shutter = cell(125, 385) + up;
+    let flag = cell(121, 385);
+    let west = cell(122, 385);
+    let east = cell(126, 385);
+    let job = |action| Intent::Production(Request {pos: rack, product: Cord, action});
+    let frame = |t: &Trial| (
+        t.snapshot(),
+        t.a.works.iter().flat_map(|p| p.edits()).collect::<Vec<_>>(),
+        cycle(t, rack),
+    );
+    let stock = |t: &Trial| {
+        let s = t.snapshot().joinery;
+        (s.boards.unwrap(), s.cord.unwrap(), s.reeds.unwrap())
+    };
+    assert_eq!(stock(&t), (8, 3, 6));
+    t.stand(true, west);
+    t.submit(true, work(floor, DryingRack), NeedLoft);
+    for dz in 0..=2 {
+        t.stand(true, cell(122, 386));
+        t.submit(true, work(cell(124, 386) + up * dz, Post), Built);
+    }
+    t.stand(true, west);
+    t.submit(true, work(floor, Floor), Built);
+    t.submit(true, work(rack, DryingRack), Built);
+    t.submit(true, work(floor, Cut), Bearing);
+    t.stand(false, east);
+    t.submit(false, job(KeepFour), HostOnly);
+    t.submit(true, job(SetAside), ReservesChanged);
+    let ticket = t.submit(true, job(KeepFour), Stocking);
+    advance(&mut t, crew, 32)?;
+    let idle = cycle(&t, rack);
+    assert!(idle.blocked && !idle.order.unwrap().running);
+    assert_eq!(stock(&t), (3, 2, 6));
+    let mut frames = vec![frame(&t)];
+    t.submit(true, work(roof, Panel), Built);
+    advance(&mut t, crew, 1)?;
+    assert_eq!(stock(&t), (2, 1, 3));
+    assert!(cycle(&t, rack).order.unwrap().running);
+    frames.push(frame(&t));
+    advance(&mut t, crew, 8)?;
+    t.stand(false, cell(126, 384));
+    t.stand(true, east);
+    t.submit(true, work(shutter - up, Post), Built);
+    t.submit(true, work(shutter, Post), Built);
+    let held = cycle(&t, rack);
+    assert!(held.blocked && held.order.unwrap().running);
+    assert_eq!(held.left_ms(held.at), 12_000);
+    advance(&mut t, crew, 45)?;
+    assert_eq!(cycle(&t, rack), held);
+    frames.push(frame(&t));
+    t.stop();
+
+    let mut t = start(&mut wire)?;
+    t.stand(true, west);
+    assert_eq!(cycle(&t, rack), held);
+    t.send(true, ticket);
+    replies(&mut t.room, &t.state, 10, ticket.id);
+    t.sync();
+    t.ack(true, ticket, Stocking, true);
+    t.submit(true, work(rack, Cut), OrderActive);
+    t.submit(true, job(Collect), Working);
+    assert_eq!(stock(&t), (0, 1, 3));
+    t.stand(true, east);
+    t.submit(true, work(shutter, Cut), Reclaimed);
+    t.submit(true, work(shutter - up, Cut), Reclaimed);
+    advance(&mut t, crew, 11)?;
+    assert_eq!(cycle(&t, rack).order.unwrap().ready, 0);
+    advance(&mut t, crew, 2)?;
+    let pair = cycle(&t, rack).order.unwrap();
+    assert_eq!((pair.ready, pair.running), (2, false));
+    assert_eq!(stock(&t), (2, 1, 3));
+    frames.push(frame(&t));
+    t.stand(true, west);
+    t.submit(true, job(SetAside), ReservesChanged);
+    advance(&mut t, crew, 1)?;
+    assert_eq!(stock(&t), (2, 1, 0));
+    t.submit(true, work(roof, Cut), Reclaimed);
+    advance(&mut t, crew, 21)?;
+    assert!(cycle(&t, rack).blocked);
+    assert_eq!(cycle(&t, rack).order.unwrap().ready, 2);
+    frames.push(frame(&t));
+    t.submit(true, work(roof, Panel), Built);
+    advance(&mut t, crew, 21)?;
+    assert_eq!(cycle(&t, rack).order.unwrap().ready, 4);
+    frames.push(frame(&t));
+    t.submit(true, job(Stop), Stopped);
+    t.order(true, Order::Pitch(flag));
+    t.order(true, Order::Supply {rack, product: Cord});
+    t.stand(true, cell(122, 387));
+    let mut loaded = false;
+    for _ in 0..64 {
+        let Some(j) = t.snapshot().yard.unwrap().job else { break };
+        if j.carrying && !loaded {
+            assert_eq!(stock(&t), (2, 1, 0));
+            frames.push(frame(&t));
+            loaded = true;
+        }
+        t.step();
+    }
+    assert!(loaded && t.snapshot().yard.unwrap().job.is_none());
+    assert_eq!(stock(&t), (2, 5, 0));
+    t.stand(true, west);
+    t.submit(true, work(rack, Cut), Reclaimed);
+    assert_eq!(stock(&t), (3, 6, 0));
+    t.submit(true, work(floor, Cut), Reclaimed);
+    let mut db = postgres::Client::connect(&dsn, postgres::NoTls)?;
+    let row = db.query_one(
+        "SELECT sum(quantity)::bigint FROM orun_work_line WHERE campaign=$1 AND item='cord'",
+        &[&profile.campaign],
+    )?;
+    assert_eq!(row.get::<_, i64>(0), 6);
+    t.stop();
+    if let Some(dir) = std::env::var_os("ORUN_LOFT_DIR") {
+        std::fs::create_dir_all(&dir)?;
+        std::fs::write(std::path::Path::new(&dir).join("loft.ron"), ron::to_string(&frames)?)?;
+    }
     Ok(())
 }

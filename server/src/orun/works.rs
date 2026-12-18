@@ -15,7 +15,7 @@ use vek::{Vec2, Vec3};
 
 fn address(pos: Vec3<i32>) -> (Vec2<i32>, i32) { (pos.xy().wpos_to_cpos(), pos.z.div_euclid(4)) }
 
-pub(super) type BenchSurvey = std::collections::HashMap<Vec3<i32>, bool>;
+pub(super) type StationSurvey = std::collections::HashMap<Vec3<i32>, bool>;
 
 impl Session {
     pub(super) fn put_work(&mut self, edit: Edit, revision: i64, state: Option<&State>) {
@@ -54,21 +54,14 @@ impl Session {
     // Measure the proposed shape against loaded native collision. A rock
     // wall, deep water or an unloaded lane cannot qualify for faster work.
     // Only the server supplies this survey, alongside a revision-bound edit.
-    pub(super) fn survey_benches(&self, edit: Edit, grid: &TerrainGrid) -> BenchSurvey {
+    pub(super) fn survey_stations(&self, edit: Edit, grid: &TerrainGrid) -> StationSurvey {
         use work::Tile;
         let at = |v| self.works.get(&address(v)).and_then(|p| p.tile(v));
         let after = |v: Vec3<i32>| {
             if v == edit.pos { return Some(edit.tile); }
-            if let Some(t @ (Tile::Roof | Tile::Panel)) = at(v) { return Some(t); }
-            if grid.contains_key_real(v.xy().wpos_to_cpos())
-                && grid.get(v).is_ok_and(|b| !b.is_solid() && !b.kind().is_liquid())
-            {
-                None
-            } else {
-                Some(Tile::Fill)
-            }
+            work::loft::contact(grid, v, at(v))
         };
-        let mut survey = BenchSurvey::new();
+        let mut survey = StationSurvey::new();
         for dz in 0..=2 {
             let base = edit.pos - Vec3::unit_z() * dz;
             for dir in [Vec3::unit_x(), Vec3::unit_y()] {
@@ -77,6 +70,8 @@ impl Session {
                     let p = base + dir * d;
                     if at(p) == Some(Tile::Bench) {
                         survey.insert(p, work::sheltered(p, after));
+                    } else if d.abs() <= 1 && at(p) == Some(Tile::DryingRack) {
+                        survey.insert(p, work::loft::inspect(p, after).ready());
                     }
                 }
             }

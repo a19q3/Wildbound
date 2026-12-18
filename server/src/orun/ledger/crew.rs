@@ -428,7 +428,7 @@ impl Ledger {
         &mut self,
         expected: Snapshot,
         step: Step,
-        survey: &crate::orun::works::BenchSurvey,
+        survey: &crate::orun::works::StationSurvey,
     ) -> Result<Option<(Snapshot, Option<Edit>)>> {
         let now = self.pump_time(std::time::Instant::now());
         let mut tx = crate::orun::home::write(&mut self.db, &self.id, self.home.as_ref())?;

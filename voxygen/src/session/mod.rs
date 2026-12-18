@@ -741,6 +741,9 @@ impl PlayState for SessionState {
                 self.scene.set_drawing(Some(&tool.view.marks));
             } else if self.hud.chalk.is_some() && let Some(card) = client.voyage_chalk() {
                 self.scene.set_drawing((!card.span.marks.is_empty()).then_some(&card.span.marks));
+            } else if let Some(edit) = hand.filter(|e| e.tile == common::orun::work::Tile::DryingRack) {
+                let marks = client::orun::loft::marks(edit.pos, client.loft_air(edit.pos));
+                self.scene.set_drawing(Some(&marks));
             } else {
                 self.scene.set_drawing((!flow.is_empty()).then_some(flow));
             }

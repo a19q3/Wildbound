@@ -81,6 +81,7 @@ fn outcome(result: Outcome, replay: bool) -> &'static str {
         Outcome::SplitTiles => "orun-mason-split",
         Outcome::HarvestLogs => "orun-join-harvest-logs",
         Outcome::HarvestReeds => "orun-join-harvest-reeds",
+        Outcome::NeedLoft => "orun-loft-floor",
         Outcome::Twisted => "orun-join-twisted",
         Outcome::Sawing => "orun-join-sawing",
         Outcome::BoardsReady => "orun-join-boards-ready",
@@ -588,6 +589,7 @@ fn placement_tool(tile: common::orun::work::Tile) -> &'static str {
         Tile::ReedBed => "orun-join-reedbed",
         Tile::SplitBlock => "orun-join-splitblock",
         Tile::Twister => "orun-join-twister",
+        Tile::DryingRack => "orun-loft-build",
         Tile::Post => "orun-join-post",
         Tile::Beam => "orun-frame-tool",
         Tile::Panel => "orun-join-panel",
@@ -606,6 +608,7 @@ fn order_supply(
     let Some(stock) = free else { return "orun-order-owner" };
     // Point to a real shortage before offering to change a reserve.
     match product.missing(stock) {
+        Some(Outcome::NeedReeds) => return "orun-loft-short",
         Some(Outcome::NeedTimber) => return "orun-order-log",
         Some(Outcome::NeedOre) => return "orun-order-ore",
         Some(Outcome::NeedClay) => return "orun-order-clay",
@@ -614,6 +617,7 @@ fn order_supply(
         _ => {},
     }
     match product.missing(reserves.spendable(stock)) {
+        Some(Outcome::NeedReeds) => "orun-loft-kept",
         Some(Outcome::NeedTimber) => "orun-order-kept-log",
         Some(Outcome::NeedOre) => "orun-order-kept-metal",
         Some(Outcome::NeedClay | Outcome::NeedCan) => "orun-order-kept-pipes",
@@ -650,6 +654,7 @@ pub(super) fn work_card(
     fixed_cistern: bool,
     time: Option<(i64, common::orun::work::Cycle)>,
     site: Option<common::orun::work::Tile>,
+    loft: Option<common::orun::work::loft::Air>,
     free: Option<common::orun::work::Bill>,
     crew_hint: &'static str,
     feedback: Option<Feedback>, key: impl Fn(super::GameInput) -> String,
@@ -684,6 +689,7 @@ pub(super) fn work_card(
         _ => tile,
     };
     let tool = i18n.get_msg(match tile {
+        Tile::DryingRack if processing => "orun-loft-pair",
         Tile::Bench if order.is_some() => "orun-join-split",
         Tile::Kiln if order.is_some() => "orun-fire-char",
         Tile::Sleeve if order.is_some() => "orun-fire-bake",
@@ -732,6 +738,13 @@ pub(super) fn work_card(
         "can" => i32::from(room.tank.map_or(0, |t| t.can)),
         "bricks" => room.bricks.unwrap_or_default(), "tiles" => room.shingles.unwrap_or_default(),
     });
+    let draft = |air: common::orun::work::loft::Air| {
+        if !air.overhead { "orun-loft-head" }
+        else if !air.covered { "orun-loft-shade" }
+        else if !air.ready() { "orun-loft-air" }
+        else if air.faces[0] && air.faces[1] { "orun-loft-west" }
+        else { "orun-loft-north" }
+    };
     let target = match preview {
         None => i18n.get_msg("orun-chalk-aim").to_string(),
         Some((_, Err(Outcome::NeedBoards))) if tile == Tile::Beam && crew_hint == "orun-frame-send" =>
@@ -756,11 +769,11 @@ pub(super) fn work_card(
             let secs = time.map_or(0, |(ms,_)| (ms + 999) / 1000);
             i18n.get_msg_ctx("orun-fire-warm", &i18n::fluent_args! { "secs" => secs }).to_string()
         },
-        Some((e, Ok(()))) => {
+        Some((e, Ok(()))) => loft.map_or_else(|| {
             let p = local(e.pos.xy());
             format!("{}   {} / {} / {:+}", i18n.get_msg("orun-chalk-site"),
                 p.x, p.y, e.pos.z - common::orun::SEA)
-        },
+        }, |air| i18n.get_msg(draft(air)).to_string()),
     };
     let reserves = room.joinery.reserves;
     let target = if let Some(o) = order
@@ -774,12 +787,23 @@ pub(super) fn work_card(
         };
         let state = if !o.running && o.mode == Mode::Finish { "orun-order-ready" }
             else if o.ready == CAPACITY { "orun-order-full" }
+            else if c.blocked && o.product == Product::Cord {
+                loft.filter(|a| !a.ready()).map(draft).unwrap_or("orun-loft-paused")
+            }
             else if c.blocked { "orun-order-vent" }
             else if o.running && c.sheltered { "orun-join-dry" }
             else if o.running { "orun-order-running" }
             else { order_supply(o.product, free, reserves) };
-        format!("{}   {}/{}   ·   {}", i18n.get_msg(mode), o.ready, CAPACITY,
-            i18n.get_msg_ctx(state, &i18n::fluent_args! { "secs" => (ms + 999) / 1000 }))
+        let secs = (ms + 999) / 1000;
+        let status = if c.blocked && o.product == Product::Cord && o.running && secs > 0 {
+            let reason = i18n.get_msg(state);
+            i18n.get_msg_ctx("orun-loft-hold", &i18n::fluent_args! {
+                "reason" => reason.as_ref(), "secs" => secs,
+            })
+        } else {
+            i18n.get_msg_ctx(state, &i18n::fluent_args! { "secs" => secs })
+        };
+        format!("{}   {}/{}   ·   {}", i18n.get_msg(mode), o.ready, CAPACITY, status)
     } else { target };
     let controls_key = match order {
         _ if assigned.is_some() => "orun-order-browse",
@@ -818,6 +842,7 @@ pub(super) fn work_card(
         _ if order.is_some_and(|o| o.mode == Mode::Finish) => "orun-order-last",
         _ if order.is_some_and(|o| !o.running) => "orun-order-cancel",
         _ if order.is_some() => "orun-order-end",
+        Tile::DryingRack if offer => "orun-loft-offer",
         _ if offer => "orun-order-offer",
         Tile::Cut | Tile::Fill | Tile::Footing | Tile::Deck if dispatch.is_some() => crew_hint,
         Tile::Cut | Tile::Fill | Tile::Footing | Tile::Deck if workshop.is_some() => "orun-mason-public-hint",
@@ -828,6 +853,7 @@ pub(super) fn work_card(
         Tile::Gutter => "orun-fire-grade",
         Tile::Sleeve => "orun-fire-pressure",
         Tile::Bench => "orun-join-feed",
+        Tile::DryingRack => "orun-loft-guide",
         Tile::Coppice | Tile::ReedBed => "orun-join-regrow",
         Tile::SplitBlock | Tile::Twister => "orun-mason-use",
         Tile::Post | Tile::Panel => "orun-join-support",
@@ -881,6 +907,7 @@ pub(super) fn work_card(
             Product::Charcoal => "orun-haul-charcoal",
             Product::Sleeves => "orun-haul-pipes",
             Product::Copper => "orun-haul-blanks",
+            Product::Cord => "orun-loft-cargo",
         })).unwrap_or_default();
         let args = i18n::fluent_args! {
             "x" => p.x, "y" => p.y, "east" => dst.x, "south" => dst.y,
@@ -898,6 +925,7 @@ pub(super) fn work_card(
             Product::Boards | Product::Charcoal => "orun-order-timber-kit",
             Product::Sleeves => "orun-order-pipe-kit",
             Product::Copper => "orun-order-metal-kit",
+            Product::Cord => "orun-loft-kit",
         });
         let label = if reserves.protects(product) {
             "orun-order-release"

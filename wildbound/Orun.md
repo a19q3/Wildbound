@@ -146,6 +146,20 @@ Keep the orchard tree standing. Start with four loads of soil and an open patch 
 
 The [recipes](../common/src/orun/work/recipes.ron) set the rates and yields. The ledger exposes signed quantities in `orun_work_line` and retains the original four delta columns. `./wildbound/play work` exercises the full bill, a mid-cut roof removal, a restart, replay and a two-resident handoff on native network streams. `./wildbound/play walk` includes a walk up and back across a chunk boundary with ordinary movement input.
 
+### Build a reed loft
+
+A rope peg makes one cord immediately from two reeds. Once you have twisted your first cord, a drying rack appears after the bench in the chalk palette. A sheltered rack yields two cords from three reeds in 20 seconds. Four cords save two reeds over hand work.
+
+1. Follow steps 1 and 2 above. Harvest two more crops of reeds before moving the yard. Start with eight boards, three cords and six loose bundles.
+2. Stand west of the site. Stack three posts at east 124, south 386, starting at height +24. Lay a board floor beside the lowest post at east 124, south 385. Fit a rack on the floor at +25 for one board and one cord. Keep the cell above the rack empty.
+3. Aim the drying rack tool at the rack and press **Sneak + E** to keep four ready. While the amber roof outline is empty, the order waits without spending reeds. Fit a panel at +27 beside the top post. A tile roof works too. Cyan marks show a clear pair of opposite sides. Each needs space at rack height and one cell higher.
+4. Close the east opening with two posts at east 125, south 385, heights +24 and +25. With the south face already closed the timer stops. Remove the upper post to resume the paid batch. The same pause applies if you remove the shade. A restart preserves time left and the materials already on the rack.
+5. Collect the coils with Primary or [send Wedgeknuckle](#haul-to-the-flag) from a flag at east 121, south 385. Two trips move all four cords. End the repeat order with **E** before taking the rack down. Recover the floor last.
+
+The server checks the openings when you place an order or change the surrounding workshop blocks. A portable cistern has its own placement rules. Moving one across a vent can leave the clock out of sync until the next nearby workshop edit. Weather, spray and movable shutters are outside this recipe. Voxygen adds moving reeds, a pennant and coils to the nearest twelve racks within 48 metres. More distant stations keep their terrain blocks and production clocks.
+
+With a disposable `ORUN_TEST_DATABASE`, run `./wildbound/play loft`. Open `target/orun-evidence/orun/loft/index.html` to compare seven Vulkan views from the two-peer run. It also tests a two-reed reserve, a blocked restart with twelve seconds remaining, a repeated order receipt, delivery and salvage.
+
 ### Replace a part in place
 
 With chalk open, point at the installed part and hold **Sneak** while pressing **Roll** (middle mouse). The outline stays on the selected cell as you look around. **Roll** cycles through the other parts in that group. A positive quantity goes back into shared stock. A negative quantity comes out of stock. Parentheses show what is available now.
@@ -226,11 +240,11 @@ Run `./wildbound/play assembly` with a disposable `ORUN_TEST_DATABASE` and Vulka
 
 ## Workshop orders
 
-Take out the chalk (**Z**) and aim at a station you have installed. Select **Bench** for boards, **Kiln** for charcoal, **Pipe** for sealed pipe or **Copper** for copper blanks. The last three all use the same kiln. A chopping block still works by hand.
+Take out the chalk (**Z**) and aim at a station you have installed. Select **Drying rack** for cord, **Bench** for boards, **Kiln** for charcoal, **Pipe** for sealed pipe or **Copper** for copper blanks. The last three all use the same kiln. A chopping block still works by hand.
 
 | At the station | Action |
 | --- | --- |
-| Primary, no order | Start or collect one manual batch. Finish this before ordering. |
+| Primary, no order | Queue one pair at a drying rack. At a bench or kiln start or collect one manual batch before ordering. |
 | **E**, no order | Order two pieces, even if the ingredients are missing. |
 | Sneak and **E**, no order | Keep four finished pieces on this station's rack. |
 | Primary, order active | Move all finished pieces from the rack to shared stock. This frees space for the next batch. |
@@ -242,12 +256,13 @@ The owner manages orders. Workshop grants still cover manual work. The card show
 
 Each station takes only the next batch from free shared stock. A reserved bridge log stays with the builder. Pipe firing uses water from the cistern can and leaves the hand jug alone. Finished pieces wait on the rack until collected. A full rack consumes nothing.
 
-**Which station gets the last log?** A lone order can start immediately. When orders compete, the next workshop tick serves rushed pairs first. Within each group it favours the oldest order since entry or last funding. Clearing a full rack puts it back in line. World coordinates break ties. A blocked kiln or an order short of another ingredient passes the turn. Funding clears the rush. A rush never interrupts a paid batch. You can still change priority and reserves while Wedgeknuckle waits for a pickup.
+**Which station gets the last log?** A lone order can start immediately. When orders compete, the next workshop tick serves rushed pairs first. Within each group it favours the oldest order since entry or last funding. Clearing a full rack puts it back in line. World coordinates break ties. A blocked kiln, an unventilated or uncovered drying rack and an order short of another ingredient all pass the turn. Funding clears the rush. A rush never interrupts a paid batch. You can still change priority and reserves while Wedgeknuckle waits for a pickup.
 
 **Keep supplies for hand work.** Use the same middle mouse binding as chalk sampling. The card shows what you can set aside or release. At a busy kiln, choose the reserve by cycling the chalk tool. The rush control always targets the actual order.
 
 | Selected tool | Shared minimum for manual use |
 | --- | --- |
+| Drying rack | Two reeds for one twist at the rope peg |
 | Bench or Kiln | One log shared by both tools |
 | Pipe | Two clay, one water in the cistern can and one charcoal |
 | Copper | Two ore and one charcoal |
@@ -261,7 +276,7 @@ The two-peer run in `./wildbound/play work` gives two empty kilns one salvaged l
 ### Haul to the flag
 
 1. Take out the chalk with **Z**. In Dig mode, aim at firm ground and press **E** to pitch the supply pile. Try east 121, south 382. Wedgeknuckle works within eight cells of the flag on each horizontal axis and three vertically.
-2. Use the station tool to order boards, charcoal, sealed pipes or copper blanks. Aim at the station again and press **Sneak + E** while the order is active. The owner can dispatch the worker even before the ingredients arrive. An existing footing job must finish or be cancelled first.
+2. Use the station tool to order cord, boards, charcoal, sealed pipes or copper blanks. Aim at the station again and press **Sneak + E** while the order is active. The owner can dispatch the worker even before the ingredients arrive. An existing footing job must finish or be cancelled first.
 3. Look down with chalk out. Blue arrows lead to the rack. Amber arrows lead home. Give the worker two clear cells of height, dry footing and steps no higher than one cell. A red cross marks a blockage or the worker when no route can be identified. Clear both the rack and the flag.
 4. Wedgeknuckle checks the round trip before lifting a pair. The rack loses two pieces at pickup. Shared stock increases only when the worker reaches the flag or hands the load to you. A two-piece order sends the worker once. A four-piece order sends it twice, then the station keeps restocking. A stopped order can send only its remaining finished and paid pairs.
 
@@ -383,7 +398,7 @@ The first two runs keep the crossing loaded. The first resolves every carrier ti
 
 The Spring Cut silt ridge loads from the room joint. Builds `2d40154dbd` through `29fc6958cf` included the ridge overlay code in the terrain digest. Protocol 25 clients and servers on current main read both version 6 save identifiers, including pending actions. A restored room keeps its recorded identifier for existing voyages. Peers still compare the exact advertised package and protocol on login.
 
-Room protocol 54 binds a salvage request to the reviewed part and revision. Protocol 53 added a structural refit and its own receipt. Protocol 52 introduced a cut copy in a Pelagos manifest. Protocol 51 added adjustable spans to the existing drawing slot. Protocol 50 carries the assigned structural parts and any kit in transit. Older footing and freight jobs start without a drawing assignment. Protocol 49 introduced shared drawings and individual installations. Earlier version 6 homes start with an empty drawing slot. Protocol 48 introduced one-batch priority, queue times and shared hand reserves. Existing orders resume at normal priority with their paid work intact. All reserves start off. Protocol 47 introduced timber beams and direct installation jobs. Protocol 46 introduced delivery jobs and handoffs. Protocol 45 introduced workshop orders and rack contents. Existing manual batches keep their clocks and have no order. Protocol 44 introduced copper stocks and valve states. Use matching client and server builds. The copper survey colours six existing rock cells. It preserves the version 6 campaign identity, pending actions and the recorded origins of existing voyages. Older galleries start with no copper extracted. An open cell must be backfilled before its first ore extraction.
+Room protocol 55 adds drying racks, cord orders and a shared reed reserve. Existing homes start with the reed reserve off. Protocol 54 binds a salvage request to the reviewed part and revision. Protocol 53 added a structural refit and its own receipt. Protocol 52 introduced a cut copy in a Pelagos manifest. Protocol 51 added adjustable spans to the existing drawing slot. Protocol 50 carries the assigned structural parts and any kit in transit. Older footing and freight jobs start without a drawing assignment. Protocol 49 introduced shared drawings and individual installations. Earlier version 6 homes start with an empty drawing slot. Protocol 48 introduced one-batch priority, queue times and shared hand reserves. Existing orders resume at normal priority with their paid work intact. All reserves start off. Protocol 47 introduced timber beams and direct installation jobs. Protocol 46 introduced delivery jobs and handoffs. Protocol 45 introduced workshop orders and rack contents. Existing manual batches keep their clocks and have no order. Protocol 44 introduced copper stocks and valve states. Use matching client and server builds. The copper survey colours six existing rock cells. It preserves the version 6 campaign identity, pending actions and the recorded origins of existing voyages. Older galleries start with no copper extracted. An open cell must be backfilled before its first ore extraction.
 
 Room protocol 50 retains the verification plan introduced in version 13. The server sends it on entry and after ledger recovery. For the version 6 map it covers 59 sets of cells in 19 chunks and takes 9,082 bytes before transport compression. Each settlement snapshot selects the expected SHA-256 digest for each set. These chunks use lossless terrain encoding so the client can check paint as well as collision. All changes still arrive through native block or chunk messages.
 

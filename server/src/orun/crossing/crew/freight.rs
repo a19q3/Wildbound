@@ -24,13 +24,14 @@ fn a_single_trip_takes_the_paid_pair_from_each_kind_of_station() {
         (Product::Charcoal, "charcoal"),
         (Product::Sleeves, "sleeve"),
         (Product::Copper, "blank"),
+        (Product::Cord, "cord"),
     ] {
         let req = Request {
             pos: point(124, 385),
             product,
             action: Action::MakeTwo,
         };
-        let (_, paid) = req.apply(None, 0, false, product.recipe().input).unwrap();
+        let (_, paid) = req.apply(None, 0, true, product.recipe().input).unwrap();
         let running = paid.cycle.unwrap();
         assert_eq!(running.order.unwrap().trips(), 1);
         let end = running.left_ms(0);

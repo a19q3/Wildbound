@@ -72,6 +72,7 @@ const RECEIPTS: &[(&str, Outcome)] = &[
     ("need_span", Outcome::NeedSpan),
     ("need_roof_seat", Outcome::NeedRoofSeat),
     ("need_base", Outcome::NeedBase),
+    ("need_loft", Outcome::NeedLoft),
     ("harvest_logs", Outcome::HarvestLogs),
     ("harvest_reeds", Outcome::HarvestReeds),
     ("twisted", Outcome::Twisted),
@@ -711,7 +712,7 @@ impl Ledger {
         epoch: i64,
         request: Command,
         denial: Option<Outcome>,
-        survey: &crate::orun::works::BenchSurvey,
+        survey: &crate::orun::works::StationSurvey,
     ) -> Result<(Snapshot, Receipt)> {
         let sent = std::time::Instant::now();
         let now = self.pump_time(sent);

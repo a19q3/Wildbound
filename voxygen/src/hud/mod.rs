@@ -1762,6 +1762,8 @@ impl Hud {
                             client.dewgullet().is_some_and(|d| d.cistern.is_some()),
                             self.chalk_target.and_then(|e| client.work_cycle(e)),
                             self.chalk_target.and_then(|e| client.installed_work(e.pos)),
+                            self.chalk_target.filter(|e| e.tile == common::orun::work::Tile::DryingRack)
+                                .map(|e| client.loft_air(e.pos)),
                             client.orun_is_host.then(|| common::orun::work::Bill::available(stock, client.orun_builder.is_some())),
                             client.crew_control(tile, self.chalk_target).0,
                             client.orun_feedback(), binding);

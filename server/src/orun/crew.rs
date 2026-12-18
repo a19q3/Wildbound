@@ -406,7 +406,7 @@ impl Session {
             return;
         }
         let survey = if matches!(step, Step::Tap) {
-            self.survey_benches(
+            self.survey_stations(
                 match j.freight.and_then(|f| f.beam) {
                     Some(pos) => Edit {
                         pos,

@@ -29,6 +29,7 @@ pub(crate) mod quay;
 mod ride;
 pub(crate) use ride::Rides;
 mod builder;
+pub(crate) mod loft;
 mod warning;
 mod spray;
 pub use warning::Drummer;

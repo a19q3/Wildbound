@@ -99,8 +99,20 @@ LOADS = {
     "rope": "f9d584", "twine": "b57a44", "tie": "247c76", "enamel": "8ae7ce",
     "soot": "222130", "ash": "4a4754", "shine": "797780", "basket": "895336",
     "clay": "c35535", "fired": "ec8949", "glaze": "fff0bb",
+    "husk": "955431", "flax": "de9f48", "fibre": "ffe5a3",
     "copper": "c15a3a", "edge": "ff9954", "bright": "ffc486", "patina": "2b7268",
 }
+
+
+def coil(x, y, z):
+    # Three wraps and a turquoise keeper. The centre stays hollow.
+    radius = (x*x + z*z)**.5
+    if .102 < radius < .232 and abs(y) < .116:
+        if abs(x) < .044:
+            return "tie" if z < 0 or abs(y) < .073 else "enamel"
+        if radius < .131:
+            return "husk"
+        return "fibre" if (z*9 + x*4 + y*13) % 1 < .4 else "flax"
 
 
 def cargo(u, y, z):
@@ -142,6 +154,10 @@ def cargo(u, y, z):
     if abs(x-.197) < .036 and depth < .158 and 0 < z < .59:
         yield 2, "rope" if depth > .115 else "twine"
 
+    c = coil(x - .252, y, z - .234)
+    if c:
+        yield 4, c
+
     # Cast blanks nest in the sprung saddle. Turquoise seals face aft.
     for height in (.13, .343):
         h = z-height
@@ -158,7 +174,7 @@ if __name__ == "__main__":
     directory = Path(__file__).resolve().parents[2] / "assets/voxygen/voxel/orun"
     for name, body, colors, count in [
         ("wedgeknuckle", paint, COLORS, 10),
-        ("wedge_loads", cargo, LOADS, 4),
+        ("wedge_loads", cargo, LOADS, 5),
     ]:
         path = directory / f"{name}.vox"
         content = encode(48, body, colors, count)

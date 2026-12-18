@@ -62,7 +62,7 @@ pub(super) fn act(
     ack: &mut Receipt,
     now: i64,
     held: bool,
-    sheltered: bool,
+    service_ready: bool,
 ) -> Result<Outcome> {
     let s = snapshot(tx, id)?;
     if work::reserved(req.pos) || works::installed(tx, id, req.pos)? != Some(req.site().tile) {
@@ -110,7 +110,7 @@ pub(super) fn act(
     {
         free = Bill::default();
     }
-    match req.apply(prior, now, sheltered, free) {
+    match req.apply(prior, now, service_ready, free) {
         Err(reason) => Ok(reason),
         Ok((result, change)) => {
             ack.revision = commit(tx, id, s, req.site(), change, actor, &ack.id.to_string())?;

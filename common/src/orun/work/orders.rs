@@ -14,12 +14,14 @@ pub enum Product {
     Charcoal,
     Sleeves,
     Copper,
+    Cord,
 }
 
 impl Product {
     pub fn select(tool: Tile, site: Tile) -> Option<Self> {
         Some(match (tool, site) {
             (Tile::Bench, Tile::Bench) => Self::Boards,
+            (Tile::DryingRack, Tile::DryingRack) => Self::Cord,
             (Tile::Kiln, Tile::Kiln) => Self::Charcoal,
             (Tile::Sleeve, Tile::Kiln) => Self::Sleeves,
             (Tile::Valve, Tile::Kiln) => Self::Copper,
@@ -28,16 +30,16 @@ impl Product {
     }
 
     pub fn station(self) -> Tile {
-        if self == Self::Boards {
-            Tile::Bench
-        } else {
-            Tile::Kiln
+        match self {
+            Self::Boards => Tile::Bench,
+            Self::Cord => Tile::DryingRack,
+            _ => Tile::Kiln,
         }
     }
 
     fn fire(self) -> Option<Fire> {
         match self {
-            Self::Boards => None,
+            Self::Boards | Self::Cord => None,
             Self::Charcoal => Some(Fire::Coal),
             Self::Sleeves => Some(Fire::Ceramic),
             Self::Copper => Some(Fire::Copper),
@@ -49,6 +51,7 @@ impl Product {
     fn output(self, ready: u8) -> Bill {
         let n = i64::from(ready);
         match self {
+            Self::Cord => Bill { cord: n, ..Bill::default() },
             Self::Boards => Bill {
                 boards: n,
                 ..Bill::default()
@@ -79,6 +82,8 @@ pub struct Reserves {
     timber: bool,
     pipes: bool,
     metal: bool,
+    #[serde(default)]
+    reeds: bool,
 }
 
 impl Reserves {
@@ -87,6 +92,7 @@ impl Reserves {
             Product::Boards | Product::Charcoal => &mut self.timber,
             Product::Sleeves => &mut self.pipes,
             Product::Copper => &mut self.metal,
+            Product::Cord => &mut self.reeds,
         }
     }
 
@@ -98,6 +104,11 @@ impl Reserves {
     }
 
     pub fn spendable(self, mut free: Bill) -> Bill {
+        // Leave enough for one immediate hand twist on the ground.
+        if self.reeds {
+            let hand = Tile::Twister.recipe().unwrap().1.input.reeds;
+            free.reeds = (free.reeds - hand).max(0);
+        }
         for product in [Product::Boards, Product::Sleeves, Product::Copper] {
             if self.protects(product) {
                 let input = product.recipe().input;
@@ -162,7 +173,7 @@ impl Order {
                 c.fire == self.product.fire()
             } else {
                 match tile {
-                    Tile::Bench => c.units == 0 && c.fire.is_none(),
+                    Tile::Bench | Tile::DryingRack => c.units == 0 && c.fire.is_none(),
                     Tile::Kiln => c.warm(),
                     _ => false,
                 }
@@ -221,10 +232,10 @@ impl Request {
         self,
         prior: Option<Cycle>,
         now: i64,
-        sheltered: bool,
+        service_ready: bool,
         free: Bill,
     ) -> Result<(Outcome, Change), Outcome> {
-        self.change(prior, now, sheltered, free, CAPACITY)
+        self.change(prior, now, service_ready, free, CAPACITY)
     }
 
     /// Withhold the credit until the carrier reaches the flag or a keeper.
@@ -246,7 +257,7 @@ impl Request {
         self,
         prior: Option<Cycle>,
         now: i64,
-        sheltered: bool,
+        service_ready: bool,
         free: Bill,
         limit: u8,
     ) -> Result<(Outcome, Change), Outcome> {
@@ -265,9 +276,9 @@ impl Request {
             let mut c = prior.unwrap_or(Cycle {
                 at: now,
                 units: 0,
-                sheltered: product == Product::Boards && sheltered,
+                sheltered: product == Product::Boards && service_ready,
                 fire: product.fire().map(|_| Fire::Warm),
-                blocked: false,
+                blocked: product == Product::Cord && !service_ready,
                 order: None,
             });
             c.order = Some(Order {
@@ -362,7 +373,7 @@ impl Cycle {
             bill = -order.product.recipe().input;
             self = match order.product.fire() {
                 Some(fire) => Self::kiln(fire, now, Some(self)),
-                None => Self::start(Tile::Bench, now, self.sheltered),
+                None => Self::start(order.product.station(), now, self.sheltered),
             };
             order.running = true;
             order.turn = now;

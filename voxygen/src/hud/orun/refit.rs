@@ -27,6 +27,7 @@ pub(super) fn name(tile: Tile) -> &'static str {
         ReedBed => "orun-salvage-reeds",
         SplitBlock => "orun-salvage-saw",
         Twister => "orun-salvage-twister",
+        DryingRack => "orun-loft-name",
         Bench => "orun-salvage-bench",
         Kiln => "orun-salvage-kiln",
         Gutter => "orun-salvage-gutter",
