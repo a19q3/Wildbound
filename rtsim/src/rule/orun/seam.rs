@@ -27,6 +27,9 @@ pub struct Seam {
     pub events: i64,
     #[serde(default)]
     pub bank: Bank,
+    // A learned response at this particular intake, not personal ownership.
+    #[serde(default)]
+    knows_intake: bool,
 }
 
 impl Seam {
@@ -51,6 +54,7 @@ impl Seam {
             recovered: false,
             events: 0,
             bank: Bank::default(),
+            knows_intake: false,
         }
     }
 
@@ -146,10 +150,23 @@ impl Seam {
         Some(self)
     }
 
-    fn pulse(&mut self, present: bool, returned: u8) {
+    fn pulse(&mut self, present: bool, returned: u8, leaking: bool) {
         let before = self.bank;
         if self.bank.siphon == Siphon::Filling {
             self.bank.siphon = Siphon::Running;
+            self.knows_intake = true;
+        } else if present
+            && self.knows_intake
+            && self.exposed
+            && self.rinsed
+            && leaking
+            && self.bank.siphon == Siphon::Empty
+            && !self.bank.ridge
+            && matches!(self.bank.seal, Seal::Bare | Seal::Set)
+        {
+            // Observe a leaking cycle, then use the same priming delay as a
+            // manual call. The cycle just metered cannot be credited again.
+            self.bank.siphon = Siphon::Filling;
         }
         self.bank.seal = match self.bank.seal {
             Seal::Wet(_) if !self.rinsed && present => Seal::Drying,
@@ -212,7 +229,7 @@ impl Seam {
             let old = *self;
             let raw = sill::Wash::split(old.rinsed, old.mineral, old.flex, old.load);
             let flow = old.bank.wash(raw);
-            self.pulse(present, raw.vent - flow.vent);
+            self.pulse(present, raw.vent - flow.vent, flow.vent > 0);
             let n = if *self == old { count } else { 1 };
             if old.rinsed {
                 self.supplied += u64::from(sill::FEED) * n;
@@ -297,6 +314,50 @@ mod tests {
 mod bank_tests {
     use super::*;
     use common::orun::jug::Jug;
+
+    #[test]
+    fn learned_intake_survives_reload_and_only_restarts_in_an_active_room() {
+        let mut s = Seam::new(0, 0, true, true, 6);
+        s.advance(1);
+        assert_eq!(s.bank.siphon, Siphon::Empty);
+        s = s.tended(1, s.events, Task::Prime, Jug::default()).unwrap();
+        let mut interrupted = s;
+        interrupted.edit(2, true, false, 6);
+        interrupted.edit(3, true, true, 6);
+        interrupted.advance(4);
+        assert_eq!(interrupted.bank.siphon, Siphon::Empty);
+
+        s.advance(2);
+        s.edit(2, true, false, 6);
+        s.edit(3, true, true, 6);
+        s = rmp_serde::from_slice(&rmp_serde::to_vec_named(&s).unwrap()).unwrap();
+        s.rinse_away(30_000);
+        assert_eq!(s.bank.siphon, Siphon::Empty);
+        let mut batched = s;
+        let mut pending_patch = s;
+        pending_patch.bank.ridge = true;
+        pending_patch.advance(4);
+        assert_eq!(pending_patch.bank.siphon, Siphon::Empty);
+        let mut no_leak = s;
+        no_leak.edit(4, true, true, 2);
+        no_leak.advance(4);
+        assert_eq!(no_leak.bank.siphon, Siphon::Empty);
+
+        let event = s.events;
+        let vented = s.vented;
+        s.advance(3);
+        assert_eq!(s.bank.siphon, Siphon::Filling);
+        assert_eq!(s.vented, vented + 1);
+        assert!(s.tended(4, event, Task::Prime, Jug::default()).is_none());
+        s.advance(4);
+        assert_eq!(s.bank.siphon, Siphon::Running);
+        assert_eq!(s.vented, vented + 2);
+        s.advance(5);
+        assert_eq!(s.vented, vented + 2);
+        batched.advance(5);
+        assert_eq!(s, batched);
+        assert_eq!(s.supplied, s.rinsed_units + s.vented);
+    }
 
     #[test]
     fn returned_flow_relaxes_the_joint_earlier_without_extra_supply() {

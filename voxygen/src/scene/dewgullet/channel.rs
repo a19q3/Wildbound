@@ -70,6 +70,8 @@ fn compile() -> [(species::Id, Vec<Segment>); 3] {
 pub struct ChannelFigures {
     models: Option<[Carrier; 3]>,
     visible: bool,
+    track: Option<(f32, [Vec3<f32>; 3])>,
+    gait: [f32; 3],
 }
 
 impl ChannelFigures {
@@ -84,10 +86,27 @@ impl ChannelFigures {
 
     pub fn positions(joint: Joint) -> [Vec3<f32>; 3] {
         let mut feet = Self::landing();
+        // The two paved columns east of the gallery (346..=347) are
+        // outside the editable wall. Each animal keeps its own lane.
+        let come = [
+            joint.bank.siphon != Siphon::Empty
+                || (joint.exposed && joint.rinsed && joint.wash().vent > 0),
+            joint.exposed && !joint.rinsed && joint.mineral >= 2,
+            joint.bank.ridge || matches!(joint.bank.seal, Seal::Wet(_) | Seal::Drying),
+        ];
+        for (i, here) in come.into_iter().enumerate() {
+            if !here {
+                feet[i].x += [0.85, 0.45, 0.85][i];
+            }
+        }
         if joint.bank.ridge {
             feet[1] = orun::sill::ridge_target() + Vec3::unit_z() * 0.5;
         }
         feet
+    }
+
+    pub fn shadow_feet(&self, joint: Joint) -> [Vec3<f32>; 3] {
+        self.track.map_or_else(|| Self::positions(joint), |(_, feet)| feet)
     }
 
     pub fn visible(&self) -> impl Iterator<Item = &Carrier> {
@@ -96,9 +115,34 @@ impl ChannelFigures {
 
     pub fn update(&mut self, r: &mut Renderer, observation: Option<Joint>, time: f32) {
         self.visible = observation.is_some();
-        let Some(j) = observation else { return };
-        let angles = [0.42, -0.15, -0.36].map(|a| a - std::f32::consts::FRAC_PI_2);
-        self.pose_at(r, j, time, Self::positions(j), angles);
+        let Some(j) = observation else {
+            self.track = None;
+            self.gait = [0.; 3];
+            return;
+        };
+        let mut angles = [0.42, -0.15, -0.36].map(|a| a - std::f32::consts::FRAC_PI_2);
+        let mut feet = Self::positions(j);
+        self.gait = [0.; 3];
+        if let Some((then, last)) = self.track {
+            let dt = time - then;
+            if (0.0..0.5).contains(&dt) {
+                for i in 0..3 {
+                    // A raised or removed ridge changes the floor immediately.
+                    if feet[i].z != last[i].z {
+                        continue;
+                    }
+                    let dx = feet[i].x - last[i].x;
+                    if dx.abs() > 0.001 {
+                        let step = 1.25 * dt;
+                        feet[i].x = last[i].x + dx.clamp(-step, step);
+                        angles[i] = -dx.signum() * std::f32::consts::FRAC_PI_2;
+                        self.gait[i] = (time * 15. + i as f32).sin();
+                    }
+                }
+            }
+        }
+        self.track = Some((time, feet));
+        self.pose_at(r, j, time, feet, angles);
     }
 
     pub(crate) fn pose_at(
@@ -135,7 +179,8 @@ impl ChannelFigures {
             bones[0] = body;
             bones[1] = head;
             for (side, sign) in [-1., 1.].into_iter().enumerate() {
-                bones[2 + side] = root;
+                let step = sign * self.gait[i];
+                bones[2 + side] = root * tr(Vec3::new(0., step * 0.085, step.max(0.) * 0.07));
                 let reach = if i == 2 { stroke } else { 0. };
                 bones[4 + side] = body
                     * tr(Vec3::new(-sign * 0.18 * reach, 0.18 * reach, -0.09 * reach))
@@ -161,6 +206,22 @@ impl ChannelFigures {
         }
         models
     }
+}
+
+#[test]
+fn work_cues_bring_each_species_to_its_lane() {
+    let mut j = Joint { exposed: true, ..Joint::default() };
+    let rest = ChannelFigures::positions(j);
+    let work = ChannelFigures::landing();
+    assert!((0..3).all(|i| rest[i].x > work[i].x));
+    j.mineral = 2;
+    assert_eq!(ChannelFigures::positions(j), [rest[0], work[1], rest[2]]);
+    j.bank.ridge = true;
+    assert_eq!(ChannelFigures::positions(j)[2], work[2]);
+    j.bank.ridge = false;
+    j.rinsed = true;
+    j.flex = true;
+    assert_eq!(ChannelFigures::positions(j), [work[0], rest[1], rest[2]]);
 }
 
 #[test]
