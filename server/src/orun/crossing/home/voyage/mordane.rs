@@ -147,11 +147,31 @@ fn one_seam_per_contact_does_not_spend_the_first_delta_tide() -> Result<()> {
     for action in [Latch, Sample, Return] {
         assert!(call(&mut db, &mut s, at, action)?);
     }
+    // Disembark at the alternate shore during this contact, then take
+    // the remaining soil back to the vent on a fresh contact.
+    let at = beat(
+        &mut db,
+        4,
+        at + Duration::from_millis(voyage::INTERVAL as u64),
+        3,
+    )?;
+    for action in [
+        OpenMordane,
+        Pack(Kit::Pot),
+        Depart,
+        Chip,
+        Finish(Vent),
+        Return,
+    ] {
+        assert!(call(&mut db, &mut s, at, action)?);
+    }
+    assert_eq!(db.chart.tools.shock(db.pump.ms), 0);
+    beat(&mut db, 5, at + Duration::from_secs(1), 1)?;
     expose(&mut db, &mut s, a, 2)?;
-    db.close(4)?;
+    db.close(6)?;
     drop(db);
     let (mut db, _) = resume(&mut h)?;
-    assert!(db.chart.filter && db.chart.tools.collar);
+    assert!(db.chart.filter && db.chart.tools.collar && db.chart.tools.timing);
     db.close(2)?;
     Ok(())
 }
@@ -174,8 +194,10 @@ fn a_vent_commit_between_heartbeats_outlives_a_writer_loss() -> Result<()> {
     assert!(op(&mut db, &mut s, &[a], a, third, Finish(Vent))?);
     let mark = db.chart.strike.unwrap();
     drop(db);
-    h.db.execute("UPDATE wb_home SET lease_until=clock_timestamp()-interval '1 second' WHERE campaign=$1",
-        &[&h.profile.campaign])?;
+    h.db.execute(
+        "UPDATE wb_home SET lease_until=clock_timestamp()-interval '1 second' WHERE campaign=$1",
+        &[&h.profile.campaign],
+    )?;
     let (mut db, mut s) = resume(&mut h)?;
     assert_eq!(db.chart.strike, Some(mark));
     assert!(db.pump.ms >= mark.finish.unwrap().active_ms);
@@ -184,4 +206,51 @@ fn a_vent_commit_between_heartbeats_outlives_a_writer_loss() -> Result<()> {
     assert!(db.chart.tools.timing);
     db.close(2)?;
     Ok(())
+}
+
+#[test]
+#[ignore = "requires disposable ORUN_TEST_DATABASE"]
+fn a_protocol_36_crossing_keeps_the_salt_lesson_after_the_upgrade() -> Result<()> {
+    let mut h = Home::new()?;
+    let a = h.admin;
+    let (mut db, mut s, _) = stable::founder(&mut h)?;
+    let now = Instant::now();
+    for action in [Open, Pack(Kit::Pot)] {
+        assert!(op(&mut db, &mut s, &[a], a, now, action)?);
+    }
+    let at = now + Duration::from_secs(61);
+    db.heartbeat_at(true, 2, at)?;
+    for action in [Depart, Latch] {
+        assert!(op(&mut db, &mut s, &[a], a, at, action)?);
+    }
+    let mut chart = db.chart.clone();
+    db.close(3)?;
+    drop(db);
+    let trip = chart.passage.as_mut().unwrap();
+    trip.packages[1] = voyage::SALT;
+    h.db.execute(
+        "UPDATE orun_passages SET manifest=$2 WHERE campaign=$1 AND voyage=$3",
+        &[
+            &h.profile.campaign,
+            &serde_json::to_string(&trip)?,
+            &trip.id.to_string(),
+        ],
+    )?;
+    let mut saved = serde_json::to_value(chart)?;
+    for key in ["strike", "tools"] {
+        saved.as_object_mut().unwrap().remove(key);
+    }
+    h.db.execute("UPDATE orun_rooms SET chart=$2 WHERE campaign=$1", &[
+        &h.profile.campaign,
+        &saved.to_string(),
+    ])?;
+    let (mut db, mut s) = resume(&mut h)?;
+    let now = Instant::now();
+    assert_eq!(db.chart.at(Station::Salt.pos()), Some(Station::Salt));
+    for action in [Scrape(voyage::SaltUse::Study), Sample, Return] {
+        assert!(op(&mut db, &mut s, &[a], a, now, action)?);
+    }
+    assert!(db.chart.lesson.is_some() && db.chart.filter);
+    assert_eq!(db.chart.tools, Tools::default());
+    db.close(2)
 }

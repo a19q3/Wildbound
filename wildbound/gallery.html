@@ -29,6 +29,18 @@ button[aria-pressed=true]{background:#f2c17e;color:#15272b}
 footer{border-top:1px solid #517075;padding-top:14px}
 [hidden]{display:none}
 @media(max-width:920px){article{display:flex;flex-direction:column;gap:12px;padding:14px 0}aside{display:contents}figure{width:100%;order:3}h1{font-size:28px;margin:0}nav{order:2;display:flex;flex-wrap:wrap;margin:0;border:0;padding:0;gap:3px}button{padding:6px 8px;font-size:14px}p{order:4;margin-bottom:.3em}aside small{order:5}strong{display:none}main{padding:14px 0}}
+[data-field=voyage] nav small{grid-column:1/-1;color:#e7b979;letter-spacing:.14em;padding:7px 0}
+@media(min-width:921px){
+  [data-field=voyage] figure{position:sticky;top:16px}
+  [data-field=voyage] nav{grid-template-columns:1fr 1fr;margin-block:8px}
+  [data-field=voyage] button{font-size:14px;padding:6px}
+  [data-field=voyage] p{font-size:15px;margin-bottom:10px}
+}
+@media(max-width:920px){
+  [data-field=voyage] nav{order:5}
+  [data-field=voyage] nav small{width:100%;order:0}
+  [data-field=voyage] #tip{order:4}
+}
 </style>
 <main>
 <header>WILDBOUND <small>ORUN  /  D  ·  SPRING CUT</small></header>
@@ -86,6 +98,7 @@ if(crew){
 }
 const voyage=document.documentElement.dataset.field==='voyage'
 if(voyage){
+  document.querySelector('nav').before(document.getElementById('note'))
   document.title='Wildbound · Two crossings'
   document.querySelector('h1').textContent='Two crossings'
   document.querySelector('header small').textContent='PELAGOS  /  MORDANE  ·  VOYAGE LOG'
@@ -96,6 +109,7 @@ const views=voyage?[
   ['Three bells',null,'23-bells','','Whisperstone Caves','Take the copper tracks north. Listen for the hollow third beat under the pipes.'],
   ['Whistle','24-crust','25-seam','Dry crust','Living vein','Chip the dry face to reveal two paths. The first keeper to work either branch decides for the crew this contact.'],
   ['Rich ore','26-ore','27-cut','East gallery','After mining','Cut the amber seam to fit a collar on return. Uncovering the sill at Spring Cut adds two irritation instead of five.'],
+  ['Tempertoe','30-poised','31-tempertoe','Beat two','Beat three','083 Tempertoe lifts both hammer claws on the second beat. When both strike and the cooling rings flash, interact at the west vent.'],
   ['Cool the vent','28-heat','29-vent','After mining','Vent left open','Spare the ore and open the west vent on beat three. That same rhythm now lets the crew expose the sill without the initial shock.'],
   ['Landfall',null,'01-landing','','Pelagos ferry','From the coral sail, follow the walkway north to the orange post, then east to the yellow one. Open the gate alone or split up.'],
   ['Return',null,'02-ferry','','Blue ferry light','The blue light marks the return dock. If the direct crossing closes, wait 30 seconds for the ferry. Your outbound soil fare covers the return.'],
@@ -153,10 +167,15 @@ const views=voyage?[
   ['Backfill','02-passage','06-backfill','Passage clear','Stone restored','Leave the lower tunnel. Sneak, aim at a solid face beside the opening and interact to replace the stone. The server refuses while anyone remains below.']
 ]
 if(voyage && document.documentElement.dataset.inlet==='yes'){
-  views.splice(10,0,['Cold inlet','20-crust','21-clear','Night catch','After scraping','On Orun, an empty inlet retains salt from the night catch. With the spring still diverted, the host scrapes the crust to store one fresh measure. These views use a reopened room.'])
+  views.splice(views.findIndex(view=>view[2]==='19-clean')+1,0,['Cold inlet','20-crust','21-clear','Night catch','After scraping','On Orun, an empty inlet retains salt from the night catch. With the spring still diverted, the host scrapes the crust to store one fresh measure. These views use a reopened room.'])
 }
 const $=id=>document.getElementById(id)
 const buttons=views.map(([title],i)=>{
+  if(voyage && (title==='Kilnfield'||title==='Landfall')){
+    const heading=document.createElement('small')
+    heading.textContent=title==='Kilnfield'?'MORDANE':'PELAGOS  /  ORUN'
+    document.querySelector('nav').append(heading)
+  }
   const b=document.createElement('button')
   b.textContent=title
   b.onclick=()=>{show(i);if(voyage)location.hash=views[i][2]}

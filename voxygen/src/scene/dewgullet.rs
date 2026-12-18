@@ -29,6 +29,8 @@ mod mist;
 mod copperfin;
 mod shellscript;
 mod saltspoon;
+mod tempertoe;
+pub use tempertoe::{Tapping, Tempertoe};
 pub use saltspoon::Saltspoon;
 pub use shellscript::Shellscript;
 pub use copperfin::{Copperfin, Run as FishRun};

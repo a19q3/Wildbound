@@ -663,6 +663,7 @@ fn photograph_mordane() {
     let focus = (CALDERA + Vec2::new(0,16)).with_z(common::orun::SEA+2);
     let (east, vein) = (Vec3::new(12., -2., 2.1), Vec3::new(16.5,3.,1.9));
     let (west, vent) = (Vec3::new(-12., -2., 2.1), Vec3::new(-15.5,3.,1.9));
+    let (close, claws) = (Vec3::new(-14.1, -0.94, 1.06), Vec3::new(-15.5, 1.5, 0.83));
     let (centre, face) = (Vec3::new(2., -4., 2.6), Vec3::new(0.5,3.,2.5));
     capture(Path::new(&output), focus.xy().wpos_to_cpos(), focus.as_::<f32>(), &[
         ("22-caldera",0,false,Vec3::new(-9.,-35.,19.),Vec3::new(2.,-7.,4.),None),
@@ -673,6 +674,8 @@ fn photograph_mordane() {
         ("27-cut",2,false,east,vein,None),
         ("28-heat",2,false,west,vent,None),
         ("29-vent",3,false,west,vent,None),
+        ("30-poised",1,false,close,claws,None),
+        ("31-tempertoe",1,false,close,claws,None),
     ]);
 }
 
@@ -752,6 +755,7 @@ fn study(
     let mut fish = crate::scene::dewgullet::Copperfin::default();
     let mut shell = crate::scene::dewgullet::Shellscript::default();
     let mut salt = crate::scene::dewgullet::Saltspoon::default();
+    let mut tempertoe = crate::scene::dewgullet::Tempertoe::default();
     for (i, &(name, mask, diverted, eye, look, pulse)) in views.iter().enumerate() {
         let frame = animals.get(i);
         let basin = tanks.get(i);
@@ -875,6 +879,25 @@ fn study(
         let inlet = frame.filter(|f| matches!(name, "20-crust" | "21-clear")
             && f.animal.cistern.is_some()).map(|f| f.animal.crust);
         salt.update(r, jaw, inlet, pose_time);
+        use crate::scene::dewgullet::Tapping;
+        use common_net::msg::orun::voyage::furnace::{Face, Choice};
+        let face = match mask {
+            1 => Face::Split,
+            2 => Face::Cut(Choice::Mine),
+            3 => Face::Cut(Choice::Vent),
+            _ => Face::Crust,
+        };
+        let tapping = world::mordane::contains(key).then(|| {
+            Tapping::at(face, if name == "31-tempertoe" { 2130 } else { 1760 })
+        });
+        tempertoe.update(r, tapping);
+        if let Some(cue) = tapping {
+            shadows = 1;
+            r.update_consts(&mut data.shadows, &[Shadow::new(Tapping::rail(), 0.94)]);
+            let glow = cue.lights();
+            lights = glow.len();
+            r.update_consts(&mut data.lights, &glow);
+        }
         if jaw.is_some() {
             shadows = 1;
             r.update_consts(&mut data.shadows, &[Shadow::new(crate::scene::dewgullet::Saltspoon::perch(), 0.93)]);
@@ -908,13 +931,6 @@ fn study(
                 let k = key + Vec2::new(x, y);
                 let mut chunk = grid.remove(k).unwrap();
                 if world::mordane::contains(k) {
-                    use common_net::msg::orun::voyage::furnace::{Face, Choice};
-                    let face = match mask {
-                        1 => Face::Split,
-                        2 => Face::Cut(Choice::Mine),
-                        3 => Face::Cut(Choice::Vent),
-                        _ => Face::Crust,
-                    };
                     world::mordane::restore(k, Arc::make_mut(&mut chunk), face);
                 } else if world::pelagos::contains(k) {
                     use common_net::msg::orun::voyage::Walk;
@@ -1097,7 +1113,7 @@ fn study(
                 if let Some(animal) = animal.as_ref().or(portrait) {
                     animal.draw(&mut pass.draw_figures());
                 }
-                for member in colony.visible().chain(family.visible()).chain(builder.visible()).chain(channel.visible()).chain(pollinator.visible()).chain(guides.visible()).chain(fish.visible()).chain(shell.visible()).chain(salt.visible()) {
+                for member in colony.visible().chain(family.visible()).chain(builder.visible()).chain(channel.visible()).chain(pollinator.visible()).chain(guides.visible()).chain(fish.visible()).chain(shell.visible()).chain(salt.visible()).chain(tempertoe.visible()) {
                     member.draw(&mut pass.draw_figures());
                 }
                 pass.draw_skybox(&sky);

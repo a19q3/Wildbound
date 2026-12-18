@@ -132,7 +132,7 @@ REPORT
     ;;
  art)
     if [[ "${2:-}" == bake ]]; then
-      for model in dewgullet wedgeknuckle pleatwing seed_terrace veilmist channel copperfin shellscript mist; do
+      for model in dewgullet wedgeknuckle pleatwing seed_terrace veilmist channel copperfin shellscript saltspoon tempertoe mist; do
         python3 -B "wildbound/foundry/$model.py"
       done
     elif [[ -n "${2:-}" ]]; then
