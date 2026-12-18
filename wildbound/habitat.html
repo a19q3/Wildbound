@@ -1,0 +1,300 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Wildbound · 幼体迁徙图谱</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#183d38;--rule:#bdc3af;--paper:#f6f3e7;--red:#a54426;--soft:#50675e}
+body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.55 "Noto Sans CJK SC",sans-serif;font-variant-numeric:tabular-nums}
+main{width:min(1200px,93%);margin:24px auto 40px}
+header,nav,.bar,.keys,.stats,.line,.legend,.readout{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,.bar,.line,.legend,.readout{justify-content:space-between}
+header{border-bottom:2px solid;padding-bottom:17px}
+.brand,small,.readout,footer{font:12px/1.55 ui-monospace,monospace;color:var(--soft)}
+.brand{letter-spacing:2.3px;font-weight:bold}
+h1,h2,b,.number{font-family:"Noto Serif CJK SC",serif}
+h1,h2,p{margin:0}
+h1{font-size:clamp(26px,3vw,36px);letter-spacing:.08em;line-height:1.4}
+h2{font-size:23px}
+button{border:1px solid transparent;color:inherit;background:transparent;font:inherit;padding:7px 12px;cursor:pointer}
+button:hover{background:#e5e5d5}
+button:focus-visible{outline:3px solid var(--red);outline-offset:3px}
+button[aria-pressed=true]{color:#fffdf4;background:var(--ink)}
+nav{gap:3px}
+nav button{border-color:var(--rule)}
+nav button span{opacity:.72;margin-right:8px;font:italic 17px Georgia}
+.bar{margin:15px 0 11px;font-size:13px}
+.bar button{padding:4px 10px}
+.keys{gap:4px}
+section{display:grid;grid-template-columns:1.65fr minmax(365px,1fr);gap:30px;align-items:start}
+figure{margin:0;min-width:0}
+canvas{display:block;width:100%;background:#204d50;aspect-ratio:1.32;touch-action:pan-y}
+.legend{font-size:12px;border-bottom:1px solid var(--rule);padding:11px 0}
+.legend i{display:inline-block;vertical-align:middle;margin-right:6px;background:var(--c);width:11px;height:11px;border-radius:50%}
+.readout{margin:8px 0;min-height:22px;gap:4px}
+.stats{align-items:flex-start;display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.stats div{border-top:1px solid var(--rule);padding-top:6px}
+.stats b{display:block;font:bold 28px Georgia}
+#chapter{margin-top:19px;border-top:2px solid;padding-top:12px}
+#chapter small,.note{color:var(--red)}
+#detail{margin:6px 0 13px;min-height:48px;font-size:14px}
+#where{display:grid;grid-template-columns:repeat(3,1fr);padding:10px 0;border-block:1px solid var(--rule);background:#ecebdd;text-align:center}
+#where>div+div{border-left:1px dotted var(--rule)}
+.dots{display:flex;gap:3px;justify-content:center;min-height:19px;margin-top:6px}
+.dots i{font:12px/18px ui-monospace,monospace;border-radius:100%;background:var(--ink);color:white;width:18px}
+.dots.empty:before{content:"–";line-height:18px;color:var(--soft)}
+#where>div:nth-child(2) i{background:var(--red)}
+table{border-collapse:collapse;width:100%;font-size:13px;margin:13px 0}
+th,td{text-align:right;padding:5px 2px;border-bottom:1px solid var(--rule)}
+th{font-weight:500;color:var(--soft)}
+tr>:first-child{text-align:left}
+td:first-child b{display:inline-block;width:26px;color:var(--red)}
+#budget,#length{font-size:13px;line-height:1.9}
+#timeline{display:grid;grid-template-columns:repeat(9,1fr);gap:3px;border-top:2px solid;margin-top:14px;padding-top:11px}
+#timeline button{font-size:14px;line-height:1.65}
+#timeline span{display:block;font:italic 20px Georgia}
+footer{border-top:1px solid var(--rule);margin-top:14px;padding:11px 0}
+[hidden]{display:none!important}
+@media(max-width:900px){
+section{grid-template-columns:1fr;gap:8px}
+main{max-width:690px}
+header{gap:16px}
+#timeline{grid-template-columns:repeat(3,1fr)}
+#timeline button{border-color:var(--rule)}
+#timeline span{display:inline;margin-right:7px;font-size:16px}
+}
+@media(max-width:530px){
+main{margin-top:14px}
+button,nav button{font-size:13px;padding:6px 8px}
+#timeline button{font-size:13px;padding:5px 2px}
+.legend{gap:4px;font-size:11px}
+.dots i{width:15px;line-height:15px;font-size:11px}
+.dots{gap:2px;min-height:15px}
+h2{font-size:20px}
+}
+</style>
+<main>
+<header>
+<div><div class="brand">WILDBOUND &nbsp; / &nbsp; FIELD ATLAS &nbsp; 01</div><h1>幼体迁徙图谱</h1></div>
+<nav aria-label="切换样本"></nav>
+</header>
+<div class="bar">
+<div id="origin"></div>
+<div class="keys">
+<button id="all">全境</button><button id="local">泉岸近景</button><button id="basin">流域着色</button>
+</div>
+</div>
+<section>
+<figure>
+<canvas width="1452" height="1100" aria-label="地形、泉岸和可通行路线。上方为北。"></canvas>
+<figcaption class="legend">
+<span><i style="--c:#526d3d"></i>林地</span><span><i style="--c:#4bbfcb"></i>淡水</span>
+<span><i style="--c:#fffbe2;border:1px solid #173c37"></i>可栖泉岸</span>
+<span><i style="--c:#ecad39"></i>本群通道</span><span>✕ 封闭</span>
+</figcaption>
+<div class="readout" id="read"></div>
+</figure>
+<aside>
+<div class="stats" id="stats"></div>
+<div id="chapter">
+<div class="line"><h2 id="title"></h2><small id="beat"></small></div>
+<p id="detail" aria-live="polite"></p>
+<div id="flight">
+<div id="where"></div>
+<table><thead><tr><th>泉岸 / 接缝</th><th>供水</th><th>食物</th><th>隐蔽</th><th>容量</th></tr></thead><tbody></tbody></table>
+<div id="length"></div><div id="budget"></div>
+</div>
+</div>
+</aside>
+</section>
+<div id="timeline" role="group" aria-label="迁徙记录"></div>
+<footer>地表采样间距 32 米 · 每条通道最多 21 步 · 个体编号在本次观测内固定。每份水供两只，容量取供水可支持的只数、食物和隐蔽位三者的最小值。雨量按单次降水计算。仅用于离线研究。</footer>
+</main>
+<script>
+'use strict';
+const {samples,seed,width:N,stride} = /*SURVEY*/;
+const el = id => document.getElementById(id);
+const canvas = document.querySelector('canvas'), ctx = canvas.getContext('2d');
+const src = document.createElement('canvas');
+const margin = Math.ceil(N*(canvas.width/canvas.height-1)/2);
+src.width = N+2*margin;
+src.height = N;
+const stages = ['基线','出发','封路','重开','迁入','等待','回程','先抵','归群'];
+const titles = ['两岸都有水','首批离开原岸','抵达时封路','首批抵达对岸','六只全部迁入','等待回迁','首批踏上归途','两只先回到原岸','六只全部归来'];
+const notes = [
+ '观察两处各能容纳六只的泉岸。下方按活动时钟记录每次变化，数字对应同一批个体。',
+ '原岸所在的接缝停止取水。缺水持续九拍后，两只向对岸出发。',
+ '对岸入口封闭。读档后，两只仍在途中，继续保留原来的目的地。',
+ '对岸入口恢复通行，原来的两只完成迁移。',
+ '原岸依旧缺水，余下四只分批抵达。每批最多两只。',
+ '原岸供水恢复，对岸停止取水。缺水十七拍，尚未达到回迁要求。',
+ '对岸连续缺水十八拍，首批两只开始回迁。',
+ '首批个体回到原岸。其余四只继续分批返回。',
+ '原来的六只都在原岸，途中没有滞留个体。'
+];
+const fmt = n=>n.toLocaleString('zh-CN');
+const press = (b,on)=>b.setAttribute('aria-pressed',String(on));
+const xy = i=>[i%N,N-1-Math.floor(i/N)];
+let k=0, stage=0, local=false, basin=false, s, frame, pair, view;
+
+function relief() {
+  const g=src.getContext('2d'), img=g.createImageData(src.width,N);
+  const tint=(a,b,t)=>a.map((c,i)=>c+(b[i]-c)*Math.min(1,Math.max(0,t)));
+  const water=new Set(s.water);
+  for(let y=0;y<N;y++)for(let x=-margin;x<N+margin;x++){
+    const i=(N-y-1)*N+x;
+    const sampled=x>=0&&x<N, h=s.heights[i],m=sampled?s.mouths[i]:-1;
+    let rgb;
+    if(m<0){
+      rgb=tint([26,72,83],[61,132,134],.5+.2*Math.sin(x*.04+y*.02)+.22*Math.sin(y*.06-x*.014));
+      if(sampled&&[i-1,i+1,i-N,i+N].some(j=>s.mouths[j]>=0))rgb=[110,181,169];
+    } else if(water.has(i)) rgb=[85,195,203];
+    else {
+      const shade=Math.max(-50,Math.min(49,((s.heights[i+1]??h)-(s.heights[i-1]??h)
+             +(s.heights[i-N]??h)-(s.heights[i+N]??h))*1.35));
+      rgb=tint([198,196,130],[65,111,76],s.canopy[i]/192);
+      rgb=tint(rgb,[194,164,122],(h-80)/130);
+      rgb=tint(rgb,[249,239,205],(h-190)/120);
+      if(basin){
+        const id=pair.findIndex(p=>p.basin===m);
+        const color=id>=0 ? [[246,172,71],[165,162,244]][id] :
+          [0,2,4].map(t=>149+56*Math.cos(m*2.4+t));
+        rgb=tint(rgb,color,id>=0 ? .93 : .65);
+      }
+      rgb=rgb.map(c=>c+shade);
+    }
+    img.data.set([...rgb,255],4*(x+margin+y*src.width));
+  }
+  g.putImageData(img,0,0);
+}
+function draw(){
+  relief();
+  const w=canvas.width,h=canvas.height;
+  let scale=h/N, cx=N/2,cy=N/2;
+  if(local&&frame){
+    const bounds=s.frames.flatMap(f=>f.path||[]).map(xy);
+    const limits=j=>[Math.min(...bounds.map(p=>p[j])), Math.max(...bounds.map(p=>p[j]))];
+    const [l,r]=limits(0),[t,b]=limits(1);
+    scale=Math.min(w/(r-l+15),h/(b-t+13));cx=(l+r+1)/2;cy=(t+b+1)/2;
+  }
+  const x=w/2-cx*scale,y=h/2-cy*scale;
+  view={x,y,scale};
+  const pos=i=>xy(i).map((p,j)=>(p+.5)*scale+(j?y:x));
+  ctx.fillStyle='#235762';ctx.fillRect(0,0,w,h);
+  ctx.imageSmoothingEnabled=!local;
+  ctx.drawImage(src,x-margin*scale,y,src.width*scale,N*scale);
+  ctx.lineJoin=ctx.lineCap='round';
+  function path(points,ink,width) {
+    ctx.beginPath();
+    points.forEach((i,j)=>j?ctx.lineTo(...pos(i)):ctx.moveTo(...pos(i)));
+    ctx.strokeStyle=ink;ctx.lineWidth=width;ctx.stroke();
+  }
+  function dot(i,r,bg,edge,weight) {
+    ctx.beginPath();ctx.arc(...pos(i),r,0,2*Math.PI);
+    ctx.fillStyle=bg;ctx.fill();ctx.strokeStyle=edge;ctx.lineWidth=weight;ctx.stroke();
+  }
+  for(const p of s.routes)path(p,'rgba(28,55,47,.45)',local?4:1.4);
+  const available=new Set(s.available[stage]||s.banks.filter(b=>b.capacity).map(b=>b.site.spring));
+  for(const {site} of s.banks)
+    if(available.has(site.spring)) dot(site.bank,local?8:3.7,'#fff8d9','#183a38',local?3:1.6);
+  if(frame){
+    const p=frame.path||s.frames[0].path;
+    if(!frame.path)ctx.setLineDash([14,14]);
+    path(p,'#3b3725',local?16:9);
+    path(p,frame.path?'#ffbf44':'#ffefcc',local?9:5);
+    ctx.setLineDash([]);
+    if(!local)dot(p[p.length>>1],84,'#ffffff0c','#fff6ca',2.5);
+    pair.forEach(({bank},j)=>{
+      const [a,b]=pos(bank), r=local?29:22;
+      dot(bank,r,frame.capacity[j]?'#183d38':'#9e3f29','#fff4cc',4);
+      ctx.textAlign='center';ctx.font='bold '+(r+5)+'px Georgia';ctx.fillStyle='#fff7da';
+      ctx.fillText(j?'B':'A',a,b+r*.36);
+    });
+    const cut=frame.conditions.cut;
+    if(cut!=null){
+      const [a,b]=pos(cut),d=local?21:17;
+      for(const j of [1,-1]){
+        ctx.beginPath();ctx.moveTo(a-d,b-j*d);ctx.lineTo(a+d,b+j*d);
+        ctx.strokeStyle='#fff4d4';ctx.lineWidth=13;ctx.stroke();
+        ctx.strokeStyle='#aa351e';ctx.lineWidth=7;ctx.stroke();
+      }
+    }
+  }
+  ctx.fillStyle='#123c39df';ctx.fillRect(22,h-86,304,64);
+  const meters=local?100:1000;
+  ctx.fillStyle='#fff8d9';ctx.fillRect(43,h-54,meters*scale/stride,4);
+  ctx.textAlign='right';ctx.font='24px monospace';
+  ctx.fillText(local?'100 m':'1 km',300,h-45);
+  ctx.fillStyle='#123c39df';ctx.beginPath();ctx.arc(w-71,74,49,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle='#fff7da';ctx.textAlign='center';ctx.font='bold 24px Georgia';
+  ctx.fillText('N',w-71,59);ctx.beginPath();
+  ctx.moveTo(w-71,66);ctx.lineTo(w-55,104);ctx.lineTo(w-71,95);ctx.lineTo(w-87,104);ctx.fill();
+}
+function report(){
+  const available=s.available[stage]||s.banks.filter(b=>b.capacity).map(b=>b.site.spring);
+  el('stats').innerHTML=[[s.banks.length,'候选泉岸'],[available.length,'当前可栖'],[s.routes.length,'地形通道']]
+    .map(([n,t])=>'<div><b>'+fmt(n)+'</b><small>'+t+'</small></div>').join('');
+  el('flight').hidden=el('timeline').hidden=!frame;
+  if(!frame){
+    el('title').textContent='缺少独立避难地';
+    el('detail').textContent='没有一对相连且接缝不同的泉岸都能供养六只。本次只记录地貌与资源。';
+    el('beat').textContent=el('read').textContent='';
+    return;
+  }
+  const c=frame.colony, f=c.flight;
+  el('title').textContent=titles[stage];
+  el('beat').textContent='第 '+c.beat+' 拍 / 102';
+  el('detail').textContent=notes[stage]+(stage===3&&frame.conditions.cut!==null?' 原通道内有一格封闭，改走另一条路。':'');
+  el('where').innerHTML=[c.residents[0],f?.slots||0,c.residents[1]].map((mask,j)=>{
+    const ids=Array.from({length:6},(_,i)=>mask&(1<<i)?'<i>'+(i+1)+'</i>':'').join('');
+    const name=['A 原岸',f?'前往 '+(f.destination?'B':'A'):'途中','B 对岸'][j];
+    return '<div><small>'+name+'</small><div class="dots'+(mask?'':' empty')+'">'+ids+'</div></div>';
+  }).join('');
+  document.querySelector('tbody').innerHTML=pair.map((p,j)=>{
+    const stock=frame.supply[j];
+    return '<tr><td><b>'+('AB'[j])+'</b>'+p.seam+'</td>'+
+      [stock.wet,stock.forage,stock.shelter,frame.capacity[j]+' 只'].map(v=>'<td>'+v+'</td>').join('')+'</tr>';
+  }).join('');
+  el('length').textContent=frame.path?'当前通道　'+(frame.path.length-1)*stride+' 米 · '+(frame.path.length-1)+' 步':'当前通道　对岸封闭，原地等待';
+  el('budget').textContent='降水 '+fmt(frame.rain)+' = 取水 '+fmt(frame.drawn)+' + 入海 '+fmt(frame.sea);
+  el('read').textContent='A / B 泉源　'+s.pair.join(' · ')+'　流域　'+pair.map(p=>p.basin).join(' · ');
+}
+
+function render(){
+  s=samples[k];
+  frame=s.frames[stage];
+  pair=s.pair?.map(i=>s.banks.find(b=>b.site.spring===i).site)||[];
+  if(!frame)local=false;
+  el('local').disabled=!frame;
+  const label=k<2?'Orun × Iria　幼体 #'+s.body.birth:'独立对照';
+  el('origin').textContent=label+'　/　'+s.body.body.shell.ribs+' 肋　/　种子组 '+seed;
+  press(el('local'),local);press(el('all'),!local);press(el('basin'),basin);
+  document.querySelectorAll('nav button').forEach((b,i)=>press(b,i===k));
+  document.querySelectorAll('#timeline button').forEach((b,i)=>press(b,i===stage));
+  report();draw();
+}
+function button(root,html,click){
+  const b=document.createElement('button');b.innerHTML=html;b.onclick=click;root.append(b);
+}
+samples.forEach((body,i)=>button(document.querySelector('nav'),'<span>'+'ABC'[i]+'</span>'+
+  (i<2?'同胞 '+(i+1):'独立对照'),()=>{k=i;stage=body.frames.length?stage:0;render()}));
+const preview=samples.find(b=>b.frames.length);
+if(preview)stages.forEach((t,i)=>button(el('timeline'),'<span>'+preview.frames[i].colony.beat+'</span>'+t,
+  ()=>{stage=i;local=true;render()}));
+el('all').onclick=()=>{local=false;render()};
+el('local').onclick=()=>{local=true;render()};
+el('basin').onclick=()=>{basin=!basin;render()};
+canvas.onpointermove=e=>{
+  const r=canvas.getBoundingClientRect();
+  const x=Math.floor(((e.clientX-r.left)*canvas.width/r.width-view.x)/view.scale);
+  const y=N-1-Math.floor(((e.clientY-r.top)*canvas.height/r.height-view.y)/view.scale);
+  if(x<0||y<0||x>=N||y>=N)return;
+  const i=x+y*N;
+  el('read').textContent='('+x+', '+y+')　'+(s.mouths[i]<0?'海洋':
+    '高程 '+s.heights[i]+' m　流域 '+s.mouths[i]+'　林冠 '+Math.round(s.canopy[i]*100/255)+'%');
+};
+canvas.onpointerleave=()=>report();
+render();
+</script>
+</html>

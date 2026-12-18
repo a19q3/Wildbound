@@ -1,6 +1,7 @@
 //! Route one integer rain budget through WorldSim's native downhill graph.
 //! The cell that crosses a 16-chunk district boundary owns the sole transfer.
 //! Receivers read that same transfer, including after a storage change.
+pub mod habitat;
 use super::super::WorldSim;
 use common::terrain::CoordinateConversions;
 use serde::{Deserialize, Serialize};
@@ -55,8 +56,18 @@ pub struct Drainage {
     height_cm: Vec<i32>,
     downstream: Vec<Option<usize>>,
     flow: Vec<u64>,
+    order: Vec<usize>,
     rain: u64,
     hash: [u8; 32],
+}
+
+impl Dam {
+    fn discharge(&self, input: u64, open: bool) -> (u64, u64, u64) {
+        let available = self.stored + input;
+        let release = if open { available } else { 0 };
+        let after = self.capacity.min(available - release);
+        (release, available - release - after, after)
+    }
 }
 
 impl Drainage {
@@ -131,9 +142,9 @@ impl Drainage {
             .collect::<VecDeque<_>>();
         let rain = flow.iter().sum();
         let mut sea = 0;
-        let mut visited = 0;
+        let mut order = Vec::with_capacity(flow.len());
         while let Some(i) = heads.pop_front() {
-            visited += 1;
+            order.push(i);
             if let Some(j) = downstream[i] {
                 flow[j] += flow[i];
                 parents[j] -= 1;
@@ -144,7 +155,7 @@ impl Drainage {
                 sea += flow[i];
             }
         }
-        if visited != flow.len() || rain != sea {
+        if order.len() != flow.len() || rain != sea {
             return Err(invalid("cyclic or unbalanced drainage"));
         }
         Ok(Self {
@@ -152,6 +163,7 @@ impl Drainage {
             height_cm,
             downstream,
             flow,
+            order,
             rain,
             hash: digest.finalize().into(),
         })
@@ -226,10 +238,7 @@ impl Drainage {
             .ok_or_else(|| invalid("pulse overflow"))?;
         let input = self.flow[dam.outlet];
         let before = dam.stored;
-        let available = before + input;
-        let release = if open { available } else { 0 };
-        let after = dam.capacity.min(available - release);
-        let spill = available - release - after;
+        let (release, spill, after) = dam.discharge(input, open);
         let mut changes = Vec::new();
         if before != after {
             for mut edge in self.transfers_from(dam.outlet) {

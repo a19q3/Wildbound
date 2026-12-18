@@ -151,13 +151,17 @@ impl Body {
             && shell.ribs.fract() == 0.
     }
 
-    fn section(self, p: Vec2<f64>) -> (f64, f64, f64) {
+    fn plate(self, p: Vec2<f64>) -> (f64, f64, f64) {
         let along = p.y / self.spine.length;
         let x = p.x - self.spine.bend * (along * 3.).sin();
         let flank = x / self.shell.width;
-        let joint = ((along - 0.15 * flank * flank + 0.11 * x) * self.shell.ribs * 0.5 + 0.5)
-            .rem_euclid(1.);
-        (along, flank, joint)
+        let phase = (along - 0.15 * flank * flank + 0.11 * x) * self.shell.ribs * 0.5 + 0.5;
+        (along, flank, phase)
+    }
+
+    fn section(self, p: Vec2<f64>) -> (f64, f64, f64) {
+        let (along, flank, phase) = self.plate(p);
+        (along, flank, phase.rem_euclid(1.))
     }
 }
 
@@ -214,6 +218,12 @@ impl Specimen {
         let (_, flank, _) = self.body().section(folded(key, terrain));
         let backbone = (-12. * flank * flank).exp();
         shell.strength + (1. - shell.strength) * backbone * (spine.uplift / UPLIFT_SCALE)
+    }
+
+    /// Index of the nearest joint, counted from the ancestral midline.
+    /// The same unwrapped phase also feeds the continuous relief field.
+    pub(super) fn joint(self, key: Vec2<i32>) -> i16 {
+        self.body().plate(folded(key, self.seeds().terrain)).2.round() as i16
     }
 
     /// Fracture response on the same warped plate boundaries used by relief.

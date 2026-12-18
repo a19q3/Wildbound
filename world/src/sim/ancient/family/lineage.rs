@@ -323,7 +323,7 @@ mod tests {
         assert_ne!(control.shell.ribs, child.body().shell.ribs);
         control.shell.ribs = child.body().shell.ribs;
         assert_eq!(control, child.body());
-        let (changed, _) = revised.plan().fresh(&pool, &root.join("variant")).unwrap();
+        let (changed, changed_hash) = revised.plan().fresh(&pool, &root.join("variant")).unwrap();
         let bytes = fs::read(dir.join("body.json")).unwrap();
         let (frozen, relief) = revised.reopen(&bytes).unwrap();
         assert_eq!((frozen, relief), (child, pin));
@@ -377,6 +377,56 @@ mod tests {
             new.len()
         );
         assert!(habitat > 0 && passage > 0);
+
+        use crate::sim::ancient::drainage::habitat::{Habitat, xy};
+        let birth = Habitat::build(child, pin, &original).unwrap();
+        let data = birth.archive().unwrap();
+        let saved = Habitat::reopen(frozen, relief, &data).unwrap();
+        let variant = Habitat::build(revised, changed_hash, &changed).unwrap();
+        // Same lineage and seed. Reject a new anatomy bound to the old survey.
+        assert!(Habitat::reopen(revised, pin, &data).is_err());
+        assert_eq!(birth.patches(), saved.patches());
+        assert_eq!(birth.corridors(), saved.corridors());
+        for sim in [&again, &cached] {
+            assert_eq!(birth.digest(), Habitat::build(frozen, pin, sim).unwrap().digest());
+        }
+        let here = |i| xy(i).map(|n| n / DISTRICT) == [6, 8];
+        let region = |h: &Habitat| h.pulse(None, None).unwrap().stock.into_iter()
+            .filter(|(key, _)| here(key.0)).collect::<Vec<_>>();
+        assert_ne!(region(&birth), region(&variant));
+        assert_eq!(region(&birth), region(&saved));
+        let broken = |from: &Habitat, to: &Habitat| from.corridors().values().filter(|edge| {
+            edge.path.windows(2).any(|w| (here(w[0]) || here(w[1])) && !to.step(w[0], w[1]))
+        }).count();
+        let (lost, gained) = (broken(&birth, &variant), broken(&variant, &birth));
+        // Compare all opposite-edge pairs whose ends stay dry in both
+        // worlds. A relocated spring alone cannot change this measurement.
+        let cell = |x, y| ((8 * DISTRICT + y) * SIDE as usize + 6 * DISTRICT + x) as u16;
+        let (mut pairs, mut closed, mut opened, mut shifted) = (0, 0, 0, 0);
+        for i in 0..DISTRICT {
+            for j in 0..DISTRICT {
+                for (a, b) in [(cell(0, i), cell(DISTRICT - 1, j)), (cell(i, 0), cell(j, DISTRICT - 1))] {
+                    if [a, b].iter().any(|&p| !birth.dry(p) || !variant.dry(p)) {
+                        continue;
+                    }
+                    pairs += 1;
+                    let path = birth.crossing(a, b, None);
+                    let changed = variant.crossing(a, b, None);
+                    assert_eq!(path, saved.crossing(a, b, None));
+                    match (path, changed) {
+                        (Some(_), None) => closed += 1,
+                        (None, Some(_)) => opened += 1,
+                        (Some(p), Some(q)) if p != q => shifted += 1,
+                        _ => {},
+                    }
+                }
+            }
+        }
+        println!("District (6,8) corridors lost={lost} gained={gained}, springs {} -> {}, \
+            fixed pairs={pairs} closed={closed} opened={opened} rerouted={shifted}",
+            region(&birth).len(), region(&variant).len());
+        assert!(pairs > 0 && closed + opened > 0);
+
         assert!(a.cross(b, 43).unwrap().reopen(&bytes).is_err());
         for field in ["identity", "binding", "relief"] {
             let mut v: serde_json::Value = serde_json::from_slice(&json).unwrap();

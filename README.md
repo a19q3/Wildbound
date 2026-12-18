@@ -81,7 +81,7 @@ For independently seeded offspring, `Specimen::cross` takes the spine donor, she
 
 New watershed records freeze the child's anatomy and moisture at birth. The record binds those values to the ordered parents, four seeds, generator and drainage versions and relief checksum. Opening a study verifies the expected family and birth number before using the saved traits. Old records still require an exact match to the earlier writer. Neither path imports dam state from a parent or changes the live Orun terrain version.
 
-Run `cargo test --locked -p wildbound-world --lib saved_child_outlives_a_parent_template_change -- --nocapture` for a controlled change to the shell donor’s rib count. It compares district (6, 8) outlets, biomes and water or cliff flags. It also regenerates and reloads all 65,536 cells of the original offspring. Those flags describe terrain. The movement exercise runs on the live Orun profile.
+Run `cargo test --locked -p wildbound-world --lib saved_child_outlives_a_parent_template_change -- --nocapture` for a controlled change to the shell donor’s rib count. It compares district (6, 8) outlets, biomes and water or cliff flags. It also regenerates and reloads all 65,536 cells of the original offspring. The same test compares spring supplies and walks opposite edges of that district between endpoints that stay dry in both versions. These paths use 32 m samples. The player movement exercise still runs on the live Orun profile.
 
 ### Trace a watershed
 
@@ -90,6 +90,16 @@ Run `./wildbound/play watershed 0` and open `target/orun-evidence/watershed/v1-0
 Each map uses the same elevation scale and 256 × 256 native simulation cells. The spring shortlist ranks humid, permeable seams with downhill flow. These sites are hypotheses. A separate integer runoff model routes one humidity-based rain pulse along the native drainage graph. A single source cell owns each crossing of a 16 × 16 chunk district boundary. Select a body and compare retention, overflow, release and normal flow at its selected gate.
 
 The example saves each dam after the first pulse. It reopens the relief and compares the remaining pulses with uninterrupted operation. Running the same seed again checks the stored body, relief, outlet records, dam and page. To keep old studies while changing the generator or page template, choose another directory with `ORUN_WATERSHED_DIR`. This experiment does not change the playable Orun water supply or any progression saves.
+
+### Follow a juvenile colony
+
+Run `./wildbound/play habitat 0` and open `target/orun-evidence/habitat/v1-0/index.html`. The Chinese atlas compares siblings A and B with unrelated C. The same seed group as the blind watershed study has the same births. Finish guessing before opening this atlas. Use group 21 to include birth 42. Choose a body, switch between the whole island and the banks, then select a time to follow the numbered individuals. The basin overlay identifies each catchment by its final land cell before the sea.
+
+* A joint follows the warped rib field. The survey picks at most one spring per eight-by-eight tile with downhill flow and a dry bank. Each withdrawal removes water before the next downstream spring. Closing a joint lets that water continue downstream. A dam can hold the remaining water across pulses.
+* Each reachable parcel within ten steps supplies food and cover to one bank. Ties favour the lower spring ID. Meeting territories define a corridor by its ordered spring pair. A blocked crossing admits a detour within 21 cardinal steps, avoiding cliffs, open water and height changes over 12 m per step. This measures regional connectivity. It does not predict an individual voxel climb.
+* The study chooses two connected banks on separate joints that can each feed and shelter six. When no pair qualifies, the page shows the survey alone. A dry home bank triggers a move after nine active beats. The opposite bank needs eighteen beats of shortage for a return. The example closes the destination at beat 12, reloads the pending group and compares each interval with single-beat RTSim updates through beat 102.
+
+Each body directory holds `body.json`, `relief.bin`, integer survey inputs in `habitat.bin` and a separate `passage.json` checkpoint. Repeating the command verifies them before refreshing the page. Set `ORUN_HABITAT_DIR` for a separate series. No campaign workers, injuries, structures or inventory pass to the offspring. These are offline population experiments. The seven live sites and saves are unchanged.
 
 ### Dig through Spring Cut
 
