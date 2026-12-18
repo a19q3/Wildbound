@@ -49,6 +49,7 @@ pub enum MusicChannelTag {
     TitleMusic,
     Exploration,
     Combat,
+    Score,
 }
 
 /// A MusicChannel is designed to play music which

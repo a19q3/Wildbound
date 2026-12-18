@@ -43,6 +43,8 @@
 //!   tracks
 //! - If you are not the author of the track, ensure that the song's licensing
 //!   permits usage of the track for non-commercial use
+mod orun;
+
 use crate::audio::{AudioFrontend, MusicChannelTag};
 use client::Client;
 use common::{
@@ -146,6 +148,7 @@ enum DayPeriod {
 
 /// Provides methods to control music playback
 pub struct MusicMgr {
+    score: orun::Score,
     /// Collection of all the tracks
     soundtrack: SoundtrackCollection<SoundtrackItem>,
     /// Instant at which the current track began playing
@@ -210,6 +213,7 @@ fn time_f64(clock_time: ClockTime) -> f64 { clock_time.ticks as f64 + clock_time
 impl MusicMgr {
     pub fn new(calendar: &Calendar) -> Self {
         Self {
+            score: orun::Score::default(),
             soundtrack: Self::load_soundtrack_items(calendar),
             began_playing: None,
             song_end: None,
@@ -234,7 +238,10 @@ impl MusicMgr {
         use common::comp::{Group, Health, Pos, group::ENEMY};
         use specs::{Join, WorldExt};
 
-        if !audio.music_enabled() || audio.get_clock().is_none() || audio.get_clock_time().is_none()
+        if self.score.reading()
+            || !audio.music_enabled()
+            || audio.get_clock().is_none()
+            || audio.get_clock_time().is_none()
         {
             return;
         }
@@ -310,6 +317,13 @@ impl MusicMgr {
         let current_site = client.current_site();
         let site_changed = current_site != self.last_site;
         self.last_site = current_site;
+
+        if activity_state == MusicActivity::Explore
+            && !healths.get(player).is_some_and(|h| h.is_dead)
+            && self.approach_overlook(audio, client)
+        {
+            return;
+        }
 
         // On site transition override the music state to Transition(Explore, Explore)
         // so the interrupt path triggers an immediate crossfade to a
@@ -696,6 +710,7 @@ impl MusicMgr {
     pub fn current_artist(&self) -> String { self.current_artist.clone() }
 
     pub fn reset_track(&mut self, audio: &mut AudioFrontend) {
+        self.score = orun::Score::default();
         self.current_artist = String::from("None");
         self.current_track = String::from("None");
         self.gap_length = 1.0;

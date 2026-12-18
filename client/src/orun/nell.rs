@@ -2,6 +2,10 @@
 //! grants a companion or makes an interaction depend on reading a page.
 pub mod rinse;
 pub mod vane;
+
+/// The title and its musical answer share the last page’s playback clock.
+pub const TITLE_AT: f32 = 7.55;
+
 use super::{
     Client, Uuid, Vec3,
     field::{Page, Sign},

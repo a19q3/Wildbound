@@ -1,6 +1,6 @@
 //! A loose maintenance slip. The keeper can ignore it or come back to it.
 use super::{Event, FieldView, INK, JADE, LEAF, PAPER, RUST, bearing_within};
-use client::orun::nell::{Card, Pencil, STOPS, rinse::Print};
+use client::orun::nell::{Card, Pencil, STOPS, TITLE_AT, rinse::Print};
 use common::uuid::Uuid;
 use conrod_core::{
     Borderable, Color, Colorable, Labelable, Positionable, Sizeable, UiCell, Widget,
@@ -428,7 +428,7 @@ impl Answer {
                 (t * 2.).min((4.9 - t) * 2.),
                 23,
             )
-        } else if t < 7.55 {
+        } else if t < TITLE_AT {
             if self.count < 4 {
                 return;
             }
@@ -436,7 +436,7 @@ impl Answer {
         } else {
             (
                 "W I L D B O U N D".into(),
-                ((t - 7.55) * 1.6).min(11.7 - t),
+                ((t - TITLE_AT) * 1.6).min(11.7 - t),
                 43,
             )
         };
@@ -467,7 +467,7 @@ fn fourth_knock_precedes_title_even_after_a_stall() {
         }
         if let Some(n) = scene.cue {
             beats.push(n);
-            assert!(scene.elapsed.unwrap() < 7.55);
+            assert!(scene.elapsed.unwrap() < TITLE_AT);
         }
     }
     assert_eq!(beats, [1, 2, 3, 4]);

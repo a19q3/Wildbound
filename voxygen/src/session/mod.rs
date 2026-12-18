@@ -1818,7 +1818,9 @@ impl PlayState for SessionState {
 
             let mut has_repaired = false;
             let reply = self.hud.nell_playback();
-            self.scene.answer_across_inlet(reply.map(|(time,_)|time));
+            let reading = reply.map(|(time, _)| time);
+            self.scene.answer_across_inlet(reading);
+            self.scene.music_mgr.nell_reply(&mut global_state.audio, reading);
             let sfx_triggers = self.scene.sfx_mgr.triggers.read();
             if let Some((point, sound)) = self.hud.hammer.note() {
                 global_state.audio.emit_sfx(sfx_triggers.0.get_key_value(&sound),

@@ -581,7 +581,9 @@ impl AudioFrontend {
             channel.set_length(length);
             channel.set_tag(channel_tag);
             channel.set_loop_data(false, LoopPoint::Start, LoopPoint::End);
-            channel.play(source, now, Some(*fade_in), Some(*fade_out));
+            // Score entries follow a visible cue and overlap the outgoing fade.
+            let delay = (channel_tag != MusicChannelTag::Score).then_some(*fade_out);
+            channel.play(source, now, Some(*fade_in), delay);
         }
     }
 
