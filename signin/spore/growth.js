@@ -21,7 +21,7 @@ const plain=(o,data,owner,amount)=>check(o.type===null && data==='0x' && script(
 
 function replay(phase,anchor,extra={}) {
   // The binary and its mode are selected locally. Never forward a client op.
-  check(['genesis','open','review','verify_rest'].includes(phase))
+  check(['genesis','open','plan','review','verify_rest'].includes(phase))
   const input=JSON.stringify({...anchor,...extra,op:'growth',phase})
   check(input.length<131072)
   return JSON.parse(execFileSync(process.env.REPLAY,['--chain'],{input,encoding:'utf8',
@@ -45,8 +45,16 @@ function anchor(p,tx,i) {
 }
 
 function funded(p,fund) {
-  return {...anchor(p,fund.body,1),opening:fund.body.outputs_data[0],identity:identity(p.birth),
+  return {...anchor(p,fund.body,1),...(p.work?{work:p.work.digests}:{}),opening:fund.body.outputs_data[0],identity:identity(p.birth),
     state_point:packed(fund.txid,0),frozen:packed(fund.txid,2),market:script(fund.body.outputs[0].type)}
+}
+
+// Only the local development issuer can draft from a pinned, funded order.
+// No participant approval is included in these records.
+export function draftWork(p,fund) {
+  check(p.work && fund.block_hash)
+  const anchor=funded(p,fund)
+  return {anchor,records:replay('plan',anchor)}
 }
 
 // The seller and buyer approve this commitment before either starts a
@@ -63,7 +71,8 @@ export function agree(p,fund,records) {
     progress.stamina===(snapshot?Math.min(snapshot[3]+7,80)-3:63) &&
     progress.jobs===(snapshot?snapshot.readUInt32LE(4)+2:1))
   // The replay program verifies this exact lesson order and each signed head.
-  const actions=p.resume?['irrigate','rest','handover','irrigate']:['carry','lift','handover','irrigate']
+  const actions=[...p.resume?['irrigate','rest']:['carry','lift'],
+    ...p.work?['irrigate','handover']:['handover','irrigate']]
   const training=versions.map(({progress:{revision,stamina,jobs}},i)=>({action:actions[i],revision,stamina,jobs}))
   return {anchor:a,latest,records,training,spore:a.spore,rna:a.rna,checkpoint:latest.checkpoint,
     holder:owner(p,1),market:a.market}
@@ -103,11 +112,12 @@ export function inspectGrowth(p,seq,tx,prev,sources,{unsigned=false}={}) {
     const {anchor:a,proof}=p.agreement
     check(same(tx.outputs[0],prev.body.outputs[3]))
     const checkpoint=tx.outputs_data[0]
-    const progress=replay('verify_rest',a,{point:packed(prev.txid,3),witness:tx.witnesses[0],checkpoint,proof})
+    const progress=replay('verify_rest',a,{shift:p.shift?.digest,point:packed(prev.txid,3),witness:tx.witnesses[0],checkpoint,proof})
     const prior=p.agreement.latest.progress
-    check(progress.revision===prior.revision+1 && progress.stamina===Math.min(80,prior.stamina+10) &&
-      progress.jobs===prior.jobs && progress.skill===prior.skill)
-    return {spore:a.spore,rna:a.rna,holder:buyer,checkpoint,progress}
+    const jobs=a.work?1:0
+    check(progress.revision===prior.revision+1 && progress.stamina===Math.min(80,prior.stamina+10-jobs*3) &&
+      progress.jobs===prior.jobs+jobs && progress.skill===prior.skill)
+    return {spore:a.spore,rna:a.rna,holder:buyer,checkpoint,progress,...(a.work?{shift:p.shift.digest}:{})}
   }
   const i=[0,1,2][seq]
   const a=anchor(p,tx,i)

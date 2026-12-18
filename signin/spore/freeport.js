@@ -5,6 +5,7 @@ import { check, hash } from '../identity.js'
 import { atomic, playerSession } from '../service.js'
 import { consume, solicitAction } from './consent.js'
 import { canonical, current, one, record, update } from './custody.js'
+import { pendingWork } from './work.js'
 import { growth, inspectGrowth } from './growth.js'
 import { accountCell, owner } from './passkey.js'
 import { approval, lock, script, transactionId } from './pair.js'
@@ -33,8 +34,9 @@ async function retire(db,asset){
 async function available(db,p,live) {
   const resale=p.head===3
   check(growth(p) && !p.quarantined && (resale || (p.head===0 && p.players.length===1)) &&
-    p.principal===p.players[seller(p)] && p.state.Young.taught===resale && !p.state.Young.assigned)
+    p.principal===p.players[seller(p)] && p.state.Young.taught && !p.state.Young.assigned)
   const base=await record(db,p.asset,p.head)
+  base.work=await pendingWork(db,p)
   check(base.block_hash && live.genesis===p.genesis && live.tx===base.txid &&
     live.block===base.block_hash && same(live.body,base.body))
   if(resale){
@@ -58,7 +60,7 @@ export function offer(p,base,id,expires) {
     generation:p.generation,revision:p.revision,
     spore:script(resume?sale.body.outputs[2].type:body.outputs[0].type),
     rna:script(body.outputs[resume?0:1].type),checkpoint:body.outputs_data[resume?0:1],
-    ...(resume?{resume}:{mint:txid}),
+    ...(resume?{resume}:{mint:txid}),...(base.work?{work:base.work.digests}:{}),
     ...price,disputed:p.contracts.disputed,expires}
 }
 
@@ -117,7 +119,8 @@ export function freeport(pool,issuer) {
         'Channel key '+key,
         ...(t.resume?['Uphill irrigation. Stamina '+p.progress.stamina+'. Jobs '+p.progress.jobs+
           '. RNA revision '+p.progress.revision+'.','Previous settlement '+t.resume.spore,
-          'Last rest '+t.resume.rna]:['Untaught at issuance.']),
+          'Last rest '+t.resume.rna]:['Uncheckpointed home training.']),
+        'Pending home evidence '+t.work.join(' '),
         'RNA checkpoint '+t.checkpoint,
         'Spore '+t.spore,'Policy '+t.policy,'Genesis '+t.genesis,
         'Price including capacity 1000 test CKB. No market fee.',
@@ -228,7 +231,7 @@ export function freeport(pool,issuer) {
       return {id,version,status,asset:t.asset,look,role:selling?'seller':buying?'buyer':'visitor',
         currency:t.currency,price:t.price,market_fee:t.market_fee,fund_fee:t.fund_fee,close_fee:t.close_fee,
         disputed:t.disputed,expires:t.expires,held_until:held_until?.getTime()??null,
-        settlement:sold?settlement:null,
+        settlement:sold?settlement:null,...(t.work?{work:t.work}:{}),
         ...(sold && training?{history:{revision:Number(revision),stamina:snapshot?snapshot[3]:80,
           jobs:snapshot?snapshot.readUInt32LE(4):0,training}}:{}),
         revision:progress.revision,stamina:progress.stamina,skill:progress.skill,jobs:progress.jobs}
@@ -242,21 +245,35 @@ export function freeport(pool,issuer) {
     check(after===null || uuid(after))
     const actor=await session(pool,bearer)
     await sweep()
-    const {rows}=await pool.query(`SELECT p.asset,a.generation,(p.birth->>'look')::int AS look,
+    const orders=[]
+    let cursor=after
+    while(orders.length<7){
+      const {rows}=await pool.query(`SELECT p.asset,a.generation,a.state,(p.birth->>'look')::int AS look,
       p.contracts->'disputed' AS disputed,p.progress FROM wb_pair p JOIN wb_assignment a USING(asset)
       JOIN wb_origin o USING(asset) JOIN wb_pair_step s ON s.asset=p.asset AND s.cycle=p.cycle AND s.seq=p.head
       WHERE a.principal=$1 AND a.purpose='stable' AND a.reservation IS NULL AND a.world IS NULL
       AND ($2::uuid IS NULL OR p.asset>$2) AND NOT p.quarantined AND s.block_hash IS NOT NULL
       AND p.contracts->>'profile'='MORPHMX2' AND p.contracts->'joyid' IS NOT NULL
       AND a.state#>'{Young,birth}'=o.lineage AND coalesce(a.state#>'{Young,assigned}','false')='false'
-      AND ((p.head=0 AND cardinality(p.players)=1 AND p.players[1]=$1 AND a.state#>>'{Young,taught}'='false')
+      AND (a.state#>>'{Young,deliveries}')::bigint=CASE WHEN p.head=0 THEN 1 ELSE (p.progress->>'jobs')::bigint+2 END
+      AND ((p.head=0 AND cardinality(p.players)=1 AND p.players[1]=$1 AND a.state#>>'{Young,taught}'='true')
         OR (p.head=3 AND p.players[2]=$1 AND a.state#>>'{Young,taught}'='true'))
       AND NOT EXISTS(SELECT FROM wb_transfer t WHERE t.asset=p.asset AND t.status IN ('queued','transit'))
-      ORDER BY p.asset LIMIT 7`,[actor,after])
-    const orders=rows.slice(0,6).map(({progress,...entry})=>({...entry,...price,
-      status:'ready',role:'seller',version:0,id:null,expires:0,revision:progress?.revision??0,
-      stamina:progress?.stamina??80,jobs:progress?.jobs??0,skill:progress?.skill??null}))
-    return {network:'dev',view:'stable',orders,next:rows.length>6?orders.at(-1).asset:null}
+      ORDER BY p.asset LIMIT 7`,[actor,cursor])
+      for(const {progress,state,...entry} of rows){
+        // An incomplete trip cannot be listed. Keep paging past it without
+        // exposing the other residents, the hosted edits or the room.
+        cursor=entry.asset
+        const work=await pendingWork(pool,{asset:entry.asset,principal:actor,state,progress},true)
+        if(!work)continue
+        orders.push({...entry,...price,work:work.digests,
+          status:'ready',role:'seller',version:0,id:null,expires:0,revision:progress?.revision??0,
+          stamina:progress?.stamina??80,jobs:progress?.jobs??0,skill:progress?.skill??null})
+        if(orders.length===7)break
+      }
+      if(rows.length<7)break
+    }
+    return {network:'dev',view:'stable',orders:orders.slice(0,6),next:orders.length>6?orders[5].asset:null}
   }
 
   return {request,accept,sweep,read,journal,stable}
@@ -293,8 +310,8 @@ export async function pinFunding(db,p,match,live,body,sources) {
   // Rotate the parties only once cancellation is no longer possible.
   // Keep the old steps and the signed agreement for offline verification.
   await db.query(`UPDATE wb_pair SET players=$2,wallets=$3,contracts=$4,resume=$5,
-    cycle=$6,head=0,agreement=NULL WHERE asset=$1`,
-    [p.asset,players,wallets,contracts,resume,p.cycle+(resume?1:0)])
+    cycle=$6,head=0,agreement=NULL,work=$7,shift=NULL WHERE asset=$1`,
+    [p.asset,players,wallets,contracts,resume,p.cycle+(resume?1:0),base.work])
   await retire(db,p.asset)
   return tx
 }
@@ -316,7 +333,8 @@ export async function matched(db,p,funding) {
     JOIN wb_listing_action h ON h.listing=l.id AND h.version=l.version-1
     WHERE l.asset=$1 AND l.status='settling' AND l.seller=$2 AND l.buyer=$3 AND l.wallet=$4
     AND l.funding=$5 FOR UPDATE OF l`,[p.asset,...p.players,p.wallets[1],funding])
-  return {id:r.id,match:r.match,price:r.terms.price,payout:r.terms.payout}
+  check(same(r.terms.work,p.work.digests))
+  return {id:r.id,match:r.match,price:r.terms.price,payout:r.terms.payout,work:r.terms.work}
 }
 
 export async function sold(db,p,tx) {

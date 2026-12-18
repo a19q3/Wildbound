@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { check, hash } from '../identity.js'
 import { canonical } from './custody.js'
+import { lessons, shift } from './work.js'
 import { offer } from './freeport.js'
 import { agree, deliveryTerms, growth, inspectGrowth } from './growth.js'
 import { approval, digest, identity, transactionId } from './pair.js'
@@ -21,7 +22,7 @@ function signed(message,signatures,keys) {
   return parsed
 }
 
-function verify(anchor,proof,records,{schema,contracts,actions,steps,rest},prior,restProof) {
+function verify(anchor,proof,records,{schema,contracts,actions,steps,rest,work,shift:events},prior,restProof) {
   check(schema===(prior?'wildbound.freeport.resale.v1':'wildbound.freeport.v1') &&
     actions.length===2 && steps.length===(prior?2:3))
   const {keys,birth}=anchor
@@ -48,12 +49,17 @@ function verify(anchor,proof,records,{schema,contracts,actions,steps,rest},prior
     const initial=inspectGrowth(p,0,base.body,null,base.resolved)
     check(issue.txid===base.txid && issue.checkpoint===initial.checkpoint)
   }
+  if(t.work){
+    const digests=lessons(work,p.asset,t.seller,prior?.receipt.after_rest.jobs??0)
+    check(same(digests,t.work) && same(digests,anchor.work))
+    p.work=base.work={digests}
+  }else check(!work && !anchor.work && !events)
   const deposit=signed(fund.terms,fund.signatures,keys)
   const trade=signed(sale.terms,sale.signatures,keys)
   const opening=inspectGrowth(p,1,fund.body,base,fund.resolved)
   check(same(t,offer(p,base,t.id,t.expires)) && t.checkpoint===opening.checkpoint &&
     t.spore===opening.spore && t.rna===opening.rna)
-  const order={id:t.id,match:id(actions[1].message),price:t.price,payout:t.payout}
+  const order={id:t.id,match:id(actions[1].message),price:t.price,payout:t.payout,...(t.work?{work:t.work}:{})}
   const players=[t.seller,hold.buyer]
   const nonce=prior?prior.nonce:issue.nonce
   for(const [i,d] of [issue,deposit,trade].entries()){
@@ -84,24 +90,25 @@ function verify(anchor,proof,records,{schema,contracts,actions,steps,rest},prior
   const receipt={id:t.id,match:order.match,asset:t.asset,genesis:t.genesis,price:t.price,currency:t.currency,
     market_fee:t.market_fee,funding:fund.txid,agreement:trade.txid,settlement:sale.txid,
     ...(contracts.joyid?{passkey_groups_verified:prior?3:4,settlement_locks:anchor.owners}:{}),
-    progress:delivered.progress,training:p.agreement.training,canonical_inclusion_checked:false}
+    ...(t.work?{work:t.work}:{}),progress:delivered.progress,training:p.agreement.training,canonical_inclusion_checked:false}
   if(!restProof)return receipt
 
   p.agreement.proof=proof
   const update=resolved(rest)
   const d=signed(rest.terms,rest.signatures,[keys[1]])
+  if(t.work)p.shift={digest:shift(events,p.asset,hold.buyer,delivered.progress.jobs+1)}
   const verified=inspectGrowth(p,3,rest.body,sale,rest.resolved)
-  check(d.op==='rest' && d.txid===update.txid && d.predecessor===sale.txid && d.asset===p.asset &&
+  check(d.op==='rest' && d.shift===verified.shift && d.txid===update.txid && d.predecessor===sale.txid && d.asset===p.asset &&
     d.genesis===p.genesis && d.nonce===nonce && d.identity===identity(birth) &&
     d.policy===contracts.policy && d.profile===contracts.profile &&
     same(d.players,players) && same(d.wallets,keys) && d.spore===t.spore && d.rna===t.rna &&
     d.holder===owner(p,1) && d.checkpoint===verified.checkpoint && same(d.progress,verified.progress) &&
     d.witnesses===hash(canonical(rest.body.witnesses)).toString('hex') &&
-    same(restProof,{point:sale.txid+'03000000',checkpoint:d.checkpoint,witness:rest.body.witnesses[0]}))
+    same(restProof,{...(t.work?{shift:p.shift.digest}:{}),point:sale.txid+'03000000',checkpoint:d.checkpoint,witness:rest.body.witnesses[0]}))
   const resume={spore:sale.txid,rna:update.txid,checkpoint:d.checkpoint,snapshot:verified.progress.snapshot}
   return {id:t.id,asset:t.asset,genesis:t.genesis,nonce,identity:identity(birth),market:anchor.market,
     buyer:hold.buyer,key:keys[1],lock:owner(p,1),base:{...update,sale,resume},
-    receipt:{...receipt,rest:update.txid,after_rest:verified.progress,
+    receipt:{...receipt,...(t.work?{shift:p.shift.digest}:{}),rest:update.txid,after_rest:verified.progress,
       ...(contracts.joyid?{passkey_groups_verified:receipt.passkey_groups_verified+1}:{})}}
 }
 

@@ -69,7 +69,7 @@ Alice contributes 600 CKB and Bob contributes 1600 CKB per channel. The individu
 
 The Dewgullet closes cooperatively. For the Keeper, the first signed turn is published, then challenged with the fourth. The buyer can finalize after 24 blocks using the stored record. No new issuer receipt or channel signature is required. An external fee input covers 0.01 CKB per transaction. The harness signs with publicly known test keys. The issuer attests to the actions. The RISC-V programs check the receipts, skill order, arithmetic, exact successor and payment. The application replay checks who acted on each turn. Neither a gameplay simulation nor JoyID wallet consent runs in these scripts.
 
-The [application state](growth/policy.rs) is eight bytes. It carries format version 1, class, proficiency, stamina and a little-endian 32-bit completed job count. An action carries version 1, actor index and one byte for the operation. Values 1 and 2 teach the two class-specific skills. Value 3 performs the job and 4 restores up to ten stamina without erasing experience.
+The [application state](growth/policy.rs) is eight bytes. It carries format version 1, class, proficiency, stamina and a little-endian 32-bit completed job count. The original three-byte action carries version 1, actor index and one byte for the operation. Values 1 and 2 teach the two class-specific skills. Value 3 performs the job and 4 restores up to ten stamina without erasing experience.
 
 ### Independent RNA updates
 
@@ -93,7 +93,7 @@ The runner checks canonical inclusion, recipient, capacity and fees against the 
 
 ## Paid handover between two homes
 
-Use the prerequisites for the two-home exercise below. Both variants start from a fresh native birth with no training. The second command takes the disputed path. Keep its matching report and frames together for the optional English Voxygen replay.
+Use the prerequisites for the two-home exercise below. Both variants start with a fresh birth and an uphill irrigation shift in the seller's running home. The second command takes the disputed path. Keep its matching report and frames together for the optional English Voxygen replay.
 
 ```sh
 export PGHOST=/var/run/postgresql PGPORT=5432 WILDBOUND_TEST_DB=wildbound_test_orun
@@ -103,11 +103,11 @@ export CKB_BIN=/path/to/ckb
 ./wildbound/play spore-growth-film
 ```
 
-Alice recalls the untaught nocturnal hatchling from Orun. The stable reserves its assignment and checks the birth against the official nursery, parents and egg. The registry reconstructs the Type scripts and opening state from the resolved cells. It verifies both contributions, the 1000 test CKB price and the 24-block dispute delay. In addition to order actions, six separate test JoyID approvals cover minting, funding by both parties, the two sides of the signed sale and the buyer's later rest. Consent to the sale commits to the four signed turns, frozen outpoint, identity, policy, payout, checkpoint and exit route. The approval transaction stores the agreement without handing over the animal.
+Alice teaches the nocturnal hatchling, watches it water both rows and takes it off duty before recalling it from Orun. The stable reserves its assignment and checks the birth against the official nursery, parents and egg. The registry reconstructs the Type scripts and opening state from the resolved cells. It verifies both contributions, the 1000 test CKB price and the 24-block dispute delay. In addition to order actions, six separate test JoyID approvals cover minting, funding by both parties, the two sides of the signed sale and the buyer's later rest. Consent to the sale commits to the four signed turns, frozen outpoint, identity, policy, payout, checkpoint and exit route. The approval transaction stores the agreement without handing over the animal.
 
 For a dispute the runner disables registry calls from the first publication through confirmation of the final transaction. Only Bob's saved package and fee wallet are needed. The operator subsequently resolves the winning State, final outputs and witnesses against the stored agreement. Alice receives 1600 test CKB including her deposit. Bob receives 600 test CKB and the intact pair. A successful canonical receipt advances the assignment exactly once. The test also removes that inclusion while the animal is deposited, checks that dispatch is suspended and reconciles the original signed transaction in another block.
 
-The buyer's first dispatch checks the live Spore and RNA. The server rejects Alice's earlier save even with a matching room checksum. After a room restart Bob's trained hatchling completes one night delivery and waters two rows. Bob recalls it, signs a standalone RNA update and can summon it again. The second dispatch checks the Spore from the sale and the RNA from the later transaction. Superseded evidence, old generations and unauthorised transfers cannot start a new dispatch. The second visit preserves the original delivery count.
+The buyer's first dispatch checks the live Spore and RNA. The server rejects Alice's earlier save even with a matching room checksum. After a room restart Bob's trained hatchling completes one night delivery and waters two rows. Bob recalls it, signs a standalone RNA update and can summon it again. The second dispatch checks the Spore from the sale and the RNA from the later transaction. Superseded evidence, old generations and unauthorised transfers cannot start a new dispatch. The second visit preserves both deliveries. A resale run then plays two more shifts before Bob lists the animal.
 
 Use `target/orun-evidence/spore/growth-cooperate.json` and `growth-final.json` to inspect the two runs. The dispute report contains 16 canonical transactions and 26 refused candidates across the registered Dewgullet and a synthetic Keeper. The cooperative report contains 14 and 21 respectively. Both include two reorg exercises. Use `spore-growth-recover` with the corresponding archive from each run.
 
@@ -135,7 +135,7 @@ Inspect `growth-joyid-cooperate.json` and `growth-joyid-final.json` under `targe
 
 ### Freeport order and receipt
 
-Both paid registry commands run a private [Freeport order book](../../signin/spore/freeport.js). The first sale uses one untaught Dewgullet, a fixed price of 1000 test CKB including pair capacity, no market fee and separate funding and exit fees of 0.01 test CKB each. Dispute publications also need fee inputs. The seller alone authorises issuance. The first buyer is selected after minting.
+Both paid registry commands run a private [Freeport order book](../../signin/spore/freeport.js). The first sale uses one home-trained Dewgullet, a fixed price of 1000 test CKB including pair capacity, no market fee and separate funding and exit fees of 0.01 test CKB each. Dispute publications also need fee inputs. The seller alone authorises issuance. The first buyer is selected after minting.
 
 | State | What can change |
 | --- | --- |
@@ -152,7 +152,7 @@ After the command prints its recovery directory, set `asset` to its `dewgullet` 
 ./wildbound/play spore-growth-recover "$asset" freeport
 ```
 
-Keep the trusted `anchor.json`, `freeport.json`, `settlement.json` and either participant's signed history (`bob.json` or `alice.json`). The [verifier](../../signin/spore/receipt.js) uses the cached Rust replay binary and installed sign-in dependencies. It verifies the development wallet signatures, match digest, funding inputs, price, payout, fees, original identity, application history and delivered checkpoint. It reports the settlement transaction ID. The runner repeats verification from each replica after node shutdown and rejects a changed price, replaced reservation, swapped signatures and redirected payout.
+Keep the trusted `anchor.json`, `freeport.json`, `settlement.json` and either participant's signed history (`bob.json` or `alice.json`). The [verifier](../../signin/spore/receipt.js) uses the cached Rust replay binary and installed sign-in dependencies. It verifies the development wallet signatures, match digest, funding inputs, price, payout, fees, original identity, application history and delivered checkpoint. It reports the settlement transaction ID. The runner repeats verification from each replica after node shutdown and rejects a changed price, replaced reservation, swapped signatures, redirected payout, partial pour, substituted keeper and repeated edit revision.
 
 Keep this archive private. It includes test player IDs, public keys and transaction bodies. Login sessions and signing credentials stay outside it. The archive cannot prove account membership, database time, CKB script execution, canonical inclusion or present ownership. Recheck the live chain before granting use. Public listings and service-independent order discovery remain open.
 
@@ -174,7 +174,7 @@ After the operator pins funding, both players open My orders and review three se
 
 For a cooperative exit the buyer selects a fee input, checks the change and refreshes to sign input 3 in JoyID. The seller can stay offline. The issuer rebuilds the agreed transaction and stores the verified witness and signed step together. A disputed exit uses the buyer's independent recovery package and fee wallet. Neither path grants custody until canonical settlement.
 
-Work log remains available on each sold receipt. The verifier checks both channel signatures on each record and the issuer evidence for the policy events. The client replays the expected changes to stamina, job count and revision. The handover consumes no stamina. The game events in this exercise come from a fixture. Their occurrence in a running world is outside the chain's knowledge. The offline verifier reconstructs the same `training` array from the signed records even for earlier archives without the display fields.
+Work log remains available on each sold receipt. The verifier checks both channel signatures on each record and the issuer evidence for the policy events. The client replays the expected changes to stamina, job count and revision. The handover consumes no stamina. The diary shows shortened receipt hashes alongside the signed actions. The client compares all three full commitments with the listing, hold, funding and sale messages. The offline verifier reconstructs the same `training` array from the signed records even for earlier archives without the display fields.
 
 The local test wallet runs as a separate process with `--order-wallet` for listing, reservation and cancellation or `--channel-wallet` for funding records and sales. Set `WILDBOUND_FREEPORT_SIGNER` to its absolute path on the desktop. It reads one JSON value on stdin. An empty object returns a compressed public key in `wallet`. An object with `message` returns that key and a hex P1363 `signature` over the canonical order message using secp256k1 and SHA-256. The desktop checks the phase, participant, terms and digest before asking for a channel signature. Neither helper receives a desktop bearer or raw transaction. Only the optional fixture selector is passed through the environment. The replay binary below uses publicly known keys. Select the original seller with `WILDBOUND_FREEPORT_PARTICIPANT=0` or the original buyer with `1`. These keys are for disposable local cells only. The signer has no CKB transaction command on this interface.
 
@@ -204,6 +204,7 @@ The first command follows the database continuously and accepts one JSON object 
 | Operation | Other fields | Result |
 | --- | --- | --- |
 | `fund` | `seller`, `buyer` and `fee` outpoints | Resolve the 600 and 1600 test CKB contributions, seller fee cell and current pair. Derive the market Type ID and opening from the order. Pin the unsigned body for both wallets. Retrying with different coins fails. |
+| `draft` | None | Verify the confirmed opening and pinned home receipts. Return the funding anchor and four issuer-attested journal prefixes for separate participant signatures. |
 | `stage` | `records` | Check the confirmed opening and the four signed growth records. Stage the sale in My orders. |
 | `close` | `fee` outpoint | After both sale reviews, return the cooperative transaction, transaction ID and the buyer's fee group at input 3. Review and sign in the fee wallet. |
 | `seal` | `fee`, `txid`, `witness` | Rebuild the same cooperative exit, check the returned fee witness and persist the signed transaction. |
@@ -211,7 +212,15 @@ The first command follows the database continuously and accepts one JSON object 
 
 The [watcher](../../signin/spore/worker.js) prepares funding and cooperative closing reviews from the selected cells. It needs no separate funding, close or seal command for diary orders. The local commands remain available for private construction and recovery checks. The watcher follows the signed mint, funding, sale and rest steps. A PostgreSQL advisory lock serializes workers per animal. An unknown transaction can be submitted only with the original witnesses and matching live sources. Pending or proposed transactions wait. Rejections leave the reservation intact. One canonical inclusion suffices for this development exercise. The watcher checks the transaction body, witnesses, block hash and live assets before advancing the stable. It monitors the latest receipt while the animal is deposited. On a rollback it quarantines the assignment and resumes the saved spend after the predecessor and inputs are available. A disputed finalization also waits for the 24-block delay.
 
-The [test relay](operator_fixture.py) drops the opening response after the node accepts the transaction. It kills both workers, restarts them and checks that the pending transaction was submitted once. For a disputed exit both workers stop before publication and remain offline through finalization. The `operator` array in the report records the recovery events. The exercise selects indexed cells over the desktop routes, stages fixture work records and signs the closing fee through the buyer's approval route. It compares the resulting transactions with an independent builder. Continuous checking of working animals and reconstruction across multiple missing predecessors remain open.
+The [test relay](operator_fixture.py) drops the opening response after the node accepts the transaction. It kills both workers, restarts them and checks that the pending transaction was submitted once. For a disputed exit both workers stop before publication and remain offline through finalization. The `operator` array in the report records the recovery events. The exercise selects indexed cells over the desktop routes, stages independently signed home records and signs the closing fee through the buyer's approval route. It compares the resulting transactions with an independent builder. Continuous checking of working animals and reconstruction across multiple missing predecessors remain open.
+
+### Hosted work and verification
+
+The server writes a [work observation](../../server/src/orun/ledger/dew/nursery.rs) in the same PostgreSQL transaction as each relevant room edit. The [issuer](../../signin/spore/work.js) checks the official campaign, individual, keeper, epoch, revision, delivery number and the sequence of assignment, feeding, full uphill pour and release. A rollback removes both the edit and observation. Assignment reservations keep a listed animal out of the garden.
+
+* **Attested facts.** The issuer vouches for the hosted events. Each version 2 action adds a 32-byte SHA-256 commitment to a canonical, domain-separated lesson and its source rows. The private receipt contains those rows for offline verification. Only the digest goes into the action. The chain cannot observe the garden.
+* **Deterministic rules.** The application policy checks skill order, stamina, recovery and job counters. A first sale uses the departure for carrying, the full pour for lifting and the completed shift for irrigation. A resale uses two subsequent deliveries with a rest between them. In both cases the fourth turn transfers the pair and payment. After delivery, operation 5 charges three stamina for a new job and restores ten up to the cap of 80 in the same RNA update.
+* **Scope.** This development profile accepts exactly one complete first shift, one after each sale and two more before resale. Incomplete trips, extra deliveries or missing records make the animal ineligible for that template. No training occurs while listed. The independent signer processes use public fixture keys and reject changed evidence before signing. The same Morph binaries also settle the separate Keeper example.
 
 ### Resale after recovery
 
@@ -225,18 +234,18 @@ Use the same private PostgreSQL and CKB setup as the registry exercise. Choose o
 
 For the last command set `asset` to the new run's `dewgullet` directory. Retain both the top level and its `resale` subdirectory. Each needs its own anchor, settlement, rest, Freeport archive and one party's signed journal. The verifier checks both orders, the rest in between and the final successor. It compares the first buyer's player ID, channel key and settlement lock to the second seller's. It can run after the node and database stop. The original `freeport` command still reads older first-sale receipts.
 
-Bob recalls the trained animal and lists it after a standalone rest. The listing binds the original Spore at settlement output 2 and the later RNA at rest output 0. Before accepting funding, the observer resolves both outputs, verifies the signed rest and checks the snapshot against its state root. Cancellation or expiry leaves Bob in control. Pinning a new funding transaction starts a fresh cycle. The registry retains the signed steps and agreement of the previous cycle.
+Bob records a full shift and rest in a standalone RNA update. He then completes two more shifts before listing the animal. The listing binds the original Spore at settlement output 2 and the later RNA at rest output 0. Before accepting funding, the observer resolves both outputs, verifies the signed rest and checks the snapshot against its state root. Cancellation or expiry leaves Bob in control. Pinning a new funding transaction starts a fresh cycle. The registry retains the signed steps and agreement of the previous cycle.
 
 | Event | RNA revision | Stamina | Policy jobs |
 | --- | ---: | ---: | ---: |
 | First delivery to Bob | 3 | 63 | 1 |
-| Bob rests | 4 | 73 | 1 |
-| Second delivery to Alice | 7 | 77 | 3 |
-| Alice rests | 8 | 80 | 3 |
+| Bob works and rests | 4 | 70 | 2 |
+| Second delivery to Alice | 7 | 74 | 4 |
+| Alice works and rests | 8 | 80 | 5 |
 
-The two original payout cells fund the second market in reverse order. Alice buys the same animal back for 1000 test CKB. This exercises a return sale between two test accounts. It provides no evidence of market demand. During resale Bob demonstrates the skill and rests, then Alice takes over and works. These are signed development events. The server separately measures two actual night deliveries, one per home, and rejects both sellers' old room images. A policy job counter alone cannot certify that a garden received water.
+The two original payout cells fund the second market in reverse order. Alice buys the same animal back for 1000 test CKB. This exercises a return sale between two test accounts. It provides no evidence of market demand. Across both sales the server counts five full night deliveries and rejects both sellers' old room images. Each buyer also keeps the original birth and skill through a room restart.
 
-Reports use the `-resale` suffix. The JoyID cooperative route confirms 18 transactions and rejects 36 candidates. The disputed route confirms 22 and rejects 46. Both include three chain reorganisations across the Dewgullet and Keeper exercises. The two-order verifier checks nine JoyID input groups, including both standalone rests and both closing fees. It rejects a substituted rest, an old history, reused funding signatures and a mismatched final successor.
+Reports use the `-resale` suffix. The JoyID cooperative route confirms 18 transactions and rejects 36 candidates. The disputed route confirms 22 and rejects 46. Both include three chain reorganisations across the Dewgullet and Keeper exercises. The two-order verifier checks nine JoyID input groups, including both standalone rests and both closing fees. It rejects a substituted rest, an old history, reused funding signatures, a mismatched final successor, a substituted buyer shift and a repeated seller job.
 
 The observer trusts its isolated CKB node for script execution, canonical inclusion and current unspent cells. A single inclusion is sufficient in this disposable network. Reconciliation covers the deposited assignment and dispatch boundaries. There is no continuous production watcher while the animal works. The test uses generated credentials, public development keys and private database schemas. It enables no public exchange.
 

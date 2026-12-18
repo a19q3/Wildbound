@@ -173,6 +173,7 @@ impl Window {
                     &key,
                 )?;
                 dew.project_water(tx, id, *s, before, cistern, event)?;
+                dew.observe_shift(tx, id, s.revision, event, s.jug.watered - before.watered, s.planked)?;
                 self.receipt(tx, id, s.revision, from + at)
             },
         )

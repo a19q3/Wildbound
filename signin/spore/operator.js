@@ -3,7 +3,8 @@
 import { isDeepStrictEqual as same } from 'node:util'
 import { check } from '../identity.js'
 import { one, record } from './custody.js'
-import { buildClose, buildFunding } from './growth.js'
+import { buildClose, buildFunding, draftWork } from './growth.js'
+import { pendingWork } from './work.js'
 import { transactionId } from './pair.js'
 
 const point=(tx_hash,index)=>({tx_hash,index:'0x'+index})
@@ -34,7 +35,7 @@ export async function operate(pool,ledger,node,genesis,input) {
       return saved.txid
     }
   }
-  const row=await one(pool,`SELECT l.*,p.head,p.contracts,p.wallets,p.birth,p.agreement
+  const row=await one(pool,`SELECT l.*,p.head,p.contracts,p.wallets,p.birth,p.agreement,p.work,p.progress,p.resume
     FROM wb_listing_action h JOIN wb_listing l ON l.id=h.listing JOIN wb_pair p USING(asset)
     WHERE h.digest=$1 AND p.genesis=$2 AND p.contracts->>'profile'='MORPHMX2'
     AND p.contracts->'joyid' IS NOT NULL AND NOT p.quarantined
@@ -71,6 +72,14 @@ export async function operate(pool,ledger,node,genesis,input) {
     return ledger.settle(asset,body,sources)
   }
   await node.confirmed(fund,[0,1,2])
+  if(op==='draft'){
+    fields(input)
+    const assignment=await one(pool,`SELECT principal,state FROM wb_assignment
+      WHERE asset=$1 AND purpose='stable' AND world IS NULL AND reservation IS NOT NULL`,[asset])
+    check(!row.agreement && assignment.principal===t.seller &&
+      same(t.work,row.work.digests) && same(row.work,await pendingWork(pool,{...row,...assignment})))
+    return draftWork(row,fund)
+  }
   if(op==='stage'){
     fields(input,'records')
     const result=await pool.query("SELECT body,reference FROM wb_channel_review WHERE listing=$1 AND phase='sale'",[row.id])

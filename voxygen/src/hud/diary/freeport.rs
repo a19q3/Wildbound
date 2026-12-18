@@ -591,6 +591,8 @@ impl Paper<'_, '_> {
             MUTED,
             &self.msg(if delivery.is_some() {
                 "orun-fp-delivery"
+            } else if o.work.is_some() && o.status != Status::Sold {
+                "orun-fp-training-pending"
             } else if o.skill.is_some() {
                 "orun-fp-irrigate"
             } else {

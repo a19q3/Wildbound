@@ -12,6 +12,7 @@ import { approval, bytes, fee, identity, inspect, steps, transactionId } from '.
 import { accountCell, owner, walletPacket } from './passkey.js'
 import { invalidate, matched, pinFunding, resumeFunding, sold } from './freeport.js'
 import { canonical, current, one, record, update } from './custody.js'
+import { completedShift, pendingWork } from './work.js'
 import { channelReviews } from './channel.js'
 
 export function registry(pool,issuer) {
@@ -99,7 +100,8 @@ export function registry(pool,issuer) {
     check(!p.quarantined && seq===p.head+1 && seq>=0 && p.principal===p.players[buyer?1:0])
     check(seq===3?p.reservation===null:p.reservation===p.nonce)
     const prev=seq===0?null:await record(db,asset,p.head)
-    if(offer)check(!p.agreement && prev.block_hash)
+    if(offer)check(!p.agreement && prev.block_hash && same(p.work,await pendingWork(db,p)))
+    if(buyer)p.shift=await completedShift(db,p)
     const order=paid && (seq===1 || offer)?await matched(db,p,offer?prev.txid:transactionId(body)):null
     const accepted=offer?{...agree(p,prev,body),order}:null
     const pair=offer?{spore:accepted.spore,rna:accepted.rna,holder:accepted.holder,
@@ -191,7 +193,10 @@ export function registry(pool,issuer) {
     await db.query(`INSERT INTO wb_pair_step(asset,seq,txid,body,terms,signatures,resolved,cycle)
       VALUES($1,$2,$3,$4,$5,$6,$7,$8)`,[asset,seq,txid,body,terms,JSON.stringify(signatures),
         growth(p)?JSON.stringify(funding):null,p.cycle])
-    if(seq===3)await update(db,asset,p.principal,p.nonce,txid)
+    if(seq===3){
+      if(growth(p))await db.query('UPDATE wb_pair SET shift=$2 WHERE asset=$1',[asset,p.shift])
+      await update(db,asset,p.principal,p.nonce,txid)
+    }
     return txid
   }
 

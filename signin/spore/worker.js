@@ -6,7 +6,8 @@ import { atomic } from '../service.js'
 import { canonical, one, record } from './custody.js'
 import { agree, growthSteps, inspectGrowth } from './growth.js'
 import { operate } from './operator.js'
-import { approval, transactionId } from './pair.js'
+import { lessons, shift } from './work.js'
+import { approval, bytes, transactionId } from './pair.js'
 
 const live=[[0,1],[0,1,2],[2,3],[0]]
 const domain='wildbound.dev.spore.v1\n'
@@ -22,6 +23,13 @@ export function verifyStep(p,step,prev) {
   const keys=seq===3?[p.wallets[1]]:p.wallets
   check(keys.length===signatures.length)
   keys.forEach((key,i)=>approval(key,terms,signatures[i]))
+  if(seq===1 || sale){
+    const jobs=p.resume?bytes(p.resume.snapshot).readUInt32LE(4):0
+    check(same(d.order.work,p.work.digests) &&
+      same(p.work.digests,lessons(p.work.records,p.asset,p.players[0],jobs)))
+  }
+  if(seq===3)check(d.shift===p.shift.digest &&
+    d.shift===shift(p.shift.events,p.asset,p.players[1],p.agreement.latest.progress.jobs+1))
   if(sale){
     const {order,records,commitment,latest}=p.agreement
     check(commitment===d.txid && same(order,d.order) && p.agreement.terms===terms &&

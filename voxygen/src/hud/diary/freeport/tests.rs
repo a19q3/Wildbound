@@ -91,6 +91,7 @@ fn render(source: &std::path::Path, view: View, actions: bool, history: bool) {
         assert_eq!(page.orders[selected].revision, 7);
     }
     let row = &page.orders[selected];
+    let hosted = row.work.is_some();
     let time = row.held_until.unwrap_or(row.expires).saturating_sub(500);
     let picking = row.candidates(Selection::default()).is_some();
     let closing = row.wallet.as_ref().is_some_and(|w| w.closing());
@@ -241,7 +242,12 @@ fn render(source: &std::path::Path, view: View, actions: bool, history: bool) {
                 },
             ]
         } else if history {
-            vec!["orun-fp-evidence", "orun-fp-transfer", "orun-fp-log"]
+            let source = if hosted {
+                "orun-fp-receipts"
+            } else {
+                "orun-fp-evidence"
+            };
+            vec![source, "orun-fp-transfer", "orun-fp-log"]
         } else {
             vec![expected, "orun-fp-price", pair[0], pair[1]]
         };

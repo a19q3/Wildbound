@@ -43,6 +43,20 @@ CREATE TABLE IF NOT EXISTS orun_edits (
     PRIMARY KEY (campaign, revision),
     UNIQUE (campaign, actor, command_id)
 );
+-- One observation per committed edit. The home owns this evidence even
+-- after the individual and its current assignment have left the room.
+CREATE TABLE IF NOT EXISTS orun_companion_work (
+    campaign text NOT NULL,
+    revision bigint NOT NULL,
+    individual uuid NOT NULL,
+    deliveries bigint NOT NULL CHECK (deliveries BETWEEN 0 AND 4294967295),
+    watered smallint NOT NULL CHECK (watered BETWEEN 0 AND 2),
+    planked boolean NOT NULL,
+    PRIMARY KEY (campaign, revision),
+    FOREIGN KEY (campaign, revision) REFERENCES orun_edits ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS orun_work_by_individual
+    ON orun_companion_work(individual, deliveries);
 -- One open window spans grace, suspension and all intermediate wakes.
 -- cursor_ms includes time after the cap. Only the first eight hours after
 -- suspended_ms can contribute work. An early clean drain can shorten grace.

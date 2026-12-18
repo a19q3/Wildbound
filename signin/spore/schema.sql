@@ -18,6 +18,8 @@ CREATE TABLE wb_pair (
     CHECK ((cycle=0)=(resume IS NULL)),
     quarantined boolean NOT NULL DEFAULT false,
     agreement jsonb,
+    work jsonb,
+    shift jsonb,
     progress jsonb
 );
 

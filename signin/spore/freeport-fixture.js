@@ -138,7 +138,7 @@ export async function exerciseBook({pool,issuer,asset,buyer,receipt,sessions,key
   assert.equal(entry.id,port.id)
   assert.equal(entry.role,'visitor')
   assert.equal(entry.version,port.version)
-  assert.equal(entry.stamina,receipt.checkpoint?73:80)
+  assert.equal(entry.stamina,receipt.checkpoint?70:80)
   assert.equal(entry.skill,receipt.checkpoint?'uphill_irrigation':null)
   assert.equal((await history(0)).find(r=>r.id===entry.id).role,'seller')
   assert(!(await history(2)).some(r=>r.id===entry.id))

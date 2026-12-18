@@ -122,6 +122,48 @@ impl Carrier {
         })
     }
 
+    // Both active and catch-up pours share the fenced room transaction.
+    // A waking room adopts its previous assignment in checkpoint() before
+    // commit, so the campaign generation fences the edit during catch-up.
+    pub(super) fn observe_shift(
+        &self,
+        tx: &mut Transaction<'_>,
+        id: &str,
+        revision: i64,
+        event: &str,
+        rows: i16,
+        planked: bool,
+    ) -> Result<()> {
+        if !id.starts_with(crate::orun::home::PREFIX) {
+            return Ok(());
+        }
+        let Some(y) = self.nest.and_then(|n| n.young) else {
+            return Ok(());
+        };
+        let eligible = match event {
+            "teach" => y.taught && y.assigned,
+            "off_duty" => y.taught && !y.assigned,
+            "feed" | "pour" => self.night && self.night_assigned(),
+            _ => false,
+        };
+        if eligible {
+            tx.query_one(
+                "INSERT INTO orun_companion_work
+                 (campaign,revision,individual,deliveries,watered,planked)
+                 SELECT e.campaign,e.revision,a.asset,$4,$5,$6
+                 FROM orun_edits e JOIN wb_assignment a ON a.world=e.campaign
+                 JOIN wb_home h ON h.campaign=e.campaign AND h.generation=e.epoch
+                 WHERE e.campaign=$1 AND e.revision=$2 AND a.asset=$3::text::uuid
+                 AND a.epoch<=e.epoch AND a.principal::text=e.actor
+                 AND a.purpose=CASE WHEN e.resource='orun.001.off_duty' THEN 'home' ELSE 'work' END
+                 RETURNING revision",
+                &[&id, &revision, &y.birth.id.to_string(), &i64::from(y.deliveries),
+                  &if event == "pour" { rows } else { 0 }, &planked],
+            )?;
+        }
+        Ok(())
+    }
+
     pub(super) fn trip_owner(&self, event: &str) -> Option<Uuid> {
         if matches!(event, "repair" | "release_repair") {
             return None;

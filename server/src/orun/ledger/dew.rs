@@ -741,6 +741,7 @@ impl Ledger {
             next.checkpoint(&mut tx, id)?;
             state.revision = rev;
             next.project_water(&mut tx, id, state, before, self.dew.cistern, event)?;
+            next.observe_shift(&mut tx, id, rev, event, state.jug.watered - before.watered, state.planked)?;
             state = snapshot(&mut tx, id)?;
             tx.commit()?;
         } else {

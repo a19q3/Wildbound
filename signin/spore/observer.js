@@ -18,6 +18,9 @@ import { reviewChannel } from './channel-fixture.js'
 import { checkJournal, withJournal } from './journal-fixture.js'
 import { growthSteps } from './growth.js'
 import { record } from './custody.js'
+import { completedShift } from './work.js'
+import { current } from './custody.js'
+import { atomic } from '../service.js'
 import { verifyStep } from './worker.js'
 import { identity, steps } from './pair.js'
 
@@ -69,6 +72,15 @@ async function run({op,network,step,tx,body,receipt,funding,buyer,match}) {
   }
   // These generated identities replace the native test UUID placeholders
   // once, inside this random schema. Use the ordinary PKCE flow thereafter.
+  if(op==='work' || op==='shift'){
+    return atomic(pool,async db=>{
+      const p=await current(db,asset)
+      assert(!p.quarantined && p.cycle===cycle)
+      if(op==='shift')return (await completedShift(db,p)).digest
+      assert(p.head===1 && p.reservation===p.nonce && !p.agreement)
+      return p.work.digests
+    })
+  }
   const sessions=[]
   const loginProofs=[]
   const noLogin=paid && ['settle','pending','confirm','summary'].includes(op)
@@ -296,7 +308,7 @@ async function run({op,network,step,tx,body,receipt,funding,buyer,match}) {
       assert(challenge.includes('Fee 0.01 test CKB'))
       if(offer || (!paid && seq===3))assert(challenge.includes('Seller receives 1000 test CKB'))
       if(offer)assert(challenge.includes('Agreement '+tx) && challenge.includes('Uphill irrigation'))
-      if(paid && seq===3)assert(challenge.includes(cycle?'Stamina 77 to 80':'Stamina 63 to 73'))
+      if(paid && seq===3)assert(challenge.includes(cycle?'Stamina 74 to 80':'Stamina 63 to 70'))
       await assert.rejects(wallet.approve({address,request,proof:loginProofs[i]}))
       await assert.rejects(wallet.approve({address,request,proof:keys[1-i].proof(challenge)}))
       const response={address,request,proof:keys[i].proof(challenge)}
@@ -378,7 +390,7 @@ async function run({op,network,step,tx,body,receipt,funding,buyer,match}) {
     assert.deepEqual(await snapshot(),after)
     assert.equal(after.principal,players[owner])
     if(!noLogin)assert.equal(await item(1-owner),undefined)
-    if(paid && seq<2)assert(after.state.Young.taught===Boolean(cycle) && !!after.reservation===(seq===1))
+    if(paid && seq<2)assert(after.state.Young.taught && !!after.reservation===(seq===1))
     if(paid && seq===2){
       const {id}=(await binding()).agreement.order
       const order=await read('SELECT * FROM wb_listing WHERE id=$1',[id])
@@ -403,7 +415,7 @@ async function run({op,network,step,tx,body,receipt,funding,buyer,match}) {
       assert.equal(sold.role,'buyer')
       assert.equal(sold.settlement,receipt.spore)
       assert.equal(sold.revision,cycle?7:3)
-      assert.equal(sold.stamina,cycle?77:63)
+      assert.equal(sold.stamina,cycle?74:63)
       assert.equal(sold.history.revision,cycle?4:0)
       assert.deepEqual(sold.history.training,(await binding()).agreement.training)
       assert.equal(page.next,null)
@@ -460,13 +472,14 @@ async function run({op,network,step,tx,body,receipt,funding,buyer,match}) {
   assert.equal(a.principal,players[1])
   assert.deepEqual(a.state.Young.birth,lineage)
   const {deliveries}=a.state.Young
-  assert.equal(deliveries,cycle+1)
+  const beforeResale=!cycle && process.env.WILDBOUND_PAIR_RESALE==='1'
+  assert.equal(deliveries,paid?(cycle?5:beforeResale?4:2):1)
   const {watered}=await read('SELECT watered FROM orun_jug WHERE campaign=$1',[destination])
   assert.equal(watered,2)
   const {count}=await read(`SELECT count(*)::int FROM orun_edits WHERE campaign=$1
     AND actor=$2 AND resource='orun.001.pour' AND revision>
     (SELECT min(arrival) FROM wb_transfer WHERE asset=$3 AND destination=$1)`,[destination,players[1],asset])
-  assert.equal(count,1)
+  assert.equal(count,paid && beforeResale?3:1)
   const {approvals}=await read(`SELECT count(*)::int AS approvals FROM wb_pair_consent c
     WHERE c.asset=$1 AND (c.consumed_by IN (SELECT txid FROM wb_pair_step WHERE asset=$1 AND cycle=$3)
     OR c.consumed_by=$2)`,[asset,b.agreement?.commitment??null,cycle])
@@ -478,7 +491,8 @@ async function run({op,network,step,tx,body,receipt,funding,buyer,match}) {
   assert.equal(groups,native?(b.contracts.disputed?4:5)-cycle:0)
   if(paid){
     assert.equal(b.progress.revision,cycle?8:4)
-    assert.equal(b.progress.stamina,cycle?80:73)
+    assert.equal(b.progress.stamina,cycle?80:70)
+    assert.equal(b.progress.jobs,cycle?5:2)
     assert.equal(b.progress.skill,'uphill_irrigation')
     const count=await read(`SELECT count(*)::int AS n FROM wb_transfer WHERE asset=$1
       AND destination=$2 AND principal=$3 AND status='delivered'`,[asset,destination,players[1]])
@@ -505,13 +519,13 @@ async function run({op,network,step,tx,body,receipt,funding,buyer,match}) {
       WHERE asset=$1 AND cycle=$2 ORDER BY seq`,[asset,cycle])
     const rest=steps.pop()
     archive={schema:cycle?'wildbound.freeport.resale.v1':'wildbound.freeport.v1',
-      contracts:b.contracts,actions:actionsSigned,steps,rest}
+      contracts:b.contracts,actions:actionsSigned,steps,rest,work:b.work.records,shift:b.shift.events}
     freeportReceipt={id,version,status,match,funding,settlement,price:terms.price,
       currency:terms.currency,market_fee:terms.market_fee,actions,competing_buyers:2,hold_winners:1,reviews}
   }
   return {archive,identity:identity(b.birth),same_birth:true,homes,asleep_at_sale:asleep,
     ...(paid?{profile:b.contracts.profile,disputed:b.contracts.disputed,progress:b.progress,
-      previously_taught:Boolean(cycle),freeport:freeportReceipt,agreement:b.agreement.commitment,delivered_after_rest:true}:{}),
+      previously_taught:true,work:b.work.digests,shift:b.shift.digest,freeport:freeportReceipt,agreement:b.agreement.commitment,delivered_after_rest:true}:{}),
     joyid:{approvals,credentials:native?'public-p256-fixtures':'generated',membership:'fixture',
       ...(native?{settlement:'joyid-data2',signed_groups:groups,program:b.contracts.joyid[0].code_hash}:{})},
     taught:a.state.Young.taught,distinct_caretakers:visits,night_deliveries:deliveries,watered,

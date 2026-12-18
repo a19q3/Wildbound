@@ -55,6 +55,8 @@ export async function solicit(db,issuer,bearer,proposal,index,packet=null,channe
         (progress.jobs===1?' job.':' jobs.')+' RNA revision '+progress.revision+'.',
       'Market '+d.market,'Checkpoint '+d.checkpoint,
       d.disputed?'Disputed exit after 24 blocks. Publication fees are separate.':'Cooperative exit.']:[]),
+    ...(d.shift?['Hosted irrigation and rest. Jobs '+p.progress.jobs+' to '+d.progress.jobs+'.',
+      'Home receipt '+d.shift]:[]),
     ...(paid && seq===3?['Stamina '+p.progress.stamina+' to '+d.progress.stamina+
       '. RNA revision '+d.progress.revision+'.']:[]),
     'Fee '+ckb(d.fee)+' test CKB paid by '+((paid?seq>=2:seq===3)?'buyer':paid && seq===1?'seller':'breeder'),

@@ -19,16 +19,24 @@ impl<const KIND: u8> Rules<KIND> {
             return Err(RnaError::Transition);
         }
         let jobs = u32::from_le_bytes([a, b, c, d]);
-        let [1, 0..=1, op] = *action else {
-            return Err(RnaError::Transition);
+        // The original trace stays readable. A hosted event also commits to
+        // the source evidence. No player ID or home location goes on chain.
+        let op = match action {
+            [1, 0..=1, op @ 1..=4] => *op,
+            [2, 0, op @ 1..=4, receipt @ ..] | [2, 1, op @ 5, receipt @ ..]
+                if KIND == 0 && receipt.len() == 32 && receipt.iter().any(|b| *b != 0) =>
+            {
+                *op
+            },
+            _ => return Err(RnaError::Transition),
         };
         let cost = match (KIND, level, op) {
-            (0, 0, 1) => 6, // carry
-            (0, 1, 2) => 8, // lift
-            (0, 2, 3) => 3, // irrigate
-            (1, 0, 1) => 4, // survey
-            (1, 1, 2) => 9, // brace
-            (1, 2, 3) => 5, // span
+            (0, 0, 1) => 6,     // carry
+            (0, 1, 2) => 8,     // lift
+            (0, 2, 3 | 5) => 3, // irrigate, optionally followed by rest
+            (1, 0, 1) => 4,     // survey
+            (1, 1, 2) => 9,     // brace
+            (1, 2, 3) => 5,     // span
             (0 | 1, _, 4) if stamina < 80 => {
                 next[3] = (stamina + 10).min(80);
                 return Ok(next);
@@ -36,7 +44,10 @@ impl<const KIND: u8> Rules<KIND> {
             _ => return Err(RnaError::Transition),
         };
         next[3] = stamina.checked_sub(cost).ok_or(RnaError::Transition)?;
-        if op == 3 {
+        if op == 3 || op == 5 {
+            if op == 5 {
+                next[3] = (next[3] + 10).min(80);
+            }
             next[4..].copy_from_slice(
                 &jobs
                     .checked_add(1)
@@ -64,6 +75,25 @@ impl<const KIND: u8> Policy for Rules<KIND> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn hosted_shift_requires_a_trained_worker_and_one_receipt() {
+        type Dew = Rules<0>;
+        let mut shift = [7; 35];
+        shift[..3].copy_from_slice(&[2, 1, 5]);
+        assert!(Dew::advance(&Dew::INITIAL, &shift).is_err());
+        let trained = [1, 0, 2, 63, 1, 0, 0, 0];
+        assert_eq!(Dew::advance(&trained, &shift).unwrap(), [
+            1, 0, 2, 70, 2, 0, 0, 0
+        ]);
+        assert!(Dew::advance(&trained, &[1, 1, 5]).is_err());
+        assert!(Dew::advance(&trained, &shift[..34]).is_err());
+        shift[1] = 0;
+        assert!(Dew::advance(&trained, &shift).is_err());
+        shift[1] = 1;
+        shift[3..].fill(0);
+        assert!(Dew::advance(&trained, &shift).is_err());
+    }
+
     #[test]
     fn skill_order_costs_and_recovery_are_class_specific() {
         type Dew = Rules<0>;

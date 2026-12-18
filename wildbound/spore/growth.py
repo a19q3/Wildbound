@@ -50,8 +50,38 @@ def review(anchor, records):
     return helper("growth", phase="review", records=records, **anchor)
 
 
-def archive(directory, anchor):
-    records = helper("growth", phase="plan", **anchor)
+def endorse(anchor, draft):
+    # Each isolated fixture process independently validates the entire
+    # issuer-attested prefix before signing with its own participant key.
+    replies = []
+    for public in anchor["keys"]:
+        request = dict(anchor, op="growth", phase="endorse", records=draft)
+        env = {"WILDBOUND_FREEPORT_PARTICIPANT": str(PUB.index(public))}
+        bad = dict(request, work=anchor["work"][::-1])
+        refused = subprocess.run([os.environ["REPLAY"], "--chain"], input=json.dumps(bad),
+                                 text=True, capture_output=True, timeout=15, env=env)
+        check(refused.returncode and "wrong beneficiary or lesson" in refused.stderr, "signer accepted different receipts")
+        reply = json.loads(subprocess.check_output(
+            [os.environ["REPLAY"], "--chain"], input=json.dumps(request), text=True, timeout=15,
+            env=env))
+        check(reply["key"] == public, "unexpected channel signer")
+        replies.append(reply["records"])
+    records = []
+    for proposal, left, right in zip(draft, *replies, strict=True):
+        check(left["journal"] == right["journal"] == proposal["journal"], "changed proposal")
+        def joined(key):
+            if left[key] is None and right[key] is None:
+                return None
+            return hx(raw(left[key]) + raw(right[key]))
+        records.append(dict(journal=proposal["journal"], publish=joined("publish"), close=joined("close")))
+    return records
+
+
+def archive(directory, anchor, records=None):
+    if records is None:
+        records = helper("growth", phase="plan", **anchor)
+    if "work" in anchor:
+        records = endorse(anchor, records)
     for party in ("alice", "bob"):
         save(directory / (party + ".json"), records)
     # Reopen in fresh processes. Acknowledgements before the sale and
@@ -322,18 +352,26 @@ class Growth(Chain):
     def exercise(self, kind, directory, previous=None):
         anchor, funded, from_registry = (self.reopen(previous, directory.parent) if previous
                                          else self.fund(kind))
+        registered = self.registered_step(kind + "_fund")
+        if registered:
+            anchor["work"] = registry("work")
         save(directory / "anchor.json", anchor)
-        versions = archive(directory, anchor)
+        draft = None
+        if registered and self.operator:
+            self.operator.command("draft", work=anchor["work"], reject=True)
+            source = self.operator.command("draft")
+            check(source["anchor"] == anchor, "operator changed funding or home evidence")
+            draft = source["records"]
+        versions = archive(directory, anchor, draft)
         first, learned, sold, latest = versions
-        check([s["progress"]["owner"] for s in versions] == [0, 0, 1, 1]
-              and learned["checkpoint"] == sold["checkpoint"]
-              and sold["progress"]["balances"] == [1600 * CKB, 600 * CKB]
+        check([s["progress"]["owner"] for s in versions] == ([0, 0, 0, 1] if registered else [0, 0, 1, 1])
+              and versions[-1 if registered else 1]["checkpoint"] == sold["checkpoint"]
+              and latest["progress"]["balances"] == [1600 * CKB, 600 * CKB]
               and latest["progress"]["jobs"] == (previous["after_rest"]["jobs"] + 2 if previous else 1),
               "incomplete signed history")
         state, *pair = funded
         shell = self.cell(state)[0]
         frozen = [self.cell(p) for p in pair]
-        registered = self.registered_step(kind + "_fund")
         if registered:
             buyer = "alice" if self.resale else "bob"
             records = load(directory / (buyer + ".json"))
@@ -532,6 +570,7 @@ def rest(net, asset, folder):
     registered = net.registered_step(kind + "_rest")
     if registered:
         net.coin, net.buyer_fee = net.buyer_fee, net.coin
+        anchor["shift"] = registry("shift")
     bad = helper("growth", phase="rest", proof=proof, point=point, excess=True, **anchor)
     spend("excess_rest", bad, reject="ValidationFailure: see error code 76 ")
     valid = helper("growth", phase="rest", proof=proof, point=point, **anchor)
@@ -541,6 +580,7 @@ def rest(net, asset, folder):
           "standalone update changed asset identity or ownership")
     if registered:
         net.coin, net.buyer_fee = net.buyer_fee, net.coin
+        asset["shift"] = anchor["shift"]
     return successor
 
 
@@ -560,11 +600,13 @@ def audit_rest(net, asset, folder):
           and script_hash(cell["type"]) == anchor["rna"] and cell["lock"] == pair["lock"] == net.wallets[1]
           and cell["capacity"] == hex(350 * CKB) and pair["capacity"] == hex(407 * CKB), "changed pair")
     record = dict(point=hx(packed(old)), checkpoint=checkpoint, witness=tx["witnesses"][0])
+    if "shift" in asset:
+        record["shift"] = asset["shift"]
     save(folder / "rest.json", record)
     progress = rested(folder)
     check(progress["revision"] == asset["progress"]["revision"] + 1
-          and progress["stamina"] == min(80, asset["progress"]["stamina"] + 10)
-          and progress["skill"] == asset["progress"]["skill"] and progress["jobs"] == asset["progress"]["jobs"],
+          and progress["stamina"] == min(80, asset["progress"]["stamina"] + (7 if "shift" in asset else 10))
+          and progress["skill"] == asset["progress"]["skill"] and progress["jobs"] == asset["progress"]["jobs"] + int("shift" in asset),
           "rest lost skill or changed completed work")
     return progress
 
@@ -598,11 +640,18 @@ def audit_freeport(folder, registry_record, progress):
         for name in ("bob.json", "anchor.json", "settlement.json"):
             (root / name).write_bytes((folder / name).read_bytes())
         original = load(folder / "freeport.json")
-        cases = ["price", "hold", "signature", "payout"]
+        cases = ["price", "hold", "signature", "payout", "partial_pour", "keeper", "revision"]
+        check(len(original["work"]) >= 1, "missing hosted lesson")
         if registry_record["joyid"].get("settlement") == "joyid-data2":
             cases.append("fee_witness")
         for case in cases:
             bad = copy.deepcopy(original)
+            if case == "partial_pour":
+                bad["work"][0][2]["watered"] = 1
+            if case == "keeper":
+                bad["work"][0][1]["keeper"] = bad["shift"][0]["keeper"]
+            if case == "revision":
+                bad["work"][0][2]["revision"] = bad["work"][0][1]["revision"]
             if case == "price":
                 message = bad["actions"][0]["message"]
                 bad["actions"][0]["message"] = message.replace('"price":"100000000000"', '"price":"99999999999"')
@@ -642,6 +691,7 @@ def audit_lineage(folder, report):
                 [report["registry"], report["resale"]["registry"]], strict=True)):
             check(trade["id"] == registry_record["freeport"]["id"] and
                   trade["agreement"] == registry_record["agreement"] and
+                  trade["work"] == registry_record["work"] and trade["shift"] == registry_record["shift"] and
                   trade["settlement"] == asset["paid"][2]["tx_hash"] and
                   trade["rest"] == asset["rested"]["tx_hash"] and
                   trade["progress"] == asset["progress"] and trade["after_rest"] == asset["after_rest"],
@@ -652,7 +702,7 @@ def audit_lineage(folder, report):
         root = Path(tmp)
         (root / "resale").mkdir()
         original = load(folder / "freeport.json")
-        for fault in ("previous_rest", "changed_history", "previous_signatures", "wrong_successor"):
+        for fault in ("previous_rest", "changed_history", "previous_signatures", "wrong_successor", "shift", "reuse"):
             for part in (Path("."), Path("resale")):
                 for name in ("anchor", "settlement", "rest", "bob", "freeport"):
                     file = part / (name + ".json")
@@ -661,6 +711,13 @@ def audit_lineage(folder, report):
                 save(root / "freeport.json", dict(original, rest=load(root / "resale/freeport.json")["rest"]))
             elif fault == "changed_history":
                 save(root / "resale/bob.json", load(root / "bob.json"))
+            elif fault in ("shift", "reuse"):
+                second = load(root / "resale/freeport.json")
+                if fault == "shift":
+                    second["shift"] = original["shift"]
+                else:
+                    second["work"][1] = second["work"][0]
+                save(root / "resale/freeport.json", second)
             elif fault == "previous_signatures":
                 second = load(root / "resale/freeport.json")
                 second["steps"][0]["signatures"] = original["steps"][1]["signatures"]
@@ -701,7 +758,7 @@ def verify_resale(net, restored, directory):
     save(folder / "freeport.json", result.pop("archive"))
     check(result["identity"] == asset["identity"] and result["orphaned"] == 2
           and result["progress"] == asset["after_rest"] and result["purpose"] == "stable"
-          and result["previously_taught"] and result["night_deliveries"] == 2, "incorrect resale assignment")
+          and result["previously_taught"] and result["night_deliveries"] == 5, "incorrect resale assignment")
     restored["resale"]["registry"] = result
 
 
@@ -804,7 +861,7 @@ def main():
     restored.update(restart_checked=True, offline_replicas_checked=4, settlement_proofs_checked=2, offline_rejections=8)
     if net.resale:
         audit_lineage(directory / "dewgullet", restored)
-        restored.update(lineage_copies_checked=2, lineage_rejections=4, offline_replicas_checked=6,
+        restored.update(lineage_copies_checked=2, lineage_rejections=6, offline_replicas_checked=6,
                         settlement_proofs_checked=3)
     save(report, restored)
     print("verified", len(restored["transactions"]), "canonical transactions,",

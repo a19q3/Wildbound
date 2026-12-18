@@ -38,9 +38,19 @@ fn registry_round_trip() -> Result<()> {
         let young = d.family.unwrap().child.unwrap();
         assert!(!young.taught && young.keeper == seller && young.birth.nocturnal());
         if std::env::var_os("WILDBOUND_PAIR_SALE").is_some() {
-            // A paid channel must supply the skill. The original save and
-            // the recalled assignment both start without the taught flag.
-            save_frames("hatch", &[parents, d])?;
+            // Train before listing. No work is permitted while reserved.
+            let (s, trained) = night_round(&mut room, s, d, seller)?;
+            // Harvest before sleeping. The beds can dry while the pair is
+            // away, and the returning worker needs a pod to start a trip.
+            issue(
+                &mut room,
+                s,
+                trained,
+                seller,
+                trained.individual,
+                Some(Care::Harvest),
+            )?;
+            save_frames("hatch", &[parents, d, trained])?;
             return deposit(&mut a, room, young.birth.id);
         }
         let born = d;
@@ -94,9 +104,14 @@ fn registry_round_trip() -> Result<()> {
     if phase == "rest" {
         assert_eq!(
             (young.deliveries, s.jug.watered),
-            (if resale { 2 } else { 1 }, 2)
+            (if resale { 5 } else { 2 }, 2)
         );
         if !resale {
+            if std::env::var("WILDBOUND_PAIR_RESALE").as_deref() == Ok("1") {
+                let (s, d) = night_round(&mut room, s, d, keeper)?;
+                let (_, d) = night_round(&mut room, s, d, keeper)?;
+                assert_eq!(d.family.unwrap().child.unwrap().deliveries, 4);
+            }
             // Keep the second seller's real room image as well as the breeder's.
             a.db.query_one(
                 "INSERT INTO pre_sale SELECT campaign,dew FROM orun_rooms
@@ -108,6 +123,11 @@ fn registry_round_trip() -> Result<()> {
         return room.close(2);
     }
     assert!(issue(&mut room, s, d, former, birth.id, Some(Care::Teach)).is_err());
+    let (s, d) = if phase == "purchase" {
+        prepare_shift(&mut room, s, d, keeper)?
+    } else {
+        (s, d)
+    };
     let (_, assigned) = issue(&mut room, s, d, keeper, birth.id, Some(Care::Teach))
         .map_err(|e| format!("assign after {phase}: {e}"))?;
     room.close(2)?;
@@ -146,8 +166,52 @@ fn registry_round_trip() -> Result<()> {
     save_frames(&phase, &frames)?;
     issue(&mut room, s, d, keeper, birth.id, Some(Care::Rest))
         .map_err(|e| format!("rest after {phase}: {e}"))?;
+    if phase == "purchase" && std::env::var_os("WILDBOUND_PAIR_SALE").is_some() {
+        let count: i64 =
+            a.db.query_one(
+                "SELECT count(*) FROM orun_companion_work WHERE individual=$1::text::uuid",
+                &[&birth.id.to_string()],
+            )?
+            .get(0);
+        assert_eq!(count, if resale { 20 } else { 8 });
+    }
     recall(&mut a, &mut room, birth.id)?;
     room.close(2)
+}
+
+fn prepare_shift(
+    room: &mut Ledger,
+    mut s: Snapshot,
+    mut d: Dew,
+    keeper: Uuid,
+) -> Result<(Snapshot, Dew)> {
+    if s.jug.watered == 2 && d.family.unwrap().pods == 0 {
+        (s, d) = issue(room, s, d, keeper, d.individual, Some(Care::Harvest))?;
+    }
+    // A normal sunset dries the beds. Never edit the jug or award a job.
+    if d.family.unwrap().night {
+        (s, d) = room
+            .dew_tick(s, 0.1, false, None)?
+            .ok_or("missing daylight")?;
+    }
+    Ok((s, d))
+}
+
+fn night_round(room: &mut Ledger, s: Snapshot, d: Dew, keeper: Uuid) -> Result<(Snapshot, Dew)> {
+    let (s, d) = prepare_shift(room, s, d, keeper)?;
+    let y = d.family.unwrap().child.unwrap();
+    let (mut s, _) = issue(room, s, d, keeper, y.birth.id, Some(Care::Teach))?;
+    for _ in 0..1400 {
+        let (next, d) = room
+            .dew_tick(s, 0.1, true, None)?
+            .ok_or("missing training tick")?;
+        s = next;
+        if d.family.unwrap().child.unwrap().deliveries == y.deliveries + 1 {
+            assert_eq!(s.jug.watered, 2);
+            return issue(room, s, d, keeper, y.birth.id, Some(Care::Rest));
+        }
+    }
+    Err("no training delivery".into())
 }
 
 fn deposit(source: &mut Home, mut room: Ledger, id: Uuid) -> Result<()> {

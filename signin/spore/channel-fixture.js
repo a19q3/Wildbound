@@ -29,7 +29,7 @@ export async function reviewChannel({issuer,database,schema,phase,reference,term
       assert.equal(row.channel.reference,reference)
       if(phase==='sale' || fee){
         assert.deepEqual(row.channel.delivery.training.map(t=>t.action),
-          cycle?['irrigate','rest','handover','irrigate']:['carry','lift','handover','irrigate'])
+          cycle?['irrigate','rest','irrigate','handover']:['carry','lift','irrigate','handover'])
         assert.equal(row.channel.delivery.revision,cycle?7:3)
         assert.equal(row.channel.delivery.skill,'uphill_irrigation')
       }

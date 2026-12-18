@@ -65,8 +65,13 @@ impl History {
         view == View::Mine
             && o.status == Status::Sold
             && o.skill.is_some()
-            && replay(&self.training, self.revision, self.jobs, self.stamina)
-                == Some((o.revision, o.jobs, o.stamina))
+            && replay(
+                &self.training,
+                self.revision,
+                self.jobs,
+                self.stamina,
+                o.work.is_some(),
+            ) == Some((o.revision, o.jobs, o.stamina))
     }
 }
 
@@ -75,16 +80,22 @@ fn replay(
     mut revision: u64,
     mut jobs: u32,
     mut stamina: u8,
+    hosted: bool,
 ) -> Option<(u64, u32, u8)> {
     use Lesson::*;
     if stamina > 80 || (revision == 0 && (stamina, jobs) != (80, 0)) {
         return None;
     }
-    let actions = if revision == 0 {
+    let mut actions = if revision == 0 {
         [Carry, Lift, Handover, Irrigate]
     } else {
         [Irrigate, Rest, Handover, Irrigate]
     };
+    // Earlier archives counted the buyer's job after the handover.
+    // Hosted receipts close the seller's shift before transferring title.
+    if hosted {
+        actions.swap(2, 3);
+    }
     for (step, action) in training.iter().zip(actions) {
         if action != Handover {
             revision = revision.checked_add(1)?;
@@ -110,8 +121,13 @@ fn replay(
 
 impl Delivery {
     fn valid(&self, o: &Order) -> bool {
-        replay(&self.training, o.revision, o.jobs, o.stamina)
-            == Some((self.revision, self.jobs, self.stamina))
+        replay(
+            &self.training,
+            o.revision,
+            o.jobs,
+            o.stamina,
+            o.work.is_some(),
+        ) == Some((self.revision, self.jobs, self.stamina))
     }
 }
 
@@ -176,6 +192,7 @@ impl Channel {
             || a["txid"] != self.reference
             || a["disputed"] != order.disputed
             || a["order"]["id"] != json!(order.id?)
+            || a["order"]["work"] != json!(order.work)
             || a["order"]["price"] != order.price.to_string()
             || a["order"]["payout"] != locks[0]
             || a["beneficiary"] != locks[1]

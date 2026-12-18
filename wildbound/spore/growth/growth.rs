@@ -3,11 +3,12 @@
 use super::*;
 use morph_script_common::{
     rna::{
-        Checkpoint, Event as Step, Manifest, Policy, Verification, issuer_id, state_root,
+        Checkpoint, Event as Step, Manifest, Policy, Verification, issuer_id,
         market::{
             self, AssetCell, Lot, Terms,
             live::{Head, Journal},
         },
+        state_root,
     },
     spore_channel::owner,
     spore_rna::RnaPolicy,
@@ -59,13 +60,44 @@ struct ChannelPlan {
     state: [u8; 36],
     frozen: [u8; 36],
     cooperative: bool,
+    work: Option<[Digest; 3]>,
 }
 
 impl ChannelPlan {
-    // An experienced seller demonstrates the skill and rests. A newly
-    // issued asset first learns both lessons. Only the buyer works last.
+    // A hosted seller checkpoints completed work before handing over.
+    // Older archives used a demonstration job by the buyer instead.
     fn operations(&self) -> [u8; 4] {
-        if self.opening.revision == 0 { [1, 2, 0, 3] } else { [3, 4, 0, 3] }
+        let [a, b] = if self.opening.revision == 0 {
+            [1, 2]
+        } else {
+            [3, 4]
+        };
+        if self.work.is_some() {
+            [a, b, 3, 0]
+        } else {
+            [a, b, 0, 3]
+        }
+    }
+
+    fn turns(&self) -> [u8; 4] {
+        if self.work.is_some() {
+            [0, 0, 0, 0x81]
+        } else {
+            [0, 0, 0x81, 0]
+        }
+    }
+
+    fn action(&self, n: usize) -> Result<Vec<u8>> {
+        let op = *[self.operations()[0], self.operations()[1], 3]
+            .get(n)
+            .ok_or("extra lesson")?;
+        if let Some(work) = self.work {
+            let mut action = vec![2, 0, op];
+            action.extend(work[n]);
+            Ok(action)
+        } else {
+            Ok(vec![1, u8::from(n == 2), op])
+        }
     }
 
     fn seal(&self, book: &Journal, retire: bool) -> Result<Record> {
@@ -103,7 +135,7 @@ impl ChannelPlan {
             if op == 0 {
                 checked(book.move_to(1))?;
             } else {
-                let action = [1, u8::from(turn == 3), op];
+                let action = self.action(turn.min(2))?;
                 let after = checked(Rules::<K>::advance(&before, &action))?;
                 let event = Step {
                     before: &before,
@@ -120,9 +152,64 @@ impl ChannelPlan {
                 }))?;
                 before = after;
             }
-            records.push(self.seal(&book, turn == 3 && self.cooperative)?);
+            if self.work.is_some() {
+                records.push(Record {
+                    journal: hx(checked(book.encode())?),
+                    publish: String::new(),
+                    close: None,
+                });
+            } else {
+                records.push(self.seal(&book, turn == 3 && self.cooperative)?);
+            }
         }
         Ok(json!(records))
+    }
+
+    // The fixture invokes this separately for each participant. The caller
+    // cannot supply a digest or use the signer on an arbitrary journal.
+    fn endorse<const K: u8>(&self, data: &Value) -> Result<Value> {
+        self.work.ok_or("missing home evidence")?;
+        let i = match std::env::var("WILDBOUND_FREEPORT_PARTICIPANT").as_deref() {
+            Ok("0") => 0,
+            Ok("1") => 1,
+            _ => return Err("participant"),
+        };
+        let key = &demo_keys()[i];
+        let public = key.verifying_key().to_sec1_point(true);
+        if !self
+            .terms
+            .keys
+            .iter()
+            .any(|k| k.as_slice() == public.as_bytes())
+        {
+            return Err("unexpected signer or receipt");
+        }
+        let mut records: [Record; 4] =
+            serde_json::from_value(data.clone()).map_err(|_| "work records")?;
+        let mut prior = checked(Head::opening(&self.terms))?;
+        for (turn, record) in records.iter_mut().enumerate() {
+            let book = checked(Journal::parse(&bytes(&json!(record.journal))?))?;
+            let head = checked(book.extend(&self.terms, prior))?;
+            if !record.publish.is_empty()
+                || record.close.is_some()
+                || book.turns() != &self.turns()[..=turn]
+            {
+                return Err("unexpected signing input");
+            }
+            self.progress::<K>(&book, head)?;
+            let approve = |point| -> Result<String> {
+                Ok(hx(sign(
+                    key,
+                    checked(head.digest(&self.terms, &self.market, point))?,
+                )?))
+            };
+            record.publish = approve(None)?;
+            if turn == 3 && self.cooperative {
+                record.close = Some(approve(Some(&self.state))?);
+            }
+            prior = head;
+        }
+        Ok(json!({"key":hx(public.as_bytes()),"records":records}))
     }
 
     fn progress<const K: u8>(&self, book: &Journal, head: Head) -> Result<(Checkpoint, Value)> {
@@ -134,11 +221,9 @@ impl ChannelPlan {
             self.verification,
         ))?;
         let mut state = self.snapshot;
-        let [first, second, _, last] = self.operations();
-        let actions = [[1, 0, first], [1, 0, second], [1, 1, last]];
         for n in 0..batch.len() {
             let event = checked(batch.event(n))?;
-            if actions.get(n).map(|a| a.as_slice()) != Some(event.action) {
+            if self.action(n)?.as_slice() != event.action {
                 return Err("wrong beneficiary or lesson");
             }
             state.copy_from_slice(event.after);
@@ -171,7 +256,11 @@ impl ChannelPlan {
         } else {
             market::PUBLISH
         };
-        if control.len() != 134 || control[0] != op || control[129..] != [4, 0, 0, 0x81, 0] {
+        if control.len() != 134
+            || control[0] != op
+            || control[129] != 4
+            || control[130..] != self.turns()
+        {
             return Err("unexpected signed delivery");
         }
         let book = checked(Journal::from_parts(&control[130..], |_| {
@@ -201,7 +290,11 @@ impl ChannelPlan {
         let old = checked(Checkpoint::parse(&bytes(&proof["checkpoint"])?))?;
         let before = fixed::<8>(&progress["snapshot"])?;
         let point = fixed::<36>(&req["point"])?;
-        let action = [1, 1, 4];
+        let mut action = vec![1, 1, 4];
+        if self.work.is_some() {
+            action = vec![2, 1, 5];
+            action.extend(fixed::<32>(&req["shift"])?);
+        }
         let mut after = checked(Rules::<K>::advance(&before, &action))?;
         if !verify && req["excess"] == true {
             // Negative fixture with a genuine issuer signature over the
@@ -233,7 +326,7 @@ impl ChannelPlan {
             checked(next.authorize(&self.args, &point, self.verification, event.evidence))?;
             return Ok(
                 json!({"revision":next.revision,"history":hx(next.history_root),"snapshot":hx(after),
-                "skill":progress["skill"],"jobs":progress["jobs"],"stamina":after[3]}),
+                "skill":progress["skill"],"jobs":u32::from_le_bytes([after[4],after[5],after[6],after[7]]),"stamina":after[3]}),
             );
         }
         let key = issuer()?;
@@ -261,7 +354,7 @@ impl ChannelPlan {
         for (i, record) in records.iter().enumerate() {
             let book = checked(Journal::parse(&bytes(&json!(record.journal))?))?;
             let head = checked(book.extend(&self.terms, prior))?;
-            if book.turns() != &([0, 0, 0x81, 0][..=i]) {
+            if book.turns() != &self.turns()[..=i] {
                 return Err("wrong handoff order");
             }
             let sigs = bytes(&json!(record.publish))?;
@@ -326,7 +419,8 @@ fn asset<const K: u8>(req: &Value, kind: Kind) -> Result<Value> {
         Some(resume) => {
             let previous = checked(Checkpoint::parse(&bytes(&resume["checkpoint"])?))?;
             let state = fixed::<8>(&resume["snapshot"])?;
-            if previous.revision == 0 || state_root(&state) != previous.state_root
+            if previous.revision == 0
+                || state_root(&state) != previous.state_root
                 || state[..3] != [1, K, 2]
             {
                 return Err("wrong reopening snapshot");
@@ -369,8 +463,10 @@ fn asset<const K: u8>(req: &Value, kind: Kind) -> Result<Value> {
     let initial = checked(Head::opening(&terms))?;
     let data = hx(checked(initial.data(&terms, false))?);
     if req["phase"] == "open" {
-        return Ok(json!({"genesis":hx(genesis.encode()),"checkpoint":hx(opening.encode()),
-            "state":data,"identity":hx(identity)}));
+        return Ok(
+            json!({"genesis":hx(genesis.encode()),"checkpoint":hx(opening.encode()),
+            "state":data,"identity":hx(identity)}),
+        );
     }
     if req["opening"] != data || req["identity"] != hx(identity) {
         return Err("wrong funding record");
@@ -385,12 +481,24 @@ fn asset<const K: u8>(req: &Value, kind: Kind) -> Result<Value> {
         state: fixed(&req["state_point"])?,
         frozen: fixed(&req["frozen"])?,
         cooperative: kind == Kind::Dewgullet && req["disputed"] != true,
+        work: match req.get("work") {
+            None => None,
+            Some(v) if kind == Kind::Dewgullet && v.as_array().is_some_and(|a| a.len() == 3) => {
+                let ids = [fixed(&v[0])?, fixed(&v[1])?, fixed(&v[2])?];
+                if ids[0] == ids[1] || ids[1] == ids[2] || ids[0] == ids[2] {
+                    return Err("duplicate evidence");
+                }
+                Some(ids)
+            },
+            _ => return Err("invalid work commitments"),
+        },
     };
     match req["phase"].as_str() {
         Some("rest") => plan.rest::<K>(req, false),
         Some("verify_rest") => plan.rest::<K>(req, true),
         Some("settled") => plan.settled::<K>(&req["proof"]),
         Some("plan") => plan.plan::<K>(),
+        Some("endorse") => plan.endorse::<K>(&req["records"]),
         Some("review") => plan.review::<K>(&req["records"]),
         _ => Err("unknown growth phase"),
     }

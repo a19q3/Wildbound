@@ -125,6 +125,7 @@ fn checked_message(
         || a["version"] != order.version
         || t["profile"] != "MORPHMX2"
         || t["asset"] != json!(order.asset)
+        || t["work"] != json!(order.work)
         || t["id"] != json!(ticket.id)
         || t["expires"] != ticket.expires
         || t["disputed"] != order.disputed
@@ -412,6 +413,11 @@ mod tests {
                             Some(&c.digest)
                         );
                         assert!(c.checked_message(msg, &o, wallet, Uuid::new_v4()).is_none());
+                        let mut altered = o.clone();
+                        if let Some(work) = &mut altered.work {
+                            work.swap(0, 2);
+                            assert!(c.checked_message(msg, &altered, wallet, player).is_none());
+                        }
                         let mut wrong_route = o.clone();
                         wrong_route.disputed = !o.disputed;
                         assert!(
@@ -483,6 +489,14 @@ mod tests {
                 let player = player.as_str().unwrap().parse().unwrap();
                 let check = |s: &str| checked_message(s, &ticket, &o, operation, wallet, player);
                 assert_eq!(check(msg).as_deref(), sample["digest"].as_str());
+                let mut altered = o.clone();
+                if let Some(work) = &mut altered.work {
+                    work.swap(0, 2);
+                    assert!(
+                        checked_message(msg, &ticket, &altered, operation, wallet, player)
+                            .is_none()
+                    );
+                }
                 let index = if op == "hold" { 1 - cycle } else { cycle };
                 let sign = |input| {
                     runtime.block_on(invoke(

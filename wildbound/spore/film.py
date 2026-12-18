@@ -24,7 +24,7 @@ def captions(data, labels):
     if not (ident == UUID((ROOT / "shots/individual.txt").read_text())
             and record["identity"] == animal["identity"] and record["homes"] == 2
             and record["old_assignment"] == "revoked" and record["asleep_at_sale"] == 2
-            and record["night_deliveries"] == 1 and record["watered"] == 2):
+            and record["night_deliveries"] == (2 if GROWTH else 1) and record["watered"] == 2):
         raise ValueError("the frames and the transaction evidence must come from the same successful run")
     if GROWTH:
         chapters = growth_chapters(data)
@@ -65,7 +65,7 @@ def growth_chapters(data):
         wallet = record["joyid"]
         if not (wallet["program"] == data["wallet"]["program"] and wallet["signed_groups"] == 4
                 and wallet["settlement"] == "joyid-data2" and wallet["credentials"] == "public-p256-fixtures"
-                and data["freeport_rejections"] == 5
+                and data["freeport_rejections"] == 8
                 and sum(r["expected"] == "JoyID 11" for r in data["rejected"]) == 4):
             raise ValueError("missing JoyID wallet evidence")
     stale, challenge = steps["dewgullet_stale"], steps["dewgullet_challenge"]
@@ -78,7 +78,7 @@ def growth_chapters(data):
             and order["settlement"] == sale["txid"] and order["funding"] == fund["txid"]
             and order["competing_buyers"] == 2 and order["hold_winners"] == 1
             and int(order["price"]) == price * 100_000_000 and order["market_fee"] == "0"
-            and record["previously_taught"] is False and record["delivered_after_rest"]
+            and record["previously_taught"] is True and len(record["work"]) == 3 and record["delivered_after_rest"]
             and record["distinct_caretakers"] == 2 and record["joyid"]["approvals"] == 6
             and animal["paid"][2]["tx_hash"] == animal["paid"][3]["tx_hash"] == sale["txid"]
             and animal["rested"]["tx_hash"] == rest["txid"] and animal["after_rest"] == record["progress"]
@@ -96,17 +96,17 @@ def growth_chapters(data):
     haul = ("11   /   NIGHT SHIFT", "It carries two units of water back up the steps.", "4.8x")
     return {
         "parents": ("01   /   ALICE      ORUN", "A Dewgullet egg grows while Alice’s home sleeps.", "INCUBATION   90 s"),
-        "hatch": ("02   /   HATCHING", "The hatchling is nocturnal and still untrained.", "STAMINA   80"),
+        "hatch": ("02   /   HATCHING", "Alice trains the nocturnal hatchling before listing it.", "STAMINA   80"),
         "mint": ("03   /   SPORE V3", "Its birth record binds this individual to a single Spore.", mint["txid"][:16]),
         "race": ("04   /   FREEPORT", "Two buyers try to reserve it. Only one gets a hold.", "FIRST LISTING"),
         "listing": ("05   /   FREEPORT", "Alice cancels. Bob reserves the new listing.", "ORDER   "+order["id"][:8]),
-        "channel": ("06   /   MORPH      SIGNED HISTORY", "Alice teaches uphill irrigation. Bob agrees to buy.", f"{price:,} TEST CKB"),
+        "channel": ("06   /   MORPH      SIGNED HISTORY", "Both players sign the irrigation record and the sale.", f"{price:,} TEST CKB"),
         "dispute": ("07   /   CHALLENGE      OPERATOR OFFLINE", "Bob replaces a stale claim with the latest signed record.", challenge["tx"][:16]),
         "sale": ("08   /   SETTLED      CKB DEVNET", "After 24 blocks, payment and ownership settle together.", sale["txid"][:16]),
         "arrival": ("09   /   BOB      ORUN", "Bob calls it home. Alice’s old save has lost control.", "RNA   03"),
         "trail": trail, "spring": trail, "haul": haul, "pour": haul,
         "done": ("12   /   HERB GARDEN", "One trip waters both rows. The learned skill survived the sale.", "WATER   2 / 2"),
-        "rest": ("13   /   REST      RNA UPDATE", "After a rest, the same hatchling returns with its skill.",
+        "rest": ("13   /   REST      RNA UPDATE", "Bob records the second job and a rest. The skill stays.",
                  f"STAMINA   {state['stamina']}  →  {animal['after_rest']['stamina']}"),
     }
 

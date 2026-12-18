@@ -142,7 +142,12 @@ impl Paper<'_, '_> {
 
     pub(super) fn work(&mut self, o: &Order, events: &[freeport::Event; 4]) -> Option<Action> {
         self.header(o, "orun-fp-log");
-        self.text(574., 305., 18, MUTED, &self.msg("orun-fp-evidence"));
+        let source = if o.work.is_some() {
+            "orun-fp-receipts"
+        } else {
+            "orun-fp-evidence"
+        };
+        self.text(574., 305., 18, MUTED, &self.msg(source));
         for (i, e) in events.iter().enumerate() {
             let y = 352. + i as f64 * 85.;
             let label = self.msg(match e.action {
@@ -159,6 +164,15 @@ impl Paper<'_, '_> {
             };
             self.text(574., y, 22, color, &format!("0{}", i + 1));
             self.text(626., y, 22, color, &label);
+            if let Some(h) = o.work.as_ref().and_then(|receipts| receipts.get(i)) {
+                self.text(
+                    929.,
+                    y + 3.,
+                    16,
+                    MUTED,
+                    &format!("{}...{}", &h[..10], &h[60..]),
+                );
+            }
             self.text(
                 574.,
                 y + 36.,
