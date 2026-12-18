@@ -127,3 +127,211 @@ fn the_stair_waits_on_two_streams_and_reopens_during_the_release() -> Result<()>
     t.stop();
     Ok(())
 }
+
+#[test]
+#[ignore = "requires a disposable ORUN_TEST_DATABASE"]
+fn a_missed_splash_reaches_one_bed_or_one_real_header_after_restart() -> Result<()> {
+    use common::orun::{
+        step::{
+            Feet,
+            branch::{Setting, State as FlowState},
+        },
+        tank::{Op, Plan},
+    };
+    use pump::Control;
+    let dsn = std::env::var("ORUN_TEST_DATABASE")?;
+    assert!(
+        dsn.parse::<postgres::Config>()?
+            .get_dbname()
+            .is_some_and(|s| s.starts_with("wildbound_test"))
+    );
+    let mut wire = Wire::listen()?;
+    let mut readings = vec![];
+    for lift in [false, true] {
+        let host = Uuid::new_v4();
+        let guest = Uuid::new_v4();
+        let profile = common_net::msg::orun_profile(format!("tee-{host}"));
+        let open = |wire: &mut Wire| Trial::start(wire, &profile, &dsn, host, guest);
+        let key = world::orun_plate::key();
+        let mut t = open(&mut wire)?;
+        t.material(if lift { 3 } else { 1 });
+        if lift {
+            let plan = Plan::new(district::water::native(Vec3::new(121, 387, 24)), 0);
+            t.stand(true, plan.approach());
+            t.stand(false, district::water::native(Vec3::new(124, 385, 24)));
+            t.submit(
+                true,
+                Intent::Tank {
+                    epoch: t.snapshot().epoch,
+                    op: Op::Place(plan),
+                },
+                Outcome::TankBuilt,
+            );
+            assert_eq!(t.inspect_tank().water, 0);
+        }
+        t.load(orun::gallery::key());
+        t.load(district::water::native(orun::BOARD).xy().wpos_to_cpos());
+        t.stand(true, district::water::native(orun::SITES[3].1));
+        t.submit(true, Intent::SetSluice { diverted: true }, Outcome::Opened);
+        t.load(key);
+        let turn = |t: &mut Trial, control| -> Result<()> {
+            let s = t.snapshot();
+            let op = pump::Operate {
+                epoch: s.epoch,
+                expected: s.revision,
+                control,
+            };
+            let pos = pump::doorway();
+            t.stand(true, pos.floor().as_());
+            t.a.game.send(ClientGeneral::OrunPump(op))?;
+            let ClientGeneral::OrunPump(received) = wait_for("tee", || {
+                t.state
+                    .ecs()
+                    .write_storage::<Client>()
+                    .get_mut(t.a.entity)
+                    .unwrap()
+                    .recv(2)
+                    .unwrap()
+            }) else {
+                panic!("unexpected message")
+            };
+            t.room
+                .operate_pump(guest, pos, &t.state.terrain(), received);
+            t.room.operate_pump(
+                host,
+                pos + Vec3::unit_x() * 2.,
+                &t.state.terrain(),
+                received,
+            );
+            let flush = |t: &mut Trial| -> Result<()> {
+                let (tx, rx) = std::sync::mpsc::sync_channel(1);
+                t.room.0.as_ref().unwrap().jobs.send(Job::Flush(tx))?;
+                rx.recv_timeout(Duration::from_secs(5))?;
+                t.room.drain(&t.state, 12);
+                t.sync();
+                Ok(())
+            };
+            flush(t)?;
+            assert_eq!(t.snapshot(), s);
+            t.room.operate_pump(host, pos, &t.state.terrain(), received);
+            t.room.operate_pump(host, pos, &t.state.terrain(), received);
+            flush(t)?;
+            assert_eq!(t.snapshot().revision, s.revision + 1);
+            assert_eq!(t.a.snapshot, t.b.snapshot);
+            Ok(())
+        };
+        turn(&mut t, Control::FitBranch)?;
+        assert_eq!(t.snapshot().fill, 0);
+        if lift {
+            turn(&mut t, Control::TurnBranch)?;
+        }
+        let pulse = |t: &Trial| t.room.0.as_ref().unwrap().pump;
+        assert_eq!(
+            pulse(&t).joint.step.branch.setting,
+            if lift { Setting::Lift } else { Setting::Low }
+        );
+        let advance = |t: &mut Trial, feet| -> Result<pump::Pulse> {
+            let r = t.room.0.as_mut().unwrap();
+            r.scripted_pulse = true;
+            r.pulse = r.pulse.max(Instant::now()) + Duration::from_secs(1);
+            let (tx, rx) = std::sync::mpsc::sync_channel(1);
+            r.jobs.send(Job::Heartbeat {
+                feet,
+                crew: vec![host, guest],
+                connection: r.connection,
+                present: vec![],
+                tick: 30 + r.pump.beat(),
+                sent: r.pulse,
+            })?;
+            r.jobs.send(Job::Flush(tx))?;
+            rx.recv_timeout(Duration::from_secs(5))?;
+            t.room.drain(&t.state, 14);
+            t.sync();
+            let p = pulse(t);
+            verify_streams(t, p);
+            Ok(p)
+        };
+        let clear = Feet {
+            clear: true,
+            ..Default::default()
+        };
+        let cross = |t: &mut Trial| -> Result<pump::Pulse> {
+            for _ in 0..4 {
+                if pulse(t).beat() % 3 == 0 {
+                    break;
+                }
+                advance(t, clear)?;
+            }
+            advance(t, Feet {
+                paused: Some(Direction::East),
+                load: 2,
+                ..Default::default()
+            })?;
+            let dry = advance(t, Feet {
+                crossed: Some(Direction::East),
+                ..clear
+            })?;
+            assert_eq!(dry.door_flow(), Flow::Waiting);
+            let release = advance(t, clear)?;
+            assert_eq!(release.door_flow(), Flow::Release);
+            Ok(release)
+        };
+        let start = cross(&mut t)?;
+        let b = start.joint.step.branch;
+        assert_eq!(b.state, FlowState::Moving);
+        assert_eq!(b.taken, 1);
+        let before = t.snapshot();
+        assert_eq!(before.jug.watered, 0);
+        readings.push((before, start));
+        t.stop();
+        let mut t = open(&mut wire)?;
+        t.load(key);
+        assert_eq!(pulse(&t).joint.step.branch, b);
+        let mut p = pulse(&t);
+        for _ in 0..9 {
+            if p.joint.step.branch.state != FlowState::Moving {
+                break;
+            }
+            p = advance(&mut t, clear)?;
+            if p.beat() == start.beat() + if lift { 3 } else { 1 } {
+                readings.push((t.snapshot(), p));
+            }
+        }
+        let after = t.snapshot();
+        readings.push((after, p));
+        assert_eq!(after.revision, before.revision + 1);
+        assert_eq!(p.joint.step.branch.delivered, 1);
+        assert_eq!(p.joint.step.branch.overflow, 0);
+        assert_eq!(after.jug.watered, i16::from(!lift));
+        if lift {
+            let tank = t.inspect_tank();
+            assert_eq!((tank.water, tank.pumped, tank.spill), (1, 1, 0));
+        }
+        for _ in 0..4 {
+            advance(&mut t, clear)?;
+        }
+        assert_eq!(cross(&mut t)?.joint.step.branch.state, FlowState::Spent);
+        assert_eq!(t.snapshot().revision, after.revision);
+        turn(&mut t, Control::PackBranch)?;
+        assert_eq!(t.snapshot().fill, 1);
+        assert_eq!(pulse(&t).joint.step.branch.taken, 1);
+        if lift {
+            let tank = t.inspect_tank();
+            t.stand(true, tank.plan.approach());
+            t.tank_op(Op::Water(tank.id), Outcome::TankWatered);
+            let emptied = t.inspect_tank();
+            assert_eq!((emptied.water, emptied.pumped, emptied.used), (0, 1, 1));
+        }
+        assert_eq!(t.snapshot().jug.watered, 1);
+        t.stop();
+    }
+    assert_eq!(readings.len(), 6);
+    if let Some(dir) = std::env::var_os("ORUN_NELL_DIR") {
+        std::fs::create_dir_all(&dir)?;
+        std::fs::write(
+            std::path::Path::new(&dir).join("return.ron"),
+            ron::to_string(&readings)?,
+        )?;
+    }
+    Ok(())
+}

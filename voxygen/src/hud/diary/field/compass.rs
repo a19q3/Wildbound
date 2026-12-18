@@ -382,8 +382,23 @@ impl Page<'_> {
         } else {
             "orun-vane-bowl-missing"
         };
-        line(ui, 510., 381., 410., 17, INK, &roof);
-        line(ui, 945., 381., 192., 17, INK, &msg(bowl));
+        if trace == Trace::Stair {
+            let b = p.joint.step.branch;
+            let note = if b.taken == 0 {
+                msg("orun-tee-nell")
+            } else {
+                lang.get_msg_ctx("orun-tee-log", &i18n::fluent_args! {
+                    "delivered" => b.delivered.to_string(),
+                    "lost" => b.overflow.to_string(),
+                    "strokes" => b.strokes.to_string(),
+                })
+                .into_owned()
+            };
+            line(ui, 510., 381., 622., 17, INK, &note);
+        } else {
+            line(ui, 510., 381., 410., 17, INK, &roof);
+            line(ui, 945., 381., 192., 17, INK, &msg(bowl));
+        }
         let mut action = None;
         if self.fitted {
             let next = trace.next(p);
@@ -540,8 +555,12 @@ pub(in crate::hud) fn step(
     fonts: &crate::hud::Fonts,
     lang: &Localization,
     p: Pulse,
+    controls: Option<(String, String, bool)>,
 ) {
-    use common::orun::step::Flow;
+    use common::orun::step::{
+        Flow,
+        branch::{Setting, State},
+    };
     let flow = p.door_flow();
     let key = match flow {
         Flow::Waiting if p.joint.step.last.is_some_and(|w| w.early) => "orun-step-empty",
@@ -557,14 +576,82 @@ pub(in crate::hud) fn step(
         Flow::Low => "orun-step-try",
     };
     let label = format!("{} / 3    {}", p.beat() % 3 + 1, lang.get_msg(key));
-    Rectangle::fill_with([386., 36.], PAPER)
+    let b = p.joint.step.branch;
+    let fitted = b.setting != Setting::Bare;
+    let height = 36. + 26. * f64::from(fitted) + 26. * f64::from(controls.is_some());
+    Rectangle::fill_with([444., height], PAPER)
         .top_left_with_margins_on(ui.window, 102., 18.)
         .set(ids.field_pin, ui);
+    if fitted {
+        let mode = lang.get_msg(if b.setting == Setting::Low {
+            "orun-tee-low"
+        } else {
+            "orun-tee-high"
+        });
+        let hint = match b.state {
+            State::Idle => "orun-tee-idle",
+            State::NeedSpring => "orun-tee-spring",
+            State::NeedTank => "orun-tee-tank",
+            State::NeedSocket => "orun-tee-socket",
+            State::Reserved => "orun-tee-jug",
+            State::Full => "orun-tee-full",
+            State::Stalled => "orun-tee-drive",
+            State::Ready => "orun-tee-ready",
+            State::Spent => "orun-tee-spent",
+            State::Received => "orun-tee-paid",
+            State::Overflow => "orun-tee-out",
+            State::Moving if b.driving(p.beat()) => "orun-tee-wheel",
+            State::Moving => "orun-tee-flow",
+        };
+        let reading = if let Some(r) = b.last.filter(|_| b.state == State::Moving) {
+            format!(
+                "{}    {}    {} m   /   {} s",
+                mode,
+                lang.get_msg(hint),
+                r.sink.metres(),
+                (r.arrival() - p.beat()).max(0)
+            )
+        } else {
+            format!("{}    /    {}", mode, lang.get_msg(hint))
+        };
+        Text::new(&reading)
+            .font_id(fonts.cyri.conrod_id)
+            .font_size(fonts.cyri.scale(15))
+            .color(INK)
+            .top_left_with_margins_on(ids.field_pin, 34., 14.)
+            .graphics_for(ids.field_pin)
+            .set(ids.branch_reading, ui);
+    }
+    if let Some((key, sneak, soil)) = controls {
+        let prompt = if b.state == State::Moving {
+            lang.get_msg("orun-tee-warning").into_owned()
+        } else if fitted {
+            format!(
+                "{}  {}      {} + {}  {}",
+                key,
+                lang.get_msg("orun-tee-turn"),
+                sneak,
+                key,
+                lang.get_msg("orun-tee-pack")
+            )
+        } else if soil {
+            format!("{} + {}  {}", sneak, key, lang.get_msg("orun-tee-fit"))
+        } else {
+            lang.get_msg("orun-tee-soil").into_owned()
+        };
+        Text::new(&prompt)
+            .font_id(fonts.cyri.conrod_id)
+            .font_size(fonts.cyri.scale(15))
+            .color(JADE)
+            .top_left_with_margins_on(ids.field_pin, height - 28., 14.)
+            .graphics_for(ids.field_pin)
+            .set(ids.branch_handle, ui);
+    }
     Text::new(&label)
         .font_id(fonts.cyri.conrod_id)
         .font_size(fonts.cyri.scale(16))
         .color(if flow.wet() { RUST } else { JADE })
-        .middle_of(ids.field_pin)
+        .top_left_with_margins_on(ids.field_pin, 8., 14.)
         .graphics_for(ids.field_pin)
         .set(ids.field_distance, ui);
 }

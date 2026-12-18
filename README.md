@@ -22,7 +22,7 @@ Use X11 and Vulkan. Most preview commands can generate local poses. The wild enc
 | `./wildbound/play firstlight` | Follow [a hatchling’s first day](wildbound/Orun.md#first-light) at `target/orun-evidence/orun/firstlight/index.html`. Set `ORUN_TEST_DATABASE` for the first run. |
 | `./wildbound/play terrace` | Compare spacing, planting, shade and dew recovery on the [seed terrace](wildbound/Orun.md#the-seed-terrace) in `target/orun-evidence/orun/terrace/index.html`. |
 | `./wildbound/play range` | Exercise [free-roaming wildlife](wildbound/Orun.md#free-roaming-wildlife) on three generated islands. Set `ORUN_TEST_DATABASE` for the two-connection and restart runs. |
-| `./wildbound/play nell` | Follow the ring sighting, the wash bowl and [the step that waits](wildbound/Orun.md#the-step-that-waits) through twenty staged views in `target/orun-evidence/orun/nell`. |
+| `./wildbound/play nell` | Follow the ring sighting, the wash bowl and [the step that waits](wildbound/Orun.md#the-step-that-waits) through twenty views in `target/orun-evidence/orun/nell`. A recorded [return branch](wildbound/Orun.md#the-return-branch) adds six more. |
 | `./wildbound/play register` | Render six keeper outfits from both sides and the Pleatwing signature scene through Voxygen. |
 | `./wildbound/play wing` | Replay [the wild south bell encounter](wildbound/Orun.md#the-south-bell) in `target/orun-evidence/orun/wing/index.html`. Set a disposable `ORUN_TEST_DATABASE` to record the two keepers first. |
 | `./wildbound/play pollen` | Follow [Pleatwing in the herb garden](wildbound/Orun.md#pleatwing-in-the-herb-garden) at `target/orun-evidence/orun/pollen/index.html`. Uses saved observations when present. |

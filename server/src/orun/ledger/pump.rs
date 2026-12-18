@@ -3,6 +3,7 @@ use super::{Ledger, Result, Snapshot, Uuid, record_edit, snapshot};
 use common_net::msg::orun::pump::{BEAT_MS, Control, Operate, Plate, Pulse, Stage, Stage::*};
 use common_net::msg::orun::{pump::survey::{Survey, Wake}, voyage::Port};
 use std::time::Instant;
+use common::orun::step::branch::{Setting, State as BranchState};
 
 // A committed return survives losing the manifest, including on homes
 // created before the journal had a compass. Check the last leg only.
@@ -113,7 +114,7 @@ impl Ledger {
         let mut next = Pulse { ms: self.pump_time(sent), ..self.pump };
         match request.control {
             Control::Sight if next.sight.is_some() => return Ok(None),
-            Control::Sight => {},
+            Control::Sight | Control::FitBranch | Control::TurnBranch | Control::PackBranch => {},
             Control::Transfer => next.plate.full = !next.plate.full,
             Control::Brace => next.plate.braced = !next.plate.braced,
             Control::Bowl | Control::Restart => {
@@ -123,8 +124,7 @@ impl Ledger {
             },
         }
         let colony = self.colony_at(next.ms)?;
-        let sill = self.sill_at(next.ms);
-        next.joint = super::wash::view(sill);
+        let mut sill = self.sill_at(next.ms);
         super::ecology::supply(next.plate)?;
         next.colony = super::ecology::view(colony);
         let mut tx = crate::orun::home::write(&mut self.db, &self.id, self.home.as_ref())?;
@@ -147,8 +147,30 @@ impl Ledger {
         {
             return Ok(None);
         }
+        let branch = &mut sill.step.branch;
+        if request.control.branch() {
+            let (setting, soil) = match (request.control, branch.setting) {
+                (Control::FitBranch, Setting::Bare) if snapshot(&mut tx, id)?.fill > 0 =>
+                    (Setting::Low, -1),
+                (Control::TurnBranch, Setting::Low) => (Setting::Lift, 0),
+                (Control::TurnBranch, Setting::Lift) => (Setting::Low, 0),
+                (Control::PackBranch, Setting::Lift | Setting::Low)
+                    if super::works::accepts_soil(&mut tx, id, 1)? => (Setting::Bare, 1),
+                _ => return Ok(None),
+            };
+            super::works::stock(&mut tx, id, (soil, 0))?;
+            branch.set(setting, next.beat());
+        } else if branch.state == BranchState::Moving && branch.driving(next.beat())
+            && (next.stage != Running || next.plate.tilted()) {
+            branch.finish(false);
+        }
+        next.joint = super::wash::view(sill);
         let stage = STAGES.iter().find(|(_, s)| *s == next.stage).unwrap().0;
         let action = match request.control {
+            Control::FitBranch => "fit_branch",
+            Control::PackBranch => "pack_branch",
+            Control::TurnBranch if next.joint.step.branch.setting == Setting::Low => "return_low",
+            Control::TurnBranch => "return_lift",
             Control::Transfer if next.plate.full => "fill",
             Control::Transfer => "drain",
             Control::Brace if next.plate.braced => "brace",

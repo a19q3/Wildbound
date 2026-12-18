@@ -1,13 +1,18 @@
 //! The copper strip lies outside the flooded cell. The three bright
 //! holes and the stain are readable without animation.
 use super::{Carrier, Mat4, Renderer, Vec3, pollen};
-use common::orun::step::Flow;
+use common::orun::step::{
+    Flow,
+    branch::{Setting, Sink, State},
+};
 use common_net::msg::orun::pump::{self, BEAT_MS, Pulse, Stage};
 
 #[derive(Default)]
 pub(crate) struct Outlet {
     figure: Option<Carrier>,
     visible: bool,
+    tee: Option<Carrier>,
+    fitted: bool,
     sip: super::ride::Sip,
 }
 
@@ -38,13 +43,34 @@ impl Outlet {
         (model, pos)
     }
 
-    pub(crate) fn visible(&self) -> Option<&Carrier> {
-        self.figure.as_ref().filter(|_| self.visible)
+    pub(crate) fn visible(&self) -> impl Iterator<Item = &Carrier> {
+        self.figure
+            .iter()
+            .filter(|_| self.visible)
+            .chain(self.tee.iter().filter(|_| self.visible && self.fitted))
     }
 
-    pub(crate) fn update(&mut self, r: &mut Renderer, pulse: Option<Pulse>, motion: bool) {
+    pub(crate) fn update(
+        &mut self,
+        r: &mut Renderer,
+        pulse: Option<Pulse>,
+        motion: bool,
+        tank: Option<common::orun::tank::Tank>,
+        fixed: bool,
+    ) {
         self.visible = pulse.is_some();
         let Some(p) = pulse else { return };
+        self.fitted = p.joint.step.branch.setting != Setting::Bare;
+        if self.fitted {
+            self.tee
+                .get_or_insert_with(|| pollen::build(r, "return_tee", 16))
+                .upload(
+                    r,
+                    pump::doorway(),
+                    Mat4::identity(),
+                    line(p, motion, tank, fixed),
+                );
+        }
         let flow = p.door_flow();
         let mut bones = [pollen::hidden(); 16];
         let up = |z| Mat4::<f32>::translation_3d(Vec3::unit_z() * z);
@@ -92,4 +118,82 @@ impl Outlet {
             .get_or_insert_with(|| pollen::build(r, "waiting_step", 14))
             .upload(r, pump::doorway(), Mat4::identity(), bones);
     }
+}
+
+fn line(
+    p: Pulse,
+    motion: bool,
+    tank: Option<common::orun::tank::Tank>,
+    fixed: bool,
+) -> [Mat4<f32>; 16] {
+    use std::f32::consts::{FRAC_PI_2, PI};
+    let b = p.joint.step.branch;
+    let lift = b.setting == Setting::Lift;
+    let mut bones = [pollen::hidden(); 16];
+    let tr = Mat4::<f32>::translation_3d;
+    let pivot = Vec3::new(0.43, 0.76, 0.67);
+    bones[0] = Mat4::identity();
+    bones[1] = tr(pivot) * Mat4::rotation_y(if lift { PI } else { 0. }) * tr(-pivot);
+    // Keep the travelling float on the line it entered. A removed tank
+    // cannot draw that parcel to the other socket.
+    let sink = if let Some(run) = b.last.filter(|_| b.state == State::Moving) {
+        run.sink
+    } else if !lift {
+        Sink::Bed
+    } else if let Some(t) = tank.filter(|t| t.plan.connected()) {
+        Sink::Header {
+            unit: t.id,
+            head: t.plan.head() as u8,
+        }
+    } else if !fixed || tank.is_some() {
+        return bones;
+    } else {
+        Sink::Cistern
+    };
+    let (x, y) = sink.end();
+    let east = (x - 107) as f32;
+    let north = (396 - y) as f32;
+    // Positive world Y points north. The long straight lengths are
+    // recessed. Their three glass ports have a fixed diameter.
+    let start = -Vec3::unit_y();
+    let elbow = start + Vec3::unit_x() * east;
+    let end = elbow + Vec3::unit_y() * north;
+    let stretch = |d| Mat4::scaling_3d(Vec3::new(d, 1., 1.));
+    bones[2] = tr((start + elbow) * 0.5) * stretch(east);
+    bones[3] = tr((elbow + end) * 0.5) * Mat4::rotation_z(FRAC_PI_2) * stretch(north.abs());
+    bones[4] = tr(start);
+    bones[5] = tr(elbow);
+    // The last inspection port is outside the raised bed or tank.
+    let port = match sink {
+        Sink::Bed => elbow - Vec3::unit_x() * 2.,
+        Sink::Header { .. } => end - Vec3::unit_y(),
+        Sink::Cistern => end + Vec3::unit_y(),
+    };
+    bones[6] = tr(port);
+    for i in 0..4 {
+        bones[12 + i] = tr(start + Vec3::unit_x() * (0.2 * east * (i + 1) as f32));
+    }
+    match b.state {
+        State::Moving => {
+            if let Some(run) = b.last {
+                let ms = if motion { p.ms } else { p.beat() * BEAT_MS };
+                let distance = run.progress(ms) * sink.metres() as f32;
+                for i in 0..3 {
+                    let d = (distance - 0.24 * i as f32).max(0.);
+                    let point = if d < 1. {
+                        start * d
+                    } else if d < east + 1. {
+                        start + Vec3::unit_x() * (d - 1.)
+                    } else {
+                        elbow + Vec3::unit_y() * north.signum() * (d - 1. - east)
+                    };
+                    bones[7 + i] = tr(point);
+                }
+            }
+        },
+        State::Received => bones[10] = tr(port),
+        State::Overflow | State::Full | State::Stalled => bones[11] = tr(port),
+        _ => {},
+    }
+    bones
 }

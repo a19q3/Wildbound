@@ -26,6 +26,9 @@ pub enum Control {
     Transfer,
     Brace,
     Sight,
+    FitBranch,
+    TurnBranch,
+    PackBranch,
 }
 
 /// The old roof notch lies below the middle of the broken ring at G.
@@ -41,12 +44,19 @@ pub fn plate() -> Vec3<f32> {
     orun::feet(Vec3::new(103, 395, 24)) + Vec3::unit_z() * 0.85
 }
 
+pub fn takeoff() -> Vec3<f32> { doorway() + Vec3::new(0., 0.68, 0.93) }
+
 impl Control {
+    pub fn branch(self) -> bool { matches!(self, Self::FitBranch | Self::TurnBranch | Self::PackBranch) }
+
+    pub fn reach(self) -> f32 { if self.branch() { 1.38 } else { REACH } }
+
     pub fn target(self) -> Vec3<f32> {
         match self {
             Self::Bowl | Self::Restart => trough(),
             Self::Transfer | Self::Brace => plate(),
             Self::Sight => ring() + Vec3::unit_z(),
+            Self::FitBranch | Self::TurnBranch | Self::PackBranch => takeoff(),
         }
     }
 }

@@ -1162,7 +1162,8 @@ impl PlayState for SessionState {
                             GameInput::Interact => {
                                 if state {
                                     let mut client = self.client.borrow_mut();
-                                    if client.tend_nursery(self.hud.trays)
+                                    if (self.hud.chalk.is_none() && client.tend_takeoff())
+                                        || client.tend_nursery(self.hud.trays)
                                         || client.orun_interact(self.hud.gallery_target, self.hud.sill_hit)
                                     {
                                         // The settlement ledger owns this interaction.

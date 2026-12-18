@@ -207,7 +207,7 @@ impl Carrier {
         ) -> Result<()>,
     ) -> Result<()> {
         if duration == 0
-            || (!self.pump.stalled() && self.owner.is_none()
+            || (!self.branch_wet && !self.pump.stalled() && self.owner.is_none()
                 && !self.has_runners()
                 && self.second_action().is_none()
                 && self.cistern.is_none()

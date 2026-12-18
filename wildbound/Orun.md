@@ -294,7 +294,7 @@ Stand just south of the pump door at east 107, south 395. Watch the brass cresce
 
 Try walking across from either bank. On beat two stop briefly on the crescent, then finish crossing. There is no button. The room looks for an approach and at least 160 ms of still contact with the lip. Let the step and its approach clear and give it a complete cycle to recover. Stopping the wheel stops new spills. With a full unbraced tank, the step stays wet for two beats. Brace it or drain the tank. A contracted seam or irritation of three or more at Spring Cut also prevents a new hold.
 
-A keeper weighs two units and a small runner weighs one in this experiment. They share the plate's five units of bearing capacity. A stationary load counts against it. One of the three circulating parcels moves from the active ledge to the tread and back. The other six stay in place. The roof, solid footing and escape route never move. No water goes into a jug or a crop. The ferry and the rest of the room keep their own time.
+A keeper weighs two units and a small runner weighs one in this experiment. They share the plate's five units of bearing capacity. A stationary load counts against it. One of the three circulating parcels moves from the active ledge to the tread and back. The other six stay in place. The roof, solid footing and escape route never move. Without a fitting, the entire splash returns to the ledge. The ferry and the rest of the room keep their own time.
 
 Pass in the same direction during the same hour on three different mornings (04:00–12:00 by the server sun). A completed passage after the pause counts once each morning. The stair can then wait once in that hour before anyone steps on it. After two missed mornings it forgets. The first local visit can draw out the little runner at any hour. Later outings need a new morning, an observer and the original wild resident at the inside bank. A captured animal stays with its keeper.
 
@@ -303,6 +303,19 @@ Open **P** by the lip after a pause to see the mark in the journal. With the sig
 If an idle companion sees the stair wait, stand clear for one more cycle. It watches the bead, flinches when the water breaks and hops under the next ordinary splash with its bill open. The first nearby resident in roost order gets the spot, whether on a strap or a perch. A trip, wheel call, change of keeper or occupied landing cancels the hop. This gesture never fills a pouch. Turning off flashing lights keeps the marks and captions and skips the hop.
 
 Frames 15–20 in `./wildbound/play nell` stage the ordinary crest, pause, delayed release, return and the next splash. The two-peer server exercise uses the same foot sampler and checks the conserved water and the restored tread across a room restart.
+
+### The return branch
+
+Open the board at Spring Cut (D) and bring one load of excavated soil to the brass crescent at A. Put the chalk away. At the pipe, the host can use **Sneak + Interact** to line the branch. Use **Interact** to turn its lever and **Sneak + Interact** again to reclaim the soil. Leave the lip clear for a cycle, then pause on beat two as you cross. A small runner can trigger the same release.
+
+- **Low bed** sends the late splash to the first dry row in three seconds. A full hand jug reserves both rows. If the first row is already wet, the branch waits.
+- **Lift** charges the garden cistern in six seconds. A portable tank takes priority and needs its outlet facing the garden socket. A one-metre lift takes seven seconds and a two-metre lift takes eight. Open the tank later or leave the water for night work.
+
+Watch the float move along the copper strip. The spindle rises on delivery. Open the stair trace in Nell's journal to read total deliveries, lost measures and wheel strokes. The tally survives packing the valve. The wheel gives up one stroke to prime the pipe and one more for each metre of lift. The second needle keeps ticking. Diverting the spring replaces a single late splash with the spare measure at D. The seven habitat cells keep their water. Only a drying cycle at the beds renews that allowance. Packing and refitting the branch cannot renew it.
+
+Once the float leaves, closing D cannot pull it back. Turning or packing the valve, stopping the drive during its strokes, filling the destination or replacing the receiving tank can waste the measure. A restart preserves the current trip. The two lines follow fixed sockets near A.
+
+With a disposable `ORUN_TEST_DATABASE`, `./wildbound/play nell` records both trips across a restart in `return.ron` using two game connections and scripted foot samples. Frames 21–26 replay departure, travel and arrival for each setting. Without a database the six views require a previous recording.
 
 ### The wet boot
 

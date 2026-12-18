@@ -392,12 +392,12 @@ impl Ledger {
         tick: i64,
         sent: std::time::Instant,
     ) -> Result<(i64, Phase)> {
-        self.heartbeat_with_feet(host_online, tick, sent, Default::default())
+        self.heartbeat_with_feet(host_online, tick, sent, Default::default()).map(|(e, phase, _)| (e, phase))
     }
 
     pub(super) fn heartbeat_with_feet(
         &mut self, host_online: bool, tick: i64, sent: std::time::Instant, feet: orun::step::Feet,
-    ) -> Result<(i64, Phase)> {
+    ) -> Result<(i64, Phase, bool)> {
         let ms = self.pump_time(sent);
         let colony = self.colony_at(ms)?;
         let mut sill = self.sill_at(ms);
@@ -414,22 +414,29 @@ impl Ledger {
         } else {
             host_online
         };
-        let mut away = self.active_at.is_none().then(|| self.dew.clone());
-        if let Some(dew) = &mut away {
+        let mut pending = self.active_at.is_none().then(|| self.dew.clone());
+        if let Some(dew) = &mut pending {
             // A returning resident consumes the existing window before the
             // heartbeat clears its start. Empty listeners never close it.
             dew::away::settle(&mut tx, &self.id, dew, &mut sill, host_online)?;
         }
         let mut director = self.director;
+        let mut delivered = false;
         if host_online && self.chart.port == common_net::msg::orun::voyage::Port::Orun {
-            let s = snapshot(&mut tx, &self.id)?;
-            let carrier = away.as_ref().unwrap_or(&self.dew);
+            let mut s = snapshot(&mut tx, &self.id)?;
             if self.active_at.is_some() {
-                let free = self.pump.stage == common_net::msg::orun::pump::Stage::Running
-                    && !sill.flex && sill.irritation < 3 && !self.pump.plate.tilted();
-                sill.step.observe(ms / orun::BEAT_MS, self.pump.plate.load() as u8, free, feet);
+                let beat = ms / orun::BEAT_MS;
+                let drive = self.pump.stage == common_net::msg::orun::pump::Stage::Running
+                    && !self.pump.plate.tilted();
+                let free = drive && !sill.flex && sill.irritation < 3
+                    && !sill.step.branch.driving(beat);
+                sill.step.observe(beat, self.pump.plate.load() as u8, free, feet);
+                if let Some(changed) = self.dew.takeoff(&mut tx, &self.id, &mut sill.step, beat, drive, &mut s)? {
+                    pending = Some(changed);
+                    delivered = true;
+                }
             }
-            if let Some(d) = carrier.view(s) {
+            if let Some(d) = pending.as_ref().unwrap_or(&self.dew).view(s) {
                 watch::observe(&mut director, ms, s, d, wash::view(sill), colony, ecology::supply(self.pump.plate)?);
             }
         }
@@ -457,7 +464,7 @@ impl Ledger {
                 &self.epoch,
                 &self.publisher.to_string(),
                 &ms,
-                &serde_json::to_string(away.as_ref().unwrap_or(&self.dew))?,
+                &serde_json::to_string(pending.as_ref().unwrap_or(&self.dew))?,
                 &serde_json::to_string(&colony)?,
                 &serde_json::to_string(&sill)?,
                 &serde_json::to_string(&director)?,
@@ -484,14 +491,14 @@ impl Ledger {
         }
         if let Some(h) = &mut self.home {
             h.draining = h.renew(&mut tx, &self.id, phase)?;
-            away.as_ref().unwrap_or(&self.dew).checkpoint(&mut tx, &self.id)?;
+            pending.as_ref().unwrap_or(&self.dew).checkpoint(&mut tx, &self.id)?;
         }
         tx.commit()?;
         self.director = director;
         self.pump.watch = director.watch;
         self.pump.irrigated = irrigated;
         self.pump.survey = survey;
-        if let Some(dew) = away { self.dew = dew; }
+        if let Some(dew) = pending { self.dew = dew; }
         self.sill = sill;
         self.pump.joint = wash::view(sill);
         self.colony = colony;
@@ -502,7 +509,7 @@ impl Ledger {
             self.builder = None;
         }
         self.epoch = row.get(0);
-        Ok((self.epoch, phase))
+        Ok((self.epoch, phase, delivered))
     }
 
     pub fn close(&mut self, tick: i64) -> Result<()> {

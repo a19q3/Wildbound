@@ -212,14 +212,18 @@ REPORT
     export ORUN_NELL_DIR="${ORUN_NELL_DIR:-$PWD/target/orun-evidence/orun/nell}" WGPU_BACKEND=vulkan
     python3 -B wildbound/foundry/wash_bowl.py --check
     python3 -B wildbound/foundry/waiting_step.py --check
+    python3 -B wildbound/foundry/return_tee.py --check
     python3 -B wildbound/foundry/answer.py --check
     if [[ -n "${ORUN_TEST_DATABASE:-}" ]]; then
       cargo test --locked -p wildbound-server --lib \
         -- orun::crossing::copper_trough_requires_a_nearby_host_and_agrees_on_both_peers \
-        orun::crossing::step::the_stair_waits_on_two_streams_and_reopens_during_the_release --exact --ignored --nocapture
+        orun::crossing::step::the_stair_waits_on_two_streams_and_reopens_during_the_release \
+        orun::crossing::step::a_missed_splash_reaches_one_bed_or_one_real_header_after_restart --exact --ignored --nocapture
     fi
     # Each Vulkan studio owns the process's one window event loop.
-    for subject in bowl answer step; do
+    subjects=(bowl answer step)
+    if [[ -s "$ORUN_NELL_DIR/return.ron" ]]; then subjects+=(branch); fi
+    for subject in "${subjects[@]}"; do
       cargo test --locked -p wildbound-voxygen --no-default-features --features simd,singleplayer,shaderc-from-source \
         --lib "scene::lod::survey::gallery::photograph_$subject" -- --exact --ignored --nocapture
     done

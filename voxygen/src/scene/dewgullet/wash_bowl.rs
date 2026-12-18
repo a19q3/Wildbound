@@ -58,9 +58,9 @@ impl Pose {
         // The wheel freezes on the stop beat. Dipping the bowl seats
         // the crank against the mechanical stop.
         let wheel = if motion && turning {
-            (p.ms.rem_euclid(2400) as f32 / 2400.) * TAU
+            (p.joint.step.branch.wheel_ms(p.ms).rem_euclid(2400) as f32 / 2400.) * TAU
         } else if motion && p.stage == Stage::Still {
-            (p.since.rem_euclid(2400) as f32 / 2400.) * TAU
+            (p.joint.step.branch.wheel_ms(p.since).rem_euclid(2400) as f32 / 2400.) * TAU
         } else {
             0.
         };
@@ -130,6 +130,24 @@ impl Bowl {
             .get_or_insert_with(|| pollen::build(r, "wash_bowl", 12))
             .upload(r, base(), Mat4::identity(), bones);
     }
+}
+
+#[test]
+fn the_lift_takes_three_strokes_but_the_second_pulse_still_moves() {
+    use common::{orun::step::{Flow, branch::{Setting, Sink}}, uuid::Uuid};
+    let mut p = Pulse::default();
+    let b = &mut p.joint.step.branch;
+    b.set(Setting::Lift, 0);
+    b.start(6, 1, Ok(Sink::Header { unit: Uuid::from_u128(4), head: 2 }));
+    p.ms = 6100;
+    let a = Pose::sample(p, true);
+    p.ms = 8200;
+    let b = Pose::sample(p, true);
+    assert_eq!(a.wheel, b.wheel);
+    assert_ne!(a.pointer, b.pointer);
+    assert_eq!(p.door_flow(), Flow::Low);
+    p.ms = 9500;
+    assert_ne!(Pose::sample(p, true).wheel, b.wheel);
 }
 
 #[test]

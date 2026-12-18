@@ -11,7 +11,7 @@ use common::orun::{
 fn cell(x: i32, y: i32, z: i32) -> Vec3<i32> { orun::world(Vec2::new(x, y)).with_z(orun::SEA + z) }
 
 impl Trial {
-    fn tank_op(&mut self, op: Op, expected: Outcome) -> Command {
+    pub(super) fn tank_op(&mut self, op: Op, expected: Outcome) -> Command {
         self.submit(
             true,
             Intent::Tank {
@@ -31,7 +31,7 @@ impl Trial {
         assert_eq!(self.snapshot(), before);
     }
 
-    fn inspect_tank(&mut self) -> Tank {
+    pub(super) fn inspect_tank(&mut self) -> Tank {
         let s = self.snapshot();
         let t = s.tank.unwrap();
         assert!(t.valid());
@@ -46,7 +46,7 @@ impl Trial {
         t
     }
 
-    fn material(&mut self, loads: usize) {
+    pub(super) fn material(&mut self, loads: usize) {
         self.submit(true, Intent::FellOrchardTree, Felled);
         let top = |t: &Trial, x, y| {
             (14..=32)

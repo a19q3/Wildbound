@@ -1,5 +1,6 @@
 //! One parcel from the three-cell ledge runs over the fixed doorstep.
 //! Only completed support traces enter the room. No keeper IDs are saved.
+pub mod branch;
 use super::BEARING_LIMIT;
 use serde::{Deserialize, Serialize};
 
@@ -49,6 +50,8 @@ pub struct Habit {
 
 #[derive(Default, Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct Step {
+    #[serde(default)]
+    pub branch: branch::Branch,
     pub last: Option<Wait>,
     pub habit: Option<Habit>,
     pub cleared: bool,
@@ -73,8 +76,10 @@ impl Flow {
 
 impl Step {
     pub fn valid(self, cycle: i64) -> bool {
-        self.last
-            .is_none_or(|w| w.crest >= 2 && w.crest % 3 == 2 && w.crest / 3 <= cycle)
+        self.branch.valid(cycle)
+            && self
+                .last
+                .is_none_or(|w| w.crest >= 2 && w.crest % 3 == 2 && w.crest / 3 <= cycle)
             && self
                 .walk_crest
                 .is_none_or(|t| t >= 5 && t % 3 == 2 && t / 3 <= cycle + 2)
@@ -100,7 +105,7 @@ impl Step {
                 return Flow::Release;
             }
         }
-        if running && beat % 3 == 2 {
+        if running && beat % 3 == 2 && !self.branch.driving(beat) {
             Flow::Crest
         } else {
             Flow::Low

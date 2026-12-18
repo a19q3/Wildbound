@@ -1259,7 +1259,8 @@ impl Scene {
         self.door_outlet.update(renderer, client.orun_pulse().filter(|_| {
             chart.port == common_net::msg::orun::voyage::Port::Orun
                 && nearby(common_net::msg::orun::pump::doorway())
-        }), scene_data.flashing_lights_enabled);
+        }), scene_data.flashing_lights_enabled, client.orun.and_then(|s| s.tank),
+            client.dewgullet().is_some_and(|d| d.cistern.is_some()));
         self.wash_bowl.update(renderer, client.orun_pulse().filter(|_| {
             chart.port == common_net::msg::orun::voyage::Port::Orun
                 && nearby(dewgullet::wash_bowl::base())

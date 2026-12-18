@@ -177,7 +177,7 @@ impl Worker {
                 }
                 let staying = connection.is_some() || store.home.as_ref()
                     .is_some_and(|h| present.iter().any(|p| h.residents.contains(p)));
-                let (epoch, phase) = store.heartbeat_with_feet(
+                let (epoch, phase, delivered) = store.heartbeat_with_feet(
                     staying, tick, sent, if reconnecting { Default::default() } else { feet },
                 )?;
                 if store.reconcile_crew(self.host, &crew, sent)? {
@@ -208,7 +208,8 @@ impl Worker {
                         let nursery = if waking {
                             Some(store.resumed_garden()?)
                         } else { store.nursery_pulse()? };
-                        store.move_pulse()?.or(nursery)
+                        let latest = store.move_pulse()?.or(nursery);
+                        if delivered { Some(store.resumed_garden()?) } else { latest }
                     },
                     works: restored.is_some().then(|| store.works()).transpose()?,
                     restored,

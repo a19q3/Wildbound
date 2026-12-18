@@ -175,6 +175,39 @@ fn photograph_step() {
     study(dir, world::orun_plate::key(), pump::doorway(), &views, Subjects { colonies:&samples, ..Default::default() });
 }
 
+#[test]
+#[ignore = "requires Vulkan and the two-peer return line recording"]
+fn photograph_branch() {
+    use common::orun::step::branch::State;
+    use common_net::msg::orun::pump;
+    let output = std::env::var_os("ORUN_NELL_DIR").unwrap();
+    let dir = Path::new(&output);
+    let frames: Vec<(common::orun::Snapshot, Pulse)> =
+        ron::from_str(&fs::read_to_string(dir.join("return.ron")).unwrap()).unwrap();
+    assert_eq!(frames.len(), 6);
+    for (i, (s, p)) in frames.iter().enumerate() {
+        let arrived = i % 3 == 2;
+        let b = p.joint.step.branch;
+        assert_eq!(b.state, if arrived { State::Received } else { State::Moving });
+        assert_eq!(s.jug.watered + s.tank.map_or(0, |t| i16::from(t.water)), i16::from(arrived));
+    }
+    let tanks = frames.iter().map(|(s,_)| (*s, vec![], None)).collect::<Vec<TankFrame>>();
+    let pulses = frames.iter().map(|(_,p)| *p).collect::<Vec<_>>();
+    let valve = (Vec3::new(2.22,-1.34,1.66), Vec3::new(0.25,0.12,0.63));
+    let cut = (Vec3::new(5.,-6.,5.8), Vec3::new(5.,-0.8,0.1));
+    let bed = (Vec3::new(5.55,0.88,4.7), Vec3::new(8.62,-2.2,0.48));
+    let turn = (Vec3::new(8.,2.3,3.6), Vec3::new(9.75,-1.1,0.16));
+    let header = (Vec3::new(10.2,3.8,4.6), Vec3::new(14.,7.6,0.4));
+    let views = [
+        ("21-branch-low",valve), ("22-branch-feed",cut), ("23-branch-bed",bed),
+        ("24-branch-lift",valve), ("25-branch-turn",turn), ("26-branch-header",header),
+    ].into_iter().zip(&frames)
+        .map(|((name,(eye,look)),(_,p))| (name,0,true,eye,look,Some(*p))).collect::<Vec<_>>();
+    study(dir, world::orun_plate::key(), pump::doorway(), &views, Subjects {
+        tanks: &tanks, colonies: &pulses, ..Default::default()
+    });
+}
+
 fn capture(dir: &Path, key: Vec2<i32>, focus: Vec3<f32>, views: &[View]) {
     study(dir, key, focus, views, Subjects::default());
 }
@@ -970,7 +1003,8 @@ fn study(
         let stair = pulse.filter(|_| name.contains("-step-"));
         let rider = reading.map(|p| bowl.study(r, p)).or_else(|| stair.map(|p| outlet.study(r, p)));
         bowl.update(r, reading, true);
-        outlet.update(r, stair, true);
+        outlet.update(r, stair.or_else(|| pulse.filter(|_| name.contains("-branch-"))), true,
+            tanks.get(i).and_then(|t| t.0.tank), false);
         let frame = animals.get(i);
         let basin = tanks.get(i);
         let (key, focus) = frame
@@ -1199,7 +1233,7 @@ fn study(
                     && k == world::orun_plate::key()
                 {
                     world::orun_plate::restore(Arc::make_mut(&mut chunk), plate);
-                    if name.contains("-step-") {
+                    if name.contains("-step-") || name.contains("-branch-") {
                         use common::vol::WriteVol;
                         for (pos, b) in world::orun_plate::surface(pulse.unwrap()) {
                             Arc::make_mut(&mut chunk).set(pos - k.cpos_to_wpos().with_z(0), b).unwrap();

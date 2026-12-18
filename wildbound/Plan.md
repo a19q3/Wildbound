@@ -52,7 +52,7 @@ Prioritize the three existing islands. Next, extend the body adapters to working
 
 The distant bell tower and its sleeping head use a nine-part Foundry figure. The roof stays fixed as the far shelf drifts through a 96 m range. The room dates the first ring sighting, first answer and most recent return crossing. Older surveys can retain their original edit without an invented date. The journal compass compares these bearings with the reconstructed coast one watch earlier. A warm pulse and a sighting or a single return wake let each keeper fit a vane and follow the tide or vent to a worksite and back to the pier. On the last page three taps underfoot precede a fourth from the southwest and the title. The camera stays free. The copper trough carries a physical wheel, spoon dial, lever and bowl. The sixth spoon answers from the trough, then the ferry replies to a newly recorded note. When a pack rider is present, it follows the first stroke onto the shelf and nudges the bowl south on the second. The ring approach plays a three-note clay call over bowed strings. The last page clears the music for the knocks and resolves the call when the title appears.
 
-[The step that waits](Orun.md#the-step-that-waits) puts the room's support samples and the smallest resident on the same tread. A light pause can leave the door dry for one extra beat. The seven cells, the seam's memory and the runner's route survive a restart. Later visits can reveal an early hold. Next, lead the delayed parcel to a player-built branch with a measured return and a visible cost at the wheel.
+[The step that waits](Orun.md#the-step-that-waits) puts the room's support samples and the smallest resident on the same tread. A light pause can leave the door dry for one extra beat. The seven cells, the seam's memory and the runner's route survive a restart. Later visits can reveal an early hold. The keeper can now fit a [return branch](Orun.md#the-return-branch). Each delayed measure can water the first row or charge a cistern. The wheel pauses under load while the second needle keeps time.
 
 ## A second heartbeat
 
@@ -127,7 +127,7 @@ Routine work and experience use server records. Evaluate bounded, expiring grant
 - Use [`./wildbound/play tank`](Orun.md#portable-cistern) for four water balances and the corresponding Voxygen views.
 - Use [`./wildbound/play art`](../README.md#preview-the-companions) to compare twelve live rigs without a server. Add `bake` to regenerate the source-derived models.
 - Use [`./wildbound/play spring`](Orun.md#finding-the-veilmist-spring) to compare the three leads and the north bank in ten native frames.
-- Use [`./wildbound/play nell`](Orun.md#a-second-heartbeat) for the distant head and the wash instrument. A disposable database adds the two-peer bowl recording.
+- Use [`./wildbound/play nell`](Orun.md#a-second-heartbeat) for the distant head and the wash instrument. A disposable database adds the two-peer bowl and branch recordings.
 - Use [`./wildbound/play channel`](Orun.md#channel-companions-at-spring-cut) for the east landing companions, the clutch, the post and both states of the rescue bell, with or without a room recording.
 - Use [`./wildbound/play wash`](Orun.md#living-seam-at-spring-cut) for ten Spring Cut views, the four-client replay and six return times.
 - Use [`./wildbound/play nursery`](Orun.md#night-nursery) to check a timed hatch, a blocked route, interrupted travel and night irrigation.

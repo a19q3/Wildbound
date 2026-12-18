@@ -416,6 +416,33 @@ impl Client {
                 .is_some_and(common_net::msg::orun::dew::by_tap)
     }
 
+    pub fn at_takeoff(&self) -> bool {
+        self.orun.is_some() && self.orun_chart.port == common_net::msg::orun::voyage::Port::Orun
+            && self.position().is_some_and(|p| {
+                (p + Vec3::unit_z()).distance(pump::takeoff()) <= pump::Control::FitBranch.reach()
+            })
+    }
+
+    /// Keep ordinary interaction available to a wild encounter until the
+    /// keeper deliberately fits the tee. The server prices and places it.
+    pub fn tend_takeoff(&mut self) -> bool {
+        use common::orun::step::branch::Setting;
+        if !self.orun_is_host || !self.at_takeoff() { return false; }
+        let (Some(room), Some(p)) = (self.orun, self.orun_pulse()) else { return false };
+        let sneak = self.current::<CharacterState>().is_some_and(|s| s.is_stealthy());
+        let control = match (p.joint.step.branch.setting, sneak) {
+            (Setting::Bare, false) => return false,
+            (Setting::Bare, true) if room.fill < 1 => return true,
+            (Setting::Bare, true) => pump::Control::FitBranch,
+            (_, true) => pump::Control::PackBranch,
+            (_, false) => pump::Control::TurnBranch,
+        };
+        let _ = self.send_msg_err(ClientGeneral::OrunPump(pump::Operate {
+            epoch: room.epoch, expected: room.revision, control,
+        }));
+        true
+    }
+
     pub fn at_plate(&self) -> bool {
         self.orun.is_some() && self.position().is_some_and(|p| {
             (p + Vec3::unit_z()).distance(pump::plate()) <= pump::REACH

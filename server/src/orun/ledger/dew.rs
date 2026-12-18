@@ -1,6 +1,7 @@
 //! Day and night carriers share the garden. The route is sampled from the
 //! district even when one end is outside every player's streaming radius.
 mod jobs;
+mod branch;
 pub(super) mod wild;
 mod temper;
 mod wing;
@@ -46,6 +47,11 @@ pub(in crate::orun) struct Carrier {
     cleared: bool,
     elapsed: f32,
     wet: f32,
+    #[serde(default)]
+    water_round: u64,
+    // A branch can wet the first row before the first carrier bonds.
+    #[serde(default)]
+    branch_wet: bool,
     night: bool,
     pouch: u8,
     spills: u32,
@@ -95,6 +101,8 @@ impl Default for Carrier {
             cleared: false,
             elapsed: 0.,
             wet: MOISTURE,
+            water_round: 0,
+            branch_wet: false,
             night: false,
             pouch: 0,
             spills: 0,
@@ -403,7 +411,7 @@ impl Carrier {
         self.night = night;
         // A previously watered save must still have a first delivery.
         // Let a full garden dry before an unbonded carrier pours.
-        if (self.owner.is_some() || self.second_action().is_some() || self.cistern.is_some()
+        if (self.branch_wet || self.owner.is_some() || self.second_action().is_some() || self.cistern.is_some()
             || s.tank.is_some() || self.has_runners() || self.action == Pour) && s.jug.watered > 0
         {
             // Keep the legacy seconds representation, but subtract whole
@@ -416,6 +424,8 @@ impl Carrier {
             }
             if dusk || self.wet == 0. {
                 self.wet = MOISTURE;
+                self.water_round = self.water_round.saturating_add(1);
+                self.branch_wet = false;
                 s.jug.spilled = 0;
                 if let Some(nest) = self.nest.as_mut() {
                     nest.plot.donor = None;
@@ -429,6 +439,7 @@ impl Carrier {
                 });
             }
         } else if s.jug.watered == 0 {
+            self.branch_wet = false;
             self.wet = MOISTURE;
         }
         if night && let Some(event) = self.night_water(s) {

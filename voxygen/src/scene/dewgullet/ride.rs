@@ -221,7 +221,7 @@ impl Sip {
             || p.plate.tilted()
             || rides.press.is_some()
             || candidate(i) != Some((i, id, owner))
-            || (t >= 2480 && (!w.crossed || occupied()))
+            || (t >= 2480 && (!w.crossed || p.joint.step.branch.driving(w.crest + 3) || occupied()))
         {
             self.observer = None;
             return;
