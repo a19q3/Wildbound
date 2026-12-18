@@ -6,7 +6,8 @@ const fields='ticket,asset,expected,source,destination,status,departure,arrival,
 
 export async function stable(db,player,{after=null}) {
   check(after===null||uuid(after))
-  const {rows}=await db.query(`SELECT a.asset,o.kind,o.species,o.issuer,a.purpose,a.world,
+  const {rows}=await db.query(`SELECT a.asset,o.kind,o.species,o.issuer,
+    CASE WHEN a.reservation IS NULL THEN a.purpose ELSE 'reserved' END AS purpose,a.world,
     a.generation,a.revision,a.receipt,t.ticket,t.status,t.destination,t.water_returned,t.reason
     FROM wb_assignment a JOIN wb_origin o USING(asset)
     LEFT JOIN LATERAL (SELECT * FROM wb_transfer WHERE asset=a.asset
@@ -29,7 +30,7 @@ export async function move(db,player,{ticket,asset,expected,destination}) {
   }
   if(destination!==null)await role(db,await lock(db,destination),player)
   const {rows:[a]}=await db.query(`SELECT world,purpose,kind FROM wb_assignment JOIN wb_origin USING(asset)
-    WHERE asset=$1 AND principal=$2 AND generation=$3 FOR UPDATE OF wb_assignment`,[asset,player,expected])
+    WHERE asset=$1 AND principal=$2 AND generation=$3 AND reservation IS NULL FOR UPDATE OF wb_assignment`,[asset,player,expected])
   check(a&&['home','work','stable'].includes(a.purpose)&&['day','mist','young'].includes(a.kind))
   check(a.world!==destination)
   const status=a.world===null?'transit':'queued'

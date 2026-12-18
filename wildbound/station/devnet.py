@@ -8,6 +8,7 @@ import secrets
 import socket
 import struct
 import subprocess
+import sys
 import tempfile
 import time
 import urllib.request
@@ -567,12 +568,15 @@ class Channel:
         cmd = ("validate-multi-asset-package", package, "--json")
         proof = n.run(*cmd)
         check(proof == n.run(*cmd, binary=os.environ["TAG_CLI"]), "release reader disagrees")
-        header = raw(json.loads(package.read_text())["header_hex"])
-        # Verified descriptor hash binds both payout locks, reserves, business amounts
-        # and the separate carrier refund. Aggregated asset totals alone do not.
-        digest = ckb(b"CKB_MORPH_MULTI_ASSET_DESCRIPTOR_V1" + raw(n.descriptor(total)))
+        position = n.run(package, binary=os.environ["CREDIT"])
+        amounts = {"payer": DEPOSIT - OPENING - total, "merchant": OPENING + total}
         check(
-            len(header) == 318 and header[2:34] == raw(n.genesis) and header[182:214] == digest,
+            position["package_id"] == proof["package_id"]
+            and position["chain_id"] == n.genesis
+            and position["participant_locks"] == [hx(ckb(lock(n.pub[who]))) for who in n.order]
+            and position["refund_lock"] == hx(ckb(lock(n.pub["fees"])))
+            and position["reserves"] == [str(RESERVE)] * 2
+            and position["business_ckb"] == [str(amounts[who]) for who in n.order],
             "wrong signed terms",
         )
         check(
@@ -796,6 +800,27 @@ def fingerprint(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
+@contextlib.contextmanager
+def ledger():
+    if sys.argv[1:] != ["--ledger"]:
+        check(len(sys.argv) == 1, "unexpected station argument")
+        yield None
+        return
+    script = Path(__file__).resolve().parents[2] / "signin/station/bridge.js"
+    with subprocess.Popen(["node", script], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as proc:
+        def request(cmd, **fields):
+            print(json.dumps(dict(cmd=cmd, **fields)), file=proc.stdin, flush=True)
+            response = proc.stdout.readline()
+            check(response, "station bridge stopped")
+            return json.loads(response)
+
+        try:
+            yield request
+        finally:
+            proc.stdin.close()
+            check(proc.wait(timeout=15) == 0, "station ledger did not close cleanly")
+
+
 def purchase(ch, number, previous, paid, amount):
     """One strictly sequential, preassigned state transition per invoice in this fixture.
 
@@ -821,6 +846,9 @@ def purchase(ch, number, previous, paid, amount):
         "state": number,
         "previous": before,
     }
+    if n.ledger:
+        terms.update(shannons=str(amount), state=str(number))
+        terms = n.ledger("reserve", terms=terms, available=str(DEPOSIT - OPENING - paid))
     digest = fingerprint(terms)
     prefix = ch.dir / "merchant" / f"state-{number}"
     write(prefix.with_suffix(".order"), terms)
@@ -830,6 +858,8 @@ def purchase(ch, number, previous, paid, amount):
     rejected(lambda: ch.verify(previous, number, paid + amount))
     binding = {"terms": digest, **invoice}
     write(prefix.with_suffix(".invoice"), binding)
+    if n.ledger:
+        local = n.ledger("local", terms=terms, binding=binding)
     # Move the receiver cursor only after recording the bound observation.
     cursor = n.root / "receiver" / "cursor.json"
     write(cursor.with_suffix(".tmp"), invoice["cursor"]).replace(cursor)
@@ -838,6 +868,11 @@ def purchase(ch, number, previous, paid, amount):
     check(n.rpc("get_tip_header")["hash"] == tip, "unexpected mining during payment")
     rejected(lambda: ch.verify(latest, number, paid + amount + 1))
     package_id = ch.verify(latest, number, paid + amount)
+    merchant = hx(ckb(lock(n.pub["merchant"])))
+    sdk = os.environ["CREDIT"]
+    n.run(previous, latest, merchant, amount + 1, binary=sdk, reject="unexpected CKB allocation")
+    credit = n.run(previous, latest, merchant, amount, binary=sdk)
+    check(credit["package_id"] == package_id, "signed credit mismatch")
     check(ch.verify(previous, number - 1, paid) == before, "previous state changed")
     ch.check_live()
     evidence = {
@@ -856,6 +891,9 @@ def purchase(ch, number, previous, paid, amount):
         restored == evidence and ch.verify(latest, number, paid + amount) == restored["signed_recovery"],
         "non-reproducible credit evidence",
     )
+    if n.ledger:
+        delivery = n.ledger("verified", proof=dict(restored, transition="ordinary"))
+        evidence["station"] = {**local, **delivery}
     return latest, evidence
 
 
@@ -897,12 +935,13 @@ def main():
     os.umask(0o077)
     with tempfile.TemporaryDirectory(prefix=".wb-", dir=Path.home()) as tmp:
         net = Network(Path(tmp))
-        with net.start(), net.hubs():
+        with net.start(), net.hubs(), ledger() as net.ledger:
             runs = [exercise(net, mode) for mode in ("cooperative", "unilateral")]
             evidence = {
                 "schema": "wildbound.station.devnet.v1",
                 "hub": os.environ["HUB_REV"],
                 "chain": os.environ["CHAIN_REV"],
+                "credit_reader": os.environ["CREDIT_REV"],
                 "genesis": net.genesis,
                 "contracts": net.codes,
                 "node": subprocess.check_output([os.environ["CKB_BIN"], "--version"], text=True).strip(),
@@ -911,6 +950,10 @@ def main():
                 "jobs_granted": 0,
                 "runs": runs,
             }
+            if net.ledger:
+                evidence["schema"] = "wildbound.station.orders.devnet.v1"
+                evidence["test_ledger"] = net.ledger("hatch")
+                evidence["jobs_granted"] = len(evidence["test_ledger"]["jobs"])
     out = Path(os.environ["STATION_REPORT"])
     out.mkdir(parents=True, exist_ok=True)
     report = out / "evidence.json"

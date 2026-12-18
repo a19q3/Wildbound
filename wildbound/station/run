@@ -12,6 +12,7 @@ if [[ ! -x "$CKB_BIN" ]]; then
 fi
 export CKB_BIN="$(realpath "$CKB_BIN")"
 export HUB_REV=66a2ec775b9fd24f2e0b6452388b4e0f195c1585
+export CREDIT_REV=6a28b4ff6ff437b40079d7c994787efa7f25e442
 export CHAIN_REV=a8f427579b5bbe25a68f0fcb6f70cd93819c79db
 if [[ "$(git -C "$source_repo" rev-parse 'v4.1.0^{commit}')" != "$HUB_REV" ]]; then
     echo 'Unexpected Morph v4.1.0 tag' >&2
@@ -46,5 +47,12 @@ export CLI="$CARGO_TARGET_DIR/debug/morph-cli"
 export contracts="$PWD/target/riscv64imac-unknown-none-elf/release"
 make -s build-contracts >"$work/contracts.log" 2>&1 || { tail -30 "$work/contracts.log"; exit 1; }
 "$CLI" verify-contract-manifest --manifest release/factory-preproduction/contracts.json --contracts-dir "$contracts"
+# Build the signed allocation reader from its own pinned Morph SDK revision.
+mkdir "$work/credit"
+git -C "$source_repo" archive "$CREDIT_REV" | tar -x -C "$work/credit"
+cd "$work/credit"
+cargo build --locked -q -p morph-sdk --example ckb_credit
+export CREDIT="$CARGO_TARGET_DIR/debug/examples/ckb_credit"
 export STATION_REPORT="$game/target/orun-evidence/station"
-python3 -B "$game/wildbound/station/devnet.py"
+if [[ ${1:-} == --ledger ]]; then export STATION_REPORT="$game/target/orun-evidence/station-orders"; fi
+python3 -B "$game/wildbound/station/devnet.py" "$@"

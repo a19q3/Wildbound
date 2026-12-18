@@ -11,7 +11,7 @@ async function one(db,sql,args) {
   check(rows.length===1)
   return rows[0]
 }
-async function atomic(pool,fn) {
+export async function atomic(pool,fn) {
   const db=await pool.connect()
   try {
     await db.query('BEGIN')
@@ -22,6 +22,11 @@ async function atomic(pool,fn) {
     await db.query('ROLLBACK')
     throw error
   } finally { db.release() }
+}
+
+export async function playerSession(db,bearer,issuer,network) {
+  return one(db,`SELECT p.id,p.display_name FROM wb_session s JOIN wb_player p ON s.player=p.id
+    WHERE s.digest=$1 AND ${sessionValid} AND p.network=$4 FOR SHARE OF s`,[hash(token(bearer)),issuer,audience,network])
 }
 
 // Codes and tickets can outlive their parent by a few seconds. Keep the
@@ -42,10 +47,7 @@ export async function discardExpired(pool) {
 export function service(pool,issuer,network,registry) {
   check(new URL(issuer).origin===issuer && issuer.startsWith('https://') && Object.hasOwn(networks,network))
   const scope=[issuer,audience]
-  async function session(db,bearer) {
-    return one(db,`SELECT p.id,p.display_name FROM wb_session s JOIN wb_player p ON s.player=p.id
-      WHERE s.digest=$1 AND ${sessionValid} AND p.network=$4 FOR SHARE OF s`,[hash(token(bearer)),...scope,network])
-  }
+  const session=(db,bearer)=>playerSession(db,bearer,issuer,network)
   async function bind(db,player,name) {
     return label(await one(db,`UPDATE wb_player SET display_name=$2,name_key=$3 WHERE id=$1 AND name_key IS NULL
         RETURNING id,display_name`,[player,name,nameKey(name)]))

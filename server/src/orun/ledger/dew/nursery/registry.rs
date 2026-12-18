@@ -1,6 +1,7 @@
 //! Global provenance and one exclusive use per individual. Only the
 //! operator's fenced ledger transaction may publish a family checkpoint.
 use super::*;
+use sha2::{Digest, Sha256};
 use serde_json::{Value, json};
 
 mod transfer;

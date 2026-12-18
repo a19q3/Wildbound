@@ -106,6 +106,10 @@ CREATE TABLE IF NOT EXISTS wb_assignment (
     CHECK ((world IS NULL)=(purpose IN ('travel','stable','hatched'))),
     UNIQUE(asset,principal)
 );
+-- An optional service can reserve deposited individuals. A held assignment
+-- cannot enter a world, transit or another purpose, even through an older caller.
+ALTER TABLE wb_assignment ADD COLUMN IF NOT EXISTS reservation uuid
+    CHECK (reservation IS NULL OR purpose='stable');
 CREATE INDEX IF NOT EXISTS wb_assignment_world ON wb_assignment(world);
 CREATE INDEX IF NOT EXISTS wb_assignment_principal ON wb_assignment(principal);
 CREATE TABLE IF NOT EXISTS wb_transfer (
