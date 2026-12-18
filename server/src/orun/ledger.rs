@@ -132,7 +132,8 @@ fn save_jug(
         "INSERT INTO orun_jug(campaign,revision,remaining,carried,watered,spilled)
         VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(campaign) DO UPDATE SET
         revision=excluded.revision,remaining=excluded.remaining,carried=excluded.carried,
-        watered=excluded.watered,spilled=excluded.spilled",
+        watered=excluded.watered,spilled=excluded.spilled,
+        completed=orun_jug.completed OR orun_jug.watered=2 OR excluded.watered=2",
         &[
             &id,
             &revision,
@@ -433,7 +434,8 @@ impl Ledger {
           last_tick=CASE WHEN state='suspended' AND NOT $2 THEN last_tick
             WHEN official THEN greatest(last_tick,home_tick_base+$3) ELSE $3 END
           WHERE campaign=$1 AND epoch=$4 AND publisher=$5
-          RETURNING epoch,state,ceil(extract(epoch FROM grace_end-now())*1000)::bigint",
+          RETURNING epoch,state,ceil(extract(epoch FROM grace_end-now())*1000)::bigint,
+            EXISTS(SELECT FROM orun_jug WHERE campaign=$1 AND (completed OR watered=2))",
             &[
                 &self.id,
                 &host_online,
@@ -465,6 +467,7 @@ impl Ledger {
         tx.commit()?;
         self.director = director;
         self.pump.watch = director.watch;
+        self.pump.irrigated = row.get(3);
         if let Some(dew) = away { self.dew = dew; }
         self.sill = sill;
         self.pump.joint = wash::view(sill);

@@ -725,6 +725,7 @@ impl Room {
         let range = eye.distance(target);
         if r.live() && actor == r.host && r.chart.port == common_net::msg::orun::voyage::Port::Orun
             && request.epoch == r.state.epoch && request.expected == r.state.revision
+            && (request.control != pump::Control::Sight || pump::aligned(pos))
             && range.is_finite() && range <= pump::REACH
             && terrain.contains_key_real(target.xy().map(|v| v.floor() as i32).wpos_to_cpos())
             && matches!(terrain.ray(eye, target).until(Block::is_solid).cast().1, Ok(None))

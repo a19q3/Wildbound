@@ -33,7 +33,7 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
         use common_net::msg::orun::voyage::{
             self, Branch, Chart, Passage, Port, Site, Sounding, Walk, Yield,
         };
-        for (i, current) in PAGES.into_iter().chain([Page::Pleatwing; 13]).enumerate() {
+        for (i, current) in PAGES.into_iter().chain([Page::Pleatwing; 14]).enumerate() {
             let mode = i.saturating_sub(PAGES.len() - 1);
             let encounter = [1, 1, 3, 4, 4, 5][mode.min(5)];
             let mut chart = Chart::default();
@@ -123,9 +123,15 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
                         observed_ms: 139000,
                     };
                     catchment::Reading {
-                        watch: (mode != 13).then_some(Watch {
-                            current: (mode != 6).then_some(n),
-                            last: (mode != 6).then_some(last),
+                        pulse: (mode != 13).then_some(client::orun::pump::Pulse {
+                            watch: Watch {
+                                current: (7..=12).contains(&mode).then_some(n),
+                                last: (mode != 6).then_some(last),
+                            },
+                            sight: (mode == 14).then_some(154),
+                            notes: i32::from(mode == 14),
+                            irrigated: mode == 14,
+                            ..Default::default()
                         }),
                         home: mode != 12,
                         forecast: Some(client::orun::NightPlan {

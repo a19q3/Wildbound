@@ -1,5 +1,6 @@
 //! Command feedback is separate from the shared stock total. Displaying a
 //! recovered receipt must never appear to grant the yield a second time.
+pub(super) mod sight;
 use client::orun::Feedback;
 use common::orun::Outcome;
 

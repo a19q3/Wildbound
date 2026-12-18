@@ -23,6 +23,10 @@ The first five [Water watch](Orun.md#water-watch) observations link the living s
 
 [Pump House runners](Orun.md#call-a-ledge-runner) support a shared call, a defensive recoil, a timed approach, guest ownership and a one-drop relay. A captured slot stays out of the wild population after a transfer. [Wild Pleatwing](Orun.md#the-south-bell) responds to a still hand downwind. An early touch scatters it. The keeper chooses a donor and the gardener trades a wet row for a high-yield or drought crop. Its first flower, deliveries and unspent pollen travel with it. [Field notes](Orun.md#field-notes) record personal observations for all twelve species. The diary can pin a live worksite or the next survey stop. Next, link expedition returns to those observations and support sharing a survey without giving away an animal.
 
+## A second heartbeat
+
+The [opening investigation](Orun.md#a-second-heartbeat) connects the ring at G with the pulse and herb beds at A. The old sight fixes the roof but misses the moving coast. Three independent observations reveal an eye that opens on the third beat. The quiet Water watch page points toward missing observations and then the Pelagos berth. Visitors can read the same result from camp.
+
 ## Pelagos return study
 
 The first return now records the original cutting and stamps the chart and fixed cistern. A controlled dusk replay copies the saved carrier and holds demand and inlet flow fixed. An empty lined cistern reaches one row before the screen and two afterwards. One stored unit also covers the upper row without travel.

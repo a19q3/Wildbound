@@ -256,6 +256,15 @@ widget_ids! {
         pump_reading,
         pump_action,
         pump_notes,
+        sight_paper,
+        sight_sea,
+        sight_brass,
+        sight_ink,
+        sight_light,
+        sight_eye,
+        sight_title,
+        sight_action,
+        sight_note,
         habitat_count,
         habitat_note,
         // Crosshair
@@ -1649,6 +1658,15 @@ impl Hud {
                             client.crew_control(tile, self.chalk_target).0,
                             client.orun_feedback(), binding);
                     }
+                } else if !self.show.map && !self.show.bag && !self.show.diary
+                    && let Some(offset) = client.ring_offset()
+                    && let Some(pulse) = client.orun_pulse()
+                {
+                    let key = global_state.settings.controls.get_binding(GameInput::Interact)
+                        .map(|key| key.display_string()).unwrap_or_default();
+                    orun::sight::draw(ui_widgets, &self.ids, &self.fonts, i18n, pulse,
+                        global_state.settings.graphics.render_mode.flashing_lights_enabled,
+                        client.orun_is_host, Some(offset), &key);
                 } else if !self.show.map && !self.show.bag
                     && let Some(card) = client.voyage_card()
                 {
@@ -1713,6 +1731,11 @@ impl Hud {
                     orun::instrument(ui_widgets, &self.ids, &self.fonts, i18n, pulse,
                         global_state.settings.graphics.render_mode.flashing_lights_enabled,
                         client.orun_is_host, client.at_plate(), &binding);
+                    if !client.at_plate() && !self.show.diary {
+                        orun::sight::draw(ui_widgets, &self.ids, &self.fonts, i18n, pulse,
+                            global_state.settings.graphics.render_mode.flashing_lights_enabled,
+                            client.orun_is_host, None, &binding);
+                    }
                 } else if let Some(stock) = client.orun
                     && !self.show.map
                     && !self.show.bag

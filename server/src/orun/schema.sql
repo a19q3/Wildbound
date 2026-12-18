@@ -165,6 +165,9 @@ CREATE TABLE IF NOT EXISTS orun_jug (
     FOREIGN KEY (campaign,revision) REFERENCES orun_edits
 );
 
+-- The first full watering is still evidence after both beds dry.
+ALTER TABLE orun_jug ADD COLUMN IF NOT EXISTS completed boolean NOT NULL DEFAULT false;
+
 -- Each set bit represents one removed block held beside its original cut.
 -- Backfill only returns that block. No native inventory is issued.
 CREATE TABLE IF NOT EXISTS orun_gallery (

@@ -23,6 +23,16 @@ pub enum Control {
     Restart,
     Transfer,
     Brace,
+    Sight,
+}
+
+/// The old roof notch lies below the middle of the broken ring at G.
+/// Stand on the brass axis, within one step of the centre front to back.
+pub fn ring() -> Vec3<f32> { orun::feet(orun::SITES[6].1) }
+
+pub fn aligned(pos: Vec3<f32>) -> bool {
+    let d = pos - ring();
+    d.x.abs() <= 0.5 && d.y.abs() <= 1.5 && d.z.abs() <= 0.65
 }
 
 pub fn plate() -> Vec3<f32> {
@@ -34,6 +44,7 @@ impl Control {
         match self {
             Self::Bowl | Self::Restart => trough(),
             Self::Transfer | Self::Brace => plate(),
+            Self::Sight => ring() + Vec3::unit_z(),
         }
     }
 }
@@ -90,6 +101,11 @@ pub struct Pulse {
     pub joint: Joint,
     #[serde(default)]
     pub watch: orun::watch::Watch,
+    /// Shared instrument readings survive a dry garden and a stopped wheel.
+    #[serde(default)]
+    pub sight: Option<i64>,
+    #[serde(default)]
+    pub irrigated: bool,
 }
 
 /// Committed response of the deep sill at Spring Cut.
@@ -129,6 +145,10 @@ impl Pulse {
     pub fn beat(self) -> i64 { self.ms / BEAT_MS }
 
     pub fn elapsed(self) -> i64 { self.ms - self.since }
+
+    pub fn answered(self) -> bool {
+        self.sight.is_some() && self.notes > 0 && self.irrigated
+    }
 
     pub fn warm(self) -> bool { self.stage == Stage::Echo && self.elapsed() >= RESPONSE_MS }
 

@@ -2,7 +2,7 @@
 use super::*;
 use common::orun::{
     jug, sill,
-    watch::{Cause, Notice, Watch},
+    watch::{Cause, Notice},
 };
 use common_net::msg::orun::{pump, terrace::Spot};
 
@@ -45,7 +45,7 @@ pub(in crate::hud) fn hint(
 }
 
 pub(super) struct Reading {
-    pub watch: Option<Watch>,
+    pub pulse: Option<pump::Pulse>,
     pub forecast: Option<client::orun::NightPlan>,
     pub position: Option<Vec3<f32>>,
     pub home: bool,
@@ -61,8 +61,8 @@ impl Reading {
         font: conrod_core::text::font::Id,
         found: usize,
     ) {
-        let live = self.watch.filter(|_| self.home);
-        let alarm = live.and_then(|w| w.current);
+        let live = self.pulse.filter(|_| self.home);
+        let alarm = live.and_then(|p| p.watch.current);
         let mut rects = ids[..14].iter().copied();
         let mut rect = |x, y, w, h, color| {
             Rectangle::fill_with([w, h], color)
@@ -186,11 +186,36 @@ impl Reading {
             };
             line(510., 149., 618., 30, INK, &msg(key));
             line(510., 224., 618., 20, JADE, &msg(&format!("{key}-detail")));
-            line(510., 384., 618., 22, RUST, &msg("tip"));
-            line(510., 432., 618., 19, INK, &msg("tip-detail"));
+            if let Some(pulse) = live {
+                let direction = |target| self.position.map_or_else(String::new, |p| bearing(lang, target - p));
+                let steps = [
+                    ("roof", pump::ring(), pulse.sight.is_some()),
+                    ("bowl", pump::trough(), pulse.notes > 0),
+                    ("herbs", jug::bed(), pulse.irrigated),
+                ];
+                let found = steps.iter().filter(|(_, _, seen)| *seen).count();
+                line(510., 309., 618., 22, RUST,
+                    &format!("{}    {found} / 3", lang.get_msg("orun-ring-heart")));
+                for (i, (clue, target, seen)) in steps.into_iter().enumerate() {
+                    let y = 361. + 49. * i as f64;
+                    line(510., y, 417., 18, INK, &msg(clue));
+                    let status = if seen { msg("recorded") } else { direction(target) };
+                    line(947., y, 181., 18, if seen { JADE } else { RUST }, &status);
+                }
+                let tip = if pulse.answered() {
+                    let berth = common_net::msg::orun::voyage::Port::Orun.berth();
+                    format!("{}    {}", lang.get_msg("orun-ring-passage"), direction(berth))
+                } else {
+                    msg("sequence")
+                };
+                line(510., 534., 618., 18, JADE, &tip);
+            } else {
+                line(510., 384., 618., 22, RUST, &msg("tip"));
+                line(510., 432., 618., 19, INK, &msg("tip-detail"));
+            }
         }
         line(510., 651., 618., 18, JADE, &msg("last"));
-        if let Some(r) = self.watch.and_then(|w| w.last) {
+        if let Some(r) = self.pulse.and_then(|p| p.watch.last) {
             let n = r.notice;
             let seconds = (r.observed_ms - n.opened_ms).max(0) / 1000;
             line(

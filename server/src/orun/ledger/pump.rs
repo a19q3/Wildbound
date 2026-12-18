@@ -15,7 +15,10 @@ const STAGES: [(&str, Stage); 7] = [
 
 pub(super) fn load(tx: &mut postgres::Transaction<'_>, id: &str) -> Result<Pulse> {
     let row = tx.query_one(
-        "SELECT pulse_ms,pump_since,pump_stage,pump_notes,tank_full,tank_braced FROM orun_rooms WHERE campaign=$1",
+        "SELECT pulse_ms,pump_since,pump_stage,pump_notes,tank_full,tank_braced,
+         (SELECT revision FROM orun_edits WHERE campaign=$1 AND resource='orun.g.sight'),
+         EXISTS(SELECT FROM orun_jug WHERE campaign=$1 AND (completed OR watered=2))
+         FROM orun_rooms WHERE campaign=$1",
         &[&id],
     )?;
     let name = row.get::<_, &str>(2);
@@ -33,6 +36,8 @@ pub(super) fn load(tx: &mut postgres::Transaction<'_>, id: &str) -> Result<Pulse
         colony:Default::default(),
         joint:Default::default(),
         watch: Default::default(),
+        sight: row.get(6),
+        irrigated: row.get(7),
     };
     if pulse.since < 0 || pulse.ms < pulse.since || pulse.notes < 0 {
         return Err("invalid pump reading".into());
@@ -74,11 +79,13 @@ impl Ledger {
         request: Operate,
         sent: Instant,
     ) -> Result<Option<(Snapshot, Pulse)>> {
-        if self.active_at.is_none() {
+        if self.active_at.is_none() || self.chart.port != common_net::msg::orun::voyage::Port::Orun {
             return Ok(None);
         }
         let mut next = Pulse { ms: self.pump_time(sent), ..self.pump };
         match request.control {
+            Control::Sight if next.sight.is_some() => return Ok(None),
+            Control::Sight => {},
             Control::Transfer => next.plate.full = !next.plate.full,
             Control::Brace => next.plate.braced = !next.plate.braced,
             Control::Bowl | Control::Restart => {
@@ -121,15 +128,23 @@ impl Ledger {
             _ if next.notes > self.pump.notes => "record",
             _ => stage,
         };
+        let resource = if request.control == Control::Sight {
+            "orun.g.sight".to_string()
+        } else {
+            format!("orun.a.pump.{action}")
+        };
         let revision = record_edit(
             &mut tx,
             id,
             &actor,
             request.epoch,
             request.expected,
-            &format!("orun.a.pump.{action}"),
+            &resource,
             &Uuid::new_v4().to_string(),
         )?;
+        if request.control == Control::Sight {
+            next.sight = Some(revision);
+        }
         if next.plate != self.pump.plate {
             let k = world::orun_plate::key();
             tx.execute(
@@ -170,6 +185,80 @@ mod tests {
     use super::*;
     use common::orun::Profile;
     use std::time::Duration;
+
+    #[test]
+    fn roof_notch_is_reachable_on_the_generated_ring_floor() {
+        use common::{terrain::CoordinateConversions, vol::ReadVol};
+        use common_net::msg::orun::pump::{aligned, ring};
+        use vek::Vec3;
+
+        let p = ring();
+        let q = p.floor().as_::<i32>();
+        let key = q.xy().wpos_to_cpos();
+        let floor = world::orun::generate(key, Default::default()).unwrap();
+        let local = q - key.cpos_to_wpos().with_z(0);
+        assert!(floor.get(local - Vec3::unit_z()).unwrap().is_solid());
+        assert!(!floor.get(local).unwrap().is_solid());
+        assert!(!floor.get(local + Vec3::unit_z()).unwrap().is_solid());
+        assert!(aligned(p));
+        for d in [Vec3::unit_x(), Vec3::unit_z(), Vec3::unit_y() * 2.] {
+            assert!(!aligned(p + d));
+            assert!(!aligned(p - d));
+        }
+    }
+
+    #[test]
+    #[ignore = "requires a disposable ORUN_TEST_DATABASE"]
+    fn the_heart_answers_in_either_order_even_after_the_herbs_dry() -> Result<()> {
+        use common::orun::{Command, Intent, jug::Jug};
+        let dsn = std::env::var("ORUN_TEST_DATABASE")?;
+        assert!(dsn.parse::<postgres::Config>()?.get_dbname()
+            .is_some_and(|s| s.starts_with("wildbound_test")));
+        for climb_first in [false, true] {
+            let host = Uuid::new_v4();
+            let profile = Profile::new(format!("sight-{host}"));
+            let (mut db, mut s) = Ledger::open(&dsn, &profile, host)?;
+            let t = Instant::now();
+            let (epoch, _) = db.heartbeat_at(true, 1, t)?;
+            let sight = |db: &mut Ledger, state: Snapshot, now| -> Result<Snapshot> {
+                let req = Operate { control: Control::Sight, expected: state.revision, epoch };
+                assert!(db.operate(Uuid::new_v4(), req, now)?.is_none());
+                let (next, p) = db.operate(host, req, now)?.unwrap();
+                assert_eq!(p.sight, Some(next.revision));
+                assert!(db.operate(host, Operate { expected: next.revision, ..req }, now)?.is_none());
+                Ok(next)
+            };
+            if climb_first { s = sight(&mut db, s, t)?; }
+            for ms in [50, 100, 200, 1200, 2800] {
+                let req = Operate { control: Control::Bowl, epoch, expected: s.revision };
+                s = db.operate(host, req, t + Duration::from_millis(ms))?.unwrap().0;
+            }
+            assert_eq!(db.pump.notes, 1);
+            assert!(!db.pump.answered());
+            for intent in [Intent::DrawWater, Intent::WaterHerbs] {
+                s = db.execute(host, epoch, Command {
+                    id: Uuid::new_v4(), expected: s.revision, intent,
+                }, None)?.0;
+            }
+            assert_eq!(s.jug.watered, 2);
+            db.heartbeat_at(true, 2, t + Duration::from_secs(3))?;
+            assert_eq!(db.pump.answered(), climb_first);
+            if !climb_first { s = sight(&mut db, s, t + Duration::from_secs(4))?; }
+            assert!(db.pump.answered());
+            let mark = db.pump.sight;
+            // Write the same dry state used by a new round without waiting for dusk.
+            let mut tx = db.db.transaction()?;
+            super::super::save_jug(&mut tx, &db.id, s.revision, Jug::default())?;
+            tx.commit()?;
+            db.close(3)?;
+            drop(db);
+            let (db, s) = Ledger::open(&dsn, &profile, host)?;
+            assert_eq!(s.jug.watered, 0);
+            assert_eq!(db.pump.sight, mark);
+            assert!(db.pump.answered());
+        }
+        Ok(())
+    }
 
     #[test]
     fn third_tap_one_beat_and_delayed_response() {

@@ -71,7 +71,7 @@ pub(super) fn draw(ui: &mut UiCell<'_>, root: Id, ids: &[Id], diary: Diary<'_>) 
         font: diary.fonts.cyri.conrod_id,
         notes: diary.client.field_notes(),
         catchment: (diary.show.diary_fields.view == FieldView::Catchment).then(|| catchment::Reading {
-            watch: diary.client.orun_pulse().map(|pulse| pulse.watch),
+            pulse: diary.client.orun_pulse(),
             forecast: diary.client.night_plan(),
             position: diary.client.position(),
             home: diary.client.expedition_chart().port == common_net::msg::orun::voyage::Port::Orun,

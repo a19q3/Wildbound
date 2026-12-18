@@ -128,7 +128,7 @@ The first two runs keep the crossing loaded. The first resolves every carrier ti
 
 The Spring Cut silt ridge loads from the room joint. Builds `2d40154dbd` through `29fc6958cf` included the ridge overlay code in the terrain digest. Protocol 25 clients and servers on current main read both version 6 save identifiers, including pending actions. A restored room keeps its recorded identifier for existing voyages. Peers still compare the exact advertised package and protocol on login.
 
-Room protocol 32 retains the verification plan introduced in version 13. The server sends it on entry and after ledger recovery. For the version 6 map it covers 59 sets of cells in 19 chunks and takes 9,082 bytes before transport compression. Each settlement snapshot selects the expected SHA-256 digest for each set. These chunks use lossless terrain encoding so the client can check paint as well as collision. All changes still arrive through native block or chunk messages.
+Room protocol 33 retains the verification plan introduced in version 13. The server sends it on entry and after ledger recovery. For the version 6 map it covers 59 sets of cells in 19 chunks and takes 9,082 bytes before transport compression. Each settlement snapshot selects the expected SHA-256 digest for each set. These chunks use lossless terrain encoding so the client can check paint as well as collision. All changes still arrive through native block or chunk messages.
 
 A free edit adds a separate record for a four-cell-high band of its chunk. The latest material at each changed coordinate, including empty air, is checked against the native terrain. The room restores these cells after generation and terrain persistence, and advances visible revisions after loaded collision agrees. The campaign ledger stores signed soil and timber changes with each operation. Opening an older version 6 save starts with zero soil and no free edits.
 
@@ -188,11 +188,17 @@ Walk both characters through the opening. Move far enough away for `orun chunk u
 
 ## A second heartbeat
 
-At A, stand beside the copper channel at east 109, south 391. The shelf on the east side is in reach. Press Interact to stop the wheel, then again to dip the bowl. The left gauge stops. The right advances once a second. On every third beat a ring travels across the bowl. At D, the upper east cell of the lower passage sounds hollow on the same beat when open. Backfill it to hear the muted tap again.
+Open **Field notes** and choose **Water watch**. When the banks are quiet the page lists three observations, with directions and distances for the ones still missing. During a call, the live problem takes priority. All three observations belong to the home. The host operates the brass controls and everyone can see the result.
+
+**The wrong bearing.** Walk north of the pump house to the broken ring at G, east 110, south 222. Walk sideways until the roof peak sits under the left notch. Stand on the ground in the middle of the arch and press **Interact**. The roof is where the keeper marked it. The island has shifted three graduations east. The plate beside the bowl now repeats the sighting. You can also climb after doing the other two observations.
+
+**The wet beds.** Water both rows at A in the same round. The jug, pipes, gravity flow and animal deliveries share the bed state. The first time both rows are wet counts even if they dry before you reach the ring. Earlier saves with two wet rows receive credit on load. A dry garden with no recorded round needs a fresh watering.
+
+**The disconnected pump.** At A, stand beside the copper channel at east 109, south 391. The shelf on the east side is in reach. Press Interact to stop the wheel, then again to dip the bowl. The left gauge stops. The right advances once a second. On every third beat a ring travels across the bowl. At D, the upper east cell of the lower passage sounds hollow on the same beat when open. Backfill it to hear the muted tap again.
 
 Open the old wash valve with Interact. Wait one beat and press Interact to close it. This prototype accepts 650–1,350 milliseconds between the two inputs at the room. Early or late closes let you reopen immediately. After a good close wait 1.5 seconds for warm water, then press Interact to record the observation and start the wheel again. Sneak and interact to reset an unfinished run. You can repeat the experiment without a timber harvest, a gallery edit or any jug water.
 
-The host handles the controls and visitors see the same result. The room saves elapsed active time, valve position and notes. The client interpolates the instruments between room samples. Turn off flashing lights in Accessibility for the still display. It keeps the pressure reading, beat markers and return colour. The wheel and bowl are instruments on the HUD. Their physical models and animal cues are still pending.
+The host handles the controls and visitors see the same result. The room saves elapsed active time, valve position and notes. The client interpolates the instruments between room samples. Turn off flashing lights in Accessibility for the still display. It keeps the pressure reading, beat markers and return colour. The wheel, bowl and survey plate are HUD instruments. With all three observations, the coast on the plate lifts and opens an eye on every third beat. The still display holds the eye open. Watch at A or G, then follow the new bearing in Water watch to the [brass rail](#first-voyage-to-pelagos). The boat runs independently of the survey. The moving coast is an instrument illustration. There is no new island simulation.
 
 ## Pump house load trial
 
