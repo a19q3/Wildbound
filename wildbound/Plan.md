@@ -15,6 +15,10 @@ Develop and push on `main`. Spend at least 60% of development effort on gameplay
 | Travel | Pelagos contact, flooded span, deck, packet, reed screen, twin intake and shared voyage log | One expedition at a time. Mordane is a chart preview. |
 | Presentation | Voxygen, Foundry voxel parts, pose studies, in-world terrain changes and bilingual guidance | Captures use the renderer offline. The first full journal and scalable art workflow still need work. |
 
+## Catchment decisions
+
+The first five [Water watch](Orun.md#water-watch) observations link the living seam, passage clearance, colony migration, planting and irrigation. A gardener can bank two recovered beads for dusk while the host decides whether to release a measure in daylight. The room persists the current observation, the last recovery and a separate quiet interval per cause. The director samples measured deficits and leaves all changes to the ordinary game actions.
+
 ## Wild encounters
 
 [Pump House runners](Orun.md#call-a-ledge-runner) support a shared call, a defensive recoil, a timed approach, guest ownership and a one-drop relay. A captured slot stays out of the wild population after a transfer. [Wild Pleatwing](Orun.md#the-south-bell) responds to a still hand downwind. An early touch scatters it. The keeper chooses a donor and the gardener trades a wet row for a high-yield or drought crop. Its first flower, deliveries and unspent pollen travel with it. [Field notes](Orun.md#field-notes) record personal observations for all twelve species. The diary can pin a live worksite or the next survey stop. Next, link expedition returns to those observations and support sharing a survey without giving away an animal.

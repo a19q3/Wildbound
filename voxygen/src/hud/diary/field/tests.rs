@@ -33,11 +33,11 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
         use common_net::msg::orun::voyage::{
             self, Branch, Chart, Passage, Port, Site, Sounding, Walk, Yield,
         };
-        for (i, current) in PAGES.into_iter().chain([Page::Pleatwing; 5]).enumerate() {
+        for (i, current) in PAGES.into_iter().chain([Page::Pleatwing; 13]).enumerate() {
             let mode = i.saturating_sub(PAGES.len() - 1);
-            let encounter = [1, 1, 3, 4, 4, 5][mode];
+            let encounter = [1, 1, 3, 4, 4, 5][mode.min(5)];
             let mut chart = Chart::default();
-            if mode >= 2 {
+            if (2..=5).contains(&mode) {
                 let case = common::uuid::Uuid::new_v4();
                 chart.first_landing = Some(1);
                 chart.port = Port::Pelagos;
@@ -90,7 +90,32 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
                 font,
                 current,
                 notes: &notes,
-                expedition: (mode > 0).then(|| expedition::Log {
+                catchment: (mode >= 6).then(|| {
+                    use common::orun::watch::{Cause::*, Notice, Recovery, Watch};
+                    let (cause, initial, remaining) = match mode {
+                        7 => (Ridge, 1, 1),
+                        8 => (Wash, 3, 2),
+                        9 => (Bank, 6, 4),
+                        10 => (Bed, 2, 1),
+                        _ => (Hood, 1, 1),
+                    };
+                    let n = Notice { cause, number: 24, revision: 814, opened_ms: 147000, initial, remaining };
+                    let last = Recovery {
+                        notice: Notice { cause: Bed, number: 23, revision: 809, opened_ms: 96000,
+                            initial: 2, remaining: 0 },
+                        revision: 811,
+                        observed_ms: 139000,
+                    };
+                    catchment::Reading {
+                        watch: (mode != 13).then_some(Watch {
+                            current: (mode != 6).then_some(n),
+                            last: (mode != 6).then_some(last),
+                        }),
+                        home: mode != 12,
+                        position: Some(common::orun::feet(common::orun::SITES[0].1)),
+                    }
+                }),
+                expedition: (1..=5).contains(&mode).then(|| expedition::Log {
                     chart: &chart,
                     now: 123,
                     location: Some(voyage::delta(9, 8)),
@@ -141,7 +166,7 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
                                         && bb.max.x <= 1198
                                         && bb.max.y <= 838
                                 );
-                                if (419. - p.rect.top() - 222.).abs() < 1. {
+                                if mode == 0 && (419. - p.rect.top() - 222.).abs() < 1. {
                                     assert!(
                                         bb.max.y < 374,
                                         "{locale} {current:?} guide overlaps notes"
@@ -173,7 +198,7 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
             if mode > 0 {
                 if let Some(dir) = std::env::var_os("ORUN_FIELD_DIR") {
                     image
-                        .save(std::path::Path::new(&dir).join(format!("log-{mode}-{locale}.png")))
+                        .save(std::path::Path::new(&dir).join(format!("{}-{mode}-{locale}.png", if mode > 5 { "watch" } else { "log" })))
                         .unwrap();
                 }
             }
@@ -202,6 +227,7 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
                     Some(Event::Inspect(Page::Pleatwing, 1))
                 ));
                 assert!(matches!(click(224., 762.), Some(Event::Expedition)));
+                assert!(matches!(click(332., 762.), Some(Event::Catchment)));
                 assert!(matches!(
                     click(224., 126.),
                     Some(Event::Inspect(Page::Dewgullet, 0))

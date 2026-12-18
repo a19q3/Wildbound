@@ -97,6 +97,7 @@ pub enum Sign {
     Wake,
     Lens,
     Sight,
+    Store,
 }
 
 impl Sign {
@@ -112,7 +113,7 @@ impl Sign {
             Press => Claypalm,
             Hood => Dapplelid,
             Track => Sighstep,
-            Decant => Beadwalker,
+            Decant | Store => Beadwalker,
             Wake => Moonseam,
             Lens | Sight => Palesleeve,
         }
@@ -178,6 +179,7 @@ impl Sign {
                 Tend::Plant(..) => Self::Plant,
                 Tend::Spread(_) => Self::Hood,
                 Tend::Decant => Self::Decant,
+                Tend::Store(_) => Self::Store,
                 Tend::Fill(_) => return None,
             },
             Care::Survey(job) => match job {

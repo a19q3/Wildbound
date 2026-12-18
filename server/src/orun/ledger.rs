@@ -2,6 +2,7 @@
 //! campaign row lock until both the settlement credit and receipt are durable.
 pub(super) mod dew;
 mod ecology;
+mod watch;
 mod pump;
 mod voyage;
 mod wash;
@@ -67,6 +68,7 @@ pub struct Ledger {
     // until fitting. Losing this connection releases it without a refund.
     pub(super) builder: Option<Uuid>,
     pub(super) pump: Pulse,
+    director: rtsim::rule::orun::director::Director,
     pub(super) chart: common_net::msg::orun::voyage::Chart,
     sill: rtsim::rule::orun::seam::Seam,
     dew: dew::Carrier,
@@ -275,7 +277,7 @@ impl Ledger {
             return Err("saved package or host mismatch, migration required".into());
         }
         let saved = tx.query_one(
-            "SELECT dew,carrier_manifest,habitat,spring_sill FROM orun_rooms WHERE campaign=$1",
+            "SELECT dew,carrier_manifest,habitat,spring_sill,director FROM orun_rooms WHERE campaign=$1",
             &[&id],
         )?;
         if home.is_some() { dew::registry::verify(&mut tx, &id)?; }
@@ -325,6 +327,9 @@ impl Ledger {
         )?;
         let mut state = snapshot(&mut tx, &id)?;
         let mut pump = pump::load(&mut tx, &id)?;
+        let director: rtsim::rule::orun::director::Director = saved.get::<_, Option<&str>>(4)
+            .map(serde_json::from_str).transpose()?.unwrap_or_default();
+        pump.watch = director.watch;
         let mut sill = wash::read(saved.get(3), pump.ms, state)?;
         if let Some(after) = dew::away::settle(&mut tx, &id, &mut dew, &mut sill, false)? {
             state = after;
@@ -350,6 +355,7 @@ impl Ledger {
                 epoch: state.epoch,
                 builder: None,
                 pump,
+                director,
                 chart,
                 sill,
                 dew,
@@ -404,8 +410,16 @@ impl Ledger {
             // heartbeat clears its start. Empty listeners never close it.
             dew::away::settle(&mut tx, &self.id, dew, &mut sill, host_online)?;
         }
+        let mut director = self.director;
+        if host_online && self.chart.port == common_net::msg::orun::voyage::Port::Orun {
+            let s = snapshot(&mut tx, &self.id)?;
+            let carrier = away.as_ref().unwrap_or(&self.dew);
+            if let Some(d) = carrier.view(s) {
+                watch::observe(&mut director, ms, s, d, wash::view(sill), colony, ecology::supply(self.pump.plate)?);
+            }
+        }
         let row = tx.query_one(
-            "UPDATE orun_rooms SET
+            "UPDATE orun_rooms SET director=$10,
           spring_away=CASE WHEN $2 THEN NULL WHEN state='active' THEN now() ELSE spring_away END,
           spring_sill=$9, habitat=$8, dew=$7, pulse_ms=$6, epoch=epoch+CASE WHEN NOT official AND $2 AND (state='suspended' OR
              (state='grace' AND grace_end<=now())) THEN 1 ELSE 0 END,
@@ -430,6 +444,7 @@ impl Ledger {
                 &serde_json::to_string(away.as_ref().unwrap_or(&self.dew))?,
                 &serde_json::to_string(&colony)?,
                 &serde_json::to_string(&sill)?,
+                &serde_json::to_string(&director)?,
             ],
         )?;
         let phase = match row.get::<_, &str>(1) {
@@ -448,6 +463,8 @@ impl Ledger {
             away.as_ref().unwrap_or(&self.dew).checkpoint(&mut tx, &self.id)?;
         }
         tx.commit()?;
+        self.director = director;
+        self.pump.watch = director.watch;
         if let Some(dew) = away { self.dew = dew; }
         self.sill = sill;
         self.pump.joint = wash::view(sill);

@@ -652,7 +652,7 @@ pub(super) fn terrace_card(
         Spot::Basin => (
             "orun-terrace-bead",
             "orun-terrace-ankle",
-            "orun-terrace-rate",
+            if card.cistern.is_some() { "orun-terrace-bay" } else { "orun-terrace-rate" },
             ANKLE,
             t.beads,
         ),
@@ -665,6 +665,7 @@ pub(super) fn terrace_card(
         "holes" => i32::from(t.holes), "plants" => i32::from(t.plants),
         "rows" => i32::from(card.rows), "pods" => i32::from(card.family.pods),
         "seconds" => i32::from(if card.rows > 0 {card.dry_in} else {0}),
+        "tank" => i32::from(card.cistern.unwrap_or_default()),
         "beads" => i32::from(t.beads), "mist" => i32::from(t.mist)
     };
     let text = |id| i18n.get_msg_ctx(id, &args).to_string();

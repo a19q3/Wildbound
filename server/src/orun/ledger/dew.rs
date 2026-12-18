@@ -255,7 +255,7 @@ impl Carrier {
         self.sequence += 1;
     }
 
-    fn view(&self, s: Snapshot) -> Option<Dew> {
+    pub(super) fn view(&self, s: Snapshot) -> Option<Dew> {
         let (pos, mut dir) = self.routes.get(0, self.cleared)?.pose(self.cursor, s.planked);
         dir = match self.action {
             Return => -dir,

@@ -87,19 +87,19 @@ fn sample_terrace() -> Vec<Plot> {
     let mut water = Jug::default();
     let mut images = vec![p];
     for i in 0..3 {
-        p.work(Stamp(i), &mut pods, &mut water).unwrap();
+        p.work(Stamp(i), &mut pods, &mut water, &mut None).unwrap();
     }
     images.push(p);
     for i in 0..2 {
         p.last = Some(Sun);
         p.seed = Some(Seed::Marsh);
-        p.work(Plant(i, Seed::Marsh), &mut pods, &mut water)
+        p.work(Plant(i, Seed::Marsh), &mut pods, &mut water, &mut None)
             .unwrap();
     }
     images.push(p);
-    p.work(Spread(true), &mut pods, &mut water).unwrap();
+    p.work(Spread(true), &mut pods, &mut water, &mut None).unwrap();
     images.push(p);
-    p.work(Spread(false), &mut pods, &mut water).unwrap();
+    p.work(Spread(false), &mut pods, &mut water, &mut None).unwrap();
     p.terrace.dry(2);
     images.push(p);
     for _ in 0..2 {
@@ -108,7 +108,7 @@ fn sample_terrace() -> Vec<Plot> {
         }
         images.push(p);
     }
-    p.work(Decant, &mut pods, &mut water).unwrap();
+    p.work(Decant, &mut pods, &mut water, &mut None).unwrap();
     images.push(p);
     images
 }

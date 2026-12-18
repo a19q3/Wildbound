@@ -55,6 +55,8 @@ pub enum Tend {
     Plant(u8, Seed),
     Spread(bool),
     Decant,
+    /// Spend condensate on the fixed bay instead of the nearest dry row.
+    Store(u8),
 }
 
 impl Tend {
@@ -62,7 +64,7 @@ impl Tend {
         match self {
             Self::Stamp(i) | Self::Fill(i) | Self::Plant(i, _) => Spot::Track(i),
             Self::Spread(_) => Spot::Hood,
-            Self::Decant => Spot::Basin,
+            Self::Decant | Self::Store(_) => Spot::Basin,
         }
     }
 
@@ -74,13 +76,14 @@ impl Tend {
             Self::Spread(true) => "spread",
             Self::Spread(false) => "fold",
             Self::Decant => "decant",
+            Self::Store(_) => "store",
         }
     }
 
     pub fn species(self) -> &'static str {
         match self {
             Self::Spread(_) => "013",
-            Self::Decant => "026",
+            Self::Decant | Self::Store(_) => "026",
             _ => "004",
         }
     }
@@ -138,7 +141,7 @@ impl Terrace {
 }
 
 impl Plot {
-    pub fn tend(self, spot: Spot, pods: u8, jug: Jug, sneak: bool) -> Option<Tend> {
+    pub fn tend(self, spot: Spot, pods: u8, jug: Jug, cistern: Option<u8>, sneak: bool) -> Option<Tend> {
         let t = self.terrace;
         match spot {
             Spot::Track(i) if sneak => {
@@ -155,6 +158,9 @@ impl Plot {
             Spot::Hood if !self.flight.is_some_and(|(b, _)| b == Bloom::Bell) => {
                 Some(Tend::Spread(!t.shade))
             },
+            Spot::Basin if sneak => cistern
+                .filter(|&stored| stored < orun::tank::CAPACITY && t.beads >= PER_ROW)
+                .map(Tend::Store),
             Spot::Basin
                 if t.beads >= PER_ROW
                     && jug.watered + jug.carried < ROWS
@@ -166,8 +172,9 @@ impl Plot {
         }
     }
 
-    pub fn work(&mut self, job: Tend, pods: &mut u8, jug: &mut Jug) -> Option<()> {
-        if self.tend(job.spot(), *pods, *jug, matches!(job, Tend::Fill(_))) != Some(job) {
+    pub fn work(&mut self, job: Tend, pods: &mut u8, jug: &mut Jug, cistern: &mut Option<u8>) -> Option<()> {
+        let sneak = matches!(job, Tend::Fill(_) | Tend::Store(_));
+        if self.tend(job.spot(), *pods, *jug, *cistern, sneak) != Some(job) {
             return None;
         }
         match job {
@@ -182,6 +189,10 @@ impl Plot {
                 self.terrace.plants += 1;
             },
             Tend::Spread(on) => self.terrace.shade = on,
+            Tend::Store(stored) => {
+                self.terrace.beads -= PER_ROW;
+                *cistern = Some(stored + 1);
+            },
             Tend::Decant => {
                 self.terrace.beads -= PER_ROW;
                 jug.watered += 1;
@@ -208,12 +219,12 @@ mod tests {
             ..Default::default()
         };
         for i in 0..HOLES {
-            assert_eq!(plot.work(Stamp(i + 1), &mut food, &mut jug), None);
-            plot.work(Stamp(i), &mut food, &mut jug).unwrap();
+            assert_eq!(plot.work(Stamp(i + 1), &mut food, &mut jug, &mut None), None);
+            plot.work(Stamp(i), &mut food, &mut jug, &mut None).unwrap();
             plot.seed = Some(Marsh);
-            plot.work(Plant(i, Marsh), &mut food, &mut jug).unwrap();
+            plot.work(Plant(i, Marsh), &mut food, &mut jug, &mut None).unwrap();
             assert!(plot.valid());
-            assert!(plot.work(Fill(i), &mut food, &mut jug).is_none());
+            assert!(plot.work(Fill(i), &mut food, &mut jug, &mut None).is_none());
         }
         assert_eq!(food, 0);
         assert_eq!(plot.harvest(1, 0), Some(4));
@@ -223,7 +234,7 @@ mod tests {
         assert_eq!(plot.harvest(1, 0), None);
         assert_eq!(plot.terrace.plants, 0);
         for i in (0..HOLES).rev() {
-            plot.work(Fill(i), &mut food, &mut jug).unwrap();
+            plot.work(Fill(i), &mut food, &mut jug, &mut None).unwrap();
         }
         assert_eq!(plot.terrace, Terrace::default());
         assert_eq!(food, 0);
@@ -234,11 +245,31 @@ mod tests {
         let mut plot = Plot::default();
         let mut food = 0;
         let mut jug = Jug::default();
-        plot.work(Spread(true), &mut food, &mut jug).unwrap();
+        plot.work(Spread(true), &mut food, &mut jug, &mut None).unwrap();
         assert_eq!(plot.apply(Task::Lead(Bloom::Bell), 0), None);
-        plot.work(Spread(false), &mut food, &mut jug).unwrap();
+        plot.work(Spread(false), &mut food, &mut jug, &mut None).unwrap();
         plot.apply(Task::Lead(Bloom::Bell), 0).unwrap();
-        assert_eq!(plot.work(Spread(true), &mut food, &mut jug), None);
+        assert_eq!(plot.work(Spread(true), &mut food, &mut jug, &mut None), None);
+    }
+
+    #[test]
+    fn a_reserved_row_can_still_send_dew_to_storage_without_falling_back_to_watering() {
+        let mut plot = Plot::default();
+        let mut food = 0;
+        let mut jug = Jug { carried: 2, ..Default::default() };
+        let mut tank = Some(orun::tank::CAPACITY - 1);
+        plot.terrace.beads = ANKLE;
+        assert_eq!(plot.tend(Spot::Basin, 0, jug, tank, false), None);
+        assert_eq!(plot.work(Store(0), &mut food, &mut jug, &mut tank), None);
+        let job = plot.tend(Spot::Basin, 0, jug, tank, true).unwrap();
+        plot.work(job, &mut food, &mut jug, &mut tank).unwrap();
+        assert_eq!(tank, Some(orun::tank::CAPACITY));
+        assert_eq!(plot.work(job, &mut food, &mut jug, &mut tank), None);
+        assert_eq!((jug.carried, jug.watered, plot.terrace.beads), (2, 0, ANKLE - PER_ROW));
+        for bay in [None, tank] {
+            assert_eq!(plot.tend(Spot::Basin, 0, Jug::default(), bay, true), None);
+            assert_eq!(plot.tend(Spot::Basin, 0, Jug::default(), bay, false), Some(Decant));
+        }
     }
 
     #[test]
@@ -257,11 +288,11 @@ mod tests {
             }
         }
         assert_eq!((plot.terrace.beads, plot.terrace.mist), (4, 2));
-        assert!(plot.work(Decant, &mut food, &mut jug).is_none());
+        assert!(plot.work(Decant, &mut food, &mut jug, &mut None).is_none());
         jug.watered = 0;
-        plot.work(Decant, &mut food, &mut jug).unwrap();
+        plot.work(Decant, &mut food, &mut jug, &mut None).unwrap();
         assert_eq!((plot.terrace.beads, jug.watered, jug.carried), (2, 1, 1));
-        assert!(plot.work(Decant, &mut food, &mut jug).is_none());
+        assert!(plot.work(Decant, &mut food, &mut jug, &mut None).is_none());
         for _ in 0..3 * STRIDE {
             plot.terrace.tick();
         }

@@ -20,6 +20,17 @@ pub struct PumpCard {
 
 impl PumpCard {
     pub(super) fn preview(d: Dew, s: Snapshot, host: bool, tap: bool, sneak: bool) -> Option<Self> {
+        if host && tap && !sneak
+            && !d.service.is_some_and(|job| matches!(job.wait, Wait::Dispatch | Wait::Released))
+            && let Some(action) = Care::release(d.cistern, d.sleeping, &s)
+        {
+            return Some(Self {
+                title: "orun-cistern-reserve",
+                hint: if s.jug.watered == 0 { "orun-cistern-lower" } else { "orun-cistern-upper" },
+                seconds: 0,
+                action: Some(action),
+            });
+        }
         let service = d.service?;
         let worker = s.yard.filter(|y| y.job.is_none()).map(|y| y.worker);
         let mut action = None;
@@ -127,6 +138,7 @@ impl FlowerCard {
 pub struct TerraceCard {
     pub family: Family,
     pub spot: Spot,
+    pub cistern: Option<u8>,
     pub action: Option<Tend>,
     pub hint: &'static str,
     pub rows: i16,
@@ -138,13 +150,14 @@ impl TerraceCard {
         family: Family,
         spot: Spot,
         jug: common::orun::jug::Jug,
+        cistern: Option<u8>,
         dry_in: u16,
         keeper: bool,
         sneak: bool,
     ) -> Self {
         let p = family.plot;
         let t = p.terrace;
-        let action = p.tend(spot, family.pods, jug, sneak).filter(|_| keeper);
+        let action = p.tend(spot, family.pods, jug, cistern, sneak).filter(|_| keeper);
         let hint = if !keeper {
             "orun-pollen-keeper"
         } else {
@@ -154,7 +167,11 @@ impl TerraceCard {
                 (_, Some(Tend::Plant(..))) => "orun-terrace-plant",
                 (_, Some(Tend::Spread(true))) => "orun-terrace-cover",
                 (_, Some(Tend::Spread(false))) => "orun-terrace-fold",
+                (_, Some(Tend::Store(_))) => "orun-terrace-store",
                 (_, Some(Tend::Decant)) => "orun-terrace-decant",
+                (Spot::Basin, None) if sneak && t.beads >= PER_ROW && cistern.is_none() => "orun-terrace-no-bay",
+                (Spot::Basin, None) if sneak && t.beads >= PER_ROW => "orun-terrace-full",
+                (Spot::Basin, None) if p.tend(spot, family.pods, jug, cistern, true).is_some() => "orun-terrace-save",
                 (Spot::Hood, None) => "orun-terrace-flight",
                 (Spot::Basin, None) if t.beads >= PER_ROW => "orun-terrace-reserved",
                 (Spot::Basin, None) if t.walking() => "orun-terrace-collect",
@@ -171,6 +188,7 @@ impl TerraceCard {
         Self {
             family,
             spot,
+            cistern,
             action,
             hint,
             rows: jug.watered,
@@ -336,6 +354,7 @@ impl Client {
             f,
             spot,
             self.orun?.jug,
+            d.cistern,
             d.dry_in,
             keeper,
             sneak,
@@ -483,6 +502,23 @@ mod tests {
     }
 
     #[test]
+    fn emergency_tap_respects_the_jug_and_dusk() {
+        let (mut d, mut s) = garden_fixture();
+        d.cistern = Some(2);
+        let offer = |d, s, host, tap| PumpCard::preview(d, s, host, tap, false).and_then(|v| v.action);
+        assert_eq!(offer(d, s, true, true), None);
+        s.jug.watered = 1;
+        assert_eq!(offer(d, s, true, true), Some(Care::Release { stored: 2, watered: 1 }));
+        assert_eq!(offer(d, s, true, false), None);
+        assert_eq!(offer(d, s, false, true), None);
+        s.jug.carried = 1;
+        assert_eq!(offer(d, s, true, true), None);
+        s.jug.carried = 0;
+        d.sleeping = true;
+        assert_eq!(offer(d, s, true, true), None);
+    }
+
+    #[test]
     fn repair_preview_requires_a_host_at_the_tap_and_an_explicit_spare_gesture() {
         use common_net::msg::orun::dew::Service;
         let (mut d, mut s) = garden_fixture();
@@ -547,7 +583,7 @@ mod tests {
         f.plot.seed = Some(Seed::Honey);
         let spot = Spot::Track(0);
         let card =
-            |near, keeper, sneak| TerraceCard::preview(f, near, room.jug, 100, keeper, sneak);
+            |near, keeper, sneak| TerraceCard::preview(f, near, room.jug, None, 100, keeper, sneak);
         assert_eq!(
             card(spot, true, false).action,
             Some(Tend::Plant(0, Seed::Honey))

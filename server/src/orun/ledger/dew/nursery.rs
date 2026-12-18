@@ -278,7 +278,7 @@ impl Carrier {
             || match care {
                 Care::Teach | Care::Rest => self.nest?.young?.keeper() != actor,
                 // The room host is checked under the writer lock.
-                Care::Repair(_) | Care::Ration(_) => false,
+                Care::Repair(_) | Care::Ration(_) | Care::Release { .. } => false,
                 Care::Flower(_) | Care::Terrace(_) | Care::Survey(_) => self.gardener() != Some(actor),
                 Care::Harvest => self.gardener() != Some(actor)
                     && !(self.pump.stalled() && !self.has_feed()),
@@ -286,6 +286,16 @@ impl Carrier {
             }
         {
             return None;
+        }
+        if let Care::Release { stored, .. } = care {
+            if request.individual != self.individual || Care::release(self.cistern, self.night, s) != Some(care) {
+                return None;
+            }
+            self.cistern = Some(stored - 1);
+            s.jug.watered += 1;
+            self.wet = super::MOISTURE;
+            self.sequence += 1;
+            return Some(care.event());
         }
         let mut n = self.nest?;
         let target = match care {
@@ -314,7 +324,7 @@ impl Carrier {
                 n.mist_revision += 1;
             },
             Care::Terrace(job) => {
-                n.plot.work(job, &mut n.pods, &mut s.jug)?;
+                n.plot.work(job, &mut n.pods, &mut s.jug, &mut self.cistern)?;
                 if job == common_net::msg::orun::terrace::Tend::Decant {
                     self.wet = super::MOISTURE;
                 }

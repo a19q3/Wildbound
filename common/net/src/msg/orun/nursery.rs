@@ -31,9 +31,20 @@ pub enum Care {
     Lash,
     Wild(super::wild::Call),
     Wing(super::wing::Task),
+    Release { stored: u8, watered: i16 },
 }
 
 impl Care {
+    /// Pin both ends of a manual transfer. An automatic pour or a new
+    /// reservation invalidates the preview before it can empty the tank.
+    pub fn release(stored: Option<u8>, night: bool, s: &orun::Snapshot) -> Option<Self> {
+        let stored = stored?;
+        let watered = s.jug.watered;
+        (!night && stored > 0 && s.tank.is_none() && s.jug.carried == 0
+            && watered < orun::jug::ROWS)
+            .then_some(Self::Release { stored, watered })
+    }
+
     pub fn species(self) -> &'static str {
         match self {
             Self::Flower(_) | Self::Wing(_) => "003",
@@ -51,7 +62,7 @@ impl Care {
             Self::Flower(task) => task.flower().root(),
             Self::Survey(find) => find.point(),
             Self::Shade | Self::Lash | Self::Bond => garden(),
-            Self::Repair(_) | Self::Ration(_) => super::dew::tap(),
+            Self::Repair(_) | Self::Ration(_) | Self::Release { .. } => super::dew::tap(),
             _ => bench(),
         }
     }
@@ -86,6 +97,7 @@ impl Care {
             Self::Rest => Decision::OffDuty,
             Self::Repair(_) => Decision::RepairQueued,
             Self::Ration(_) => Decision::RationUsed,
+            Self::Release { .. } => Decision::Watered,
         }
     }
 
@@ -105,6 +117,7 @@ impl Care {
             Self::Rest => "off_duty",
             Self::Repair(_) => "dispatch",
             Self::Ration(_) => "ration",
+            Self::Release { .. } => "tap",
         }
     }
 }

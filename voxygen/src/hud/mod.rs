@@ -891,6 +891,7 @@ pub struct Show {
     settings_tab: SettingsTab,
     diary_fields: diary::DiaryShow,
     field_guide: bool,
+    watch_hint: bool,
     tracked: Option<client::orun::field::Page>,
     crafting_fields: crafting::CraftingShow,
     social_search_key: Option<String>,
@@ -930,6 +931,7 @@ impl Show {
             settings_tab: SettingsTab::Interface,
             diary_fields: diary::DiaryShow::default(),
             field_guide: false,
+            watch_hint: false,
             tracked: None,
             crafting_fields: crafting::CraftingShow::default(),
             social_search_key: None,
@@ -1051,6 +1053,8 @@ impl Show {
                 self.diary_fields.section = diary::DiarySection::Field;
                 if let Some(page) = self.tracked {
                     self.diary_fields.selected = page;
+                } else if self.watch_hint {
+                    self.diary_fields.view = diary::FieldView::Catchment;
                 }
             }
             self.diary = open;
@@ -1492,8 +1496,9 @@ impl Hud {
             self.voxel_minimap.maintain(client, &mut self.ui);
         }
         let scale = self.ui.scale();
+        self.show.watch_hint = false;
         let field_look = if self.show.diary && self.show.diary_fields.section == diary::DiarySection::Field
-            && !self.show.diary_fields.expedition {
+            && self.show.diary_fields.view == diary::FieldView::Species {
             let page = self.show.diary_fields.selected;
             Some(*self.field_looks[page as usize].get_or_insert_with(|| {
                 let portrait = crate::scene::field_portrait(page);
@@ -1608,6 +1613,16 @@ impl Hud {
                 {
                     diary::field::pin(ui_widgets, &self.ids, &self.fonts, i18n, page, direction);
                 } else if self.show.field_guide && !self.show.diary && !self.show.map && !self.show.bag
+                    && self.show.tracked.is_none() && self.chalk.is_none()
+                    && client.expedition_chart().port == common_net::msg::orun::voyage::Port::Orun
+                    && let Some(alert) = client.orun_pulse().and_then(|p| p.watch.current)
+                    && let Some(pos) = client.position()
+                    && let Some(key) = global_state.settings.controls.get_binding(GameInput::Diary)
+                {
+                    self.show.watch_hint = true;
+                    diary::field::catchment::hint(ui_widgets, &self.ids, &self.fonts, i18n,
+                        alert, pos, &key.display_string());
+                } else if self.show.field_guide && !self.show.diary && !self.show.map && !self.show.bag
                     && self.show.tracked.is_none() && client.field_notes().is_empty()
                     && client.orun.is_some() && self.chalk.is_none()
                     && client.position().is_some_and(|p| p.distance(common::orun::feet(common::orun::SITES[0].1)) < 4.)
@@ -1615,7 +1630,7 @@ impl Hud {
                 {
                     let hint = format!("[{}]  {}", key.display_string(), i18n.get_msg("orun-field"));
                     Text::new(&hint).font_id(self.fonts.cyri.conrod_id).font_size(self.fonts.cyri.scale(16))
-                        .color(TEXT_COLOR).top_left_with_margins_on(ui_widgets.window, 66., 26.)
+                        .color(TEXT_COLOR).top_left_with_margins_on(ui_widgets.window, 106., 26.)
                         .set(self.ids.field_distance, ui_widgets);
                 }
                 if let (Some(tile), Some(stock)) = (self.chalk, client.orun)
@@ -4244,9 +4259,10 @@ impl Hud {
                             self.show.open_skill_tree(tree_sel)
                         },
                         diary::Event::UnlockSkill(skill) => events.push(Event::UnlockSkill(skill)),
-                        diary::Event::Expedition => self.show.diary_fields.expedition = true,
+                        diary::Event::Expedition => self.show.diary_fields.view = diary::FieldView::Expedition,
+                        diary::Event::Catchment => self.show.diary_fields.view = diary::FieldView::Catchment,
                         diary::Event::Inspect(page, index) => {
-                            self.show.diary_fields.expedition = false;
+                            self.show.diary_fields.view = diary::FieldView::Species;
                             self.show.diary_fields.selected = page;
                             self.show.diary_fields.entry = index;
                         },

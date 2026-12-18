@@ -8,9 +8,9 @@ A publication check samples the inside of each channel cell and the faces on eit
 
 ## Field notes
 
-Open the diary with **P**. In Orun the map tab opens first. Choose one of twelve species. **Track this species** adds a compass bearing and horizontal distance to the HUD when you close the diary. Open it again to change targets or stop tracking. Skill shortcuts still open their own trees.
+Open the diary with **P**. In Orun it opens your field notes. Choose one of twelve species. **Track this species** adds a compass bearing and horizontal distance to the HUD when you close the diary. Open it again to change targets or stop tracking. Skill shortcuts still open their own trees.
 
-- Select **Pelagos / Voyage log** below the species to see the crew's shared route, high-water gap, fitted deck and old intake. On the delta the white square follows you within the chart. The lower half links the first reed screen to its case and the latest valve setting to its keeper and outcome. The contact number and time use the active campaign clock. Select any species to return to your personal notes.
+- Select **Voyage log** below the species to see the crew's shared route, high-water gap, fitted deck and old intake. On the delta the white square follows you within the chart. The lower half links the first reed screen to its case and the latest valve setting to its keeper and outcome. The contact number and time use the active campaign clock. Select any species to return to your personal notes.
 - For a first outing, track Pleatwing. The bearing picks the sun cup when both rows are wet and the violet when water is scarce. Choose either flower freely. Once a courier carries pollen, the marker returns to the south bell.
 - At the Night Garden, Sighstep advances one stop per hollow note. Palesleeve leads from the lens to the sighting ring and then to the bank. Moonseam starts on the shore. Follow its ridge at night.
 - Pitch a work flag to move the Wedgeknuckle marker to the pile. Thimbleroot follows the next planting hole. The Spring Cut helpers share the work face. Bring a keeper with permission for the action you want to try.
@@ -20,6 +20,22 @@ The bearing is a straight line. Check the terrain and the local prompt for safe 
 A green row records a confirmed action from this player on this continent. For individual encounters, **Next record** cycles through the animals you met. A site record covers a shared helper without its own ID in the action receipt. The notebook records the first and last local observation times in UTC, action count and latest observation. A frightened animal can teach you something even if you never bring it home. Orders record the request once accepted. A worker can still be interrupted later.
 
 The client keeps notes in `orun-<campaign>-<player>.field.json` under the user data directory. They begin with the first observed receipt on this installation. The book stays separate from pending commands, the room save and the Global Stable. Sharing and cross-device sync are future work.
+
+## Water watch
+
+Press **P** when the amber bearing appears, or choose **Water watch** below the species list. A pinned species keeps its bearing. The observation belongs to the whole home. It stays open while you work elsewhere and survives a restart. Closing the book or opening a different page has no effect on the simulation.
+
+Try it at A. Fill the plate tank, then follow the water to the southern bank. Wait for pairs to move or brace the plate to restore the old current. The number counts animals still without a wet place. Once a pair leaves, its members no longer count against the old bank.
+
+| Sign | What clears it | A choice to make |
+| --- | --- | --- |
+| Clay ridge | The landing block disappears | Shovel the ridge away or spend water pressing it into a seal. |
+| Missing flow | The exposed joint receives three measures again or is covered | Restore wash at D, relieve the load, or redirect a vented measure with Spoutail. |
+| Short of shelter | Every resident fits on its bank | Move water with the plate or let the colony move. |
+| Dry rows | Both rows are wet | Release a reserve now, carry water, or save dew for the night. A new garden without a keeper or reserve raises no alarm. |
+| Covered bell | The hood folds or Pleatwing carries the pollen elsewhere | Fold the hood for a honey cross or fly to the violet under shade. A recalled flight leaves the sign open. |
+
+RTSim reads the active home on each heartbeat. One sign is visible at a time. A cleared cause rests for one minute of room time while other causes remain eligible. The book records the last recovery, its observation number and elapsed time. Pelagos hides home bearings. No incident issues rewards, adds stock or sends orders to a worker.
 
 ## The Orun inlet
 
@@ -108,7 +124,7 @@ The first two runs keep the crossing loaded. The first resolves every carrier ti
 
 The Spring Cut silt ridge loads from the room joint. Builds `2d40154dbd` through `29fc6958cf` included the ridge overlay code in the terrain digest. Protocol 25 clients and servers on current main read both version 6 save identifiers, including pending actions. A restored room keeps its recorded identifier for existing voyages. Peers still compare the exact advertised package and protocol on login.
 
-Room protocol 30 retains the verification plan introduced in version 13. The server sends it on entry and after ledger recovery. For the version 6 map it covers 59 sets of cells in 19 chunks and takes 9,082 bytes before transport compression. Each settlement snapshot selects the expected SHA-256 digest for each set. These chunks use lossless terrain encoding so the client can check paint as well as collision. All changes still arrive through native block or chunk messages.
+Room protocol 31 retains the verification plan introduced in version 13. The server sends it on entry and after ledger recovery. For the version 6 map it covers 59 sets of cells in 19 chunks and takes 9,082 bytes before transport compression. Each settlement snapshot selects the expected SHA-256 digest for each set. These chunks use lossless terrain encoding so the client can check paint as well as collision. All changes still arrive through native block or chunk messages.
 
 A free edit adds a separate record for a four-cell-high band of its chunk. The latest material at each changed coordinate, including empty air, is checked against the native terrain. The room restores these cells after generation and terrain persistence, and advances visible revisions after loaded collision agrees. The campaign ledger stores signed soil and timber changes with each operation. Opening an older version 6 save starts with zero soil and no free edits.
 
@@ -281,6 +297,8 @@ The room saves individual identity, owner, progress and the route cursor in Post
 
 **Keep a reserve for the night.** After bonding, the host can stand at the copper fitting at east 117, south 402 and press **Interact**. One local timber liner and copper elbow convert the spare herb bay into a four-unit cistern. The fittings stay at the site. This leaves the shared orchard log available for B. On duty, Dewgullet waters the beds first and makes extra trips for the tank. Storing surplus leaves the soil timer running. A full tank can cover two dry rounds, or four with the lower row supplied by D. The plate tank inside the pump house has a separate water supply. Tipping it can trip the [return pump](#repair-the-return-pump).
 
+**Water a row now.** With an empty hand jug in daylight, press **Interact** at the copper fitting to spend one stored measure on a dry row. A ready pump repair takes precedence. Leave the tap alone to hold the water for automatic irrigation at night.
+
 Each withdrawal subtracts from the saved reserve in the same transaction as the watered rows. When the cistern is empty, the host can use **Sneak + Interact** at the fitting to pack it and restore the planting bay. The extra bay has no harvest economy yet. The other player can own and direct the animal without receiving permission to build. Both players see the same wet cells. Upgrading from protocol 12 preserves the terrain package and reads existing interaction receipts.
 
 Active rooms resolve every carrier tick. In the hosted comparison the mixed schedule published fewer poses, but its handoffs cost enough to erase the overall saving. The four-keeper replay keeps that schedule available for comparison. In the trial, the shortest distance between an admitted player and either carrier sets the shared schedule. Below 30 m it resolves at the room’s 30 Hz rate. At 30–80 m it samples at 5 Hz, at 80–180 m at 1 Hz, and beyond that it schedules the next phase or water change. Moving closer promotes immediately. Moving away requires a further five metres for two seconds. The camera has no vote. The room worker previews only a bounded interval on a copy and replays the elapsed steps when needed. It still receives the active clock. This trades fewer pose updates for extra work when predicting the next event.
@@ -339,7 +357,7 @@ Bring a saved seed to the easternmost empty hole and press **Interact**. Before 
 
 **Dapplelid (013)** stands at (121, 391). Press **Interact** to extend its hood over the tidebell. The rows lose moisture at half speed during daylight. Dusk still dries them. Fold the hood to call Pleatwing to the bell. You can still cross the violet with the sun cup under shade. Wait for an incoming flight to land before extending the hood.
 
-**Beadwalker (026)** works from the turquoise ring at (119, 394). Each wet row that dries leaves one drop. Picking or saving seed spends water without leaving drops. Every two seconds in an active room the walker moves one drop into an empty anklet, up to four. Uncollected drops disappear at the next drying. At the ring press **Interact** to spend two beads on one dry row. Water in the jug reserves room in the beds. During offline production the rows can dry, but the walker waits for a player to return.
+**Beadwalker (026)** works from the turquoise ring at (119, 394). Each wet row that dries leaves one drop. Picking or saving seed spends water without leaving drops. Every two seconds in an active room the walker moves one drop into an empty anklet, up to four. Uncollected drops disappear at the next drying. At the ring press **Interact** to spend two beads on one dry row. Use **Sneak + Interact** at the ring to store two beads as one measure in the fixed cistern instead. The gardener can do this even while the host has reserved a row with the jug. A missing or full cistern leaves the beads untouched. During offline production the rows can dry, but the walker waits for a player to return.
 
 Open `target/orun-evidence/orun/terrace/index.html` after running `./wildbound/play terrace` under X11 and Vulkan. The study uses local garden rules unless you record the hosted sequence first. To record it, set `ORUN_TEST_DATABASE` to a disposable `wildbound_test_*` database and run the following commands.
 

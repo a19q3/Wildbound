@@ -1,5 +1,6 @@
 //! Pump-house catchment. The campaign worker commits the clock, supply and
 //! transfers together. Native RTSim owns only the loaded projection.
+pub mod director;
 pub mod habitat;
 pub mod proximity;
 pub mod seam;

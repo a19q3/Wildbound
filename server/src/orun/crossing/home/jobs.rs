@@ -103,12 +103,21 @@ fn cycle_releases_once_then_the_host_can_repair_with_the_sealed_meal() -> Result
     (s, d) = db
         .run_carrier(s, Duration::from_millis(167), false, None)?
         .unwrap();
-    assert_eq!(s.revision, rev);
+    // Beadwalker collects both rows of dew while the pump order waits.
+    // No other write, especially an early release, may slip into this window.
+    let changes = h.db.query(
+        "SELECT resource FROM orun_edits WHERE campaign=$1 AND revision>$2 ORDER BY revision",
+        &[&h.profile.campaign, &rev],
+    )?;
+    let events = changes.iter().map(|r| r.get::<_, &str>(0)).collect::<Vec<_>>();
+    assert_eq!(events, ["orun.026.bead"; 2]);
+    assert_eq!(s.revision, rev + 2);
+    let before_release = s.revision;
     assert_eq!(d.service.unwrap().wait, Wait::Cycle(1));
     (s, d) = db
         .run_carrier(s, Duration::from_millis(33), false, None)?
         .unwrap();
-    assert_eq!(s.revision, rev + 1);
+    assert_eq!(s.revision, before_release + 1);
     assert_eq!(d.service.unwrap().wait, Wait::Released);
     let use_spare = request(s, d, Care::Ration(worker));
     assert!(db.handle_carrier(s, h.guest, use_spare, true)?.1.is_none());

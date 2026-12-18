@@ -88,6 +88,8 @@ pub struct Pulse {
     pub colony: Observation,
     #[serde(default)]
     pub joint: Joint,
+    #[serde(default)]
+    pub watch: orun::watch::Watch,
 }
 
 /// Committed response of the deep sill at Spring Cut.

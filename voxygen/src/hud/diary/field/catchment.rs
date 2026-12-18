@@ -1,0 +1,204 @@
+//! A bearing and two possible responses to the same measurement the room sees.
+use super::*;
+use common::orun::{
+    jug, sill,
+    watch::{Cause, Notice, Watch},
+};
+use common_net::msg::orun::{pump, terrace::Spot};
+
+fn site(cause: Cause) -> (&'static str, Vec3<f32>) {
+    match cause {
+        Cause::Ridge => ("ridge", sill::ridge_target()),
+        Cause::Wash => ("wash", sill::brush_target()),
+        Cause::Bank => ("bank", pump::plate()),
+        Cause::Bed => ("bed", jug::bed()),
+        Cause::Hood => ("hood", Spot::Hood.feet()),
+    }
+}
+
+pub(in crate::hud) fn hint(
+    ui: &mut UiCell<'_>,
+    ids: &crate::hud::Ids,
+    fonts: &crate::hud::Fonts,
+    lang: &Localization,
+    n: Notice,
+    pos: Vec3<f32>,
+    key: &str,
+) {
+    let (site, target) = site(n.cause);
+    let label = format!(
+        "[{key}]   {}   {}   /   {}",
+        lang.get_msg(&format!("orun-watch-{site}")),
+        n.remaining,
+        bearing(lang, target - pos)
+    );
+    Rectangle::fill_with([354., 36.], PAPER)
+        .top_left_with_margins_on(ui.window, 102., 18.)
+        .set(ids.field_pin, ui);
+    Text::new(&label)
+        .font_id(fonts.cyri.conrod_id)
+        .font_size(fonts.cyri.scale(15))
+        .color(RUST)
+        .middle_of(ids.field_pin)
+        .graphics_for(ids.field_pin)
+        .set(ids.field_distance, ui);
+}
+
+pub(super) struct Reading {
+    pub watch: Option<Watch>,
+    pub position: Option<Vec3<f32>>,
+    pub home: bool,
+}
+
+impl Reading {
+    pub(super) fn paint(
+        &self,
+        ui: &mut UiCell<'_>,
+        root: Id,
+        ids: &[Id],
+        lang: &Localization,
+        font: conrod_core::text::font::Id,
+        found: usize,
+    ) {
+        let live = self.watch.filter(|_| self.home);
+        let alarm = live.and_then(|w| w.current);
+        let mut rects = ids[..14].iter().copied();
+        let mut rect = |x, y, w, h, color| {
+            Rectangle::fill_with([w, h], color)
+                .top_left_with_margins_on(root, y, x)
+                .set(rects.next().unwrap(), ui);
+        };
+        rect(510., 108., 618., 2., LEAF);
+        rect(510., 626., 618., 2., LEAF);
+        if let Some(n) = alarm {
+            let slots = n.initial.max(n.remaining).clamp(1, 6);
+            let width = 626. / f64::from(slots);
+            for i in 0..slots {
+                rect(
+                    510. + f64::from(i) * width,
+                    263.,
+                    width - 8.,
+                    10.,
+                    if i < n.remaining { RUST } else { LEAF },
+                );
+            }
+            rect(510., 371., 4., 94., JADE);
+            rect(510., 496., 4., 94., RUST);
+        }
+        let mut words = ids[14..].iter().copied();
+        let mut line = |x, y, width, size, color, s: &str| {
+            Text::new(s)
+                .w(width)
+                .font_id(font)
+                .font_size(size)
+                .color(color)
+                .top_left_with_margins_on(root, y, x)
+                .set(words.next().unwrap(), ui);
+        };
+        let msg = |key: &str| lang.get_msg(&format!("orun-watch-{key}")).into_owned();
+        line(
+            52.,
+            54.,
+            390.,
+            23,
+            JADE,
+            &format!("{}     {found} / 12", lang.get_msg("orun-field")),
+        );
+        line(510., 55., 618., 21, JADE, &msg("heading"));
+        if let Some(n) = alarm {
+            let (key, target) = site(n.cause);
+            let direction = self
+                .position
+                .map_or_else(String::new, |p| bearing(lang, target - p));
+            line(
+                510.,
+                132.,
+                618.,
+                32,
+                INK,
+                &format!("{}    #{}", msg(key), n.number),
+            );
+            line(
+                510.,
+                185.,
+                618.,
+                20,
+                JADE,
+                &format!("{}     {}", msg(&format!("{key}-site")), direction),
+            );
+            line(
+                510.,
+                227.,
+                618.,
+                19,
+                RUST,
+                &format!(
+                    "{}    {}      /      {}    {}",
+                    msg("first"),
+                    n.initial,
+                    msg("now"),
+                    n.remaining
+                ),
+            );
+            line(510., 296., 618., 19, INK, &msg(&format!("{key}-cause")));
+            for (y, color, path) in [(370., JADE, "a"), (495., RUST, "b")] {
+                let choice = format!("{key}-{path}");
+                line(532., y, 594., 21, color, &msg(&choice));
+                line(
+                    532.,
+                    y + 34.,
+                    594.,
+                    18,
+                    INK,
+                    &msg(&format!("{choice}-detail")),
+                );
+            }
+        } else {
+            let key = if !self.home {
+                "away"
+            } else if live.is_none() {
+                "wait"
+            } else {
+                "quiet"
+            };
+            line(510., 149., 618., 30, INK, &msg(key));
+            line(510., 224., 618., 20, JADE, &msg(&format!("{key}-detail")));
+            line(510., 384., 618., 22, RUST, &msg("tip"));
+            line(510., 432., 618., 19, INK, &msg("tip-detail"));
+        }
+        line(510., 651., 618., 18, JADE, &msg("last"));
+        if let Some(r) = self.watch.and_then(|w| w.last) {
+            let n = r.notice;
+            let seconds = (r.observed_ms - n.opened_ms).max(0) / 1000;
+            line(
+                510.,
+                691.,
+                618.,
+                23,
+                INK,
+                &format!(
+                    "#{}    {}",
+                    n.number,
+                    msg(&format!("{}-clear", site(n.cause).0))
+                ),
+            );
+            line(
+                510.,
+                737.,
+                618.,
+                18,
+                JADE,
+                &format!(
+                    "{}  {}     ·     {}  {:02}:{:02}",
+                    msg("first"),
+                    n.initial,
+                    msg("elapsed"),
+                    seconds / 60,
+                    seconds % 60
+                ),
+            );
+        } else {
+            line(510., 700., 618., 19, INK, &msg("none"));
+        }
+    }
+}

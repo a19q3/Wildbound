@@ -7,6 +7,7 @@ mod spring;
 mod wild;
 mod wing;
 mod voyage;
+mod watch;
 mod away;
 mod replay;
 use super::*;

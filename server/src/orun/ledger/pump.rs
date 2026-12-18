@@ -32,6 +32,7 @@ pub(super) fn load(tx: &mut postgres::Transaction<'_>, id: &str) -> Result<Pulse
         plate: Plate { full: row.get(4), braced: row.get(5) },
         colony:Default::default(),
         joint:Default::default(),
+        watch: Default::default(),
     };
     if pulse.since < 0 || pulse.ms < pulse.since || pulse.notes < 0 {
         return Err("invalid pump reading".into());

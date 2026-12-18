@@ -95,6 +95,7 @@ pub enum Decision {
     Startled,
     Captured,
     Dispatched,
+    Watered,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -113,7 +114,7 @@ pub struct Talk {
 impl Talk {
     pub fn at_tap(self) -> bool {
         use super::nursery::Care;
-        self.install.is_some() || matches!(self.care, Some(Care::Repair(_) | Care::Ration(_)))
+        self.install.is_some() || matches!(self.care, Some(Care::Repair(_) | Care::Ration(_) | Care::Release { .. }))
     }
 }
 

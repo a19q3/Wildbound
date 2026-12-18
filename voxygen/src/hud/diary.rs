@@ -222,12 +222,19 @@ pub struct Diary<'a> {
     created_btns_bot_r: usize,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum FieldView {
+    Species,
+    Expedition,
+    Catchment,
+}
+
 pub struct DiaryShow {
     pub skilltreetab: SelectedSkillTree,
     pub section: DiarySection,
     pub selected: client::orun::field::Page,
     pub entry: usize,
-    pub expedition: bool,
+    pub view: FieldView,
 }
 
 impl Default for DiaryShow {
@@ -237,7 +244,7 @@ impl Default for DiaryShow {
             section: DiarySection::SkillTrees,
             selected: client::orun::field::Page::Pleatwing,
             entry: 0,
-            expedition: false,
+            view: FieldView::Species,
         }
     }
 }
@@ -321,6 +328,7 @@ pub enum Event {
     ChangeSection(DiarySection),
     Inspect(client::orun::field::Page, usize),
     Expedition,
+    Catchment,
     Track(Option<client::orun::field::Page>),
     SelectExpBar(Option<SkillGroupKind>),
 }

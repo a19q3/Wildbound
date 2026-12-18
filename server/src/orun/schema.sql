@@ -310,3 +310,6 @@ CREATE TABLE IF NOT EXISTS orun_intakes (
     PRIMARY KEY (campaign, encounter),
     FOREIGN KEY (campaign, revision) REFERENCES orun_edits ON DELETE CASCADE
 );
+
+-- A shared observation and its per-cause cooldown use active room time.
+ALTER TABLE orun_rooms ADD COLUMN IF NOT EXISTS director text;
