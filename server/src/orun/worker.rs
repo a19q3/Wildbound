@@ -65,7 +65,7 @@ pub(super) enum Completion {
         chart: common_net::msg::orun::voyage::Chart,
     },
     Dew(Snapshot, Dew),
-    Talk(Entity, Uuid, Reply, Option<(Snapshot, Dew)>),
+    Talk(Entity, Uuid, Reply, Option<(Snapshot, Dew)>, Option<common_net::msg::orun::pump::Observation>),
     Pump(Snapshot, Pulse),
     Voyage(Snapshot, common_net::msg::orun::voyage::Chart),
     Builder(Snapshot, Option<Uuid>, Option<Entity>),
@@ -218,13 +218,17 @@ impl Worker {
                 let store = self.store.as_mut().unwrap();
                 let eligible = eligible && if request.at_tap() {
                     actor == self.host && common_net::msg::orun::dew::by_tap(pos)
+                } else if let Some(common_net::msg::orun::nursery::Care::Wild(call)) = request.care {
+                    call.near(pos)
                 } else if let Some(care) = request.care {
                     common_net::msg::orun::nursery::near(care.target(), pos)
                 } else {
                     store.still_near(self.committed, pos)?
                 };
                 let (ack, changed) = store.handle_carrier(self.committed, actor, request, eligible)?;
-                Ok(Some(Completion::Talk(entity,actor,ack,changed)))
+                let colony = (ack.result == common_net::msg::orun::dew::Decision::Captured)
+                    .then_some(store.pump.colony);
+                Ok(Some(Completion::Talk(entity,actor,ack,changed,colony)))
             },
             Job::Ground(epoch, revision, grid) => {
                 if self.active_epoch == Some(epoch) && self.committed.revision == revision {
@@ -352,7 +356,7 @@ impl Worker {
                     },
                     Some(Completion::Voyage(s, _) | Completion::Step(Some((s, _))) | Completion::Dew(s, _) | Completion::Pump(s, _)
                         | Completion::Builder(s, _, _) | Completion::Action(_, _, s, _, _, _)
-                        | Completion::Talk(_, _, _, Some((s, _)))) => self.committed = *s,
+                        | Completion::Talk(_, _, _, Some((s, _)), _)) => self.committed = *s,
                     _ => {},
                 }
                 result

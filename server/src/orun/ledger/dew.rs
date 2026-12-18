@@ -1,6 +1,7 @@
 //! Day and night carriers share the garden. The route is sampled from the
 //! district even when one end is outside every player's streaming radius.
 mod jobs;
+pub(super) mod wild;
 mod route;
 pub(in crate::orun) mod away;
 mod nursery;
@@ -374,9 +375,11 @@ impl Carrier {
         let caught = self.nest.as_mut().is_some_and(|n| n.plot.terrace.tick());
         let surfaced = self.nest.as_mut().is_some_and(|n| n.survey.tick(night));
         let event = self.garden(s, dt, night, true);
+        let relay = self.run_ledge(s, event.is_some());
         // Preserve a concurrent water or shift event. Both states are saved
         // by the same transaction, including the stamp on the receiving bed.
         event
+            .or(relay)
             .or(landed.then_some("land"))
             .or(caught.then_some("bead"))
             .or(surfaced.then_some("surface"))
@@ -399,11 +402,12 @@ impl Carrier {
 
     fn garden(&mut self, s: &mut Snapshot, dt: f32, night: bool, present: bool) -> Option<&'static str> {
         let dusk = night && !self.night;
+        if dusk { self.condense(); }
         self.night = night;
         // A previously watered save must still have a first delivery.
         // Let a full garden dry before an unbonded carrier pours.
         if (self.owner.is_some() || self.second_action().is_some() || self.cistern.is_some()
-            || s.tank.is_some() || self.action == Pour) && s.jug.watered > 0
+            || s.tank.is_some() || self.has_runners() || self.action == Pour) && s.jug.watered > 0
         {
             // Keep the legacy seconds representation, but subtract whole
             // ticks on the native clock so an idle interval can be skipped
@@ -687,7 +691,9 @@ impl Ledger {
             } else {
                 next.promote()?;
             }
-            let result = if let Some(care) = request.care {
+            let result = if let Some(common_net::msg::orun::nursery::Care::Wild(call)) = request.care {
+                next.encounter(&self.id, self.pump, actor, request, &state, call)
+            } else if let Some(care) = request.care {
                 next.care(actor, request, &mut state, care)
             } else {
                 next.talk(actor, request, state)
@@ -747,6 +753,14 @@ impl Ledger {
             {
                 return Ok(None);
             }
+            let mut colony = self.colony;
+            if let Some(Care::Wild(call)) = talk.and_then(|(_, t)| t.care)
+                && call.gesture == common_net::msg::orun::wild::Gesture::Bond
+            {
+                if !colony.capture(call.slot, call.south) { return Ok(None); }
+                tx.execute("UPDATE orun_rooms SET habitat=$2 WHERE campaign=$1",
+                    &[id, &serde_json::to_string(&colony)?])?;
+            }
             if matches!(event, "repair" | "ration") {
                 jobs::claim(&mut tx, id, &state)?;
             }
@@ -787,6 +801,10 @@ impl Ledger {
             next.observe_shift(&mut tx, id, rev, event, state.jug.watered - before.watered, state.planked)?;
             state = snapshot(&mut tx, id)?;
             tx.commit()?;
+            if colony != self.colony {
+                self.colony = colony;
+                self.pump.colony = super::ecology::view(colony);
+            }
         } else {
             self.checkpoint_transfer(state, &next)?;
         }

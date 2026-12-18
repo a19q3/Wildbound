@@ -44,6 +44,9 @@ pub struct Colony {
     pub beat: i64,
     pub cursor: i64,
     pub residents: [u8; 2],
+    /// Founders removed by a durable capture, even after they travel away.
+    #[serde(default, skip_serializing_if = "untouched")]
+    pub captured: u8,
     pub flight: Option<Transit>,
     pub pressure: [u8; 2],
     pub overflow: [u8; 3],
@@ -51,13 +54,26 @@ pub struct Colony {
     pub notes: u8,
 }
 
+fn untouched(mask: &u8) -> bool { *mask == 0 }
+
 impl Colony {
+    pub fn capture(&mut self, slot: u8, south: bool) -> bool {
+        let Some(bit) = 1u8.checked_shl(u32::from(slot)) else { return false };
+        let bank = &mut self.residents[usize::from(south)];
+        if *bank & bit == 0 { return false; }
+        *bank &= !bit;
+        self.captured |= bit;
+        debug_assert!(self.valid());
+        true
+    }
+
     pub fn new(beat: i64) -> Self {
         Self {
             rules: 1,
             beat,
             cursor: 0,
             residents: [FOUNDERS, 0],
+            captured: 0,
             flight: None,
             pressure: [0; 2],
             overflow: [0; 3],
@@ -74,7 +90,8 @@ impl Colony {
             && self.cursor >= 0
             && a & b == 0
             && (a | b) & moving == 0
-            && a | b | moving == FOUNDERS
+            && (a | b | moving) & self.captured == 0
+            && a | b | moving | self.captured == FOUNDERS
             && self.flight.is_none_or(|t| {
                 t.slots != 0
                     && t.destination < 2
@@ -243,6 +260,27 @@ mod tests {
             shelter: [6, 6],
             route: true,
         }
+    }
+
+    #[test]
+    fn a_capture_never_reappears_on_the_next_transfer() {
+        let mut c = Colony::new(0);
+        assert!(!c.capture(6, false));
+        assert!(!c.capture(3, true));
+        c.advance(9, flow(true));
+        assert!(c.flight.is_some());
+        assert!(!c.capture(0, false));
+        assert!(c.capture(3, false));
+        assert!(!c.capture(3, false));
+        c.advance(60, flow(true));
+        assert_eq!(c.residents, [0, FOUNDERS ^ 8]);
+        assert!(c.capture(1, true));
+        c.advance(150, flow(false));
+        assert_eq!(c.residents, [FOUNDERS ^ 10, 0]);
+        assert_eq!(c.captured, 10);
+        assert!(c.valid());
+        c.residents[0] |= 8;
+        assert!(!c.valid());
     }
 
     #[test]

@@ -15,6 +15,7 @@ enum Portable {
         deliveries: u32,
         spills: u32,
     },
+    Ledge { origin: u8, south: bool, drops: u32, full: bool },
     Mist,
     Young {
         birth: Birth,
@@ -54,6 +55,13 @@ impl Carrier {
             });
         }
         if let Some(n) = self.nest {
+            for r in n.shoal.roost.iter().flatten() {
+                out.push(Claim {
+                    asset: r.id, keeper: r.keeper,
+                    purpose: if r.trip > 0 { "work" } else { "home" },
+                    body: Portable::Ledge { origin:r.origin, south:r.south, drops:r.drops, full:r.full },
+                });
+            }
             if let Some(keeper) = n.keeper {
                 out.push(Claim {
                     asset: n.veilmist,
@@ -93,6 +101,7 @@ impl Claim {
         let species = common_net::msg::orun::species::DEWGULLET;
         match self.body {
             Portable::Day { .. } => ("day", species, json!({"rhythm":[0,0]})),
+            Portable::Ledge { origin,south,.. } => ("ledge", species, json!({"slot":origin,"south":south})),
             Portable::Mist => ("mist", "wildbound:veilmist", json!({"rhythm":[1,1]})),
             Portable::Young { birth, .. } => ("young", species, json!(birth)),
             Portable::Egg(egg) => ("egg", species, json!(egg)),
@@ -106,6 +115,20 @@ impl Claim {
         let key = self.asset.to_string();
         let keeper = self.keeper.to_string();
         match self.body {
+            Portable::Ledge { origin,south,.. } => {
+                use common_net::msg::orun::wild::{self,Call,Gesture};
+                let row = tx.query_one(
+                    "SELECT revision,carrier_request FROM orun_edits WHERE campaign=$1
+                     AND actor=$2 AND resource='orun.001.ledge' AND carrier_request::jsonb->>'individual'=$3",
+                    &[&id, &keeper, &key],
+                )?;
+                let saved: Talk = serde_json::from_str(row.get(1))?;
+                if self.asset != wild::identity(id,origin)
+                    || saved.care != Some(Care::Wild(Call{slot:origin,south,gesture:Gesture::Bond})) {
+                    return Err("missing original ledge capture".into());
+                }
+                Ok(format!("capture:{}", row.get::<_, i64>(0)))
+            },
             Portable::Day { .. } | Portable::Mist => {
                 let resource = if matches!(self.body, Portable::Mist) {
                     "orun.001.mist"

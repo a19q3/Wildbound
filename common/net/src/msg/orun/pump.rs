@@ -167,7 +167,8 @@ pub fn doorway() -> Vec3<f32> { orun::feet(Vec3::new(107, 395, 24)) }
 
 impl Pulse {
     pub fn wild(self, slot: u8) -> Option<(Vec3<f32>, f32, bool)> {
-        if slot >= 6 || self.colony.live & (1 << slot) == 0 {
+        if slot >= 6 || self.colony.live & (1 << slot) == 0
+            || (self.colony.banks[0] | self.colony.banks[1] | self.colony.moving) & (1 << slot) == 0 {
             return None;
         }
         let c = self.colony;

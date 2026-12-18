@@ -18,7 +18,7 @@ use common::{
 use common_net::msg::orun::{
     dew::{Action::*, Dew},
     nursery::{self, Family, Look},
-    species,
+    species, wild::{self, Signal},
 };
 use vek::*;
 
@@ -296,8 +296,11 @@ impl Carrier {
         if d.action == Offer {
             bones[14] = head;
         }
-        let scale = Mat4::scaling_3d(Vec3::broadcast(2. * d.size / self.grid as f32));
-        let data = bones.map(|m| FigureBoneData::new(m * scale, m.map_cols(Vec4::normalized)));
+        // Hinges and stride offsets are authored in adult metres. Resize the
+        // complete pose so a folded fan stays anchored on a juvenile's cheek.
+        let body: Mat4<f32> = Mat4::scaling_3d(Vec3::broadcast(d.size));
+        let grid: Mat4<f32> = Mat4::scaling_3d(Vec3::broadcast(2. / self.grid as f32));
+        let data = bones.map(|m| FigureBoneData::new(body * m * grid, m.map_cols(Vec4::normalized)));
         renderer.update_consts(&mut self.locals.0, &[FigureLocals::new(
             root,
             Rgb::one(),
@@ -332,18 +335,25 @@ pub struct Colony {
 }
 
 impl Colony {
-    pub fn update(
-        &mut self,
-        renderer: &mut Renderer,
-        base: &Carrier,
-        pulse: common_net::msg::orun::pump::Pulse,
-        time: f32,
+    pub fn respond(
+        &mut self, renderer: &mut Renderer, base: &Carrier,
+        pulse: common_net::msg::orun::pump::Pulse, time: f32, signals: [Signal; wild::COUNT],
     ) {
-        self.mask = pulse.colony.live;
+        self.mask = 0;
         for (index, member) in self.members.iter_mut().enumerate() {
             let Some((pos, yaw, moving)) = pulse.wild(index as u8) else {
                 continue;
             };
+            self.mask |= 1 << index;
+            let signal = if moving {Signal::Quiet} else {signals[index]};
+            let south = pulse.colony.banks[1] & (1 << index) != 0;
+            let open = signal.open(south);
+            let mut retreat = Vec3::zero();
+            if let Signal::Hidden(left) = signal {
+                let t = f32::from(wild::STARTLE - left);
+                let recoil = (t / 6.).min(1.) * (f32::from(left) / 20.).min(1.);
+                retreat.y = -0.38 * recoil;
+            }
             // Individual idle poses stay inside the verified footprint.
             // Blend into the exact route at departure and arrival.
             let phase = pulse.ms as f32 / 1000.;
@@ -361,12 +371,18 @@ impl Colony {
                 1.
             };
             let pose = Pose {
-                pos: pos + offset * settle,
+                pos: pos + offset * settle + retreat,
                 yaw: if moving { yaw } else { gaze + 0.34 * sway },
-                action: if moving { Haul } else { Home },
-                pouch: 0,
+                action: match signal {
+                    Signal::Hidden(_) => Sulk,
+                    Signal::Listening{..} if !open => Drink,
+                    Signal::Listening{..} => Home,
+                    Signal::Quiet if moving => Haul,
+                    _ => Home,
+                },
+                pouch: if open { 2 } else { 0 },
                 sleeping: false,
-                size: [0.42, 0.36, 0.45, 0.39, 0.47, 0.40][index],
+                size: wild::SIZE[index],
                 moving,
             };
             let animal = member.get_or_insert_with(|| base.instance(renderer));
@@ -374,7 +390,7 @@ impl Colony {
                 renderer,
                 pose,
                 time + index as f32 * 0.7,
-                !moving && sway > 0.86,
+                open || (!moving && signal == Signal::Quiet && sway > 0.86),
             );
         }
     }
@@ -437,19 +453,28 @@ fn coat(palette: u8, rgb: Rgb<u8>) -> Rgb<u8> {
 pub fn family_lights(f: Family) -> impl Iterator<Item = crate::render::Light> {
     let mist = (nursery::garden(), 1.64, 1.0);
     let young = f.child.map(|y| (y.pos, y.yaw, 0.76));
+    let dew = f.shoal.roost.into_iter().enumerate().filter_map(move |(i,seat)| {
+        let r = seat?;
+        if !f.night || (!r.full && r.trip == 0) { return None; }
+        let (p,yaw) = r.pose(i as u8);
+        let point = p + Vec3::new(-yaw.sin()*0.40, yaw.cos()*0.40, 0.79);
+        Some(crate::render::Light::new(point, Rgb::new(0.43, 0.87, 0.99),
+            if r.full {4.5} else {1.4}))
+    });
     std::iter::once(mist).chain(young).filter(move |_| f.night).map(|(p, yaw, size)| {
         let centre = p + Vec3::new(-yaw.sin(), yaw.cos(), 1.65) * size;
         crate::render::Light::new(centre, Rgb::new(0.50, 0.86, 1.), 1.35 * size)
-    })
+    }).chain(dew)
 }
 
 pub fn family_shadows(f: Family) -> impl Iterator<Item = (Vec3<f32>, f32)> {
     std::iter::once((nursery::garden(), 1.38)).chain(f.child.map(|y| (y.pos, 1.05)))
+        .chain(f.shoal.roost.into_iter().enumerate().filter_map(|(i, r)| Some((r?.pose(i as u8).0, 0.7))))
 }
 
 #[derive(Default)]
 pub struct FamilyFigures {
-    slots: [Option<(Look, Carrier)>; 2],
+    slots: [Option<(Look, Carrier)>; 2 + wild::COUNT],
     mask: u8,
 }
 
@@ -466,7 +491,21 @@ impl FamilyFigures {
             pos: y.pos, yaw: y.yaw, action: y.action, pouch: y.pouch,
             sleeping: !f.night, size: 0.76, moving: y.assigned,
         }));
-        for (i, entry) in [Some((Look::resolve(1), adult)), young].into_iter().enumerate() {
+        let runners = f.shoal.roost.into_iter().enumerate().map(|(i,seat)| {
+            let r = seat?;
+            let (pos,yaw) = r.pose(i as u8);
+            let action = match r.trip {
+                0 if r.settling == 0 => Home,
+                t if t > wild::POUR => Return,
+                t if t >= wild::OUT && r.full => Pour,
+                _ => Haul,
+            };
+            Some((Look::resolve(0),Pose {
+                pos, yaw, action, pouch:if r.full {2} else {0}, sleeping:false,
+                size:wild::SIZE[r.origin as usize], moving:matches!(action,Haul|Return),
+            }))
+        });
+        for (i, entry) in [Some((Look::resolve(1), adult)), young].into_iter().chain(runners).enumerate() {
             let Some((look, pose)) = entry else { continue };
             if !visible(pose.pos) { continue; }
             let slot = &mut self.slots[i];

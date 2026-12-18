@@ -270,6 +270,7 @@ pub(super) fn instrument(
             colony.notes,
             pulse.plate.tilted(),
         ) {
+            (false, _, _, _) if colony.banks == [0,0] => "orun-colony-gone",
             (true, true, _, _) => "orun-colony-out",
             (true, false, _, _) => "orun-colony-back",
             (_, _, _, true) if colony.banks[0] != 0 => "orun-colony-dry",
@@ -1046,5 +1047,50 @@ pub(super) fn tank_card(
             .top_left_with_margins_on(ids.orchard_paper, y, 16.)
             .graphics_for(ids.orchard_paper)
             .set(id, ui);
+    }
+}
+
+pub(super) fn wild_card(
+    ui: &mut UiCell<'_>, ids: &super::Ids, fonts: &super::Fonts, i18n: &i18n::Localization,
+    card: client::orun::WildCard, feedback: Option<Feedback>, key: String,
+) {
+    let prompt = match feedback {
+        Some(status) if !matches!(status, Feedback::Result(_) | Feedback::Declined) => label(status),
+        _ => card.hint,
+    };
+    let args = i18n::fluent_args! {
+        "key" => key, "number" => i32::from(card.slot)+1,
+        "count" => card.count as i32, "seconds" => i32::from(card.seconds),
+        "drops" => card.drops as i64
+    };
+    let ink = Color::Rgba(0.12,0.20,0.22,1.);
+    let jade = Color::Rgba(0.04,0.39,0.34,1.);
+    let clay = Color::Rgba(0.56,0.25,0.11,1.);
+    let paper = ids.orchard_paper;
+    Rectangle::fill([412.,114.]).rgba(0.96,0.92,0.81,0.98)
+        .top_right_with_margins_on(ui.window, 66., 24.).set(paper,ui);
+    let Some(rect) = ui.rect_of(paper) else {return;};
+    let [x,y] = rect.xy();
+    let mut marks = Shapes::new();
+    let mut chosen = Shapes::new();
+    for i in 0..6 {
+        let p = [x-171.+f64::from(i%3)*16.,y+37.-f64::from(i/3)*15.];
+        disc(&mut marks,p,4.);
+        if i == card.slot { disc(&mut chosen,p,6.5); }
+    }
+    for (id,color,shape) in [(ids.pump_face,ink,marks),(ids.pump_hand,jade,chosen)] {
+        if !shape.is_empty() {
+            Triangles::single_color(color,shape).with_bounding_rect(rect).graphics_for(paper).set(id,ui);
+        }
+    }
+    let hint = if card.title == "orun-wild-bank" { "orun-wild-tell" } else { "orun-wild-work" };
+    for (id,name,top,size,color) in [
+        (ids.orchard_stock,card.title,16.,16,ink),
+        (ids.orchard_prompt,prompt,53.,15,if card.action.is_some(){jade}else{clay}),
+        (ids.orchard_feedback,hint,83.,13,ink),
+    ] {
+        let text = i18n.get_msg_ctx(name,&args);
+        Text::new(&text).font_id(fonts.cyri.conrod_id).font_size(fonts.cyri.scale(size))
+            .color(color).mid_top_with_margin_on(paper,top).graphics_for(paper).set(id,ui);
     }
 }

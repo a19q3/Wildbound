@@ -6,6 +6,13 @@ impl Carrier {
     fn detach(&mut self, claim: &Claim, s: Snapshot) -> Result<u8> {
         let n = self.nest.as_mut().ok_or("missing nursery")?;
         let water = match claim.body {
+            Portable::Ledge { .. } => {
+                let seat = n.shoal.roost.iter_mut()
+                    .find(|seat| seat.is_some_and(|r| r.id == claim.asset))
+                    .ok_or("missing ledge runner")?;
+                *seat = None;
+                0
+            },
             Portable::Day { .. } => {
                 self.routes.arrive(0);
                 self.individual = Uuid::new_v4();
@@ -40,10 +47,18 @@ impl Carrier {
 
     fn receive(&mut self, claim: Claim, s: Snapshot) -> Result<bool> {
         let n = self.nest.as_mut().ok_or("missing nursery")?;
-        if n.egg.is_some() {
+        if n.egg.is_some() && !matches!(claim.body,Portable::Ledge { .. }) {
             return Ok(false);
         }
         match claim.body {
+            Portable::Ledge {origin,south,drops,full} => {
+                use common_net::msg::orun::wild::{COUNT,Runner};
+                let Some(seat) = n.shoal.roost.iter_mut().find(|r| r.is_none()) else {
+                    return Ok(false);
+                };
+                if origin as usize >= COUNT { return Err("invalid runner marks".into()); }
+                *seat = Some(Runner {id:claim.asset,keeper:claim.keeper,origin,south,drops,full,settling:0,trip:0});
+            },
             Portable::Day {
                 trained,
                 deliveries,
@@ -145,7 +160,7 @@ impl Ledger {
             let claim = next.claims().into_iter().find(|c| {
                 c.asset == asset && c.keeper == keeper && matches!(c.purpose, "home" | "work")
             });
-            let Some(claim) = claim.filter(|_| !next.reserved() && !(next.passage.is_some() && next.individual == asset)) else {
+            let Some(claim) = claim.filter(|c| (matches!(c.body, Portable::Ledge{..}) || !next.reserved()) && !(next.passage.is_some() && next.individual == asset)) else {
                 reject(tx, ticket, "unavailable")?;
                 return Ok(None);
             };

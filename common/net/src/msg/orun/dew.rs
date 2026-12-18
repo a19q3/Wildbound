@@ -91,6 +91,10 @@ pub enum Decision {
     Pollination,
     Tended,
     Surveyed,
+    Whistled,
+    Startled,
+    Captured,
+    Dispatched,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -29,6 +29,7 @@ pub enum Care {
     Terrace(super::terrace::Tend),
     Survey(super::spring::Find),
     Lash,
+    Wild(super::wild::Call),
 }
 
 impl Care {
@@ -43,6 +44,7 @@ impl Care {
 
     pub fn target(self) -> Vec3<f32> {
         match self {
+            Self::Wild(call) => call.target(),
             Self::Terrace(job) => job.spot().feet(),
             Self::Flower(task) => task.flower().root(),
             Self::Survey(find) => find.point(),
@@ -54,6 +56,15 @@ impl Care {
 
     pub fn result(self) -> Decision {
         match self {
+            Self::Wild(call) => {
+                use super::wild::Gesture::*;
+                match call.gesture {
+                    Whistle => Decision::Whistled,
+                    Flinch => Decision::Startled,
+                    Bond => Decision::Captured,
+                    Send => Decision::Dispatched,
+                }
+            },
             Self::Terrace(_) => Decision::Tended,
             Self::Flower(_) => Decision::Pollination,
             Self::Survey(_) => Decision::Surveyed,
@@ -70,6 +81,7 @@ impl Care {
 
     pub fn event(self) -> &'static str {
         match self {
+            Self::Wild(call) => call.event(),
             Self::Terrace(job) => job.event(),
             Self::Flower(task) => task.event(),
             Self::Survey(find) => find.event(),
@@ -160,6 +172,8 @@ pub struct Family {
     pub plot: super::pollen::Plot,
     #[serde(default)]
     pub survey: super::spring::Survey,
+    #[serde(default)]
+    pub shoal: super::wild::Shoal,
     pub night: bool,
     pub egg: Option<Egg>,
     pub seconds: u16,
@@ -182,6 +196,7 @@ impl Family {
             && self.pods <= PANTRY
             && self.plot.valid()
             && self.survey.valid()
+            && self.shoal.valid()
             && self
                 .keeper
                 .is_none_or(|id| !id.is_nil() && self.shaded)

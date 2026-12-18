@@ -7,6 +7,8 @@ mod crew;
 mod tank;
 mod voyage;
 mod spring;
+mod wild;
+pub use wild::WildCard;
 pub use spring::SpringCard;
 pub use voyage::VoyageCard;
 pub use care::{FlowerCard, NurseryCard, PumpCard, TerraceCard};

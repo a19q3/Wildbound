@@ -11,9 +11,13 @@ Develop and push on `main`. Spend at least 60% of development effort on gameplay
 | Room | Operator-managed homes, resident wake and stay rights, PostgreSQL lease fencing, edit receipts, reconnect, limited construction delegation | The host can excavate, fill, set footings and lay timber decks on ordinary terrain. Visitors can fit a reserved tread or use a scoped footing and deck allowance. Automated peers enter after admission. |
 | Companion | On-foot delivery, failed climb, repair, bonding, irrigation, sleep and surplus storage | One Wedgeknuckle carries prepaid soil to a chosen footing. Its construction claim stays with the worksite. |
 | Nursery | One day parent, one night parent, a timed cross, a teachable night worker and two seed varieties | One child slot per home. Hosted parents and offspring can move independently through the global stable. Local campaigns stay isolated. |
-| Ecology | RTSim catchment, six wild individuals, overflow migration, delayed return and a living seam at Spring Cut | The seam reacts to local digging, wash and support. Food and shelter use a controlled fixture. The wild group is separate from the companion. |
+| Ecology | RTSim catchment, six capturable founders, overflow migration, delayed return and a living seam at Spring Cut | The seam reacts to local digging, wash and support. Food and shelter use a controlled fixture. The wild group is separate from the companion. |
 | Travel | Recurring Pelagos contact, flooded span, optional temporary deck, shared fare, packet and reed screen | One expedition at a time. Mordane is a chart preview. |
 | Presentation | Voxygen, Foundry voxel parts, pose studies, in-world terrain changes and bilingual guidance | Captures use the renderer offline. The first full journal and scalable art workflow still need work. |
+
+## Wild encounters
+
+[Pump House runners](Orun.md#call-a-ledge-runner) support a shared call, a defensive recoil, a timed approach, guest ownership and a one-drop relay. A captured slot stays out of the wild population after a transfer. The next field work is to record individual observations in the journal and give a second species its own approach and defence. Preserve the different reasons to keep a runner, train a night worker or build storage.
 
 ## Pelagos return study
 

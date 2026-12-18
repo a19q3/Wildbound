@@ -1602,6 +1602,13 @@ impl Hud {
                         .map(|key| key.display_string()).unwrap_or_default();
                     orun::voyage_card(ui_widgets, &self.ids, &self.fonts, i18n, card, binding);
                 } else if !self.show.map && !self.show.bag
+                    && let Some(card) = client.wild_card()
+                {
+                    let binding = global_state.settings.controls.get_binding(GameInput::Interact)
+                        .map(|key| key.display_string()).unwrap_or_default();
+                    orun::wild_card(ui_widgets, &self.ids, &self.fonts, i18n, card,
+                        client.orun_feedback(), binding);
+                } else if !self.show.map && !self.show.bag
                     && let Some(card) = client.spring_card()
                 {
                     let binding = |input| global_state.settings.controls.get_binding(input)

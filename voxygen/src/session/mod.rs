@@ -100,6 +100,7 @@ pub struct SessionState {
     orun_sound: Option<(i64, bool)>,
     dew_voice: Option<i64>,
     survey_voice: Option<common_net::msg::orun::spring::Survey>,
+    ledge_voice: Option<common_net::msg::orun::wild::Shoal>,
     migration: Option<i64>,
     pub(crate) client: Rc<RefCell<Client>>,
     metadata: UpdateCharacterMetadata,
@@ -188,6 +189,7 @@ impl SessionState {
             orun_sound: None,
             dew_voice: None,
             survey_voice: None,
+            ledge_voice: None,
             migration: None,
             free_look: false,
             freecam_pos: Vec3::zero(),
@@ -1793,7 +1795,41 @@ impl PlayState for SessionState {
                             d.pos, Some(0.85), SfxTag::Interaction);
                     }
                 }
-                let survey = client.dewgullet().and_then(|d| d.family).map(|f| f.survey);
+                let family = client.dewgullet().and_then(|d| d.family);
+                let ledge = family.map(|f| f.shoal);
+                if let (Some(old), Some(new), Some(pulse)) = (self.ledge_voice, ledge, client.orun_pulse()) {
+                    use common_net::msg::orun::wild::{Signal, COUNT};
+                    for i in 0..COUNT {
+                        let signal = new.signals[i];
+                        let before = old.signals[i];
+                        let south = pulse.colony.banks[1] & (1 << i) != 0;
+                        if let Some((pos, _, false)) = pulse.wild(i as u8) {
+                            let sound = match signal {
+                                Signal::Hidden(_) if !matches!(before, Signal::Hidden(_)) => Some(SfxEvent::DewHuff),
+                                _ if signal.open(south) && !before.open(south) => Some(SfxEvent::DewCall),
+                                Signal::Listening{..} if before == Signal::Quiet => Some(SfxEvent::OrunHollow),
+                                _ => None,
+                            };
+                            if let Some(event) = sound {
+                                global_state.audio.emit_sfx(sfx_triggers.0.get_key_value(&event),
+                                    pos, Some(0.76), SfxTag::Interaction);
+                            }
+                        }
+                        if let Some(r) = new.roost[i] {
+                            let sound = match old.roost[i] {
+                                None if r.settling > 0 => Some(SfxEvent::DewCall),
+                                Some(prev) if prev.id == r.id && prev.drops < r.drops => Some(SfxEvent::SplashSmall),
+                                _ => None,
+                            };
+                            if let Some(event) = sound {
+                                global_state.audio.emit_sfx(sfx_triggers.0.get_key_value(&event),
+                                    r.pose(i as u8).0, Some(0.68), SfxTag::Interaction);
+                            }
+                        }
+                    }
+                }
+                self.ledge_voice = ledge;
+                let survey = family.map(|f| f.survey);
                 if let (Some(old), Some(new)) = (self.survey_voice, survey) {
                     use common_net::msg::orun::spring::{self, Find, SWIM};
                     let cue = if new.stops == old.stops + 1 {

@@ -1,0 +1,93 @@
+//! Use the same individual before and after two keepers reach for it.
+use super::*;
+use common_net::msg::orun::{
+    pump,
+    wild::{Signal, perch},
+};
+
+#[test]
+#[ignore = "requires Vulkan and the hosted ledge replay"]
+fn photograph_ledge() {
+    let output = std::env::var_os("ORUN_WILD_DIR").unwrap();
+    let dir = Path::new(&output);
+    let replay = fs::read_to_string(dir.join("ledge.ron"))
+        .expect("Run wildbound/play wild with a disposable ORUN_TEST_DATABASE first");
+    let steps: Vec<(Pulse, Dew, common::orun::jug::Jug)> = ron::from_str(&replay).unwrap();
+    assert_eq!(steps.len(), 8);
+    let shoal = |i: usize| steps[i].1.family.unwrap().shoal;
+    assert_eq!(shoal(0).signals[5], Signal::Quiet);
+    assert!(shoal(2).signals[5].open(false));
+    let id = shoal(3).roost[0].unwrap().id;
+    let mut pulses = Vec::new();
+    let mut animals = Vec::new();
+    let mut views = Vec::new();
+    let p = pump::bank(5, false);
+    let mut close = p;
+    close += Vec3::new(0.04, 0.16, 0.30);
+    let names = [
+        "01-wild",
+        "02-listen",
+        "03-offer",
+        "04-cross",
+        "05-roost",
+        "06-carry",
+        "07-pour",
+        "08-return",
+    ];
+    for (i, (mut pulse, animal, jug)) in steps.into_iter().enumerate() {
+        let f = animal.family.unwrap();
+        if i >= 3 {
+            assert_eq!(f.shoal.roost[0].unwrap().id, id);
+        }
+        pulse.colony.live = pulse.colony.banks[0] | pulse.colony.banks[1] | pulse.colony.moving;
+        assert_eq!(
+            pulse.colony.live.count_ones() + f.shoal.roost.iter().flatten().count() as u32,
+            6
+        );
+        pulses.push(pulse);
+        let pose = || f.shoal.roost[0].unwrap().pose(0).0 + Vec3::unit_z() * 0.29;
+        let (focus, eye) = match i {
+            0..=2 => (close, Vec3::new(0.91, -0.55, 0.24)),
+            3 => (pose(), Vec3::new(1.53, -0.58, 0.47)),
+            4 => (
+                perch(0) + Vec3::unit_z() * 0.33,
+                Vec3::new(1.05, -0.55, 0.35),
+            ),
+            5 => (pose(), Vec3::new(0.82, -1.16, 0.46)),
+            6 => (pose(), Vec3::new(0.32, 1.01, 0.34)),
+            _ => (pose(), Vec3::new(-1.22, -0.07, 0.28)),
+        };
+        let look = focus.map(f32::fract);
+        views.push((names[i], 0, false, look + eye, look, Some(pulse)));
+        animals.push(StudyFrame {
+            edits: vec![],
+            animal,
+            focus,
+            ground: Overlay {
+                jug,
+                felled: true,
+                planked: true,
+                ..Default::default()
+            },
+            hour: if f.night { 21.0 } else { 11. } * 3600.,
+        });
+    }
+    study(dir, world::orun_plate::key(), p, &views, Subjects {
+        animals: &animals,
+        colonies: &pulses,
+        ..Default::default()
+    });
+    fs::write(
+        dir.join("index.html"),
+        include_str!("../../../../../../wildbound/foundry/pairs.html")
+            .replace("@title@", "The ledge runners")
+            .replace("@place@", "Orun · Pump House")
+            .replace("@ids@", "001 · Dewgullet")
+            .replace(
+                "@pages@",
+                include_str!("../../../../../../wildbound/foundry/ledge.js"),
+            )
+            .replace("@source@", "Hosted encounter replay"),
+    )
+    .unwrap();
+}

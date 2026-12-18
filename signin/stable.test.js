@@ -37,6 +37,19 @@ export async function stableTest(pool,api,campaign,owner,admin,removed){
   assert.equal((await api.move(request,session)).status,'stable')
   assert.equal((await list()).generation,'3')
   assert.equal((await list()).purpose,'stable')
+  // A ledge runner uses the same owner controls as a nursery companion.
+  const runner=randomUUID()
+  const lineage=JSON.stringify({slot:5,south:false})
+  await pool.query(`INSERT INTO wb_origin(asset,kind,species,issuer,event,rules,lineage,commitment)
+    VALUES($1,'ledge','wildbound:dewgullet',$2,$3,1,$4::text::jsonb,sha256(convert_to($4,'UTF8')))`,
+    [runner,campaign,'capture:'+runner,lineage])
+  await pool.query(`INSERT INTO wb_assignment(asset,principal,purpose,generation,revision,receipt,state)
+    VALUES($1,$2,'stable',1,1,'deposit',$3)`,[runner,owner.player,
+    {Ledge:{origin:5,south:false,drops:2,full:false}}])
+  const dispatch={ticket:randomUUID(),asset:runner,expected:'1',destination:campaign}
+  await assert.rejects(api.move(dispatch,admin.session))
+  assert.equal((await api.move(dispatch,session)).status,'transit')
+  assert.equal((await api.cancel(dispatch,session)).status,'stable')
   // A removed visitor can recall from a closed world without being able
   // to start a game there. The host cannot cancel that recall.
   const guest=await deposit(pool,removed,campaign)

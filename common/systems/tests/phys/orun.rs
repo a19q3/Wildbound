@@ -475,3 +475,45 @@ fn veilmist_spring_on_foot() {
     }
     assert_eq!(pods, 0);
 }
+
+#[test]
+fn ledge_founding_and_return_route_use_real_pump_floor() {
+    use common_net::msg::orun::{
+        pump::Plate,
+        wild::{Call, Gesture, Runner, COUNT, ROUND, SETTLE},
+    };
+    let mut walk = Walk::new(Overlay::default());
+    let key = world::orun_plate::key();
+    for south in [false,true] {
+        let mut chunk = district::generate(key,walk.overlay).unwrap();
+        world::orun_plate::restore(&mut chunk,Plate{full:south,braced:false});
+        walk.state.terrain_mut().insert(key, Arc::new(chunk));
+        for slot in 0..COUNT as u8 {
+            for perch in 0..COUNT as u8 {
+                let mut r = Runner {id:Default::default(),keeper:Default::default(),
+                    origin:slot, south, drops:0, full:true, settling:SETTLE, trip:0};
+                for step in 0..SETTLE+ROUND {
+                    r.settling=SETTLE.saturating_sub(step);
+                    r.trip=step.saturating_sub(SETTLE);
+                    let p = r.pose(perch).0.floor().as_::<i32>();
+                    let q = orun::local(p.xy());
+                    assert!(orun::work::reserved(p));
+                    for h in [-1,0,1] {
+                        let b=walk.state.get_block(p+Vec3::unit_z()*h).unwrap();
+                        assert_eq!(b.is_solid(),h == -1,"slot {slot} south {south} seat {perch} step {step} at {q} h {h} {b:?}");
+                    }
+                }
+            }
+        }
+        if !south {
+            let call=Call{slot:5,south:false,gesture:Gesture::Whistle};
+            for p in [(108,395),(107,395)] { walk.approach(Vec3::new(p.0,p.1,24),true); }
+            assert!(call.near(walk.pos()),"{}",walk.pos());
+            walk.approach(Vec3::new(106,394,24),true);
+            assert!(Call{gesture:Gesture::Bond,..call}.near(walk.pos()));
+            walk.approach(Vec3::new(107,395,24),true);
+            walk.approach(Vec3::new(108,396,24),true);
+            assert!(Call{slot:0,gesture:Gesture::Send,..call}.near(walk.pos()));
+        }
+    }
+}

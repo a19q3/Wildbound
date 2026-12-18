@@ -4,6 +4,7 @@ mod stable;
 mod jobs;
 mod pollen;
 mod spring;
+mod wild;
 mod voyage;
 mod away;
 mod replay;

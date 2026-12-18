@@ -336,6 +336,7 @@ impl Ledger {
         dew.checkpoint(&mut tx, &id)?;
         dew::registry::builder(&mut tx, &id)?;
         let colony = ecology::read(saved.get(2), pump.ms)?;
+        dew::wild::verify(&mut tx, &id, colony.captured)?;
         pump.colony = ecology::view(colony);
         ecology::supply(pump.plate)?;
         pump.joint = wash::view(sill);

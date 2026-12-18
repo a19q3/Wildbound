@@ -364,26 +364,34 @@ impl Client {
     }
 
     pub fn tend_nursery(&mut self, trays: u8) -> bool {
-        let (family, action) = if let Some(card) = self.spring_card() {
-            (card.family, card.action.map(Care::Survey))
+        let wild = self.wild_card();
+        let action = if let Some(card) = &wild {
+            card.action.map(Care::Wild)
+        } else if let Some(card) = self.spring_card() {
+            card.action.map(Care::Survey)
         } else if let Some(card) = self.terrace_card() {
-            (card.family, card.action.map(Care::Terrace))
+            card.action.map(Care::Terrace)
         } else if let Some(card) = self.flower_card().filter(|f| f.in_place) {
-            (card.family, card.task.map(Care::Flower))
+            card.task.map(Care::Flower)
         } else if let Some(card) = self.nursery_card(trays) {
-            (card.family, card.action)
+            card.action
         } else { return false; };
         if let Some(care) = action
             && match self.orun_feedback() {
                 None | Some(Feedback::Result(_)) => true,
                 // A call made too early can be retried as soon as the keeper settles.
-                Some(Feedback::Declined) => matches!(care, Care::Flower(_) | Care::Terrace(_) | Care::Survey(_) | Care::Lash),
+                Some(Feedback::Declined) => matches!(care, Care::Flower(_) | Care::Terrace(_) | Care::Survey(_) | Care::Lash | Care::Wild(_)),
                 _ => false,
             }
             && let Some(dew) = self.dewgullet()
+            && let Some(family) = dew.family
             && let Some(room) = self.orun
         {
             let individual = match care {
+                Care::Wild(_) => {
+                    let Some(card) = wild else { return true };
+                    card.individual
+                },
                 Care::Shade | Care::Lash | Care::Bond => family.veilmist,
                 Care::Teach | Care::Rest => family.child.unwrap().birth.id,
                 _ => dew.individual,
@@ -416,6 +424,7 @@ mod tests {
         let f = Family {
             plot: Default::default(),
             survey: Default::default(),
+            shoal: Default::default(),
             veilmist: Uuid::new_v4(),
             keeper: None,
             shaded: false,

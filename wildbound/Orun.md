@@ -93,7 +93,7 @@ The first two runs keep the crossing loaded. The first resolves every carrier ti
 
 The Spring Cut silt ridge loads from the room joint. Builds `2d40154dbd` through `29fc6958cf` included the ridge overlay code in the terrain digest. Protocol 25 clients and servers on current main read both version 6 save identifiers, including pending actions. A restored room keeps its recorded identifier for existing voyages. Peers still compare the exact advertised package and protocol on login.
 
-Room protocol 27 retains the verification plan introduced in version 13. The server sends it on entry and after ledger recovery. For the version 6 map it covers 59 sets of cells in 19 chunks and takes 9,082 bytes before transport compression. Each settlement snapshot selects the expected SHA-256 digest for each set. These chunks use lossless terrain encoding so the client can check paint as well as collision. All changes still arrive through native block or chunk messages.
+Room protocol 28 retains the verification plan introduced in version 13. The server sends it on entry and after ledger recovery. For the version 6 map it covers 59 sets of cells in 19 chunks and takes 9,082 bytes before transport compression. Each settlement snapshot selects the expected SHA-256 digest for each set. These chunks use lossless terrain encoding so the client can check paint as well as collision. All changes still arrive through native block or chunk messages.
 
 A free edit adds a separate record for a four-cell-high band of its chunk. The latest material at each changed coordinate, including empty air, is checked against the native terrain. The room restores these cells after generation and terrain persistence, and advances visible revisions after loaded collision agrees. The campaign ledger stores signed soil and timber changes with each operation. Opening an older version 6 save starts with zero soil and no free edits.
 
@@ -176,6 +176,21 @@ Fill the unbraced tank at A. Four units enter the tank. The remaining three move
 Run `./wildbound/play ecology` to open the same experiment offline in `target/orun-evidence/orun/ecology/index.html`. The command generates a time series from the measured seven cells, traversable ledges and the RTSim rule. The page reads those records. The fixture allocates two animals per water unit, six forage portions and six sheltered places per ledge. The independent control keeps its original supply. These are trial values. No seasonal births, predation or competing species enter this experiment.
 
 The server test `interrupted_transfer_resumes_once_and_returns_after_bracing` uses a disposable database, drops the publisher during the first transfer and verifies the distribution and unchanged jug after recovery. The automated rule timings cover the catchment alone. They do not measure four-player server frame time.
+
+### Call a ledge runner
+
+Walk northwest from spawn to the east door at (107, 395). Put the chalk away. On a level plate, the inner ledge is wet. With an unbraced full tank, look outside at the south groove. A migrating animal finishes its crossing before it can answer. Closer to the plate or bowl, **Interact** still controls the instrument.
+
+1. Stand one pace away (over 0.96 m and up to 1.9 m). The small six-dot diagram marks the selected animal. Press **Interact** once. Wait two seconds for it to lower its head, fold its ears and call back.
+2. Move within 0.96 m and press **Interact** during the seven-second reply. Reaching too early makes it recoil for four seconds. Stay back and whistle again. Anyone can whistle for a friend. The first keeper to complete the approach gets the animal.
+3. Follow your new companion to the six roosts at east 108–110, south 396–397. Each runner can hold one drop. A night catch arrives full. Idle runners collect dew at dusk and keep it until needed.
+4. When a row is dry, stand at your runner's roost and press **Interact**. The runner carries one drop across the apron to the herbs and returns. The jug and other workers keep their reservations. If both rows are covered by the time it arrives, the runner brings its drop home. A runner in transit cannot collect a second drop at dusk.
+
+This is a manual reserve for one row. A trained night worker can cover repeated dry rounds. The apron route stays inside the protected pump yard. Empty rooms pause the short trip, with no extra dispatches. The six wild founders have persistent identities. Each capture removes one from circulation. Breeding and release into this population are still future work.
+
+Guests own their captures. Hosted keepers can [recall a runner or send it to a different home](../README.md#move-a-companion-between-hosted-homes) with a free roost. A runner carries its origin, deliveries and unspent drop. A transfer ends its current trip. Local worlds save runners with the family. These animals have no paid order or minting path.
+
+Run `./wildbound/play wild` with a disposable `ORUN_TEST_DATABASE`, X11 and Vulkan. Open `target/orun-evidence/orun/wild/index.html` for eight Voxygen views. The replay uses two post-admission game streams and the hosted PostgreSQL ledger with a materialized ledge. It records the shared response, contention, receipt recovery, a restart mid-delivery and transfer. The final check restores stale population data in the test home. The permanent registry prevents that home from loading a second copy. Use `./wildbound/play ecology` for the separate migration experiment.
 
 ## Spring Cut gallery
 

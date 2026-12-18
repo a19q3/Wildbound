@@ -673,6 +673,10 @@ impl Room {
         let (near, target) = if request.at_tap() {
             use common_net::msg::orun::dew::{by_tap, tap};
             (r.host == actor && by_tap(pos), tap())
+        } else if let Some(Care::Wild(call)) = request.care {
+            use common_net::msg::orun::wild::Gesture;
+            let present = call.gesture == Gesture::Send || r.pump.wild(call.slot).is_some();
+            (present && call.near(pos), call.target() + Vec3::unit_z() * 0.48)
         } else if let Some(Care::Survey(find)) = request.care {
             (find.near(pos) && find.supported(|p| terrain.get(p).ok().copied()),
                 find.point() + Vec3::unit_z() * 0.6)
@@ -942,8 +946,12 @@ impl Room {
                         r.project(snapshot, state, tick);
                     }
                 },
-                Ok(Completion::Talk(entity,actor,reply,changed)) => {
+                Ok(Completion::Talk(entity,actor,reply,changed,colony)) => {
                     if let Some((snapshot,dew)) = changed && snapshot.epoch == r.state.epoch {
+                        if let Some(mut c) = colony {
+                            c.live = r.pump.colony.live & (c.banks[0] | c.banks[1] | c.moving);
+                            r.pump.colony = c;
+                        }
                         r.project(snapshot,state,tick);
                         r.project_dew(dew, state);
                     }

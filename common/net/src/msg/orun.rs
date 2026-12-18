@@ -8,6 +8,7 @@ pub mod pump;
 pub mod species;
 pub mod spring;
 pub mod terrace;
+pub mod wild;
 pub mod work;
 pub mod voyage;
 use common::{
