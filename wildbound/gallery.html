@@ -90,6 +90,13 @@ if(nursery){
   document.querySelector('header small').textContent='ORUN  /  A · F  ·  NURSERY'
   document.querySelector('footer').textContent='PostgreSQL records supply the hatching and delivery poses. Voxygen replays them under fixed lighting without players, HUD or plant sprites.'
 }
+const span=document.documentElement.dataset.field==='span'
+if(span){
+  document.title='Wildbound · Over the cut'
+  document.querySelector('h1').textContent='Over the cut'
+  document.querySelector('header small').textContent='ORUN  /  A  ·  TIMBER SPAN'
+  document.querySelector('footer').textContent='Six fixed-camera Voxygen renders from a two-client PostgreSQL session. Chalk shows the remaining work. Players and HUD are omitted.'
+}
 const assembly=document.documentElement.dataset.field==='assembly'
 if(assembly){
   document.title='Wildbound · One load at a time'
@@ -148,6 +155,12 @@ const views=voyage?[
   ['Shellscript',null,'14-shell','','West blue post','On the first flood, put the chalk away and interact beside the violet marks. Shellscript dips its brush feet and sets off.'],
   ['Ink trail',null,'15-ink','','High-water line','Three strokes cross the open water in eight seconds. The banks carry quarter-metre marks. Go round the south loop or have a friend wait on the other bank.'],
   ['East pull',null,'16-reading','','East blue post','Read the line together or alone. Use the eastern pull to open the nursery sluice on this and later floods. The temporary tread leaves the ink lane clear.']
+]:span?[
+  ['Missed footing','01-gap','02-clear','Spacing 2','Spacing 3','A footing lands in the excavation. Set a post on the near bank, lift the plan and move the supports one cell farther apart. The same five-cell span now needs four soil instead of six.'],
+  ['Near bank','02-clear','03-base','Reused post','First footing','After the restart the post is still there. Wedgeknuckle takes two soil to the first footing. Purple straps mark the paid load.'],
+  ['Far bank','03-base','04-bank','Near bank','Far bank','The first tread is in. The worker reaches the far side along dry ground and taps the second footing into place.'],
+  ['Cross the gap','04-bank','05-floor','Second footing','First board','Each tread can carry a floor board beside it. Both ends are ready before the first floor board leaves the flag.'],
+  ['Walk across','05-floor','06-cross','Two boards to fit','Clear span','The opening below stays clear. Both clients can stand along the five-cell walk. One of the six boards remains in stock.']
 ]:assembly?[
   ['The order','01-wait','02-earth','Waiting','Soil on the move','The flag starts empty. Salvage the old walkway. Wedgeknuckle skips the occupied site and carries two soil to the other footing. Purple straps mark the paid part.'],
   ['Share the work','02-earth','03-hammer','First load','Second tap','One keeper fits the other footing while the pack is in transit. After a restart Wedgeknuckle still has the original load. The yellow-green arrow shows a possible hand placement.'],

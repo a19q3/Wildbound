@@ -251,6 +251,7 @@ widget_ids! {
         orchard_tab,
         orchard_stock,
         orchard_route,
+        span_setting,
         orchard_water,
         orchard_jug,
         orchard_gauge,

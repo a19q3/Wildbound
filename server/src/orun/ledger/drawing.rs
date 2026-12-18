@@ -56,17 +56,16 @@ pub(super) fn apply(
                 Outcome::PlanSaved,
             )
         },
-        Request::Pin(site) => {
-            let Some(mut sheet) = old else {
-                return Ok(Outcome::PlanEmpty);
+        Request::Pin(site) | Request::Span { site, .. } => {
+            let design = if let Request::Span { design, .. } = req {
+                Some(design)
+            } else {
+                None
             };
-            if sheet.pin.is_some() {
-                return Ok(Outcome::PlanActive);
-            }
-            if let Err(reason) = sheet.allowed(site) {
-                return Ok(reason);
-            }
-            sheet.pin = Some(site);
+            let sheet = match Sheet::project(old, actor, site, design) {
+                Ok(sheet) => sheet,
+                Err(reason) => return Ok(reason),
+            };
             (sheet, site, Outcome::PlanPinned)
         },
         Request::Lift => {

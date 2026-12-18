@@ -1,6 +1,7 @@
 mod assembly;
 mod freight;
 mod recovery;
+mod span;
 use super::*;
 use common::orun::{
     crew::{Order, Pause, Yard},

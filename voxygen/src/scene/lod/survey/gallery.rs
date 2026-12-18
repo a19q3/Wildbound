@@ -564,6 +564,26 @@ fn photograph_assembly() {
     });
 }
 
+#[test]
+#[ignore = "requires Vulkan and the two-peer span trace"]
+fn photograph_span() {
+    let dir = std::path::PathBuf::from(std::env::var_os("ORUN_SPAN_DIR").unwrap());
+    let trace: WorkshopTrace = ron::from_str(&fs::read_to_string(dir.join("span.ron")).unwrap()).unwrap();
+    assert_eq!(trace.len(), 6);
+    let site = trace[0].0.joinery.drawing.unwrap().pin.unwrap();
+    for (i, (s, _)) in trace.iter().enumerate() {
+        let sheet = s.joinery.drawing.unwrap();
+        assert_eq!(sheet.pin, Some(site));
+        assert_eq!(sheet.span.unwrap().spacing, if i == 0 { 2 } else { 3 });
+    }
+    let views = ["01-gap", "02-clear", "03-base", "04-bank", "05-floor", "06-cross"].map(|name|
+        (name, 0, false, Vec3::new(-6.3, -0.9, 5.3), Vec3::new(0.20, 2.6, 0.85), None));
+    study(&dir, site.anchor.xy().wpos_to_cpos(), site.anchor.as_(), &views, Subjects {
+        drawing: Some(&trace),
+        ..Default::default()
+    });
+}
+
 type WorkshopTrace = Vec<(common::orun::Snapshot, Vec<common::orun::work::Edit>)>;
 
 #[test]
@@ -1420,6 +1440,7 @@ fn study(
                 let at = |p| edits.iter().find(|e| e.pos == p).map(|e| e.tile);
                 let mut view = DrawingView::default();
                 view.phase = Phase::Build;
+                view.span = sheet.span;
                 if let Some(y) = s.yard {
                     use common::orun::crew::Ground;
                     if let Some(j) = y.job {
@@ -1443,9 +1464,18 @@ fn study(
                 }
                 let feet = centre(pin.anchor + Vec3::new(-2, 1, 0));
                 view.project(sheet.edits(pin).collect(), at, |e| {
+                    if sheet.span.is_some() && e.pos.z == pin.anchor.z {
+                        e.check_ground(&grid, at(e.pos - Vec3::unit_z()), false)?;
+                    }
                     e.check(&grid, feet, Bill::available(*s,false), None, at, |_| false)
                 });
-                if s.yard.is_some() {
+                if sheet.span.is_some() {
+                    assert_eq!(view.unsupported, i == 0);
+                    assert_eq!(view.done, [0,1,1,3,5,7][i]);
+                    assert_eq!(view.bill.fill, [6,4,2,0,0,0][i]);
+                    assert_eq!(view.bill.boards, [5,4,4,3,1,0][i]);
+                    assert_eq!(view.assigned.is_some(), (2..=4).contains(&i));
+                } else if s.yard.is_some() {
                     assert_eq!(view.done, [0,0,1,2,3,3][i]);
                     assert_eq!(view.bill.fill, [4,2,0,0,0,0][i]);
                     assert_eq!(view.bill.logs, i64::from(i<3));
@@ -1589,7 +1619,8 @@ fn study(
             target.map(|(edit, _)| edit.pos - focus.as_::<i32>())
                 .or_else(|| preview.map(|p| p.outlet - focus.as_::<i32>())),
             0.90,
-            if world::pelagos::contains(key) { -0.52 } else if !work.is_empty() || basin.is_some() { -0.24 } else if shadows != 0 { -0.50 } else { 0.28 },
+            // Keep the same exposure before and after a worker enters a drawing.
+            if world::pelagos::contains(key) { -0.52 } else if !work.is_empty() || basin.is_some() { -0.24 } else if shadows != 0 || drawing.is_some() { -0.50 } else { 0.28 },
             (Vec3::zero(), -1000.),
             Vec2::zero(),
             0.5,

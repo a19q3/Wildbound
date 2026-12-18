@@ -1,13 +1,16 @@
 //! The chalk tool only proposes one ordinary placement at a time. Never
 //! apply a block locally or infer completion from a sent command.
 use super::{Client, Feedback};
-use common::orun::{
-    Intent, Outcome, REACH,
-    crew::{Assembly, Order},
-    work::{
-        Bill, Edit, Tile,
-        plan::{self, Request, Sheet, Site},
+use common::{
+    orun::{
+        Intent, Outcome, REACH,
+        crew::{Assembly, Order},
+        work::{
+            Bill, Edit, Tile,
+            plan::{self, Request, Sheet, Site, Span},
+        },
     },
+    terrain::CoordinateConversions,
 };
 use vek::Vec3;
 
@@ -32,8 +35,59 @@ pub enum Ink {
     Next,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Field {
+    Length,
+    Rise,
+    Spacing,
+    Base,
+    Turn,
+}
+
+#[derive(Clone, Copy)]
+struct Draft {
+    design: Span,
+    field: Field,
+}
+
+impl Draft {
+    fn select(&mut self) {
+        use Field::*;
+        self.field = match self.field {
+            Length => Rise,
+            Rise => Spacing,
+            Spacing if self.design.rise > 0 => Base,
+            Spacing | Base => Turn,
+            Turn => Length,
+        };
+    }
+
+    fn change(&mut self, turn: &mut u8) {
+        let d = &mut self.design;
+        match self.field {
+            Field::Length => {
+                d.length = if d.length == Span::MAX {
+                    Span::MIN
+                } else {
+                    d.length + 1
+                }
+            },
+            Field::Rise => {
+                d.rise = (d.rise + 1) % (Span::MAX_RISE + 1);
+                d.footings &= d.rise != 0;
+            },
+            Field::Spacing => d.spacing = 1 + d.spacing % Span::MAX_SPACING,
+            Field::Base => d.footings = !d.footings,
+            Field::Turn => *turn = (*turn + 1) % 4,
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct View {
+    pub span: Option<Span>,
+    pub field: Option<Field>,
+    pub unsupported: bool,
     pub phase: Phase,
     pub turn: u8,
     pub total: usize,
@@ -55,6 +109,7 @@ pub struct View {
 pub struct Tool {
     first: Option<Cell>,
     redraw: bool,
+    draft: Option<Draft>,
     turn: u8,
     pub view: View,
 }
@@ -68,17 +123,40 @@ pub enum Press {
 
 impl Tool {
     pub fn input(&mut self, client: &mut Client, press: Press) {
-        let v = &self.view;
+        let v = &mut self.view;
         let cmd = match press {
+            Press::Lift if matches!(v.phase, Phase::Start | Phase::Preview) => {
+                if let Some(d) = &mut self.draft {
+                    d.select();
+                } else {
+                    self.draft = Some(Draft {
+                        design: v.span.unwrap_or_default(),
+                        field: Field::Length,
+                    });
+                }
+                v.command = None;
+                return;
+            },
+            Press::Back if self.draft.is_some() => {
+                self.draft = None;
+                v.command = None;
+                return;
+            },
             Press::Back if v.phase != Phase::Build => {
-                if self.first.take().is_none() {
+                if self.first.take().is_none() && v.saved {
                     self.redraw = !self.redraw;
                 }
                 self.turn = 0;
+                v.command = None;
                 return;
             },
             Press::Rotate if v.phase == Phase::Preview => {
-                self.turn = (self.turn + 1) % 4;
+                if let Some(d) = &mut self.draft {
+                    d.change(&mut self.turn);
+                } else {
+                    self.turn = (self.turn + 1) % 4;
+                }
+                v.command = None;
                 return;
             },
             Press::Back if v.phase == Phase::Build => {
@@ -110,7 +188,8 @@ impl Tool {
         }
     }
 
-    /// Use the block hit for tracing and its adjacent empty face for a pin.
+    /// Trace the block under the cursor. A span can reuse a post as its
+    /// pivot, otherwise project from the adjacent face.
     pub fn update(&mut self, client: &Client, aim: Option<(Cell, Cell)>) {
         let Some(room) = client.orun else {
             self.view = View::default();
@@ -133,7 +212,26 @@ impl Tool {
             |e: Edit| client.orun_is_host || client.orun_workshop.is_some_and(|w| w.permits(e));
         let protected =
             |p| client.orun_sync.protected(p) || room.tank.is_some_and(|t| t.plan.holds(p));
-        if let Some(sheet) = saved.filter(|d| d.pin.is_some() || !self.redraw) {
+        // A live pin from another builder always takes precedence over a
+        // private draft. Cancelling locally never changes the shared slot.
+        if let Some(pin) = saved.and_then(|d| d.pin) {
+            self.draft = None;
+            self.first = None;
+            self.redraw = false;
+            self.turn = pin.turn;
+        }
+        let preview = if let Some(d) = self.draft {
+            v.field = Some(d.field);
+            Some(
+                d.design
+                    .compile(client.crew_player().unwrap_or_default())
+                    .expect("bounded draft"),
+            )
+        } else {
+            saved.filter(|_| !self.redraw)
+        };
+        if let Some(sheet) = preview {
+            v.span = sheet.span;
             v.total = sheet.len();
             v.phase = if sheet.pin.is_some() {
                 Phase::Build
@@ -142,8 +240,12 @@ impl Tool {
             };
             v.turn = sheet.pin.map_or(self.turn, |p| p.turn);
             let Some(site) = sheet.pin.or_else(|| {
-                aim.map(|(_, anchor)| Site {
-                    anchor,
+                aim.map(|(hit, face)| Site {
+                    anchor: if sheet.span.is_some() && at(hit) == Some(Tile::Post) {
+                        hit
+                    } else {
+                        face
+                    },
                     turn: self.turn,
                 })
             }) else {
@@ -188,11 +290,38 @@ impl Tool {
                         v.issue = Some(Outcome::OutOfReach);
                     } else if edits.iter().any(|e| protected(e.pos)) {
                         v.issue = Some(Outcome::Protected);
+                    } else if edits.iter().any(|e| {
+                        !client
+                            .state()
+                            .terrain()
+                            .contains_key_real(e.pos.xy().wpos_to_cpos())
+                    }) {
+                        v.issue = Some(Outcome::Obstructed);
                     } else {
-                        v.command = Some(Intent::Drawing(Request::Pin(site)));
+                        let op = match self.draft {
+                            Some(d) if saved.and_then(|s| s.span) != Some(d.design) => {
+                                Request::Span {
+                                    site,
+                                    design: d.design,
+                                }
+                            },
+                            _ => Request::Pin(site),
+                        };
+                        v.command = Some(Intent::Drawing(op));
                     }
                 }
-                v.project(edits, at, |e| client.work_preview(e));
+                let span = sheet.span.is_some();
+                v.project(edits, at, |e| {
+                    if span && e.pos.z == site.anchor.z {
+                        let base = e.pos - Cell::unit_z();
+                        e.check_ground(
+                            &client.state().terrain(),
+                            at(base),
+                            client.orun_sync.protected(base),
+                        )?;
+                    }
+                    client.work_preview(e)
+                });
             }
         } else {
             let first = self.first;
@@ -278,6 +407,10 @@ impl View {
                 Err(e) => {
                     reason.get_or_insert(e);
                     match e {
+                        Outcome::Bearing if self.span.is_some() => {
+                            self.unsupported = true;
+                            Ink::Blocked
+                        },
                         Outcome::Protected
                         | Outcome::Obstructed
                         | Outcome::WorkOccupied
@@ -365,4 +498,77 @@ fn a_shared_projection_reuses_built_parts_and_skips_a_blocked_work_face() {
         (cell(2), Ink::Waiting),
         (cell(3), Ink::Next)
     ]);
+}
+
+#[test]
+fn span_fields_wrap_and_a_level_walk_skips_the_base_selector() {
+    let mut draft = Draft {
+        design: Span {
+            length: Span::MAX,
+            rise: 2,
+            spacing: 3,
+            footings: true,
+        },
+        field: Field::Length,
+    };
+    let mut turn = 3;
+    draft.change(&mut turn);
+    assert_eq!(draft.design.length, Span::MIN);
+    draft.select();
+    draft.change(&mut turn);
+    assert_eq!(draft.design.rise, 0);
+    assert!(!draft.design.footings);
+    draft.select();
+    draft.change(&mut turn);
+    assert_eq!(draft.design.spacing, 1);
+    draft.select();
+    assert_eq!(draft.field, Field::Turn);
+    draft.change(&mut turn);
+    assert_eq!(turn, 0);
+    draft.select();
+    draft.select();
+    draft.change(&mut turn);
+    draft.select();
+    draft.select();
+    assert_eq!(draft.field, Field::Base);
+    draft.change(&mut turn);
+    assert!(draft.design.footings);
+}
+
+#[test]
+fn mark_a_missing_bank_even_while_another_board_is_ready() {
+    let start = Edit {
+        pos: Cell::zero(),
+        tile: Tile::Post,
+    };
+    let bank = Edit {
+        pos: Cell::unit_x() * 4,
+        tile: Tile::Footing,
+    };
+    let mut v = View {
+        phase: Phase::Build,
+        span: Some(Span {
+            footings: true,
+            ..Span::default()
+        }),
+        ..View::default()
+    };
+    v.project(
+        vec![bank, start],
+        |_| None,
+        |e| {
+            if e == bank {
+                Err(Outcome::Bearing)
+            } else {
+                Ok(())
+            }
+        },
+    );
+    assert!(v.unsupported);
+    assert_eq!(v.marks, vec![
+        (bank.pos, Ink::Blocked),
+        (start.pos, Ink::Next)
+    ]);
+    assert_eq!(v.command, Some(Intent::FitPart(start)));
+    assert_eq!((v.bill.fill, v.bill.boards), (2, 1));
 }

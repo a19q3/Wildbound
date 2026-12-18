@@ -284,6 +284,16 @@ page = Path("wildbound/tank.html").read_text()
 print(out / "index.html")
 REPORT
     ;;
+ span)
+    : "${ORUN_TEST_DATABASE:?Use a disposable local database named wildbound_test...}"
+    unset ORUN_DATABASE ORUN_HOST_ID ORUN_GUEST_IDS ORUN_TEST_DROP_GUEST
+    export ORUN_SPAN_DIR="$PWD/target/orun-evidence/orun/span" WGPU_BACKEND=vulkan
+    cargo test --locked -p wildbound-server --lib orun::crossing::crew::span:: \
+      -- --ignored --test-threads=1 --nocapture
+    cargo test --locked -p wildbound-voxygen --no-default-features --features simd,singleplayer,shaderc-from-source \
+      --lib scene::lod::survey::gallery::photograph_span -- --exact --ignored --nocapture
+    sed 's/data-field="gallery"/data-field="span"/' wildbound/gallery.html >"$ORUN_SPAN_DIR/index.html"
+    echo "$ORUN_SPAN_DIR/index.html" ;;
  assembly)
     : "${ORUN_TEST_DATABASE:?Use a disposable local database named wildbound_test...}"
     unset ORUN_DATABASE ORUN_HOST_ID ORUN_GUEST_IDS ORUN_TEST_DROP_GUEST
@@ -475,6 +485,7 @@ for row in map(json.loads,sys.stdin):
         orun::crossing::workshop_batches_reopen_without_duplication_and_support_a_roof \
         orun::crossing::joinery::joinery_from_four_soil_six_logs_and_six_reeds_survives_a_wet_restart \
         orun::crossing::production::competing_kilns_wait_for_timber_and_release_each_rack_once \
+        orun::crossing::crew::span::change_the_spacing_to_clear_a_trench_and_finish_after_restart \
         orun::crossing::drawing::two_peers_rebuild_a_rotated_press_over_a_chunk_seam \
         orun::crossing::pottery::open_and_sealed_runs_survive_blocked_firing_and_replacement \
         orun::crossing::home::two_official_residents_share_a_press_without_host_powers \
@@ -546,5 +557,5 @@ RON
       printf '(graphics: (terrain_view_distance: 5, entity_view_distance: 5))\n' >"$cfg"
     fi
     exec "$bin/wildbound" --server 127.0.0.1:24114 ;;
- *) echo 'Usage: wildbound/play {build|official|probe|walk|relief|inlet|family|gallery|plate|dew|nursery|ecology|range|colony|spore|spore-chain|spore-growth|spore-growth-recover|spore-growth-registry [--joyid] [--dispute] [--resale[=1..4]]|spore-registry|spore-film|spore-growth-film [--joyid]|spore-recover|station|orders|station-orders|habitat [seed]|watershed [seed]|startup|crossing|work|chalk|recovery|jobs|voyage|delta|away|replay|routes|tank|register|art [bake]|nell|pollen|terrace|spring|mist|firstlight|wing|wild|channel|wash|crew|freight|frame|drawing|assembly|account|home|solo|server|serve-home|settle-home|host|visitor}' >&2; exit 2 ;;
+ *) echo 'Usage: wildbound/play {build|official|probe|walk|relief|inlet|family|gallery|plate|dew|nursery|ecology|range|colony|spore|spore-chain|spore-growth|spore-growth-recover|spore-growth-registry [--joyid] [--dispute] [--resale[=1..4]]|spore-registry|spore-film|spore-growth-film [--joyid]|spore-recover|station|orders|station-orders|habitat [seed]|watershed [seed]|startup|crossing|work|chalk|recovery|jobs|voyage|delta|away|replay|routes|tank|register|art [bake]|nell|pollen|terrace|spring|mist|firstlight|wing|wild|channel|wash|crew|freight|frame|drawing|assembly|span|account|home|solo|server|serve-home|settle-home|host|visitor}' >&2; exit 2 ;;
 esac

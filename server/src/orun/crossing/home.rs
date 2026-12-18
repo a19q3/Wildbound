@@ -240,6 +240,17 @@ fn two_official_residents_share_a_press_without_host_powers() -> Result<()> {
     t.submit(false, machine, Outcome::Built);
     assert_eq!((t.snapshot().fill,t.snapshot().bricks), (0,Some(4)));
     t.submit(false, Intent::Drawing(Request::Lift), Outcome::PlanLifted);
+    // The pivot is inside the workshop on both attempts. The last leg
+    // crosses the north boundary on the first attempt.
+    let draft = |south| Intent::Drawing(Request::Span {
+        site: Site { anchor: cell(124,south), turn: 1 },
+        design: orun::work::plan::Span { length: 8, ..Default::default() },
+    });
+    t.submit(false, draft(386), Outcome::HostOnly);
+    assert_eq!(t.snapshot().joinery.drawing.unwrap().author, f.resident);
+    t.submit(false, draft(387), Outcome::PlanPinned);
+    assert_eq!(t.snapshot().joinery.drawing.unwrap().author, f.guest);
+    t.submit(true, Intent::Drawing(Request::Lift), Outcome::PlanLifted);
     t.submit(true, work(anchor+up, Cut), Outcome::Reclaimed);
     t.submit(true, work(anchor, Cut), Outcome::Reclaimed);
     t.submit(true, work(base, Footing), Outcome::Founded);

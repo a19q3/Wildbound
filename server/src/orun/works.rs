@@ -112,11 +112,13 @@ impl Session {
                 };
                 (sheet, Site {anchor: first, turn: 0})
             },
-            Request::Pin(site) => {
-                let Some(sheet) = self.state.joinery.drawing else {return Some(Outcome::PlanEmpty)};
+            Request::Pin(site) | Request::Span { site, .. } => {
                 if !near(site.anchor) {return Some(Outcome::OutOfReach);}
-                if let Err(reason) = sheet.allowed(site) {return Some(reason);}
-                (sheet, site)
+                let design = if let Request::Span { design, .. } = op { Some(design) } else { None };
+                match Sheet::project(self.state.joinery.drawing, self.host, site, design) {
+                    Ok(sheet) => (sheet, site),
+                    Err(reason) => return Some(reason),
+                }
             },
         };
         for edit in sheet.edits(site) {

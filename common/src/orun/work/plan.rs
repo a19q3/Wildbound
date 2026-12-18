@@ -6,6 +6,9 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 use vek::Vec3;
 
+mod span;
+pub use span::Span;
+
 type Cell = Vec3<i32>;
 pub const LIMIT: usize = 32;
 pub const SIDE: i32 = 6;
@@ -21,6 +24,7 @@ pub enum Request {
     Trace { first: Cell, last: Cell },
     Pin(Site),
     Lift,
+    Span { site: Site, design: Span },
 }
 
 impl Request {
@@ -38,6 +42,17 @@ impl Request {
                 h.update(cell(site.anchor));
             },
             Self::Lift => h.update([2]),
+            Self::Span { site, design } => {
+                h.update([
+                    3,
+                    site.turn,
+                    design.length,
+                    design.rise,
+                    design.spacing,
+                    u8::from(design.footings),
+                ]);
+                h.update(cell(site.anchor));
+            },
         }
     }
 }
@@ -54,6 +69,8 @@ pub struct Sheet {
     pub author: Uuid,
     parts: [Option<Part>; LIMIT],
     pub pin: Option<Site>,
+    #[serde(default)]
+    pub span: Option<Span>,
 }
 
 pub fn drawable(tile: Tile) -> bool {
@@ -114,10 +131,41 @@ impl Sheet {
             author,
             parts,
             pin: None,
+            span: None,
         })
     }
 
+    /// Pin either the current sheet or a freshly compiled variant. The
+    /// ledger and the live terrain check must project exactly the same cells.
+    pub fn project(
+        saved: Option<Self>,
+        actor: Uuid,
+        site: Site,
+        design: Option<Span>,
+    ) -> Result<Self, Outcome> {
+        if saved.is_some_and(|s| s.pin.is_some()) {
+            return Err(Outcome::PlanActive);
+        }
+        let mut sheet = match design {
+            Some(span) => span.compile(actor)?,
+            None => saved.ok_or(Outcome::PlanEmpty)?,
+        };
+        sheet.allowed(site)?;
+        sheet.pin = Some(site);
+        Ok(sheet)
+    }
+
     pub fn valid(&self) -> bool {
+        if self.author.is_nil() || self.pin.is_some_and(|s| self.allowed(s).is_err()) {
+            return false;
+        }
+        if let Some(span) = self.span {
+            // Restored part indices are also the bits of any active crew
+            // assignment. Require the exact compiler output, including order.
+            return span
+                .compile(self.author)
+                .is_ok_and(|s| Self { pin: self.pin, ..s } == *self);
+        }
         let mut offsets = Vec::new();
         let mut far = Vec3::<i8>::zero();
         for part in self.parts.iter().flatten() {
@@ -141,11 +189,7 @@ impl Sheet {
             }
             offsets.push(part.offset);
         }
-        self.format == 1
-            && !self.author.is_nil()
-            && offsets.contains(&Vec3::zero())
-            && offsets.contains(&far)
-            && self.pin.is_none_or(|s| self.allowed(s).is_ok())
+        self.format == 1 && offsets.contains(&Vec3::zero()) && offsets.contains(&far)
     }
 
     pub fn allowed(&self, site: Site) -> Result<(), Outcome> {

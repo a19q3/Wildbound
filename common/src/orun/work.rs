@@ -530,6 +530,57 @@ impl Edit {
         Ok((outcome, delta))
     }
 
+    /// Check the bed independently of reach and stock. A keeper can spot
+    /// an unsupported leg at the far bank before committing materials.
+    pub fn check_ground(
+        self,
+        terrain: &TerrainGrid,
+        support: Option<Tile>,
+        protected: bool,
+    ) -> Result<(), Outcome> {
+        let base = self.pos - Vec3::unit_z();
+        let read = || {
+            if !terrain.contains_key_real(base.xy().wpos_to_cpos()) {
+                return Err(Outcome::Obstructed);
+            }
+            terrain.get(base).copied().map_err(|_| Outcome::Obstructed)
+        };
+        if matches!(
+            self.tile,
+            Tile::Coppice
+                | Tile::Gutter
+                | Tile::Sleeve
+                | Tile::Valve
+                | Tile::ReedBed
+                | Tile::Twister
+                | Tile::SplitBlock
+                | Tile::Post
+                | Tile::Bench
+        ) {
+            let foundation = match support {
+                None => soil(read()?),
+                Some(Tile::Fill | Tile::Footing) => true,
+                Some(Tile::Deck | Tile::Floor) => !self.tile.growing(),
+                Some(Tile::Post) => self.tile == Tile::Post,
+                _ => false,
+            };
+            if !foundation || protected {
+                return Err(Outcome::Bearing);
+            }
+        }
+        if matches!(self.tile, Tile::Fill | Tile::Footing)
+            && (!(soil(read()?)
+                && matches!(
+                    support,
+                    None | Some(Tile::Fill | Tile::Footing | Tile::Sleeve)
+                ))
+                || protected)
+        {
+            return Err(Outcome::Bearing);
+        }
+        Ok(())
+    }
+
     pub fn check(
         self,
         terrain: &TerrainGrid,
@@ -645,40 +696,7 @@ impl Edit {
                 return Err(Outcome::OpenTop);
             }
             self.quote(stock.ok_or(Outcome::Stale)?, cycle, &installed)?;
-            if matches!(
-                self.tile,
-                Tile::Coppice
-                    | Tile::Gutter
-                    | Tile::Sleeve
-                    | Tile::Valve
-                    | Tile::ReedBed
-                    | Tile::Twister
-                    | Tile::SplitBlock
-                    | Tile::Post
-                    | Tile::Bench
-            ) {
-                let support = installed(base);
-                let foundation = match support {
-                    None => soil(read(base)?),
-                    Some(Tile::Fill | Tile::Footing) => true,
-                    Some(Tile::Deck | Tile::Floor) => !self.tile.growing(),
-                    Some(Tile::Post) => self.tile == Tile::Post,
-                    _ => false,
-                };
-                if !foundation || protected(base) {
-                    return Err(Outcome::Bearing);
-                }
-            }
-            if matches!(self.tile, Tile::Fill | Tile::Footing)
-                && (!(soil(read(base)?)
-                    && matches!(
-                        installed(base),
-                        None | Some(Tile::Fill | Tile::Footing | Tile::Sleeve)
-                    ))
-                    || protected(base))
-            {
-                return Err(Outcome::Bearing);
-            }
+            self.check_ground(terrain, installed(base), protected(base))?;
         }
         Ok(())
     }

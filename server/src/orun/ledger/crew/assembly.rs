@@ -3,12 +3,12 @@
 use super::*;
 use common::orun::{
     crew::Assembly,
-    work::plan::{self, Sheet},
+    work::plan::{self, Sheet, Span},
 };
 
 fn pending(tx: &mut Transaction<'_>, id: &str, sheet: &Sheet, a: Assembly) -> Result<u32> {
     let pin = sheet.pin.ok_or("assembly without a pin")?;
-    let local = works::nearby(tx, id, pin.anchor, plan::SIDE - 1)?;
+    let local = works::nearby(tx, id, pin.anchor, plan::SIDE.max(i32::from(Span::MAX)) - 1)?;
     Ok(a.parts(sheet)
         .filter(|(_, e)| local.get(&e.pos) != Some(&e.tile))
         .fold(0, |bits, (bit, _)| bits | bit))

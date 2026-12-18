@@ -2,7 +2,7 @@
 //! current hand stock, independent of the original site's inventory.
 use super::*;
 use crate::hud::{Fonts, GameInput, Ids};
-use client::orun::drawing::{Phase, View};
+use client::orun::drawing::{Field, Phase, View};
 use common::orun::{
     Snapshot,
     crew::{Haul, Order, Pause},
@@ -40,18 +40,51 @@ pub(in crate::hud) fn card(
     let teal = Color::Rgba(0.02, 0.38, 0.33, 1.);
     let rust = Color::Rgba(0.66, 0.21, 0.11, 1.);
     let phase = i18n.get_msg(match v.phase {
+        Phase::Preview if v.field.is_some() => "orun-span-edit",
+        Phase::Preview if v.span.is_some() => "orun-span-preview",
+        Phase::Build if v.span.is_some() => "orun-span-build",
         Phase::Start => "orun-plan-start",
         Phase::Corner => "orun-plan-corner",
         Phase::Preview => "orun-plan-preview",
         Phase::Build => "orun-plan-build",
     });
+    let highlight = |field, label: String| {
+        if v.field == Some(field) {
+            format!("[ {label} ]")
+        } else {
+            label
+        }
+    };
     let title = format!(
-        "{}     {}/{}     ·     {}°",
+        "{}     {}/{}     ·     {}",
         phase,
         v.done,
         v.total,
-        90 * i32::from(v.turn)
+        highlight(Field::Turn, format!("{}°", 90 * i32::from(v.turn)))
     );
+    let settings = v.span.map(|span| {
+        let base = if span.footings {
+            "orun-span-stone"
+        } else {
+            "orun-span-wood"
+        };
+        [
+            highlight(
+                Field::Length,
+                format!("{} {}", i18n.get_msg("orun-span-length"), span.length),
+            ),
+            highlight(
+                Field::Rise,
+                format!("{} {}", i18n.get_msg("orun-span-rise"), span.rise),
+            ),
+            highlight(
+                Field::Spacing,
+                format!("{} {}", i18n.get_msg("orun-span-spacing"), span.spacing),
+            ),
+            highlight(Field::Base, i18n.get_msg(base).into_owned()),
+        ]
+        .join("     ·     ")
+    });
     let assigned = stock
         .yard
         .and_then(|y| y.job)
@@ -59,6 +92,9 @@ pub(in crate::hud) fn card(
     let complete = v.total > 0 && v.done == v.total;
     let info = i18n.get_msg(match (v.issue, v.phase) {
         (Some(e), _) => outcome(e, false),
+        (_, Phase::Preview) if v.span.is_some() && v.marks.is_empty() && !complete => {
+            "orun-span-aim"
+        },
         (_, Phase::Start) => "orun-plan-first",
         (_, Phase::Corner) if v.saved => "orun-plan-replace",
         (_, Phase::Corner) => "orun-plan-last",
@@ -88,6 +124,7 @@ pub(in crate::hud) fn card(
             Phase::Build => "orun-plan-install",
             Phase::Start if !v.saved => "orun-plan-pick",
             Phase::Start | Phase::Corner => "orun-plan-trace",
+            Phase::Preview if v.field.is_some() => "orun-span-adjust",
             Phase::Preview => "orun-plan-place",
         },
         &args,
@@ -126,13 +163,20 @@ pub(in crate::hud) fn card(
         .join("\n");
     let costs_h = 20. * items.len().div_ceil(3) as f64;
     let legend = i18n.get_msg(if items.is_empty() {
-        "orun-plan-limit"
+        if v.span.is_some() {
+            "orun-span-reuse"
+        } else {
+            "orun-plan-limit"
+        }
     } else if short {
         "orun-plan-short"
     } else {
         "orun-plan-cost"
     });
     let note = match client.orun_feedback() {
+        _ if v.unsupported => "orun-span-gap",
+        _ if v.field.is_some() && v.saved => "orun-span-replace",
+        _ if v.field.is_some() => "orun-span-cost",
         Some(Feedback::Result(receipt))
             if matches!(
                 receipt.outcome,
@@ -169,7 +213,8 @@ pub(in crate::hud) fn card(
         _ => "orun-plan-copy",
     };
     let note = i18n.get_msg(note);
-    let h = 136. + costs_h;
+    let pad = if settings.is_some() { 24. } else { 0. };
+    let h = 136. + costs_h + pad;
     Rectangle::fill([478., h])
         .rgba(0.96, 0.92, 0.81, 0.98)
         .mid_top_with_margin_on(ui.window, 24.)
@@ -179,25 +224,46 @@ pub(in crate::hud) fn card(
         .top_left_of(ids.orchard_paper)
         .graphics_for(ids.orchard_paper)
         .set(ids.orchard_tab, ui);
+    if let Some(settings) = settings {
+        Text::new(&settings)
+            .font_id(fonts.cyri.conrod_id)
+            .font_size(fonts.cyri.scale(14))
+            .color(teal)
+            .top_left_with_margins_on(ids.orchard_paper, 33., 18.)
+            .graphics_for(ids.orchard_paper)
+            .set(ids.span_setting, ui);
+    }
     for (id, line, y, size, color) in [
         (ids.orchard_stock, title.as_str(), 8., 16, teal),
         (
             ids.orchard_route,
             info.as_ref(),
-            33.,
+            33. + pad,
             14,
             if v.issue.is_some() { rust } else { ink },
         ),
         (
             ids.orchard_water,
             legend.as_ref(),
-            56.,
+            56. + pad,
             13,
             if short { rust } else { teal },
         ),
-        (ids.work_reserve, costs.as_str(), 75., 14, ink),
-        (ids.orchard_feedback, note.as_ref(), 80. + costs_h, 13, ink),
-        (ids.orchard_prompt, keys.as_ref(), 106. + costs_h, 14, teal),
+        (ids.work_reserve, costs.as_str(), 75. + pad, 14, ink),
+        (
+            ids.orchard_feedback,
+            note.as_ref(),
+            80. + costs_h + pad,
+            13,
+            if v.unsupported { rust } else { ink },
+        ),
+        (
+            ids.orchard_prompt,
+            keys.as_ref(),
+            106. + costs_h + pad,
+            14,
+            teal,
+        ),
     ] {
         Text::new(line)
             .font_id(fonts.cyri.conrod_id)
