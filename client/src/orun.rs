@@ -162,7 +162,7 @@ impl Journal {
             Err(e) => return Err(e),
         };
         let (package, talk): ([u8; 32], Talk) = serde_json::from_slice(&bytes)?;
-        if package != self.package
+        if !orun::accepts_save(self.package, package)
             || talk.id.is_nil()
             || talk.individual.is_nil()
             || talk.sequence < 0
@@ -213,7 +213,7 @@ impl Journal {
             Err(e) => return Err(e),
         };
         let (package, command): ([u8; 32], Command) = serde_json::from_slice(&bytes)?;
-        if package != self.package || command.id.is_nil() || command.expected < 0 {
+        if !orun::accepts_save(self.package, package) || command.id.is_nil() || command.expected < 0 {
             return Err(io::Error::other("Incompatible pending Orun action"));
         }
         Ok(Some(command))
@@ -822,6 +822,36 @@ mod tests {
         reply.id = talk.id;
         journal.carrier_reply(reply).unwrap();
         assert!(open().carrier.is_none());
+    }
+
+    #[test]
+    fn silt_build_pending_files_recover_but_do_not_change_login_scope() {
+        let root = tempfile::tempdir().unwrap();
+        let actor = Uuid::new_v4();
+        let room = orun_profile("garden".into());
+        let mut old = room.clone();
+        old.package = orun::V6_SILT_PACKAGE;
+        assert!(check_profile(Some(&old), "garden", None).is_err());
+        let now = Instant::now();
+        let open = |p: &Profile| Journal::open(root.path(), p, actor, now);
+        let mut first = open(&old).unwrap();
+        first.stage(Intent::DrawWater, 7, now).unwrap();
+        let cmd = first.read().unwrap().unwrap();
+        assert_eq!(open(&room).unwrap().read().unwrap(), Some(cmd));
+        old.package[0] ^= 1;
+        assert!(open(&old).is_err());
+
+        let other = Uuid::new_v4();
+        let open = |p: &Profile| Journal::open(root.path(), p, other, now);
+        let talk = Talk {
+            care: None, install: None, individual: Uuid::new_v4(),
+            id: Uuid::new_v4(), epoch: 3, sequence: 12,
+        };
+        old.package = orun::V6_SILT_PACKAGE;
+        open(&old).unwrap().stage_carrier(talk, now).unwrap();
+        assert_eq!(open(&room).unwrap().carrier.unwrap().0, talk);
+        old.package[0] ^= 1;
+        assert!(open(&old).is_err());
     }
 
     #[test]

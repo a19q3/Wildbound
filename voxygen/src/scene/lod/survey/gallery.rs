@@ -696,7 +696,7 @@ fn study(
                 } else {
                     district::restore(k, Arc::make_mut(&mut chunk), overlay);
                     if let Some(p) = pulse && k == gallery::key() {
-                        district::gallery::restore_ridge(k, Arc::make_mut(&mut chunk), p.joint.bank.ridge);
+                        world::orun_sill::restore_ridge(k, Arc::make_mut(&mut chunk), p.joint.bank.ridge);
                     }
                 }
                 if let Some(f) = relatives {

@@ -24,6 +24,26 @@ pub struct Profile {
     pub package: [u8; 32],
 }
 
+const V6_PACKAGE: [u8; 32] = [
+    210, 59, 253, 99, 17, 116, 150, 114,
+    189, 162, 254, 123, 149, 62, 130, 190,
+    121, 200, 41, 180, 207, 149, 76, 39,
+    152, 179, 132, 146, 113, 23, 116, 187,
+];
+
+// Builds 2d40154dbd through 29fc6958cf hashed the two silt overlay functions
+// alongside the unmodified V6 generator. Only saved data may carry this tag.
+pub const V6_SILT_PACKAGE: [u8; 32] = [
+    14, 166, 167, 200, 112, 7, 244, 143,
+    213, 176, 157, 7, 241, 161, 65, 20,
+    248, 211, 179, 0, 249, 172, 102, 37,
+    141, 44, 154, 127, 60, 2, 5, 76,
+];
+
+pub fn accepts_save(current: [u8; 32], saved: [u8; 32]) -> bool {
+    saved == current || (current == V6_PACKAGE && saved == V6_SILT_PACKAGE)
+}
+
 impl Profile {
     pub fn new(campaign: String) -> Self {
         let mut hash = Sha256::new();
@@ -57,12 +77,6 @@ impl Profile {
             65, 30, 41, 193, 155, 182, 75, 119,
             191, 249, 81, 248, 167, 252, 139, 27,
             48, 222, 239, 167, 31, 145, 151, 206,
-        ];
-        const V6_PACKAGE: [u8; 32] = [
-            210, 59, 253, 99, 17, 116, 150, 114,
-            189, 162, 254, 123, 149, 62, 130, 190,
-            121, 200, 41, 180, 207, 149, 76, 39,
-            152, 179, 132, 146, 113, 23, 116, 187,
         ];
         let terrain: [u8; 32] = hash.finalize().into();
         Self {

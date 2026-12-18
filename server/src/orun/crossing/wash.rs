@@ -64,7 +64,7 @@ impl Watchers {
                 chunk: Ok(SerializedTerrainChunk::via_heuristic(chunk, false)),
             });
             for (p, b) in district::gallery::updates(t.snapshot().gallery)
-                .chain([district::gallery::ridge(expected.joint.bank.ridge)])
+                .chain([world::orun_sill::ridge(expected.joint.bank.ridge)])
                 .chain(district::water::updates(key, t.snapshot().diverted))
             {
                 assert_eq!(t.a.view.get(p).ok(), Some(&b));

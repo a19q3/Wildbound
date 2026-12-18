@@ -266,8 +266,9 @@ impl Ledger {
             "SELECT district,package,host,publisher,official,epoch FROM orun_rooms WHERE campaign=$1 FOR UPDATE",
             &[&id],
         )?;
+        let saved_package: [u8; 32] = row.get::<_, &[u8]>(1).try_into()?;
         if row.get::<_, String>(0) != orun::DISTRICT
-            || row.get::<_, Vec<u8>>(1) != package
+            || !orun::accepts_save(profile.package, saved_package)
             || row.get::<_, String>(2) != host
             || row.get::<_, bool>(4) != home.is_some()
         {
@@ -330,7 +331,8 @@ impl Ledger {
         } else if dew.reconcile(&mut tx, &id, state)? {
             state = snapshot(&mut tx, &id)?;
         }
-        let chart = voyage::restore(&mut tx, &id, profile.package, &mut dew, &mut state)?;
+        // Keep the origin recorded in a voyage, including an in-flight return.
+        let chart = voyage::restore(&mut tx, &id, saved_package, &mut dew, &mut state)?;
         dew.checkpoint(&mut tx, &id)?;
         dew::registry::builder(&mut tx, &id)?;
         let colony = ecology::read(saved.get(2), pump.ms)?;
@@ -944,6 +946,30 @@ mod tests {
         assert_eq!(row.get::<_, i64>(1), 101);
         assert_eq!(reopened.heartbeat(true, 103)?, (epoch + 1, Phase::Active));
         reopened.close(104)?;
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requires ORUN_TEST_DATABASE for an isolated wildbound_test database"]
+    fn silt_overlay_saves_keep_their_origin_and_stock() -> Result<()> {
+        let dsn = std::env::var("ORUN_TEST_DATABASE")?;
+        assert!(dsn.parse::<postgres::Config>()?.get_dbname()
+            .is_some_and(|name| name.starts_with("wildbound_test")));
+        let host = Uuid::new_v4();
+        let profile = Profile::new(format!("silt-{host}"));
+        let mut original = profile.clone();
+        original.package = orun::V6_SILT_PACKAGE;
+        let (mut db, s) = Ledger::open(&dsn, &original, host)?;
+        let (epoch, _) = db.heartbeat(true, 1)?;
+        let cut = Command { id: Uuid::new_v4(), expected: s.revision, intent: Intent::FellOrchardTree };
+        let (before, _) = db.execute(host, epoch, cut, None)?;
+        db.close(2)?;
+        drop(db);
+        let (mut db, after) = Ledger::open(&dsn, &profile, host)?;
+        assert_eq!((after.revision, after.logs), (before.revision, 1));
+        let row = db.db.query_one("SELECT package FROM orun_rooms WHERE campaign=$1", &[&profile.campaign])?;
+        assert_eq!(row.get::<_, &[u8]>(0), original.package);
+        db.close(3)?;
         Ok(())
     }
 

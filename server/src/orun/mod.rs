@@ -218,7 +218,7 @@ impl Session {
             return;
         }
         self.restore_work(key, chunk);
-        district::gallery::restore_ridge(key, chunk, self.pump.joint.bank.ridge);
+        world::orun_sill::restore_ridge(key, chunk, self.pump.joint.bank.ridge);
         voyage::mark(key, chunk);
         tank::restore(key, chunk, self.state.tank);
         let shaded = self.dew.and_then(|d| d.family).is_some_and(|f| f.shaded);
@@ -315,7 +315,7 @@ impl Session {
             let key = orun::gallery::key();
             self.crew_chunks.remove(&key);
             if state.terrain().contains_key_real(key) {
-                let (p, b) = district::gallery::ridge(raised);
+                let (p, b) = world::orun_sill::ridge(raised);
                 state.set_block(p, b);
             }
         }
@@ -1164,7 +1164,7 @@ impl Room {
         }
         let gallery_ready = !terrain.contains_key_real(orun::gallery::key())
             || district::gallery::updates(r.state.gallery)
-                .chain([district::gallery::ridge(r.pump.joint.bank.ridge)])
+                .chain([world::orun_sill::ridge(r.pump.joint.bank.ridge)])
                 .all(|(pos, b)| terrain.get(pos).ok() == Some(&b));
         if r.plate_dirty {
             r.plate_dirty = terrain.contains_key_real(world::orun_plate::key())
