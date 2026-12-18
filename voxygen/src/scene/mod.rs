@@ -974,7 +974,7 @@ impl Scene {
             }
         }
         if let Some(pulse) = scene_data.client.orun_pulse() {
-            for p in dewgullet::ChannelFigures::landing() {
+            for p in dewgullet::ChannelFigures::positions(pulse.joint) {
                 if p.distance(viewpoint_pos) < SHADOW_MAX_DIST {
                     shadows.push(Shadow::new(p, 0.82));
                 }

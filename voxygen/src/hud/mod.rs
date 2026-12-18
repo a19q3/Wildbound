@@ -1288,7 +1288,7 @@ pub struct Hud {
     pub(crate) chalk: Option<common::orun::work::Tile>,
     pub(crate) tank_turn: Option<u8>,
     pub(crate) chalk_target: Option<common::orun::work::Edit>,
-    pub(crate) brush_sill: bool,
+    pub(crate) sill_hit: Option<vek::Vec3<i32>>,
     pub(crate) gallery_target: Option<common::orun::gallery::Edit>,
     to_focus: Option<Option<widget::Id>>,
     force_ungrab: bool,
@@ -1406,7 +1406,7 @@ impl Hud {
             chalk: None,
             tank_turn: None,
             chalk_target: None,
-            brush_sill: false,
+            sill_hit: None,
             gallery_target: None,
             to_focus: None,
             force_ungrab: false,
@@ -1815,16 +1815,18 @@ impl Hud {
                         None | Some(client::orun::Feedback::Result(_))
                     ) {
                         None
-                    } else if self.brush_sill {
-                        use common::orun::sill::Task;
-                        Some(if !client.orun_is_host { "orun-gallery-host" } else {
-                            match client.sill_task() {
-                                Some(Task::Prime) => "orun-bank-prime",
-                                Some(Task::Rake) => "orun-bank-rake",
-                                Some(Task::Press) => "orun-bank-press",
-                                Some(Task::Haul) => "orun-bank-haul",
-                                None => "orun-sill-brush",
-                            }
+                    } else if let Some(hit) = self.sill_hit {
+                        use common::orun::{Intent, sill::Task};
+                        client.sill_action(hit).map(|action| match action {
+                            _ if !client.orun_is_host => "orun-gallery-host",
+                            Intent::TendSill { task, .. } => match task {
+                                Task::Prime => "orun-bank-prime",
+                                Task::Rake => "orun-bank-rake",
+                                Task::Press => "orun-bank-press",
+                                Task::Haul => "orun-bank-haul",
+                                Task::Scatter => "orun-bank-scatter",
+                            },
+                            _ => "orun-sill-brush",
                         })
                     } else if let Some(edit) = self.gallery_target {
                         Some(if !client.orun_is_host {

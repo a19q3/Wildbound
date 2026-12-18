@@ -215,6 +215,7 @@ impl Session {
             return;
         }
         self.restore_work(key, chunk);
+        district::gallery::restore_ridge(key, chunk, self.pump.joint.bank.ridge);
         voyage::mark(key, chunk);
         tank::restore(key, chunk, self.state.tank);
         let shaded = self.dew.and_then(|d| d.family).is_some_and(|f| f.shaded);
@@ -306,7 +307,19 @@ impl Session {
         self.dew = Some(dew);
     }
 
+    fn project_ridge(&mut self, raised: bool, state: &State) {
+        if raised != self.pump.joint.bank.ridge {
+            let key = orun::gallery::key();
+            self.crew_chunks.remove(&key);
+            if state.terrain().contains_key_real(key) {
+                let (p, b) = district::gallery::ridge(raised);
+                state.set_block(p, b);
+            }
+        }
+    }
+
     fn project_pump(&mut self, pump: Pulse, state: &State) {
+        self.project_ridge(pump.joint.bank.ridge, state);
         if self.pump.plate != pump.plate || self.pump.colony.event != pump.colony.event {
             self.crew_chunks.remove(&world::orun_plate::key());
         }
@@ -782,6 +795,7 @@ impl Room {
             },
             Intent::WaterHerbs | Intent::TendSill { task: orun::sill::Task::Haul, .. }
                 if r.crossing.pending() => return reject(Outcome::Busy),
+            Intent::TendSill { task: orun::sill::Task::Scatter, .. } => orun::sill::ridge_target(),
             Intent::ClearSill { .. } | Intent::TendSill { .. } => orun::sill::brush_target(),
             Intent::DrawWater => orun::jug::pool(),
             Intent::WaterHerbs => orun::jug::bed(),
@@ -816,7 +830,11 @@ impl Room {
                 {
                     Some(Outcome::Obstructed)
                 },
-                Intent::ClearSill { .. } | Intent::TendSill { .. } if !clear_lip(terrain, eye) => Some(Outcome::Obstructed),
+                Intent::TendSill { task: orun::sill::Task::Rake, .. }
+                    if keepers.iter().any(|&feet| orun::work::occupied(orun::sill::ridge(), feet)) =>
+                    Some(Outcome::WorkOccupied),
+                Intent::ClearSill { .. } | Intent::TendSill { .. }
+                    if !clear_sill_target(terrain, eye, target) => Some(Outcome::Obstructed),
                 Intent::Gallery(edit) if !edit.dig && gallery_occupied => {
                     Some(Outcome::GalleryOccupied)
                 },
@@ -1039,6 +1057,7 @@ impl Room {
                     if snapshot.epoch != r.state.epoch {
                         continue;
                     }
+                    r.project_ridge(joint.bank.ridge, state);
                     r.pump.joint = joint;
                     if let Some(edit) = work { r.put_work(edit, snapshot.revision, Some(state)); }
                     r.project(snapshot, state, tick);
@@ -1138,6 +1157,7 @@ impl Room {
         }
         let gallery_ready = !terrain.contains_key_real(orun::gallery::key())
             || district::gallery::updates(r.state.gallery)
+                .chain([district::gallery::ridge(r.pump.joint.bank.ridge)])
                 .all(|(pos, b)| terrain.get(pos).ok() == Some(&b));
         if r.plate_dirty {
             r.plate_dirty = terrain.contains_key_real(world::orun_plate::key())
@@ -1374,13 +1394,13 @@ fn clear_cut(terrain: &TerrainGrid, eye: Vec3<f32>, delta: Vec3<f32>) -> bool {
 
 /// A camera can peek around a corner. Only the keeper's own line of
 /// sight reaches the cut. Refill against a solid face, never in midair.
-fn clear_lip(grid: &TerrainGrid, eye: Vec3<f32>) -> bool {
+fn clear_sill_target(grid: &TerrainGrid, eye: Vec3<f32>, target: Vec3<f32>) -> bool {
     use orun::gallery;
     let mut first = None;
-    let (_, hit) = grid.ray(eye, orun::sill::brush_target())
+    let (_, hit) = grid.ray(eye, target)
         .for_each(|b, p| if b.is_solid() { first = Some(p) })
         .until(Block::is_solid).cast();
-    grid.contains_key_real(gallery::key()) && first == Some(orun::sill::lip())
+    grid.contains_key_real(gallery::key()) && first == Some(target.map(|v| v.floor() as i32))
         && matches!(hit, Ok(Some(_)))
 }
 

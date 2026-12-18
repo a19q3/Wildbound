@@ -477,7 +477,8 @@ orun-fp-transfer = 买家成为受益人
 orun-fp-rest = 休息并恢复体力
 orun-fp-details = 订单详情
 
-orun-bank-tended = 伙伴已处理水道。
+orun-bank-tended = 水道已处理。
+orun-bank-scatter = [{ $key }] 铲平泥垄，丢弃泥料
 orun-bank-rake = [{ $key }] 耙颚兽 · 耙出两层沉积物，堆成泥垄
 orun-bank-press = [{ $key }] 赤掌兽 · 湿泥补漏，随后引开泉水
 orun-bank-haul = [{ $key }] 赤掌兽 · 用壶中一份水和泥补漏

@@ -113,7 +113,7 @@ impl Seam {
         task: Task,
         jug: common::orun::jug::Jug,
     ) -> Option<Self> {
-        if !self.exposed || revision <= self.revision || event != self.events {
+        if revision <= self.revision || event != self.events {
             return None;
         }
         let flow = self.bank.wash(sill::Wash::split(
@@ -122,10 +122,15 @@ impl Seam {
             self.flex,
             self.load,
         ));
-        if self.bank.task(self.rinsed, self.mineral, flow, jug) != Some(task) {
+        if task == Task::Scatter {
+            if !self.bank.ridge {
+                return None;
+            }
+        } else if !self.exposed || self.bank.task(self.rinsed, self.mineral, flow, jug) != Some(task) {
             return None;
         }
         match task {
+            Task::Scatter => self.bank.ridge = false,
             Task::Prime => self.bank.siphon = Siphon::Filling,
             Task::Rake => {
                 self.mineral -= 2;

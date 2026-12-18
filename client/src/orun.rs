@@ -531,19 +531,25 @@ impl Client {
         }
     }
 
-    pub fn sill_task(&self) -> Option<orun::sill::Task> {
-        if !self.current::<CharacterState>().is_some_and(|s| s.is_stealthy()) { return None; }
-        self.orun_pulse()?.joint.task(self.orun?.jug)
+    pub fn sill_action(&self, hit: Vec3<i32>) -> Option<Intent> {
+        use orun::sill;
+        let room = self.orun?;
+        let joint = self.orun_pulse()?.joint;
+        let epoch = room.epoch;
+        let event = joint.events;
+        if hit == sill::ridge() && joint.bank.ridge && self.in_reach(sill::ridge_target()) {
+            return Some(Intent::TendSill { epoch, event, task: sill::Task::Scatter });
+        }
+        if hit != sill::lip() || !joint.exposed || !self.in_reach(sill::brush_target()) {
+            return None;
+        }
+        if self.current::<CharacterState>().is_some_and(|s| s.is_stealthy()) {
+            return Some(Intent::TendSill { epoch, event, task: joint.task(room.jug)? });
+        }
+        (joint.mineral > 0).then_some(Intent::ClearSill { epoch, event, mineral: joint.mineral })
     }
 
-    pub fn brush_sill(&self, hit: Vec3<i32>) -> bool {
-        hit == orun::sill::lip() && self.in_reach(orun::sill::brush_target())
-            && (self.sill_task().is_some() ||
-                (!self.current::<CharacterState>().is_some_and(|s| s.is_stealthy())
-                 && self.orun_pulse().is_some_and(|p| p.joint.exposed && p.joint.mineral != 0)))
-    }
-
-    pub fn orun_interact(&mut self, target: Option<orun::gallery::Edit>, brush: bool) -> bool {
+    pub fn orun_interact(&mut self, target: Option<orun::gallery::Edit>, sill_hit: Option<Vec3<i32>>) -> bool {
         let Some(snapshot) = self.orun else {
             return false;
         };
@@ -585,18 +591,12 @@ impl Client {
             }
             return true;
         }
-        let intent = if brush {
-            let Some(joint) = self.orun_pulse().map(|p| p.joint) else { return true };
-            if !self.orun_is_host || !joint.exposed
-                || !self.orun_sync.ready(Layer::Gallery(pump::SILL), &snapshot) {
+        let intent = if let Some(hit) = sill_hit {
+            if !self.orun_is_host || !self.orun_sync.ready(Layer::Gallery(pump::SILL), &snapshot) {
                 return true;
             }
-            if sneak {
-                let Some(task) = self.sill_task() else { return true };
-                Intent::TendSill { epoch: snapshot.epoch, event: joint.events, task }
-            } else if joint.mineral != 0 {
-                Intent::ClearSill { epoch: snapshot.epoch, event: joint.events, mineral: joint.mineral }
-            } else { return true; }
+            let Some(action) = self.sill_action(hit) else { return true };
+            action
         } else if let Some(edit) = target {
             if !self.orun_is_host || !self.orun_sync.ready(Layer::Gallery(edit.index), &snapshot) {
                 return true;

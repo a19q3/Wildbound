@@ -126,8 +126,18 @@ impl Globals {
             ];
             self.sill_flow = [wash.through as f32, wash.vent as f32, s.mineral as f32,
                 s.irritation as f32 / 9.];
+            use common::orun::sill::Seal;
+            // The fourth channel is local bank material, independent of the
+            // three flow readings. Negative denotes the raised earth voxel.
+            let surface = match s.bank.seal {
+                Seal::Bare if s.bank.ridge => -1.,
+                Seal::Bare => 0.,
+                Seal::Wet(_) => 1.,
+                Seal::Drying => 2.,
+                Seal::Set => 3.,
+            };
             self.sill_state = [u8::from(s.exposed) as f32, u8::from(s.flex) as f32,
-                u8::from(s.recovered) as f32, s.load as f32];
+                u8::from(s.recovered) as f32, surface];
         }
         self
     }

@@ -659,7 +659,8 @@ impl PlayState for SessionState {
                 } else { target.kind.0 },
             });
             self.hud.chalk_target = self.hud.chalk.and_then(chalk_edit);
-            self.hud.brush_sill = terrain_target.is_some_and(|hit| client.brush_sill(hit.position_int()));
+            self.hud.sill_hit = terrain_target.map(|hit| hit.position_int())
+                .filter(|&p| client.sill_action(p).is_some());
             self.hud.gallery_target = terrain_target.and_then(|target| {
                 client.gallery_edit(target.position_int(), target.kind.0)
             });
@@ -730,8 +731,8 @@ impl PlayState for SessionState {
                         (edit, self.client.borrow().work_preview(edit).is_ok())));
                 }
                 None
-            } else if self.hud.brush_sill {
-                self.scene.set_select_pos(Some(common::orun::sill::lip()));
+            } else if let Some(hit) = self.hud.sill_hit {
+                self.scene.set_select_pos(Some(hit));
                 None
             } else if let Some(edit) = self.hud.gallery_target {
                 self.scene.set_select_pos(common::orun::gallery::cell(edit.index));
@@ -1116,7 +1117,7 @@ impl PlayState for SessionState {
                                 if state {
                                     let mut client = self.client.borrow_mut();
                                     if client.tend_nursery(self.hud.trays)
-                                        || client.orun_interact(self.hud.gallery_target, self.hud.brush_sill)
+                                        || client.orun_interact(self.hud.gallery_target, self.hud.sill_hit)
                                     {
                                         // The settlement ledger owns this interaction.
                                     } else if let Some((_, interactable)) =

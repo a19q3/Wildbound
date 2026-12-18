@@ -82,6 +82,14 @@ impl ChannelFigures {
         ]
     }
 
+    pub fn positions(joint: Joint) -> [Vec3<f32>; 3] {
+        let mut feet = Self::landing();
+        if joint.bank.ridge {
+            feet[1] = orun::sill::ridge_target() + Vec3::unit_z() * 0.5;
+        }
+        feet
+    }
+
     pub fn visible(&self) -> impl Iterator<Item = &Carrier> {
         self.models.iter().filter(|_| self.visible).flatten()
     }
@@ -92,7 +100,7 @@ impl ChannelFigures {
         let models = self.models.get_or_insert_with(|| {
             compile().map(|(id, parts)| Carrier::from_segments(r, parts, 48, id))
         });
-        for (i, (model, pos)) in models.iter_mut().zip(Self::landing()).enumerate() {
+        for (i, (model, pos)) in models.iter_mut().zip(Self::positions(j)).enumerate() {
             let yaw = -std::f32::consts::FRAC_PI_2 + [0.42, -0.15, -0.36][i];
             let root = Mat4::<f32>::rotation_z(yaw);
             let tr = Mat4::<f32>::translation_3d;
@@ -139,9 +147,6 @@ impl ChannelFigures {
                 },
                 1 => head * tr(Vec3::new(0., 0.125 * stroke, 0.06 * stroke)),
                 _ if active => root * tr(Vec3::new(0., 0., 0.22 * (1. - stroke))),
-                _ if j.bank.ridge => {
-                    tr(Self::landing()[1] - pos) * root * tr(Vec3::new(0.65, 0., 0.))
-                },
                 _ if j.bank.seal == Seal::Set => root * Mat4::scaling_3d(Vec3::new(1.4, 1., 0.33)),
                 _ => hidden,
             };

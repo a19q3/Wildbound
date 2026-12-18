@@ -50,12 +50,20 @@ impl Wash {
 /// The east landing has room for one two-unit ridge. The same material
 /// can be pressed into the joint. Water comes from the wash or the jug.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[repr(u8)]
 pub enum Task {
-    Prime,
-    Rake,
-    Press,
-    Haul,
+    Prime = 0,
+    Rake = 1,
+    Press = 2,
+    Haul = 3,
+    Scatter = 4,
 }
+
+/// A reserved, normally empty cell just outside the single-file passage.
+/// It stays accessible from the landing even after the wall is backfilled.
+pub fn ridge() -> Vec3<i32> { cell(7).unwrap() + Vec3::unit_x() }
+
+pub fn ridge_target() -> Vec3<f32> { ridge().as_::<f32>() + Vec3::broadcast(0.5) }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Seal {

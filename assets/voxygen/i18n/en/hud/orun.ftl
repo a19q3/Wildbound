@@ -477,7 +477,8 @@ orun-fp-transfer = Buyer became the beneficiary
 orun-fp-rest = Restored stamina
 orun-fp-details = Order details
 
-orun-bank-tended = Your companion tended the channel.
+orun-bank-tended = Channel work complete.
+orun-bank-scatter = [{ $key }] Shovel the ridge away · lose the clay
 orun-bank-rake = [{ $key }] Rillcomb · rake two layers into a ridge
 orun-bank-press = [{ $key }] Claypalm · patch with wet silt, then divert the spring
 orun-bank-haul = [{ $key }] Claypalm · use one jug measure to wet the patch

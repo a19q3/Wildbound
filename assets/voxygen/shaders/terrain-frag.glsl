@@ -327,6 +327,18 @@ void main() {
         bool rear = abs(lip.y - 2.5) < 0.01 && abs(lip.x + 0.5) < 1.0 &&
                     lip.z > -1.0 && lip.z < 2.0;
         float phase = sill_pos.w - 1.0;
+        // The rake leaves one block of damp, visibly layered earth at
+        // the east threshold. Match the collision cell on the server.
+        vec3 bank = lip - vec3(2.0, -1.0, 0.5);
+        if (sill_state.w < -0.5 && all(lessThan(abs(bank), vec3(0.501)))) {
+            float along = bank.x + bank.y;
+            float level = bank.z + 0.032 * sin(7.0 * along) + 0.014 * sin(18.0 * along + bank.z);
+            float strata = smoothstep(0.05, 0.93, fract(level * 4.5));
+            float tooth = smoothstep(0.75, 0.98, cos(39.0 * bank.y + bank.x));
+            float rake = tooth * smoothstep(0.22, 0.49, bank.z);
+            vec3 loam = mix(vec3(0.19, 0.055, 0.026), vec3(0.51, 0.214, 0.083), strata);
+            surf_color = mix(surf_color, loam * (1.0 - 0.35 * rake), 0.86);
+        }
         if (face || floor_lip) {
             vec2 uv = face ? vec2(lip.x, lip.z - 0.5) : lip.xy;
             float beat = pow(0.5 + 0.5 * cos(6.283185 * phase), 6.0);
@@ -348,6 +360,22 @@ void main() {
             vec3 calcium = mix(vec3(0.84, 0.43, 0.12), vec3(1.27, 1.12, 0.84), crust);
             surf_color = mix(surf_color, tissue * (0.52 + 0.4 * beat), edge * (0.34 + 0.6 * inside));
             surf_color = mix(surf_color, calcium * grain, chalk * (0.67 + 0.32 * crust));
+            // Claypalm stamps the outer lip, leaving the living centre clear.
+            if (floor_lip && sill_state.w > 0.5) {
+                float dry = (sill_state.w - 1.0) * 0.5;
+                vec2 palm = uv - vec2(0.0, -0.305);
+                float pad = length(palm * vec2(0.66, 1.0));
+                vec2 fingers = vec2(abs(palm.x), palm.y);
+                float outer = length((fingers - vec2(0.114, 0.092)) * vec2(1.0, 0.57));
+                float inner = length((fingers - vec2(0.038, 0.119)) * vec2(1.0, 0.57));
+                float tips = min(outer, inner);
+                float mark = 1.0 - smoothstep(0.09, 0.107, min(pad, tips * 3.2));
+                float stamp = 1.0 - smoothstep(0.009, 0.019, abs(pad - 0.055));
+                float shine = pow(max(0.0, sin(palm.x * 27.0 + phase * 6.283185)), 6.0);
+                vec3 clay = mix(vec3(0.28, 0.048, 0.013), vec3(0.85, 0.32, 0.091), dry);
+                clay += vec3(0.30, 0.24, 0.16) * (stamp + shine * (1.0 - dry));
+                surf_color = mix(surf_color, clay, mark);
+            }
             if (sill_state.z > 0.5 && heat < 0.15)
                 surf_color += edge * vec3(0.015, 0.31, 0.29) * (0.6 + 0.4 * beat);
         }

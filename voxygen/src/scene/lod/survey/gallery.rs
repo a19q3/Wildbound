@@ -513,8 +513,15 @@ fn photograph_channel() {
         (2, 2, "bank-claypalm", Vec3::new(1.88, -0.42, 0.41)),
     ] {
         let (mask, diverted, p) = frames[frame];
-        let target = feet[id] - focus + Vec3::unit_z() * [0.80, 0.48, 0.82][id];
+        let target = ChannelFigures::positions(p.joint)[id] - focus
+            + Vec3::unit_z() * [0.80, 0.48, 0.82][id];
         views.push((name, mask, diverted, target + offset, target, Some(p)));
+    }
+    let lip = common::orun::sill::brush_target() - focus;
+    for (i, name) in ["bank-wet", "bank-cured"].into_iter().enumerate() {
+        let (mask, diverted, p) = frames[i + 2];
+        views.push((name, mask, diverted, lip + Vec3::new(0.38, -1.23, 1.08),
+            lip + Vec3::new(0., 0., 0.07), Some(p)));
     }
     capture(dir, gallery::key(), focus, &views);
 }
@@ -645,7 +652,7 @@ fn study(
         }
         if name.starts_with("bank-") {
             channel.update(r, pulse.map(|p| p.joint), pose_time);
-            let marks = crate::scene::dewgullet::ChannelFigures::landing()
+            let marks = crate::scene::dewgullet::ChannelFigures::positions(pulse.unwrap().joint)
                 .map(|pos| Shadow::new(pos, 0.82));
             r.update_consts(&mut data.shadows, &marks);
             shadows = marks.len();
@@ -670,6 +677,9 @@ fn study(
                     world::pelagos::restore_walk(k, Arc::make_mut(&mut chunk), walk);
                 } else {
                     district::restore(k, Arc::make_mut(&mut chunk), overlay);
+                    if let Some(p) = pulse && k == gallery::key() {
+                        district::gallery::restore_ridge(k, Arc::make_mut(&mut chunk), p.joint.bank.ridge);
+                    }
                 }
                 if let Some(f) = relatives {
                     world::orun_nursery::restore(k, Arc::make_mut(&mut chunk), f.shaded);

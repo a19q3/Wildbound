@@ -30,6 +30,18 @@ pub fn updates(mask: u64) -> impl Iterator<Item = (Vec3<i32>, Block)> {
     })
 }
 
+pub fn ridge(raised: bool) -> (Vec3<i32>, Block) {
+    let mud = if raised { paint(K::Earth, [158, 91, 52]) } else { Block::empty() };
+    (common::orun::sill::ridge(), mud)
+}
+
+pub fn restore_ridge(key: Vec2<i32>, chunk: &mut TerrainChunk, raised: bool) {
+    if key == gallery::key() {
+        let (p, b) = ridge(raised);
+        chunk.set(p - key.cpos_to_wpos().with_z(0), b).expect("east landing");
+    }
+}
+
 pub fn restore(key: Vec2<i32>, chunk: &mut TerrainChunk, mask: u64) {
     if key != gallery::key() {
         return;

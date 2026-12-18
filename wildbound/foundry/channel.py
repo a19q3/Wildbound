@@ -154,7 +154,7 @@ def emit(path,content):
 
 
 def board(directory):
-    for view in ("blocked", "ridge", "patch", "flow", "spoutail", "rillcomb", "claypalm"):
+    for view in ("blocked", "ridge", "patch", "flow", "wet", "cured", "spoutail", "rillcomb", "claypalm"):
         if not (directory / f"bank-{view}.png").is_file():
             raise SystemExit(f"Missing Voxygen view {view}")
     source = "Recorded room" if (directory / "bank.ron").is_file() else "Pose study"

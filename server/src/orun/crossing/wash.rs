@@ -64,6 +64,7 @@ impl Watchers {
                 chunk: Ok(SerializedTerrainChunk::via_heuristic(chunk, false)),
             });
             for (p, b) in district::gallery::updates(t.snapshot().gallery)
+                .chain([district::gallery::ridge(expected.joint.bank.ridge)])
                 .chain(district::water::updates(key, t.snapshot().diverted))
             {
                 assert_eq!(t.a.view.get(p).ok(), Some(&b));
@@ -394,6 +395,13 @@ fn channel_route(haul: bool) -> Result<()> {
     };
     t.send(false, denied);
     t.ack(false, denied, HostOnly, false);
+    let sill_bank = orun::sill::ridge();
+    assert_eq!(sill_bank, cell(346, 246));
+    assert!(orun::work::reserved(sill_bank));
+    t.stand(false, sill_bank);
+    t.submit(true, rake, WorkOccupied);
+    assert_eq!(w.observe(&mut t).joint, crust.joint);
+    t.stand(false, district::water::native(orun::SITES[0].1));
     let done = t.submit(true, rake, SillTended);
     t.send(true, done);
     replies(&mut t.room, &t.state, 10, done.id);
@@ -406,6 +414,24 @@ fn channel_route(haul: bool) -> Result<()> {
     t.submit(true, task(&t, ridge, Task::Haul), Stale);
     samples.push((t.snapshot(), ridge));
     if haul {
+        // A new publisher rebuilds the same obstacle before the next visit.
+        w.leave(&mut t);
+        t.stop();
+        let mut t = enter(&mut wire)?;
+        let mut w = Watchers::enter(&mut wire, &mut t, ids)?;
+        let restored = w.observe(&mut t);
+        assert_eq!(restored.joint.bank, ridge.joint.bank);
+        assert!(t.a.view.get(sill_bank).unwrap().is_solid());
+        t.stand(true, cell(347, 246));
+        t.submit(true, task(&t, restored, Task::Scatter), SillTended);
+        let clear = w.observe(&mut t);
+        assert!(!clear.joint.bank.ridge);
+        assert!(!t.a.view.get(sill_bank).unwrap().is_solid());
+        assert_eq!(clear.joint.mineral, ridge.joint.mineral);
+        t.stand(true, ledge);
+        t.submit(true, task(&t, clear, Task::Rake), SillTended);
+        let ridge = w.observe(&mut t);
+        assert_eq!(ridge.joint.mineral, 0);
         t.load(district::terrace::pool_key());
         t.stand(
             true,

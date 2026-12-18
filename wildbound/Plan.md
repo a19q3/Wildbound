@@ -30,7 +30,7 @@ The next content target is ten hours across several visits to Orun. Keep the thr
 | Batch | Field Guide candidates | Decision to observe |
 | --- | --- | --- |
 | A | 001 Dewgullet, 002 Wedgeknuckle, 003 Pleatwing | Invest in a better route, reschedule water or use the labour for seed production. |
-| B | 005 Spoutail, 007 Rillcomb, 008 Claypalm | Divert a channel for repairs or haul water past the works. Spring Cut now supports raking a ridge, wet or carried-water repairs, drying and priming a bypass. Physical route obstruction remains open. |
+| B | 005 Spoutail, 007 Rillcomb, 008 Claypalm | Divert a channel for repairs or haul water past the works. Spring Cut now supports raking a ridge, wet or carried-water repairs, drying and priming a bypass. The ridge narrows the east entrance until a keeper shovels it away or uses the clay. |
 | C | 004 Thimbleroot, 013 Dapplelid, 026 Beadwalker | Balance planting density, shade, pollinator access and the width of the loaded trail. |
 | D | 022 Sighstep, 033 Moonseam, 034 Palesleeve | Locate an existing spring by tracking, returning at night or restoring the survey lens. |
 
