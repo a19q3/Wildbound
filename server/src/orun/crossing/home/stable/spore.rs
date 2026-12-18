@@ -84,6 +84,10 @@ fn registry_round_trip() -> Result<()> {
     };
     let buyer: Uuid = row.get::<_, &str>(5).parse()?;
     let resale = std::env::var("WILDBOUND_PAIR_CYCLE").as_deref() == Ok("1");
+    let shifts = std::env::var("WILDBOUND_RESALE_SHIFTS")
+        .unwrap_or_else(|_| "2".into())
+        .parse::<u32>()?;
+    assert!((1..=4).contains(&shifts));
     let (keeper, former) = match phase.as_str() {
         "retire" => (birth.owner, buyer),
         "purchase" | "rest" if resale => (birth.owner, buyer),
@@ -104,13 +108,15 @@ fn registry_round_trip() -> Result<()> {
     if phase == "rest" {
         assert_eq!(
             (young.deliveries, s.jug.watered),
-            (if resale { 5 } else { 2 }, 2)
+            (if resale { 3 + shifts } else { 2 }, 2)
         );
         if !resale {
             if std::env::var("WILDBOUND_PAIR_RESALE").as_deref() == Ok("1") {
-                let (s, d) = night_round(&mut room, s, d, keeper)?;
-                let (_, d) = night_round(&mut room, s, d, keeper)?;
-                assert_eq!(d.family.unwrap().child.unwrap().deliveries, 4);
+                let (mut s, mut d) = (s, d);
+                for n in 1..=shifts {
+                    (s, d) = night_round(&mut room, s, d, keeper)?;
+                    assert_eq!(d.family.unwrap().child.unwrap().deliveries, 2 + n);
+                }
             }
             // Keep the second seller's real room image as well as the breeder's.
             a.db.query_one(
@@ -173,7 +179,7 @@ fn registry_round_trip() -> Result<()> {
                 &[&birth.id.to_string()],
             )?
             .get(0);
-        assert_eq!(count, if resale { 20 } else { 8 });
+        assert_eq!(count, if resale { i64::from(3 + shifts) * 4 } else { 8 });
     }
     recall(&mut a, &mut room, birth.id)?;
     room.close(2)

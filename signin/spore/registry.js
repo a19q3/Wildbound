@@ -6,7 +6,7 @@ import { check, hash } from '../identity.js'
 import { atomic, playerSession } from '../service.js'
 import { lock, role } from '../home.js'
 import { move } from '../stable.js'
-import { agree, buildClose, deliveryTerms, growth, growthSteps, inspectGrowth } from './growth.js'
+import { agree, buildClose, deliveryTerms, growth, growthSteps, inspectGrowth, saleCommitment } from './growth.js'
 import { collect, consume, solicit } from './consent.js'
 import { approval, bytes, fee, identity, inspect, steps, transactionId } from './pair.js'
 import { accountCell, owner, walletPacket } from './passkey.js'
@@ -103,12 +103,14 @@ export function registry(pool,issuer) {
     if(offer)check(!p.agreement && prev.block_hash && same(p.work,await pendingWork(db,p)))
     if(buyer)p.shift=await completedShift(db,p)
     const order=paid && (seq===1 || offer)?await matched(db,p,offer?prev.txid:transactionId(body)):null
-    const accepted=offer?{...agree(p,prev,body),order}:null
+    const desktop=Boolean(offer && p.contracts.joyid)
+    const accepted=offer?{...agree(p,prev,body,desktop),order}:null
+    const history=desktop?{anchor:accepted.anchor,journal:body.at(-1).journal}:null
     const pair=offer?{spore:accepted.spore,rna:accepted.rna,holder:accepted.holder,
       checkpoint:accepted.checkpoint,market:accepted.market,disputed:p.contracts.disputed}:
       paid?inspectGrowth(p,seq,body,prev,funding,{unsigned}):inspect(p,seq,body,prev)
     check(seq===0?p.spore===null:p.spore.equals(bytes(pair.spore)))
-    const txid=offer?'0x'+hash('wildbound.growth.sale.v1\n'+canonical([p.nonce,prev.txid,order,body])).toString('hex')
+    const txid=offer?saleCommitment(p.nonce,prev.txid,order,body,history)
       :transactionId(body)
     const details={
       asset,op,txid,nonce:p.nonce,genesis:p.genesis,policy:p.contracts.policy,
@@ -120,11 +122,11 @@ export function registry(pool,issuer) {
       price:(paid?offer:seq===3)?'100000000000':'0',payout:(paid?offer:seq===3)?owner(p,0):null,
       ...(p.contracts.joyid?{settlement_locks:p.wallets.map((_,i)=>owner(p,i))}:{}),
       ...(p.contracts.joyid && seq===1?{disputed:p.contracts.disputed}:{}),
-      ...(p.contracts.joyid && offer?{delivery:deliveryTerms(accepted.latest.progress,accepted.training)}:{}),
+      ...(desktop?{history,delivery:deliveryTerms(accepted.latest.progress,accepted.training)}:{}),
       ...(paid?{profile:p.contracts.profile,beneficiary:seq===0?null:owner(p,1),order}:{}),
     }
     const terms='wildbound.dev.spore.v1\n'+canonical(details)
-    return {p,terms,txid,seq,details,accepted,body,parties:buyer?[1]:seq===0?[0]:[0,1]}
+    return {p,terms,txid,seq,details,accepted,body,fund:offer?prev:null,parties:buyer?[1]:seq===0?[0]:[0,1]}
   }
 
   // A browser sees only a transaction already resolved by the operator.

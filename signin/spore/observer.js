@@ -34,6 +34,9 @@ const pool=new pg.Pool({database,options:'-c search_path='+schema})
 const issuer='https://pair.invalid'
 const native=process.env.WILDBOUND_PAIR_JOYID==='1'
 const cycle=Number(process.env.WILDBOUND_PAIR_CYCLE??0)
+const shifts=Number(process.env.WILDBOUND_RESALE_SHIFTS??2)
+assert([1,2,3,4].includes(shifts))
+const resaleStamina=[0,67,74,77,77][shifts]
 assert([0,1].includes(cycle))
 const signer=i=>cycle?1-i:i
 const keys=native?[signer(0),signer(1),2].map(passkey):[device(),device(),device()]
@@ -64,10 +67,10 @@ async function run({op,network,step,tx,body,receipt,funding,buyer,match}) {
   const {asleep}=await read("SELECT count(*)::int AS asleep FROM wb_home WHERE phase='idle' AND instance IS NULL")
   assert.equal(asleep,2)
   const players=cycle?[administrator,lineage.owner]:[lineage.owner,administrator]
-  if(op==='freeport'){
-    const id=cycle && native?(await read("SELECT id FROM wb_player WHERE account_lock=$1",
+  if(op==='freeport' || op==='replicas'){
+    const id=(cycle && native || op==='replicas')?(await read("SELECT id FROM wb_player WHERE account_lock=$1",
       [lockIdentity(keys[2].address,'testnet')])).id:randomUUID()
-    if(!cycle || !native)await pool.query("INSERT INTO wb_player(id,network,account_lock) VALUES($1,'testnet',uuid_send($1))",[id])
+    if(op==='freeport' && (!cycle || !native))await pool.query("INSERT INTO wb_player(id,network,account_lock) VALUES($1,'testnet',uuid_send($1))",[id])
     players.push(id)
   }
   // These generated identities replace the native test UUID placeholders
@@ -99,6 +102,25 @@ async function run({op,network,step,tx,body,receipt,funding,buyer,match}) {
     const result=await game.exchange({code,verifier,callback})
     assert.equal(result.player,player)
     sessions.push(result.session)
+  }
+  if(op==='replicas'){
+    assert(native && paid && step==='sale')
+    const copies=[]
+    for(const i of [0,1]){
+      await withJournal({issuer,database,schema,actions:true},async post=>{
+        const fetch=(session,id)=>post('channelarchive',session,{id})
+        await assert.rejects(fetch(sessions[2],body.id))
+        await assert.rejects(fetch(sessions[i],randomUUID()))
+        const copy=await fetch(sessions[i],body.id)
+        assert.equal('0x'+hash(copy.message).toString('hex'),body.digest)
+        copies[signer(i)]=copy
+        if(cycle){
+          const first=await read("SELECT id FROM wb_listing WHERE asset=$1 AND status='sold'",[asset])
+          assert.notEqual((await fetch(sessions[i],first.id)).message,copy.message)
+        }
+      })
+    }
+    return copies
   }
   const item=async i=>(await game.stable({},sessions[i])).companions.find(a=>a.asset===asset)
   const request=expected=>({asset,expected,destination,ticket:randomUUID()})
@@ -289,11 +311,16 @@ async function run({op,network,step,tx,body,receipt,funding,buyer,match}) {
           [JSON.parse(message.split('\n')[1]).order.id])).reference,tx)
         await assert.rejects(ledger.stageSale(asset,body))
       }
-      await review(step,tx,message)
+      const approval=await review(step,tx,message)
       const b=await binding()
       assert((await snapshot()).reservation)
-      if(offer)assert.equal(b.agreement.commitment,tx)
-      else assert.equal((await read('SELECT txid FROM wb_pair_step WHERE asset=$1 AND cycle=$2 AND seq=1',
+      if(offer){
+        assert.equal(b.agreement.commitment,tx)
+        assert.deepEqual(b.agreement.records.map(r=>r.journal),body.map(r=>r.journal))
+        assert(body.every(r=>r.publish==='' && r.close===null))
+        return {commitment:tx,approval}
+      }
+      assert.equal((await read('SELECT txid FROM wb_pair_step WHERE asset=$1 AND cycle=$2 AND seq=1',
         [asset,cycle])).txid,tx)
       return tx
     }
@@ -308,7 +335,7 @@ async function run({op,network,step,tx,body,receipt,funding,buyer,match}) {
       assert(challenge.includes('Fee 0.01 test CKB'))
       if(offer || (!paid && seq===3))assert(challenge.includes('Seller receives 1000 test CKB'))
       if(offer)assert(challenge.includes('Agreement '+tx) && challenge.includes('Uphill irrigation'))
-      if(paid && seq===3)assert(challenge.includes(cycle?'Stamina 74 to 80':'Stamina 63 to 70'))
+      if(paid && seq===3)assert(challenge.includes(cycle?'Stamina '+resaleStamina+' to '+Math.min(resaleStamina+7,80):'Stamina 63 to 70'))
       await assert.rejects(wallet.approve({address,request,proof:loginProofs[i]}))
       await assert.rejects(wallet.approve({address,request,proof:keys[1-i].proof(challenge)}))
       const response={address,request,proof:keys[i].proof(challenge)}
@@ -414,8 +441,8 @@ async function run({op,network,step,tx,body,receipt,funding,buyer,match}) {
       assert.equal(sold.status,'sold')
       assert.equal(sold.role,'buyer')
       assert.equal(sold.settlement,receipt.spore)
-      assert.equal(sold.revision,cycle?7:3)
-      assert.equal(sold.stamina,cycle?74:63)
+      assert.equal(sold.revision,cycle?3+shifts*2:3)
+      assert.equal(sold.stamina,cycle?resaleStamina:63)
       assert.equal(sold.history.revision,cycle?4:0)
       assert.deepEqual(sold.history.training,(await binding()).agreement.training)
       assert.equal(page.next,null)
@@ -473,13 +500,13 @@ async function run({op,network,step,tx,body,receipt,funding,buyer,match}) {
   assert.deepEqual(a.state.Young.birth,lineage)
   const {deliveries}=a.state.Young
   const beforeResale=!cycle && process.env.WILDBOUND_PAIR_RESALE==='1'
-  assert.equal(deliveries,paid?(cycle?5:beforeResale?4:2):1)
+  assert.equal(deliveries,paid?(cycle?3+shifts:beforeResale?2+shifts:2):1)
   const {watered}=await read('SELECT watered FROM orun_jug WHERE campaign=$1',[destination])
   assert.equal(watered,2)
   const {count}=await read(`SELECT count(*)::int FROM orun_edits WHERE campaign=$1
     AND actor=$2 AND resource='orun.001.pour' AND revision>
     (SELECT min(arrival) FROM wb_transfer WHERE asset=$3 AND destination=$1)`,[destination,players[1],asset])
-  assert.equal(count,paid && beforeResale?3:1)
+  assert.equal(count,paid && beforeResale?1+shifts:1)
   const {approvals}=await read(`SELECT count(*)::int AS approvals FROM wb_pair_consent c
     WHERE c.asset=$1 AND (c.consumed_by IN (SELECT txid FROM wb_pair_step WHERE asset=$1 AND cycle=$3)
     OR c.consumed_by=$2)`,[asset,b.agreement?.commitment??null,cycle])
@@ -490,9 +517,9 @@ async function run({op,network,step,tx,body,receipt,funding,buyer,match}) {
     (SELECT 'wallet:'||txid FROM wb_pair_step WHERE asset=$1 AND cycle=$2)`,[asset,cycle])
   assert.equal(groups,native?(b.contracts.disputed?4:5)-cycle:0)
   if(paid){
-    assert.equal(b.progress.revision,cycle?8:4)
-    assert.equal(b.progress.stamina,cycle?80:70)
-    assert.equal(b.progress.jobs,cycle?5:2)
+    assert.equal(b.progress.revision,cycle?4+shifts*2:4)
+    assert.equal(b.progress.stamina,cycle?Math.min(resaleStamina+7,80):70)
+    assert.equal(b.progress.jobs,cycle?3+shifts:2)
     assert.equal(b.progress.skill,'uphill_irrigation')
     const count=await read(`SELECT count(*)::int AS n FROM wb_transfer WHERE asset=$1
       AND destination=$2 AND principal=$3 AND status='delivered'`,[asset,destination,players[1]])

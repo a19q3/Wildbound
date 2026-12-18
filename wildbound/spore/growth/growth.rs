@@ -37,6 +37,78 @@ fn sign(key: &SigningKey, digest: Digest) -> Result<Vec<u8>> {
     Ok(sig.to_bytes().to_vec())
 }
 
+fn sign_preview(key: &SigningKey, preview: &Value) -> Result<Vec<String>> {
+    preview["digests"]
+        .as_array()
+        .ok_or("missing heads")?
+        .iter()
+        .map(|value| Ok(hx(sign(key, fixed(value)?)?)))
+        .collect()
+}
+
+// A sale approval covers the exact history as well as the order. Derive
+// every Morph digest locally from the validated journal and frozen pair.
+pub(super) fn wallet_history(key: &SigningKey, sale: &Value) -> Result<Value> {
+    let history = &sale["history"];
+    let a = &history["anchor"];
+    let funding = fixed::<32>(&sale["predecessor"])?;
+    let point = |index: u32| hx([funding.as_slice(), &index.to_le_bytes()].concat());
+    let birth: Birth = serde_json::from_value(a["birth"].clone()).map_err(|_| "birth")?;
+    if a["kind"] != "dewgullet"
+        || a["keys"] != sale["wallets"]
+        || a["owners"] != sale["settlement_locks"]
+        || a["work"] != sale["order"]["work"]
+        || !a["work"].is_array()
+        || a["state_point"] != point(0)
+        || a["frozen"] != point(2)
+        || a["disputed"] != sale["disputed"]
+        || !sale["disputed"].is_boolean()
+        || sale["holder"] != sale["beneficiary"]
+        || sale["asset"].as_str().map(|v| v.replace('-', "")) != Some(hex::encode(birth.individual))
+        || ["spore", "rna", "identity", "market"]
+            .iter()
+            .any(|field| a[*field] != sale[*field])
+        || hx(hash(&[&bytes(&a["manifest"])?])) != sale["policy"]
+    {
+        return Err("wrong sale scope");
+    }
+    let mut req = a.clone();
+    req["phase"] = json!("preview");
+    req["journal"] = history["journal"].clone();
+    let preview = asset::<0>(&req, Kind::Dewgullet)?;
+    let versions = preview["versions"].as_array().ok_or("missing history")?;
+    let last = versions.last().ok_or("missing handover")?;
+    let delivery = &sale["delivery"];
+    let training = delivery["training"].as_array().ok_or("missing training")?;
+    if last["checkpoint"] != sale["checkpoint"]
+        || versions.len() != training.len()
+        || ["revision", "skill", "jobs", "stamina"]
+            .iter()
+            .any(|k| last["progress"][*k] != delivery[*k])
+    {
+        return Err("wrong delivery");
+    }
+    for (i, (event, version)) in training.iter().zip(versions).enumerate() {
+        let action = if i + 1 == versions.len() {
+            "handover"
+        } else if i < 2 && a.get("resume").is_none() {
+            ["carry", "lift"][i]
+        } else if i % 2 == 0 {
+            "irrigate"
+        } else {
+            "rest"
+        };
+        if event["action"] != action
+            || ["revision", "jobs", "stamina"]
+                .iter()
+                .any(|k| event[*k] != version["progress"][*k])
+        {
+            return Err("wrong displayed work");
+        }
+    }
+    Ok(json!(sign_preview(key, &preview)?))
+}
+
 fn issuer() -> Result<SigningKey> {
     // Public fixture scalar, scoped to this isolated test chain.
     SigningKey::from_slice(&[3; 32]).map_err(|_| "issuer")
@@ -60,38 +132,43 @@ struct ChannelPlan {
     state: [u8; 36],
     frozen: [u8; 36],
     cooperative: bool,
-    work: Option<[Digest; 3]>,
+    work: Option<Vec<Digest>>,
 }
 
 impl ChannelPlan {
     // A hosted seller checkpoints completed work before handing over.
     // Older archives used a demonstration job by the buyer instead.
-    fn operations(&self) -> [u8; 4] {
-        let [a, b] = if self.opening.revision == 0 {
-            [1, 2]
+    fn operations(&self) -> Vec<u8> {
+        let first = self.opening.revision == 0;
+        if let Some(work) = &self.work {
+            let mut actions = if first { vec![1, 2] } else { vec![] };
+            for i in actions.len()..work.len() {
+                actions.push(if i % 2 == 0 { 3 } else { 4 });
+            }
+            actions.push(0);
+            actions
+        } else if first {
+            vec![1, 2, 0, 3]
         } else {
-            [3, 4]
-        };
-        if self.work.is_some() {
-            [a, b, 3, 0]
-        } else {
-            [a, b, 0, 3]
+            vec![3, 4, 0, 3]
         }
     }
 
-    fn turns(&self) -> [u8; 4] {
-        if self.work.is_some() {
-            [0, 0, 0, 0x81]
-        } else {
-            [0, 0, 0x81, 0]
-        }
+    fn turns(&self) -> Vec<u8> {
+        self.operations()
+            .into_iter()
+            .map(|op| if op == 0 { 0x81 } else { 0 })
+            .collect()
     }
 
     fn action(&self, n: usize) -> Result<Vec<u8>> {
-        let op = *[self.operations()[0], self.operations()[1], 3]
-            .get(n)
+        let op = self
+            .operations()
+            .into_iter()
+            .filter(|op| *op != 0)
+            .nth(n)
             .ok_or("extra lesson")?;
-        if let Some(work) = self.work {
+        if let Some(work) = &self.work {
             let mut action = vec![2, 0, op];
             action.extend(work[n]);
             Ok(action)
@@ -135,7 +212,11 @@ impl ChannelPlan {
             if op == 0 {
                 checked(book.move_to(1))?;
             } else {
-                let action = self.action(turn.min(2))?;
+                let action = self.action(if self.work.is_some() {
+                    turn
+                } else {
+                    turn.min(2)
+                })?;
                 let after = checked(Rules::<K>::advance(&before, &action))?;
                 let event = Step {
                     before: &before,
@@ -165,10 +246,66 @@ impl ChannelPlan {
         Ok(json!(records))
     }
 
-    // The fixture invokes this separately for each participant. The caller
-    // cannot supply a digest or use the signer on an arbitrary journal.
+    // One complete journal is enough to reconstruct every prefix. No
+    // externally supplied digest or alternate prefix can reach the wallet.
+    fn preview<const K: u8>(&self, req: &Value) -> Result<Value> {
+        self.work.as_ref().ok_or("missing home evidence")?;
+        let book = checked(Journal::parse(&bytes(&req["journal"])?))?;
+        if book.turns() != self.turns() {
+            return Err("wrong handoff order");
+        }
+        let batch = checked(book.batch(0))?;
+        let mut prefix = Journal::default();
+        let mut versions = vec![];
+        let mut digests = vec![];
+        let mut records = vec![];
+        for (i, turn) in book.turns().iter().enumerate() {
+            if *turn == 0 {
+                checked(prefix.advance(0, checked(batch.event(i))?))?;
+            } else {
+                checked(prefix.move_to(1))?;
+            }
+            let head = checked(prefix.head(&self.terms))?;
+            let (checkpoint, progress) = self.progress::<K>(&prefix, head)?;
+            versions.push(json!({"checkpoint":hx(checkpoint.encode()),"progress":progress}));
+            digests.push(checked(head.digest(&self.terms, &self.market, None))?);
+            records.push(Record {
+                journal: hx(checked(prefix.encode())?),
+                publish: String::new(),
+                close: None,
+            });
+        }
+        if req["journal"] != hx(checked(prefix.encode())?) {
+            return Err("noncanonical journal");
+        }
+        if self.cooperative {
+            digests.push(checked(checked(prefix.head(&self.terms))?.digest(
+                &self.terms,
+                &self.market,
+                Some(&self.state),
+            ))?);
+        }
+        if let Some(i) = req.get("party") {
+            use k256::ecdsa::signature::hazmat::PrehashVerifier;
+            let i = i.as_u64().filter(|i| *i < 2).ok_or("party")? as usize;
+            let key = VerifyingKey::from_sec1_bytes(&self.terms.keys[i]).map_err(|_| "key")?;
+            let sigs = req["endorsements"]
+                .as_array()
+                .filter(|s| s.len() == digests.len())
+                .ok_or("signatures")?;
+            for (digest, sig) in digests.iter().zip(sigs) {
+                let signature =
+                    Signature::from_slice(&fixed::<64>(sig)?).map_err(|_| "signature")?;
+                key.verify_prehash(digest, &signature)
+                    .map_err(|_| "wrong endorsement")?;
+            }
+        }
+        Ok(
+            json!({"versions":versions,"records":records,"digests":digests.into_iter().map(hx).collect::<Vec<_>>() }),
+        )
+    }
+
     fn endorse<const K: u8>(&self, data: &Value) -> Result<Value> {
-        self.work.ok_or("missing home evidence")?;
         let i = match std::env::var("WILDBOUND_FREEPORT_PARTICIPANT").as_deref() {
             Ok("0") => 0,
             Ok("1") => 1,
@@ -182,32 +319,21 @@ impl ChannelPlan {
             .iter()
             .any(|k| k.as_slice() == public.as_bytes())
         {
-            return Err("unexpected signer or receipt");
+            return Err("unexpected signer");
         }
-        let mut records: [Record; 4] =
-            serde_json::from_value(data.clone()).map_err(|_| "work records")?;
-        let mut prior = checked(Head::opening(&self.terms))?;
-        for (turn, record) in records.iter_mut().enumerate() {
-            let book = checked(Journal::parse(&bytes(&json!(record.journal))?))?;
-            let head = checked(book.extend(&self.terms, prior))?;
-            if !record.publish.is_empty()
-                || record.close.is_some()
-                || book.turns() != &self.turns()[..=turn]
-            {
-                return Err("unexpected signing input");
-            }
-            self.progress::<K>(&book, head)?;
-            let approve = |point| -> Result<String> {
-                Ok(hx(sign(
-                    key,
-                    checked(head.digest(&self.terms, &self.market, point))?,
-                )?))
-            };
-            record.publish = approve(None)?;
-            if turn == 3 && self.cooperative {
-                record.close = Some(approve(Some(&self.state))?);
-            }
-            prior = head;
+        let draft = data.as_array().and_then(|v| v.last()).ok_or("no draft")?;
+        let preview = self.preview::<K>(&json!({"journal":draft["journal"]}))?;
+        if &preview["records"] != data {
+            return Err("changed prefix");
+        }
+        let mut records = data.clone();
+        let sigs = sign_preview(key, &preview)?;
+        let n = self.turns().len();
+        for j in 0..n {
+            records[j]["publish"] = json!(sigs[j]);
+        }
+        if self.cooperative {
+            records[n - 1]["close"] = json!(sigs[n]);
         }
         Ok(json!({"key":hx(public.as_bytes()),"records":records}))
     }
@@ -256,9 +382,9 @@ impl ChannelPlan {
         } else {
             market::PUBLISH
         };
-        if control.len() != 134
+        if control.len() != 130 + self.turns().len()
             || control[0] != op
-            || control[129] != 4
+            || usize::from(control[129]) != self.turns().len()
             || control[130..] != self.turns()
         {
             return Err("unexpected signed delivery");
@@ -347,8 +473,11 @@ impl ChannelPlan {
     }
 
     fn review<const K: u8>(&self, data: &Value) -> Result<Value> {
-        let records: [Record; 4] =
-            serde_json::from_value(data.clone()).map_err(|_| "expected four records")?;
+        let records: Vec<Record> =
+            serde_json::from_value(data.clone()).map_err(|_| "expected records")?;
+        if records.len() != self.turns().len() {
+            return Err("wrong record count");
+        }
         let mut prior = checked(Head::opening(&self.terms))?;
         let mut result = vec![];
         for (i, record) in records.iter().enumerate() {
@@ -359,7 +488,7 @@ impl ChannelPlan {
             }
             let sigs = bytes(&json!(record.publish))?;
             checked(head.verify(&self.terms, &self.market, None, &sigs))?;
-            let close = match (&record.close, i == 3 && self.cooperative) {
+            let close = match (&record.close, i + 1 == records.len() && self.cooperative) {
                 (Some(s), true) => {
                     let both = bytes(&json!(s))?;
                     checked(head.verify(&self.terms, &self.market, Some(&self.state), &both))?;
@@ -483,10 +612,22 @@ fn asset<const K: u8>(req: &Value, kind: Kind) -> Result<Value> {
         cooperative: kind == Kind::Dewgullet && req["disputed"] != true,
         work: match req.get("work") {
             None => None,
-            Some(v) if kind == Kind::Dewgullet && v.as_array().is_some_and(|a| a.len() == 3) => {
-                let ids = [fixed(&v[0])?, fixed(&v[1])?, fixed(&v[2])?];
-                if ids[0] == ids[1] || ids[1] == ids[2] || ids[0] == ids[2] {
-                    return Err("duplicate evidence");
+            Some(v) if kind == Kind::Dewgullet => {
+                let hashes = v.as_array().ok_or("work receipts")?;
+                let minimum = if opening.revision == 0 { 3 } else { 1 };
+                if hashes.len() < minimum
+                    || hashes.len() > morph_script_common::rna::growth::MAX_EVENTS
+                    || hashes.len() % 2 == 0
+                {
+                    return Err("unexpected number of receipts");
+                }
+                let mut ids = Vec::new();
+                for value in hashes {
+                    let id = fixed::<32>(value)?;
+                    if id == [0; 32] || ids.contains(&id) {
+                        return Err("invalid evidence");
+                    }
+                    ids.push(id);
                 }
                 Some(ids)
             },
@@ -498,6 +639,7 @@ fn asset<const K: u8>(req: &Value, kind: Kind) -> Result<Value> {
         Some("verify_rest") => plan.rest::<K>(req, true),
         Some("settled") => plan.settled::<K>(&req["proof"]),
         Some("plan") => plan.plan::<K>(),
+        Some("preview") => plan.preview::<K>(req),
         Some("endorse") => plan.endorse::<K>(&req["records"]),
         Some("review") => plan.review::<K>(&req["records"]),
         _ => Err("unknown growth phase"),

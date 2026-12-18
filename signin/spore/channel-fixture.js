@@ -14,6 +14,7 @@ export async function reviewChannel({issuer,database,schema,phase,reference,term
   const spend=phase==='deposit' || fee
   const dir=process.env.WILDBOUND_PAIR_FRAMES
   const parties=fee?[1]:cycle?[1,0]:[0,1]
+  let receipt
   for(const [index,i] of parties.entries()){
     await withJournal({issuer,database,schema,actions:true},async post=>{
       const call=(op,input)=>post(op,sessions[i],input)
@@ -28,11 +29,14 @@ export async function reviewChannel({issuer,database,schema,phase,reference,term
       assert.equal(row.channel.other,index===1)
       assert.equal(row.channel.reference,reference)
       if(phase==='sale' || fee){
+        const shifts=Number(process.env.WILDBOUND_RESALE_SHIFTS??2)
+        const work=Array(shifts).fill(['irrigate','rest']).flat().slice(0,-1)
         assert.deepEqual(row.channel.delivery.training.map(t=>t.action),
-          cycle?['irrigate','rest','irrigate','handover']:['carry','lift','irrigate','handover'])
-        assert.equal(row.channel.delivery.revision,cycle?7:3)
+          cycle?[...work,'handover']:['carry','lift','irrigate','handover'])
+        assert.equal(row.channel.delivery.revision,cycle?3+shifts*2:3)
         assert.equal(row.channel.delivery.skill,'uphill_irrigation')
       }
+      if(phase==='sale')await assert.rejects(call('channelarchive',{id}))
       const {digest}=row.channel
       const ref={id,phase,digest}
       const detail=JSON.parse((await read('SELECT terms FROM wb_channel_review WHERE digest=$1',[digest])).terms.split('\n')[1])
@@ -95,17 +99,35 @@ export async function reviewChannel({issuer,database,schema,phase,reference,term
         assert.equal(status,'approved')
         assert.equal(message,terms)
         assert.equal(digest,'0x'+hash(message).toString('hex'))
-        const submit=signature=>call('channelaccept',{request,signature})
+        const submit=(signature,endorsements)=>call('channelaccept',{request,signature,endorsements})
         await assert.rejects(submit(signTerms(1-i,message)))
-        const {signature}=JSON.parse(execFileSync(process.env.REPLAY,['--channel-wallet'],{
+        const {signature,endorsements}=JSON.parse(execFileSync(process.env.REPLAY,['--channel-wallet'],{
           input:JSON.stringify({message}),encoding:'utf8',
           env:{WILDBOUND_FREEPORT_PARTICIPANT:String(signer(i))}}))
         assert.equal(signature,signTerms(i,message))
-        Object.assign(evidence,{message,signature})
+        if(phase==='sale'){
+          assert.equal(endorsements.length,row.work.length+1+Number(!row.disputed))
+          assert(challenge.includes('publishable states'))
+          await assert.rejects(submit(signature))
+          await assert.rejects(submit(signature,endorsements.slice(1)))
+          await assert.rejects(submit(signature,endorsements.toReversed()))
+          assert.equal((await poll()).status,'approved')
+        }else{
+          assert.equal(endorsements,undefined)
+          await assert.rejects(submit(signature,[]))
+        }
+        Object.assign(evidence,{message,signature,endorsements})
         const expected={status:'accepted',receipt:digest}
-        const replies=await Promise.allSettled([submit(signature),submit(signature)])
+        const replies=await Promise.allSettled([submit(signature,endorsements),submit(signature,endorsements)])
         assert(replies.some(r=>r.status==='fulfilled' && r.value.receipt===digest))
-        assert.deepEqual(await submit(signature),expected)
+        const accepted=await submit(signature,endorsements)
+        assert.deepEqual(accepted,expected)
+        if(phase==='sale'){
+          if(receipt)assert.equal(accepted.receipt,receipt.digest)
+          receipt={id,digest:accepted.receipt}
+        }
+        await assert.rejects(submit(signTerms(1-i,message),endorsements))
+        if(phase==='sale')await assert.rejects(submit(signature,endorsements.toReversed()))
       }
       assert.deepEqual(await poll(),{status:'accepted',receipt:digest})
       await assert.rejects(ask())
@@ -125,4 +147,5 @@ export async function reviewChannel({issuer,database,schema,phase,reference,term
       if(dir)writeFileSync(dir+'/'+phase+'-'+cycle+'-'+i+'.json',JSON.stringify(evidence))
     })
   }
+  return receipt
 }

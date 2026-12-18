@@ -143,8 +143,14 @@ export function desktop(pool,issuer,market,url,channel) {
     return channel.status(input.request,bearer)
   }
   async function channelaccept(input,bearer) {
-    fields(input,['request','signature'])
+    fields(input,['request','signature',...('endorsements' in input?['endorsements']:[])])
     return channel.accept(input,bearer,review)
   }
-  return {freeport,portchoose:choices.choose,portrequest,portstatus,portaccept,portdecline,channelrequest,channelstatus,channelaccept}
+  async function channelarchive(input,bearer) {
+    fields(input,['id'])
+    check(uuid(input.id))
+    return channel.archive(input.id,bearer)
+  }
+  return {freeport,portchoose:choices.choose,portrequest,portstatus,portaccept,portdecline,
+    channelrequest,channelstatus,channelaccept,channelarchive}
 }

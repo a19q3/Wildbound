@@ -4,7 +4,7 @@ import { isDeepStrictEqual as same } from 'node:util'
 import { check, hash } from '../identity.js'
 import { atomic } from '../service.js'
 import { canonical, one, record } from './custody.js'
-import { agree, growthSteps, inspectGrowth } from './growth.js'
+import { agree, draftWork, growthSteps, inspectGrowth, saleCommitment, saleWitnesses } from './growth.js'
 import { operate } from './operator.js'
 import { lessons, shift } from './work.js'
 import { approval, bytes, transactionId } from './pair.js'
@@ -33,10 +33,11 @@ export function verifyStep(p,step,prev) {
   if(sale){
     const {order,records,commitment,latest}=p.agreement
     check(commitment===d.txid && same(order,d.order) && p.agreement.terms===terms &&
-      d.txid==='0x'+hash('wildbound.growth.sale.v1\n'+canonical([p.nonce,prev.txid,order,records])).toString('hex')
+      d.txid===saleCommitment(p.nonce,prev.txid,order,records,d.history)
       && same(agree(p,prev,records).latest,latest))
   }else check(d.txid===txid)
-  check(d.witnesses===hash(canonical(sale?p.agreement.records:body.witnesses)).toString('hex'))
+  const witnesses=sale?saleWitnesses(d,p.agreement.anchor,p.agreement.records):body.witnesses
+  check(d.witnesses===hash(canonical(witnesses)).toString('hex'))
   const pair=inspectGrowth(p,seq,body,prev,step.resolved)
   check(d.spore===pair.spore && d.rna===pair.rna && d.checkpoint===pair.checkpoint && d.holder===pair.holder)
 }
@@ -72,6 +73,16 @@ export async function advance(node,ledger,p,step,prev) {
 // Choose only a complete set for this match. The ledger serializes against
 // cancellation and rechecks the order and all cells before staging a review.
 async function selected(pool,ledger,node,p){
+  if(p.head===1 && !p.agreement){
+    const {rowCount}=await pool.query(`SELECT 1 FROM wb_listing l JOIN wb_channel_review r ON r.listing=l.id
+      WHERE l.asset=$1 AND l.status='settling' AND r.phase='sale'`,[p.asset])
+    if(rowCount)return
+    const fund=await record(pool,p.asset,1)
+    await node.confirmed(fund,[0,1,2])
+    const {records}=draftWork(p,fund)
+    const {reference}=await ledger.stageSale(p.asset,records)
+    return {status:'history_prepared',tx:reference}
+  }
   const {rows:[r]}=await pool.query(`SELECT l.status,h.digest AS match,s.point AS seller,b.point AS buyer,f.point AS fee
     FROM wb_listing l JOIN wb_listing_action h ON h.listing=l.id AND h.version=l.version-(l.status='settling')::int
     JOIN wb_wallet_input s ON s.match=h.digest AND s.player=l.seller AND s.kind='deposit'

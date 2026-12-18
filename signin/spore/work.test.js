@@ -31,6 +31,22 @@ test('home commitments bind the lesson, keeper, assignment and completed shift',
   assert.throws(()=>lessons([third,fourth.map(e=>({...e,epoch:'2'}))],'young','owner',2),/Request rejected/)
 })
 
+test('the whole work sequence fits alongside the handover or fails as a unit',()=>{
+  for(const jobs of [0,2]){
+    const limit=jobs?4:3
+    const series=Array.from({length:limit+1},(_,i)=>trip(jobs+i+1))
+    const replay=n=>lessons(series.slice(0,n),'young','owner',jobs)
+    assert.throws(()=>replay(0),/Request rejected/)
+    for(let n=1;n<=limit;n++){
+      const hashes=replay(n)
+      assert.equal(hashes.length,2*n+(jobs?-1:1))
+      assert.equal(new Set(hashes).size,hashes.length)
+      if(n>1)assert.deepEqual(hashes.slice(0,-2),replay(n-1))
+    }
+    assert.throws(()=>replay(limit+1),/Request rejected/)
+  }
+})
+
 test('an incomplete stable candidate is skipped only during preview',async()=>{
   const p={asset:'young',principal:'owner',state:{Young:{taught:true,deliveries:1}}}
   const db={query:async()=>({rows:trip(1).slice(0,3)})}

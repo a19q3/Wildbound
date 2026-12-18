@@ -140,7 +140,12 @@ impl Paper<'_, '_> {
         action
     }
 
-    pub(super) fn work(&mut self, o: &Order, events: &[freeport::Event; 4]) -> Option<Action> {
+    pub(super) fn work(
+        &mut self,
+        o: &Order,
+        events: &[freeport::Event],
+        later: bool,
+    ) -> Option<Action> {
         self.header(o, "orun-fp-log");
         let source = if o.work.is_some() {
             "orun-fp-receipts"
@@ -148,8 +153,11 @@ impl Paper<'_, '_> {
             "orun-fp-evidence"
         };
         self.text(574., 305., 18, MUTED, &self.msg(source));
-        for (i, e) in events.iter().enumerate() {
-            let y = 352. + i as f64 * 85.;
+        let split = events.len() > 4;
+        let start = if split && later { 4 } else { 0 };
+        let slots = self.ids.as_slice();
+        for (i, e) in events.iter().enumerate().skip(start).take(4) {
+            let y = 352. + (i - start) as f64 * 85.;
             let label = self.msg(match e.action {
                 Lesson::Carry => "orun-fp-carry",
                 Lesson::Lift => "orun-fp-lift",
@@ -185,7 +193,28 @@ impl Paper<'_, '_> {
                     }),
             );
         }
-        self.button(574., 717., 544., &self.msg("orun-fp-details"), false)
-            .then_some(Action::History)
+        self.ids = slots[16..].iter();
+        let turn = split
+            && self.button(
+                949.,
+                717.,
+                169.,
+                &self.msg(if later {
+                    "orun-fp-back"
+                } else {
+                    "orun-fp-next"
+                }),
+                false,
+            );
+        self.ids = slots[17..].iter();
+        self.button(
+            574.,
+            717.,
+            if split { 361. } else { 544. },
+            &self.msg("orun-fp-details"),
+            false,
+        )
+        .then_some(Action::History)
+        .or(turn.then_some(Action::MoreWork))
     }
 }

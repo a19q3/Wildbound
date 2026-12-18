@@ -46,14 +46,25 @@ export async function episode(db,asset,keeper,job){
   return checked(home.slice(i-2,i+2),asset,keeper,job)
 }
 
+// One shift contributes one job. Each subsequent assignment follows a
+// recorded release. Reserve two initial events for learning the route.
 export function lessons(episodes,asset,keeper,jobs){
-  check(Array.isArray(episodes) && episodes.length===(jobs?2:1))
-  const first=checked(episodes[0],asset,keeper,jobs+1)
-  if(!jobs)return [commit('carry',first.slice(0,2)),commit('lift',first.slice(0,3)),commit('irrigate',first)]
-  const next=checked(episodes[1],asset,keeper,jobs+2)
-  check(first[0].campaign===next[0].campaign && BigInt(first[3].epoch)<=BigInt(next[0].epoch) &&
-    BigInt(first[3].revision)<BigInt(next[0].revision))
-  return [commit('irrigate',first),commit('rest',first.slice(2)),commit('irrigate',next)]
+  check(Array.isArray(episodes) && episodes.length>=1 && episodes.length<=(jobs?4:3))
+  const result=[]
+  let last
+  for(const [i,episode] of episodes.entries()){
+    const trip=checked(episode,asset,keeper,jobs+i+1)
+    if(last){
+      check(last[0].campaign===trip[0].campaign && BigInt(last[3].epoch)<=BigInt(trip[0].epoch) &&
+        BigInt(last[3].revision)<BigInt(trip[0].revision))
+      result.push(commit('rest',last.slice(2)))
+    }else if(!jobs){
+      result.push(commit('carry',trip.slice(0,2)),commit('lift',trip.slice(0,3)))
+    }
+    result.push(commit('irrigate',trip))
+    last=trip
+  }
+  return result
 }
 
 export function shift(events,asset,keeper,job){
@@ -70,8 +81,8 @@ export async function pendingWork(db,p,preview=false){
 
 async function collect(db,p){
   const jobs=p.progress?.jobs??0
-  const count=jobs?2:1
-  check(p.state.Young.taught && p.state.Young.deliveries===jobs+count)
+  const count=p.state.Young.deliveries-jobs
+  check(p.state.Young.taught && Number.isInteger(count) && count>=1 && count<=(jobs?4:3))
   const records=[]
   for(let i=1;i<=count;i++)records.push(await episode(db,p.asset,p.principal,jobs+i))
   return {records,digests:lessons(records,p.asset,p.principal,jobs)}

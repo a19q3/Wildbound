@@ -1,10 +1,11 @@
-// The operator supplies the pinned inputs and signed growth records.
+// The operator supplies pinned inputs and an unsigned growth history.
 // Players can only review the current phase of their own matched order.
 import { isDeepStrictEqual as same } from 'node:util'
 import { check, hash, token } from '../identity.js'
 import { atomic, playerSession } from '../service.js'
 import { consume, solicit } from './consent.js'
 import { current, one } from './custody.js'
+import { assembleHistory, verifyEndorsements } from './growth.js'
 import { approval } from './pair.js'
 import { walletPacket } from './passkey.js'
 
@@ -100,6 +101,11 @@ export function channelReviews(pool,issuer,proposal,write,settleIn) {
       }
       // Stage rechecks both JoyID groups and the unchanged RNA pair.
       await stage(db,'fund',q.p.asset,body,row.sources)
+    }else if(row.phase==='sale'){
+      const accepted=assembleHistory(q,row.replies)
+      const signatures=row.replies.map(reply=>reply.signature)
+      for(const j of q.parties)approval(q.p.wallets[j],q.terms,signatures[j])
+      await write(db,{...q,accepted},accepted.records,row.sources,signatures)
     }else {
       for(const j of q.parties)approval(q.p.wallets[j],q.terms,row.replies[j])
       await write(db,q,row.body,row.sources,row.replies)
@@ -121,8 +127,10 @@ export function channelReviews(pool,issuer,proposal,write,settleIn) {
 
   async function lookup(db,bearer,request) {
     const player=await actor(db,bearer)
-    const c=await one(db,`SELECT c.channel,c.approved_at,c.consumed_by,r.terms,r.reference,c.terms_digest
+    const c=await one(db,`SELECT c.channel,c.approved_at,c.consumed_by,r.terms,r.reference,c.terms_digest,
+        r.replies->(CASE WHEN c.player=l.seller THEN 0 ELSE 1 END) AS saved
       FROM wb_pair_consent c JOIN wb_channel_review r ON r.digest=c.channel->>'digest'
+      JOIN wb_listing l ON l.id=r.listing AND c.player IN (l.seller,l.buyer)
       JOIN wb_pair p ON p.asset=c.asset JOIN wb_assignment a ON a.asset=c.asset
       WHERE c.request=$1 AND c.issuer=$2 AND c.session_digest=$3 AND c.player=$4
       AND (c.consumed_by IS NOT NULL OR (NOT r.complete AND NOT p.quarantined
@@ -140,23 +148,39 @@ export function channelReviews(pool,issuer,proposal,write,settleIn) {
     return {status:'approved',message:c.terms}
   }
 
-  async function accept({request,signature},bearer,verify) {
+  async function accept({request,signature,endorsements},bearer,verify) {
     const draft=await lookup(pool,bearer,request)
     check(!spend(draft.channel.phase) && draft.approved_at && typeof signature==='string')
+    const sale=draft.channel.phase==='sale'
+    check(sale?Array.isArray(endorsements):endorsements===undefined)
     if(!draft.consumed_by)await verify(draft.channel,draft.player)
     return atomic(pool,async db=>{
       const c=await lookup(db,bearer,request)
       check(!spend(c.channel.phase) && c.approved_at && typeof signature==='string')
-      if(!c.consumed_by){
+      const reply=sale?{signature,endorsements}:signature
+      if(c.consumed_by)check(same(c.saved,reply))
+      else{
         const work=await pending(db,c.channel,c.player)
         const {q,i}=work
         approval(q.p.wallets[i],q.terms,signature)
+        if(sale)verifyEndorsements(q,i,endorsements)
         await consume(db,issuer,bearer,c.player,request,q.terms,q.txid,c.channel)
-        await recordReply(db,work,signature)
+        await recordReply(db,work,reply)
       }
       return {status:'accepted',receipt:c.channel.digest}
     })
   }
 
-  return {stage,assembled,describe,deposit,request,status,accept}
+  // The jointly signed review remains available to the original parties
+  // after a resale, logout or node outage. Never export a partial response.
+  async function archive(id,bearer) {
+    const player=await actor(pool,bearer)
+    const row=await one(pool,`SELECT r.terms AS message,r.replies FROM wb_channel_review r
+      JOIN wb_listing l ON l.id=r.listing WHERE r.listing=$1 AND r.phase='sale'
+      AND r.complete AND $2 IN (l.seller,l.buyer)`,[id,player])
+    check(row.replies.every(r=>Array.isArray(r?.endorsements)))
+    return row
+  }
+
+  return {stage,assembled,describe,deposit,request,status,accept,archive}
 }

@@ -7,7 +7,7 @@ import { check, hash } from '../identity.js'
 import { canonical } from './custody.js'
 import { lessons, shift } from './work.js'
 import { offer } from './freeport.js'
-import { agree, deliveryTerms, growth, inspectGrowth } from './growth.js'
+import { agree, deliveryTerms, growth, inspectGrowth, saleCommitment, saleWitnesses } from './growth.js'
 import { approval, digest, identity, transactionId } from './pair.js'
 import { owner } from './passkey.js'
 
@@ -70,11 +70,11 @@ function verify(anchor,proof,records,{schema,contracts,actions,steps,rest,work,s
       d.op===['mint','fund','sale'][i] && d.spore===t.spore && d.rna===t.rna &&
       same(d.players,i===0?[players[0]]:players) && same(d.wallets,i===0?[keys[0]]:keys) &&
       d.predecessor===[null,base.txid,fund.txid][i] && same(d.order,i===0?null:order) &&
-      d.witnesses===hash(canonical(i===2?records:(i?fund:base).body.witnesses)).toString('hex'))
+      d.witnesses===hash(canonical(i===2?saleWitnesses(trade,anchor,records):(i?fund:base).body.witnesses)).toString('hex'))
   }
   check(deposit.txid===fund.txid && deposit.checkpoint===opening.checkpoint &&
     deposit.fee===t.fund_fee && trade.fee===t.close_fee &&
-    trade.txid===id('wildbound.growth.sale.v1\n'+canonical([trade.nonce,fund.txid,order,records])) &&
+    trade.txid===saleCommitment(trade.nonce,fund.txid,order,records,trade.history) &&
     trade.price===t.price && trade.payout===t.payout && trade.currency===t.currency &&
     trade.beneficiary===owner(p,1) && trade.market===anchor.market)
   p.agreement=agree(p,fund,records)

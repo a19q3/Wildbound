@@ -36,7 +36,7 @@ pub struct Event {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Delivery {
-    pub training: [Event; 4],
+    pub training: Vec<Event>,
     pub revision: u64,
     pub skill: Skill,
     pub stamina: u8,
@@ -55,7 +55,7 @@ pub struct Channel {
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct History {
-    pub training: [Event; 4],
+    pub training: Vec<Event>,
     revision: u64,
     stamina: u8,
     jobs: u32,
@@ -70,31 +70,47 @@ impl History {
                 self.revision,
                 self.jobs,
                 self.stamina,
-                o.work.is_some(),
+                o.work.as_ref().map(Vec::len),
             ) == Some((o.revision, o.jobs, o.stamina))
     }
 }
 
 fn replay(
-    training: &[Event; 4],
+    training: &[Event],
     mut revision: u64,
     mut jobs: u32,
     mut stamina: u8,
-    hosted: bool,
+    receipts: Option<usize>,
 ) -> Option<(u64, u32, u8)> {
     use Lesson::*;
     if stamina > 80 || (revision == 0 && (stamina, jobs) != (80, 0)) {
         return None;
     }
-    let mut actions = if revision == 0 {
-        [Carry, Lift, Handover, Irrigate]
+    let actions = if let Some(n) = receipts {
+        if n % 2 == 0 || n > 7 || (revision == 0 && n < 3) {
+            return None;
+        }
+        let mut actions = if revision == 0 {
+            vec![Carry, Lift]
+        } else {
+            vec![]
+        };
+        while actions.len() < n {
+            actions.push(if actions.len() % 2 == 0 {
+                Irrigate
+            } else {
+                Rest
+            });
+        }
+        actions.push(Handover);
+        actions
+    } else if revision == 0 {
+        vec![Carry, Lift, Handover, Irrigate]
     } else {
-        [Irrigate, Rest, Handover, Irrigate]
+        vec![Irrigate, Rest, Handover, Irrigate]
     };
-    // Earlier archives counted the buyer's job after the handover.
-    // Hosted receipts close the seller's shift before transferring title.
-    if hosted {
-        actions.swap(2, 3);
+    if training.len() != actions.len() {
+        return None;
     }
     for (step, action) in training.iter().zip(actions) {
         if action != Handover {
@@ -126,7 +142,7 @@ impl Delivery {
             o.revision,
             o.jobs,
             o.stamina,
-            o.work.is_some(),
+            o.work.as_ref().map(Vec::len),
         ) == Some((self.revision, self.jobs, self.stamina))
     }
 }
@@ -233,7 +249,21 @@ impl Channel {
             return None;
         }
         if sale {
-            if a["price"] != a["order"]["price"]
+            let anchor = &a["history"]["anchor"];
+            let funding = a["predecessor"].as_str()?;
+            let journal = a["history"]["journal"].as_str()?;
+            if anchor["keys"] != a["wallets"]
+                || anchor["owners"] != a["settlement_locks"]
+                || anchor["state_point"] != format!("{funding}00000000")
+                || anchor["frozen"] != format!("{funding}02000000")
+                || anchor["work"] != json!(order.work.as_ref()?)
+                || ["market", "spore", "rna", "identity", "disputed"]
+                    .iter()
+                    .any(|k| anchor[*k] != a[*k])
+                || !(4..=16386).contains(&journal.len())
+                || !journal.len().is_multiple_of(2)
+                || !hex(journal, (journal.len() - 2) / 2)
+                || a["price"] != a["order"]["price"]
                 || a["payout"] != locks[0]
                 || a["holder"] != locks[1]
                 || a["delivery"] != json!(self.delivery.as_ref()?)

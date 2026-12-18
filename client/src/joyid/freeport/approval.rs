@@ -235,11 +235,11 @@ async fn invoke(
         child
             .stdout
             .take()?
-            .take(1025)
+            .take(2049)
             .read_to_end(&mut reply)
             .await
             .ok()?;
-        if reply.len() > 1024 || !child.wait().await.ok()?.success() {
+        if reply.len() > 2048 || !child.wait().await.ok()?.success() {
             return None;
         }
         serde_json::from_slice(&reply).ok()
@@ -319,7 +319,18 @@ pub async fn review(player: Uuid, order: Order) -> Option<Uuid> {
         {
             return None;
         }
-        let input = json!({"request":request,"signature":sig});
+        let mut input = json!({"request":request,"signature":sig});
+        if op == Operation::Channel(Phase::Sale) {
+            let sigs = result["endorsements"].as_array()?;
+            if sigs.len() != order.work.as_ref()?.len() + 1 + usize::from(!order.disputed)
+                || !sigs.iter().all(|s| s.as_str().is_some_and(|s| hex(s, 64)))
+            {
+                return None;
+            }
+            input["endorsements"] = result["endorsements"].clone();
+        } else if result.get("endorsements").is_some() {
+            return None;
+        }
         let accepted = match service.call(submit, &input, Some(&bearer)).await {
             Some(value) => value,
             None => status().await?,
@@ -415,7 +426,7 @@ mod tests {
                         assert!(c.checked_message(msg, &o, wallet, Uuid::new_v4()).is_none());
                         let mut altered = o.clone();
                         if let Some(work) = &mut altered.work {
-                            work.swap(0, 2);
+                            work[0].push('0');
                             assert!(c.checked_message(msg, &altered, wallet, player).is_none());
                         }
                         let mut wrong_route = o.clone();
@@ -439,10 +450,34 @@ mod tests {
                             .is_none()
                         );
                         assert!(sign(json!({"message":msg}), false).is_none());
-                        assert_eq!(
-                            sign(json!({"message":msg}), true).unwrap()["signature"],
-                            sample["signature"]
-                        );
+                        let approved = sign(json!({"message":msg}), true).unwrap();
+                        assert_eq!(approved["signature"], sample["signature"]);
+                        assert_eq!(approved["endorsements"], sample["endorsements"]);
+                        if phase == "sale" {
+                            let mut body: Value =
+                                serde_json::from_str(msg.split_once('\n').unwrap().1).unwrap();
+                            for path in [
+                                "/history/anchor/frozen",
+                                "/history/journal",
+                                "/delivery/training/0/stamina",
+                                "/order/work/0",
+                            ] {
+                                let mut bad = body.clone();
+                                *bad.pointer_mut(path).unwrap() = json!("0x00");
+                                let forged = format!("wildbound.dev.spore.v1\n{bad}");
+                                assert!(sign(json!({"message":forged}), true).is_none());
+                            }
+                            body["history"]["anchor"]["work"][0] =
+                                json!(format!("0x{}", "ff".repeat(32)));
+                            body["order"]["work"] = body["history"]["anchor"]["work"].clone();
+                            assert!(
+                                sign(
+                                    json!({"message":format!("wildbound.dev.spore.v1\n{body}")}),
+                                    true
+                                )
+                                .is_none()
+                            );
+                        }
                     }
                     o.channel.as_mut().unwrap().approved = true;
                     assert!(o.operation(0).is_none());
@@ -491,7 +526,7 @@ mod tests {
                 assert_eq!(check(msg).as_deref(), sample["digest"].as_str());
                 let mut altered = o.clone();
                 if let Some(work) = &mut altered.work {
-                    work.swap(0, 2);
+                    work[0].push('0');
                     assert!(
                         checked_message(msg, &ticket, &altered, operation, wallet, player)
                             .is_none()

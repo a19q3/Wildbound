@@ -90,7 +90,7 @@ pub struct Order {
     pub disputed: bool,
     pub settlement: Option<String>,
     /// Commitments to private hosted work, in the order signed by both players.
-    pub work: Option<[String; 3]>,
+    pub work: Option<Vec<String>>,
     #[serde(rename = "currency")]
     _currency: Currency,
     #[serde(deserialize_with = "amount")]
@@ -128,11 +128,14 @@ impl Page {
                 || after.is_some_and(|prev| prev >= cursor)
                 || o.stamina > 80
                 || o.work.as_ref().is_some_and(|receipts| {
-                    receipts.iter().enumerate().any(|(i, h)| {
-                        !approval::hex(h, 32)
-                            || h.bytes().any(|b| b.is_ascii_uppercase())
-                            || receipts[..i].contains(h)
-                    })
+                    receipts.len() > 7
+                        || receipts.len() % 2 == 0
+                        || (o.revision == 0 && receipts.len() < 3)
+                        || receipts.iter().enumerate().any(|(i, h)| {
+                            !approval::hex(h, 32)
+                                || h.bytes().any(|b| b.is_ascii_uppercase())
+                                || receipts[..i].contains(h)
+                        })
                 })
                 || (o.status == Status::Ready) != stable
                 || (o.version == 0) != stable

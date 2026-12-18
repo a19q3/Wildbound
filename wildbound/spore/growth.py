@@ -18,6 +18,7 @@ from chain import (
 KINDS = ("dewgullet", "keeper")
 SCHEMA = "wildbound.growth.devnet.v1"
 INVALID = "ValidationFailure"
+RESALE_SHIFTS = int(os.environ.get("WILDBOUND_RESALE_SHIFTS", "2"))
 
 
 def save(path, obj):
@@ -57,7 +58,7 @@ def endorse(anchor, draft):
     for public in anchor["keys"]:
         request = dict(anchor, op="growth", phase="endorse", records=draft)
         env = {"WILDBOUND_FREEPORT_PARTICIPANT": str(PUB.index(public))}
-        bad = dict(request, work=anchor["work"][::-1])
+        bad = dict(request, work=["0x" + "ab" * 32, *anchor["work"][1:]])
         refused = subprocess.run([os.environ["REPLAY"], "--chain"], input=json.dumps(bad),
                                  text=True, capture_output=True, timeout=15, env=env)
         check(refused.returncode and "wrong beneficiary or lesson" in refused.stderr, "signer accepted different receipts")
@@ -77,13 +78,43 @@ def endorse(anchor, draft):
     return records
 
 
-def archive(directory, anchor, records=None):
-    if records is None:
+def open_replica(package, digest, reject=False):
+    script_path = Path(__file__).resolve().parents[2] / "signin" / "spore" / "replica.js"
+    result = subprocess.run(["node", script_path, digest], input=json.dumps(package),
+                            capture_output=True, text=True, timeout=15)
+    if reject:
+        check(result.returncode == 1 and "Invalid signed channel archive" in result.stderr,
+              "accepted corrupt channel archive")
+        return
+    result.check_returncode()
+    return json.loads(result.stdout)
+
+
+def archive(directory, anchor, approval=None):
+    parties = ("alice", "bob")
+    if approval:
+        # Both players fetch the countersigned package through separate
+        # sessions. Each keeps the receipt from their own channel approval.
+        copies = registry("replicas", step="sale", body=approval)
+        for party, package in zip(parties, copies, strict=True):
+            path = directory / (party + ".sale.json")
+            save(path, package)
+            replica = open_replica(load(path), approval["digest"])
+            check(replica["anchor"] == anchor, "wrong opening in personal archive")
+            save(directory / (party + ".json"), replica["records"])
+        open_replica(copies[0], "0x" + "00" * 32, reject=True)
+        bad = copy.deepcopy(copies[1])
+        bad["replies"][1]["endorsements"].reverse()
+        open_replica(bad, approval["digest"], reject=True)
+        bad = copy.deepcopy(copies[0])
+        bad["replies"][0]["signature"] = bad["replies"][1]["signature"]
+        open_replica(bad, approval["digest"], reject=True)
+    else:
         records = helper("growth", phase="plan", **anchor)
-    if "work" in anchor:
-        records = endorse(anchor, records)
-    for party in ("alice", "bob"):
-        save(directory / (party + ".json"), records)
+        if "work" in anchor:
+            records = endorse(anchor, records)
+        for party in parties:
+            save(directory / (party + ".json"), records)
     # Reopen in fresh processes. Acknowledgements before the sale and
     # after the buyer's work are part of each independently usable copy.
     alice, bob = [directory / (p + ".json") for p in ("alice", "bob")]
@@ -356,18 +387,25 @@ class Growth(Chain):
         if registered:
             anchor["work"] = registry("work")
         save(directory / "anchor.json", anchor)
-        draft = None
+        approval = None
         if registered and self.operator:
             self.operator.command("draft", work=anchor["work"], reject=True)
             source = self.operator.command("draft")
             check(source["anchor"] == anchor, "operator changed funding or home evidence")
             draft = source["records"]
-        versions = archive(directory, anchor, draft)
-        first, learned, sold, latest = versions
-        check([s["progress"]["owner"] for s in versions] == ([0, 0, 0, 1] if registered else [0, 0, 1, 1])
-              and versions[-1 if registered else 1]["checkpoint"] == sold["checkpoint"]
+            self.operator.receive(lambda e: e.get("status") == "history_prepared")
+            self.operator.command("stage", records=draft[:-1], reject=True)
+            reference = self.operator.command("stage", records=draft)
+            check(reference == self.operator.command("stage", records=draft), "history changed on retry")
+            reply = registry("prepare", step="sale", body=draft)
+            check(reply["commitment"] == reference, "unapproved signed trade")
+            approval = reply["approval"]
+        versions = archive(directory, anchor, approval)
+        first, latest = versions[0], versions[-1]
+        check([s["progress"]["owner"] for s in versions] == ([0] * (len(versions)-1) + [1] if registered else [0, 0, 1, 1])
+              and versions[-1 if registered else 1]["checkpoint"] == versions[-2]["checkpoint"]
               and latest["progress"]["balances"] == [1600 * CKB, 600 * CKB]
-              and latest["progress"]["jobs"] == (previous["after_rest"]["jobs"] + 2 if previous else 1),
+              and latest["progress"]["jobs"] == (previous["after_rest"]["jobs"] + RESALE_SHIFTS if previous else 1),
               "incomplete signed history")
         state, *pair = funded
         shell = self.cell(state)[0]
@@ -375,13 +413,9 @@ class Growth(Chain):
         if registered:
             buyer = "alice" if self.resale else "bob"
             records = load(directory / (buyer + ".json"))
-            if self.operator:
-                self.operator.command("stage", records=records[:-1], reject=True)
-                reference = self.operator.command("stage", records=records)
-                check(reference == self.operator.command("stage", records=records), "history changed on retry")
-            commitment = registry("prepare", step="sale", body=records)
-            check(commitment.startswith("0x") and (not self.operator or commitment == reference),
-                  "unapproved signed trade")
+            if not self.operator:
+                commitment = registry("prepare", step="sale", body=records)
+                check(commitment.startswith("0x"), "unapproved signed trade")
             # The dispute and subsequent updates require only buyer fee cells.
             self.coin, self.buyer_fee = self.buyer_fee, self.coin
         force = kind == "keeper" or anchor["disputed"]
@@ -391,8 +425,18 @@ class Growth(Chain):
             if self.operator:
                 self.operator.stop()
             os.environ["WILDBOUND_PAIR_OFFLINE"] = "1"
-            anchor, versions = recover(directory, buyer)
-            first, learned, sold, latest = versions
+            if approval:
+                # The buyer needs only their own download and pinned approval
+                # digest. Rebuild signatures and witnesses with no live service.
+                replica = open_replica(load(directory / (buyer + ".sale.json")), approval["digest"])
+                check(replica["anchor"] == anchor, "changed dispute funding")
+                versions = replica["versions"]
+            else:
+                anchor, versions = recover(directory, buyer)
+            first, latest = versions[0], versions[-1]
+        # A single resale shift has only a work head and its handover.
+        # Use a genuine older head from the first cycle in that case.
+        learned = versions[-3] if len(versions) > 2 else recover(directory.parent, "bob")[1][-1]
         if force:
             def publish(label, version, witness=None, reject=None):
                 return self.submit(kind + "_" + label, [state, self.coin], [(shell, version["state"])],
@@ -716,7 +760,7 @@ def audit_lineage(folder, report):
                 if fault == "shift":
                     second["shift"] = original["shift"]
                 else:
-                    second["work"][1] = second["work"][0]
+                    second["work"][-1] = original["work"][0]
                 save(root / "resale/freeport.json", second)
             elif fault == "previous_signatures":
                 second = load(root / "resale/freeport.json")
@@ -758,12 +802,15 @@ def verify_resale(net, restored, directory):
     save(folder / "freeport.json", result.pop("archive"))
     check(result["identity"] == asset["identity"] and result["orphaned"] == 2
           and result["progress"] == asset["after_rest"] and result["purpose"] == "stable"
-          and result["previously_taught"] and result["night_deliveries"] == 5, "incorrect resale assignment")
+          and result["previously_taught"] and result["night_deliveries"] == 3 + RESALE_SHIFTS, "incorrect resale assignment")
     restored["resale"]["registry"] = result
 
 
 def main():
     if sys.argv[1:2] == ["recover"]:
+        if len(sys.argv) == 5 and sys.argv[3] == "signed":
+            print(json.dumps(open_replica(load(Path(sys.argv[2])), sys.argv[4]), indent=2))
+            return
         check(len(sys.argv) == 4, "usage: spore-growth-recover DIRECTORY alice|bob|settlement|rest|freeport|lineage")
         if sys.argv[3] in ("freeport", "lineage"):
             folder = Path(sys.argv[2])

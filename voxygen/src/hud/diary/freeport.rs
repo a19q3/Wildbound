@@ -32,6 +32,7 @@ pub(super) struct Journal {
     uncertain: bool,
     selected: usize,
     history: bool,
+    later: bool,
     selection: Selection,
 }
 
@@ -124,6 +125,11 @@ impl Journal {
                 Action::Stop => return,
                 Action::History => {
                     self.history = !self.history;
+                    self.later = false;
+                    return;
+                },
+                Action::MoreWork => {
+                    self.later = !self.later;
                     return;
                 },
                 Action::Cycle(fee) => {
@@ -209,6 +215,7 @@ impl Journal {
 
 enum Action {
     History,
+    MoreWork,
     Pick,
     Cycle(bool),
     Choose,
@@ -461,7 +468,7 @@ impl Journal {
             && let Some(events) = events
         {
             p.ids = slots[90..].iter();
-            return p.work(order, events).or(action);
+            return p.work(order, events, self.later).or(action);
         }
         p.detail(order);
         p.ids = slots[52..].iter();

@@ -37,6 +37,10 @@ export async function solicit(db,issuer,bearer,proposal,index,packet=null,channe
     ]:[]),
     ...(d.op==='fee'?['Agreement '+d.commitment,'Fee input '+d.point.tx_hash+' #'+Number(d.point.index),
       'Your change '+ckb(d.change)+' test CKB.']:[]),
+    ...(channel?.phase==='sale'?[
+      'Your channel wallet signs '+d.delivery.training.length+' publishable states'+
+        (d.disputed?'.':' and the cooperative exit.'),
+      'Both signatures can settle this sale without a further login.']:[]),
     ...(d.delivery?.training??[]).map(t=>t.action+' / RNA '+t.revision+' / stamina '+t.stamina+' / jobs '+t.jobs),
     'Generation '+p.generation+' / revision '+p.revision,
     'Destination lock '+d.holder,

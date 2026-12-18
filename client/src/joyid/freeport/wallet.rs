@@ -173,7 +173,7 @@ mod tests {
             assert!(sold.history.is_some());
             let mut corrupt = page;
             let index = journal.orders.iter().position(|o| o.id == sold.id).unwrap();
-            corrupt["orders"][index]["history"]["training"][2]["revision"] = json!(9);
+            corrupt["orders"][index]["history"]["training"][0]["revision"] = json!(u64::MAX);
             assert!(parse(corrupt).is_none());
             for (name, party) in [("choose", 0), ("choose", 1), ("closing", 1)] {
                 if name == "closing" && sold.disputed {

@@ -255,7 +255,8 @@ export function freeport(pool,issuer) {
       AND ($2::uuid IS NULL OR p.asset>$2) AND NOT p.quarantined AND s.block_hash IS NOT NULL
       AND p.contracts->>'profile'='MORPHMX2' AND p.contracts->'joyid' IS NOT NULL
       AND a.state#>'{Young,birth}'=o.lineage AND coalesce(a.state#>'{Young,assigned}','false')='false'
-      AND (a.state#>>'{Young,deliveries}')::bigint=CASE WHEN p.head=0 THEN 1 ELSE (p.progress->>'jobs')::bigint+2 END
+      AND (a.state#>>'{Young,deliveries}')::bigint-coalesce((p.progress->>'jobs')::bigint,0)
+        BETWEEN 1 AND CASE WHEN p.head=0 THEN 3 ELSE 4 END
       AND ((p.head=0 AND cardinality(p.players)=1 AND p.players[1]=$1 AND a.state#>>'{Young,taught}'='true')
         OR (p.head=3 AND p.players[2]=$1 AND a.state#>>'{Young,taught}'='true'))
       AND NOT EXISTS(SELECT FROM wb_transfer t WHERE t.asset=p.asset AND t.status IN ('queued','transit'))

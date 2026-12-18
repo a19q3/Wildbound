@@ -359,6 +359,12 @@ pub fn order_wallet(channel: bool) -> Result<()> {
             {
                 return Err("unsupported channel agreement");
             }
+            if a["op"] == "sale" {
+                #[cfg(feature = "wildbound-growth")]
+                { result["endorsements"] = growth::wallet_history(key, &a)?; }
+                #[cfg(not(feature = "wildbound-growth"))]
+                return Err("missing growth support");
+            }
         } else if !matches!(a["op"].as_str(), Some("list" | "hold" | "cancel"))
             || a["offer"]["profile"] != "MORPHMX2"
             || a["offer"]["price"] != "100000000000"

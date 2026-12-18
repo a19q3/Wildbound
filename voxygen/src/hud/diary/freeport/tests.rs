@@ -68,6 +68,9 @@ fn sheet(source: &std::path::Path, view: View, actions: bool) {
     render(source, view, actions, false);
 }
 fn render(source: &std::path::Path, view: View, actions: bool, history: bool) {
+    render_sheet(source, view, actions, history, false);
+}
+fn render_sheet(source: &std::path::Path, view: View, actions: bool, history: bool, later: bool) {
     let data: serde_json::Value = serde_json::from_slice(&std::fs::read(source).unwrap()).unwrap();
     let page = serde_json::from_value::<Page>(data.get("page").unwrap_or(&data).clone())
         .unwrap()
@@ -87,10 +90,17 @@ fn render(source: &std::path::Path, view: View, actions: bool, history: bool) {
             }
         })
         .unwrap();
-    if !actions {
-        assert_eq!(page.orders[selected].revision, 7);
-    }
     let row = &page.orders[selected];
+    if !actions {
+        assert_eq!(
+            row.revision,
+            row.history.as_ref().unwrap().training.len() as u64 + 3
+        );
+    }
+    let split = history && row.work.as_ref().is_some_and(|w| w.len() > 3);
+    if split && !later {
+        render_sheet(source, view, actions, history, true);
+    }
     let hosted = row.work.is_some();
     let time = row.held_until.unwrap_or(row.expires).saturating_sub(500);
     let picking = row.candidates(Selection::default()).is_some();
@@ -117,6 +127,7 @@ fn render(source: &std::path::Path, view: View, actions: bool, history: bool) {
         actions,
         selected,
         history,
+        later,
         ..Default::default()
     };
     for locale in ["en", "zh-Hans"] {
@@ -247,7 +258,15 @@ fn render(source: &std::path::Path, view: View, actions: bool, history: bool) {
             } else {
                 "orun-fp-evidence"
             };
-            vec![source, "orun-fp-transfer", "orun-fp-log"]
+            vec![
+                source,
+                if split && !later {
+                    "orun-fp-next"
+                } else {
+                    "orun-fp-transfer"
+                },
+                "orun-fp-log",
+            ]
         } else {
             vec![expected, "orun-fp-price", pair[0], pair[1]]
         };
@@ -284,6 +303,9 @@ fn render(source: &std::path::Path, view: View, actions: bool, history: bool) {
         assert!(matches!(click(662., 61.), Some(Action::Tab(View::Market))));
         assert!(matches!(click(866., 61.), Some(Action::Tab(View::Mine))));
         assert!(matches!(click(1050., 61.), Some(Action::Refresh)));
+        if split {
+            assert!(matches!(click(1038., 740.), Some(Action::MoreWork)));
+        }
         if actions {
             assert!(matches!(click(462., 61.), Some(Action::Tab(View::Stable))));
             if picking {
@@ -314,7 +336,9 @@ fn render(source: &std::path::Path, view: View, actions: bool, history: bool) {
             assert!(click(841., 740.).is_none());
         }
         image
-            .save(source.with_extension(if history {
+            .save(source.with_extension(if later {
+                format!("later.{locale}.png")
+            } else if history {
                 format!("history.{locale}.png")
             } else {
                 format!("{locale}.png")

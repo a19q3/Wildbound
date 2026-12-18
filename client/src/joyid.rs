@@ -229,6 +229,9 @@ pub async fn home_command(args: &[String]) -> Option<serde_json::Value> {
         [cmd, rest @ ..] if cmd == "stable" && rest.len() <= 1 => {
             ("stable", json!({"after":rest.first()}))
         },
+        [cmd, order] if cmd == "archive" => {
+            ("channelarchive", json!({"id":order.parse::<Uuid>().ok()?}))
+        },
         [cmd, ticket] if cmd == "cancel" => {
             ("cancel", json!({"ticket":ticket.parse::<Uuid>().ok()?}))
         },

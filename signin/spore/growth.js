@@ -3,8 +3,9 @@
 // either the agreed close or the same allocation after its challenge.
 import { execFileSync } from 'node:child_process'
 import { isDeepStrictEqual as same } from 'node:util'
-import { check } from '../identity.js'
-import { bytes, digest, identity, script, transactionId } from './pair.js'
+import { check, hash } from '../identity.js'
+import { canonical } from './custody.js'
+import { approval, bytes, digest, identity, script, transactionId } from './pair.js'
 import { owner, verifyPasskeys } from './passkey.js'
 
 export const growth=p=>p.contracts.profile==='MORPHMX2'
@@ -21,7 +22,7 @@ const plain=(o,data,owner,amount)=>check(o.type===null && data==='0x' && script(
 
 function replay(phase,anchor,extra={}) {
   // The binary and its mode are selected locally. Never forward a client op.
-  check(['genesis','open','plan','review','verify_rest'].includes(phase))
+  check(['genesis','open','plan','preview','review','verify_rest'].includes(phase))
   const input=JSON.stringify({...anchor,...extra,op:'growth',phase})
   check(input.length<131072)
   return JSON.parse(execFileSync(process.env.REPLAY,['--chain'],{input,encoding:'utf8',
@@ -59,23 +60,106 @@ export function draftWork(p,fund) {
 
 // The seller and buyer approve this commitment before either starts a
 // dispute. The final fee input and the winning State outpoint may change.
-export function agree(p,fund,records) {
+export function agree(p,fund,records,preview=false) {
   const a=funded(p,fund)
-  const versions=replay('review',a,{records})
+  let versions
+  if(preview){
+    check(p.contracts.joyid && a.work && Array.isArray(records) && records.length===a.work.length+1)
+    const draft=replay('preview',a,{journal:records.at(-1).journal})
+    check(same(records,draft.records))
+    versions=draft.versions
+  }else versions=replay('review',a,{records})
   const latest=versions.at(-1)
-  const {progress}=latest
-  const snapshot=p.resume && bytes(p.resume.snapshot)
-  const revision=p.resume?Number(bytes(p.resume.checkpoint).readBigUInt64LE()):0
-  check(progress.owner===1 && progress.sequence===4 && progress.revision===revision+3 &&
-    same(progress.balances,[160000000000,60000000000]) && progress.skill==='uphill_irrigation' &&
-    progress.stamina===(snapshot?Math.min(snapshot[3]+7,80)-3:63) &&
-    progress.jobs===(snapshot?snapshot.readUInt32LE(4)+2:1))
-  // The replay program verifies this exact lesson order and each signed head.
-  const actions=[...p.resume?['irrigate','rest']:['carry','lift'],
-    ...p.work?['irrigate','handover']:['handover','irrigate']]
-  const training=versions.map(({progress:{revision,stamina,jobs}},i)=>({action:actions[i],revision,stamina,jobs}))
+  const training=workLog(a,versions)
   return {anchor:a,latest,records,training,spore:a.spore,rna:a.rna,checkpoint:latest.checkpoint,
     holder:owner(p,1),market:a.market}
+}
+
+function workLog(a,versions){
+  const {progress}=versions.at(-1)
+  const snapshot=a.resume && bytes(a.resume.snapshot)
+  let revision=a.resume?Number(bytes(a.resume.checkpoint).readBigUInt64LE()):0
+  let stamina=snapshot?snapshot[3]:80
+  let jobs=snapshot?snapshot.readUInt32LE(4):0
+  const actions=snapshot?[]:['carry','lift']
+  if(a.work){
+    while(actions.length<a.work.length)actions.push(actions.length%2?'rest':'irrigate')
+    actions.push('handover')
+  }else{
+    if(snapshot)actions.push('irrigate','rest')
+    actions.push('handover','irrigate')
+  }
+  check(versions.length===actions.length && progress.owner===1 && progress.sequence===actions.length &&
+    same(progress.balances,[160000000000,60000000000]) && progress.skill==='uphill_irrigation')
+  return actions.map((action,i)=>{
+    const v=versions[i].progress
+    if(action!=='handover')revision++
+    if(action==='irrigate')jobs++
+    stamina=Math.min(80,stamina-({carry:6,lift:8,rest:-10,irrigate:3,handover:0})[action])
+    check(v.revision===revision && v.jobs===jobs && v.stamina===stamina)
+    return {action,revision,stamina,jobs}
+  })
+}
+
+// A desktop signs its own Morph heads and the game agreement together.
+// The latter commits to unsigned journal bytes, avoiding a circular
+// dependency on a signature that the other player has yet to supply.
+export function saleCommitment(nonce,funding,order,records,history){
+  const version=history?'v2':'v1'
+  const data=history?[nonce,funding,order,history]:[nonce,funding,order,records]
+  return '0x'+hash('wildbound.growth.sale.'+version+'\n'+canonical(data)).toString('hex')
+}
+
+export function saleWitnesses(terms,anchor,records){
+  if(!terms.history)return records
+  check(same(terms.history,{anchor,journal:records.at(-1).journal}))
+  return records.map(({journal})=>({journal,publish:'',close:null}))
+}
+
+export function verifyEndorsements(q,i,endorsements){
+  const {anchor,journal}=q.details.history
+  check(Array.isArray(endorsements) && endorsements.length===q.body.length+Number(!anchor.disputed) &&
+    endorsements.every(s=>typeof s==='string' && /^0x[0-9a-f]{128}$/.test(s)))
+  const checked=replay('preview',anchor,{journal,party:i,endorsements})
+  check(same(checked.records,q.body))
+}
+
+function joinHistory(body,disputed,replies){
+  const n=body.length
+  check(Array.isArray(replies) && replies.length===2 &&
+    replies.every(r=>Array.isArray(r.endorsements) && r.endorsements.length===n+Number(!disputed) &&
+      r.endorsements.every(s=>typeof s==='string' && /^0x[0-9a-f]{128}$/.test(s))))
+  const both=i=>replies[0].endorsements[i]+replies[1].endorsements[i].slice(2)
+  return body.map(({journal},i)=>({journal,publish:both(i),close:i===n-1 && !disputed?both(n):null}))
+}
+
+// The digest comes from the player's original approval receipt, never from
+// the operator's download. Replay every prefix before returning exit data.
+export function openArchive({message,replies},receipt) {
+  const domain='wildbound.dev.spore.v1\n'
+  check(typeof message==='string' && message.startsWith(domain) &&
+    '0x'+hash(message).toString('hex')===receipt)
+  const d=JSON.parse(message.slice(domain.length))
+  check(domain+canonical(d)===message && d.op==='sale' && d.profile==='MORPHMX2' &&
+    d.txid===saleCommitment(d.nonce,d.predecessor,d.order,null,d.history))
+  const {anchor,journal}=d.history
+  check(same(d.wallets,anchor.keys) && d.wallets.length===2 && d.disputed===anchor.disputed &&
+    same(d.order.work,anchor.work) && Array.isArray(replies) && replies.length===2)
+  for(const [i,key] of d.wallets.entries())approval(key,message,replies[i].signature)
+  const draft=replay('preview',anchor,{journal})
+  check(hash(canonical(draft.records)).toString('hex')===d.witnesses)
+  const records=joinHistory(draft.records,d.disputed,replies)
+  const versions=replay('review',anchor,{records})
+  const last=versions.at(-1)
+  check(last.checkpoint===d.checkpoint && same(deliveryTerms(last.progress,workLog(anchor,versions)),d.delivery))
+  return {anchor,records,versions}
+}
+
+export function assembleHistory(q,replies){
+  const records=joinHistory(q.body,q.p.contracts.disputed,replies)
+  const accepted=agree(q.p,q.fund,records)
+  check(same(accepted.training,q.accepted.training) && accepted.checkpoint===q.details.checkpoint)
+  return {...accepted,order:q.accepted.order}
 }
 
 function resolve(p,seq,tx,sources,extra) {
