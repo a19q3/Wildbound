@@ -9,6 +9,7 @@ mod invitation;
 mod care;
 mod crew;
 pub mod drawing;
+pub mod refit;
 mod tank;
 mod voyage;
 mod spring;
@@ -672,8 +673,12 @@ impl Client {
         Ok(())
     }
 
+    pub fn installed_work(&self, pos: Vec3<i32>) -> Option<orun::work::Tile> {
+        self.orun_sync.tile(pos)
+    }
+
     pub fn sample_work(&self, pos: Vec3<i32>) -> orun::work::Tile {
-        self.orun_sync.tile(pos).unwrap_or(orun::work::Tile::Fill)
+        self.installed_work(pos).unwrap_or(orun::work::Tile::Fill)
     }
 
     pub fn do_work(&mut self, edit: orun::work::Edit) {

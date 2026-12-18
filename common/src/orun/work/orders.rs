@@ -214,7 +214,7 @@ impl Request {
             return Err(Outcome::Stale);
         }
         self.site()
-            .inspect(terrain, feet, None, cycle, installed, protected)
+            .inspect(terrain, feet, super::Action::Order, cycle, installed, protected)
     }
 
     pub fn apply(

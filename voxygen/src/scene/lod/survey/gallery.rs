@@ -587,6 +587,31 @@ fn photograph_span() {
 type WorkshopTrace = Vec<(common::orun::Snapshot, Vec<common::orun::work::Edit>)>;
 
 #[test]
+#[ignore = "requires Vulkan and the two-peer refit trace"]
+fn photograph_refit() {
+    use common::orun::{self, work::Tile::*};
+    let dir = std::path::PathBuf::from(std::env::var_os("ORUN_REFIT_DIR").unwrap());
+    let trace: WorkshopTrace = ron::from_str(&fs::read_to_string(dir.join("refit.ron")).unwrap()).unwrap();
+    assert_eq!(trace.len(), 5);
+    let post = orun::world(Vec2::new(124, 384)).with_z(orun::SEA + 25);
+    assert_eq!(trace[1], trace[2]);
+    for (i, (s, edits)) in trace.iter().enumerate() {
+        let at = |offset: i32| edits.iter().find(|e| e.pos == post + Vec3::unit_y() * offset).unwrap().tile;
+        assert_eq!(at(0), if matches!(i, 1 | 2) { Pier } else { Post });
+        assert_eq!(at(1), Beam);
+        assert_eq!(at(2), if i == 4 { Stair } else { Floor });
+        assert_eq!(s.joinery.boards, Some(i64::from(matches!(i, 1 | 2))));
+        if matches!(i, 1 | 4) { assert_eq!(s.revision, trace[i-1].0.revision + 1); }
+    }
+    let views = ["01-timber", "02-brick", "05-bearing", "03-floor", "04-tread"].map(|name|
+        (name, 0, false, Vec3::new(-4.2, -0.4, 2.6), Vec3::new(0.5, 1.5, 0.2), None));
+    study(&dir, post.xy().wpos_to_cpos(), post.as_(), &views, Subjects {
+        refits: Some(&trace),
+        ..Default::default()
+    });
+}
+
+#[test]
 #[ignore = "requires Vulkan and the cross-chunk framing trace"]
 fn photograph_frame() {
     use common::orun::{crew::centre, work::Tile};
@@ -1114,6 +1139,7 @@ struct Subjects<'a> {
     crew: Option<&'a CrewTrace>,
     freight: Option<&'a WorkshopTrace>,
     drawing: Option<&'a WorkshopTrace>,
+    refits: Option<&'a WorkshopTrace>,
     tanks: &'a [TankFrame],
     groves: &'a [common_net::msg::orun::wing::Grove],
     plots: &'a [(common_net::msg::orun::pollen::Plot, f32)],
@@ -1125,7 +1151,7 @@ fn study(
     key: Vec2<i32>,
     focus: Vec3<f32>,
     views: &[View],
-    Subjects { animals, colonies, work, crew, freight, drawing, tanks, plots, groves, surveys, distant, crossings }: Subjects<'_>,
+    Subjects { animals, colonies, work, crew, freight, drawing, refits, tanks, plots, groves, surveys, distant, crossings }: Subjects<'_>,
 ) {
     fs::create_dir_all(dir).unwrap();
     let (_events, _runtime, mut renderer, mut data) = studio();
@@ -1370,7 +1396,7 @@ fn study(
             actor
         });
         let overlay = frame.map(|f| f.ground).unwrap_or(Overlay {
-            felled: !work.is_empty() || crew.is_some() || freight.is_some() || drawing.is_some() || basin.is_some(),
+            felled: !work.is_empty() || crew.is_some() || freight.is_some() || drawing.is_some() || refits.is_some() || basin.is_some(),
             jug: basin.map(|b| b.0.jug).unwrap_or_default(),
             gallery: mask,
             diverted,
@@ -1441,6 +1467,11 @@ fn study(
                 }
             }
         }
+        if let Some(samples) = refits {
+            for edit in &samples[i].1 {
+                grid.set(edit.pos, edit.tile.block()).unwrap();
+            }
+        }
         if let Some((room, edits, _)) = basin {
             use common::orun::tank;
             grid.set(tank::header(), tank::cap()).unwrap();
@@ -1455,6 +1486,20 @@ fn study(
         }
         let mut builder = crate::scene::dewgullet::Builder::default();
         let mut marks = crate::scene::Debug::new();
+        if let Some(samples) = refits && name == "05-bearing" {
+            use common::orun::work::{Bill, Refit, Tile};
+            let (s, edits) = &samples[i];
+            let at = |p| edits.iter().find(|e| e.pos == p).map(|e| e.tile);
+            let base = focus.as_::<i32>() - Vec3::unit_z();
+            let op = Refit::first(base, Tile::Footing).unwrap();
+            let status = op.quote(Bill::available(*s, false), None, at).map(|_| ());
+            assert_eq!(status, Err(Outcome::Bearing));
+            let lines = client::orun::refit::marks(op, status, at);
+            assert_eq!(lines[1].0, base + Vec3::unit_z());
+            let id = marks.add_shape(crate::scene::DebugShape::Drawing(lines));
+            marks.set_context(id, [0.; 4], [1.; 4], [0., 0., 0., 1.]);
+            marks.maintain(r);
+        }
         if i == 0 && let Some(chart) = crossings.first() {
             let layout = chart.passage.as_ref().unwrap().span.unwrap().layout().unwrap();
             let lines = client::orun::VoyageCard::crossing_marks(&layout.parts, true, true);
@@ -1627,7 +1672,7 @@ fn study(
         }
         let view = Mat4::look_at_rh(eye, look, Vec3::unit_z());
         let proj = perspective_rh_zo_general(
-            (if work.is_empty() && crew.is_none() && freight.is_none() && drawing.is_none() && basin.is_none() { 68_f32 } else { 52_f32 }).to_radians(),
+            (if work.is_empty() && crew.is_none() && freight.is_none() && drawing.is_none() && refits.is_none() && basin.is_none() { 68_f32 } else { 52_f32 }).to_radians(),
             size.x as f32 / size.y as f32,
             1. / FAR_PLANE,
             1. / NEAR_PLANE,
@@ -1656,7 +1701,7 @@ fn study(
                 .or_else(|| preview.map(|p| p.outlet - focus.as_::<i32>())),
             0.90,
             // Keep the same exposure before and after a worker enters a drawing.
-            if world::pelagos::contains(key) { -0.52 } else if !work.is_empty() || basin.is_some() { -0.24 } else if shadows != 0 || drawing.is_some() { -0.50 } else { 0.28 },
+            if world::pelagos::contains(key) { -0.52 } else if !work.is_empty() || basin.is_some() { -0.24 } else if shadows != 0 || drawing.is_some() || refits.is_some() { -0.50 } else { 0.28 },
             (Vec3::zero(), -1000.),
             Vec2::zero(),
             0.5,
@@ -1688,7 +1733,7 @@ fn study(
                     member.draw(&mut pass.draw_figures());
                 }
                 pass.draw_skybox(&sky);
-                if freight.is_some() || drawing.is_some() || !crossings.is_empty() { marks.render(&mut pass.draw_debug()); }
+                if freight.is_some() || drawing.is_some() || refits.is_some() || !crossings.is_empty() { marks.render(&mut pass.draw_debug()); }
                 let mut fluid = pass.draw_fluid();
                 for (_, model, _, locals, _) in &models {
                     if let Some(model) = model {

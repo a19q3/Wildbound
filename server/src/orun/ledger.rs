@@ -50,6 +50,7 @@ const RECEIPTS: &[(&str, Outcome)] = &[
     ("plan_saved", Outcome::PlanSaved),
     ("plan_pinned", Outcome::PlanPinned),
     ("plan_lifted", Outcome::PlanLifted),
+    ("refitted", Outcome::Refitted),
     ("ordered", Outcome::Ordered),
     ("store_full", Outcome::StoreFull),
     ("felled", Outcome::Felled),
@@ -732,13 +733,16 @@ impl Ledger {
         // placement path, with an extra check against the locked plan.
         let digest = request.digest();
         let planned = matches!(request.intent, Intent::FitPart(_));
+        let refit = if let Intent::Refit(op) = request.intent { Some(op) } else { None };
         let request = match request.intent {
+            Intent::Refit(op) => Command { intent: Intent::Work(op.edit), ..request },
             Intent::FitPart(edit) => Command { intent: Intent::Work(edit), ..request },
             _ => request,
         };
         let shared_work = match (&self.home, request.intent) {
             (Some(h), Intent::Work(edit)) => {
-                h.can_build(&mut tx, id, actor, edit)?
+                refit.is_none_or(|op| h.workshop(actor).is_some_and(|w| op.permits(w)))
+                    && h.can_build(&mut tx, id, actor, edit)?
                     && !(edit.tile == orun::work::Tile::Cut && !h.workshop(actor).is_some_and(|s| s.timber)
                         && matches!(works::installed(&mut tx, id, edit.pos)?, Some(orun::work::Tile::Deck | orun::work::Tile::Kiln)))
                     && !(edit.tile == orun::work::Tile::Sleeve && works::installed(&mut tx, id, edit.pos)? == Some(orun::work::Tile::Kiln))
@@ -791,7 +795,7 @@ impl Ledger {
         } else if request.intent != Intent::FellOrchardTree && actor != owner && !assigned && !shared_work
             && !matches!(request.intent, Intent::TendSill { task, .. } if task.carry())
             && !matches!(request.intent, Intent::Work(e)
-                if snapshot(&mut tx,id)?.yard.is_some_and(|y|y.permits(actor_id,e)))
+                if refit.is_none() && snapshot(&mut tx,id)?.yard.is_some_and(|y|y.permits(actor_id,e)))
         {
             ack.outcome = Outcome::HostOnly;
         } else if fitting && self.builder.is_some() && !assigned {
@@ -810,6 +814,10 @@ impl Ledger {
             let transfer = reserve.change(request.intent);
             let mut bill = orun::work::Bill::default();
             let change = match request.intent {
+                Intent::Work(_) if refit.is_some() && request.id.is_nil() => {
+                    ack.outcome = Outcome::Stale;
+                    None
+                },
                 Intent::Work(e) if planned && (request.id.is_nil()
                     || !previous.joinery.drawing.is_some_and(|d| d.includes(e))
                     || works::installed(&mut tx, id, e.pos)?.is_some_and(|t| t != orun::work::Tile::Cut)) =>
@@ -827,9 +835,15 @@ impl Ledger {
                     None
                 },
                 Intent::Work(edit) if request.expected == current => {
-                    let (result, delta) = works::price(&mut tx, id, edit, previous, self.builder.is_some(), now)?;
+                    let (result, delta) = if let Some(op) = refit {
+                        works::refit(&mut tx, id, op, previous, self.builder.is_some())?
+                    } else {
+                        works::price(&mut tx, id, edit, previous, self.builder.is_some(), now)?
+                    };
                     bill = delta;
-                    if delta == orun::work::Bill::default()
+                    if result == Outcome::Refitted {
+                        Some(("orun.refit.v1", result))
+                    } else if delta == orun::work::Bill::default()
                         && !matches!(result, Outcome::OpenedValve | Outcome::ClosedValve)
                     {
                         ack.outcome = result;
@@ -932,7 +946,7 @@ impl Ledger {
                 let renewed_chunks;
                 let chunks = match request.intent {
                     Intent::Crew { .. } | Intent::Tank { .. } | Intent::Production(_) |
-                    Intent::Drawing(_) | Intent::FitPart(_) => unreachable!(),
+                    Intent::Drawing(_) | Intent::FitPart(_) | Intent::Refit(_) => unreachable!(),
                     Intent::TendSill { task: orun::sill::Task::Haul, .. } => {
                         let mut next = previous.jug;
                         next.carried -= 1;
@@ -1121,7 +1135,7 @@ impl Ledger {
         self.sill = sill;
         self.pump.joint = wash::view(sill);
         if !ack.replay && matches!(ack.outcome,
-            Outcome::TankBuilt | Outcome::TankPacked | Outcome::Excavated | Outcome::Packed | Outcome::Founded | Outcome::Decked | Outcome::Built | Outcome::Reclaimed |
+            Outcome::TankBuilt | Outcome::TankPacked | Outcome::Refitted | Outcome::Excavated | Outcome::Packed | Outcome::Founded | Outcome::Decked | Outcome::Built | Outcome::Reclaimed |
             Outcome::Felled | Outcome::Fitted | Outcome::Salvaged | Outcome::Dug | Outcome::Backfilled |
             Outcome::Opened | Outcome::Closed)
         {

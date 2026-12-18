@@ -1,6 +1,8 @@
 //! One hand-work unit occupies [p, p + 1). The palette is shared by the
 //! chalk preview, the authoritative room and the native chunk projection.
 mod joinery;
+mod refit;
+pub use refit::Refit;
 pub mod orders;
 pub mod plan;
 use super::{Outcome, REACH, SITES, local};
@@ -100,6 +102,21 @@ impl Tile {
             Self::Lintel => Block::new(K::Rock, Rgb::new(225, 171, 105)),
             Self::Splitter => Block::new(K::Rock, Rgb::new(126, 75, 55)),
             Self::Roof => Block::new(K::Rock, Rgb::new(52, 106, 120)),
+        }
+    }
+
+    fn needs_ground(self) -> bool {
+        use Tile::*;
+        matches!(self, Coppice | Gutter | Sleeve | Valve | ShutValve | ReedBed | Twister | SplitBlock | Post | Bench)
+    }
+
+    fn can_rest_on(self, support: Tile) -> bool {
+        use Tile::*;
+        !self.needs_ground() || match support {
+            Fill | Footing => true,
+            Deck | Floor => !self.growing(),
+            Post | Pier => self == Post,
+            _ => false,
         }
     }
 
@@ -368,6 +385,12 @@ fn soil(b: Block) -> bool {
     )
 }
 
+enum Action {
+    Hand(Bill),
+    Order,
+    Refit(Tile, Bill),
+}
+
 impl Edit {
     pub fn target(self) -> Vec3<f32> { self.pos.as_::<f32>() + Vec3::broadcast(0.5) }
 
@@ -417,17 +440,17 @@ impl Edit {
                 Some(v) != removed && installed(v).is_some_and(|t| choices.contains(&t))
             };
             match tile {
-                // Only a post can carry a beam. Two unsupported beams can
+                // Only columns carry beams. Two unsupported beams can
                 // never validate one another when a column is removed.
-                Beam => has(q - up, &[Post]) || neighbours(q).any(|v| has(v, &[Post])),
-                Panel => has(q - up, &[Post, Beam])
-                    || neighbours(q - up).any(|v| has(v, &[Post, Beam])),
+                Beam => has(q - up, &[Post, Pier]) || neighbours(q).any(|v| has(v, &[Post, Pier])),
+                Panel => has(q - up, &[Post, Pier, Beam])
+                    || neighbours(q - up).any(|v| has(v, &[Post, Pier, Beam])),
                 Stair => {
-                    has(q - up, &[Footing, Deck, Post])
+                    has(q - up, &[Footing, Deck, Post, Pier])
                         || neighbours(q - up).any(|v| has(v, &[Stair, Deck, Footing]))
                 },
-                Floor => has(q - up, &[Post, Beam])
-                    || neighbours(q).any(|v| has(v, &[Post, Beam, Stair])),
+                Floor => has(q - up, &[Post, Pier, Beam])
+                    || neighbours(q).any(|v| has(v, &[Post, Pier, Beam, Stair])),
                 _ => true,
             }
         };
@@ -514,7 +537,7 @@ impl Edit {
                     return Err(Outcome::NeedRoofSeat);
                 },
                 Post if below
-                    .is_some_and(|t| !matches!(t, Fill | Footing | Deck | Post | Floor)) =>
+                    .is_some_and(|t| !matches!(t, Fill | Footing | Deck | Post | Pier | Floor)) =>
                 {
                     return Err(Outcome::NeedPost);
                 },
@@ -545,24 +568,10 @@ impl Edit {
             }
             terrain.get(base).copied().map_err(|_| Outcome::Obstructed)
         };
-        if matches!(
-            self.tile,
-            Tile::Coppice
-                | Tile::Gutter
-                | Tile::Sleeve
-                | Tile::Valve
-                | Tile::ReedBed
-                | Tile::Twister
-                | Tile::SplitBlock
-                | Tile::Post
-                | Tile::Bench
-        ) {
+        if self.tile.needs_ground() {
             let foundation = match support {
                 None => soil(read()?),
-                Some(Tile::Fill | Tile::Footing) => true,
-                Some(Tile::Deck | Tile::Floor) => !self.tile.growing(),
-                Some(Tile::Post) => self.tile == Tile::Post,
-                _ => false,
+                Some(t) => self.tile.can_rest_on(t),
             };
             if !foundation || protected {
                 return Err(Outcome::Bearing);
@@ -590,7 +599,7 @@ impl Edit {
         installed: impl Fn(Vec3<i32>) -> Option<Tile>,
         protected: impl Fn(Vec3<i32>) -> bool,
     ) -> Result<(), Outcome> {
-        self.inspect(terrain, feet, Some(stock), cycle, installed, protected)
+        self.inspect(terrain, feet, Action::Hand(stock), cycle, installed, protected)
     }
 
     // An order only needs access to an existing surface. Its next bill
@@ -599,7 +608,7 @@ impl Edit {
         self,
         terrain: &TerrainGrid,
         feet: Vec3<f32>,
-        stock: Option<Bill>,
+        action: Action,
         cycle: Option<Cycle>,
         installed: impl Fn(Vec3<i32>) -> Option<Tile>,
         protected: impl Fn(Vec3<i32>) -> bool,
@@ -631,6 +640,11 @@ impl Edit {
         // Centre rays can hit the bank in front of a visible floor.
         // Test the centres of the faces that actually face the keeper.
         let processing = self.tile.processes(previous);
+        let surface = self.tile == Tile::Cut || processing || matches!(action, Action::Refit(..));
+        let stock = match action {
+            Action::Order => None,
+            Action::Hand(s) | Action::Refit(_, s) => Some(s),
+        };
         if stock.is_none() && !processing {
             return Err(Outcome::Stale);
         }
@@ -648,13 +662,13 @@ impl Edit {
                 .until(Block::is_solid)
                 .cast();
             loaded
-                && if self.tile == Tile::Cut || processing {
+                && if surface {
                     first == Some(p) && matches!(hit, Ok(Some(_)))
                 } else {
                     matches!(hit, Ok(None))
                 }
         };
-        if self.tile == Tile::Cut || processing {
+        if surface {
             let center = self.target();
             let seen = [Vec3::unit_x(), Vec3::unit_y(), Vec3::unit_z()]
                 .into_iter()
@@ -664,6 +678,11 @@ impl Edit {
                 });
             if !seen || !(soil(old) || previous.is_some()) {
                 return Err(Outcome::Obstructed);
+            }
+            if let Action::Refit(from, stock) = action {
+                Refit { from, edit: self }.quote(stock, cycle, &installed)?;
+                let base = p - up;
+                return self.check_ground(terrain, installed(base), protected(base));
             }
             if processing {
                 if previous == Some(Tile::Kiln)

@@ -86,6 +86,29 @@ pub(super) fn accepts_soil(tx: &mut Transaction<'_>, id: &str, loads: i64) -> Re
         .is_none_or(|row| row.get(0)))
 }
 
+// The room checked reach and the live terrain. Reprice and check every
+// bearing again under the campaign lock, including supports across a seam.
+pub(super) fn refit(
+    tx: &mut Transaction<'_>, id: &str, op: work::Refit, s: Snapshot, held: bool,
+) -> Result<(Outcome, Bill)> {
+    let p = op.edit.pos;
+    if work::reserved(p) {
+        return Ok((Outcome::Stale, Bill::default()));
+    }
+    if op.reserved(s) {
+        return Ok((Outcome::Reserved, Bill::default()));
+    }
+    let local = nearby(tx, id, p, 2)?;
+    let cycle = orders(tx, id, p, 0)?.pop().map(|(_, c)| c);
+    match op.quote(Bill::available(s, held), cycle, |q| local.get(&q).copied()) {
+        Err(reason) => Ok((reason, Bill::default())),
+        Ok(bill) if bill.fill > 0 && !accepts_soil(tx, id, bill.fill)? => {
+            Ok((Outcome::StoreFull, Bill::default()))
+        },
+        Ok(bill) => Ok((Outcome::Refitted, bill)),
+    }
+}
+
 pub(super) fn price(
     tx: &mut Transaction<'_>,
     id: &str,
@@ -197,6 +220,7 @@ pub(super) fn record(
     outcome: Outcome,
 ) -> Result<()> {
     let recipe = match outcome {
+        Outcome::Refitted => Some("refit.v1"),
         Outcome::MadeGutters => Some("gutter.v1"),
         Outcome::PressedClay => Some("clay.v1"),
         Outcome::BentElbow => Some("elbow.v1"),
@@ -439,5 +463,42 @@ pub(super) fn store_cycle(
             &c.order.map(|o| serde_json::to_string(&o)).transpose()?,
         ],
     )?;
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires a disposable ORUN_TEST_DATABASE"]
+fn refit_bills_match_the_database_in_both_directions() -> Result<()> {
+    use Tile::*;
+    let dsn = std::env::var("ORUN_TEST_DATABASE")?;
+    assert!(dsn.parse::<postgres::Config>()?.get_dbname().is_some_and(|s| s.starts_with("wildbound_test")));
+    let mut db = postgres::Client::connect(&dsn, postgres::NoTls)?;
+    super::ensure_schema(&mut db, "room",
+        concat!(include_str!("../schema.sql"), "\n", include_str!("../retire_cues.sql")))?;
+    let mut tx = db.transaction()?;
+    // Exercise the production insert and CHECK with no fake room or inventory.
+    tx.batch_execute("CREATE TEMP TABLE orun_work (LIKE orun_work INCLUDING CONSTRAINTS) ON COMMIT DROP")?;
+    let mut n = 0;
+    for source in [Fill, Footing, Post, Beam, Lintel, Pier, Roof, Panel, Deck, Stair, Floor] {
+        let first = work::Refit::first(Vec3::zero(), source).unwrap();
+        let mut op = first;
+        loop {
+            n += 1;
+            insert(&mut tx, "refit", op.edit, n, op.delta(), Some("refit.v1"))?;
+            op.cycle();
+            if op == first { break; }
+        }
+    }
+    assert_eq!(n, 22);
+    for tile in [Stair, Pier, Post, Footing, Beam, Lintel, Roof, Bench] {
+        let mut savepoint = tx.transaction()?;
+        let bill = Bill { boards: 3, ..Bill::default() };
+        let invalid = Edit { pos: Vec3::zero(), tile };
+        let error = insert(&mut savepoint, "refit", invalid, n + 1, bill, Some("refit.v1")).unwrap_err();
+        assert_eq!(error.downcast_ref::<postgres::Error>().unwrap().code(),
+            Some(&postgres::error::SqlState::CHECK_VIOLATION));
+        savepoint.rollback()?;
+    }
+    tx.rollback()?;
     Ok(())
 }

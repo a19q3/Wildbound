@@ -9,6 +9,21 @@ use common::orun::{
     work::Bill,
 };
 
+pub(super) fn material(item: &str) -> &'static str {
+    match item {
+        "fill" => "orun-plan-soil",
+        "log" => "orun-plan-log",
+        "board" => "orun-plan-board",
+        "brick" => "orun-plan-brick",
+        "shingle" => "orun-plan-tile",
+        "cord" => "orun-plan-cord",
+        "clay" => "orun-plan-clay",
+        "gutter" => "orun-plan-gutter",
+        "sleeve" => "orun-plan-pipe",
+        _ => unreachable!("unlisted drawing material"),
+    }
+}
+
 pub(super) fn status(j: Haul) -> &'static str {
     match j.pause {
         Some(Pause::Supplies) => "orun-plan-supplies",
@@ -141,18 +156,7 @@ pub(in crate::hud) fn card(
                 .unwrap_or(0)
                 .max(0);
             short |= have < count;
-            let label = i18n.get_msg(match item {
-                "fill" => "orun-plan-soil",
-                "log" => "orun-plan-log",
-                "board" => "orun-plan-board",
-                "brick" => "orun-plan-brick",
-                "shingle" => "orun-plan-tile",
-                "cord" => "orun-plan-cord",
-                "clay" => "orun-plan-clay",
-                "gutter" => "orun-plan-gutter",
-                "sleeve" => "orun-plan-pipe",
-                _ => unreachable!("unlisted drawing material"),
-            });
+            let label = i18n.get_msg(material(item));
             format!("{label}  {have}/{count}")
         })
         .collect::<Vec<_>>();

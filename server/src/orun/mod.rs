@@ -815,6 +815,7 @@ impl Room {
             Intent::SetPlank { fitted: true } => orun::plank_rim(),
             Intent::Work(edit) | Intent::FitPart(edit) => edit.target(),
             Intent::Drawing(_) => eye,
+            Intent::Refit(op) => op.edit.target(),
             Intent::Production(req) => req.site().target(),
             Intent::Tank { .. } => eye, // The operation determines the working face.
             Intent::Crew { order, .. } => match order {
@@ -861,7 +862,8 @@ impl Room {
                 Intent::Crew { epoch, order } =>
                     r.order_denial(actor, epoch, order, terrain, position, keepers),
                 Intent::Production(req) => r.production_denial(req, terrain, position),
-                Intent::Drawing(_) if request.expected != r.state.revision => Some(Outcome::Stale),
+                Intent::Drawing(_) | Intent::Refit(_) if request.expected != r.state.revision => Some(Outcome::Stale),
+                Intent::Refit(op) => r.refit_denial(actor, op, terrain, position, keepers),
                 Intent::Drawing(op) => r.drawing_denial(op, terrain, position),
                 Intent::FitPart(e) if !r.state.joinery.drawing.is_some_and(|d| d.includes(e))
                     || r.works.get(&(e.pos.xy().wpos_to_cpos(), e.pos.z.div_euclid(4)))
@@ -918,6 +920,7 @@ impl Room {
         };
         let survey = match request.intent {
             Intent::Production(req) if denial.is_none() => r.survey_benches(req.site(), terrain),
+            Intent::Refit(op) if denial.is_none() => r.survey_benches(op.edit, terrain),
             Intent::Work(e) | Intent::FitPart(e) if denial.is_none() => r.survey_benches(e, terrain),
             _ => Default::default(),
         };

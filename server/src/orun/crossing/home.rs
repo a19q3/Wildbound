@@ -273,7 +273,16 @@ fn two_official_residents_share_a_press_without_host_powers() -> Result<()> {
     t.sync();
     t.ack(true,duplicate,Outcome::Stale,false);
     assert_eq!((t.snapshot().logs,t.snapshot().joinery.boards), (1,Some(2)));
+    let column = base + up;
+    let refit = |from,tile| Intent::Refit(orun::work::Refit { from, edit:Edit { pos:column, tile } });
+    t.stand(true,cell(122,385));
+    t.submit(true,work(column,Post),Outcome::Built);
+    t.submit(false,refit(Post,Pier),Outcome::Refitted);
+    assert_eq!((t.snapshot().bricks, t.snapshot().joinery.boards), (Some(3),Some(2)));
     f.db.execute("UPDATE wb_workshop SET timber=false WHERE campaign=$1",&[&id])?;
+    t.submit(false,refit(Pier,Post),Outcome::HostOnly);
+    assert_eq!((t.snapshot().bricks, t.snapshot().joinery.boards), (Some(3),Some(2)));
+    t.stand(true,cell(122,387));
     t.submit(true,split,Outcome::HostOnly);
     assert_eq!(t.snapshot().logs,1);
     t.stop();

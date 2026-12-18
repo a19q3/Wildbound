@@ -2,6 +2,7 @@
 //! recovered receipt must never appear to grant the yield a second time.
 pub(super) mod sight;
 pub(super) mod drawing;
+pub(super) mod refit;
 use client::orun::Feedback;
 use common::orun::Outcome;
 
@@ -45,7 +46,7 @@ fn outcome(result: Outcome, replay: bool) -> &'static str {
         Outcome::Bearing => "orun-chalk-bearing",
         Outcome::NeedFill => "orun-chalk-need",
         Outcome::NoExit => "orun-chalk-exit",
-        Outcome::Excavated | Outcome::Packed | Outcome::Founded | Outcome::Decked
+        Outcome::Refitted | Outcome::Excavated | Outcome::Packed | Outcome::Founded | Outcome::Decked
             | Outcome::Built | Outcome::Pressed | Outcome::SplitTiles | Outcome::HarvestLogs | Outcome::HarvestReeds
             | Outcome::Twisted | Outcome::Sawing | Outcome::BoardsReady | Outcome::Reclaimed
             | Outcome::MadeGutters | Outcome::PressedClay | Outcome::Charring
@@ -61,6 +62,7 @@ fn outcome(result: Outcome, replay: bool) -> &'static str {
         Outcome::PlanPinned => "orun-plan-pinned",
         Outcome::PlanLifted => "orun-plan-lifted",
         Outcome::PlanNoFrame => "orun-plan-no-frame",
+        Outcome::Refitted => "orun-refit-done",
         Outcome::PriorityChanged => "orun-order-priority",
         Outcome::ReservesChanged => "orun-order-protection",
         Outcome::Queued => "orun-order-queued",
@@ -781,6 +783,8 @@ pub(super) fn work_card(
         _ if assigned.is_some() => "orun-order-browse",
         Some(o) if o.ready > 0 && free.is_some() => "orun-order-keys",
         Some(_) => "orun-order-browse",
+        None if tile == Tile::Cut && preview.zip(site).is_some_and(|((e,_),old)|
+            common::orun::work::Refit::first(e.pos, old).is_some()) => "orun-refit-enter",
         None => "orun-chalk-keys",
     };
     let pick = i18n.get_msg(match order.filter(|o| o.can_rush() && free.is_some()) {

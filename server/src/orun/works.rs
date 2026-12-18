@@ -144,6 +144,24 @@ impl Session {
             |p| self.checks.iter().any(|c| c.covers(p))).err()
     }
 
+    pub(super) fn refit_denial(
+        &self, actor: common::uuid::Uuid, op: work::Refit, grid: &TerrainGrid,
+        feet: Vec3<f32>, keepers: &[Vec3<f32>],
+    ) -> Option<Outcome> {
+        if actor != self.host && !self.home.as_ref().and_then(|h| h.workshop(actor))
+            .is_some_and(|w| op.permits(w))
+        {
+            return Some(Outcome::HostOnly);
+        }
+        if op.reserved(self.state) { return Some(Outcome::Reserved); }
+        if let Err(reason) = op.check(
+            grid, feet, work::Bill::available(self.state, self.builder.is_some()),
+            self.work_clock(op.edit.pos), |p| self.work_tile(p),
+            |p| self.checks.iter().any(|c| c.covers(p)),
+        ) { return Some(reason); }
+        self.occupancy_denial(op.edit, grid, keepers)
+    }
+
     pub(super) fn work_denial(
         &self,
         edit: Edit,
@@ -178,6 +196,10 @@ impl Session {
         ) {
             return Some(reason);
         }
+        self.occupancy_denial(edit, grid, keepers)
+    }
+
+    fn occupancy_denial(&self, edit: Edit, grid: &TerrainGrid, keepers: &[Vec3<f32>]) -> Option<Outcome> {
         // The builder also needs an exit after its final tap. The player
         // list only covers keepers, including when placing by hand.
         for actor in keepers.iter().copied()

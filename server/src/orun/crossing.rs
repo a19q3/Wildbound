@@ -11,6 +11,7 @@ mod joinery;
 mod pottery;
 mod production;
 mod drawing;
+mod refit;
 use super::{Client, Room, district, ledger::Result};
 use common::{
     ViewDistances,

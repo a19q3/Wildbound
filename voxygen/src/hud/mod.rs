@@ -1339,6 +1339,7 @@ pub struct Hud {
     pub(crate) chalk: Option<common::orun::work::Tile>,
     pub(crate) tank_turn: Option<u8>,
     pub(crate) drawing: Option<client::orun::drawing::Tool>,
+    pub(crate) refit: Option<client::orun::refit::Draft>,
     pub(crate) chalk_target: Option<common::orun::work::Edit>,
     pub(crate) hammer: sounding::Hammer,
     pub(crate) sill_hit: Option<vek::Vec3<i32>>,
@@ -1461,6 +1462,7 @@ impl Hud {
             chalk: None,
             tank_turn: None,
             drawing: None,
+            refit: None,
             chalk_target: None,
             hammer: Default::default(),
             sill_hit: None,
@@ -1734,6 +1736,9 @@ impl Hud {
                         .map(|key| key.display_string()).unwrap_or_default();
                     if let Some(card) = client.voyage_chalk() {
                         orun::voyage_card(ui_widgets, &self.ids, &self.fonts, i18n, card, binding);
+                    } else if let Some(draft) = self.refit {
+                        orun::refit::card(ui_widgets, &self.ids, &self.fonts, i18n, client,
+                            draft, stock, binding);
                     } else if let Some(drawing) = &self.drawing {
                         orun::drawing::card(ui_widgets, &self.ids, &self.fonts, i18n, client,
                             &drawing.view, stock, binding);
@@ -1746,7 +1751,7 @@ impl Hud {
                             client.orun_workshop,
                             client.dewgullet().is_some_and(|d| d.cistern.is_some()),
                             self.chalk_target.and_then(|e| client.work_cycle(e)),
-                            self.chalk_target.map(|e| client.sample_work(e.pos)),
+                            self.chalk_target.and_then(|e| client.installed_work(e.pos)),
                             client.orun_is_host.then(|| common::orun::work::Bill::available(stock, client.orun_builder.is_some())),
                             client.crew_control(tile, self.chalk_target).0,
                             client.orun_feedback(), binding);

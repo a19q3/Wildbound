@@ -90,6 +90,13 @@ if(nursery){
   document.querySelector('header small').textContent='ORUN  /  A · F  ·  NURSERY'
   document.querySelector('footer').textContent='PostgreSQL records supply the hatching and delivery poses. Voxygen replays them under fixed lighting without players, HUD or plant sprites.'
 }
+const refit=document.documentElement.dataset.field==='refit'
+if(refit){
+  document.title='Wildbound · Refit in place'
+  document.querySelector('h1').textContent='Refit in place'
+  document.querySelector('header small').textContent='ORUN  /  WORKSHOP  ·  JOINERY'
+  document.querySelector('footer').textContent='Voxygen replays a two-client workshop test, including a rejected change. The camera stays fixed across both terrain chunks.'
+}
 const span=document.documentElement.dataset.field==='span'
 if(span){
   document.title='Wildbound · Over the cut'
@@ -155,6 +162,10 @@ const views=voyage?[
   ['Shellscript',null,'14-shell','','West blue post','On the first flood, put the chalk away and interact beside the violet marks. Shellscript dips its brush feet and sets off.'],
   ['Ink trail',null,'15-ink','','High-water line','Three strokes cross the open water in eight seconds. The banks carry quarter-metre marks. Go round the south loop or have a friend wait on the other bank.'],
   ['East pull',null,'16-reading','','East blue post','Read the line together or alone. Use the eastern pull to open the nursery sluice on this and later floods. The temporary tread leaves the ink lane clear.']
+]:refit?[
+  ['Carry the beam','01-timber','02-brick','Wooden post','Brick pier','The beam reaches across the chunk boundary. Pulling out the post would leave the beam unsupported. Exchange it for a brick pier in one operation and recover one board.'],
+  ['Find the load','02-brick','05-bearing','Brick on a footing','Refit refused','The red footing cannot change to packed earth while the amber pier rests on it. The failed attempt changes neither the structure nor the shared stock.'],
+  ['Reuse a board','03-floor','04-tread','Upper floor','Stair tread','After a restart the keeper returns the post to timber, using the last board. The far floor changes into a tread on a footing using just the board already in place.']
 ]:span?[
   ['Missed footing','01-gap','02-clear','Spacing 2','Spacing 3','A footing lands in the excavation. Set a post on the near bank, lift the plan and move the supports one cell farther apart. The same five-cell span now needs four soil instead of six.'],
   ['Near bank','02-clear','03-base','Reused post','First footing','After the restart the post is still there. Wedgeknuckle takes two soil to the first footing. Purple straps mark the paid load.'],

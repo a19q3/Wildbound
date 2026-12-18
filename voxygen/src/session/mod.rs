@@ -696,8 +696,13 @@ impl PlayState for SessionState {
             if client.orun.is_none() { self.hud.chalk = None; }
             if self.hud.chalk.is_none() || client.voyage_chalk().is_some() {
                 self.hud.drawing = None;
+                self.hud.refit = None;
             }
-            if let Some(tool) = self.hud.drawing.as_mut() {
+            if let Some(draft) = self.hud.refit {
+                let lines = client::orun::refit::marks(draft.op, client.refit_preview(draft),
+                    |p| client.installed_work(p));
+                self.scene.set_drawing(Some(&lines));
+            } else if let Some(tool) = self.hud.drawing.as_mut() {
                 tool.update(&client, terrain_target.map(|t| (t.position_int(), t.kind.0)));
                 self.scene.set_drawing(Some(&tool.view.marks));
             } else if self.hud.chalk.is_some() && let Some(card) = client.voyage_chalk() {
@@ -776,7 +781,7 @@ impl PlayState for SessionState {
             self.inputs.break_block_pos = if self.hud.chalk.is_some() {
                 if let Some(card) = self.client.borrow().voyage_chalk() {
                     self.scene.set_work_target(card.target);
-                } else if self.hud.drawing.is_some() {
+                } else if self.hud.drawing.is_some() || self.hud.refit.is_some() {
                     self.scene.set_work_target(None);
                 } else if let Some(turn) = self.hud.tank_turn {
                     let client = self.client.borrow();
@@ -849,6 +854,7 @@ impl PlayState for SessionState {
                             GameInput::Chalk if state && controlling_char
                                 && self.client.borrow().orun.is_some() => {
                                 self.hud.tank_turn = None;
+                                self.hud.refit = None;
                                 let sketch = self.hud.drawing.is_none()
                                     && self.inputs_state.contains(&GameInput::Sneak)
                                     && self.client.borrow().voyage_chalk().is_none();
@@ -866,6 +872,21 @@ impl PlayState for SessionState {
                                             self.client.borrow_mut().apply_voyage_chalk();
                                         } else if input == GameInput::Roll {
                                             self.client.borrow_mut().cycle_voyage_span();
+                                        }
+                                    },
+                                    _ if let Some(draft) = self.hud.refit => {
+                                        match input {
+                                            GameInput::Roll => {
+                                                let mut changed = draft;
+                                                changed.op.cycle();
+                                                self.hud.refit = Some(changed);
+                                            },
+                                            GameInput::Secondary => self.hud.refit = None,
+                                            GameInput::Primary if self.client.borrow_mut().confirm_refit(draft) => {
+                                                self.hud.chalk = Some(draft.op.edit.tile);
+                                                self.hud.refit = None;
+                                            },
+                                            _ => {},
                                         }
                                     },
                                     _ if let Some(tool) = self.hud.drawing.as_mut() => {
@@ -894,6 +915,12 @@ impl PlayState for SessionState {
                                     GameInput::Interact | GameInput::Primary if let Some(turn) = self.hud.tank_turn => {
                                         let plan = chalk_edit(tile).map(|e|common::orun::tank::Plan::new(e.pos,turn));
                                         self.client.borrow_mut().tank_action(plan,input==GameInput::Interact);
+                                    },
+                                    GameInput::Roll if self.inputs_state.contains(&GameInput::Sneak)
+                                        && let Some(draft) = terrain_target.and_then(|hit|
+                                            self.client.borrow().pick_refit(hit.position_int())) =>
+                                    {
+                                        self.hud.refit = Some(draft);
                                     },
                                     GameInput::Roll => {
                                         let mut client = self.client.borrow_mut();

@@ -104,7 +104,7 @@ Start at the pump and walk northeast to the orchard. The host can work on open g
 | Z or right shoulder + north face button | Take out or put away the chalk |
 | Hold Sneak and press Chalk (Shift + Z) | Open the [shared workshop drawing](#shared-workshop-drawing) |
 | Right mouse or left trigger | Cycle through dig, fill, footing, deck, cistern and clay press, then coppice, reed bed and chopping block. Bricks open masonry, reeds open rope making, boards open framing and cord plus boards open sheltered joinery and gutters. Kiln follows the woodworking tools. Making charcoal adds sealed pipes. Mining a green seam at Spring Cut adds the copper tool. |
-| Middle mouse or the roll binding | Sample a material, rotate the cistern or [rush the next pair](#workshop-orders). Sneak at a station to set a hand reserve. |
+| Middle mouse or the roll binding | Sample a material, rotate the cistern or [rush the next pair](#workshop-orders). Sneak at a station to set a hand reserve. Hold Sneak and use Roll on an installed structural part to [refit it](#replace-a-part-in-place). |
 | Left mouse or right trigger | Attempt the displayed operation by hand |
 | Interact (E) | Operate the work site or issue a crew order |
 
@@ -145,6 +145,23 @@ Keep the orchard tree standing. Start with four loads of soil and an open patch 
 **Reach a second floor.** Aim the stair tool at the side of a footing or deck. Each side click on a tread extends the staircase one cell outward and one up. Place a floor beside the top step or a post, or directly above a post. Each tread and floor costs one board. Extend the landing with more posts. Dismantle from the free end to keep the load supported.
 
 The [recipes](../common/src/orun/work/recipes.ron) set the rates and yields. The ledger exposes signed quantities in `orun_work_line` and retains the original four delta columns. `./wildbound/play work` exercises the full bill, a mid-cut roof removal, a restart, replay and a two-resident handoff on native network streams. `./wildbound/play walk` includes a walk up and back across a chunk boundary with ordinary movement input.
+
+### Replace a part in place
+
+With chalk open, point at the installed part and hold **Sneak** while pressing **Roll** (middle mouse). The outline stays on the selected cell as you look around. **Roll** cycles through the other parts in that group. A positive quantity goes back into shared stock. A negative quantity comes out of stock. Parentheses show what is available now.
+
+| Group | Options | Try it |
+| --- | --- | --- |
+| Ground | Packed earth, footing | Strengthen a packed block for one extra soil. A press still needs a full footing. |
+| Frame | Timber post, brick pier, timber beam, brick lintel | Replace a post on a footing with a brick pier. Spend one brick and recover a board while the adjacent beam continues to carry the floor. |
+| Walking surface | Log deck, board floor, stair tread | Put a footing below the far end of a supported floor. Turn that floor into a tread using its own board, even with no boards left in store. |
+| Cover | Reed panel, tile roof | At a brick pier exchange a board and cord for a roof tile or reverse the change. Replace projecting eaves first if the change would leave one unsupported. |
+
+**Primary** confirms the displayed exchange. **Secondary** goes back without changing anything. If another edit commits while you are comparing options, select the part again. A red outline means the proposed exchange cannot go through. Amber marks the first neighbouring part that would lose support. Check the supports, available materials and reserved work. Keep people and companions clear of the part.
+
+Each exchange occupies the original solid cell for the entire operation. The room checks the working face, connected parts, exits, active jobs, stock and both material permissions. A one-use crew placement grant does not permit refitting. Machines, open channels, pipes and valves keep their separate controls. An installed part on a pinned plan can be changed without rewriting the saved drawing. A part committed to a live assembly remains reserved.
+
+Run `./wildbound/play refit` with a disposable `ORUN_TEST_DATABASE` and a Vulkan display. Open `target/orun-evidence/orun/refit/index.html` to compare the two-client crossing before and after both exchanges. The test restarts the server between the two changes and resends the original command. A duplicate returns the original receipt. The work ledger stores the new part and signed difference under `refit.v1`, including an empty bill for a reused board.
 
 ## Shared workshop drawing
 
@@ -238,7 +255,7 @@ Run `./wildbound/play freight` with a disposable `ORUN_TEST_DATABASE` to exercis
 
 ## Extend a timber span
 
-A post carries a floor one cell to the side. A beam between the two lets you reach one cell farther. Use the chalk after splitting your first boards. Select **Beam** after **Post** and aim at a post's side or top. Primary fits the beam for two boards. A second beam needs its own post. Floors can sit on a beam or alongside it. A roof panel can sit above the beam or project one cell beyond it.
+A timber post or brick pier carries a floor one cell to the side. A beam between the two lets you reach one cell farther. Use the chalk after splitting your first boards. Select **Beam** after **Post** and aim at the side or top of either column. Primary fits the beam for two boards. A second beam needs a column of its own. Floors can sit on a beam or alongside it. A roof panel can sit above the beam or project one cell beyond it.
 
 For a direct delivery, try this small bay near the orchard.
 
@@ -336,7 +353,7 @@ The first two runs keep the crossing loaded. The first resolves every carrier ti
 
 The Spring Cut silt ridge loads from the room joint. Builds `2d40154dbd` through `29fc6958cf` included the ridge overlay code in the terrain digest. Protocol 25 clients and servers on current main read both version 6 save identifiers, including pending actions. A restored room keeps its recorded identifier for existing voyages. Peers still compare the exact advertised package and protocol on login.
 
-Room protocol 52 carries a cut copy in a Pelagos manifest. Protocol 51 added adjustable spans to the existing drawing slot. Protocol 50 carries the assigned structural parts and any kit in transit. Older footing and freight jobs start without a drawing assignment. Protocol 49 introduced shared drawings and individual installations. Earlier version 6 homes start with an empty drawing slot. Protocol 48 introduced one-batch priority, queue times and shared hand reserves. Existing orders resume at normal priority with their paid work intact. All reserves start off. Protocol 47 introduced timber beams and direct installation jobs. Protocol 46 introduced delivery jobs and handoffs. Protocol 45 introduced workshop orders and rack contents. Existing manual batches keep their clocks and have no order. Protocol 44 introduced copper stocks and valve states. Use matching client and server builds. The copper survey colours six existing rock cells. It preserves the version 6 campaign identity, pending actions and the recorded origins of existing voyages. Older galleries start with no copper extracted. An open cell must be backfilled before its first ore extraction.
+Room protocol 53 adds a revision-bound structural refit and its own receipt. Protocol 52 introduced a cut copy in a Pelagos manifest. Protocol 51 added adjustable spans to the existing drawing slot. Protocol 50 carries the assigned structural parts and any kit in transit. Older footing and freight jobs start without a drawing assignment. Protocol 49 introduced shared drawings and individual installations. Earlier version 6 homes start with an empty drawing slot. Protocol 48 introduced one-batch priority, queue times and shared hand reserves. Existing orders resume at normal priority with their paid work intact. All reserves start off. Protocol 47 introduced timber beams and direct installation jobs. Protocol 46 introduced delivery jobs and handoffs. Protocol 45 introduced workshop orders and rack contents. Existing manual batches keep their clocks and have no order. Protocol 44 introduced copper stocks and valve states. Use matching client and server builds. The copper survey colours six existing rock cells. It preserves the version 6 campaign identity, pending actions and the recorded origins of existing voyages. Older galleries start with no copper extracted. An open cell must be backfilled before its first ore extraction.
 
 Room protocol 50 retains the verification plan introduced in version 13. The server sends it on entry and after ledger recovery. For the version 6 map it covers 59 sets of cells in 19 chunks and takes 9,082 bytes before transport compression. Each settlement snapshot selects the expected SHA-256 digest for each set. These chunks use lossless terrain encoding so the client can check paint as well as collision. All changes still arrive through native block or chunk messages.
 
