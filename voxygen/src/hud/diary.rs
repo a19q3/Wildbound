@@ -227,6 +227,7 @@ pub struct DiaryShow {
     pub section: DiarySection,
     pub selected: client::orun::field::Page,
     pub entry: usize,
+    pub expedition: bool,
 }
 
 impl Default for DiaryShow {
@@ -236,6 +237,7 @@ impl Default for DiaryShow {
             section: DiarySection::SkillTrees,
             selected: client::orun::field::Page::Pleatwing,
             entry: 0,
+            expedition: false,
         }
     }
 }
@@ -318,6 +320,7 @@ pub enum Event {
     UnlockSkill(Skill),
     ChangeSection(DiarySection),
     Inspect(client::orun::field::Page, usize),
+    Expedition,
     Track(Option<client::orun::field::Page>),
     SelectExpBar(Option<SkillGroupKind>),
 }

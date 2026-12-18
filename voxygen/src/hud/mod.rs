@@ -1492,7 +1492,8 @@ impl Hud {
             self.voxel_minimap.maintain(client, &mut self.ui);
         }
         let scale = self.ui.scale();
-        let field_look = if self.show.diary && self.show.diary_fields.section == diary::DiarySection::Field {
+        let field_look = if self.show.diary && self.show.diary_fields.section == diary::DiarySection::Field
+            && !self.show.diary_fields.expedition {
             let page = self.show.diary_fields.selected;
             Some(*self.field_looks[page as usize].get_or_insert_with(|| {
                 let portrait = crate::scene::field_portrait(page);
@@ -4243,7 +4244,9 @@ impl Hud {
                             self.show.open_skill_tree(tree_sel)
                         },
                         diary::Event::UnlockSkill(skill) => events.push(Event::UnlockSkill(skill)),
+                        diary::Event::Expedition => self.show.diary_fields.expedition = true,
                         diary::Event::Inspect(page, index) => {
+                            self.show.diary_fields.expedition = false;
                             self.show.diary_fields.selected = page;
                             self.show.diary_fields.entry = index;
                         },

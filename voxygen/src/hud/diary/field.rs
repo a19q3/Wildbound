@@ -8,7 +8,9 @@ use conrod_core::{
 use i18n::Localization;
 use vek::Vec3;
 
-pub(super) const WIDGETS: usize = 54;
+mod expedition;
+
+pub(super) const WIDGETS: usize = 104;
 const INK: Color = Color::Rgba(0.11, 0.19, 0.19, 1.);
 const JADE: Color = Color::Rgba(0.06, 0.34, 0.30, 1.);
 const RUST: Color = Color::Rgba(0.57, 0.23, 0.11, 1.);
@@ -67,6 +69,12 @@ pub(super) fn draw(ui: &mut UiCell<'_>, root: Id, ids: &[Id], diary: Diary<'_>) 
         portrait: diary.field_look,
         font: diary.fonts.cyri.conrod_id,
         notes: diary.client.field_notes(),
+        expedition: diary.show.diary_fields.expedition.then(|| expedition::Log {
+            chart: diary.client.expedition_chart(),
+            now: diary.client.orun_pulse().map_or(0, |p| p.ms),
+            location: diary.client.position(),
+            source: diary.client.reed_stamp(),
+        }),
         delta: diary.client.field_bearing(current),
         current,
         entry: diary.show.diary_fields.entry,
@@ -80,6 +88,7 @@ struct Sheet<'a> {
     portrait: Option<conrod_core::image::Id>,
     font: conrod_core::text::font::Id,
     notes: &'a [client::orun::field::Note],
+    expedition: Option<expedition::Log<'a>>,
     delta: Option<Vec3<f32>>,
     current: Page,
     entry: usize,
@@ -91,6 +100,7 @@ impl Sheet<'_> {
         let Self {
             lang,
             portrait,
+            ref expedition,
             font,
             notes,
             delta,
@@ -148,14 +158,22 @@ impl Sheet<'_> {
                 ui,
                 id(),
                 48.,
-                109. + 54. * i as f64,
+                105. + 53. * i as f64,
                 394.,
                 &row,
-                p == current,
+                expedition.is_none() && p == current,
                 checked,
             ) {
                 out = Some(Event::Inspect(p, 0));
             }
+        }
+        let title = lang.get_msg("orun-log-book");
+        if button(ui, id(), 48., 744., 394., &title, expedition.is_some(), true) {
+            out = Some(Event::Expedition);
+        }
+        if let Some(log) = expedition {
+            log.paint(ui, root, &ids[40..], lang, font, found);
+            return out;
         }
         let label = lang.get_msg(if pinned {
             "orun-field-unpin"

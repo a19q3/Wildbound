@@ -10,7 +10,7 @@ use common_net::msg::orun::{
     pump,
     spring::{self, Find, Glass},
     terrace::{Spot, Tend},
-    voyage::Port,
+    voyage::{Chart, Port},
     wild, wing,
 };
 use serde::{Deserialize, Serialize};
@@ -287,6 +287,9 @@ impl Journal {
 }
 
 impl Client {
+    /// Shared chart entries come from the room, never the personal note cache.
+    pub fn expedition_chart(&self) -> &Chart { &self.orun_chart }
+
     pub fn field_notes(&self) -> &[Note] {
         self.orun_journal
             .as_ref()

@@ -10,6 +10,7 @@ A publication check samples the inside of each channel cell and the faces on eit
 
 Open the diary with **P**. In Orun the map tab opens first. Choose one of twelve species. **Track this species** adds a compass bearing and horizontal distance to the HUD when you close the diary. Open it again to change targets or stop tracking. Skill shortcuts still open their own trees.
 
+- Select **Pelagos / Voyage log** below the species to see the crew's shared route, high-water gap, fitted deck and old intake. On the delta the white square follows you within the chart. The lower half links the first reed screen to its case and the latest valve setting to its keeper and outcome. The contact number and time use the active campaign clock. Select any species to return to your personal notes.
 - For a first outing, track Pleatwing. The bearing picks the sun cup when both rows are wet and the violet when water is scarce. Choose either flower freely. Once a courier carries pollen, the marker returns to the south bell.
 - At the Night Garden, Sighstep advances one stop per hollow note. Palesleeve leads from the lens to the sighting ring and then to the bank. Moonseam starts on the shore. Follow its ridge at night.
 - Pitch a work flag to move the Wedgeknuckle marker to the pile. Thimbleroot follows the next planting hole. The Spring Cut helpers share the work face. Bring a keeper with permission for the action you want to try.

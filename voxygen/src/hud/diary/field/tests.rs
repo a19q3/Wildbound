@@ -30,7 +30,48 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
             .collect();
         let mut map = conrod_core::image::Map::new();
         let art = map.insert(());
-        for current in PAGES {
+        use common_net::msg::orun::voyage::{
+            self, Branch, Chart, Passage, Port, Site, Sounding, Walk, Yield,
+        };
+        for (i, current) in PAGES.into_iter().chain([Page::Pleatwing; 5]).enumerate() {
+            let mode = i.saturating_sub(PAGES.len() - 1);
+            let encounter = [1, 1, 3, 4, 4, 5][mode];
+            let mut chart = Chart::default();
+            if mode >= 2 {
+                let case = common::uuid::Uuid::new_v4();
+                chart.first_landing = Some(1);
+                chart.port = Port::Pelagos;
+                chart.passage = Some(Passage {
+                    id: case,
+                    encounter,
+                    opens: 0,
+                    flooded: encounter == 4,
+                    deck: None,
+                    crew: vec![],
+                    packages: [[0; 32], voyage::package()],
+                });
+                chart.sounding = (mode >= 3).then_some(Sounding {
+                    voyage: case,
+                    encounter: 3,
+                    active_ms: 3_077_015,
+                    keeper: "b8de736e-545b-4501-9471-ee7e8a9aac12".parse().unwrap(),
+                    branch: if mode == 5 {
+                        Branch::Draw
+                    } else {
+                        Branch::Fish
+                    },
+                    result: if mode == 5 {
+                        Yield::Stored
+                    } else {
+                        Yield::Shoal
+                    },
+                });
+                chart.latch_until = Some(5000);
+                if mode == 4 {
+                    chart.site = Site::Installed;
+                    assert_eq!(chart.walk(), Walk::Bridged);
+                }
+            }
             let portrait = crate::scene::field_portrait(current);
             let mut ink = 0;
             for (x, y, c) in portrait.enumerate_pixels() {
@@ -49,6 +90,12 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
                 font,
                 current,
                 notes: &notes,
+                expedition: (mode > 0).then(|| expedition::Log {
+                    chart: &chart,
+                    now: 123,
+                    location: Some(voyage::delta(9, 8)),
+                    source: (mode >= 2).then(|| "P1 · 102s · #9acc08a2".to_owned()),
+                }),
                 delta: Some(Vec3::new(15., -14., 0.)),
                 entry: 0,
                 pinned: false,
@@ -123,7 +170,14 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
                     .save(std::path::Path::new(&dir).join(format!("{}.png", current.number())))
                     .unwrap();
             }
-            if current == Page::Pleatwing {
+            if mode > 0 {
+                if let Some(dir) = std::env::var_os("ORUN_FIELD_DIR") {
+                    image
+                        .save(std::path::Path::new(&dir).join(format!("log-{mode}-{locale}.png")))
+                        .unwrap();
+                }
+            }
+            if current == Page::Pleatwing && mode == 0 {
                 if let Some(dir) = std::env::var_os("ORUN_FIELD_DIR") {
                     std::fs::create_dir_all(&dir).unwrap();
                     image
@@ -147,6 +201,7 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
                     click(950., 734.),
                     Some(Event::Inspect(Page::Pleatwing, 1))
                 ));
+                assert!(matches!(click(224., 762.), Some(Event::Expedition)));
                 assert!(matches!(
                     click(224., 126.),
                     Some(Event::Inspect(Page::Dewgullet, 0))
