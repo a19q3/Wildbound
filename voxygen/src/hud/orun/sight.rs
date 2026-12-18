@@ -46,7 +46,7 @@ fn quad(shapes: &mut Shapes, x: f64, y: f64, w: f64, h: f64) {
 }
 
 // The roof stays on its old course. Once registered, the coast sits
-// three teeth east of its engraving and the lid rises on each third beat.
+// east of its engraving. The lid rises on each third beat.
 fn engraving(p: Pulse, dx: f32, motion: bool, [x, y]: Point) -> [Shapes; 5] {
     let [mut sea, mut brass, mut ink, mut light, mut eye] = std::array::from_fn(|_| Vec::new());
     let shift = if p.sight.is_some() {
@@ -56,7 +56,7 @@ fn engraving(p: Pulse, dx: f32, motion: bool, [x, y]: Point) -> [Shapes; 5] {
     };
     let roof = x - 96. - shift;
     let old = x + 44.;
-    let coast = old + if p.sight.is_some() { 42. } else { -shift };
+    let coast = old + if p.sight.is_some() { f64::from(pump::survey::marks(p.ms)) * 0.014 } else { -shift };
     let phase = (p.ms % (3 * BEAT_MS)) as f64 / BEAT_MS as f64;
     let open = if !p.answered() {
         0.
@@ -227,7 +227,9 @@ fn plate(
     for (id, line, top, size, colour) in [
         (ids.sight_title, lang.get_msg(title), 8., 16, ink),
         (ids.sight_action, prompt, 91., 15, copper),
-        (ids.sight_note, lang.get_msg(detail), 116., 13, ink),
+        (ids.sight_note, lang.get_msg_ctx(detail, &i18n::fluent_args! {
+            "teeth" => format!("{:.1}", f64::from(pump::survey::marks(p.ms)) / 1000.)
+        }), 116., 13, ink),
     ] {
         Text::new(&line)
             .font_id(font)

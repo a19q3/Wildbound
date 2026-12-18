@@ -922,6 +922,7 @@ impl Ledger {
                 "draw",
             )?;
         }
+        let mut wake = self.pump.survey.wake;
         if matches!(action, Action::Depart | Action::Return) {
             log_leg(
                 &mut tx,
@@ -934,6 +935,7 @@ impl Ledger {
                 chart.site,
             )?;
             if action == Action::Return {
+                wake = super::pump::wake(&mut tx, id)?;
                 chart.screen = first_screen(&mut tx, id)?;
                 chart.site = Site::Empty;
                 chart.passage = None;
@@ -961,6 +963,7 @@ impl Ledger {
         self.pump.colony = super::ecology::view(colony);
         self.pump.joint = super::wash::view(sill);
         self.pump.ms = now;
+        self.pump.survey.wake = wake;
         self.active_at = self.active_at.map(|at| at.max(sent));
         self.chart = chart.clone();
         self.dew = dew;

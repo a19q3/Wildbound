@@ -459,6 +459,14 @@ impl Ledger {
             "suspended" => Phase::Suspended,
             _ => return Err("invalid Orun room state".into()),
         };
+        // Irrigation can be the last observation even without an operator at
+        // the pump. Commit the rise on the same beat as its first reading.
+        let irrigated: bool = row.get(3);
+        let mut survey = self.pump.survey;
+        if irrigated && !self.pump.irrigated && self.pump.sight.is_some() && self.pump.notes > 0 {
+            tx.execute("UPDATE orun_rooms SET answer_ms=$2 WHERE campaign=$1", &[&self.id, &ms])?;
+            survey.answer_ms = Some(ms);
+        }
         if !host_online && self.active_at.is_some() {
             dew::away::begin(&mut tx, &self.id)?;
         }
@@ -469,7 +477,8 @@ impl Ledger {
         tx.commit()?;
         self.director = director;
         self.pump.watch = director.watch;
-        self.pump.irrigated = row.get(3);
+        self.pump.irrigated = irrigated;
+        self.pump.survey = survey;
         if let Some(dew) = away { self.dew = dew; }
         self.sill = sill;
         self.pump.joint = wash::view(sill);

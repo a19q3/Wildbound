@@ -34,6 +34,9 @@ ALTER TABLE orun_rooms
     ADD COLUMN IF NOT EXISTS dew text,
     ADD COLUMN IF NOT EXISTS carrier_manifest bytea,
     ADD COLUMN IF NOT EXISTS pulse_ms bigint NOT NULL DEFAULT 0,
+    -- A pre-survey sighting keeps its edit revision and an unknown date.
+    ADD COLUMN IF NOT EXISTS sight_ms bigint CHECK (sight_ms >= 0),
+    ADD COLUMN IF NOT EXISTS answer_ms bigint CHECK (answer_ms >= 0),
     ADD COLUMN IF NOT EXISTS pump_since bigint NOT NULL DEFAULT 0,
     ADD COLUMN IF NOT EXISTS pump_stage text NOT NULL DEFAULT 'running',
     ADD COLUMN IF NOT EXISTS pump_notes integer NOT NULL DEFAULT 0,

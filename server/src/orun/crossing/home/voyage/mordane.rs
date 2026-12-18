@@ -90,7 +90,10 @@ fn the_vent_survives_a_missed_packet_and_a_new_publisher() -> Result<()> {
     db.interrupt_settlement = true;
     assert!(op(&mut db, &mut s, &[b], b, packet, Return).is_err());
     assert_eq!(db.chart.tools, Tools::default());
+    assert!(db.pump.survey.wake.is_none());
     assert!(op(&mut db, &mut s, &[b], b, packet, Return)?);
+    assert_eq!(db.pump.survey.wake.unwrap().from, Port::Mordane);
+    assert!(db.pump.can_fit_vane());
     assert_eq!(db.chart.tools, Tools {
         timing: true,
         collar: false

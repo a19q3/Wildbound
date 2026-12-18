@@ -93,10 +93,12 @@ fn photograph_answer() {
     let focus = common_net::msg::orun::pump::ring();
     let eye = Vec3::new(0.,0.,1.68);
     let look = coast::anchor() + Vec3::unit_z()*182. - focus;
-    let views = ["01-sleep", "02-hear", "03-answer"].map(|name| (name,0,false,eye,look,None));
-    let heard = Pulse {irrigated:true,notes:1,sight:Some(1),..Default::default()};
+    use common_net::msg::orun::pump::survey::{Survey, WATCH};
+    let views = ["01-sleep", "02-hear", "03-answer", "13-east", "14-west"].map(|name| (name,0,false,eye,look,None));
+    let heard = Pulse { irrigated:true, notes:1, sight:Some(1),
+        survey: Survey { answer_ms:Some(0), ..Default::default() }, ..Default::default() };
     study(Path::new(&dir),focus.xy().as_::<i32>().wpos_to_cpos(),focus,&views,
-        Subjects {distant:&[heard,Pulse {ms:1400,..heard},Pulse {ms:3300,..heard}],..Default::default()});
+        Subjects {distant:&[heard,Pulse {ms:1400,..heard},Pulse {ms:2700,..heard},Pulse {ms:WATCH,..heard},Pulse {ms:3*WATCH,..heard}],..Default::default()});
 }
 
 #[test]

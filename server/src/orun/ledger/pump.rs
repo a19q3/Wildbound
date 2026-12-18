@@ -1,7 +1,25 @@
 //! The room observes the two valve gestures. The client supplies no times.
 use super::{Ledger, Result, Snapshot, Uuid, record_edit, snapshot};
 use common_net::msg::orun::pump::{BEAT_MS, Control, Operate, Plate, Pulse, Stage, Stage::*};
+use common_net::msg::orun::{pump::survey::{Survey, Wake}, voyage::Port};
 use std::time::Instant;
+
+// A committed return survives losing the manifest, including on homes
+// created before the journal had a compass. Check the last leg only.
+pub(super) fn wake(tx: &mut postgres::Transaction<'_>, id: &str) -> Result<Option<Wake>> {
+    tx.query_opt(
+        "SELECT origin,encounter,active_ms,revision FROM orun_passages
+         WHERE campaign=$1 AND destination='orun' ORDER BY revision DESC LIMIT 1",
+        &[&id],
+    )?.map(|leg| {
+        let from = match leg.get::<_, &str>(0) {
+            "pelagos" => Port::Pelagos,
+            "mordane" => Port::Mordane,
+            _ => return Err("unknown return coast".into()),
+        };
+        Ok(Wake { from, encounter: leg.get(1), ms: leg.get(2), revision: leg.get(3) })
+    }).transpose()
+}
 
 const STAGES: [(&str, Stage); 7] = [
     ("running", Running),
@@ -16,9 +34,10 @@ const STAGES: [(&str, Stage); 7] = [
 pub(super) fn load(tx: &mut postgres::Transaction<'_>, id: &str) -> Result<Pulse> {
     let row = tx.query_one(
         "SELECT pulse_ms,pump_since,pump_stage,pump_notes,tank_full,tank_braced,
-         (SELECT revision FROM orun_edits WHERE campaign=$1 AND resource='orun.g.sight'),
-         EXISTS(SELECT FROM orun_jug WHERE campaign=$1 AND (completed OR watered=2))
-         FROM orun_rooms WHERE campaign=$1",
+         e.revision, EXISTS(SELECT FROM orun_jug WHERE campaign=$1 AND (completed OR watered=2)),
+         e.actor, sight_ms, answer_ms
+         FROM orun_rooms r LEFT JOIN orun_edits e ON r.campaign=e.campaign AND e.resource='orun.g.sight'
+         WHERE r.campaign=$1",
         &[&id],
     )?;
     let name = row.get::<_, &str>(2);
@@ -38,8 +57,17 @@ pub(super) fn load(tx: &mut postgres::Transaction<'_>, id: &str) -> Result<Pulse
         watch: Default::default(),
         sight: row.get(6),
         irrigated: row.get(7),
+        survey: Survey {
+            observer: row.get::<_, Option<&str>>(8).map(str::parse).transpose()?,
+            sight_ms: row.get(9),
+            answer_ms: row.get(10),
+            wake: wake(tx, id)?,
+        },
     };
-    if pulse.since < 0 || pulse.ms < pulse.since || pulse.notes < 0 {
+    if pulse.since < 0 || pulse.ms < pulse.since || pulse.notes < 0
+        || pulse.survey.sight_ms.is_some_and(|t| pulse.sight.is_none() || t > pulse.ms)
+        || pulse.survey.answer_ms.is_some_and(|t| !pulse.answered() || t > pulse.ms)
+        || pulse.survey.wake.is_some_and(|w| !(0..=pulse.ms).contains(&w.ms)) {
         return Err("invalid pump reading".into());
     }
     Ok(pulse)
@@ -144,6 +172,11 @@ impl Ledger {
         )?;
         if request.control == Control::Sight {
             next.sight = Some(revision);
+            next.survey.observer = Some(host);
+            next.survey.sight_ms = Some(next.ms);
+        }
+        if next.answered() && !self.pump.answered() {
+            next.survey.answer_ms = Some(next.ms);
         }
         if next.plate != self.pump.plate {
             let k = world::orun_plate::key();
@@ -155,9 +188,9 @@ impl Ledger {
         }
         tx.execute(
             "UPDATE orun_rooms SET pulse_ms=$2,pump_since=$5,pump_stage=$3,pump_notes=$4,
-             tank_full=$6,tank_braced=$7,habitat=$8,spring_sill=$9
+             tank_full=$6,tank_braced=$7,habitat=$8,spring_sill=$9,sight_ms=$10,answer_ms=$11
              WHERE campaign=$1",
-            &[id, &next.ms, &stage, &next.notes, &next.since, &next.plate.full, &next.plate.braced, &serde_json::to_string(&colony)?, &serde_json::to_string(&sill)?],
+            &[id, &next.ms, &stage, &next.notes, &next.since, &next.plate.full, &next.plate.braced, &serde_json::to_string(&colony)?, &serde_json::to_string(&sill)?, &next.survey.sight_ms, &next.survey.answer_ms],
         )?;
         let mut carrier = None;
         if next.plate.tilted() != self.pump.plate.tilted() {
@@ -246,6 +279,10 @@ mod tests {
             if !climb_first { s = sight(&mut db, s, t + Duration::from_secs(4))?; }
             assert!(db.pump.answered());
             let mark = db.pump.sight;
+            let survey = db.pump.survey;
+            assert_eq!(survey.observer, Some(host));
+            assert_eq!(survey.sight_ms, Some(if climb_first { 0 } else { 4000 }));
+            assert_eq!(survey.answer_ms, Some(if climb_first { 3000 } else { 4000 }));
             // Write the same dry state used by a new round without waiting for dusk.
             let mut tx = db.db.transaction()?;
             super::super::save_jug(&mut tx, &db.id, s.revision, Jug::default())?;
@@ -255,6 +292,8 @@ mod tests {
             let (db, s) = Ledger::open(&dsn, &profile, host)?;
             assert_eq!(s.jug.watered, 0);
             assert_eq!(db.pump.sight, mark);
+            assert_eq!(db.pump.survey, survey);
+            assert!(db.pump.can_fit_vane());
             assert!(db.pump.answered());
         }
         Ok(())

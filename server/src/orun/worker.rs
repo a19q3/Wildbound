@@ -69,7 +69,7 @@ pub(super) enum Completion {
     Dew(Snapshot, Dew),
     Talk(Entity, Uuid, Reply, Option<(Snapshot, Dew)>, Option<common_net::msg::orun::pump::Observation>, Option<common_net::msg::orun::pump::Joint>),
     Pump(Snapshot, Pulse),
-    Voyage(Snapshot, common_net::msg::orun::voyage::Chart, Option<Dew>),
+    Voyage(Snapshot, common_net::msg::orun::voyage::Chart, Option<Dew>, Pulse),
     Builder(Snapshot, Option<Uuid>, Option<Entity>),
     Step(Option<(Snapshot, Option<common::orun::work::Edit>)>),
     Unavailable,
@@ -276,7 +276,7 @@ impl Worker {
                 }
                 let store = self.store.as_mut().unwrap();
                 Ok(store.sail(actor, &crew, sent, Some(req))?
-                    .map(|(s, chart)| Completion::Voyage(s, chart, store.voyage_carrier(s))))
+                    .map(|(s, chart)| Completion::Voyage(s, chart, store.voyage_carrier(s), store.pump)))
             },
             Job::Pump(request, sent) => {
                 if self.active_epoch != Some(request.epoch)
@@ -372,7 +372,7 @@ impl Worker {
                         self.committed = nursery.map(|(s, _)| s).or(*restored).unwrap_or(self.committed);
                         self.committed.epoch = *epoch;
                     },
-                    Some(Completion::Voyage(s, _, _) | Completion::Step(Some((s, _))) | Completion::Dew(s, _) | Completion::Pump(s, _)
+                    Some(Completion::Voyage(s, ..) | Completion::Step(Some((s, _))) | Completion::Dew(s, _) | Completion::Pump(s, _)
                         | Completion::Builder(s, _, _) | Completion::Action(_, _, s, _, _, _)
                         | Completion::Talk(_, _, _, Some((s, _)), _, _)) => self.committed = *s,
                     _ => {},

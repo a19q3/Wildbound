@@ -2,13 +2,28 @@
 //! observations drive its posture. Local replays only cue another nod.
 use super::{Carrier, Mat4, Renderer, Vec3, pollen};
 use common::orun;
-use common_net::msg::orun::pump::Pulse;
+use common_net::msg::orun::pump::{Pulse, survey};
+
+pub(super) fn model(r: &mut Renderer) -> Carrier { pollen::build_at_grid(r, "answer", 9, 64) }
+
+fn course(ms: i64) -> Vec3<f32> {
+    anchor() + Vec3::unit_x() * (survey::marks(ms) - 3000) as f32 * survey::METRES_PER_TOOTH / 1000.
+}
+
+// Old rooms with an undated response have already raised the head.
+fn age(p: Pulse) -> f32 {
+    if !p.answered() {
+        return 0.;
+    }
+    p.survey
+        .answer_ms
+        .map_or(10., |at| ((p.ms - at).max(0) as f32 / 1000.).min(10.))
+}
 
 #[derive(Default)]
 pub(crate) struct Coast {
     figure: Option<Carrier>,
     visible: bool,
-    started: Option<i64>,
     listen: Option<f32>,
 }
 
@@ -51,36 +66,28 @@ impl Coast {
         let Some(p) = pulse else {
             return;
         };
-        let answer = p.answered();
-        if !answer {
-            self.started = None;
-        } else if self.started.is_none_or(|t| p.ms < t) {
-            self.started = Some(p.ms);
-        }
-        let seconds = self.started.map_or(0., |at| (p.ms - at) as f32 / 1000.);
+        let seconds = age(p);
         let lift = if motion {
             posture(seconds, self.listen)
         } else {
-            f32::from(answer)
+            f32::from(p.answered())
         };
         let breath = if motion {
             (p.ms.rem_euclid(14000) as f32 * std::f32::consts::TAU / 14000.).sin()
         } else {
             0.
         };
-        let blink = motion && seconds > 4. && seconds.rem_euclid(12.) < 0.23;
-        let model = self
-            .figure
-            .get_or_insert_with(|| pollen::build(renderer, "answer", 6));
+        let blink = motion && seconds > 4. && p.ms.rem_euclid(12_000) < 230;
+        let model = self.figure.get_or_insert_with(|| model(renderer));
         let tr = Mat4::<f32>::translation_3d;
         let scale = |s| Mat4::<f32>::scaling_3d(Vec3::broadcast(s));
         // The figure vertex pass takes its orientation from the bones.
         let bearing = Mat4::rotation_z(-0.88);
         let m = bearing * scale(450.) * tr(Vec3::new(0., 0., -0.125));
         let neck = Vec3::new(-0.15, 0., 0.33);
-        let head =
-            m * tr(neck) * Mat4::rotation_y(-0.32 + 0.77 * lift + 0.022 * breath) * tr(-neck);
-        let mut bones = [Mat4::identity(); 16];
+        let turn = -0.32 + 0.77 * lift + 0.022 * breath;
+        let head = m * tr(neck) * Mat4::rotation_y(turn) * tr(-neck);
+        let mut bones = [pollen::hidden(); 16];
         bones[0] = m;
         bones[1] = head;
         bones[2] = head;
@@ -91,6 +98,59 @@ impl Coast {
         };
         bones[4] = m * tr(Vec3::unit_z() * 0.015 * breath);
         bones[5] = m * tr(Vec3::unit_z() * 0.009 * breath);
-        model.upload(renderer, anchor(), bearing, bones);
+        // Water leaves the lower jaw vertically, even as the head turns.
+        // Once the last sheet breaks, the foam continues across the inlet.
+        let t = self
+            .listen
+            .filter(|&t| t >= 5.9)
+            .map_or(seconds, |t| t - 5.9);
+        if motion && p.answered() && (0.2..4.8).contains(&t) {
+            let (sin, cos) = turn.sin_cos();
+            for (i, (dx, dz)) in [(-0.68, -0.074), (-0.46, -0.126)].into_iter().enumerate() {
+                let lip = neck.x + cos * dx + sin * dz;
+                let height = neck.z - sin * dx + cos * dz - 0.125;
+                let width = 1. - smooth((t - 2.1 - i as f32 * 0.33) / 1.2);
+                if height > 0.01 && width > 0.005 {
+                    bones[6 + i] = m
+                        * tr(Vec3::new(lip, 0., 0.125))
+                        * Mat4::scaling_3d(Vec3::new(width, 1., height));
+                }
+            }
+            let wave = smooth((t - 0.4) / 4.4);
+            if wave > 0. && wave < 0.995 {
+                bones[8] = m
+                    * tr(Vec3::new(-0.68, 0., 0.126))
+                    * Mat4::scaling_3d(Vec3::new(
+                        0.13 + wave * 0.61,
+                        0.36 + wave * 0.51,
+                        1. - wave,
+                    ));
+            }
+        }
+        model.upload(renderer, course(p.ms), bearing, bones);
     }
+}
+
+#[test]
+fn a_rejoining_observer_sees_the_current_crossing_without_a_second_rise() {
+    let mut p = Pulse {
+        ms: 12_000,
+        sight: Some(3),
+        notes: 1,
+        irrigated: true,
+        ..Pulse::default()
+    };
+    assert_eq!(posture(age(p), None), 1.);
+    p.survey.answer_ms = Some(p.ms);
+    assert_eq!(age(p), 0.);
+    p.ms += 1400;
+    assert_eq!(posture(age(p), None), 0.5);
+    p.ms += survey::WATCH;
+    assert_eq!(posture(age(p), None), 1.);
+    assert_eq!(
+        course(survey::WATCH) - course(3 * survey::WATCH),
+        Vec3::unit_x() * 96.
+    );
+    p.notes = 0;
+    assert_eq!(age(p), 0.);
 }

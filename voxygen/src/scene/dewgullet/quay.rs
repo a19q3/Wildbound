@@ -24,7 +24,7 @@ impl Quay {
             office: pollen::build(r, "harbour", 7),
             desk: pollen::build(r, "inkpad", 4),
             witness: pollen::build(r, "pleatwing", 12),
-            island: pollen::build(r, "answer", 6),
+            island: super::coast::model(r),
             signed: None,
         }
     }

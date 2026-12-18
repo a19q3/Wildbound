@@ -211,6 +211,7 @@ REPORT
  nell)
     export ORUN_NELL_DIR="${ORUN_NELL_DIR:-$PWD/target/orun-evidence/orun/nell}" WGPU_BACKEND=vulkan
     python3 -B wildbound/foundry/wash_bowl.py --check
+    python3 -B wildbound/foundry/answer.py --check
     if [[ -n "${ORUN_TEST_DATABASE:-}" ]]; then
       cargo test --locked -p wildbound-server --lib \
         orun::crossing::copper_trough_requires_a_nearby_host_and_agrees_on_both_peers -- --exact --ignored --nocapture

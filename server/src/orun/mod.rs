@@ -1023,9 +1023,10 @@ impl Room {
                         r.project_dew(dew, state);
                     }
                 },
-                Ok(Completion::Voyage(snapshot, chart, dew)) => {
+                Ok(Completion::Voyage(snapshot, chart, dew, pump)) => {
                     if snapshot.epoch == r.state.epoch {
                         r.project(snapshot, state, tick);
+                        r.project_pump(pump, state);
                         r.project_chart(chart, state);
                         if let Some(d) = dew { r.project_dew(d, state); }
                     }

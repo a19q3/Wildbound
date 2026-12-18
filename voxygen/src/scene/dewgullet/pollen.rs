@@ -18,13 +18,17 @@ pub struct Pollinator {
 }
 
 pub(super) fn build(r: &mut Renderer, name: &str, count: usize) -> Carrier {
+    build_at_grid(r, name, count, 48)
+}
+
+pub(super) fn build_at_grid(r: &mut Renderer, name: &str, count: usize, grid: u32) -> Carrier {
     let asset = DotVox::load_expect(&format!("voxygen.voxel.orun.{name}"));
     let vox = asset.read();
     assert_eq!(vox.0.models.len(), count);
     let parts = (0..count)
         .map(|i| Segment::from_vox_model_index(&vox.0, i, None))
         .collect();
-    Carrier::from_segments(r, parts, 48, format!("wildbound:{name}").parse().unwrap())
+    Carrier::from_segments(r, parts, grid, format!("wildbound:{name}").parse().unwrap())
 }
 
 fn path(plot: Plot, root: fn(Bloom) -> Vec3<f32>) -> (Vec3<f32>, f32) {

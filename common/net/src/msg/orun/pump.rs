@@ -3,6 +3,8 @@ use common::orun;
 use serde::{Deserialize, Serialize};
 use vek::Vec3;
 
+pub mod survey;
+
 pub const REACH: f32 = 3.0;
 pub use common::orun::BEAT_MS;
 pub const RESPONSE_MS: i64 = 1500;
@@ -106,6 +108,8 @@ pub struct Pulse {
     pub sight: Option<i64>,
     #[serde(default)]
     pub irrigated: bool,
+    #[serde(default)]
+    pub survey: survey::Survey,
 }
 
 /// Committed response of the deep sill at Spring Cut.

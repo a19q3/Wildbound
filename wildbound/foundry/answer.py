@@ -40,6 +40,17 @@ def paint(x, y, z):
             yield 0,"bark"
         if d < .12 and abs(z-h+.032) < .073-d*.31:
             yield 0,"soil" if z < h-.023 else "grass"
+    # A lower windbreak trails the exposed side of the ridge. Thin
+    # transverse courses connect the towers without hiding the saddle.
+    if -.04 < x < .84 and abs(y-.37+.25*x) < .034 and .45 < z < .68:
+        if z > .62 or math.cos(37*x) > .72:
+            yield 0,"chalk" if z < .65 else "soil"
+    for tx,ty,h in ((-.03,.38,.78),(.22,.44,.75),(.62,.38,.81),(.90,.19,.70)):
+        d = math.hypot(x-tx-.14*(z-h),y-ty)
+        if d < .022 and h-.27 < z < h:
+            yield 0,"bark"
+        if d < .11 and abs(z-h+.04) < .08 - d*.49:
+            yield 0,"soil" if z<h-.035 else "moss" if z<h else "grass"
     # The blunt snout and scalloped plates share a pivot under the shelf.
     t = (x+.63)/.37
     jowl = t*t+(a/.39)**2+((z-.36-.042*t)/.252)**2
@@ -58,20 +69,30 @@ def paint(x, y, z):
     eye = math.hypot((x+.642)*.875,z-.436)
     if eye < .127 and .335 < a < .426:
         yield 1, "abyss"
-    if eye < .11 and .426 < a < .49:
-        yield 2, ("cloud" if z > .476 and x < -.64 else "pupil" if abs(x+.66)<.025
+    if eye < .114 and .41 < a < .472:
+        yield 2, ("cloud" if z > .476 and x < -.64 else "pupil" if abs(x+.66)<.036
                   else "gold" if eye < .083 else "iris")
-    if eye < .133 and .49 < a < .57:
+    if eye < .14 and .47 < a < .516:
         yield 3, "pupil" if abs(z-.43)<.024 else "sea"
-    if abs(x-.35) < .054 and .61 < a < .71 and .09 < z < .435:
-        yield 4, "foam" if abs(x-.35)<.027 else "teal"
-    if 1.015 < r < 1.16 and .1 < z < .166 and wave > -.23:
+    if abs(x-.35) < .048+.03*math.cos(8*z) and .61 < a < .72 and .09 < z < .435:
+        yield 4, "foam" if abs(x-.35)<.022 else "teal"
+    if 1.015 < r < 1.145 and .1 < z < .141 and wave > -.12:
         yield 5, "foam" if wave > .56 else "teal"
+
+    # Vertical strips under the two lips, in metres from the falling
+    # water's centre. The rig sets height from the moving jaw to sea level.
+    if .29 < a < .35 and z < 1.:
+        for i in range(2):
+            band = x + math.sin(11*z+3*i)*.014
+            if abs(band) < .07 and (abs(x) < .035 or math.sin(20*z+i) > -.15):
+                yield 6+i, "foam" if abs(band) < .03 else "teal"
+    if .83 < math.hypot(x, y) < .94 and z < .034 and wave > -.35:
+        yield 8, "foam" if wave > .42 else "teal"
 
 
 if __name__ == "__main__":
     path = Path(__file__).resolve().parents[2]/"assets/voxygen/voxel/orun/answer.vox"
-    data = encode(48, paint, DYES, 6)
+    data = encode(64, paint, DYES, 9)
     if "--check" in sys.argv:
         if data != path.read_bytes():
             sys.exit("Rebake the tidal bell")

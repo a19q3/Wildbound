@@ -139,6 +139,10 @@ fn four_cargo_cases_one_animal_and_one_fare_survive_a_missed_last_boat() -> Resu
     )?);
     assert_eq!(db.chart.port, Port::Orun);
     assert!(db.chart.filter && db.chart.passage.is_none());
+    let wake = db.pump.survey.wake.unwrap();
+    assert_eq!((wake.from, wake.encounter), (Port::Pelagos, manifest.encounter));
+    assert_eq!((wake.revision, wake.ms), (s.revision, db.pump.ms));
+    assert!(db.pump.can_fit_vane() && db.pump.sight.is_none());
     let mut slots = crew.map(|p| db.chart.index(p).unwrap());
     slots.sort_unstable();
     assert_eq!(slots, [0, 1, 2, 3]);
@@ -155,6 +159,7 @@ fn four_cargo_cases_one_animal_and_one_fare_survive_a_missed_last_boat() -> Resu
     drop(db);
     let (mut db, s) = resume(&mut h)?;
     assert!(db.chart.filter);
+    assert_eq!(db.pump.survey.wake, Some(wake));
     assert_eq!(s.fill, 0);
     db.close(2)
 }
@@ -872,6 +877,7 @@ fn solo_approval_expires_on_grace_and_a_torn_departure_costs_nothing() -> Result
     db.heartbeat_at(true, 5, at(242))?;
     db.interrupt_settlement = true;
     assert!(op(&mut db, &mut s, &[host], host, at(242), Depart).is_err());
+    assert!(db.pump.survey.wake.is_none());
     assert_eq!(cases(&mut h)?, (1, 1, 0));
     assert_eq!(db.resumed_garden()?.0.fill, 1);
     drop(db);
@@ -887,6 +893,7 @@ fn solo_approval_expires_on_grace_and_a_torn_departure_costs_nothing() -> Result
         );
     }
     assert!(db.chart.filter);
+    assert_eq!(db.pump.survey.wake.unwrap().encounter, 1);
     assert_eq!(s.fill, 0);
     assert_eq!(cases(&mut h)?, (1, 0, 0));
     for intent in [Intent::FellOrchardTree, Intent::SetPlank { fitted: true }] {
@@ -924,6 +931,7 @@ fn solo_approval_expires_on_grace_and_a_torn_departure_costs_nothing() -> Result
     }
     assert_eq!((s.fill, s.logs), (2, 1));
     assert_eq!(db.chart.screen.unwrap().encounter, 1);
+    assert_eq!(db.pump.survey.wake.unwrap().encounter, 2);
     assert_eq!(cases(&mut h)?, (1, 0, 0));
     db.close(8)
 }
