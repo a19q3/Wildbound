@@ -3,6 +3,7 @@
 pub mod director;
 pub mod habitat;
 pub mod proximity;
+pub mod range;
 pub mod seam;
 use crate::{RtState, Rule, RuleError, event::OnTick};
 use serde::{Deserialize, Serialize};

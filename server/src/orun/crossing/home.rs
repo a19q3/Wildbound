@@ -3,6 +3,7 @@
 mod stable;
 mod jobs;
 mod pollen;
+mod range;
 mod spring;
 mod mist;
 mod firstlight;

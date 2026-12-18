@@ -2,6 +2,7 @@
 //! campaign row lock until both the settlement credit and receipt are durable.
 pub(super) mod dew;
 mod ecology;
+pub(super) mod range;
 mod watch;
 mod pump;
 mod voyage;

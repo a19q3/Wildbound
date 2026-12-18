@@ -22,6 +22,10 @@ The first five [Water watch](Orun.md#water-watch) observations link the living s
 
 ## Wild encounters
 
+[Free-roaming wildlife](Orun.md#free-roaming-wildlife) uses one RTSim rule across Orun, Pelagos and Mordane. The [feeding guilds](../assets/common/orun/ranges.ron) supply the initial species, shift, appetite and boldness. The server samples real terrain and weather, projects committed individuals into native NPCs and reads their live positions and health. The first adapters cover native small quadrupeds. The named Foundry companions still use their own work, encounter and ownership rules.
+
+Prioritize the three existing islands. Next, extend the body adapters to working companions, carry identified animals between ranges and connect player-directed pair selection to the same trait record. Keep transfer authority in Global Stable. Record a kill only from live combat. Compare herd size and available food before extending migration into unattended districts.
+
 [The wet boot](Orun.md#the-wet-boot) connects the spawn circle to Broken Arch. Clear the jet to reverse the vanes, follow a runner to its ledge or risk a stored drop on the reed screen. [Pump House runners](Orun.md#call-a-ledge-runner) support a shared call, a defensive recoil, a timed approach, guest ownership and a one-drop relay. A captured slot stays out of the wild population after a transfer. [Wild Pleatwing](Orun.md#the-south-bell) responds to a still hand downwind. An early touch scatters it. The keeper chooses a donor and the gardener trades a wet row for a high-yield or drought crop. Its first flower, deliveries and unspent pollen travel with it. [Field notes](Orun.md#field-notes) record personal observations for all twelve species. The diary can pin a live worksite or the next survey stop. Next, link expedition returns to those observations and support sharing a survey without giving away an animal.
 
 ## The missing shift

@@ -28,6 +28,7 @@ pub(super) type Sample = (u64, u64, usize, u64, u64);
 type Works = Vec<(common::orun::work::Edit, i64)>;
 
 pub(super) enum Job {
+    Range(i64, super::range::Batch),
     Heartbeat {
         connection: Option<Entity>,
         present: Vec<Uuid>,
@@ -52,6 +53,7 @@ pub(super) enum Job {
     Stop(i64),
 }
 pub(super) enum Completion {
+    Range(i64, common_net::msg::orun::voyage::Port, Vec<super::range::Reading>),
     Lease {
         epoch: i64,
         phase: Phase,
@@ -233,6 +235,16 @@ impl Worker {
                     common_net::msg::orun::temper::Task::Fire { .. }
                 ))).then_some(store.pump.joint);
                 Ok(Some(Completion::Talk(entity,actor,ack,changed,colony,joint)))
+            },
+            Job::Range(epoch, batch) => {
+                let port = batch.port;
+                let updates = if self.active_epoch == Some(epoch)
+                    && self.last_pulse.is_some_and(|at| at.elapsed() < LEASE)
+                    && batch.sent.elapsed() < LEASE
+                {
+                    self.store.as_mut().unwrap().range(epoch, batch)?
+                } else { vec![] };
+                Ok(Some(Completion::Range(epoch, port, updates)))
             },
             Job::Ground(epoch, revision, grid) => {
                 if self.active_epoch == Some(epoch) && self.committed.revision == revision {

@@ -1,0 +1,638 @@
+//! Project one committed wildlife record per sector into ordinary NPCs.
+//! The projection holds entity handles, never a second population clock.
+use super::{Client, Entity, Instant, Job, Room, State};
+use crate::state_ext::StateExt;
+use common::{
+    LoadoutBuilder,
+    comp::{
+        self, Alignment, CharacterState, Content, Health, Player, Pos, Vel, agent::Target,
+        quadruped_small,
+    },
+    resources::{Time, TimeOfDay},
+    rtsim::NpcActivity,
+    terrain::{BlockKind as K, TerrainGrid},
+    vol::ReadVol,
+    weather::WeatherGrid,
+};
+use common_net::msg::orun::voyage::Port;
+use rtsim::rule::orun::range::{Animal, Goal, Herd, Patch, Point, Sighting, Survey, Visitor};
+use specs::{Builder, Join, WorldExt};
+use std::{
+    collections::{BTreeMap, HashMap},
+    time::Duration,
+};
+use vek::{Vec2, Vec3};
+
+type Sector = Vec2<i32>;
+pub(super) type Reading = (Sector, Herd);
+pub(super) struct Batch {
+    pub port: Port,
+    pub sent: Instant,
+    pub frames: Vec<(Sector, Option<u64>, Survey)>,
+}
+
+#[derive(Default)]
+pub(super) struct Projection {
+    elapsed: Duration,
+    port: Option<(i64, Port)>,
+    pending: bool,
+    updates: Option<Vec<Reading>>,
+    herds: HashMap<Sector, Herd>,
+    actors: HashMap<(Sector, u32), Entity>,
+}
+
+impl Room {
+    pub(crate) fn range_member(&self, e: Entity) -> bool {
+        self.0
+            .as_ref()
+            .is_some_and(|r| r.ranges.actors.values().any(|&a| a == e))
+    }
+}
+
+fn sector(port: Port, p: Point) -> Sector {
+    match port {
+        Port::Orun => p.xy().map(|v| (v as i32).div_euclid(96)),
+        Port::Mordane | Port::Pelagos => Vec2::zero(),
+    }
+}
+
+fn clear(grid: &TerrainGrid, p: Vec3<i32>) -> bool {
+    (0..=1).all(|z| {
+        grid.get(p + Vec3::unit_z() * z)
+            .is_ok_and(|b| b.kind() == K::Air && !b.is_solid())
+    })
+}
+
+fn grass(grid: &TerrainGrid, p: Vec3<i32>) -> Option<u8> {
+    if !clear(grid, p) {
+        return None;
+    }
+    Some(match grid.get(p - Vec3::unit_z()).ok()?.kind() {
+        K::Grass => 3,
+        K::Earth | K::Sand => 2,
+        // Thin lichen on bare rock. Hot columns cannot support a bed.
+        K::Rock => 1,
+        _ => return None,
+    })
+}
+
+fn measure(grid: &TerrainGrid, weather: &WeatherGrid, at: Point) -> Option<Patch> {
+    let p = at.map(|v| v.floor() as i32);
+    let rain = weather.get_interpolated(at.xy()).rain >= 0.1;
+    let mut food = 0;
+    let mut shelter = 0;
+    let mut moisture = 0;
+    grid.get(p).ok()?;
+    if let Some(cover) = grass(grid, p) {
+        moisture = cover + 1;
+        for d in [
+            Vec3::unit_x(),
+            -Vec3::unit_x(),
+            Vec3::unit_y(),
+            -Vec3::unit_y(),
+        ] {
+            let q = p + d;
+            if let Some(n) = grass(grid, q) {
+                food += n;
+                shelter += 1;
+            }
+            if grid.get(p + d * 3).is_ok_and(|b| b.is_solid()) {
+                shelter += 1;
+            }
+            if (-2..=0).any(|z| {
+                grid.get(p + d * 4 + Vec3::unit_z() * z)
+                    .is_ok_and(|b| b.kind() == K::Water)
+            }) {
+                moisture += 1;
+            }
+        }
+    }
+    Some(Patch {
+        at,
+        food,
+        shelter,
+        moisture,
+        rain,
+    })
+}
+
+// Sample the loaded surface, including player edits. Keep three separated
+// sites on the same shelf. No station or quest coordinate participates.
+fn discover(grid: &TerrainGrid, weather: &WeatherGrid, port: Port, origin: Point) -> Vec<Patch> {
+    let mut beds = Vec::<Patch>::new();
+    for radius in [14., 21., 29., 35.] {
+        for step in 0..24 {
+            let (y, x) = (step as f32 * 2.3999631).sin_cos();
+            let col = origin + Vec3::new(x, y, 0.) * radius;
+            if sector(port, col) != sector(port, origin) {
+                continue;
+            }
+            let base = col.map(|v| v.floor() as i32);
+            let Some(p) = (-5..=4)
+                .rev()
+                .map(|dz| base + Vec3::unit_z() * dz)
+                .find(|&p| grass(grid, p).is_some())
+            else {
+                continue;
+            };
+            let at = p.as_::<f32>() + Vec3::new(0.5, 0.5, 0.);
+            if beds.iter().any(|b| b.at.distance(at) < 9.) {
+                continue;
+            }
+            if let Some(b) = measure(grid, weather, at)
+                && b.shelter >= 3
+                && b.food >= 3
+                && [-1, 1]
+                    .into_iter()
+                    .all(|s| grass(grid, p + Vec3::unit_x() * s).is_some())
+            {
+                beds.push(b);
+                if beds.len() == 3 {
+                    return beds;
+                }
+            }
+        }
+    }
+    beds
+}
+
+fn observers(state: &State) -> Vec<Visitor> {
+    let ecs = state.ecs();
+    let mut visitors = (
+        &ecs.read_storage::<Player>(),
+        &ecs.read_storage::<Client>(),
+        &ecs.read_storage::<Pos>(),
+        &ecs.read_storage::<CharacterState>(),
+        &ecs.read_storage::<Vel>(),
+        &ecs.read_storage::<Health>(),
+        &ecs.read_storage::<comp::Presence>(),
+    )
+        .join()
+        .filter(|(_, _, _, _, _, h, presence)| {
+            !h.is_dead
+                && !h.should_die()
+                && matches!(presence.kind, comp::PresenceKind::Character(_))
+        })
+        .map(|(p, _, pos, cs, vel, _, _)| Visitor {
+            at: pos.0,
+            id: p.uuid(),
+            quiet: cs.is_stealthy() && vel.0.magnitude_squared() < 0.1,
+        })
+        .collect::<Vec<_>>();
+    visitors.sort_by_key(|v| v.id);
+    visitors
+}
+
+impl Projection {
+    pub(super) fn receive(&mut self, epoch: i64, port: Port, readings: Vec<Reading>) {
+        if self.port == Some((epoch, port)) {
+            self.pending = false;
+            self.updates = Some(readings);
+        }
+    }
+
+    pub(super) fn disconnect(&mut self) { self.port = None; }
+
+    fn sample(&self, state: &State, port: Port, visitors: &[Visitor]) -> Batch {
+        let mut grouped = BTreeMap::new();
+        let weather = state.ecs().read_resource::<WeatherGrid>();
+        let night = state
+            .ecs()
+            .read_resource::<TimeOfDay>()
+            .day_period()
+            .is_dark();
+        let grid = state.terrain();
+        for v in visitors {
+            let key = sector(port, v.at);
+            grouped.entry((key.x, key.y)).or_insert(v.at);
+        }
+        for (&key, herd) in &self.herds {
+            if herd
+                .animals
+                .iter()
+                .any(|a| visitors.iter().any(|v| v.at.distance(a.at) < 55.))
+            {
+                grouped.entry((key.x, key.y)).or_insert(herd.beds[0].at);
+            }
+        }
+        let positions = state.ecs().read_storage::<Pos>();
+        let health = state.ecs().read_storage::<Health>();
+        let mut frames = vec![];
+        for ((x, y), at) in grouped {
+            let key = Sector::new(x, y);
+            let mut frame = Survey {
+                night,
+                visitors: visitors.to_vec(),
+                ..Default::default()
+            };
+            let cursor = if let Some(herd) = self.herds.get(&key) {
+                frame.patches = herd
+                    .beds
+                    .iter()
+                    .filter_map(|b| measure(&grid, &weather, b.at))
+                    .collect();
+                for a in &herd.animals {
+                    let Some(&e) = self.actors.get(&(key, a.id)) else {
+                        continue;
+                    };
+                    let pos = positions.get(e).map_or(a.at, |p| p.0);
+                    // Live actors have no chunk anchor. Only this projection
+                    // unloads them, removing the handle before deletion.
+                    let hp = health
+                        .get(e)
+                        .filter(|h| !h.is_dead)
+                        .map_or(0., Health::fraction);
+                    if pos.into_array().into_iter().all(f32::is_finite) {
+                        for v in visitors
+                            .iter()
+                            .filter(|v| v.at.distance_squared(pos) <= 25.)
+                        {
+                            let eye = v.at + Vec3::unit_z() * 1.1;
+                            let line = pos + Vec3::unit_z() * 0.4 - eye;
+                            if (0..=24).any(|k| {
+                                let p = (eye + line * (k as f32 / 24.)).map(|n| n.floor() as i32);
+                                !grid.get(p).is_ok_and(|b| !b.is_solid())
+                            }) {
+                                frame.obscured.push((a.id, v.id));
+                            }
+                        }
+                        frame.seen.push(Sighting {
+                            id: a.id,
+                            at: pos,
+                            health: hp,
+                        });
+                    }
+                }
+                Some(herd.beat)
+            } else {
+                frame.patches = discover(&grid, &weather, port, at);
+                if frame.patches.len() < 2 {
+                    continue;
+                }
+                None
+            };
+            frames.push((key, cursor, frame));
+        }
+        Batch {
+            port,
+            frames,
+            sent: Instant::now(),
+        }
+    }
+}
+
+fn label(a: &Animal) -> Content {
+    let state = if a.approach.is_some() {
+        "trust"
+    } else if a.keeper.is_some() {
+        "friend"
+    } else if a.young() {
+        "young"
+    } else {
+        match a.goal {
+            Goal::Stalk(_) => "hunt",
+            Goal::Flee(_) => "flee",
+            Goal::Migrate(_) => "move",
+            _ if a.hunger >= 90 => "hungry",
+            _ if a.guild.boldness >= 6 => "bold",
+            _ => "timid",
+        }
+    };
+    Content::localized(format!("orun-roam-{state}"))
+        .with_arg(
+            "animal",
+            Content::localized(format!("orun-roam-{:?}", a.guild.body).to_lowercase()),
+        )
+        .with_arg("count", u64::from(a.approach.map_or(0, |(_, n)| n)))
+        .with_arg("need", u64::from(a.trust()))
+}
+
+fn spawn(state: &mut State, a: &Animal) -> Entity {
+    let body: comp::Body = quadruped_small::Body {
+        species: a.guild.body,
+        body_type: quadruped_small::ALL_BODY_TYPES[a.id as usize % 2],
+    }
+    .into();
+    let mut health = Health::new(body);
+    health.set_fraction(a.health);
+    let agent = comp::Agent::from_body(&body)
+        .with_patrol_origin(a.at)
+        .with_idle_wander_factor(0.12);
+    let gear = comp::Inventory::with_loadout(LoadoutBuilder::from_default(&body).build(), body);
+    state
+        .create_npc(
+            Pos(a.at),
+            comp::Ori::default(),
+            comp::Stats::new(label(a), body),
+            comp::SkillSet::default(),
+            Some(health),
+            comp::Poise::new(body),
+            gear,
+            body,
+            comp::Scale(a.scale()),
+        )
+        .with(Alignment::Wild)
+        .with(agent)
+        .build()
+}
+
+impl Projection {
+    fn clear(&mut self, state: &mut State) {
+        for (_, e) in self.actors.drain() {
+            let _ = state.delete_entity_recorded(e);
+        }
+        *self = Self::default();
+    }
+
+    fn apply(&mut self, state: &mut State, updates: Vec<Reading>, visitors: &[Visitor]) {
+        let mut current = HashMap::new();
+        for (key, herd) in &updates {
+            for a in &herd.animals {
+                if !visitors.iter().any(|p| p.at.distance(a.at) <= 64.) {
+                    continue;
+                }
+                let id = (*key, a.id);
+                if let Some(e) = self.actors.remove(&id) {
+                    // Keep a tombstone through the next sample if a combat
+                    // death arrived while this older snapshot was in flight.
+                    current.insert(id, e);
+                } else if clear(&state.terrain(), a.at.map(|n| n.floor() as i32)) {
+                    current.insert(id, spawn(state, a));
+                }
+            }
+        }
+        for (_, e) in self.actors.drain() {
+            let _ = state.delete_entity_recorded(e);
+        }
+        self.actors = current;
+        let ecs = state.ecs();
+        let now = ecs.read_resource::<Time>().0;
+        let mut agents = ecs.write_storage::<comp::Agent>();
+        let mut stats = ecs.write_storage::<comp::Stats>();
+        let mut scales = ecs.write_storage::<comp::Scale>();
+        for (key, herd) in updates {
+            for a in &herd.animals {
+                let Some(&entity) = self.actors.get(&(key, a.id)) else {
+                    continue;
+                };
+                let Some(agent) = agents.get_mut(entity) else {
+                    continue;
+                };
+                let old = self
+                    .herds
+                    .get(&key)
+                    .and_then(|h| h.animals.iter().find(|b| b.id == a.id));
+                if old.is_some_and(|b| b.young() != a.young())
+                    && let Some(mut s) = scales.get_mut(entity)
+                {
+                    s.0 = a.scale();
+                }
+                if old.is_none_or(|b| {
+                    b.goal != a.goal
+                        || b.approach != a.approach
+                        || b.keeper != a.keeper
+                        || b.young() != a.young()
+                        || (b.hunger >= 90) != (a.hunger >= 90)
+                }) && let Some(mut info) = stats.get_mut(entity)
+                {
+                    info.name = label(a);
+                }
+                // Keep the native attack timer while following the same prey.
+                if let Some(t) = &agent.target
+                    && self.actors.values().any(|&e| e == t.target)
+                    && !matches!(a.goal, Goal::Stalk(id) if self.actors.get(&(key,id)) == Some(&t.target))
+                {
+                    agent.target = None;
+                }
+                let go = |to, speed| Some(NpcActivity::Goto(to, speed));
+                agent.rtsim_controller.activity = match a.goal {
+                    Goal::Linger => {
+                        agent.patrol_origin = Some(a.at);
+                        None
+                    },
+                    Goal::Graze(to) => go(to, 0.53),
+                    Goal::Migrate(to) => go(to, 0.83),
+                    Goal::Flee(to) => go(to, 1.0),
+                    Goal::Follow(id) => visitors
+                        .iter()
+                        .find(|v| v.id == id && a.at.distance(v.at) > 3.)
+                        .and_then(|v| go(v.at, 0.94)),
+                    Goal::Stalk(id) => {
+                        if let Some(&prey) = self.actors.get(&(key, id))
+                            && let Some(p) = herd.animals.iter().find(|b| b.id == id)
+                        {
+                            if agent.target.is_none_or(|t| t.target != prey || !t.hostile) {
+                                agent.target = Some(Target::new(prey, true, now, true, Some(p.at)));
+                            }
+                            agent.awareness.set_maximally_aware();
+                        }
+                        None
+                    },
+                };
+            }
+            self.herds.insert(key, herd);
+        }
+    }
+
+    fn run(
+        &mut self,
+        state: &mut State,
+        dt: Duration,
+        epoch: i64,
+        port: Port,
+        jobs: &std::sync::mpsc::SyncSender<Job>,
+    ) {
+        if self.port != Some((epoch, port)) {
+            self.clear(state);
+            self.port = Some((epoch, port));
+        }
+        self.elapsed += dt;
+        if let Some(updates) = self.updates.take() {
+            self.apply(state, updates, &observers(state));
+        }
+        if self.pending || self.elapsed < Duration::from_secs(1) {
+            return;
+        }
+        self.elapsed = Duration::ZERO;
+        let visitors = observers(state);
+        if visitors.is_empty() {
+            self.clear(state);
+            return;
+        }
+        let batch = self.sample(state, port, &visitors);
+        self.pending = jobs.try_send(Job::Range(epoch, batch)).is_ok();
+    }
+}
+
+pub(crate) fn tick(state: &mut State, dt: Duration) {
+    let (mut projection, active, epoch, port, jobs) = {
+        let mut room = state.ecs().write_resource::<Room>();
+        let Some(r) = &mut room.0 else { return };
+        (
+            std::mem::take(&mut r.ranges),
+            r.live(),
+            r.state.epoch,
+            r.chart.port,
+            r.jobs.clone(),
+        )
+    };
+    if active {
+        projection.run(state, dt, epoch, port, &jobs);
+    } else {
+        projection.clear(state);
+    }
+    if let Some(r) = &mut state.ecs().write_resource::<Room>().0 {
+        r.ranges = projection;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use common::{
+        resources::GameMode,
+        terrain::{CoordinateConversions, MapSizeLg, TerrainChunk},
+        uuid::Uuid,
+    };
+    use std::sync::Arc;
+
+    #[test]
+    fn three_native_shores_produce_living_agents_with_one_handle_per_animal() {
+        let mut state = State::server(
+            State::pools(GameMode::Server),
+            MapSizeLg::new(Vec2::new(7, 7)).unwrap(),
+            Arc::new(TerrainChunk::water(0)),
+            |_| {},
+        );
+        use common::assets::AssetExt;
+        crate::events::register_event_busses(state.ecs_mut());
+        state.ecs_mut().insert(Arc::new(world::World::empty().0));
+        state.ecs_mut().insert(
+            comp::item::tool::AbilityMap::<comp::AbilityItem>::load_expect_cloned(
+                "common.abilities.ability_set_manifest",
+            ),
+        );
+        state
+            .ecs_mut()
+            .insert(comp::inventory::item::MaterialStatManifest::load().cloned());
+        state.ecs_mut().register::<Client>();
+        state.ecs_mut().register::<comp::Presence>();
+        state.ecs_mut().register::<common::rtsim::ActorId>();
+        state.ecs_mut().insert(common::region::RegionMap::new());
+        state
+            .ecs_mut()
+            .insert(crate::sys::sentinel::DeletedEntities::default());
+        for port in [Port::Orun, Port::Pelagos, Port::Mordane] {
+            let origin = port.landing(0);
+            let centre = origin.xy().as_::<i32>().wpos_to_cpos();
+            for x in -2..=2 {
+                for y in -2..=2 {
+                    let key = centre + Vec2::new(x, y);
+                    let chunk = match port {
+                        Port::Orun => world::orun::generate(key, Default::default()).unwrap(),
+                        Port::Pelagos => world::pelagos::generate(key),
+                        Port::Mordane => world::mordane::generate(key),
+                    };
+                    state.insert_chunk(key, Arc::new(chunk));
+                }
+            }
+            let mut p = Projection::default();
+            let keepers = [0, 1].map(|seat| Visitor {
+                id: Uuid::new_v4(),
+                at: port.landing(seat),
+                quiet: false,
+            });
+            let sample = p.sample(&state, port, &keepers);
+            assert_eq!(sample.frames.len(), 1, "{port:?}");
+            let (key, _, frame) = &sample.frames[0];
+            assert!(frame.patches.len() >= 2);
+            let mut herd = Herd::settle(
+                1234,
+                frame.patches.clone(),
+                crate::orun::ledger::range::fauna(port),
+            )
+            .unwrap();
+            let n = herd.animals.len();
+            eprintln!(
+                "{port:?}: {} beds, {n} individuals for two observers",
+                herd.beds.len()
+            );
+            assert!(herd.animals.iter().any(|a| a.guild.hunter));
+            p.apply(&mut state, vec![(*key, herd.clone())], &keepers);
+            assert_eq!(p.actors.len(), n);
+            let actors = p.actors.clone();
+            let second = p.sample(&state, port, &keepers);
+            assert_eq!(second.frames[0].2.seen.len(), n);
+            herd.advance(&second.frames[0].2);
+            assert!(herd.meals > 0);
+            // Put a hungry animal within reach, without selecting a target.
+            let at = herd.animals[0].at;
+            let hunter = herd.animals.iter_mut().find(|a| a.guild.hunter).unwrap();
+            hunter.hunger = 71;
+            let hunter_id = hunter.id;
+            let attacker = actors[&(*key, hunter_id)];
+            state
+                .ecs()
+                .write_storage::<Pos>()
+                .insert(attacker, Pos(at - Vec3::unit_y()))
+                .unwrap();
+            let scene = p.sample(&state, port, &keepers);
+            herd.advance(&scene.frames[0].2);
+            let Goal::Stalk(id) = herd
+                .animals
+                .iter()
+                .find(|a| a.id == hunter_id)
+                .unwrap()
+                .goal
+            else {
+                panic!("no pursuit on {port:?}")
+            };
+            p.apply(&mut state, vec![(*key, herd.clone())], &keepers);
+            assert_eq!(actors, p.actors);
+            let prey = actors[&(*key, id)];
+            let target = state
+                .ecs()
+                .read_storage::<comp::Agent>()
+                .get(attacker)
+                .unwrap()
+                .target
+                .as_ref()
+                .unwrap()
+                .target;
+            assert_eq!(target, prey);
+            for e in [attacker, prey] {
+                let physics = comp::PhysicsState {
+                    on_ground: Some(common::terrain::Block::empty()),
+                    ..Default::default()
+                };
+                state
+                    .ecs()
+                    .write_storage::<comp::PhysicsState>()
+                    .insert(e, physics)
+                    .unwrap();
+            }
+            let attacked = (0..30).any(|_| {
+                common_ecs::run_now::<crate::sys::agent::Sys>(state.ecs());
+                let controllers = state.ecs().read_storage::<comp::Controller>();
+                let c = controllers.get(attacker).unwrap();
+                let damage = |input| matches!(input, comp::InputKind::Primary | comp::InputKind::Secondary | comp::InputKind::Ability(_));
+                c.queued_inputs.keys().any(|k| damage(*k)) ||
+                    c.actions.iter().any(|action| matches!(action,comp::ControlAction::StartInput{input,..} if damage(*input)))
+            });
+            assert!(attacked, "no native attack from {port:?}");
+            state
+                .ecs()
+                .write_storage::<Health>()
+                .get_mut(prey)
+                .unwrap()
+                .kill();
+            let third = p.sample(&state, port, &keepers);
+            herd.advance(&third.frames[0].2);
+            assert_eq!((herd.losses, herd.hunts), (1, 1));
+            p.apply(&mut state, vec![(*key, herd)], &keepers);
+            assert_eq!(p.actors.len(), n - 1);
+            p.clear(&mut state);
+            assert!(actors.values().all(|&e| !state.ecs().is_alive(e)));
+        }
+    }
+}

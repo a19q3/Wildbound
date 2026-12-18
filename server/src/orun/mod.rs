@@ -9,6 +9,7 @@ mod home;
 mod irrigation;
 mod ledger;
 mod pollen;
+pub(crate) mod range;
 mod roster;
 pub(crate) mod solo;
 #[cfg(test)] mod streaming;
@@ -117,6 +118,7 @@ struct Session {
     dew_dt: Duration,
     jet_lane: common_net::msg::orun::spray::Lane,
     flower_watch: pollen::Watch,
+    ranges: range::Projection,
     sun: Option<ledger::dew::away::Sun>,
     ground_sent: Option<(i64, i64)>,
     crew_time: Duration,
@@ -175,6 +177,7 @@ impl Session {
             dew: None,
             dew_dt: Duration::ZERO,
             jet_lane: Default::default(),
+            ranges: Default::default(),
             flower_watch: Default::default(),
             sun: None,
             ground_sent: None,
@@ -983,6 +986,9 @@ impl Room {
         }
         loop {
             match r.done.get_mut().try_recv() {
+                Ok(Completion::Range(epoch, port, readings)) => {
+                    r.ranges.receive(epoch, port, readings);
+                },
                 Ok(Completion::Step(result)) => {
                     r.crew_pending = false;
                     if let Some((snapshot, installed)) = result && snapshot.epoch == r.state.epoch {
@@ -1038,6 +1044,7 @@ impl Room {
                     }
                 },
                 Ok(Completion::Unavailable) => {
+                    r.ranges.disconnect();
                     r.crew_pending = false;
                     r.ground_sent = None;
                     r.dew = None;

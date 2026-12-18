@@ -12,6 +12,12 @@ CREATE TABLE IF NOT EXISTS orun_rooms (
     grace_end timestamptz,
     suspended_at timestamptz
 );
+CREATE TABLE IF NOT EXISTS orun_range (
+    campaign text NOT NULL REFERENCES orun_rooms(campaign) ON DELETE CASCADE,
+    sector text NOT NULL,
+    herd text NOT NULL,
+    PRIMARY KEY (campaign,sector)
+);
 -- A grace reconnect keeps its epoch. The server incarnation also has to
 -- match so a previous process cannot return after a different server ran.
 ALTER TABLE orun_rooms ADD COLUMN IF NOT EXISTS publisher text;
@@ -310,8 +316,14 @@ BEGIN
         ALTER TABLE orun_kits DROP CONSTRAINT orun_kits_place_check,
             ADD CONSTRAINT orun_kit_port CHECK(place IN ('orun','pelagos','mordane'));
     END IF;
-    IF EXISTS (SELECT FROM pg_constraint WHERE conrelid='orun_passages'::regclass
-               AND conname='orun_passages_check') THEN
+    -- PostgreSQL can reuse the old auto-generated name for the deck
+    -- constraint. Only the original route check references the fare.
+    IF NOT EXISTS (SELECT FROM pg_constraint WHERE conrelid='orun_passages'::regclass
+                   AND conname='orun_leg_ports')
+       AND EXISTS (SELECT FROM pg_constraint c JOIN pg_attribute a
+                   ON a.attrelid=c.conrelid AND a.attnum=ANY(c.conkey)
+                   WHERE c.conrelid='orun_passages'::regclass AND c.conname='orun_passages_check'
+                   AND a.attname='fare') THEN
         ALTER TABLE orun_passages DROP CONSTRAINT orun_passages_check,
             ADD CONSTRAINT orun_leg_ports CHECK ((origin='orun' AND destination IN ('pelagos','mordane') AND fare=1)
                 OR (origin IN ('pelagos','mordane') AND destination='orun' AND fare=0));
@@ -335,7 +347,7 @@ CREATE TABLE IF NOT EXISTS orun_furnace (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS orun_one_seam ON orun_furnace(campaign,encounter) WHERE finish IS NOT NULL;
 ALTER TABLE orun_passages ADD COLUMN IF NOT EXISTS deck text NOT NULL DEFAULT 'none'
-    CHECK (deck='none' OR (origin='orun' AND deck='packed')
+    CONSTRAINT orun_passage_deck CHECK (deck='none' OR (origin='orun' AND deck='packed')
            OR (origin='pelagos' AND deck IN ('unused','salvaged','left')));
 
 -- A second sailing within this same ebb cannot collect a second draw.

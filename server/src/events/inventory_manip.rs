@@ -111,6 +111,7 @@ pub struct InventoryManipData<'a> {
     clients: ReadStorage<'a, Client>,
     orientations: ReadStorage<'a, comp::Ori>,
     agents: ReadStorage<'a, comp::Agent>,
+    room: Read<'a, crate::orun::Room>,
     pets: ReadStorage<'a, comp::Pet>,
     masses: ReadStorage<'a, comp::Mass>,
     #[cfg(feature = "worldgen")]
@@ -631,9 +632,10 @@ impl ServerEvent for InventoryManipEvent {
                                                         wild_pos.0.distance_squared(pos.0)
                                                             < 5.0f32.powi(2)
                                                     })
-                                                    .filter(|(_, body, _, alignment)| {
+                                                    .filter(|(candidate, body, _, alignment)| {
                                                         alignment == &&Alignment::Wild
                                                             && is_tameable(body)
+                                                            && !data.room.range_member(*candidate)
                                                     })
                                                     .min_by_key(|(_, _, wild_pos, _)| {
                                                         (wild_pos.0.distance_squared(pos.0) * 100.0)

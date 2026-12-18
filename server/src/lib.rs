@@ -934,6 +934,8 @@ impl Server {
             .write_resource::<orun::Room>()
             .publish(&self.state, tick);
 
+        orun::range::tick(&mut self.state, dt);
+
         let before_sync = Instant::now();
 
         // 6) Synchronise clients with the new state of the world.

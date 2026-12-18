@@ -208,6 +208,20 @@ The empty assembly weighs two units. A full tank loads a single rib to six, abov
 
 Room protocol 10 introduced this apparatus over the existing version 6 pump floor. The room saves tank and support positions with the chunk revision. On recovery or streaming it reconstructs the same cells without migrating district terrain or prior receipts. Run `./wildbound/play plate` with X11 and Vulkan for six fixed views at `target/orun-evidence/orun/plate/index.html`.
 
+## Free-roaming wildlife
+
+Watch the open ground beyond the landing. A fox may follow hares between the Pelagos banks. At Mordane a hyena can follow a goat away from the vent. These animals use the native small quadruped bodies. They share the same combat, health, movement and collision systems as other NPCs.
+
+* Watch from a distance before approaching. Bold individuals tolerate a closer approach. Running up to a timid animal may scatter it towards shelter.
+* Sneak, move within five metres of a healthy adult and stop in clear sight. Keep still while its name shows trust rising. The boldest adults take two observations and the shyest take six. A hungry hunter may break off to chase prey. If a predator arrives, follow the herd to safety and try again.
+* One local animal per keeper in each group can bond. A guest can earn its trust. It follows its keeper nearby and remembers them across restarts. A hunter that bonds stops hunting the group. The bond stays in its home range. It grants no transferable pet, item, sale or Stable entry.
+* Grazers share a limited supply. If a group exhausts it, look for the next feeding ground. Rain restores one portion every five observed seconds. Moist ground restores one every eight seconds and dry ground every sixteen. Water the herb rows, open the Pelagos nursery channel or preserve the Mordane vent to raise moisture within 32 metres. This reading consumes no extra water.
+* Each observed minute gives one well-fed pair a chance to reproduce. Day and night species breed on different shifts. The local food supply, moisture and shelter limit births. A calf or kit needs two portions to be born and grows to adult size in 90 observed seconds. It inherits appetite and boldness from its parents.
+
+On Orun the room samples 96 metre sectors. The two smaller landings each share one range. The first survey selects up to three sites around a keeper using actual loaded ground and headroom. Later surveys revisit the same sites and react to block changes. When two keepers arrive together, the server loads each group once. The room stores individual numbers, parents, health, goals, forage, bonds and a simulation counter in PostgreSQL. Only a live, observed animal can feed, hunt or grow. No offline kills or births accrue.
+
+Run `./wildbound/play range` to sample all three native shores and run the combat controller. The combat test places a hungry predator in reach of prey and checks that it selects a target and attempts an attack. A separate health change tests the death and feeding record. With a disposable `ORUN_TEST_DATABASE` named `wildbound_test_*`, the command also runs a two-connection guest encounter and a restart with repeated observations.
+
 ## A colony follows the pump overflow
 
 RTSim remains part of both the embedded and dedicated servers. The Orun rule uses the pump’s active clock. PostgreSQL checkpoints its event cursor, last three overflow readings, six wild slots, current transfer and journal discoveries alongside the plate. A reconnect can rebuild nearby figures from that record. Unrelated native actors keep their own saves. The six animals on the pump ledges form a controlled population. They are separate from the tracked carrier at C and never draw from the three hand-watering cells.
