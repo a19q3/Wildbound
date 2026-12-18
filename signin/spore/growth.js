@@ -9,8 +9,8 @@ import { owner, verifyPasskeys } from './passkey.js'
 
 export const growth=p=>p.contracts.profile==='MORPHMX2'
 export const growthSteps=['mint','fund','sale','rest']
-export function deliveryTerms({revision,skill,jobs,stamina}) {
-  return {revision,skill,jobs,stamina}
+export function deliveryTerms({revision,skill,jobs,stamina},training) {
+  return {revision,skill,jobs,stamina,...(training?{training}:{})}
 }
 const unit=100_000_000n
 const point=(tx_hash,i)=>({tx_hash,index:'0x'+i.toString(16)})
@@ -62,7 +62,10 @@ export function agree(p,fund,records) {
     same(progress.balances,[160000000000,60000000000]) && progress.skill==='uphill_irrigation' &&
     progress.stamina===(snapshot?Math.min(snapshot[3]+7,80)-3:63) &&
     progress.jobs===(snapshot?snapshot.readUInt32LE(4)+2:1))
-  return {anchor:a,latest,records,spore:a.spore,rna:a.rna,checkpoint:latest.checkpoint,
+  // The replay program verifies this exact lesson order and each signed head.
+  const actions=p.resume?['irrigate','rest','handover','irrigate']:['carry','lift','handover','irrigate']
+  const training=versions.map(({progress:{revision,stamina,jobs}},i)=>({action:actions[i],revision,stamina,jobs}))
+  return {anchor:a,latest,records,training,spore:a.spore,rna:a.rna,checkpoint:latest.checkpoint,
     holder:owner(p,1),market:a.market}
 }
 

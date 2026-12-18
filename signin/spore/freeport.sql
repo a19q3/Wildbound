@@ -38,7 +38,7 @@ CREATE TABLE wb_listing_action (
 -- party, independent of the order in which the two players sign in.
 CREATE TABLE wb_channel_review (
     listing uuid NOT NULL REFERENCES wb_listing,
-    phase text NOT NULL CHECK (phase IN ('deposit','fund','sale')),
+    phase text NOT NULL CHECK (phase IN ('deposit','fund','sale','fee')),
     reference text NOT NULL,
     terms text NOT NULL,
     digest text NOT NULL UNIQUE,

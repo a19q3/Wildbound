@@ -22,8 +22,13 @@ const seller=p=>p.head===3?1:0
 
 // Holds, timeouts and funding can change the order version without
 // changing the assignment generation. Retire those browser prompts too.
-const retire=(db,asset)=>db.query(`UPDATE wb_pair_consent SET expires=clock_timestamp()
+const releaseChoices=(db,asset)=>db.query(`DELETE FROM wb_wallet_input w USING wb_listing l
+  WHERE w.listing=l.id AND l.asset=$1 AND l.status IN ('open','cancelled','expired','invalidated')`,[asset])
+async function retire(db,asset){
+  await releaseChoices(db,asset)
+  await db.query(`UPDATE wb_pair_consent SET expires=clock_timestamp()
   WHERE asset=$1 AND order_message IS NOT NULL AND consumed_by IS NULL AND expires>clock_timestamp()`,[asset])
+}
 
 async function available(db,p,live) {
   const resale=p.head===3
@@ -192,7 +197,7 @@ export function freeport(pool,issuer) {
       const {rows}=await db.query(`SELECT l.id,l.version,l.terms-'seller' AS terms,l.held_until,l.settlement,
         CASE WHEN p.quarantined AND (l.status='settling' OR l.settlement=s.txid AND s.cycle=p.cycle)
           THEN 'quarantined' ELSE l.status END AS status,
-        s.agreement#>'{latest,progress}' AS delivery,(p.birth->>'look')::int AS look,
+        s.agreement#>'{latest,progress}' AS delivery,s.agreement->'training' AS training,(p.birth->>'look')::int AS look,
         l.seller=$1 AS selling,coalesce(l.buyer=$1,false) AS buying
         FROM wb_listing l JOIN wb_pair p USING(asset) JOIN wb_assignment a USING(asset)
         LEFT JOIN wb_pair_step s ON s.txid=l.settlement
@@ -210,7 +215,7 @@ export function freeport(pool,issuer) {
   async function journal({view,after=null,id=null},bearer) {
     check(['market','mine'].includes(view) && (id===null || view==='mine' && after===null))
     const rows=await read(bearer,{id,after,mine:view==='mine'})
-    const orders=rows.slice(0,6).map(({id,version,terms:t,selling,buying,status,settlement,delivery,look,held_until})=>{
+    const orders=rows.slice(0,6).map(({id,version,terms:t,selling,buying,status,settlement,delivery,training,look,held_until})=>{
       const snapshot=t.resume && Buffer.from(t.resume.snapshot.slice(2),'hex')
       const revision=Buffer.from(t.checkpoint.slice(2),'hex').readBigUInt64LE()
       const sold=status==='sold'
@@ -224,6 +229,8 @@ export function freeport(pool,issuer) {
         currency:t.currency,price:t.price,market_fee:t.market_fee,fund_fee:t.fund_fee,close_fee:t.close_fee,
         disputed:t.disputed,expires:t.expires,held_until:held_until?.getTime()??null,
         settlement:sold?settlement:null,
+        ...(sold && training?{history:{revision:Number(revision),stamina:snapshot?snapshot[3]:80,
+          jobs:snapshot?snapshot.readUInt32LE(4):0,training}}:{}),
         revision:progress.revision,stamina:progress.stamina,skill:progress.skill,jobs:progress.jobs}
     })
     return {network:'dev',view,orders,next:rows.length>6?orders.at(-1).id:null}
@@ -267,6 +274,11 @@ export async function pinFunding(db,p,match,live,body,sources) {
   const players=[p.principal,row.buyer],wallets=[p.wallets[seller(p)],row.wallet]
   const contracts={...p.contracts}
   if(contracts.joyid){
+    const {rows}=await db.query('SELECT player,kind,point FROM wb_wallet_input WHERE match=$1',[match])
+    for(const {player,kind,point} of rows){
+      const i=kind==='fund_fee'?4:players.indexOf(player)
+      check(same(body.inputs[i].previous_output,point))
+    }
     const buyer=await accountCell(db,row.buyer)
     check(JSON.parse(signed.message.slice(domain.length)).destination===script(buyer))
     contracts.joyid=[contracts.joyid[seller(p)],buyer]
@@ -319,4 +331,5 @@ export async function invalidate(db,p) {
     WHERE asset=$1 AND status='sold' AND id=$2`,[p.asset,p.agreement.order.id])
   if([0,3].includes(p.head))await db.query(`UPDATE wb_listing SET status='invalidated',version=version+1,
     held_until=NULL,buyer=NULL,wallet=NULL WHERE asset=$1 AND status IN ('open','held')`,[p.asset])
+  await releaseChoices(db,p.asset)
 }

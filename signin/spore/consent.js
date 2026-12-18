@@ -23,11 +23,21 @@ export async function solicit(db,issuer,bearer,proposal,index,packet=null,channe
   const role=(paid?[['Mint'],['Fund','Fund'],['Sell','Buy'],[null,'Rest']]:roles)[seq][index]
   check(role)
   return solicitAction(db,issuer,bearer,p,p.players[index],terms,[
-    (channel?.phase==='fund'?'Confirm signed funding for':role)+' Dewgullet '+d.asset,
+    (channel?.phase==='fee'?'Pay closing fee for':channel?.phase==='fund'?'Confirm signed funding for':role)+' Dewgullet '+d.asset,
     ...(channel?['Your role '+(index?'buyer':'seller')+'.',
       ...(channel.phase==='fund'?['Both wallet groups signed. Confirm the funding record for broadcast.']:[])]:[]),
     'Spore '+d.spore,
     ...(packet?['Sign CKB inputs '+packet.witnessIndexes.join(', ')+' with the connected JoyID account.']:[]),
+    ...(channel?.phase==='deposit'?[
+      ...packet.witnessIndexes.map(i=>{
+        const point=proposal.body.inputs[i].previous_output
+        return 'Your input '+i+' '+point.tx_hash+' #'+Number(point.index)
+      }),
+      ...index?[]:['Your change '+ckb(BigInt(proposal.body.outputs.at(-1).capacity))+' test CKB.'],
+    ]:[]),
+    ...(d.op==='fee'?['Agreement '+d.commitment,'Fee input '+d.point.tx_hash+' #'+Number(d.point.index),
+      'Your change '+ckb(d.change)+' test CKB.']:[]),
+    ...(d.delivery?.training??[]).map(t=>t.action+' / RNA '+t.revision+' / stamina '+t.stamina+' / jobs '+t.jobs),
     'Generation '+p.generation+' / revision '+p.revision,
     'Destination lock '+d.holder,
     ...(d.settlement_locks?['JoyID development cell lock '+d.settlement_locks[index],
@@ -50,7 +60,7 @@ export async function solicit(db,issuer,bearer,proposal,index,packet=null,channe
     'Fee '+ckb(d.fee)+' test CKB paid by '+((paid?seq>=2:seq===3)?'buyer':paid && seq===1?'seller':'breeder'),
     ...(d.order?['Freeport order '+d.order.id+' / match '+d.order.match]:[]),
     'Genesis '+d.genesis,
-    (paid && seq===2?'Agreement ':'Transaction ')+d.txid,
+    (paid && seq===2 && d.op!=='fee'?'Agreement ':'Transaction ')+d.txid,
   ],packet,null,channel)
 }
 

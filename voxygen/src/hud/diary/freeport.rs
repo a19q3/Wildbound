@@ -2,7 +2,7 @@
 //! authority.
 use client::joyid::{
     self,
-    freeport::{self, Operation, Order, Page, Phase, Role, Status, View},
+    freeport::{self, Lesson, Operation, Order, Page, Phase, Role, Selection, Status, View},
 };
 use common::uuid::Uuid;
 use conrod_core::{
@@ -13,7 +13,8 @@ use conrod_core::{
 use i18n::Localization;
 use tokio::{runtime::Runtime, sync::oneshot};
 
-pub(super) const WIDGETS: usize = 80;
+pub(super) const WIDGETS: usize = 122;
+mod funding;
 pub(in crate::hud) fn enabled() -> bool {
     std::env::var("WILDBOUND_FREEPORT_JOURNAL").as_deref() == Ok("1")
 }
@@ -30,6 +31,8 @@ pub(super) struct Journal {
     focus: Option<Uuid>,
     uncertain: bool,
     selected: usize,
+    history: bool,
+    selection: Selection,
 }
 
 impl Journal {
@@ -42,6 +45,8 @@ impl Journal {
         self.page = None;
         self.pending = Some(recv);
         self.selected = 0;
+        self.history = false;
+        self.selection = Selection::default();
         runtime.spawn(async move {
             let _ = send.send(match focus {
                 Some(id) => freeport::receipt(player, id).await,
@@ -117,6 +122,49 @@ impl Journal {
             }
             match action {
                 Action::Stop => return,
+                Action::History => {
+                    self.history = !self.history;
+                    return;
+                },
+                Action::Cycle(fee) => {
+                    if fee {
+                        self.selection.fee = self.selection.fee.wrapping_add(1);
+                    } else {
+                        self.selection.deposit = self.selection.deposit.wrapping_add(1);
+                        self.selection.fee = 0;
+                    }
+                    return;
+                },
+                Action::Pick | Action::Choose => {
+                    let Some(player) = self.player else { return };
+                    let Some(order) = self
+                        .page
+                        .as_ref()
+                        .and_then(|p| p.orders.get(self.selected))
+                        .cloned()
+                    else {
+                        return;
+                    };
+                    let Some(id) = order.id else { return };
+                    self.focus = Some(id);
+                    self.cursors.clear();
+                    self.page = None;
+                    self.selected = 0;
+                    let selection = std::mem::take(&mut self.selection);
+                    let (send, recv) = oneshot::channel();
+                    self.pending = Some(recv);
+                    runtime.spawn(async move {
+                        let result = if matches!(action, Action::Pick) {
+                            freeport::options(player, id).await
+                        } else if freeport::choose(player, order, selection).await == Some(id) {
+                            freeport::receipt(player, id).await
+                        } else {
+                            None
+                        };
+                        let _ = send.send(result);
+                    });
+                    return;
+                },
                 Action::Review => {
                     let Some(player) = self.player else { return };
                     let Some(order) = self
@@ -138,6 +186,7 @@ impl Journal {
                     return;
                 },
                 Action::Select(n) => {
+                    self.history = false;
                     self.selected = n;
                     return;
                 },
@@ -159,6 +208,10 @@ impl Journal {
 }
 
 enum Action {
+    History,
+    Pick,
+    Cycle(bool),
+    Choose,
     Review,
     Stop,
     Tab(View),
@@ -390,6 +443,26 @@ impl Journal {
             }
         }
         p.ids = slots[3 + 6 * 4..].iter();
+        if self.actions && !self.uncertain && self.reviewing.is_none() {
+            if order.candidates(self.selection).is_some() {
+                p.ids = slots[61..].iter();
+                return p.coins(order, self.selection, time).or(action);
+            }
+        }
+        let events = order.history.as_ref().map(|h| &h.training).or_else(|| {
+            order
+                .channel
+                .as_ref()?
+                .delivery
+                .as_ref()
+                .map(|d| &d.training)
+        });
+        if self.history
+            && let Some(events) = events
+        {
+            p.ids = slots[90..].iter();
+            return p.work(order, events).or(action);
+        }
         p.detail(order);
         p.ids = slots[52..].iter();
         if self.reviewing.is_some() {
@@ -404,6 +477,37 @@ impl Journal {
             p.text(574., 731., 18, GOLD, &p.msg("orun-fp-stale"));
             return action;
         }
+        let mut split = events.is_some();
+        if split {
+            p.ids = slots[60..].iter();
+            let (x, y) = if order.status == Status::Sold {
+                (944., 650.)
+            } else {
+                (574., 717.)
+            };
+            if p.button(x, y, 174., &p.msg("orun-fp-history"), false) {
+                action = Some(Action::History);
+            }
+        }
+        if self.actions
+            && !self.uncertain
+            && let Some(w) = &order.wallet
+        {
+            p.ids = slots[59..].iter();
+            if !w.selected {
+                split = order.role == Role::Seller;
+                if p.button(
+                    574.,
+                    717.,
+                    if split { 174. } else { 544. },
+                    &p.msg("orun-fp-pick"),
+                    true,
+                ) {
+                    action = Some(Action::Pick)
+                }
+            }
+        }
+        p.ids = slots[54..].iter();
         if self.actions
             && !self.uncertain
             && let Some(op) = order.operation(time)
@@ -411,12 +515,20 @@ impl Journal {
             let label = match op {
                 Operation::List => "orun-fp-list",
                 Operation::Hold => "orun-fp-hold",
+                Operation::Cancel if split => "orun-fp-cancel-short",
                 Operation::Cancel => "orun-fp-cancel",
                 Operation::Channel(Phase::Deposit) => "orun-fp-sign-deposit",
                 Operation::Channel(Phase::Fund) => "orun-fp-sign-fund",
                 Operation::Channel(Phase::Sale) => "orun-fp-sign-sale",
+                Operation::Channel(Phase::Fee) => "orun-fp-sign-fee",
             };
-            if p.button(574., 717., 544., &p.msg(label), true) {
+            if p.button(
+                if split { 760. } else { 574. },
+                717.,
+                if split { 358. } else { 544. },
+                &p.msg(label),
+                !(split && op == Operation::Cancel),
+            ) {
                 return Some(Action::Review);
             }
         }
@@ -452,6 +564,7 @@ impl Paper<'_, '_> {
                     Phase::Deposit => "orun-fp-deposit-phase",
                     Phase::Fund => "orun-fp-fund-phase",
                     Phase::Sale => "orun-fp-sale-phase",
+                    Phase::Fee => "orun-fp-fee-phase",
                 };
                 format!("{}   /   {}", role, self.msg(phase))
             } else if o.id.is_none() {
@@ -562,7 +675,9 @@ impl Paper<'_, '_> {
             (None, _) => format!("{}   {}", self.msg("orun-fp-asset"), o.asset),
         });
         if let Some(c) = channel {
-            let key = if c.approved {
+            let key = if c.phase == Phase::Fee {
+                "orun-fp-fee-only"
+            } else if c.approved {
                 "orun-fp-signed"
             } else if c.other {
                 "orun-fp-other"
@@ -576,9 +691,13 @@ impl Paper<'_, '_> {
                 if c.approved || c.other { MINT } else { GOLD },
                 &self.msg(key),
             );
-            if c.approved {
+            if c.approved && c.delivery.is_none() {
                 self.text(574., 728., 18, MUTED, &self.msg("orun-fp-check"));
             }
+        } else if o.wallet.as_ref().is_some_and(|w| w.selected) {
+            self.text(574., 670., 18, MINT, &self.msg("orun-fp-chosen"));
+        } else if o.wallet.as_ref().is_some_and(|w| w.closing()) {
+            self.text(574., 670., 18, GOLD, &self.msg("orun-fp-fee-only"));
         } else if o.status == Status::Ready {
             self.text(574., 672., 18, WHITE, &self.msg("orun-fp-term"));
         } else if let Some(tx) = &o.settlement {

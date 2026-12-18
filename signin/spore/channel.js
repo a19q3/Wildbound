@@ -12,13 +12,15 @@ const digest=message=>'0x'+hash(message).toString('hex')
 const scope=row=>({id:row.listing,phase:row.phase,digest:row.digest})
 const summary=row=>({phase:row.phase,digest:row.digest,reference:row.reference})
 
-export function channelReviews(pool,issuer,proposal,write) {
+const operation=phase=>phase==='deposit'?'fund':phase
+const spend=phase=>phase==='deposit' || phase==='fee'
+
+export function channelReviews(pool,issuer,proposal,write,settleIn) {
   const actor=async(db,bearer)=>(await playerSession(db,bearer,issuer,'testnet')).id
 
   async function stage(db,phase,asset,body,sources) {
-    const sale=phase==='sale'
-    const q=await proposal(db,asset,sale?'sale':'fund',body,sources,phase==='deposit')
-    check(q.p.contracts.joyid && q.parties.length===2 && q.details.order)
+    const q=await proposal(db,asset,operation(phase),body,sources,phase==='deposit')
+    check(q.p.contracts.joyid && q.parties.length===(phase==='fee'?1:2) && q.details.order)
     const listing=q.details.order.id
     const signed=digest(q.terms)
     const progress=q.details.delivery
@@ -43,8 +45,8 @@ export function channelReviews(pool,issuer,proposal,write) {
       FROM wb_channel_review r JOIN wb_listing l ON r.listing=l.id JOIN wb_pair p USING(asset)
       JOIN wb_assignment a USING(asset) WHERE l.id=$1 AND l.version=$2 AND l.status='settling'
       AND NOT r.complete AND NOT p.quarantined AND a.reservation=p.nonce
-      AND p.head=CASE WHEN r.phase='sale' THEN 1 ELSE 0 END`,[order.id,order.version])
-    if(!row)return
+      AND p.head=CASE WHEN r.phase IN ('sale','fee') THEN 1 ELSE 0 END`,[order.id,order.version])
+    if(!row || row.phase==='fee' && order.role!=='buyer')return
     order.channel={...summary(row),approved:row[order.role],
       other:row[order.role==='buyer'?'seller':'buyer'],
       ...(row.progress?{delivery:row.progress}:{})}
@@ -60,8 +62,8 @@ export function channelReviews(pool,issuer,proposal,write) {
     const row=await one(db,`SELECT * FROM wb_channel_review WHERE listing=$1 AND phase=$2
       AND digest=$3 AND NOT complete FOR UPDATE`,[ref.id,ref.phase,ref.digest])
     check(i>=0 && !row.replies[i] && same(ref,scope(row)))
-    const q=await proposal(db,asset,row.phase==='sale'?'sale':'fund',row.body,row.sources,row.phase==='deposit')
-    check(q.details.order.id===row.listing && q.txid===row.reference && q.terms===row.terms &&
+    const q=await proposal(db,asset,operation(row.phase),row.body,row.sources,row.phase==='deposit')
+    check(q.parties.includes(i) && q.details.order.id===row.listing && q.txid===row.reference && q.terms===row.terms &&
       row.digest===digest(q.terms) && p.contracts.joyid)
     return {q,row,i}
   }
@@ -71,7 +73,7 @@ export function channelReviews(pool,issuer,proposal,write) {
       const player=await actor(db,bearer)
       const {q,row,i}=await pending(db,ref,player)
       check(q.p.wallets[i]===wallet)
-      const packet=row.phase==='deposit'?walletPacket(q.p,1,row.body,i):null
+      const packet=spend(row.phase)?walletPacket(q.p,q.seq,row.body,i):null
       // Only the latest browser prompt for this player and phase is valid.
       await db.query(`UPDATE wb_pair_consent SET expires=clock_timestamp() WHERE player=$1 AND channel=$2
         AND consumed_by IS NULL AND expires>clock_timestamp()`,[player,ref])
@@ -82,11 +84,15 @@ export function channelReviews(pool,issuer,proposal,write) {
 
   async function recordReply(db,{q,row,i},value) {
     row.replies[i]=value
-    const complete=row.replies.every(Boolean)
+    const complete=q.parties.every(j=>row.replies[j])
     await one(db,`UPDATE wb_channel_review SET replies=$2,complete=$3
       WHERE digest=$1 AND NOT complete RETURNING listing`,[row.digest,JSON.stringify(row.replies),complete])
     if(!complete)return
-    if(row.phase==='deposit'){
+    if(row.phase==='fee'){
+      const body=structuredClone(row.body)
+      body.witnesses[3]=value
+      await settleIn(db,q.p.asset,body,row.sources)
+    }else if(row.phase==='deposit'){
       const body=structuredClone(row.body)
       for(const j of q.parties){
         const first=walletPacket(q.p,1,row.body,j).witnessIndexes[0]
@@ -102,13 +108,13 @@ export function channelReviews(pool,issuer,proposal,write) {
 
   async function deposit(ref,requestHash,witness,save) {
     return atomic(pool,async db=>{
-      check(ref.phase==='deposit')
+      check(spend(ref.phase))
       const {player}=await one(db,`SELECT player FROM wb_pair_consent WHERE request=$1`,[requestHash])
       const work=await pending(db,ref,player)
       const {q,row,i}=work
       const c=await save(db,'wallet:'+q.txid)
       check(c.player===player && c.asset===q.p.asset && same(c.channel,ref) &&
-        hash(q.terms).equals(c.terms_digest) && same(c.packet,walletPacket(q.p,1,row.body,i)))
+        hash(q.terms).equals(c.terms_digest) && same(c.packet,walletPacket(q.p,q.seq,row.body,i)))
       await recordReply(db,work,witness)
     })
   }
@@ -130,17 +136,17 @@ export function channelReviews(pool,issuer,proposal,write) {
     const c=await lookup(pool,bearer,request)
     if(c.consumed_by)return {status:'accepted',receipt:c.channel.digest}
     if(!c.approved_at)return {status:'waiting'}
-    check(c.channel.phase!=='deposit')
+    check(!spend(c.channel.phase))
     return {status:'approved',message:c.terms}
   }
 
   async function accept({request,signature},bearer,verify) {
     const draft=await lookup(pool,bearer,request)
-    check(draft.channel.phase!=='deposit' && draft.approved_at && typeof signature==='string')
+    check(!spend(draft.channel.phase) && draft.approved_at && typeof signature==='string')
     if(!draft.consumed_by)await verify(draft.channel,draft.player)
     return atomic(pool,async db=>{
       const c=await lookup(db,bearer,request)
-      check(c.channel.phase!=='deposit' && c.approved_at && typeof signature==='string')
+      check(!spend(c.channel.phase) && c.approved_at && typeof signature==='string')
       if(!c.consumed_by){
         const work=await pending(db,c.channel,c.player)
         const {q,i}=work

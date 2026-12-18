@@ -91,6 +91,7 @@ def ready(proc, probe):
 
 
 class Network:
+    run_args = ()
     def __init__(self, root):
         self.root = root
         self.url = f"http://127.0.0.1:{port()}"
@@ -264,9 +265,10 @@ class Network:
         rows = text.splitlines()
         for n, row in enumerate(rows):
             if row.startswith("modules = [") and "IntegrationTest" not in row:
-                rows[n] = row.replace("[", '["IntegrationTest", ', 1)
+                extra = '"Indexer", ' if "--indexer" in self.run_args and '"Indexer"' not in row else ""
+                rows[n] = row.replace("[", '["IntegrationTest", ' + extra, 1)
         config.write_text("\n".join(rows) + "\n")
-        with running([binary, "-C", node, "run"], self.root / "node.log") as proc:
+        with running([binary, "-C", node, "run", *self.run_args], self.root / "node.log") as proc:
             ready(proc, lambda: self.rpc("get_tip_header"))
             check("dev" in self.rpc("get_blockchain_info")["chain"].lower(), "not a dev chain")
             self.genesis = self.rpc("get_block_hash", "0x0")

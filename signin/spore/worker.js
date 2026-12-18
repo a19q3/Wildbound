@@ -5,6 +5,7 @@ import { check, hash } from '../identity.js'
 import { atomic } from '../service.js'
 import { canonical, one, record } from './custody.js'
 import { agree, growthSteps, inspectGrowth } from './growth.js'
+import { operate } from './operator.js'
 import { approval, transactionId } from './pair.js'
 
 const live=[[0,1],[0,1,2],[2,3],[0]]
@@ -60,6 +61,26 @@ export async function advance(node,ledger,p,step,prev) {
   return 'submitted'
 }
 
+// Choose only a complete set for this match. The ledger serializes against
+// cancellation and rechecks the order and all cells before staging a review.
+async function selected(pool,ledger,node,p){
+  const {rows:[r]}=await pool.query(`SELECT l.status,h.digest AS match,s.point AS seller,b.point AS buyer,f.point AS fee
+    FROM wb_listing l JOIN wb_listing_action h ON h.listing=l.id AND h.version=l.version-(l.status='settling')::int
+    JOIN wb_wallet_input s ON s.match=h.digest AND s.player=l.seller AND s.kind='deposit'
+    JOIN wb_wallet_input b ON b.match=h.digest AND b.player=l.buyer AND b.kind='deposit'
+    JOIN wb_wallet_input f ON f.match=h.digest AND f.kind=CASE WHEN l.status='held' THEN 'fund_fee' ELSE 'close_fee' END
+    WHERE l.asset=$1 AND ((l.status='held' AND l.held_until>clock_timestamp() AND l.expires>clock_timestamp())
+      OR (l.status='settling' AND $2=1 AND NOT EXISTS
+        (SELECT FROM wb_channel_review WHERE listing=l.id AND phase='fee')))`,[p.asset,p.head])
+  if(!r)return
+  const {match,seller,buyer,fee}=r
+  const run=input=>operate(pool,ledger,node,p.genesis,{match,...input})
+  if(r.status==='held')return {status:'inputs_prepared',tx:await run({op:'fund',seller,buyer,fee})}
+  const {body,txid}=await run({op:'close',fee})
+  await ledger.stageFee(p.asset,body,await node.resolve(body.inputs.map(i=>i.previous_output)))
+  return {status:'fee_prepared',tx:txid}
+}
+
 const active=`FROM wb_pair p JOIN wb_assignment a USING(asset)
   WHERE p.genesis=$1 AND p.contracts->>'profile'='MORPHMX2' AND p.contracts->'joyid' IS NOT NULL
   AND a.purpose='stable' AND a.world IS NULL`
@@ -92,7 +113,7 @@ export async function scan(pool,ledger,node,genesis,emit) {
         const seq=p.quarantined?p.head:p.head+1
         const {rows:[step]}=await db.query(`SELECT * FROM wb_pair_step
           WHERE asset=$1 AND cycle=$2 AND seq=$3 AND block_hash IS NULL`,[asset,p.cycle,seq])
-        if(!step)return
+        if(!step)return p.quarantined?undefined:selected(pool,ledger,node,p)
         const before=seq===0?null:p.quarantined?await record(db,asset,seq-1):prev
         if(before)await node.confirmed(before,[])
         const status=await advance(node,ledger,p,step,before)

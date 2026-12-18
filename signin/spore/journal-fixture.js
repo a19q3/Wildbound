@@ -47,7 +47,7 @@ export async function withJournal({issuer,database,schema,actions=false},exercis
 
 export async function checkJournal({issuer,database,schema,bearer,page}) {
   return withJournal({issuer,database,schema},async post=>{
-    for(const [path,token] of [['freeport',null],['settle',bearer],['pin',bearer],['portrequest',bearer]]){
+    for(const [path,token] of [['freeport',null],['settle',bearer],['pin',bearer],['portrequest',bearer],['portchoose',bearer]]){
       await assert.rejects(post(path,token),/rejected/)
     }
     assert.deepEqual(await post('freeport',bearer),page)

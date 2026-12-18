@@ -42,7 +42,7 @@ go.onclick=async()=>{
       const lines=challenge.split('\n')
       const heading=lines[2]?.match(/^(.+ Dewgullet) ([0-9a-f-]{36})$/)
       node('title').textContent=heading?.[1]??'Review with JoyID'
-      const amounts=lines.filter(line=>/^(Your role |Both wallet |Freeport order |Price |Seller |Buyer |Pair capacity |State capacity |Fee |Funding fee |Listing expires |Hold until |Stamina |Uphill |Disputed |Cooperative )/.test(line))
+      const amounts=lines.filter(line=>/^(Your role |Your input |Your change |Both wallet |Freeport order |Price |Seller |Buyer |Pair capacity |State capacity |Fee |Funding fee |Listing expires |Hold until |Stamina |Uphill |Disputed |Cooperative )/.test(line))
       node('summary').textContent=[heading?'Individual '+heading[2]:lines[2],...amounts].join('\n')
       node('terms').textContent=challenge
       node('request').hidden=false

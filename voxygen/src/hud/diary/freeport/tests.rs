@@ -17,6 +17,7 @@ fn test_ckb_uses_exact_shannons() {
 fn journal_sheet() {
     let source = std::path::PathBuf::from(std::env::var_os("WILDBOUND_JOURNAL_SAMPLE").unwrap());
     sheet(&source, View::Mine, false);
+    render(&source, View::Mine, false, true);
 }
 
 #[test]
@@ -42,17 +43,31 @@ fn order_sheets() {
 #[ignore = "requires the two-home JoyID channel review captures"]
 fn matched_order_sheets() {
     let source = std::path::PathBuf::from(std::env::var_os("WILDBOUND_JOURNAL_SAMPLE").unwrap());
-    for phase in ["deposit", "fund", "sale"] {
+    for phase in ["deposit", "fund", "sale", "choose", "closing", "fee"] {
         for cycle in 0..=1 {
             for party in 0..=1 {
                 let path = source.with_file_name(format!("{phase}-{cycle}-{party}.json"));
+                if matches!(phase, "closing" | "fee") {
+                    let order = source.with_file_name(format!("sale-{cycle}-1.json"));
+                    let data: serde_json::Value =
+                        serde_json::from_slice(&std::fs::read(order).unwrap()).unwrap();
+                    if party == 0 || data["page"]["orders"][0]["disputed"] == true {
+                        continue;
+                    }
+                }
                 sheet(&path, View::Mine, true);
+                if phase == "sale" {
+                    render(&path, View::Mine, true, true);
+                }
             }
         }
     }
 }
 
 fn sheet(source: &std::path::Path, view: View, actions: bool) {
+    render(source, view, actions, false);
+}
+fn render(source: &std::path::Path, view: View, actions: bool, history: bool) {
     let data: serde_json::Value = serde_json::from_slice(&std::fs::read(source).unwrap()).unwrap();
     let page = serde_json::from_value::<Page>(data.get("page").unwrap_or(&data).clone())
         .unwrap()
@@ -65,6 +80,7 @@ fn sheet(source: &std::path::Path, view: View, actions: bool) {
         .position(|o| {
             if actions {
                 o.channel.is_some()
+                    || o.wallet.is_some()
                     || matches!(o.status, Status::Ready | Status::Open | Status::Held)
             } else {
                 o.status == Status::Sold && o.role == Role::Buyer
@@ -76,7 +92,13 @@ fn sheet(source: &std::path::Path, view: View, actions: bool) {
     }
     let row = &page.orders[selected];
     let time = row.held_until.unwrap_or(row.expires).saturating_sub(500);
-    assert_eq!(row.operation(time).is_some(), actions);
+    let picking = row.candidates(Selection::default()).is_some();
+    let closing = row.wallet.as_ref().is_some_and(|w| w.closing());
+    let seller = row.role == Role::Seller;
+    let holding = row.wallet.is_some() && !picking;
+    if !picking {
+        assert_eq!(row.operation(time).is_some(), actions);
+    }
     let portrait = crate::scene::dewgullet_portrait(page.orders[selected].look);
     for (x, y, pixel) in portrait.enumerate_pixels() {
         if pixel[3] > 0 {
@@ -93,6 +115,7 @@ fn sheet(source: &std::path::Path, view: View, actions: bool) {
         view,
         actions,
         selected,
+        history,
         ..Default::default()
     };
     for locale in ["en", "zh-Hans"] {
@@ -148,9 +171,10 @@ fn sheet(source: &std::path::Path, view: View, actions: bool) {
                 PrimitiveKind::Text { color, text, .. } => {
                     let glyphs = text.positioned_glyphs(1.);
                     if view == View::Mine
-                        && journal.page.as_ref().unwrap().orders[selected]
-                            .channel
-                            .is_some()
+                        && (picking
+                            || journal.page.as_ref().unwrap().orders[selected]
+                                .channel
+                                .is_some())
                     {
                         assert!(
                             glyphs.iter().all(|g| g.id().0 != 0),
@@ -190,11 +214,13 @@ fn sheet(source: &std::path::Path, view: View, actions: bool) {
                 Phase::Deposit => "orun-fp-sign-deposit",
                 Phase::Fund => "orun-fp-sign-fund",
                 Phase::Sale => "orun-fp-sign-sale",
+                Phase::Fee => "orun-fp-sign-fee",
             }
         } else {
             match view {
                 View::Stable => "orun-fp-list",
                 View::Market => "orun-fp-hold",
+                View::Mine if holding => "orun-fp-cancel-short",
                 View::Mine if actions => "orun-fp-cancel",
                 View::Mine => "orun-fp-receipt",
             }
@@ -204,7 +230,22 @@ fn sheet(source: &std::path::Path, view: View, actions: bool) {
         } else {
             ["orun-fp-fund", "orun-fp-close"]
         };
-        for key in [expected, "orun-fp-price", pair[0], pair[1]] {
+        let labels = if picking {
+            vec![
+                "orun-fp-choose",
+                "orun-fp-no-spend",
+                if closing {
+                    "orun-fp-closing-cell"
+                } else {
+                    "orun-fp-funding-cells"
+                },
+            ]
+        } else if history {
+            vec!["orun-fp-evidence", "orun-fp-transfer", "orun-fp-log"]
+        } else {
+            vec![expected, "orun-fp-price", pair[0], pair[1]]
+        };
+        for key in labels {
             let label = lang.get_msg(key);
             assert_ne!(label, key);
             let face = ui.fonts.get(font).unwrap();
@@ -214,7 +255,7 @@ fn sheet(source: &std::path::Path, view: View, actions: bool) {
                 .collect::<Vec<_>>();
             assert!(strings.contains(&ids), "missing {key} in {locale}");
         }
-        if !actions {
+        if !actions && !history {
             assert!(strings.len() >= 26);
         }
         // Click through the text covering a row, then the tab controls.
@@ -239,16 +280,39 @@ fn sheet(source: &std::path::Path, view: View, actions: bool) {
         assert!(matches!(click(1050., 61.), Some(Action::Refresh)));
         if actions {
             assert!(matches!(click(462., 61.), Some(Action::Tab(View::Stable))));
-            assert!(matches!(click(841., 740.), Some(Action::Review)));
-            if view != View::Stable && matched.is_none() {
+            if picking {
+                assert!(matches!(click(841., 740.), Some(Action::Choose)));
+                assert!(matches!(click(621., 740.), Some(Action::Refresh)));
+                if seller {
+                    assert!(matches!(click(1010., 510.), Some(Action::Cycle(true))));
+                }
+            } else if history {
+                assert!(matches!(click(841., 740.), Some(Action::History)));
+            } else {
+                if holding {
+                    assert!(matches!(click(621., 740.), Some(Action::Pick)));
+                }
+                assert!(matches!(click(841., 740.), Some(Action::Review)));
+                if matched.is_some_and(|c| c.delivery.is_some()) {
+                    assert!(matches!(click(621., 740.), Some(Action::History)));
+                }
+            }
+            if view != View::Stable && matched.is_none() && !closing {
                 frame_time.set(time + 500);
                 assert!(click(841., 740.).is_none());
             }
+        } else if history {
+            assert!(matches!(click(841., 740.), Some(Action::History)));
         } else {
+            assert!(matches!(click(1020., 672.), Some(Action::History)));
             assert!(click(841., 740.).is_none());
         }
         image
-            .save(source.with_extension(format!("{locale}.png")))
+            .save(source.with_extension(if history {
+                format!("history.{locale}.png")
+            } else {
+                format!("{locale}.png")
+            }))
             .unwrap();
     }
 }

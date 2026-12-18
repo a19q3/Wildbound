@@ -30,7 +30,7 @@ if(process.env.WILDBOUND_FREEPORT_JOURNAL==='1'){
     const {desktop}=await import('./spore/desktop.js')
     const {registry}=await import('./spore/registry.js')
     channel=registry(pool,issuer).channel
-    await pool.query('SELECT listing FROM wb_channel_review LIMIT 0')
+    await pool.query('SELECT listing FROM wb_channel_review JOIN wb_wallet_input USING(listing) LIMIT 0')
     Object.assign(api,desktop(pool,issuer,market,process.env.WILDBOUND_FREEPORT_RPC,channel))
   }
 }

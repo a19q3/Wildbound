@@ -73,7 +73,7 @@ const indices=[[[0],[]],[[0,2,3,4],[1]],[[],[3]],[[],[0,1]]]
 export function walletPacket(p,seq,body,party) {
   // Only the registry can create requests, after resolving inputs and
   // checking the transaction. Dispute fee inputs stay with the closer.
-  check(p.contracts.joyid && [0,1,3].includes(seq))
+  check(p.contracts.joyid && ([0,1,3].includes(seq) || seq===2 && party===1 && !p.contracts.disputed))
   const witnessIndexes=indices[seq][party]
   check(witnessIndexes?.length)
   const tx=sdkTransaction(body)

@@ -77,14 +77,14 @@ function verify(anchor,proof,records,{schema,contracts,actions,steps,rest},prior
   // agreements also sign the individual values shown in the diary.
   if(deposit.disputed!==undefined || trade.delivery!==undefined){
     check(deposit.disputed===t.disputed && trade.disputed===t.disputed &&
-      same(trade.delivery,deliveryTerms(delivered.progress)))
+      same(trade.delivery,deliveryTerms(delivered.progress,trade.delivery?.training===undefined?undefined:p.agreement.training)))
   }
   check(same(p.agreement.anchor,anchor) && same(delivered.proof,proof) &&
     trade.checkpoint===delivered.checkpoint && trade.holder===delivered.holder)
   const receipt={id:t.id,match:order.match,asset:t.asset,genesis:t.genesis,price:t.price,currency:t.currency,
     market_fee:t.market_fee,funding:fund.txid,agreement:trade.txid,settlement:sale.txid,
     ...(contracts.joyid?{passkey_groups_verified:prior?3:4,settlement_locks:anchor.owners}:{}),
-    progress:delivered.progress,canonical_inclusion_checked:false}
+    progress:delivered.progress,training:p.agreement.training,canonical_inclusion_checked:false}
   if(!restProof)return receipt
 
   p.agreement.proof=proof

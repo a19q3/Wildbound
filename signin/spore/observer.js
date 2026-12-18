@@ -13,6 +13,7 @@ import { registry } from './registry.js'
 import { passkey, signGroups } from './passkey-fixture.js'
 import { freeport } from './freeport.js'
 import { exerciseBook } from './freeport-fixture.js'
+import { selectCells } from './coin-fixture.js'
 import { reviewChannel } from './channel-fixture.js'
 import { checkJournal, withJournal } from './journal-fixture.js'
 import { growthSteps } from './growth.js'
@@ -109,6 +110,7 @@ async function run({op,network,step,tx,body,receipt,funding,buyer,match}) {
       signTerms,item,game,request,post})
     return native?withJournal({issuer,database,schema,actions:true},run):run()
   }
+  const choose=close=>selectCells({issuer,database,schema,sessions,players,cycle,read},body,close)
   if(op==='beforePin' || op==='pin' && !native){
     await assert.rejects(ledger.quote(asset,step,body,funding))
     await assert.rejects(ledger.pin(asset,'wrong',receipt,body,funding))
@@ -125,7 +127,7 @@ async function run({op,network,step,tx,body,receipt,funding,buyer,match}) {
       stale.inputs[3].previous_output={tx_hash:receipt.spore,index:'0x3'}
       await assert.rejects(ledger.pin(asset,match,receipt,stale,funding.with(3,funding[2])))
     }
-    if(op==='beforePin')return 'ready'
+    if(op==='beforePin')return choose(false)
   }
   if(op==='pin'){
     const txid=native?tx:await ledger.pin(asset,match,receipt,body,funding)
@@ -179,7 +181,14 @@ async function run({op,network,step,tx,body,receipt,funding,buyer,match}) {
   }
   assert(seq>=0)
   if(op==='wallet'){
-    assert(native && paid && [0,1,3].includes(seq))
+    assert(native && paid && [0,1,2,3].includes(seq))
+    if(seq===2){
+      const id=await choose(true)
+      await review('fee',id)
+      const step=await read('SELECT txid,body FROM wb_pair_step WHERE asset=$1 AND seq=2 AND cycle=$2',[asset,cycle])
+      assert.equal(step.txid,id)
+      return {id,witnesses:step.body.witnesses}
+    }
     if(seq===1){
       const {funding:id}=await read("SELECT funding FROM wb_listing WHERE status='settling'")
       await assert.rejects(ledger.spend(asset,step,body,funding,sessions[0]))
@@ -395,11 +404,15 @@ async function run({op,network,step,tx,body,receipt,funding,buyer,match}) {
       assert.equal(sold.settlement,receipt.spore)
       assert.equal(sold.revision,cycle?7:3)
       assert.equal(sold.stamina,cycle?77:63)
+      assert.equal(sold.history.revision,cycle?4:0)
+      assert.deepEqual(sold.history.training,(await binding()).agreement.training)
       assert.equal(page.next,null)
       if(cycle){
         const earlier=page.orders.find(o=>o.id!==id && o.status==='sold')
         assert.equal(earlier.look,sold.look)
         assert.equal(earlier.role,'seller')
+        assert.equal(earlier.history.training.at(-1).revision,3)
+        assert.equal(earlier.history.training[0].action,'carry')
         assert.equal(earlier.revision,3)
         assert.equal(earlier.stamina,63)
         const after=page.orders[0].id
@@ -462,7 +475,7 @@ async function run({op,network,step,tx,body,receipt,funding,buyer,match}) {
   const {groups}=await read(`SELECT count(*)::int AS groups FROM wb_pair_consent
     WHERE asset=$1 AND witness IS NOT NULL AND consumed_by IN
     (SELECT 'wallet:'||txid FROM wb_pair_step WHERE asset=$1 AND cycle=$2)`,[asset,cycle])
-  assert.equal(groups,native?4-cycle:0)
+  assert.equal(groups,native?(b.contracts.disputed?4:5)-cycle:0)
   if(paid){
     assert.equal(b.progress.revision,cycle?8:4)
     assert.equal(b.progress.stamina,cycle?80:73)
@@ -480,11 +493,11 @@ async function run({op,network,step,tx,body,receipt,funding,buyer,match}) {
     let reviews
     if(native){
       const result=await pool.query(`SELECT phase,reference,digest FROM wb_channel_review
-        WHERE listing=$1 AND complete AND replies->>0 IS NOT NULL AND replies->>1 IS NOT NULL
-        ORDER BY CASE phase WHEN 'deposit' THEN 1 WHEN 'fund' THEN 2 ELSE 3 END`,[id])
+        WHERE listing=$1 AND complete AND (replies->>0 IS NULL)=(phase='fee') AND replies->>1 IS NOT NULL
+        ORDER BY CASE phase WHEN 'deposit' THEN 1 WHEN 'fund' THEN 2 WHEN 'sale' THEN 3 ELSE 4 END`,[id])
       reviews=result.rows
-      assert.deepEqual(reviews.map(r=>r.phase),['deposit','fund','sale'])
-      assert.deepEqual(reviews.map(r=>r.reference),[funding,funding,b.agreement.commitment])
+      assert.deepEqual(reviews.map(r=>r.phase),['deposit','fund','sale',...b.contracts.disputed?[]:['fee']])
+      assert.deepEqual(reviews.map(r=>r.reference),[funding,funding,b.agreement.commitment,...b.contracts.disputed?[]:[settlement]])
     }
     const {rows:actionsSigned}=await pool.query(`SELECT message,signature FROM wb_listing_action
       WHERE listing=$1 AND (version=1 OR digest=$2) ORDER BY version`,[id,match])

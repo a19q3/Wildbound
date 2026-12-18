@@ -6,6 +6,7 @@ import { check, hash, lockIdentity, token } from '../identity.js'
 import { playerSession } from '../service.js'
 import { one, record } from './custody.js'
 import { devnet } from './devnet.js'
+import { walletChoices } from './wallet.js'
 import { uuid } from './freeport.js'
 
 const fields=(body,names)=>check(same(Object.keys(body).sort(),names.sort()))
@@ -53,9 +54,17 @@ function observer(pool,url) {
 
 export function desktop(pool,issuer,market,url,channel) {
   const {live,review}=observer(pool,url)
+  const choices=walletChoices(pool,issuer,url)
   async function freeport(input,bearer) {
     const page=await (input.view==='stable'?market.stable:market.journal)(input,bearer)
-    for(const order of page.orders)if(order.status==='settling')await channel.describe(order)
+    if(input.pick)check(input.pick===true && input.view==='mine' && uuid(input.id))
+    for(const order of page.orders){
+      if(order.status==='settling')await channel.describe(order)
+      if(input.view==='mine' && !order.channel && ['held','settling'].includes(order.status)){
+        const {id}=await playerSession(pool,bearer,issuer,'testnet')
+        await choices.describe(order,id,input.pick)
+      }
+    }
     return {...page,actions:true}
   }
 
@@ -122,7 +131,7 @@ export function desktop(pool,issuer,market,url,channel) {
   }
   async function channelrequest(input,bearer) {
     fields(input,['id','phase','digest','wallet'])
-    check(uuid(input.id) && ['deposit','fund','sale'].includes(input.phase) &&
+    check(uuid(input.id) && ['deposit','fund','sale','fee'].includes(input.phase) &&
       typeof input.digest==='string' && /^0x[0-9a-f]{64}$/.test(input.digest))
     const player=await playerSession(pool,bearer,issuer,'testnet')
     await review(input,player.id)
@@ -137,5 +146,5 @@ export function desktop(pool,issuer,market,url,channel) {
     fields(input,['request','signature'])
     return channel.accept(input,bearer,review)
   }
-  return {freeport,portrequest,portstatus,portaccept,portdecline,channelrequest,channelstatus,channelaccept}
+  return {freeport,portchoose:choices.choose,portrequest,portstatus,portaccept,portdecline,channelrequest,channelstatus,channelaccept}
 }

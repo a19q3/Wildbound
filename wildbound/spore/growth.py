@@ -77,6 +77,7 @@ class Growth(Chain):
     wallets = WALLET
     resale = False
     passkeys = os.environ.get("WILDBOUND_PAIR_JOYID") == "1"
+    run_args = ("--indexer",) if passkeys else ()
 
     def operate(self):
         if self.passkeys and os.environ.get("WILDBOUND_PAIR_SCHEMA"):
@@ -99,7 +100,7 @@ class Growth(Chain):
             fee = tx["inputs"][3]["previous_output"]
             plan = self.operator.command("close", fee=fee)
             check(plan["witnessIndexes"] == [3] and plan["body"] == tx, "closing terms changed")
-            signed = joyid.driver("sign", tx=plan["body"], groups=groups[::-1] if self.resale else groups)
+            signed = registry("wallet", step=step, body=tx, funding=self.sources(tx))
             check(signed["id"] == plan["txid"], "closing outpoint changed")
         else:
             # Fee-only exits, recovery and unregistered assets must work
@@ -153,11 +154,10 @@ class Growth(Chain):
             args = dict(step="fund", receipt=self.observation(self.source),
                         match=self.match, body=tx, funding=self.sources(tx))
             if self.operator:
-                check(registry("beforePin", **args) == "ready", "funding preflight")
+                args["tx"] = registry("beforePin", **args)
                 seller, buyer, _, _, fee = [i["previous_output"] for i in tx["inputs"]]
                 self.operator.command("fund", seller=buyer, buyer=seller, fee=fee, reject=True)
                 self.operator.command("fund", seller=seller, buyer=buyer, fee=fee, body=tx, reject=True)
-                args["tx"] = self.operator.command("fund", seller=seller, buyer=buyer, fee=fee)
                 check(args["tx"] == self.operator.command("fund", seller=seller, buyer=buyer, fee=fee),
                       "different proposal after lost funding reply")
                 self.operator.command("fund", seller=seller, buyer=buyer, fee=buyer, reject=True)
@@ -741,7 +741,7 @@ def main():
                 evidence["wallet"] = dict(program=joyid.CODE, testnet_source=joyid.GROUP,
                                           locks=net.wallets, credentials="public-p256-fixtures")
             save(report, evidence)
-        with running([os.environ["CKB_BIN"], "-C", net.root / "node", "run"], net.root / "restart.log") as proc, net.operate():
+        with running([os.environ["CKB_BIN"], "-C", net.root / "node", "run", *net.run_args], net.root / "restart.log") as proc, net.operate():
             ready(proc, lambda: net.rpc("get_tip_header"))
             restored = load(report)
             audit(net, restored, directory)
@@ -749,7 +749,7 @@ def main():
             for asset in restored["assets"]:
                 asset["rested"] = rest(net, asset, directory / asset["kind"])
             restored.update(transactions=net.committed, rejected=net.rejected, tip=net.rpc("get_tip_header")["hash"])
-        with running([os.environ["CKB_BIN"], "-C", net.root / "node", "run"], net.root / "rest.log") as proc, net.operate():
+        with running([os.environ["CKB_BIN"], "-C", net.root / "node", "run", *net.run_args], net.root / "rest.log") as proc, net.operate():
             ready(proc, lambda: net.rpc("get_tip_header"))
             check(net.rpc("get_tip_header")["hash"] == restored["tip"], "rest changed after restart")
             for asset in restored["assets"]:
@@ -768,7 +768,7 @@ def main():
                 if os.environ.get("WILDBOUND_PAIR_RESALE"):
                     resale(net, restored, directory)
         if net.resale:
-            with running([os.environ["CKB_BIN"], "-C", net.root / "node", "run"], net.root / "resale.log") as proc:
+            with running([os.environ["CKB_BIN"], "-C", net.root / "node", "run", *net.run_args], net.root / "resale.log") as proc:
                 ready(proc, lambda: net.rpc("get_tip_header"))
                 verify_resale(net, restored, directory)
     if hasattr(net, "worker_log"):

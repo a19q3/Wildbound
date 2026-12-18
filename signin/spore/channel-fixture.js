@@ -10,9 +10,10 @@ import { withJournal } from './journal-fixture.js'
 export async function reviewChannel({issuer,database,schema,phase,reference,terms,asset,
   addresses,sessions,keys,wallet,signer,signTerms,loginProofs,cycle,ledger,read}) {
   const {id}=await read("SELECT id FROM wb_listing WHERE status='settling'")
-  const spend=phase==='deposit'
+  const fee=phase==='fee'
+  const spend=phase==='deposit' || fee
   const dir=process.env.WILDBOUND_PAIR_FRAMES
-  const parties=cycle?[1,0]:[0,1]
+  const parties=fee?[1]:cycle?[1,0]:[0,1]
   for(const [index,i] of parties.entries()){
     await withJournal({issuer,database,schema,actions:true},async post=>{
       const call=(op,input)=>post(op,sessions[i],input)
@@ -26,7 +27,9 @@ export async function reviewChannel({issuer,database,schema,phase,reference,term
       assert.equal(row.channel.approved,false)
       assert.equal(row.channel.other,index===1)
       assert.equal(row.channel.reference,reference)
-      if(phase==='sale'){
+      if(phase==='sale' || fee){
+        assert.deepEqual(row.channel.delivery.training.map(t=>t.action),
+          cycle?['irrigate','rest','handover','irrigate']:['carry','lift','handover','irrigate'])
         assert.equal(row.channel.delivery.revision,cycle?7:3)
         assert.equal(row.channel.delivery.skill,'uphill_irrigation')
       }
@@ -62,7 +65,15 @@ export async function reviewChannel({issuer,database,schema,phase,reference,term
       if(spend){
         assert(challenge.includes('authorises spending test cells'))
         const {tx,witnessIndexes:group}=packet
-        assert.deepEqual(group,i?[1]:[0,2,3,4])
+        if(!fee){
+          for(const j of group)assert(challenge.includes('Your input '+j+' '+tx.inputs[j].previousOutput.txHash))
+          assert.equal(challenge.includes('Your change '),!i)
+        }
+        if(fee){
+          assert(challenge.includes('Your change ') && challenge.includes(detail.point.tx_hash))
+          await assert.rejects(post('channelrequest',sessions[0],{...input,wallet:detail.wallets[0]}))
+        }
+        assert.deepEqual(group,fee?[3]:i?[1]:[0,2,3,4])
         const sign=party=>signGroups(tx,signer(party)===0?[group]:[[],group])
         const witness=(await sign(i))[group[0]]
         await assert.rejects(wallet.approve({request,address,proof:keys[i].proof(challenge)}))
@@ -99,7 +110,8 @@ export async function reviewChannel({issuer,database,schema,phase,reference,term
       assert.deepEqual(await poll(),{status:'accepted',receipt:digest})
       await assert.rejects(ask())
       const [updated]=(await call('freeport',{view:'mine',id})).orders
-      if(index===0){
+      if(fee)assert.equal(updated.channel,undefined)
+      else if(index===0){
         assert(updated.channel.approved && !updated.channel.other)
         assert.deepEqual(await call('revoke',{}),{revoked:true})
         await assert.rejects(poll())

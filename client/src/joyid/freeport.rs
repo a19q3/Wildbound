@@ -7,7 +7,9 @@ use serde_json::json;
 mod approval;
 pub use approval::{Operation, enabled, review};
 mod channel;
-pub use channel::{Channel, Phase};
+pub use channel::{Channel, Event, Lesson, Phase};
+mod wallet;
+pub use wallet::{Coin, Selection, Wallet, choose, options};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
@@ -69,6 +71,8 @@ fn amount<'de, D: Deserializer<'de>>(d: D) -> Result<u64, D::Error> {
 
 #[derive(Debug, Deserialize, Clone)]
 pub struct Order {
+    pub wallet: Option<Wallet>,
+    pub history: Option<channel::History>,
     pub channel: Option<Channel>,
     pub id: Option<Uuid>,
     pub generation: Option<String>,
@@ -130,6 +134,10 @@ impl Page {
                         || o.expires != 0
                         || o.generation.as_deref()?.parse::<u64>().is_err()))
                 || o.price == 0
+                || o.history.as_ref().is_some_and(|h| !h.valid(o, view))
+                || o.wallet
+                    .as_ref()
+                    .is_some_and(|w| !self.actions || !w.valid(o, view))
                 || o.channel.as_ref().is_some_and(|c| !c.valid(o, view))
                 || (!stable && o.expires <= 0)
                 || (o.status == Status::Held) != o.held_until.is_some()
@@ -157,21 +165,27 @@ impl Page {
 /// Keep the bearer in the desktop client. Check the active session again
 /// before publishing an asynchronous result to the diary.
 pub async fn fetch(player: Uuid, view: View, after: Option<Uuid>) -> Option<Page> {
-    load(player, view, after, None).await
+    load(player, view, after, None, false).await
 }
 
 pub async fn receipt(player: Uuid, id: Uuid) -> Option<Page> {
-    let page = load(player, View::Mine, None, Some(id)).await?;
+    let page = load(player, View::Mine, None, Some(id), false).await?;
     (page.orders.len() == 1 && page.orders[0].id == Some(id)).then_some(page)
 }
 
-async fn load(player: Uuid, view: View, after: Option<Uuid>, id: Option<Uuid>) -> Option<Page> {
+async fn load(
+    player: Uuid,
+    view: View,
+    after: Option<Uuid>,
+    id: Option<Uuid>,
+    pick: bool,
+) -> Option<Page> {
     let service = Service::configured()?;
     let bearer = bearer_for(player, &service).await?;
     let response = service
         .call(
             "freeport",
-            &json!({"view":view,"after":after,"id":id}),
+            &json!({"view":view,"after":after,"id":id,"pick":pick}),
             Some(&bearer),
         )
         .await?;

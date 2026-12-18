@@ -296,7 +296,7 @@ pub async fn review(player: Uuid, order: Order) -> Option<Uuid> {
         let reply = status().await?;
         match reply["status"].as_str()? {
             "waiting" => continue,
-            "accepted" if op == Operation::Channel(Phase::Deposit) => {
+            "accepted" if matches!(op, Operation::Channel(Phase::Deposit | Phase::Fee)) => {
                 return (reply["receipt"] == order.channel.as_ref()?.digest
                     && bearer_for(player, &service).await? == bearer)
                     .then_some(id);

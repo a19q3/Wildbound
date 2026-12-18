@@ -13,10 +13,30 @@ pub enum Phase {
     Deposit,
     Fund,
     Sale,
+    Fee,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Lesson {
+    Carry,
+    Lift,
+    Handover,
+    Irrigate,
+    Rest,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Event {
+    pub action: Lesson,
+    pub revision: u64,
+    pub jobs: u32,
+    pub stamina: u8,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Delivery {
+    pub training: [Event; 4],
     pub revision: u64,
     pub skill: Skill,
     pub stamina: u8,
@@ -33,6 +53,68 @@ pub struct Channel {
     pub delivery: Option<Delivery>,
 }
 
+#[derive(Debug, Clone, Deserialize)]
+pub struct History {
+    pub training: [Event; 4],
+    revision: u64,
+    stamina: u8,
+    jobs: u32,
+}
+impl History {
+    pub(super) fn valid(&self, o: &Order, view: View) -> bool {
+        view == View::Mine
+            && o.status == Status::Sold
+            && o.skill.is_some()
+            && replay(&self.training, self.revision, self.jobs, self.stamina)
+                == Some((o.revision, o.jobs, o.stamina))
+    }
+}
+
+fn replay(
+    training: &[Event; 4],
+    mut revision: u64,
+    mut jobs: u32,
+    mut stamina: u8,
+) -> Option<(u64, u32, u8)> {
+    use Lesson::*;
+    if stamina > 80 || (revision == 0 && (stamina, jobs) != (80, 0)) {
+        return None;
+    }
+    let actions = if revision == 0 {
+        [Carry, Lift, Handover, Irrigate]
+    } else {
+        [Irrigate, Rest, Handover, Irrigate]
+    };
+    for (step, action) in training.iter().zip(actions) {
+        if action != Handover {
+            revision = revision.checked_add(1)?;
+        }
+        stamina = match action {
+            Carry => stamina.checked_sub(6)?,
+            Lift => stamina.checked_sub(8)?,
+            Handover => stamina,
+            Rest => (stamina + 10).min(80),
+            Irrigate => {
+                jobs = jobs.checked_add(1)?;
+                stamina.checked_sub(3)?
+            },
+        };
+        if (step.action, step.revision, step.jobs, step.stamina)
+            != (action, revision, jobs, stamina)
+        {
+            return None;
+        }
+    }
+    Some((revision, jobs, stamina))
+}
+
+impl Delivery {
+    fn valid(&self, o: &Order) -> bool {
+        replay(&self.training, o.revision, o.jobs, o.stamina)
+            == Some((self.revision, self.jobs, self.stamina))
+    }
+}
+
 impl Channel {
     pub(super) fn valid(&self, order: &Order, view: View) -> bool {
         view == View::Mine
@@ -42,10 +124,13 @@ impl Channel {
             && hex(&self.reference, 32)
             && hex(&self.digest, 32)
             && match (&self.phase, &self.delivery) {
-                (Phase::Sale, Some(d)) => {
-                    d.stamina <= 80
-                        && order.revision.checked_add(3) == Some(d.revision)
-                        && d.jobs > order.jobs
+                (Phase::Sale, Some(d)) => d.valid(order),
+                (Phase::Fee, Some(d)) => {
+                    !order.disputed
+                        && order.role == Role::Buyer
+                        && !self.approved
+                        && !self.other
+                        && d.valid(order)
                 },
                 (Phase::Fund | Phase::Deposit, None) => true,
                 _ => false,
@@ -65,7 +150,10 @@ impl Channel {
         wallet: &str,
         player: Uuid,
     ) -> Option<String> {
-        if self.phase == Phase::Deposit || self.approved || digest(message)? != self.digest {
+        if matches!(self.phase, Phase::Deposit | Phase::Fee)
+            || self.approved
+            || digest(message)? != self.digest
+        {
             return None;
         }
         let text = message.strip_prefix("wildbound.dev.spore.v1\n")?;

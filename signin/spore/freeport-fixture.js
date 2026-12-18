@@ -32,6 +32,25 @@ export async function exerciseBook({pool,issuer,asset,buyer,receipt,sessions,key
   const listing=ms=>({op:'list',asset,id:randomUUID(),version:0,expires:Date.now()+ms})
   const hold=(id,version,until,wallet)=>({op:'hold',asset,id,version,until,wallet})
   const cancel=(id,version)=>({op:'cancel',asset,id,version})
+  // A seller can choose cells before the buyer. Cancellation and expiry
+  // must free both, even when the next hold is on the same listing.
+  async function reserveSeller(id){
+    if(!post)return
+    const pick={view:'mine',id,pick:true}
+    const [{wallet:w,version}]=(await post('freeport',sessions[0],pick)).orders
+    const deposit=w.coins.find(c=>c.capacity==='60000000000')
+    const fee=w.coins.find(c=>c!==deposit)
+    assert(deposit && fee)
+    const input={id,version,match:w.match,phase:w.phase,deposit,fee}
+    const choose=()=>post('portchoose',sessions[0],input)
+    await choose()
+    const [{wallet:reserved}]=(await post('freeport',sessions[0],pick)).orders
+    assert(reserved.selected && !reserved.other && !reserved.coins)
+    return async()=>{
+      await assert.rejects(choose())
+      assert.equal((await pool.query('SELECT FROM wb_wallet_input WHERE listing=$1',[id])).rowCount,0)
+    }
+  }
   const page=async(i,view)=>{
     const p=await post('freeport',sessions[i],{view})
     assert.equal(p.actions,true)
@@ -153,7 +172,12 @@ export async function exerciseBook({pool,issuer,asset,buyer,receipt,sessions,key
   await assert.rejects(quote(0,cancel(sale.id,1)))
   const remove=cancel(sale.id,2)
   await assert.rejects(quote(1+winner,remove))
-  if(post)await desktop(0,'cancel',await page(0,'mine'))
+  if(post){
+    const order=await page(0,'mine')
+    const released=await reserveSeller(sale.id)
+    await desktop(0,'cancel',order)
+    await released()
+  }
   else {
     const release=await approve(0,remove)
     await accept(0,remove,release)
@@ -176,8 +200,10 @@ export async function exerciseBook({pool,issuer,asset,buyer,receipt,sessions,key
   const timeout=hold(last.id,1,Date.now()+1600,other)
   const old=await approve(2,timeout)
   await accept(2,timeout,old)
+  const expired=await reserveSeller(last.id)
   await wait(timeout.until-Date.now()+25)
   await market.sweep()
+  await expired?.()
   await assert.rejects(accept(2,timeout,old))
   const [again]=await journal.read(sessions[1])
   assert(again.status==='open' && again.version===3)
