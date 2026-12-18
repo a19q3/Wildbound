@@ -157,18 +157,7 @@ impl ChannelFigures {
                 _ if j.bank.seal == Seal::Set => root * Mat4::scaling_3d(Vec3::new(1.4, 1., 0.33)),
                 _ => hidden,
             };
-            let scale = Mat4::scaling_3d(Vec3::broadcast(2. / model.grid as f32));
-            let data = bones.map(|m| FigureBoneData::new(m * scale, m.map_cols(Vec4::normalized)));
-            r.update_consts(&mut model.locals.0, &[FigureLocals::new(
-                root,
-                Rgb::one(),
-                pos,
-                Vec2::zero(),
-                false,
-                1.,
-                (Vec3::zero(), 0.),
-            )]);
-            r.update_consts(&mut model.locals.1, &data);
+            model.upload(r, pos, root, bones);
         }
         models
     }

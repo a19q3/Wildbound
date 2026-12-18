@@ -25,11 +25,13 @@ pub enum Care {
     Rest,
     Repair(Uuid),
     Ration(Uuid),
+    Flower(super::pollen::Task),
 }
 
 impl Care {
     pub fn target(self) -> Vec3<f32> {
         match self {
+            Self::Flower(task) => task.flower().root(),
             Self::Shade | Self::Bond => garden(),
             Self::Repair(_) | Self::Ration(_) => super::dew::tap(),
             _ => bench(),
@@ -38,6 +40,7 @@ impl Care {
 
     pub fn result(self) -> Decision {
         match self {
+            Self::Flower(_) => Decision::Pollination,
             Self::Shade => Decision::Shaded,
             Self::Bond => Decision::Veilmist,
             Self::Harvest => Decision::Harvested,
@@ -51,6 +54,7 @@ impl Care {
 
     pub fn event(self) -> &'static str {
         match self {
+            Self::Flower(task) => task.event(),
             Self::Shade => "shade",
             Self::Bond => "mist",
             Self::Harvest => "harvest",
@@ -133,6 +137,8 @@ pub struct Family {
     pub keeper: Option<Uuid>,
     pub shaded: bool,
     pub pods: u8,
+    #[serde(default)]
+    pub plot: super::pollen::Plot,
     pub night: bool,
     pub egg: Option<Egg>,
     pub seconds: u16,
@@ -153,6 +159,7 @@ impl Family {
         !self.veilmist.is_nil()
             && self.veilmist != dew.individual
             && self.pods <= PANTRY
+            && self.plot.valid()
             && self
                 .keeper
                 .is_none_or(|id| !id.is_nil() && self.shaded)

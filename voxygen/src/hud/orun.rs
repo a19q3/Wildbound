@@ -548,6 +548,71 @@ pub(super) fn voyage_card(
     }
 }
 
+pub(super) fn flower_card(
+    ui: &mut UiCell<'_>, ids: &super::Ids, fonts: &super::Fonts, i18n: &i18n::Localization,
+    card: client::orun::FlowerCard, feedback: Option<Feedback>, key: impl Fn(super::GameInput) -> String,
+) {
+    use super::GameInput;
+    use client::orun::pollen::{Bloom, Seed};
+    let p = card.family.plot;
+    let name = |id| i18n.get_msg(id).to_string();
+    let args = i18n::fluent_args! {
+        "key" => key(GameInput::Interact), "sneak" => key(GameInput::Sneak),
+        "bed" => name(card.station.name()),
+        "pollen" => name(p.last.map_or("orun-pollen-none", Bloom::name)),
+        "to" => name(p.flight.map_or("orun-pollen-none", |(b, _)| b.name())),
+        "seed" => name(p.seed.map_or("orun-pollen-none", Seed::name)),
+        "crop" => name(p.crop.map_or("orun-pollen-none", |(s, _)| s.name())),
+        "count" => i32::from(p.crop.map_or(0, |(_, n)| n)),
+        "rows" => i32::from(card.rows),
+        "need" => i32::from(p.cross().map_or(0, Seed::rows)),
+        "result" => name(p.cross().map_or("orun-pollen-none", Seed::name))
+    };
+    let text = |id| i18n.get_msg_ctx(id, &args).to_string();
+    let prompt = text(match feedback {
+        Some(Feedback::Declined) => "orun-pollen-retry",
+        Some(f) if !matches!(f, Feedback::Result(_)) => label(f),
+        _ => card.hint,
+    });
+    let ink = Color::Rgba(0.12, 0.20, 0.22, 1.);
+    let jade = Color::Rgba(0.05, 0.43, 0.38, 1.);
+    let clay = Color::Rgba(0.60, 0.27, 0.12, 1.);
+    let anchor = ids.orchard_paper;
+    Rectangle::fill([448., 161.]).rgba(0.96, 0.92, 0.81, 0.98)
+        .mid_top_with_margin_on(ui.window, 24.).set(anchor, ui);
+    let Some(rect) = ui.rect_of(anchor) else { return };
+    let [x, y] = rect.xy();
+    let mut petals = Shapes::new();
+    for (dx, spin) in [(-172., 0.), (172., 0.5)] {
+        for i in 0..5 {
+            let angle = (i as f64 + spin) * TAU / 5.;
+            disc(&mut petals, [x + dx + 6. * angle.cos(), y + 57. + 6. * angle.sin()], 4.5);
+        }
+    }
+    let dye = match card.station {
+        Bloom::Sun => Color::Rgba(0.87, 0.46, 0.11, 1.),
+        Bloom::Bell => jade,
+        Bloom::Wild => Color::Rgba(0.50, 0.31, 0.61, 1.),
+    };
+    Triangles::single_color(dye, petals).with_bounding_rect(rect)
+        .graphics_for(anchor).set(ids.pump_rim, ui);
+    let note = match p.crop {
+        Some(_) => "orun-pollen-crop",
+        None if p.last == Some(Bloom::Wild) => "orun-pollen-via",
+        None => "orun-pollen-path",
+    };
+    for (id, s, y, size, colour) in [
+        (ids.orchard_stock, text("orun-pollen-title"), 12., 17, ink),
+        (ids.orchard_route, text("orun-pollen-wing"), 43., 14, ink),
+        (ids.orchard_water, text("orun-pollen-bed"), 69., 14, ink),
+        (ids.orchard_prompt, prompt, 99., 15, if card.task.is_some() { jade } else { clay }),
+        (ids.orchard_feedback, text(note), 129., 13, ink),
+    ] {
+        Text::new(&s).font_id(fonts.cyri.conrod_id).font_size(fonts.cyri.scale(size))
+            .color(colour).mid_top_with_margin_on(anchor, y).graphics_for(anchor).set(id, ui);
+    }
+}
+
 pub(super) fn nest_card(
     ui: &mut UiCell<'_>, ids: &super::Ids, fonts: &super::Fonts, i18n: &i18n::Localization,
     card: client::orun::NurseryCard, slide: [f64; 2], pulse: f64, feedback: Option<Feedback>,
@@ -559,6 +624,7 @@ pub(super) fn nest_card(
     let args = i18n::fluent_args! {
         "key" => key(GameInput::Interact), "pick" => key(GameInput::Primary),
         "mist" => key(GameInput::Secondary), "sneak" => key(GameInput::Sneak),
+        "yield" => i32::from(card.yield_pods),
         "pods" => i32::from(f.pods), "max" => i32::from(PANTRY), "cost" => i32::from(MEAL),
         "time" => DURATION as i32, "hatch" => i32::from(f.seconds),
         "haul" => i32::from(f.child.map_or(0, |y| y.pouch)),
@@ -580,7 +646,12 @@ pub(super) fn nest_card(
     let notes = text(if card.harvest { "orun-nest-reap" }
         else if card.garden { "orun-nest-map" }
         else if f.pods >= PANTRY - 2 { "orun-nest-full" }
-        else { "orun-nest-grow" });
+        else if let Some((seed, _)) = f.plot.crop {
+            match seed {
+                client::orun::pollen::Seed::Honey => "orun-pollen-honey-grow",
+                client::orun::pollen::Seed::Marsh => "orun-pollen-marsh-grow",
+            }
+        } else { "orun-nest-grow" });
     let ink = Color::Rgba(0.12, 0.20, 0.22, 1.);
     let jade = Color::Rgba(0.05, 0.43, 0.38, 1.);
     let clay = Color::Rgba(0.60, 0.27, 0.12, 1.);

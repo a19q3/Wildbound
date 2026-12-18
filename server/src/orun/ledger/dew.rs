@@ -370,7 +370,11 @@ impl Carrier {
     // The spring replenishes the shallows between rounds. The keeper's
     // carried water is reserved even if this animal arrives first.
     fn step(&mut self, s: &mut Snapshot, dt: f32, night: bool) -> Option<&'static str> {
-        self.garden(s, dt, night, true)
+        let landed = self.nest.as_mut().is_some_and(|n| n.plot.tick());
+        let event = self.garden(s, dt, night, true);
+        // Preserve a concurrent water or shift event. Both states are saved
+        // by the same transaction, including the stamp on the receiving bed.
+        event.or(landed.then_some("land"))
     }
 
     fn garden(&mut self, s: &mut Snapshot, dt: f32, night: bool, present: bool) -> Option<&'static str> {
@@ -391,6 +395,9 @@ impl Carrier {
                 self.wet = MOISTURE;
                 s.jug.spilled = 0;
                 s.jug.watered = 0;
+                if let Some(nest) = self.nest.as_mut() {
+                    nest.plot.donor = None;
+                }
                 return Some(if night {
                     self.night_water(s).unwrap_or("dry")
                 } else {
@@ -609,7 +616,9 @@ impl Ledger {
                     "orun.001.install" => Decision::Installed,
                     "orun.001.pack" => Decision::Packed,
                     event if request.care.is_some_and(|care|
-                        event.strip_prefix("orun.001.") == Some(care.event())) =>
+                        event.strip_prefix(if matches!(care, common_net::msg::orun::nursery::Care::Flower(_)) {
+                            "orun.003."
+                        } else { "orun.001." }) == Some(care.event())) =>
                         request.care.unwrap().result(),
                     _ => return Err("invalid carrier receipt".into()),
                 };
@@ -718,13 +727,16 @@ impl Ledger {
             } else {
                 next.event_id()?
             };
+            let species = if event == "land" || talk.is_some_and(|(_, t)| matches!(t.care, Some(Care::Flower(_)))) {
+                "003"
+            } else { "001" };
             let rev = record_edit(
                 &mut tx,
                 id,
                 &actor,
                 state.epoch,
                 state.revision,
-                &format!("orun.001.{event}"),
+                &format!("orun.{species}.{event}"),
                 &key,
             )?;
             if let Some((_, request)) = talk {

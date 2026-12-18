@@ -2,6 +2,7 @@
 //! The issuer tests race the authenticated calls that create reservations.
 mod stable;
 mod jobs;
+mod pollen;
 mod voyage;
 mod away;
 mod replay;

@@ -2,6 +2,7 @@
 //! mesher, its light map, materials and water pass, with no player or room.
 mod exchange;
 mod foundry;
+mod pollen;
 use super::*;
 use crate::{
     mesh::terrain::generate_mesh,
@@ -81,7 +82,7 @@ type View<'a> = (
     Option<Pulse>,
 );
 fn capture(dir: &Path, key: Vec2<i32>, focus: Vec3<f32>, views: &[View]) {
-    study(dir, key, focus, views, &[], &[], &[], None, &[]);
+    study(dir, key, focus, views, Subjects::default());
 }
 
 use common_net::msg::orun::{
@@ -113,7 +114,7 @@ fn photograph_colony() {
             (name, 0, false, eye, at, Some(*pulse))
         })
         .collect::<Vec<_>>();
-    study(dir, world::orun_plate::key(), origin, &views, &[], &samples, &[], None, &[]);
+    study(dir, world::orun_plate::key(), origin, &views, Subjects { colonies: &samples, ..Default::default() });
 }
 
 #[test]
@@ -238,12 +239,7 @@ fn photograph_dewgullet() {
         world::orun_plate::key(),
         focus,
         &views,
-        &animals,
-        &[],
-        &[],
-        None,
-        &[],
-    );
+        Subjects { animals: &animals, ..Default::default() });
 }
 
 #[derive(Clone)]
@@ -274,7 +270,7 @@ fn photograph_work() {
         "06-deck", "07-bearing", "08-remove", "09-recover", "10-cleared",
     ].map(|name| (name, 0, false, Vec3::new(-2.75, -1.85, 3.85),
         Vec3::new(0.5, -0.36, 0.30), None));
-    study(dir, origin.xy().wpos_to_cpos(), origin.as_(), &views, &[], &[], &steps, None, &[]);
+    study(dir, origin.xy().wpos_to_cpos(), origin.as_(), &views, Subjects { work: &steps, ..Default::default() });
 }
 
 #[test]
@@ -311,7 +307,7 @@ fn photograph_nursery() {
         if i == 3 { ground.jug.watered = 2; }
         frames.push(StudyFrame { edits: vec![], animal: family[i], focus, ground, hour: 5.99 * 3600. });
     }
-    study(dir, world::orun_nursery::bench_key(), anchor, &views, &frames, &[], &[], None, &[]);
+    study(dir, world::orun_nursery::bench_key(), anchor, &views, Subjects { animals: &frames, ..Default::default() });
 }
 
 type CrewTrace = (Vec<common::orun::Snapshot>, [common::orun::work::Edit; 4]);
@@ -346,7 +342,7 @@ fn photograph_crew() {
         };
         views.push((name, 0, false, eye, look, None));
     }
-    study(dir, yard(0).source.xy().wpos_to_cpos(), anchor, &views, &[], &[], &[], Some(&trace), &[]);
+    study(dir, yard(0).source.xy().wpos_to_cpos(), anchor, &views, Subjects { crew: Some(&trace), ..Default::default() });
 }
 
 #[test]
@@ -385,7 +381,7 @@ fn photograph_routes() {
             ..Default::default() };
         frames.push(StudyFrame { animal, edits, focus, ground, hour: 10. * 3600. });
     }
-    study(dir, district::arch::key(), frames[0].focus, &views, &frames, &[], &[], None, &[]);
+    study(dir, district::arch::key(), frames[0].focus, &views, Subjects { animals: &frames, ..Default::default() });
 }
 
 type TankFrame = (
@@ -432,12 +428,7 @@ fn photograph_tanks() {
         anchor.xy().wpos_to_cpos(),
         focus,
         &views,
-        &[],
-        &[],
-        &[],
-        None,
-        &samples,
-    );
+        Subjects { tanks: &samples, ..Default::default() });
 }
 
 #[test]
@@ -566,16 +557,22 @@ fn photograph_voyage() {
     ]);
 }
 
+#[derive(Default)]
+struct Subjects<'a> {
+    animals: &'a [StudyFrame],
+    colonies: &'a [Pulse],
+    work: &'a [WorkStep],
+    crew: Option<&'a CrewTrace>,
+    tanks: &'a [TankFrame],
+    plots: &'a [common_net::msg::orun::pollen::Plot],
+}
+
 fn study(
     dir: &Path,
     key: Vec2<i32>,
     focus: Vec3<f32>,
     views: &[View],
-    animals: &[StudyFrame],
-    colonies: &[Pulse],
-    work: &[WorkStep],
-    crew: Option<&CrewTrace>,
-    tanks: &[TankFrame],
+    Subjects { animals, colonies, work, crew, tanks, plots }: Subjects<'_>,
 ) {
     fs::create_dir_all(dir).unwrap();
     let (_events, _runtime, mut renderer, mut data) = studio();
@@ -596,6 +593,7 @@ fn study(
     let mut family = crate::scene::dewgullet::FamilyFigures::default();
     let mut channel = crate::scene::dewgullet::ChannelFigures::default();
     let mut guide = foundry::Stage::default();
+    let mut pollinator = crate::scene::dewgullet::Pollinator::default();
     for (i, &(name, mask, diverted, eye, look, pulse)) in views.iter().enumerate() {
         let frame = animals.get(i);
         let basin = tanks.get(i);
@@ -639,6 +637,7 @@ fn study(
             if lights > 0 { r.update_consts(&mut data.lights, &glow); }
             let mut marks = vec![Shadow::new(frame.unwrap().animal.pos, 1.42)];
             marks.extend(crate::scene::dewgullet::family_shadows(f)
+                .chain(crate::scene::dewgullet::Pollinator::shadows(f.plot))
                 .map(|(p, size)| Shadow::new(p, size)));
             shadows = marks.len();
             r.update_consts(&mut data.shadows, &marks);
@@ -659,6 +658,17 @@ fn study(
             r.update_consts(&mut data.shadows, &marks);
             shadows = marks.len();
             assert_eq!(channel.visible().count(), 3);
+        }
+        if let Some(&plot) = plots.get(i).or_else(|| relatives.as_ref().map(|f| &f.plot)) {
+            pollinator.update(r, Some(plot), pose_time);
+            if relatives.is_none() {
+                let marks = crate::scene::dewgullet::Pollinator::shadows(plot)
+                    .map(|(pos, size)| Shadow::new(pos, size)).collect::<Vec<_>>();
+                shadows = marks.len();
+                r.update_consts(&mut data.shadows, &marks);
+            }
+        } else {
+            pollinator.update(r, None, pose_time);
         }
         let portrait = name.strip_prefix("guide-").map(|pose| {
             let (actor, pos) = guide.pose(r, pose);
@@ -851,7 +861,7 @@ fn study(
                 if let Some(animal) = animal.as_ref().or(portrait) {
                     animal.draw(&mut pass.draw_figures());
                 }
-                for member in colony.visible().chain(family.visible()).chain(builder.visible()).chain(channel.visible()) {
+                for member in colony.visible().chain(family.visible()).chain(builder.visible()).chain(channel.visible()).chain(pollinator.visible()) {
                     member.draw(&mut pass.draw_figures());
                 }
                 pass.draw_skybox(&sky);

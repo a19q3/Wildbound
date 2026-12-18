@@ -4,7 +4,6 @@ pub(in crate::orun::ledger) mod registry;
 use super::{
     Action, Carrier, Dew, Ledger, Result, Snapshot, Talk, Uuid, record_edit, snapshot,
 };
-use common::orun::jug;
 use common_net::msg::orun::nursery::{self, Birth, Care, Egg, Family, Young};
 use postgres::Transaction;
 use serde::{Deserialize, Serialize};
@@ -19,6 +18,8 @@ pub(super) struct Nest {
     rhythm: [u8; 2],
     shaded: bool,
     pub(super) pods: u8,
+    #[serde(default)]
+    pub(super) plot: common_net::msg::orun::pollen::Plot,
     egg: Option<Egg>,
     young: Option<Shift>,
     #[serde(skip)]
@@ -34,6 +35,7 @@ impl Default for Nest {
             rhythm: [1, 1],
             shaded: false,
             pods: 1,
+            plot: Default::default(),
             egg: None,
             young: None,
             now_ms: 0,
@@ -113,6 +115,7 @@ impl Carrier {
             keeper: n.keeper,
             shaded: n.shaded,
             pods: n.pods,
+            plot: n.plot,
             night: self.night,
             egg: n.egg,
             child: n.young.and_then(|y| y.view(&self.routes, state)),
@@ -256,6 +259,7 @@ impl Carrier {
                 Care::Teach | Care::Rest => self.nest?.young?.keeper() != actor,
                 // The room host is checked under the writer lock.
                 Care::Repair(_) | Care::Ration(_) => false,
+                Care::Flower(_) => self.gardener() != Some(actor),
                 Care::Harvest => self.gardener() != Some(actor)
                     && !(self.pump.stalled() && !self.has_feed()),
                 _ => self.owner != Some(actor),
@@ -283,8 +287,12 @@ impl Carrier {
                 n.pods -= 1;
                 n.mist_revision += 1;
             },
-            Care::Harvest if s.jug.watered == jug::ROWS && n.pods <= nursery::PANTRY - 3 => {
-                n.pods += 3;
+            Care::Flower(task) => {
+                s.jug.watered -= n.plot.apply(task, s.jug.watered)?;
+            },
+            Care::Harvest => {
+                n.pods += n.plot.harvest(s.jug.watered, n.pods)?;
+                n.plot.picked();
                 s.jug.watered -= 1;
             },
             Care::Pair(parents)
@@ -421,6 +429,7 @@ impl Carrier {
             || n.veilmist.is_nil()
             || n.veilmist == self.individual
             || n.pods > nursery::PANTRY
+            || !n.plot.valid()
             || n.keeper.is_some_and(|p| !n.shaded || p.is_nil() || (!hosted && self.owner != Some(p)))
             || (n.young.is_some() && n.egg.is_some())
         {

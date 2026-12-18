@@ -7,7 +7,7 @@ mod crew;
 mod tank;
 mod voyage;
 pub use voyage::VoyageCard;
-pub use care::{NurseryCard, PumpCard};
+pub use care::{FlowerCard, NurseryCard, PumpCard};
 mod terrain;
 use crate::{Client, joyid};
 use common::{
@@ -17,7 +17,7 @@ use common::{
 };
 pub use common_net::msg::orun::{
     dew::{Action as DewAction, Dew, Reply, Talk},
-    nursery, pump,
+    nursery, pollen, pump,
 };
 use common_net::msg::{ClientGeneral, OrunStatus, orun::Layer, orun_profile};
 
@@ -181,6 +181,9 @@ impl Journal {
         file.as_file().sync_data()?;
         file.persist_noclobber(self.path.with_extension("dew.pending"))
             .map_err(|e| e.error)?;
+        if matches!(self.feedback, Some((_, Feedback::Declined))) {
+            self.feedback = None;
+        }
         self.carrier = Some((talk, now));
         Ok(())
     }

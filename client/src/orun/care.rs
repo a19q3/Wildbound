@@ -3,8 +3,11 @@
 use super::{
     CharacterState, Client, Dew, DewAction, Feedback, Instant, Talk, Uuid,
     nursery::{self, Care, Family},
+    pollen::{Bloom, STATIONS, Seed, Task},
 };
-use common::orun::{Snapshot, jug};
+use common::orun::Snapshot;
+#[cfg(test)]
+use common::orun::jug;
 use common_net::msg::orun::dew::Wait;
 
 pub struct PumpCard {
@@ -71,6 +74,46 @@ impl PumpCard {
     }
 }
 
+pub struct FlowerCard {
+    pub family: Family,
+    pub station: Bloom,
+    pub hint: &'static str,
+    pub task: Option<Task>,
+    pub rows: i16,
+    in_place: bool,
+}
+
+impl FlowerCard {
+    fn preview(family: Family, station: Bloom, in_place: bool, keeper: bool, rows: i16, sneak: bool) -> Self {
+        let plot = family.plot;
+        let task = plot.task(station, rows, sneak).filter(|_| keeper && in_place);
+        let hint = if !keeper {
+            "orun-pollen-keeper"
+        } else if !in_place {
+            "orun-pollen-stand"
+        } else if let Some((to, _)) = plot.flight {
+            if station == to { "orun-pollen-recall" } else { "orun-pollen-flying" }
+        } else if station == Bloom::Wild && plot.seed.is_some() && plot.crop.is_none() {
+            "orun-pollen-sow"
+        } else if plot.last == Some(station) && plot.seed.is_some() && plot.crop.is_none() {
+            "orun-pollen-stored"
+        } else if plot.last == Some(station) && let Some(seed) = plot.cross() {
+            if plot.seed.is_some() { "orun-pollen-busy" }
+            else if rows < seed.rows() { "orun-pollen-water" }
+            else { "orun-pollen-save" }
+        } else if plot.rest > 0 {
+            "orun-pollen-rest"
+        } else if plot.last == Some(station) {
+            "orun-pollen-next"
+        } else if sneak {
+            "orun-pollen-rise"
+        } else {
+            "orun-pollen-lead"
+        };
+        Self { family, station, hint, task, rows, in_place }
+    }
+}
+
 pub struct NurseryCard {
     pub family: Family,
     pub garden: bool,
@@ -78,6 +121,7 @@ pub struct NurseryCard {
     pub hint: &'static str,
     pub action: Option<Care>,
     pub harvest: bool,
+    pub yield_pods: u8,
 }
 
 impl NurseryCard {
@@ -94,11 +138,11 @@ impl NurseryCard {
         let owned = actor.is_some() && actor == d.owner;
         let picking = !garden && owned && f.keeper == actor && f.egg.is_none() && f.child.is_none();
         let gardener = d.owner.or_else(|| f.child.map(|y| y.keeper));
+        let yield_pods = f.plot.harvest(room.jug.watered, f.pods).unwrap_or(0);
         let harvest = !garden
             && actor.is_some()
             && (actor == gardener || (host && d.service.is_some() && f.pods == 0))
-            && room.jug.watered == jug::ROWS
-            && f.pods <= nursery::PANTRY - 3;
+            && yield_pods > 0;
         let (hint, action) = if sneak && harvest {
             ("orun-nest-harvest", Some(Care::Harvest))
         } else if !garden && let Some(y) = f.child {
@@ -139,7 +183,10 @@ impl NurseryCard {
             if harvest {
                 ("orun-nest-harvest", Some(Care::Harvest))
             } else {
-                ("orun-nest-water", None)
+                let hint = if matches!(f.plot.crop, Some((Seed::Marsh, _))) {
+                    "orun-pollen-water-one"
+                } else { "orun-nest-water" };
+                (hint, None)
             }
         } else if d.action != DewAction::Home || d.pouch > 0 {
             ("orun-nest-home", None)
@@ -158,6 +205,7 @@ impl NurseryCard {
             hint,
             action,
             harvest,
+            yield_pods,
         }
     }
 }
@@ -205,18 +253,37 @@ impl Client {
         ))
     }
 
+    pub fn flower_card(&self) -> Option<FlowerCard> {
+        let pos = self.position()?;
+        let here = Bloom::at(pos);
+        let station = here.or_else(|| STATIONS.into_iter().find(|b| b.root().distance(pos) <= 2.2))?;
+        let dew = self.dewgullet()?;
+        let family = dew.family?;
+        let actor = self.uid().and_then(|u| self.player_list.get(&u)).map(|p| p.uuid);
+        let keeper = actor.is_some() && actor == dew.owner.or_else(|| family.child.map(|y| y.keeper));
+        let sneak = self.current::<CharacterState>().is_some_and(|s| s.is_stealthy());
+        Some(FlowerCard::preview(family, station, here.is_some(), keeper, self.orun?.jug.watered, sneak))
+    }
+
     pub fn tend_nursery(&mut self, trays: u8) -> bool {
-        let Some(card) = self.nursery_card(trays) else {
-            return false;
-        };
-        if let Some(care) = card.action
-            && matches!(self.orun_feedback(), None | Some(Feedback::Result(_)))
+        let (family, action) = if let Some(card) = self.flower_card().filter(|f| f.in_place) {
+            (card.family, card.task.map(Care::Flower))
+        } else if let Some(card) = self.nursery_card(trays) {
+            (card.family, card.action)
+        } else { return false; };
+        if let Some(care) = action
+            && match self.orun_feedback() {
+                None | Some(Feedback::Result(_)) => true,
+                // A call made too early can be retried as soon as the keeper settles.
+                Some(Feedback::Declined) => matches!(care, Care::Flower(_)),
+                _ => false,
+            }
             && let Some(dew) = self.dewgullet()
             && let Some(room) = self.orun
         {
             let individual = match care {
-                Care::Shade | Care::Bond => card.family.veilmist,
-                Care::Teach | Care::Rest => card.family.child.unwrap().birth.id,
+                Care::Shade | Care::Bond => family.veilmist,
+                Care::Teach | Care::Rest => family.child.unwrap().birth.id,
                 _ => dew.individual,
             };
             let talk = Talk {
@@ -245,6 +312,7 @@ mod tests {
     fn garden_fixture() -> (Dew, Snapshot) {
         let owner = Uuid::new_v4();
         let f = Family {
+            plot: Default::default(),
             veilmist: Uuid::new_v4(),
             keeper: None,
             shaded: false,
@@ -331,6 +399,24 @@ mod tests {
         };
         assert_eq!(pick(true), Some(Care::Harvest));
         assert_eq!(pick(false), None);
+    }
+
+    #[test]
+    fn the_seed_and_harvest_prompts_show_the_committed_cost() {
+        let (day, mut room) = garden_fixture();
+        let mut f = day.family.unwrap();
+        f.plot.last = Some(Bloom::Sun);
+        f.plot.donor = Some(Bloom::Bell);
+        let save = |near, owner, wet| FlowerCard::preview(f, Bloom::Sun, near, owner, wet, true).task;
+        assert_eq!(save(false, true, 2), None);
+        assert_eq!(save(true, false, 2), None);
+        assert_eq!(save(true, true, 1), None);
+        assert_eq!(save(true, true, 2), Some(Task::Save(Bloom::Sun, Seed::Honey)));
+        f.plot.crop = Some((Seed::Marsh, 1));
+        room.jug.watered = 1;
+        let card = NurseryCard::preview(day, f, room, false, day.owner, true, false, 0);
+        assert_eq!(card.action, Some(Care::Harvest));
+        assert_eq!(card.yield_pods, 2);
     }
 
     #[test]

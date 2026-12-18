@@ -2,7 +2,7 @@
 use super::*;
 use crate::{
     render::Renderer,
-    scene::dewgullet::{Builder, Carrier, ChannelFigures},
+    scene::dewgullet::{Builder, Carrier, ChannelFigures, Pollinator},
 };
 use common::{
     orun::{
@@ -18,6 +18,7 @@ pub(super) struct Stage {
     carrier: Option<Carrier>,
     builder: Builder,
     channel: ChannelFigures,
+    pollinator: Pollinator,
 }
 
 fn mark() -> Vec3<i32> { common::orun::sill::ridge() + Vec3::unit_x() }
@@ -26,7 +27,7 @@ impl Stage {
     pub(super) fn pose(&mut self, r: &mut Renderer, pose: &str) -> (&Carrier, Vec3<f32>) {
         let (id, angle) = pose.split_once('-').unwrap();
         let work = angle == "work";
-        // Keep the sun and lens fixed across all three silhouettes.
+        // Keep the sun and lens fixed across the standing views.
         let facing: Vec3<i32> = match angle {
             "front" | "work" => Vec3::unit_x(),
             "side" => Vec3::unit_y(),
@@ -76,6 +77,7 @@ impl Stage {
                 self.builder.update(r, Some(yard), 1.85);
                 self.builder.visible().next().unwrap()
             },
+            "003" => self.pollinator.pose_for_guide(r, pos, yaw, work),
             _ => {
                 let mut joint = Joint::default();
                 let slot = match id {
@@ -111,7 +113,7 @@ fn photograph_cast() {
     let focus = mark().as_::<f32>();
     let look = Vec3::new(0.5, 0.5, 0.765);
     let mut names = Vec::new();
-    for id in ["001", "002", "005", "007", "008"] {
+    for id in ["001", "002", "003", "005", "007", "008"] {
         for pose in ["front", "side", "back", "work"] {
             let offset = if pose == "work" {
                 Vec3::new(1.66, -1.50, 0.55)

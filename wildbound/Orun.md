@@ -91,7 +91,7 @@ The first two runs keep the crossing loaded. The first resolves every carrier ti
 
 ## Terrain recovery
 
-Room protocol 24 retains the verification plan introduced in version 13. The server sends it on entry and after ledger recovery. For the version 6 map it covers 59 sets of cells in 19 chunks and takes 9,082 bytes before transport compression. Each settlement snapshot selects the expected SHA-256 digest for each set. These chunks use lossless terrain encoding so the client can check paint as well as collision. All changes still arrive through native block or chunk messages.
+Room protocol 25 retains the verification plan introduced in version 13. The server sends it on entry and after ledger recovery. For the version 6 map it covers 59 sets of cells in 19 chunks and takes 9,082 bytes before transport compression. Each settlement snapshot selects the expected SHA-256 digest for each set. These chunks use lossless terrain encoding so the client can check paint as well as collision. All changes still arrive through native block or chunk messages.
 
 A free edit adds a separate record for a four-cell-high band of its chunk. The latest material at each changed coordinate, including empty air, is checked against the native terrain. The room restores these cells after generation and terrain persistence, and advances visible revisions after loaded collision agrees. The campaign ledger stores signed soil and timber changes with each operation. Opening an older version 6 save starts with zero soil and no free edits.
 
@@ -260,6 +260,29 @@ Run `cargo test --locked -p wildbound-server --lib -- orun::ledger::dew::schedul
 Run `./wildbound/play dew` under X11 and Vulkan for the nine simulation snapshots and seven fixed-pose Voxygen views in `target/orun-evidence/orun/dew/index.html`. The nine journey images use recorded room positions, daylight and mutable terrain from the accelerated test. The pose studies share a pump-house backdrop. The 32-cell comparison is a data-only fixture. Gameplay uses 48 cells and the native small quadruped gait. Edit `wildbound/foundry/dewgullet.py` for the rigid parts and `assets/common/orun/carriers.ron` for the carrier definition. Run the generator with `--check` to verify both models.
 
 Run `cargo test --locked -p wildbound-server --lib -- orun::ledger::dew` for the accelerated day cycle and full-jug test. With a disposable `ORUN_TEST_DATABASE` named `wildbound_test_*`, add `--include-ignored` and use the broader filter `orun::` for persistence and two loopback game streams. The simulation advances the clock and scripts the repair, bond, work order, second-day installation and second-night diversion. It measures the watering cycle. Human play duration remains unmeasured.
+
+## Pleatwing in the herb garden
+
+After bonding with Dewgullet, put away the chalk. Look north of the nursery tiles for the sun cup at (113, 391), the tidebell at (119, 391) and a wild violet at (116, 388). Coordinates give metres east and south. The keeper of the day carrier tends the garden. If that carrier has left, the young worker's keeper can tend it.
+
+Stand still for one second on the leaf south of a flower. Press **Interact** to call Pleatwing. It keeps one colour of pollen, visible along its wings. Call from another flower to cross them. **Sneak + Interact** on the destination leaf recalls a flight before landing. Landing replaces the pollen and leaves the previous colour on the receiving flower. After a cross, the wings fold for two seconds.
+
+| Route | Wet rows to save | Seed | Yield per pick |
+| --- | --- | --- | --- |
+| Sun cup to tidebell or the reverse | 2 | Honey | Up to 5 pods with both rows wet |
+| Violet to either bed | 1 | Marsh | 2 pods with one wet row, 3 with both |
+| Ordinary harvest | No seed | None | 3 pods with both rows wet |
+
+Use **Sneak + Interact** at the receiving bed to save one seed. This consumes one wet row. A later landing, a harvest or the beds drying out clears an unsaved cross. At the wild violet, **Sneak + Interact** sows the saved seed. One plant can grow while another seed waits. Each shoot by the violet represents one pick left.
+
+Pick at the [nursery tiles](#night-nursery) with **Sneak + Interact**. Each pick costs one wet row. The pantry holds six pods. Leave at least three spaces for a full-water pick and five for the complete Honey yield. Spend pods on feeding or breeding to make room. The garden shares the room clock, wet rows and pantry. An empty room pauses flight.
+
+Run `./wildbound/play pollen` to view seven Voxygen frames in `target/orun-evidence/orun/pollen/index.html`. It simulates the route locally when no recorded flight exists. To replay the hosted run, set `ORUN_TEST_DATABASE` to a disposable `wildbound_test_*` database, run the following command, then reopen the preview with `./wildbound/play pollen`.
+
+```sh
+ORUN_POLLEN_DIR="$PWD/target/orun-evidence/orun/pollen" \
+  cargo test --locked -p wildbound-server --lib -- orun::crossing::home::pollen:: --ignored
+```
 
 ## Night nursery
 

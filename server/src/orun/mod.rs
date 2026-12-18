@@ -8,6 +8,7 @@ mod crew;
 mod home;
 mod irrigation;
 mod ledger;
+mod pollen;
 mod roster;
 pub(crate) mod solo;
 #[cfg(test)] mod streaming;
@@ -114,6 +115,7 @@ struct Session {
     pump: Pulse,
     dew: Option<Dew>,
     dew_dt: Duration,
+    flower_watch: pollen::Watch,
     sun: Option<ledger::dew::away::Sun>,
     ground_sent: Option<(i64, i64)>,
     crew_time: Duration,
@@ -171,6 +173,7 @@ impl Session {
             pump: Pulse::default(),
             dew: None,
             dew_dt: Duration::ZERO,
+            flower_watch: Default::default(),
             sun: None,
             ground_sent: None,
             crew_time: Duration::ZERO,
@@ -669,6 +672,8 @@ impl Room {
         let (near, target) = if request.at_tap() {
             use common_net::msg::orun::dew::{by_tap, tap};
             (r.host == actor && by_tap(pos), tap())
+        } else if let Some(common_net::msg::orun::nursery::Care::Flower(task)) = request.care {
+            (r.flower_watch.allows(entity, pos, task, Instant::now()), task.flower().root() + Vec3::unit_z() * 0.8)
         } else if let Some(care) = request.care {
             let point = care.target();
             (common_net::msg::orun::nursery::near(point, pos), point + Vec3::unit_z() * 1.25)
@@ -879,6 +884,8 @@ impl Room {
             .join()
             .find_map(|(e, p, _)| (p.uuid() == r.host).then_some(e));
         let now = Instant::now();
+        r.flower_watch.sample(now, (&ecs.entities(), &players, &clients, &ecs.read_storage::<Pos>())
+            .join().map(|(e, _, _, p)| (e, p.0)));
         let mut present = Vec::new();
         if r.home.is_some() {
             r.home_deadline.get_or_insert(now + LEASE);

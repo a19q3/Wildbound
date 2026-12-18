@@ -88,6 +88,7 @@ pub enum Decision {
     OffDuty,
     RepairQueued,
     RationUsed,
+    Pollination,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

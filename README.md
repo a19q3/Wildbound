@@ -12,12 +12,13 @@ Use the pinned Rust toolchain, LLD, CMake, a C++ compiler, Python 3 and the Linu
 
 ### Preview the companions
 
-Use X11 and Vulkan. Both preview commands work without a database, a JoyID session or a replay. They use the same voxel parts and animation code as the game.
+Use X11 and Vulkan. The preview commands work without a database, a JoyID session or a replay. They use the same voxel parts and animation code as the game.
 
 | Command | Output |
 | --- | --- |
-| `./wildbound/play art` | Compare five companions from the front, side, back and at work in `target/orun-evidence/orun/foundry/index.html`. |
-| `./wildbound/play art bake` | Regenerate the five species from their Foundry sources, then render the same views. This overwrites generated models and the channel manifest. |
+| `./wildbound/play art` | Compare six companions from the front, side, back and at work in `target/orun-evidence/orun/foundry/index.html`. |
+| `./wildbound/play art bake` | Regenerate the six species from their Foundry sources, then render the same views. This overwrites generated models and the channel manifest. |
+| `./wildbound/play pollen` | Follow [Pleatwing in the herb garden](wildbound/Orun.md#pleatwing-in-the-herb-garden) at `target/orun-evidence/orun/pollen/index.html`. Uses saved observations when present. |
 | `./wildbound/play channel` | Inspect the [Spring Cut repair](wildbound/Orun.md#channel-companions-at-spring-cut) at `target/orun-evidence/orun/wash/channel.html`. Uses local room observations when available. |
 
 <details>
@@ -32,6 +33,7 @@ python3 -B wildbound/features.py
 ./wildbound/play ecology
 python3 -B wildbound/foundry/dewgullet.py --check
 python3 -B wildbound/foundry/wedgeknuckle.py --check
+python3 -B wildbound/foundry/pleatwing.py --check
 python3 -B wildbound/foundry/channel.py --check
 python3 wildbound/foundry/arch.py --check
 python3 -B wildbound/foundry/terrace.py --check
@@ -148,7 +150,7 @@ See [the crossing guide](wildbound/Orun.md#first-voyage-to-pelagos) for the gues
 
 ### Room compatibility
 
-Build both ends for room protocol 24. The chart uses an independent delta package and the existing version 6 home terrain. The carrier readout shows which part of irrigation is waiting, the remaining time on a cycle and how to recover. The pump now carries the Spring Cut readings and the host can clear deposits. Clients verify the cistern footprint, water level and cleared cells alongside the existing construction and route checks. Existing version 6 campaigns keep their terrain, soil, animals and pending actions. On first open the room records the garden encounter and one starter pod. The exchange, plugin and site-price messages remain removed. Old keyboard and controller settings discard the retired trade binding. RTSim clears retired jobs when restoring named saves. Group invitations, equipment, crafting, NPC conversations and the campaign ledger remain available. The server CLI accepts a permanent player UUID for admin changes.
+Build both ends for room protocol 25. The chart uses an independent delta package and the existing version 6 home terrain. The carrier readout shows which part of irrigation is waiting, the remaining time on a cycle and how to recover. The pump now carries the Spring Cut readings and the host can clear deposits. Clients verify the cistern footprint, water level and cleared cells alongside the existing construction and route checks. Existing version 6 campaigns keep their terrain, soil, animals and pending actions. On first open the room records the garden encounter and one starter pod. The exchange, plugin and site-price messages remain removed. Old keyboard and controller settings discard the retired trade binding. RTSim clears retired jobs when restoring named saves. Group invitations, equipment, crafting, NPC conversations and the campaign ledger remain available. The server CLI accepts a permanent player UUID for admin changes.
 
 The world profile is chosen before generation. Orun retains the native site index, routes and resource inputs. It skips the economic history that creates orders and deliveries, and loads ordinary NPC equipment without a trader stock generator. Existing background actors and their routes remain in RTSim. The native reference example checks that its own economic simulation still advances.
 

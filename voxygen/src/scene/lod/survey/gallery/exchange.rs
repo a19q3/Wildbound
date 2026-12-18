@@ -192,12 +192,7 @@ fn night_delivery() {
         world::orun_nursery::bench_key(),
         home,
         &views[start..],
-        &frames[start..],
-        &[],
-        &[],
-        None,
-        &[],
-    );
+        Subjects { animals: &frames[start..], ..Default::default() });
     fs::write(dir.join("cuts.txt"), cuts).unwrap();
     fs::write(dir.join("individual.txt"), born.birth.id.to_string()).unwrap();
 }

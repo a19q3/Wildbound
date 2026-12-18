@@ -24,8 +24,10 @@ use vek::*;
 
 mod builder;
 mod channel;
+mod pollen;
 pub use builder::Builder;
 pub use channel::ChannelFigures;
+pub use pollen::Pollinator;
 
 struct Pose {
     pos: Vec3<f32>,
@@ -103,6 +105,21 @@ impl Carrier {
             last: None,
             stride: 0.,
         }
+    }
+
+    fn upload(&mut self, r: &mut Renderer, pos: Vec3<f32>, root: Mat4<f32>, bones: [Mat4<f32>; 16]) {
+        let scale = Mat4::scaling_3d(Vec3::broadcast(2. / self.grid as f32));
+        let data = bones.map(|m| FigureBoneData::new(m * scale, m.map_cols(Vec4::normalized)));
+        r.update_consts(&mut self.locals.0, &[FigureLocals::new(
+            root,
+            Rgb::one(),
+            pos,
+            Vec2::zero(),
+            false,
+            1.,
+            (Vec3::zero(), 0.),
+        )]);
+        r.update_consts(&mut self.locals.1, &data);
     }
 
     pub fn update(&mut self, renderer: &mut Renderer, d: Dew, time: f32, ear_cue: bool) {

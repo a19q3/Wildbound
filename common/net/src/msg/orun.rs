@@ -3,6 +3,7 @@
 //! snapshot selects the expected digest independently for each layer.
 pub mod dew;
 pub mod nursery;
+pub mod pollen;
 pub mod pump;
 pub mod species;
 pub mod work;
