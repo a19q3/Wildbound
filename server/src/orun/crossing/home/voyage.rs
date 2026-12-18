@@ -762,3 +762,114 @@ fn destination_prediction_moves_each_body_once_then_allows_walking() {
         }
     }
 }
+
+#[test]
+#[ignore = "needs disposable ORUN_TEST_DATABASE"]
+fn the_twin_arch_valve_belongs_to_the_tide_and_the_return_carries_its_effect() -> Result<()> {
+    use voyage::{Branch::*, Intake, Yield};
+    for (branch, rescue) in [(Fish, true), (Draw, true), (Draw, false)] {
+        let mut h = Home::new()?;
+        let host = h.admin;
+        let crew = [host, h.guest];
+        let (mut db, mut s, _) = stable::founder(&mut h)?;
+        let at = second_contact(&mut db, &mut s, host)?;
+        let first = db.chart.screen;
+        let d = db.resumed_garden()?.1;
+        let install = common_net::msg::orun::dew::Talk {
+            id: Uuid::new_v4(),
+            individual: d.individual,
+            epoch: s.epoch,
+            sequence: d.sequence,
+            install: Some(true),
+            care: None,
+        };
+        s = db.handle_carrier(s, host, install, true)?.1.unwrap().0;
+        assert_eq!(db.resumed_garden()?.1.cistern, Some(0));
+        let sail = |db: &mut Ledger, s: &mut Snapshot, at| -> Result<()> {
+            for (who, a) in [
+                (host, Open),
+                (host, Pack(Kit::Pot)),
+                (crew[1], Pack(Kit::Pot)),
+                (host, Depart),
+            ] {
+                assert!(op(db, s, &crew, who, at, a)?);
+            }
+            Ok(())
+        };
+        // A missed flood still uncovers the old masonry at the next ebb.
+        let at = at + Duration::from_millis(voyage::INTERVAL as u64);
+        db.heartbeat_at(true, 4, at)?;
+        sail(&mut db, &mut s, at)?;
+        assert_eq!(db.chart.intake(), Intake::Exposed);
+        let set = SetIntake(branch);
+        assert!(!op(&mut db, &mut s, &crew, host, at, set)?);
+        assert!(op(&mut db, &mut s, &crew, host, at, Latch)?);
+        let until = db.chart.latch_until.unwrap();
+        db.interrupt_settlement = true;
+        assert!(op(&mut db, &mut s, &crew, host, at, set).is_err());
+        assert!(db.chart.sounding.is_none());
+        assert!(op(&mut db, &mut s, &crew, h.guest, at, set)?);
+        let mark = db.chart.sounding.unwrap();
+        assert_eq!(
+            (mark.encounter, mark.keeper, mark.result),
+            (3, h.guest, Yield::Aboard)
+        );
+        assert_eq!(
+            db.chart.latch_until,
+            Some(until + if branch == Fish { voyage::FLOW } else { 0 })
+        );
+        db.close(5)?;
+        drop(db);
+        let (mut db, mut s) = resume(&mut h)?;
+        assert_eq!(db.chart.sounding, Some(mark));
+        assert_eq!(db.chart.intake(), Intake::Set(branch));
+        let at = Instant::now();
+        for choice in [Fish, Draw] {
+            assert!(!op(&mut db, &mut s, &crew, host, at, SetIntake(choice))?);
+        }
+        if rescue {
+            assert!(op(&mut db, &mut s, &crew, host, at, Sample)?);
+        }
+        db.interrupt_settlement = true;
+        assert!(op(&mut db, &mut s, &crew, host, at, Return).is_err());
+        assert_eq!(db.resumed_garden()?.1.cistern, Some(0));
+        assert!(op(&mut db, &mut s, &crew, host, at, Return)?);
+        let expected = if !rescue {
+            Yield::Lost
+        } else if branch == Fish {
+            Yield::Shoal
+        } else {
+            Yield::Stored
+        };
+        assert_eq!(db.chart.sounding.unwrap().result, expected);
+        assert_eq!(db.chart.screen, first);
+        db.close(2)?;
+        drop(db);
+        let (mut db, mut s) = resume(&mut h)?;
+        let units = u8::from(expected == Yield::Stored);
+        assert_eq!(db.resumed_garden()?.1.cistern, Some(units));
+        let now = Instant::now();
+        sail(&mut db, &mut s, now)?;
+        assert!(op(&mut db, &mut s, &crew, host, now, Latch)?);
+        assert!(!op(&mut db, &mut s, &crew, host, now, set)?);
+        assert!(op(&mut db, &mut s, &crew, host, now, Sample)?);
+        assert!(op(&mut db, &mut s, &crew, host, now, Return)?);
+        assert_eq!(db.resumed_garden()?.1.cistern, Some(units));
+        let flood = now + Duration::from_millis(voyage::INTERVAL as u64);
+        db.heartbeat_at(true, 2, flood)?;
+        sail(&mut db, &mut s, flood)?;
+        assert_eq!(db.chart.intake(), Intake::Hidden);
+        assert!(op(&mut db, &mut s, &crew, host, flood, Latch)?);
+        assert!(!op(&mut db, &mut s, &crew, host, flood, set)?);
+        let later = flood + Duration::from_secs(55);
+        db.heartbeat_at(true, 3, later)?;
+        assert_eq!(
+            op(&mut db, &mut s, &crew, host, later, Sample)?,
+            branch == Fish
+        );
+        assert!(op(&mut db, &mut s, &crew, host, later, Return)?);
+        assert_eq!(s.fill, 0);
+        db.close(4)?;
+    }
+    Ok(())
+}

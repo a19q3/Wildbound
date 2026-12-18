@@ -116,6 +116,17 @@ impl Session {
                 }
             }
         }
+        if self.chart.intake() != chart.intake() {
+            let grid = state.terrain();
+            for ((p, b), (old, previous)) in world::pelagos::intake_cells(chart.intake())
+                .zip(world::pelagos::intake_cells(self.chart.intake()))
+            {
+                debug_assert_eq!(p, old);
+                if b != previous && grid.contains_key_real(p.xy().wpos_to_cpos()) {
+                    state.set_block(p, b);
+                }
+            }
+        }
         if self.chart.latch_until != chart.latch_until || self.chart.sample != chart.sample {
             self.project_channel(&chart, self.pump.ms, state);
         }

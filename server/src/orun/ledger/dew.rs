@@ -546,7 +546,15 @@ impl Carrier {
         Ok(format!("carrier:{id}"))
     }
 
-    fn project_water(
+    pub(super) fn receive_draw(&mut self) -> Result<bool> {
+        self.settle()?;
+        let Some(n) = self.cistern.as_mut().filter(|v| **v < CAPACITY) else { return Ok(false) };
+        *n += 1;
+        self.sequence += 1;
+        Ok(true)
+    }
+
+    pub(super) fn project_water(
         &self,
         tx: &mut postgres::Transaction<'_>,
         id: &str,
@@ -677,6 +685,10 @@ impl Ledger {
             };
         }
         Ok((reply, changed))
+    }
+
+    pub(in crate::orun) fn voyage_carrier(&self, s: Snapshot) -> Option<Dew> {
+        self.dew.view(s)
     }
 
     pub(in crate::orun) fn dew_tick(

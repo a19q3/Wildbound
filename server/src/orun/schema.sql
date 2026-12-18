@@ -300,3 +300,13 @@ CREATE TABLE IF NOT EXISTS orun_passages (
 ALTER TABLE orun_passages ADD COLUMN IF NOT EXISTS deck text NOT NULL DEFAULT 'none'
     CHECK (deck='none' OR (origin='orun' AND deck='packed')
            OR (origin='pelagos' AND deck IN ('unused','salvaged','left')));
+
+-- A second sailing within this same ebb cannot collect a second draw.
+CREATE TABLE IF NOT EXISTS orun_intakes (
+    campaign text NOT NULL,
+    encounter bigint NOT NULL,
+    revision bigint NOT NULL,
+    sounding text NOT NULL,
+    PRIMARY KEY (campaign, encounter),
+    FOREIGN KEY (campaign, revision) REFERENCES orun_edits ON DELETE CASCADE
+);

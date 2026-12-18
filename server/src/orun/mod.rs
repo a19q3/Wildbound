@@ -215,6 +215,9 @@ impl Session {
         if world::pelagos::contains(key) {
             world::pelagos::restore(key, chunk, self.chart.flowing(self.pump.ms), self.chart.sample.is_some());
             world::pelagos::restore_walk(key, chunk, self.chart.walk());
+            if self.chart.intake() != common_net::msg::orun::voyage::Intake::Hidden {
+                world::pelagos::restore_intake(key, chunk, self.chart.intake());
+            }
             return;
         }
         self.restore_work(key, chunk);
@@ -965,10 +968,11 @@ impl Room {
                         r.project_dew(dew, state);
                     }
                 },
-                Ok(Completion::Voyage(snapshot, chart)) => {
+                Ok(Completion::Voyage(snapshot, chart, dew)) => {
                     if snapshot.epoch == r.state.epoch {
                         r.project(snapshot, state, tick);
                         r.project_chart(chart, state);
+                        if let Some(d) = dew { r.project_dew(d, state); }
                     }
                 },
                 Ok(Completion::Pump(snapshot, pump)) => {

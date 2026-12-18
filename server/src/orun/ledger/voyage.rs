@@ -2,7 +2,8 @@
 //! After sailing both shores read the same immutable passage and kit IDs.
 use super::{Ledger, Result, Snapshot, Uuid, dew::Carrier, home, record_edit, snapshot, works};
 use common_net::msg::orun::voyage::{
-    self, Action, Chart, Kit, Passage, Port, Request, Screen, Seat, Site, TreadPlan,
+    self, Action, Branch, Chart, Kit, Passage, Port, Request, Screen, Seat, Site, Sounding,
+    TreadPlan, Yield,
 };
 use postgres::Transaction;
 use std::time::Instant;
@@ -101,9 +102,38 @@ pub(super) fn restore(
         )?
         .get::<_, Option<i64>>(0);
     let screen = first_screen(tx, id)?;
+    let latest = tx.query_opt(
+        "SELECT i.sounding, i.encounter, e.actor, e.resource FROM orun_intakes i
+         JOIN orun_edits e USING(campaign,revision)
+         WHERE i.campaign=$1 ORDER BY i.encounter DESC LIMIT 1",
+        &[&id],
+    )?;
+    let sounding = latest
+        .map(|r| -> Result<Sounding> {
+            let s: Sounding = serde_json::from_str(r.get(0))?;
+            let event = match s.branch {
+                Branch::Fish => "orun.voyage.fish",
+                Branch::Draw => "orun.voyage.draw",
+            };
+            if s.encounter != r.get::<_, i64>(1)
+                || s.keeper.to_string() != r.get::<_, &str>(2)
+                || event != r.get::<_, &str>(3)
+                || (s.result == Yield::Aboard
+                    && (chart.port != Port::Pelagos
+                        || chart
+                            .passage
+                            .as_ref()
+                            .is_none_or(|p| p.id != s.voyage || p.encounter != s.encounter)))
+            {
+                return Err("intake observation mismatch".into());
+            }
+            Ok(s)
+        })
+        .transpose()?;
     if chart.first_landing.is_some() && chart.first_landing != first
         || chart.screen.is_some() && chart.screen != screen
         || chart.filter != screen.is_some()
+        || chart.sounding != sounding
         || chart.plan.is_some() && chart.plan != plan(tx, id)?
     {
         return Err("voyage journal mismatch".into());
@@ -152,7 +182,9 @@ pub(super) fn restore(
         },
         Port::Pelagos => {
             let legacy = trip.packages == [package, voyage::ORIGINAL];
-            if (!legacy && trip.packages != [package, voyage::package()])
+            if (!legacy
+                && trip.packages != [package, voyage::TREAD]
+                && trip.packages != [package, voyage::package()])
                 || trip.flooded != (!legacy && chart.high_tide(trip.encounter))
                 || (loaded && (!trip.flooded || trip.deck != chart.plan))
                 || !trip.ready()
@@ -527,8 +559,38 @@ impl Ledger {
                     && !chart.flowing(now)
                     && chart.passage.as_ref().is_some_and(|t| now < t.closes()) =>
             {
-                chart.latch_until = Some(now + voyage::FLOW);
+                let t = chart.passage.as_ref().unwrap();
+                let long = chart.fish_run(t.encounter)
+                    || chart
+                        .sounding
+                        .is_some_and(|s| s.voyage == t.id && s.branch == Branch::Fish);
+                chart.latch_until = Some(now + if long { 2 * voyage::FLOW } else { voyage::FLOW });
                 "latch"
+            },
+            Action::SetIntake(branch) if chart.can_set(now) => {
+                let t = chart.passage.as_ref().unwrap();
+                if branch == Branch::Draw
+                    && dew
+                        .cistern
+                        .is_none_or(|n| n >= common::orun::tank::CAPACITY)
+                {
+                    return Ok(None);
+                }
+                chart.sounding = Some(Sounding {
+                    voyage: t.id,
+                    encounter: t.encounter,
+                    keeper: actor,
+                    active_ms: now,
+                    branch,
+                    result: Yield::Aboard,
+                });
+                match branch {
+                    Branch::Fish => {
+                        chart.latch_until = chart.latch_until.map(|end| end + voyage::FLOW);
+                        "fish"
+                    },
+                    Branch::Draw => "draw",
+                }
             },
             Action::Sample
                 if chart.port == Port::Pelagos
@@ -556,6 +618,18 @@ impl Ledger {
                 {
                     return Ok(None);
                 }
+                if let Some(reading) = chart.sounding.as_mut().filter(|s| s.voyage == t.id) {
+                    reading.result = match (chart.sample, reading.branch) {
+                        (Some(_), Branch::Fish) => Yield::Shoal,
+                        (Some(_), Branch::Draw) if dew.receive_draw()? => Yield::Stored,
+                        _ => Yield::Lost,
+                    };
+                    tx.query_one(
+                        "UPDATE orun_intakes SET sounding=$3 WHERE campaign=$1 AND encounter=$2 \
+                         RETURNING revision",
+                        &[id, &reading.encounter, &serde_json::to_string(reading)?],
+                    )?;
+                }
                 chart.filter |= chart.sample.is_some();
                 dew.reed_filter = chart.filter;
                 if t.pet().is_some() {
@@ -582,6 +656,29 @@ impl Ledger {
             &format!("orun.voyage.{name}"),
             &format!("chart:{}", chart.sequence),
         )?;
+        if let Action::SetIntake(_) = action {
+            let reading = chart.sounding.unwrap();
+            tx.execute(
+                "INSERT INTO orun_intakes(campaign,encounter,revision,sounding) VALUES \
+                 ($1,$2,$3,$4)",
+                &[
+                    id,
+                    &reading.encounter,
+                    &revision,
+                    &serde_json::to_string(&reading)?,
+                ],
+            )?;
+        }
+        if dew.cistern != self.dew.cistern {
+            dew.project_water(
+                &mut tx,
+                id,
+                Snapshot { revision, ..s },
+                s.jug,
+                self.dew.cistern,
+                "draw",
+            )?;
+        }
         if matches!(action, Action::Depart | Action::Return) {
             log_leg(
                 &mut tx,
@@ -607,8 +704,10 @@ impl Ledger {
         dew.checkpoint(&mut tx, id)?;
         let state = snapshot(&mut tx, id)?;
         #[cfg(test)]
-        if matches!(action, Action::Depart | Action::Return | Action::FitDeck(_))
-            && std::mem::take(&mut self.interrupt_settlement)
+        if matches!(
+            action,
+            Action::Depart | Action::Return | Action::FitDeck(_) | Action::SetIntake(_)
+        ) && std::mem::take(&mut self.interrupt_settlement)
         {
             return Err("test interrupted voyage before commit".into());
         }

@@ -548,6 +548,7 @@ fn photograph_voyage() {
     let focus = (CENTRE + Vec2::new(8, 10)).with_z(common::orun::SEA + 2);
     let (bank, bed) = (Vec3::new(15., 23., 15.), Vec3::new(9., 10., 0.));
     let (post, gap) = (Vec3::new(13., -2., 8.), Vec3::new(7., 8., 0.));
+    let (arch, mouths) = (Vec3::new(10., 7., 5.8), Vec3::new(6., -5., 1.));
     capture(dir, focus.xy().wpos_to_cpos(), focus.as_::<f32>(), &[
         ("01-landing", 0, false, Vec3::new(21., -26., 23.), Vec3::new(-2., 2., 0.), None),
         ("02-ferry", 0, false, Vec3::new(-1., -17., 5.), Vec3::new(-12., -9., 2.), None),
@@ -557,6 +558,9 @@ fn photograph_voyage() {
         ("06-tide", 2, true, post, gap, None),
         ("07-crossing", 3, true, post, gap, None),
         ("08-loop", 2, false, Vec3::new(8., -14., 25.), Vec3::new(6., 5., 0.), None),
+        ("09-ebb", 4, true, arch, mouths, None),
+        ("10-fish", 5, true, arch, mouths, None),
+        ("11-draw", 6, true, arch, mouths, None),
     ]);
 }
 
@@ -724,6 +728,14 @@ fn study(
                     let walk = match mask { 2 => Walk::Flooded, 3 => Walk::Bridged, _ => Walk::Dry };
                     world::pelagos::restore(k, Arc::make_mut(&mut chunk), diverted, mask == 1);
                     world::pelagos::restore_walk(k, Arc::make_mut(&mut chunk), walk);
+                    use common_net::msg::orun::voyage::{Branch, Intake};
+                    let intake = match mask {
+                        4 => Intake::Exposed,
+                        5 => Intake::Set(Branch::Fish),
+                        6 => Intake::Set(Branch::Draw),
+                        _ => Intake::Hidden,
+                    };
+                    world::pelagos::restore_intake(k, Arc::make_mut(&mut chunk), intake);
                 } else {
                     district::restore(k, Arc::make_mut(&mut chunk), overlay);
                     if let Some(p) = pulse && k == gallery::key() {

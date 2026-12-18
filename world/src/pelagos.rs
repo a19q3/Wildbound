@@ -8,7 +8,7 @@ use common::{
     },
     vol::{ReadVol, RectVolSize, WriteVol},
 };
-use common_net::msg::orun::voyage::{CENTRE, Port, TreadPlan, Walk};
+use common_net::msg::orun::voyage::{Branch, CENTRE, Intake, Port, TreadPlan, Walk};
 
 #[cfg(test)] mod tests;
 use vek::{Rgb, Vec2, Vec3};
@@ -376,6 +376,89 @@ pub fn restore_walk(key: Vec2<i32>, chunk: &mut TerrainChunk, walk: Walk) {
     for (p, b) in walk_cells(walk) {
         if p.xy().wpos_to_cpos() == key {
             chunk.set(p - origin, b).expect("reed walk");
+        }
+    }
+}
+
+// The twin mouths face the southern loop. Keep all raised stone off the
+// walkway, even when a keeper changes the valve as another crosses the seam.
+pub fn intake_cells(intake: Intake) -> impl Iterator<Item = (Vec3<i32>, Block)> {
+    // A stable footprint lets an already streamed delta drain on departure.
+    let mut cells = Vec::new();
+    for u in -5i32..=5 {
+        let x = 14 + u;
+        let d = u.abs();
+        let selected = matches!((intake, u),
+            (Intake::Set(Branch::Fish), ..=-1) | (Intake::Set(Branch::Draw), 1..));
+        for y in 0..=6 {
+            let mut base = [Block::empty(); 12];
+            column(x, y, |z, b| {
+                if (-3..=8).contains(&z) { base[(z + 3) as usize] = b; }
+            });
+            for z in -3..=8 {
+                let old = base[(z + 3) as usize];
+                let fleck = ((x * 7 + z * 5 + y * 13) % 23) as u8;
+                let stone = paint(K::Rock, [89 + fleck, 130 + fleck, 129 + fleck]);
+                let salt = paint(K::Rock, [198, 191, 150]);
+                let patina = paint(K::Misc, [32, 122, 120]);
+                let clay = paint(K::Misc, [178, 82, 47]);
+                let gold = paint(K::Misc, [250, 177, 72]);
+                let water = paint(K::Water, [0; 3]);
+                let lamp = if selected { gold } else if u < 0 {
+                    paint(K::Misc, [235, 103, 83])
+                } else {
+                    paint(K::Misc, [83, 203, 219])
+                };
+                let block = if y == 4 && d <= 4 {
+                    // Double arch with salt bands, copper collars and keystones.
+                    match (d, z) {
+                        (0 | 4, 3 | 5) => patina,
+                        (0 | 4, 1 | 4 | 6) => salt,
+                        (0 | 4, ..=6) => stone,
+                        (0, 7) => clay,
+                        (0, 8) => gold,
+                        (1 | 3, 5) => salt,
+                        (1..=3, 6) => if d == 2 { lamp } else { stone },
+                        (2, 7) => salt,
+                        (1..=3, 0..=3) if selected => water,
+                        (1..=3, 0..=3) => if z == 3 { clay } else { patina },
+                        (1..=3, -1) => stone,
+                        _ => old,
+                    }
+                } else if y == 5 && z == 4 && d == 2 {
+                    lamp
+                } else if y == 5 && z == 5 && d == 2 {
+                    clay
+                } else if (d == 0 || d == 4) && y >= 1 && z <= 1 {
+                    if z == 1 { if y % 3 == 0 { salt } else { patina } } else { stone }
+                } else if (1..=3).contains(&d) && y > 0 && z == -1 {
+                    stone
+                } else if (1..=3).contains(&d) && y > 0 && z == 0 && selected {
+                    water
+                } else if (1..=3).contains(&d) && y == 6 && z == 1 {
+                    if selected { water } else { clay }
+                } else if (d == 5 && y == 4 && z <= 2) || (d == 4 && y == 0 && z <= 0) {
+                    stone
+                } else if d == 5 && y == 4 && z == 3 {
+                    paint(K::Leaves, [108, 163, 77])
+                } else {
+                    old
+                };
+                if old != block || (d <= 3 && z >= 0 && z <= 6) {
+                    let pos = (CENTRE + Vec2::new(x, y)).with_z(SEA + z);
+                    cells.push((pos, if intake == Intake::Hidden { old } else { block }));
+                }
+            }
+        }
+    }
+    cells.into_iter()
+}
+
+pub fn restore_intake(key: Vec2<i32>, chunk: &mut TerrainChunk, intake: Intake) {
+    let origin = key.cpos_to_wpos().with_z(0);
+    for (p, b) in intake_cells(intake) {
+        if p.xy().wpos_to_cpos() == key {
+            chunk.set(p - origin, b).expect("old intake");
         }
     }
 }

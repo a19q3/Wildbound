@@ -100,3 +100,61 @@ fn high_water_changes_one_edge_and_a_raised_tread_shortens_the_dry_route() {
     }
     assert_eq!(lengths, [24, 24, 42, 24]);
 }
+
+#[test]
+fn intake_changes_both_banks_and_leaves_the_blue_walk_dry() {
+    use std::collections::{HashMap, HashSet};
+    let start = intake_cells(Intake::Hidden).collect::<Vec<_>>();
+    let mut map = HashMap::new();
+    let path: HashSet<_> = walk_cells(Walk::Dry).map(|(p, _)| p).collect();
+    for mode in [
+        Intake::Exposed,
+        Intake::Set(Branch::Fish),
+        Intake::Set(Branch::Draw),
+        Intake::Hidden,
+    ] {
+        let dynamic = intake_cells(mode).collect::<Vec<_>>();
+        assert_eq!(start.len(), dynamic.len());
+        for ((a, _), (p, b)) in start.iter().zip(dynamic) {
+            assert_eq!(p, *a);
+            assert!(!path.contains(&p));
+            let k = p.xy().wpos_to_cpos();
+            let chunk = map.entry(k).or_insert_with(|| generate(k));
+            chunk.set(p - k.cpos_to_wpos().with_z(0), b).unwrap();
+        }
+        assert_eq!(map.len(), 2);
+        for (&k, cached) in &map {
+            let mut fresh = generate(k);
+            restore_intake(k, &mut fresh, mode);
+            for &(p, original) in &start {
+                if p.xy().wpos_to_cpos() == k {
+                    let q = p - k.cpos_to_wpos().with_z(0);
+                    let b = *fresh.get(q).unwrap();
+                    assert_eq!(b, *cached.get(q).unwrap());
+                    if mode == Intake::Hidden {
+                        assert_eq!(b, original);
+                    }
+                }
+            }
+            restore_walk(k, &mut fresh, Walk::Dry);
+            for x in 7..=22 {
+                let p = delta(x, 8).as_::<i32>();
+                if p.xy().wpos_to_cpos() == k {
+                    let q = p - k.cpos_to_wpos().with_z(0);
+                    assert!(fresh.get(q - Vec3::unit_z()).unwrap().is_solid());
+                    assert!(
+                        (0..3).all(|z| fresh.get(q + Vec3::unit_z() * z).unwrap().kind() == K::Air)
+                    );
+                }
+            }
+        }
+        for (x, branch) in [(12, Branch::Fish), (16, Branch::Draw)] {
+            let p = delta(x, 4).as_::<i32>();
+            let k = p.xy().wpos_to_cpos();
+            assert_eq!(
+                map[&k].get(p - k.cpos_to_wpos().with_z(0)).unwrap().kind() == K::Water,
+                mode == Intake::Set(branch)
+            );
+        }
+    }
+}

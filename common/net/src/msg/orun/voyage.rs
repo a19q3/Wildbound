@@ -26,6 +26,44 @@ pub const ORIGINAL: [u8; 32] = [
     0x70, 0x62, 0x57, 0xb3, 0x7a, 0xfa, 0xd3, 0xd0, 0x9d, 0xc6, 0xf5, 0xe4, 0xd9, 0x8e, 0x04, 0xc7,
 ];
 
+// The deck build has no intake, even on its later dry crossings.
+pub const TREAD: [u8; 32] = [
+    0xbf, 0x0d, 0x4d, 0x2a, 0x92, 0x8e, 0x31, 0xc1, 0x7e, 0xf5, 0x23, 0x09, 0x94, 0x7a, 0x0d, 0xe4,
+    0xdf, 0xbc, 0xf6, 0x98, 0x33, 0xd8, 0x29, 0xb8, 0x8d, 0x17, 0x90, 0x22, 0x10, 0xfa, 0xf6, 0xb2,
+];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Branch {
+    Fish,
+    Draw,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Yield {
+    Aboard,
+    Shoal,
+    Stored,
+    Lost,
+}
+
+/// One setting per contact, shared across repeat trips by the whole crew.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Sounding {
+    pub voyage: Uuid,
+    pub encounter: i64,
+    pub keeper: Uuid,
+    pub active_ms: i64,
+    pub branch: Branch,
+    pub result: Yield,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Intake {
+    Hidden,
+    Exposed,
+    Set(Branch),
+}
+
 /// Approval comes from a committed Broken Arch fitting. The plan contains
 /// neither the original blocks nor permission to draw from the store.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -221,12 +259,44 @@ pub struct Chart {
     pub site: Site,
     #[serde(default)]
     pub screen: Option<Screen>,
+    #[serde(default)]
+    pub sounding: Option<Sounding>,
 }
 
 impl Chart {
     pub fn high_tide(&self, encounter: i64) -> bool {
         self.first_landing
             .is_some_and(|first| encounter > first && (encounter - first) % 2 == 1)
+    }
+
+    pub fn ebb(&self, encounter: i64) -> bool {
+        self.first_landing
+            .is_some_and(|first| encounter > first && !self.high_tide(encounter))
+    }
+
+    pub fn intake(&self) -> Intake {
+        let Some(t) = self.passage.as_ref() else {
+            return Intake::Hidden;
+        };
+        if self.port != Port::Pelagos || t.packages[1] != package() || !self.ebb(t.encounter) {
+            return Intake::Hidden;
+        }
+        match self.sounding.filter(|s| s.encounter == t.encounter) {
+            Some(s) => Intake::Set(s.branch),
+            None => Intake::Exposed,
+        }
+    }
+
+    pub fn fish_run(&self, encounter: i64) -> bool {
+        self.sounding
+            .is_some_and(|s| s.result == Yield::Shoal && s.encounter + 1 == encounter)
+    }
+
+    pub fn can_set(&self, now: i64) -> bool {
+        self.intake() == Intake::Exposed
+            && self.sample.is_none()
+            && self.flowing(now)
+            && self.passage.as_ref().is_some_and(|t| now < t.closes())
     }
 
     pub fn walk(&self) -> Walk {
@@ -293,6 +363,12 @@ impl Chart {
                 Station::Nursery,
                 Station::Pier,
             ][..],
+            Port::Pelagos if self.intake() != Intake::Hidden => &[
+                Station::Ferry,
+                Station::Latch,
+                Station::Nursery,
+                Station::Intake,
+            ][..],
             Port::Pelagos => &[Station::Ferry, Station::Latch, Station::Nursery][..],
         };
         stations
@@ -310,6 +386,7 @@ pub enum Station {
     Latch,
     Nursery,
     Pier,
+    Intake,
 }
 
 impl Station {
@@ -321,6 +398,7 @@ impl Station {
             Self::Latch => delta(0, 18),
             Self::Nursery => delta(24, 18),
             Self::Pier => delta(12, 18),
+            Self::Intake => delta(14, 8),
         }
     }
 }
@@ -336,6 +414,7 @@ pub enum Action {
     Return,
     LoadDeck(bool),
     FitDeck(bool),
+    SetIntake(Branch),
 }
 impl Action {
     pub fn station(self) -> Station {
@@ -345,6 +424,7 @@ impl Action {
             Self::Sample => Station::Nursery,
             Self::Return => Station::Ferry,
             Self::FitDeck(_) => Station::Pier,
+            Self::SetIntake(_) => Station::Intake,
             _ => Station::Board,
         }
     }

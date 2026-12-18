@@ -3,7 +3,7 @@
 use super::{CharacterState, Client, ClientGeneral, DewAction, Uuid};
 use common::orun::work::{Edit, Tile};
 use common_net::msg::orun::voyage::{
-    self, Action, Chart, Kit, Port, Request, Site, Station, TreadPlan, Walk,
+    self, Action, Branch, Chart, Intake, Kit, Port, Request, Site, Station, TreadPlan, Walk, Yield,
 };
 use vek::Vec3;
 
@@ -53,6 +53,7 @@ impl VoyageCard {
         chalk: bool,
         pet: Option<Uuid>,
         sneak: bool,
+        cistern: Option<u8>,
     ) -> Option<Self> {
         let station = chart.at(pos);
         let delta = chart.port == Port::Pelagos;
@@ -202,7 +203,44 @@ impl VoyageCard {
                 (Walk::Bridged, _) => "orun-sail-spent",
                 _ => "orun-sail-offset",
             };
+            let long = trip.is_some_and(|t| {
+                chart.fish_run(t.encounter)
+                    || chart
+                        .sounding
+                        .is_some_and(|s| s.voyage == t.id && s.branch == Branch::Fish)
+            });
+            if now < close {
+                match chart.intake() {
+                    Intake::Exposed if !rescued => card.notes = "orun-sail-arch",
+                    Intake::Set(branch) => {
+                        card.notes = match chart.sounding.unwrap().result {
+                            Yield::Aboard if branch == Branch::Fish => "orun-sail-school",
+                            Yield::Aboard => "orun-sail-flask",
+                            _ => "orun-sail-spent-ebb",
+                        };
+                    },
+                    _ => {},
+                }
+            }
             (card.hint, card.action) = match station {
+                Some(Station::Intake) if chart.can_set(now) => {
+                    let draw = cistern.is_some_and(|n| n < common::orun::tank::CAPACITY);
+                    card.notes = if draw {
+                        "orun-sail-draw"
+                    } else {
+                        "orun-sail-no-room"
+                    };
+                    let action = if !sneak {
+                        Some(Action::SetIntake(Branch::Fish))
+                    } else {
+                        draw.then_some(Action::SetIntake(Branch::Draw))
+                    };
+                    ("orun-sail-fish", action)
+                },
+                Some(Station::Intake) if goal == Station::Latch => ("orun-sail-first", None),
+                Some(Station::Latch) if goal == Station::Latch && long => {
+                    ("orun-sail-long", Some(Action::Latch))
+                },
                 Some(Station::Latch) if goal == Station::Latch => {
                     ("orun-sail-latch", Some(Action::Latch))
                 },
@@ -279,8 +317,27 @@ impl VoyageCard {
         } else if host {
             card.action = Some(Action::Open);
             card.hint = "orun-sail-plan";
-            if chart.high_tide(chart.window(now).0) {
+        }
+        if !delta && station == Some(Station::Board) && trip.is_none() {
+            let next = chart.window(now).0;
+            if chart.fish_run(next) {
+                card.route = "orun-sail-shoal";
+            } else if chart.high_tide(next) {
                 card.route = "orun-sail-detour";
+            } else if chart.ebb(next) {
+                card.route = if chart.sounding.is_some_and(|s| s.encounter == next) {
+                    "orun-sail-spent-ebb"
+                } else {
+                    "orun-sail-ebb"
+                };
+            }
+            if let Some(s) = chart.sounding {
+                card.stamp = format!("P{} · {}s", s.encounter, s.active_ms / 1000);
+                card.notes = match s.result {
+                    Yield::Shoal => "orun-sail-fish-log",
+                    Yield::Stored => "orun-sail-store-log",
+                    _ => "orun-sail-lost-log",
+                };
             }
         }
         Some(card)
@@ -323,6 +380,9 @@ impl Client {
             chalk,
             pet,
             sneak,
+            self.orun_dew
+                .as_ref()
+                .and_then(|track| track.current.cistern),
         )
     }
 
@@ -409,6 +469,7 @@ mod tests {
                 chalk,
                 None,
                 false,
+                None,
             )
             .unwrap()
         };
@@ -450,6 +511,66 @@ mod tests {
     }
 
     #[test]
+    fn only_a_live_unsampled_ebb_can_turn_the_valve() {
+        let who = Uuid::new_v4();
+        let mut c = Chart {
+            port: Port::Pelagos,
+            first_landing: Some(1),
+            passage: Some(Passage {
+                id: Uuid::new_v4(),
+                encounter: 3,
+                opens: 0,
+                packages: [[0; 32], voyage::TREAD],
+                flooded: false,
+                deck: None,
+                crew: vec![Seat {
+                    keeper: who,
+                    kit: Some(Kit::Pot),
+                    cargo: Some(Uuid::new_v4()),
+                }],
+            }),
+            ..Default::default()
+        };
+        let card = |c: &Chart, now, sneak, water| {
+            VoyageCard::preview(
+                c,
+                now,
+                who,
+                true,
+                false,
+                Station::Intake.pos(),
+                1,
+                0,
+                false,
+                None,
+                sneak,
+                water,
+            )
+            .unwrap()
+        };
+        assert_eq!(card(&c, 10, false, None).station, None);
+        c.passage.as_mut().unwrap().packages[1] = voyage::package();
+        assert_eq!(card(&c, 10, false, None).hint, "orun-sail-first");
+        c.latch_until = Some(200);
+        assert_eq!(
+            card(&c, 199, false, None).action,
+            Some(Action::SetIntake(Branch::Fish))
+        );
+        assert_eq!(card(&c, 199, true, None).action, None);
+        assert_eq!(card(&c, 199, true, Some(4)).action, None);
+        assert_eq!(
+            card(&c, 199, true, Some(0)).action,
+            Some(Action::SetIntake(Branch::Draw))
+        );
+        assert_eq!(card(&c, 200, false, None).action, None);
+        c.sample = Some(Uuid::new_v4());
+        assert_eq!(card(&c, 100, false, None).action, None);
+        c.sample = None;
+        c.latch_until = Some(voyage::CONTACT + 500);
+        assert_eq!(card(&c, voyage::CONTACT, false, None).action, None);
+    }
+
+    #[test]
     fn consent_and_last_ferry_follow_the_displayed_clock() {
         let who = Uuid::new_v4();
         let pet = Uuid::new_v4();
@@ -466,6 +587,7 @@ mod tests {
                 false,
                 Some(pet),
                 sneak,
+                None,
             )
             .unwrap()
         };
