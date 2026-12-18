@@ -503,6 +503,8 @@ pub(super) fn voyage_card(
     use super::GameInput;
     let args = i18n::fluent_args! {
         "key" => key(GameInput::Interact), "sneak" => key(GameInput::Sneak),
+        "chalk" => key(GameInput::Chalk), "pick" => key(GameInput::Primary),
+        "stamp" => card.stamp.as_str(),
         "seconds" => card.seconds, "next" => card.next, "flow" => card.flow,
         "packed" => card.packed as i32, "total" => card.total as i32, "soil" => card.soil,
         "east" => card.east, "north" => card.north

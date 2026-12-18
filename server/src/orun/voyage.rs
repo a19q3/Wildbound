@@ -1,6 +1,6 @@
 use super::*;
 use common::vol::WriteVol;
-use common_net::msg::orun::voyage::{Chart, Port, Request};
+use common_net::msg::orun::voyage::{Action, Chart, Port, Request, TreadPlan};
 use vek::{Rgb, Vec2};
 
 pub(super) fn key() -> Vec2<i32> { orun::world(Vec2::new(110, 405)).wpos_to_cpos() }
@@ -34,12 +34,41 @@ impl Room {
         pos: Vec3<f32>,
         grid: &TerrainGrid,
         crew: &[Uuid],
+        keepers: &[Vec3<f32>],
         req: Request,
-    ) {
-        let Some(r) = &self.0 else { return };
+    ) -> bool {
+        let Some(r) = &self.0 else { return false };
         let station = req.action.station();
         let target = station.pos() + Vec3::unit_z();
         let eye = pos + Vec3::unit_z();
+        if let Action::FitDeck(install) = req.action {
+            let pier = TreadPlan::pier();
+            let walk = r.chart.walk();
+            let span = TreadPlan::cells();
+            // This order uses a fixed work face. Check the actual loaded
+            // span, footing and overhead clearance on both sides of the seam.
+            if !r.chart.can_work(r.pump.ms, install)
+                || eye.distance(pier.as_::<f32>() + Vec3::broadcast(0.5)) > orun::REACH
+                || span
+                    .into_iter()
+                    .chain([pier, pier - Vec3::unit_z()])
+                    .any(|p| {
+                        keepers
+                            .iter()
+                            .copied()
+                            .chain([pos])
+                            .any(|a| orun::work::occupied(p, a))
+                    })
+                || world::pelagos::walk_cells(walk).any(|(p, b)| {
+                    (14..=16).contains(&(p.x - common_net::msg::orun::voyage::CENTRE.x))
+                        && p.y == pier.y
+                        && (!grid.contains_key_real(p.xy().wpos_to_cpos())
+                            || grid.get(p).ok() != Some(&b))
+                })
+            {
+                return false;
+            }
+        }
         if r.live()
             && self.admitted(actor)
             && r.state.epoch == req.epoch
@@ -55,9 +84,11 @@ impl Room {
                     Ok(None)
                 ))
         {
-            let _ = r
-                .jobs
-                .try_send(Job::Voyage(actor, crew.to_vec(), req, Instant::now()));
+            r.jobs
+                .try_send(Job::Voyage(actor, crew.to_vec(), req, Instant::now()))
+                .is_ok()
+        } else {
+            false
         }
     }
 }
@@ -72,6 +103,19 @@ impl Session {
     }
 
     pub(super) fn project_chart(&mut self, chart: Chart, state: &State) {
+        if self.chart.walk() != chart.walk() {
+            let grid = state.terrain();
+            // Compare committed overlays. Two changes may be queued in a
+            // single frame before the terrain grid has caught up.
+            for ((p, b), (old, previous)) in world::pelagos::walk_cells(chart.walk())
+                .zip(world::pelagos::walk_cells(self.chart.walk()))
+            {
+                debug_assert_eq!(p, old);
+                if b != previous && grid.contains_key_real(p.xy().wpos_to_cpos()) {
+                    state.set_block(p, b);
+                }
+            }
+        }
         if self.chart.latch_until != chart.latch_until || self.chart.sample != chart.sample {
             self.project_channel(&chart, self.pump.ms, state);
         }

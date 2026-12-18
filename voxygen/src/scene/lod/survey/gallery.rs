@@ -465,13 +465,16 @@ fn photograph_voyage() {
     let dir = Path::new(&output);
     let focus = (CENTRE + Vec2::new(8, 10)).with_z(common::orun::SEA + 2);
     let (bank, bed) = (Vec3::new(15., 23., 15.), Vec3::new(9., 10., 0.));
-    // The delta uses the two terrain controls for rescue and inlet flow.
+    let (post, gap) = (Vec3::new(13., -2., 8.), Vec3::new(7., 8., 0.));
     capture(dir, focus.xy().wpos_to_cpos(), focus.as_::<f32>(), &[
         ("01-landing", 0, false, Vec3::new(21., -26., 23.), Vec3::new(-2., 2., 0.), None),
         ("02-ferry", 0, false, Vec3::new(-1., -17., 5.), Vec3::new(-12., -9., 2.), None),
         ("03-dry", 0, false, bank, bed, None),
         ("04-flow", 0, true, bank, bed, None),
         ("05-rescue", 1, true, bank, bed, None),
+        ("06-tide", 2, true, post, gap, None),
+        ("07-crossing", 3, true, post, gap, None),
+        ("08-loop", 2, false, Vec3::new(8., -14., 25.), Vec3::new(6., 5., 0.), None),
     ]);
 }
 
@@ -572,7 +575,10 @@ fn study(
                 let k = key + Vec2::new(x, y);
                 let mut chunk = grid.remove(k).unwrap();
                 if world::pelagos::contains(k) {
-                    world::pelagos::restore(k, Arc::make_mut(&mut chunk), diverted, mask != 0);
+                    use common_net::msg::orun::voyage::Walk;
+                    let walk = match mask { 2 => Walk::Flooded, 3 => Walk::Bridged, _ => Walk::Dry };
+                    world::pelagos::restore(k, Arc::make_mut(&mut chunk), diverted, mask == 1);
+                    world::pelagos::restore_walk(k, Arc::make_mut(&mut chunk), walk);
                 } else {
                     district::restore(k, Arc::make_mut(&mut chunk), overlay);
                 }

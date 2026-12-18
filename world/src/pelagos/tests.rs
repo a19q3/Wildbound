@@ -36,3 +36,67 @@ fn reed_channel_survives_restream_on_either_side_of_the_chunk_seam() {
         assert_eq!(map.len(), 2);
     }
 }
+
+#[test]
+fn high_water_changes_one_edge_and_a_raised_tread_shortens_the_dry_route() {
+    use std::collections::{HashMap, HashSet, VecDeque};
+    let pier = TreadPlan::pier();
+    let mut lengths = vec![];
+    for walk in [Walk::Original, Walk::Dry, Walk::Flooded, Walk::Bridged] {
+        let mut map = HashMap::new();
+        let mut edits = HashSet::new();
+        for (p, b) in walk_cells(walk) {
+            assert!(edits.insert(p));
+            let k = p.xy().wpos_to_cpos();
+            let chunk = map.entry(k).or_insert_with(|| {
+                let mut c = generate(k);
+                restore_walk(k, &mut c, walk);
+                restore(k, &mut c, true, false);
+                c
+            });
+            assert_eq!(*chunk.get(p - k.cpos_to_wpos().with_z(0)).unwrap(), b);
+        }
+        let start = delta(0, 18).as_::<i32>();
+        let end = delta(24, 18).as_::<i32>();
+        let mut q = VecDeque::from([(start, 0)]);
+        let mut seen = HashSet::new();
+        while let Some((p, n)) = q.pop_front() {
+            if !seen.insert(p) {
+                continue;
+            }
+            let k = p.xy().wpos_to_cpos();
+            let Some(c) = map.get(&k) else { continue };
+            let t = p - k.cpos_to_wpos().with_z(0);
+            if !c.get(t - Vec3::unit_z()).unwrap().is_solid()
+                || (0..=1).any(|z| c.get(t + Vec3::unit_z() * z).unwrap().kind() != K::Air)
+            {
+                continue;
+            }
+            if p == end {
+                lengths.push(n);
+                break;
+            }
+            for step in [
+                Vec3::unit_x(),
+                -Vec3::unit_x(),
+                Vec3::unit_y(),
+                -Vec3::unit_y(),
+            ] {
+                q.push_back((p + step, n + 1));
+            }
+        }
+        let cells: Vec<_> = walk_cells(walk)
+            .filter(|(p, _)| p.xy() == pier.xy())
+            .collect();
+        if walk == Walk::Bridged {
+            assert_eq!(cells[0].1.kind(), K::Rock);
+            assert_eq!(cells[1].1.kind(), K::Rock);
+            assert_eq!(cells[2].1.kind(), K::Wood);
+        }
+        if walk == Walk::Flooded {
+            assert_eq!(cells[1].1.kind(), K::Water);
+            assert_eq!(cells[2].1.kind(), K::Air);
+        }
+    }
+    assert_eq!(lengths, [24, 24, 42, 24]);
+}

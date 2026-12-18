@@ -12,16 +12,16 @@ Work on `main` and push each tested increment. Keep the room playable while addi
 | Companion | On-foot delivery, failed climb, repair, bonding, irrigation, sleep and surplus storage | One Wedgeknuckle carries prepaid soil to a chosen footing. Its construction claim stays with the worksite. |
 | Nursery | One day parent, one night parent, a timed cross and a teachable night worker | One child slot per home. Hosted parents and offspring can move independently through the global stable. Local campaigns stay isolated. |
 | Ecology | RTSim catchment, six wild individuals, overflow migration, delayed return and a living seam at Spring Cut | The seam reacts to local digging, wash and support. Food and shelter use a controlled fixture. The wild group is separate from the companion. |
-| Travel | One Pelagos landing, a timed reed channel, shared return fare, fallback packet and cistern upgrade | One expedition at a time. Mordane is a chart preview. |
+| Travel | Recurring Pelagos contact, flooded span, optional temporary deck, shared fare, packet and reed screen | One expedition at a time. Mordane is a chart preview. |
 | Presentation | Voxygen, Foundry voxel parts, pose studies, in-world terrain changes and bilingual guidance | Captures use the renderer offline. The first full journal and scalable art workflow still need work. |
 
-## Next return to Pelagos
+## Pelagos return study
 
-Use one persistent save. Measure both herb rows at dusk with the same inlet, water demand and starting supplies. Finish a local design using a carrier, a player-built route or gravity. Keep this solution playable throughout. Then take the existing Pelagos route and trace the extra unit at the upper bed back to the returned screen. Reuse the same dated observation in the world, chart and journal.
+The first return now records the original cutting and stamps the chart and fixed cistern. A controlled dusk replay copies the saved carrier and holds demand and inlet flow fixed. An empty lined cistern reaches one row before the screen and two afterwards. One stored unit also covers the upper row without travel.
 
-On the next contact, flood one edge of the reed walk. Keep the latch and nursery fixed. Compare a longer dry walk, a temporary raised deck and two keepers working together. Start with the Broken Arch deck plan. Recheck the new span and highlight any extra support in chalk before charging for materials. Scope the installation to this contact. Allow salvage before closure. Keep the recipe, retire the overlay once claims and passages resolve and leave unclaimed materials spent.
+The next contact floods one edge. The 42 m southern walk and the 24 m temporary crossing share the original posts and timer. The sailing ledger keeps the Broken Arch design, kit, fitting, salvage and return together across publisher changes. Automated solo and four-seat returns cover a missed boat, administrator loss, repeated delivery, interrupted settlement and restart during closure. The old landing remains available for a previously accepted manifest.
 
-Exercise solo and four-player returns, loss of the administrator, a missed departure, duplicate arrival and restart during closure. Reconcile seats, companions, survey cases, fares and salvage. Compare delivery at the original beds at the same time of day. Keep the cross-home sale independent of travel. Use this return before commissioning another landing.
+The next travel work is a field journal for comparing dated observations and sharing survey notes. The current stamp identifies the source on the chart and cistern. Only one portable design and one prepared worksite are available. Cross-home sales stay independent of travel.
 
 ## Next playable district
 

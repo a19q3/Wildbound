@@ -19,6 +19,65 @@ pub const PACKET: i64 = 30_000;
 pub const CENTRE: Vec2<i32> = Vec2::new(496, 496);
 pub const RADIUS: i32 = 64;
 
+// An expedition accepted by the original delta build must still be able
+// to disembark and take the packet after an upgrade.
+pub const ORIGINAL: [u8; 32] = [
+    0x92, 0x9e, 0x25, 0x17, 0x49, 0xe8, 0x00, 0x5f, 0xbb, 0x2e, 0xf1, 0x59, 0x76, 0x5f, 0x4f, 0xa1,
+    0x70, 0x62, 0x57, 0xb3, 0x7a, 0xfa, 0xd3, 0xd0, 0x9d, 0xc6, 0xf5, 0xe4, 0xd9, 0x8e, 0x04, 0xc7,
+];
+
+/// Approval comes from a committed Broken Arch fitting. The plan contains
+/// neither the original blocks nor permission to draw from the store.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TreadPlan {
+    pub author: Uuid,
+    pub revision: i64,
+    pub version: u8,
+}
+
+impl TreadPlan {
+    pub fn bill() -> (i64, i64) {
+        use orun::work::Tile;
+        (Tile::Footing.cost().0, Tile::Deck.cost().1)
+    }
+
+    pub fn affordable(soil: i64, free_logs: i64) -> bool {
+        let (earth, timber) = Self::bill();
+        soil > earth && free_logs >= timber // leave one soil for the fare
+    }
+
+    pub fn cells() -> [Vec3<i32>; 3] {
+        let anchor = Self::pier() + Vec3::unit_z();
+        orun::plank_cells().map(|p| anchor + Vec3::unit_x() * (p.y - orun::plank_cells()[1].y))
+    }
+
+    pub fn pier() -> Vec3<i32> { (CENTRE + Vec2::new(15, 18)).with_z(orun::SEA) }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Walk {
+    Original,
+    Dry,
+    Flooded,
+    Bridged,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Site {
+    #[default]
+    Empty,
+    Installed,
+    Salvaged,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Screen {
+    pub voyage: Uuid,
+    pub encounter: i64,
+    pub case: Uuid,
+    pub landed_ms: i64,
+}
+
 pub fn package() -> [u8; 32] {
     static HASH: std::sync::OnceLock<[u8; 32]> = std::sync::OnceLock::new();
     *HASH.get_or_init(|| {
@@ -118,6 +177,10 @@ pub struct Passage {
     pub opens: i64,
     pub packages: [[u8; 32]; 2],
     pub crew: Vec<Seat>,
+    #[serde(default)]
+    pub flooded: bool,
+    #[serde(default)]
+    pub deck: Option<TreadPlan>,
 }
 
 impl Passage {
@@ -150,9 +213,51 @@ pub struct Chart {
     /// Serial of the case holding the reed cutting.
     pub sample: Option<Uuid>,
     pub filter: bool,
+    #[serde(default)]
+    pub first_landing: Option<i64>,
+    #[serde(default)]
+    pub plan: Option<TreadPlan>,
+    #[serde(default)]
+    pub site: Site,
+    #[serde(default)]
+    pub screen: Option<Screen>,
 }
 
 impl Chart {
+    pub fn high_tide(&self, encounter: i64) -> bool {
+        self.first_landing
+            .is_some_and(|first| encounter > first && (encounter - first) % 2 == 1)
+    }
+
+    pub fn walk(&self) -> Walk {
+        match &self.passage {
+            Some(t) if self.port == Port::Pelagos && t.packages[1] != ORIGINAL => {
+                if !t.flooded {
+                    Walk::Dry
+                } else if self.site == Site::Installed {
+                    Walk::Bridged
+                } else {
+                    Walk::Flooded
+                }
+            },
+            _ => Walk::Original,
+        }
+    }
+
+    pub fn can_work(&self, now: i64, install: bool) -> bool {
+        self.port == Port::Pelagos
+            && self
+                .passage
+                .as_ref()
+                .is_some_and(|t| t.flooded && t.deck.is_some() && now < t.closes())
+            && self.site
+                == if install {
+                    Site::Empty
+                } else {
+                    Site::Installed
+                }
+    }
+
     pub fn flowing(&self, now: i64) -> bool {
         self.sample.is_some() || self.latch_until.is_some_and(|end| now < end)
     }
@@ -182,6 +287,12 @@ impl Chart {
     pub fn at(&self, p: Vec3<f32>) -> Option<Station> {
         let stations = match self.port {
             Port::Orun => &[Station::Board, Station::Locker][..],
+            Port::Pelagos if matches!(self.walk(), Walk::Flooded | Walk::Bridged) => &[
+                Station::Ferry,
+                Station::Latch,
+                Station::Nursery,
+                Station::Pier,
+            ][..],
             Port::Pelagos => &[Station::Ferry, Station::Latch, Station::Nursery][..],
         };
         stations
@@ -198,6 +309,7 @@ pub enum Station {
     Ferry,
     Latch,
     Nursery,
+    Pier,
 }
 
 impl Station {
@@ -208,6 +320,7 @@ impl Station {
             Self::Ferry => Port::Pelagos.berth(),
             Self::Latch => delta(0, 18),
             Self::Nursery => delta(24, 18),
+            Self::Pier => delta(12, 18),
         }
     }
 }
@@ -221,6 +334,8 @@ pub enum Action {
     Latch,
     Sample,
     Return,
+    LoadDeck(bool),
+    FitDeck(bool),
 }
 impl Action {
     pub fn station(self) -> Station {
@@ -229,6 +344,7 @@ impl Action {
             Self::Latch => Station::Latch,
             Self::Sample => Station::Nursery,
             Self::Return => Station::Ferry,
+            Self::FitDeck(_) => Station::Pier,
             _ => Station::Board,
         }
     }

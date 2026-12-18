@@ -1576,7 +1576,9 @@ impl Hud {
                 {
                     let binding = |input| global_state.settings.controls.get_binding(input)
                         .map(|key| key.display_string()).unwrap_or_default();
-                    if let Some(turn) = self.tank_turn {
+                    if let Some(card) = client.voyage_chalk() {
+                        orun::voyage_card(ui_widgets, &self.ids, &self.fonts, i18n, card, binding);
+                    } else if let Some(turn) = self.tank_turn {
                         let plan = self.chalk_target.map(|e|common::orun::tank::Plan::new(e.pos,turn));
                         orun::tank_card(ui_widgets, &self.ids, &self.fonts, i18n, client, stock, plan, binding);
                     } else {
@@ -1750,6 +1752,7 @@ impl Hud {
                         let here = common::orun::local(pos.xy().as_::<i32>());
                         let there = common::orun::local(d.pos.xy().as_::<i32>());
                         let service = client.pump_card();
+                        let screen = client.at_cistern().then(|| client.reed_stamp()).flatten();
                         let hint = if let Some(card) = &service {
                             card.hint
                         } else if client.at_cistern() {
@@ -1766,6 +1769,7 @@ impl Hud {
                         let args = i18n::fluent_args! {
                             "sneak" => global_state.settings.controls.get_binding(GameInput::Sneak)
                                 .map(|b| b.display_string()).unwrap_or_default(),
+                            "stamp" => screen.as_deref().unwrap_or_default(),
                             "left" => i32::from(service.as_ref().map_or(0, |card| card.seconds)),
                             "hatch" => i32::from(d.family.map_or(0, |f| f.seconds)),
                             "pods" => i32::from(d.family.map_or(0, |f| f.pods)),
@@ -1777,6 +1781,8 @@ impl Hud {
                         };
                         let title = i18n.get_msg_ctx(if let Some(card) = &service {
                             card.title
+                        } else if screen.is_some() {
+                            "orun-cistern-screen"
                         } else if d.cistern.is_some() {
                             "orun-cistern-title"
                         } else { "orun-dew-title" }, &args);

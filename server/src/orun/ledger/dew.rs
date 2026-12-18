@@ -550,6 +550,23 @@ impl Carrier {
 }
 
 impl Ledger {
+    /// Repeat the same dusk on a copy of the saved carrier. Only the
+    /// voyage can supply the screen. Keep local storage as a control.
+    #[cfg(test)]
+    pub(in crate::orun) fn dusk_rows(&self, mut s: Snapshot, reserve: u8) -> i16 {
+        let mut carrier = self.dew.clone();
+        carrier.night = false;
+        carrier.cistern = Some(reserve);
+        s.tank = None;
+        s.diverted = true;
+        s.crop_flow = 2;
+        s.jug = Default::default();
+        s.jug.watered = 2;
+        carrier.step(&mut s, 1. / 30., true);
+        assert_eq!(s.jug.carried, 0);
+        s.jug.watered
+    }
+
     pub(in crate::orun) fn still_near(&self, state: Snapshot, pos: Vec3<f32>) -> Result<bool> {
         let mut now = self.dew.clone();
         now.promote()?;

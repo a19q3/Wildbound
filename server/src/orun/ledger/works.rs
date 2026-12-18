@@ -59,7 +59,7 @@ pub(super) fn installed(tx: &mut Transaction<'_>, id: &str, p: Vec3<i32>) -> Res
 pub(super) fn accepts_soil(tx: &mut Transaction<'_>, id: &str, loads: i64) -> Result<bool> {
     Ok(tx
         .query_opt(
-            "SELECT COALESCE(fill_limit, 9223372036854775807) - quantity >= $2
+            "SELECT COALESCE(fill_limit, 9223372036854775807) - quantity - passage_hold >= $2
          FROM orun_stock WHERE campaign=$1 AND item='fill' FOR UPDATE",
             &[&id, &loads],
         )?

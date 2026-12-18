@@ -211,6 +211,7 @@ impl Session {
     fn restore_plate(&self, key: vek::Vec2<i32>, chunk: &mut TerrainChunk) {
         if world::pelagos::contains(key) {
             world::pelagos::restore(key, chunk, self.chart.flowing(self.pump.ms), self.chart.sample.is_some());
+            world::pelagos::restore_walk(key, chunk, self.chart.walk());
             return;
         }
         self.restore_work(key, chunk);

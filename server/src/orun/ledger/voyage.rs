@@ -1,7 +1,9 @@
 //! A manifest lives in the campaign row. Before sailing it is revocable.
 //! After sailing both shores read the same immutable passage and kit IDs.
-use super::{Ledger, Result, Snapshot, Uuid, dew::Carrier, home, record_edit, snapshot};
-use common_net::msg::orun::voyage::{self, Action, Chart, Kit, Passage, Port, Request, Seat};
+use super::{Ledger, Result, Snapshot, Uuid, dew::Carrier, home, record_edit, snapshot, works};
+use common_net::msg::orun::voyage::{
+    self, Action, Chart, Kit, Passage, Port, Request, Screen, Seat, Site, TreadPlan,
+};
 use postgres::Transaction;
 use std::time::Instant;
 
@@ -33,6 +35,41 @@ fn release(tx: &mut Transaction<'_>, id: &str, chart: &mut Chart, dew: &mut Carr
     Ok(())
 }
 
+fn plan(tx: &mut Transaction<'_>, id: &str) -> Result<Option<TreadPlan>> {
+    // Salvaging the original log does not erase the approved design.
+    tx.query_opt(
+        "SELECT actor,revision FROM orun_receipts WHERE campaign=$1
+         AND result='fitted' ORDER BY revision LIMIT 1",
+        &[&id],
+    )?
+    .map(|row| {
+        Ok(TreadPlan {
+            author: row.get::<_, &str>(0).parse()?,
+            revision: row.get(1),
+            version: 1,
+        })
+    })
+    .transpose()
+}
+
+fn first_screen(tx: &mut Transaction<'_>, id: &str) -> Result<Option<Screen>> {
+    tx.query_opt(
+        "SELECT voyage,encounter,sample_case,active_ms FROM orun_passages
+         WHERE campaign=$1 AND origin='pelagos' AND sample_case IS NOT NULL
+         ORDER BY revision LIMIT 1",
+        &[&id],
+    )?
+    .map(|r| {
+        Ok(Screen {
+            voyage: r.get::<_, &str>(0).parse()?,
+            encounter: r.get(1),
+            case: r.get::<_, &str>(2).parse()?,
+            landed_ms: r.get(3),
+        })
+    })
+    .transpose()
+}
+
 pub(super) fn restore(
     tx: &mut Transaction<'_>,
     id: &str,
@@ -54,6 +91,40 @@ pub(super) fn restore(
         || chart.filter != dew.reed_filter
     {
         return Err("inconsistent district checkpoint".into());
+    }
+    // Upgrade historical chart JSON from committed legs, without treating
+    // an abandoned invitation as the first visit.
+    let first = tx
+        .query_one(
+            "SELECT min(encounter) FROM orun_passages WHERE campaign=$1 AND origin='orun'",
+            &[&id],
+        )?
+        .get::<_, Option<i64>>(0);
+    let screen = first_screen(tx, id)?;
+    if chart.first_landing.is_some() && chart.first_landing != first
+        || chart.screen.is_some() && chart.screen != screen
+        || chart.filter != screen.is_some()
+        || chart.plan.is_some() && chart.plan != plan(tx, id)?
+    {
+        return Err("voyage journal mismatch".into());
+    }
+    if chart.first_landing != first || chart.screen != screen {
+        chart.first_landing = first;
+        chart.screen = screen;
+        persist(tx, id, &mut chart, dew)?;
+    }
+    let loaded =
+        chart.port == Port::Pelagos && chart.passage.as_ref().is_some_and(|t| t.deck.is_some());
+    let hold: i64 = tx
+        .query_opt(
+            "SELECT passage_hold FROM orun_stock WHERE campaign=$1 AND item='fill'",
+            &[&id],
+        )?
+        .map_or(0, |r| r.get(0));
+    if hold != if loaded { TreadPlan::bill().0 } else { 0 }
+        || (!loaded && chart.site != Site::Empty)
+    {
+        return Err("inconsistent deck cargo".into());
     }
     let Some(trip) = chart.passage.as_ref() else {
         if dew.passage.is_some() {
@@ -80,7 +151,10 @@ pub(super) fn restore(
             persist(tx, id, &mut chart, dew)?;
         },
         Port::Pelagos => {
-            if trip.packages != [package, voyage::package()]
+            let legacy = trip.packages == [package, voyage::ORIGINAL];
+            if (!legacy && trip.packages != [package, voyage::package()])
+                || trip.flooded != (!legacy && chart.high_tide(trip.encounter))
+                || (loaded && (!trip.flooded || trip.deck != chart.plan))
                 || !trip.ready()
                 || chart
                     .sample
@@ -89,12 +163,33 @@ pub(super) fn restore(
                 return Err("unavailable landing package".into());
             }
             let record = tx.query_one(
-                "SELECT manifest FROM orun_passages WHERE campaign=$1 AND voyage=$2 AND \
-                 origin='orun'",
+                "SELECT manifest,revision,deck FROM orun_passages WHERE campaign=$1 AND voyage=$2 \
+                 AND origin='orun'",
                 &[&id, &trip.id.to_string()],
             )?;
-            if serde_json::from_str::<Passage>(record.get(0))? != *trip {
+            if serde_json::from_str::<Passage>(record.get(0))? != *trip
+                || (record.get::<_, &str>(2) == "packed") != loaded
+            {
                 return Err("crossing record mismatch".into());
+            }
+            if loaded {
+                let orders = tx.query(
+                    "SELECT resource FROM orun_edits WHERE campaign=$1 AND revision>$2
+                     AND resource IN ('orun.voyage.fit','orun.voyage.salvage') ORDER BY revision",
+                    &[&id, &record.get::<_, i64>(1)],
+                )?;
+                let expected = match chart.site {
+                    Site::Empty => &[][..],
+                    Site::Installed => &["orun.voyage.fit"][..],
+                    Site::Salvaged => &["orun.voyage.fit", "orun.voyage.salvage"][..],
+                };
+                if !orders
+                    .iter()
+                    .map(|r| r.get::<_, &str>(0))
+                    .eq(expected.iter().copied())
+                {
+                    return Err("worksite does not match the voyage".into());
+                }
             }
             for seat in &trip.crew {
                 if let Some(Kit::Sling(animal)) = seat.kit
@@ -137,11 +232,42 @@ fn log_leg(
     now: i64,
     out: bool,
     sample: Option<Uuid>,
+    site: Site,
 ) -> Result<()> {
     let (from, to, fare) = if out {
         ("orun", "pelagos", 1_i32)
     } else {
         ("pelagos", "orun", 0)
+    };
+    // The reserved kit can fund exactly one span. Only settled cargo
+    // re-enters the home store. Leaving the installed span spends the bill.
+    let deck = if trip.deck.is_none() {
+        "none"
+    } else {
+        let (soil, logs) = TreadPlan::bill();
+        if out {
+            works::stock(tx, id, (-soil, -logs))?;
+            tx.query_one(
+                "UPDATE orun_stock SET passage_hold=$2 WHERE campaign=$1
+                AND item='fill' AND passage_hold=0 RETURNING quantity",
+                &[&id, &soil],
+            )?;
+            "packed"
+        } else {
+            tx.query_one(
+                "UPDATE orun_stock SET passage_hold=0 WHERE campaign=$1
+                AND item='fill' AND passage_hold=$2 RETURNING quantity",
+                &[&id, &soil],
+            )?;
+            if site != Site::Installed {
+                works::stock(tx, id, (soil, logs))?;
+            }
+            match site {
+                Site::Empty => "unused",
+                Site::Installed => "left",
+                Site::Salvaged => "salvaged",
+            }
+        }
     };
     for seat in trip.crew.iter().filter(|s| s.kit != Some(Kit::Bank)) {
         let hold = out.then(|| trip.id.to_string());
@@ -161,8 +287,8 @@ fn log_leg(
     tx.execute(
         "INSERT INTO \
          orun_passages(campaign,voyage,encounter,origin,destination,manifest,revision,fare,\
-         active_ms,sample_case)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
+         active_ms,sample_case,deck)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
         &[
             &id,
             &trip.id.to_string(),
@@ -174,6 +300,7 @@ fn log_leg(
             &fare,
             &now,
             &sample.map(|serial| serial.to_string()),
+            &deck,
         ],
     )?;
     Ok(())
@@ -270,7 +397,10 @@ impl Ledger {
                 chart.first.get_or_insert(now + voyage::NOTICE);
                 let (encounter, opens) = chart.window(now);
                 let base: [u8; 32] = row.get::<_, &[u8]>(1).try_into()?;
+                chart.plan = plan(&mut tx, id)?;
                 chart.passage = Some(Passage {
+                    flooded: chart.high_tide(encounter),
+                    deck: None,
                     id: Uuid::new_v4(),
                     encounter,
                     opens,
@@ -329,6 +459,25 @@ impl Ledger {
                 seat.kit = Some(kit);
                 "pack"
             },
+            Action::LoadDeck(load) if actor == host && chart.port == Port::Orun => {
+                let Some(t) = chart.passage.as_mut() else {
+                    return Ok(None);
+                };
+                if !t.flooded
+                    || now >= t.closes()
+                    || t.deck.is_some() == load
+                    || (load
+                        && (chart.plan.is_none()
+                            || !TreadPlan::affordable(
+                                s.fill,
+                                s.logs - i64::from(self.builder.is_some()),
+                            )))
+                {
+                    return Ok(None);
+                }
+                t.deck = if load { chart.plan } else { None };
+                if load { "load" } else { "unload" }
+            },
             Action::Depart if actor == host && chart.port == Port::Orun => {
                 let Some(t) = chart.passage.as_ref() else {
                     return Ok(None);
@@ -337,6 +486,15 @@ impl Ledger {
                     || !roster(t, people)
                     || !(t.opens..t.closes()).contains(&now)
                     || s.fill < 1
+                    || t.flooded != chart.high_tide(t.encounter)
+                    || t.deck.is_some()
+                        && (!t.flooded
+                            || t.deck != chart.plan
+                            || t.deck != plan(&mut tx, id)?
+                            || !TreadPlan::affordable(
+                                s.fill,
+                                s.logs - i64::from(self.builder.is_some()),
+                            ))
                     || t.packages[1] != voyage::package()
                     || !world::pelagos::ready(Port::Pelagos)
                 {
@@ -347,18 +505,36 @@ impl Ledger {
                     AND item='fill' AND quantity>=1 RETURNING quantity",
                     &[id],
                 )?;
+                chart.first_landing.get_or_insert(t.encounter);
                 chart.returning.clear();
                 chart.port = Port::Pelagos;
                 chart.latch_until = None;
                 chart.sample = None;
                 "depart"
             },
-            Action::Latch if chart.port == Port::Pelagos && !chart.flowing(now) => {
+            Action::FitDeck(install) if chart.can_work(now, install) => {
+                // Loading is the captain's grant to the manifest crew.
+                // No placement or salvage can spend further home resources.
+                chart.site = if install {
+                    Site::Installed
+                } else {
+                    Site::Salvaged
+                };
+                if install { "fit" } else { "salvage" }
+            },
+            Action::Latch
+                if chart.port == Port::Pelagos
+                    && !chart.flowing(now)
+                    && chart.passage.as_ref().is_some_and(|t| now < t.closes()) =>
+            {
                 chart.latch_until = Some(now + voyage::FLOW);
                 "latch"
             },
             Action::Sample
-                if chart.port == Port::Pelagos && chart.flowing(now) && chart.sample.is_none() =>
+                if chart.port == Port::Pelagos
+                    && chart.flowing(now)
+                    && chart.sample.is_none()
+                    && chart.passage.as_ref().is_some_and(|t| now < t.closes()) =>
             {
                 let Some(case) = chart
                     .passage
@@ -415,8 +591,11 @@ impl Ledger {
                 now,
                 action == Action::Depart,
                 chart.sample.take(),
+                chart.site,
             )?;
             if action == Action::Return {
+                chart.screen = first_screen(&mut tx, id)?;
+                chart.site = Site::Empty;
                 chart.passage = None;
             }
         }
@@ -428,7 +607,7 @@ impl Ledger {
         dew.checkpoint(&mut tx, id)?;
         let state = snapshot(&mut tx, id)?;
         #[cfg(test)]
-        if matches!(action, Action::Depart | Action::Return)
+        if matches!(action, Action::Depart | Action::Return | Action::FitDeck(_))
             && std::mem::take(&mut self.interrupt_settlement)
         {
             return Err("test interrupted voyage before commit".into());

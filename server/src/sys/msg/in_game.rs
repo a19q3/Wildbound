@@ -169,7 +169,7 @@ impl Sys {
                     && healths.get(entity).is_some_and(|h| !h.is_dead)
                     && let (Some(actor), Some(pos)) = (actor, position)
                 {
-                    orun.voyage(actor.uuid(), pos.0, terrain, crew, request);
+                    orun.voyage(actor.uuid(), pos.0, terrain, crew, keepers, request);
                 }
             },
             ClientGeneral::OrunDew(request) => {

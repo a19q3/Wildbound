@@ -92,6 +92,10 @@ CREATE TABLE IF NOT EXISTS orun_stock (
 -- soil store must fit an entire bill before a return can settle.
 ALTER TABLE orun_stock ADD COLUMN IF NOT EXISTS fill_limit bigint
     CHECK (fill_limit IS NULL OR (item='fill' AND quantity<=fill_limit));
+-- Reserve the space for returning ballast, even when home jobs keep running.
+ALTER TABLE orun_stock ADD COLUMN IF NOT EXISTS passage_hold bigint NOT NULL DEFAULT 0
+    CHECK (passage_hold >= 0 AND (passage_hold=0 OR item='fill')
+           AND (fill_limit IS NULL OR passage_hold<=fill_limit-quantity));
 CREATE TABLE IF NOT EXISTS orun_receipts (
     campaign text REFERENCES orun_rooms,
     actor text NOT NULL,
@@ -279,3 +283,6 @@ CREATE TABLE IF NOT EXISTS orun_passages (
     CHECK ((origin='orun' AND destination='pelagos' AND fare=1)
         OR (origin='pelagos' AND destination='orun' AND fare=0))
 );
+ALTER TABLE orun_passages ADD COLUMN IF NOT EXISTS deck text NOT NULL DEFAULT 'none'
+    CHECK (deck='none' OR (origin='orun' AND deck='packed')
+           OR (origin='pelagos' AND deck IN ('unused','salvaged','left')));

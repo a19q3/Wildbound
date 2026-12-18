@@ -1,7 +1,10 @@
 //! The static chart and E both use the same preview. Only a command
 //! stamped with the displayed version can change the expedition.
 use super::{CharacterState, Client, ClientGeneral, DewAction, Uuid};
-use common_net::msg::orun::voyage::{self, Action, Chart, Kit, Port, Request, Station};
+use common::orun::work::{Edit, Tile};
+use common_net::msg::orun::voyage::{
+    self, Action, Chart, Kit, Port, Request, Site, Station, TreadPlan, Walk,
+};
 use vek::Vec3;
 
 pub struct VoyageCard {
@@ -19,11 +22,23 @@ pub struct VoyageCard {
     pub route: &'static str,
     pub hint: &'static str,
     pub notes: &'static str,
+    pub target: Option<(Edit, bool)>,
+    pub stamp: String,
     action: Option<Action>,
     station: Option<Station>,
 }
 
 fn seconds(ms: i64) -> i64 { (ms.max(0) + 999) / 1000 }
+
+fn stamp(chart: &Chart) -> Option<String> {
+    let s = chart.screen?;
+    Some(format!(
+        "P{} · {}s · #{:08x}",
+        s.encounter,
+        s.landed_ms / 1000,
+        s.case.as_fields().0
+    ))
+}
 
 impl VoyageCard {
     fn preview(
@@ -34,6 +49,8 @@ impl VoyageCard {
         captain_away: bool,
         pos: Vec3<f32>,
         soil: i64,
+        logs: i64,
+        chalk: bool,
         pet: Option<Uuid>,
         sneak: bool,
     ) -> Option<Self> {
@@ -43,6 +60,10 @@ impl VoyageCard {
             return None;
         }
         let trip = chart.passage.as_ref();
+        let loading = host && station == Some(Station::Board) && trip.is_some_and(|t| t.flooded);
+        if chalk && !delta && !loading {
+            return None;
+        }
         let opens = trip.map_or_else(|| chart.window(now).1, |t| t.opens);
         let close = opens + voyage::CONTACT;
         let packet = close + voyage::PACKET;
@@ -86,12 +107,78 @@ impl VoyageCard {
             } else {
                 "orun-sail-fare"
             },
+            stamp: stamp(chart).unwrap_or_default(),
+            target: None,
             action: None,
             station,
         };
+        let packed = trip.is_some_and(|t| t.deck.is_some());
+        let affordable = TreadPlan::affordable(soil, logs);
+        if chalk {
+            card.notes = "orun-sail-chalk-off";
+            if now >= close {
+                card.hint = "orun-sail-closed";
+            } else if loading {
+                card.route = "orun-sail-kit";
+                card.notes = "orun-sail-cost";
+                card.hint = if packed {
+                    card.action = Some(Action::LoadDeck(false));
+                    "orun-sail-unload"
+                } else if chart.plan.is_none() {
+                    "orun-sail-no-plan"
+                } else if !affordable {
+                    "orun-sail-short"
+                } else {
+                    card.action = Some(Action::LoadDeck(true));
+                    "orun-sail-load"
+                };
+            } else if station == Some(Station::Pier) && packed && chart.site != Site::Salvaged {
+                let install = chart.site == Site::Empty;
+                let pier = TreadPlan::pier();
+                let near = (pos + Vec3::unit_z())
+                    .distance(pier.as_::<f32>() + Vec3::broadcast(0.5))
+                    <= common::orun::REACH;
+                let edit = if install {
+                    Edit {
+                        pos: pier,
+                        tile: Tile::Footing,
+                    }
+                } else {
+                    Edit {
+                        pos: pier + Vec3::unit_z(),
+                        tile: Tile::Cut,
+                    }
+                };
+                let ready = near
+                    && chart.can_work(now, install)
+                    && !TreadPlan::cells()
+                        .into_iter()
+                        .any(|p| common::orun::work::occupied(p, pos));
+                card.target = Some((edit, ready));
+                card.action = ready.then_some(Action::FitDeck(install));
+                card.route = "orun-sail-kit";
+                card.notes = "orun-sail-cost";
+                card.hint = if !ready {
+                    "orun-sail-step"
+                } else if install {
+                    "orun-sail-fit"
+                } else {
+                    "orun-sail-lift"
+                };
+            } else {
+                card.hint = if chart.site == Site::Salvaged {
+                    "orun-sail-stowed"
+                } else if packed {
+                    "orun-sail-step"
+                } else {
+                    "orun-sail-no-work"
+                };
+            }
+            return Some(card);
+        }
         if delta {
             let rescued = chart.sample.is_some();
-            let goal = if rescued {
+            let goal = if rescued || now >= close {
                 Station::Ferry
             } else if chart.flowing(now) {
                 Station::Nursery
@@ -103,10 +190,18 @@ impl VoyageCard {
             card.north = diff.y.round() as i32;
             card.route = match goal {
                 Station::Nursery => "orun-sail-flow",
+                Station::Ferry if !rescued => "orun-sail-closed",
                 Station::Ferry => "orun-sail-safe",
                 _ => "orun-sail-dry",
             };
-            card.notes = "orun-sail-offset";
+            card.notes = match (chart.walk(), chart.site) {
+                (Walk::Flooded, Site::Salvaged) => "orun-sail-stowed",
+                (Walk::Flooded, _) if packed && now < close => "orun-sail-pier",
+                (Walk::Flooded, _) => "orun-sail-detour",
+                (Walk::Bridged, _) if now < close => "orun-sail-recover",
+                (Walk::Bridged, _) => "orun-sail-spent",
+                _ => "orun-sail-offset",
+            };
             (card.hint, card.action) = match station {
                 Some(Station::Latch) if goal == Station::Latch => {
                     ("orun-sail-latch", Some(Action::Latch))
@@ -116,6 +211,9 @@ impl VoyageCard {
                 },
                 Some(Station::Ferry) if !host && !captain_away => ("orun-sail-captain", None),
                 Some(Station::Ferry) if (close..packet).contains(&now) => ("orun-sail-hold", None),
+                Some(Station::Ferry) if chart.site == Site::Installed => {
+                    ("orun-sail-leave", sneak.then_some(Action::Return))
+                },
                 Some(Station::Ferry) if !rescued => {
                     ("orun-sail-early", sneak.then_some(Action::Return))
                 },
@@ -154,7 +252,16 @@ impl VoyageCard {
             } else if host {
                 card.notes = "orun-sail-cancel";
                 let ready = t.ready() && (opens..close).contains(&now);
-                card.hint = if soil < 1 {
+                if loading {
+                    card.notes = if packed {
+                        "orun-sail-loaded"
+                    } else {
+                        "orun-sail-option"
+                    };
+                }
+                card.hint = if packed && !affordable {
+                    "orun-sail-short"
+                } else if soil < 1 {
                     "orun-sail-dig"
                 } else if ready {
                     "orun-sail-depart"
@@ -164,7 +271,7 @@ impl VoyageCard {
                 card.action = if sneak {
                     Some(Action::Cancel)
                 } else {
-                    (ready && soil >= 1).then_some(Action::Depart)
+                    (ready && soil >= 1 && (!packed || affordable)).then_some(Action::Depart)
                 };
             } else if seat.kit == Some(Kit::Bank) {
                 card.hint = "orun-sail-banked";
@@ -172,13 +279,16 @@ impl VoyageCard {
         } else if host {
             card.action = Some(Action::Open);
             card.hint = "orun-sail-plan";
+            if chart.high_tide(chart.window(now).0) {
+                card.route = "orun-sail-detour";
+            }
         }
         Some(card)
     }
 }
 
 impl Client {
-    fn passage_preview(&self, sneak: bool) -> Option<VoyageCard> {
+    fn passage_preview(&self, sneak: bool, chalk: bool) -> Option<VoyageCard> {
         let actor = self.player_list.get(&self.uid()?)?.uuid;
         let pet = self
             .dewgullet()
@@ -209,6 +319,8 @@ impl Client {
             captain_away,
             self.position()?,
             self.orun?.fill,
+            self.orun?.logs - i64::from(self.orun_builder.is_some()),
+            chalk,
             pet,
             sneak,
         )
@@ -218,13 +330,28 @@ impl Client {
         self.passage_preview(
             self.current::<CharacterState>()
                 .is_some_and(|s| s.is_stealthy()),
+            false,
         )
     }
 
+    pub fn reed_stamp(&self) -> Option<String> { stamp(&self.orun_chart) }
+
+    pub fn voyage_chalk(&self) -> Option<VoyageCard> { self.passage_preview(false, true) }
+
+    pub fn apply_voyage_chalk(&mut self) {
+        if let Some(card) = self.voyage_chalk() {
+            self.send_passage(card);
+        }
+    }
+
     pub(super) fn sail_if_near(&mut self, sneak: bool) -> bool {
-        let Some(card) = self.passage_preview(sneak) else {
+        let Some(card) = self.passage_preview(sneak, false) else {
             return false;
         };
+        self.send_passage(card)
+    }
+
+    fn send_passage(&mut self, card: VoyageCard) -> bool {
         if let Some(action) = card.action
             && let Some(s) = self.orun
         {
@@ -244,11 +371,103 @@ mod tests {
     use super::*;
     use voyage::{Passage, Seat};
     #[test]
+    fn chalk_loads_and_recovers_only_the_pinned_kit() {
+        let who = Uuid::new_v4();
+        let plan = Some(TreadPlan {
+            author: who,
+            revision: 2,
+            version: 1,
+        });
+        let mut chart = Chart {
+            passage: Some(Passage {
+                id: Uuid::new_v4(),
+                encounter: 2,
+                opens: 0,
+                packages: [[0; 32]; 2],
+                flooded: true,
+                deck: None,
+                crew: vec![Seat {
+                    keeper: who,
+                    kit: Some(Kit::Pot),
+                    cargo: Some(Uuid::new_v4()),
+                }],
+            }),
+            first_landing: Some(1),
+            plan,
+            ..Default::default()
+        };
+        let tool = |c: &Chart, station: Station, at, soil, chalk| {
+            VoyageCard::preview(
+                c,
+                at,
+                who,
+                true,
+                false,
+                station.pos(),
+                soil,
+                1,
+                chalk,
+                None,
+                false,
+            )
+            .unwrap()
+        };
+        assert_eq!(tool(&chart, Station::Board, 0, 2, true).action, None);
+        assert_eq!(
+            tool(&chart, Station::Board, 0, 3, true).action,
+            Some(Action::LoadDeck(true))
+        );
+        assert_eq!(
+            tool(&chart, Station::Board, 0, 1, false).action,
+            Some(Action::Depart)
+        );
+        chart.passage.as_mut().unwrap().deck = plan;
+        assert_eq!(
+            tool(&chart, Station::Board, 0, 3, true).action,
+            Some(Action::LoadDeck(false))
+        );
+        assert_eq!(tool(&chart, Station::Board, 0, 2, false).action, None);
+        chart.port = Port::Pelagos;
+        let order = tool(&chart, Station::Pier, 0, 0, true);
+        assert_eq!(order.action, Some(Action::FitDeck(true)));
+        assert_eq!(order.target.unwrap().0.pos, TreadPlan::pier());
+        assert_eq!(tool(&chart, Station::Pier, 0, 0, false).action, None);
+        chart.site = Site::Installed;
+        assert_eq!(
+            tool(&chart, Station::Pier, 0, 0, true).action,
+            Some(Action::FitDeck(false))
+        );
+        assert_eq!(
+            tool(&chart, Station::Pier, voyage::CONTACT, 0, true).action,
+            None
+        );
+        assert_eq!(
+            tool(&chart, Station::Latch, voyage::CONTACT, 0, false).action,
+            None
+        );
+        chart.site = Site::Salvaged;
+        assert_eq!(tool(&chart, Station::Pier, 0, 0, true).action, None);
+    }
+
+    #[test]
     fn consent_and_last_ferry_follow_the_displayed_clock() {
         let who = Uuid::new_v4();
         let pet = Uuid::new_v4();
         let card = |c: &Chart, at, where_: Station, sneak| {
-            VoyageCard::preview(c, at, who, true, false, where_.pos(), 1, Some(pet), sneak).unwrap()
+            VoyageCard::preview(
+                c,
+                at,
+                who,
+                true,
+                false,
+                where_.pos(),
+                1,
+                0,
+                false,
+                Some(pet),
+                sneak,
+            )
+            .unwrap()
         };
         let mut c = Chart::default();
         assert_eq!(
@@ -260,6 +479,8 @@ mod tests {
             encounter: 1,
             opens: 1000,
             packages: [[0; 32]; 2],
+            flooded: false,
+            deck: None,
             crew: vec![Seat {
                 keeper: who,
                 kit: None,

@@ -1,6 +1,8 @@
 //! Real campaign writers. Advance only the active-room clock.
 use super::*;
-use common_net::msg::orun::voyage::{self, Action, Action::*, Chart, Kit, Port, Request, Station};
+use common_net::msg::orun::voyage::{
+    self, Action, Action::*, Chart, Kit, Port, Request, Site, Station, TreadPlan, Walk,
+};
 
 fn four_seats(h: &mut Home) -> Result<[Uuid; 4]> {
     let fourth = Uuid::new_v4();
@@ -217,16 +219,245 @@ fn two_and_four_sockets_round_trip_when_the_home_chunks_unload() -> Result<()> {
     Ok(())
 }
 
+fn materials(db: &mut Ledger, s: &mut Snapshot, host: Uuid) -> Result<()> {
+    let recover = Intent::SetPlank { fitted: false };
+    let dig = (125..128).map(|x| {
+        Intent::Work(orun::work::Edit {
+            pos: orun::world(Vec2::new(x, 383)).with_z(163),
+            tile: orun::work::Tile::Cut,
+        })
+    });
+    for intent in std::iter::once(recover).chain(dig) {
+        *s = db
+            .execute(
+                host,
+                s.epoch,
+                Command {
+                    id: Uuid::new_v4(),
+                    expected: s.revision,
+                    intent,
+                },
+                None,
+            )?
+            .0;
+    }
+    assert_eq!((s.fill, s.logs), (3, 1));
+    Ok(())
+}
+
+// Start at a real first landfall. Both time jumps use the publisher's
+// normal heartbeat. No chart, stock balance or receipt is fabricated.
+fn second_contact(db: &mut Ledger, s: &mut Snapshot, host: Uuid) -> Result<Instant> {
+    let now = Instant::now();
+    assert_eq!(db.dusk_rows(*s, 0), 1);
+    assert_eq!(db.dusk_rows(*s, 1), 2);
+    for action in [Open, Pack(Kit::Pot)] {
+        assert!(op(db, s, &[host], host, now, action)?);
+    }
+    let at = now + Duration::from_secs(61);
+    db.heartbeat_at(true, 2, at)?;
+    assert!(!op(db, s, &[host], host, at, LoadDeck(true))?);
+    for action in [Depart, Latch, Sample, Return] {
+        assert!(op(db, s, &[host], host, at, action)?);
+    }
+    assert_eq!(db.dusk_rows(*s, 0), 2);
+    assert_eq!(db.chart.screen.unwrap().encounter, 1);
+    assert_eq!(db.chart.plan.unwrap().author, host);
+    materials(db, s, host)?;
+    let next = at + Duration::from_secs(1500);
+    db.heartbeat_at(true, 3, next)?;
+    Ok(next)
+}
+
+#[test]
+#[ignore = "needs disposable ORUN_TEST_DATABASE"]
+fn a_missed_boat_settles_only_the_cargo_actually_recovered() -> Result<()> {
+    for end in [Site::Salvaged, Site::Installed, Site::Empty] {
+        let mut h = Home::new()?;
+        let crew = four_seats(&mut h)?;
+        let (mut db, mut s, d) = stable::founder(&mut h)?;
+        let at = second_contact(&mut db, &mut s, h.admin)?;
+        let source = db.chart.screen;
+        let plan = db.chart.plan;
+        assert!(op(&mut db, &mut s, &crew, h.admin, at, Open)?);
+        assert!(!op(&mut db, &mut s, &crew, h.guest, at, LoadDeck(true))?);
+        for keeper in crew {
+            let kit = if keeper == h.guest {
+                Kit::Sling(d.individual)
+            } else {
+                Kit::Pot
+            };
+            assert!(op(&mut db, &mut s, &crew, keeper, at, Pack(kit))?);
+        }
+        for action in [LoadDeck(true), LoadDeck(false), LoadDeck(true)] {
+            assert!(op(&mut db, &mut s, &crew, h.admin, at, action)?);
+            assert_eq!((s.fill, s.logs), (3, 1));
+        }
+        db.interrupt_settlement = true;
+        assert!(op(&mut db, &mut s, &crew, h.admin, at, Depart).is_err());
+        assert_eq!(db.resumed_garden()?.0.fill, 3);
+        assert!(op(&mut db, &mut s, &crew, h.admin, at, Depart)?);
+        assert_eq!((s.fill, s.logs), (0, 0));
+        assert_eq!(db.chart.walk(), Walk::Flooded);
+        assert_eq!(db.chart.passage.as_ref().unwrap().deck, plan);
+        let hold = |h: &mut Home| -> Result<i64> {
+            Ok(h.db
+                .query_one(
+                    "SELECT passage_hold FROM orun_stock WHERE campaign=$1 AND item='fill'",
+                    &[&h.profile.campaign],
+                )?
+                .get(0))
+        };
+        assert_eq!(hold(&mut h)?, 2);
+        let aboard = &crew[1..];
+        assert!(!op(&mut db, &mut s, aboard, h.admin, at, FitDeck(true))?);
+        if end != Site::Empty {
+            for install in [true, false] {
+                if !install && end == Site::Installed {
+                    break;
+                }
+                db.interrupt_settlement = true;
+                assert!(op(&mut db, &mut s, aboard, h.guest, at, FitDeck(install)).is_err());
+                assert!(op(&mut db, &mut s, aboard, h.guest, at, FitDeck(install))?);
+                assert!(!op(
+                    &mut db,
+                    &mut s,
+                    aboard,
+                    h.resident,
+                    at,
+                    FitDeck(install)
+                )?);
+            }
+        }
+        assert_eq!(db.chart.site, end);
+        assert!(op(&mut db, &mut s, aboard, h.guest, at, Latch)?);
+        assert!(op(&mut db, &mut s, aboard, h.resident, at, Sample)?);
+        let closing = at + Duration::from_secs(1200);
+        db.heartbeat_at(true, 4, closing)?;
+        assert!(!op(
+            &mut db,
+            &mut s,
+            aboard,
+            h.guest,
+            closing,
+            FitDeck(end == Site::Empty)
+        )?);
+        assert!(!op(&mut db, &mut s, aboard, h.resident, closing, Return)?);
+        let chart = db.chart.clone();
+        db.close(5)?;
+        drop(db);
+        let (mut db, mut s) = resume(&mut h)?;
+        assert_eq!(db.chart, chart);
+        assert_eq!(cases(&mut h)?, (4, 0, 4));
+        let packet = Instant::now() + Duration::from_secs(31);
+        db.heartbeat_at(true, 2, packet)?;
+        db.interrupt_settlement = true;
+        assert!(op(&mut db, &mut s, &[h.resident], h.resident, packet, Return).is_err());
+        assert_eq!(hold(&mut h)?, 2);
+        assert_eq!(cases(&mut h)?, (4, 0, 4));
+        assert!(op(
+            &mut db,
+            &mut s,
+            &[h.resident],
+            h.resident,
+            packet,
+            Return
+        )?);
+        assert!(!op(
+            &mut db,
+            &mut s,
+            &[h.resident],
+            h.resident,
+            packet,
+            Return
+        )?);
+        assert_eq!(hold(&mut h)?, 0);
+        assert_eq!(cases(&mut h)?, (4, 0, 0));
+        assert_eq!(db.chart.returning.len(), 4);
+        assert_eq!(db.chart.site, Site::Empty);
+        assert_eq!(db.chart.walk(), Walk::Original);
+        assert_eq!(db.resumed_garden()?.1.individual, d.individual);
+        db.close(3)?;
+        drop(db);
+        let (mut db, s) = resume(&mut h)?;
+        let (stock, receipt) = match end {
+            Site::Empty => ((2, 1), "unused"),
+            Site::Installed => ((0, 0), "left"),
+            Site::Salvaged => ((2, 1), "salvaged"),
+        };
+        assert_eq!((s.fill, s.logs), stock);
+        assert_eq!(db.chart.plan, plan);
+        assert_eq!(db.chart.screen, source);
+        assert_eq!(db.dusk_rows(s, 0), 2);
+        let legs = h.db.query(
+            "SELECT deck,fare FROM orun_passages WHERE campaign=$1 ORDER BY revision",
+            &[&h.profile.campaign],
+        )?;
+        assert_eq!(legs.len(), 4);
+        assert_eq!(legs[2].get::<_, &str>(0), "packed");
+        assert_eq!(legs[3].get::<_, &str>(0), receipt);
+        assert_eq!(legs.iter().map(|r| r.get::<_, i32>(1)).sum::<i32>(), 2);
+        db.close(2)?;
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "needs disposable ORUN_TEST_DATABASE"]
+fn an_original_manifest_keeps_its_old_landing_until_return() -> Result<()> {
+    let mut h = Home::new()?;
+    let (mut db, mut s, _) = stable::founder(&mut h)?;
+    let host = h.admin;
+    let start = Instant::now();
+    assert!(op(&mut db, &mut s, &[host], host, start, Open)?);
+    let at = start + Duration::from_secs(61);
+    db.heartbeat_at(true, 2, at)?;
+    for action in [Pack(Kit::Pot), Depart, Latch, Sample] {
+        assert!(op(&mut db, &mut s, &[host], host, at, action)?);
+    }
+    let mut old = db.chart.clone();
+    db.close(3)?;
+    drop(db);
+    old.passage.as_mut().unwrap().packages[1] = voyage::ORIGINAL;
+    let mut data = serde_json::to_value(old)?;
+    for key in ["plan", "first_landing", "site", "screen"] {
+        data.as_object_mut().unwrap().remove(key);
+    }
+    for key in ["deck", "flooded"] {
+        data["passage"].as_object_mut().unwrap().remove(key);
+    }
+    h.db.execute("UPDATE orun_rooms SET chart=$2 WHERE campaign=$1", &[
+        &h.profile.campaign,
+        &data.to_string(),
+    ])?;
+    h.db.execute("UPDATE orun_passages SET manifest=$2 WHERE campaign=$1", &[
+        &h.profile.campaign,
+        &data["passage"].to_string(),
+    ])?;
+    let (mut db, mut s) = resume(&mut h)?;
+    assert_eq!(db.chart.walk(), Walk::Original);
+    assert_eq!(db.chart.first_landing, Some(1));
+    let now = Instant::now();
+    assert!(op(&mut db, &mut s, &[host], host, now, Return)?);
+    assert_eq!(db.chart.screen.unwrap().encounter, 1);
+    db.close(2)
+}
+
 fn sockets(count: usize) -> Result<()> {
     use common::comp::{ForceUpdate, Vel};
     let mut h = Home::new()?;
     let crew = &four_seats(&mut h)?[..count];
     let (mut db, mut s, _) = stable::founder(&mut h)?;
-    let at = Instant::now();
-    assert!(op(&mut db, &mut s, &[h.admin], h.admin, at, Open)?);
-    assert!(op(&mut db, &mut s, &[h.admin], h.admin, at, Cancel)?);
-    db.heartbeat_at(true, 2, at + Duration::from_secs(61))?;
-    db.close(3)?;
+    if count == 4 {
+        second_contact(&mut db, &mut s, h.admin)?;
+        db.close(4)?;
+    } else {
+        let at = Instant::now();
+        assert!(op(&mut db, &mut s, &[h.admin], h.admin, at, Open)?);
+        assert!(op(&mut db, &mut s, &[h.admin], h.admin, at, Cancel)?);
+        db.heartbeat_at(true, 2, at + Duration::from_secs(61))?;
+        db.close(3)?;
+    }
     drop(db);
     let mut wire = Wire::listen()?;
     let mut state = State::server(
@@ -276,7 +507,19 @@ fn sockets(count: usize) -> Result<()> {
     for idx in 0..count {
         steps.push((idx, Pack(Kit::Pot)));
     }
-    steps.extend([(0, Depart), (0, Latch), (count - 1, Sample), (0, Return)]);
+    if count == 4 {
+        steps.extend([
+            (0, LoadDeck(true)),
+            (0, Depart),
+            (1, FitDeck(true)),
+            (0, Latch),
+            (3, Sample),
+            (2, FitDeck(false)),
+            (0, Return),
+        ]);
+    } else {
+        steps.extend([(0, Depart), (0, Latch), (count - 1, Sample), (0, Return)]);
+    }
     for (idx, action) in steps {
         let (p, actor) = (&mut peers[idx], crew[idx]);
         let pos = action.station().pos();
@@ -302,10 +545,10 @@ fn sockets(count: usize) -> Result<()> {
         drop(clients);
         assert_eq!(request, req);
         if action == Open {
-            room.voyage(actor, orun::trunk(), &state.terrain(), crew, req);
+            room.voyage(actor, orun::trunk(), &state.terrain(), crew, &[], req);
             let mut bad = req;
             bad.package = [0; 32];
-            room.voyage(actor, pos, &state.terrain(), crew, bad);
+            room.voyage(actor, pos, &state.terrain(), crew, &[], bad);
         }
         assert!(room.admitted(actor));
         assert!(room.0.as_ref().unwrap().live());
@@ -320,7 +563,22 @@ fn sockets(count: usize) -> Result<()> {
                 .unwrap()
                 .is_solid()
         );
-        room.voyage(actor, pos, &state.terrain(), crew, req);
+        if matches!(action, FitDeck(_)) {
+            assert!(!room.voyage(
+                actor,
+                pos,
+                &state.terrain(),
+                crew,
+                &[voyage::delta(15, 18)],
+                req
+            ));
+            let key = TreadPlan::cells().last().unwrap().xy().wpos_to_cpos();
+            let far = state.terrain().get_key_arc_real(key).unwrap().clone();
+            assert!(state.remove_chunk(key));
+            assert!(!room.voyage(actor, pos, &state.terrain(), crew, &[], req));
+            state.insert_chunk(key, far);
+        }
+        assert!(room.voyage(actor, pos, &state.terrain(), crew, &[], req));
         wait_for(&format!("{action:?}"), || {
             room.drain(&state, 11);
             state.apply_terrain_changes(|_, _| {});
@@ -367,8 +625,15 @@ fn sockets(count: usize) -> Result<()> {
                         chunk: Ok(chunk),
                     });
                 }
-                for (cell, b) in world::pelagos::channel(action != Depart, action == Sample) {
+                let flow = p.chart.flowing(room.0.as_ref().unwrap().pump.ms);
+                for (cell, b) in world::pelagos::channel(flow, p.chart.sample.is_some()) {
                     assert_eq!(p.view.get(cell).unwrap().kind(), b.kind());
+                }
+                if count == 4 {
+                    let bridged = matches!(action, FitDeck(true) | Latch | Sample);
+                    for cell in TreadPlan::cells().into_iter().chain([TreadPlan::pier()]) {
+                        assert_eq!(p.view.get(cell).unwrap().is_solid(), bridged);
+                    }
                 }
             }
         }
@@ -443,7 +708,43 @@ fn solo_approval_expires_on_grace_and_a_torn_departure_costs_nothing() -> Result
     assert!(db.chart.filter);
     assert_eq!(s.fill, 0);
     assert_eq!(cases(&mut h)?, (1, 0, 0));
-    db.close(7)
+    for intent in [Intent::FellOrchardTree, Intent::SetPlank { fitted: true }] {
+        s = db
+            .execute(
+                host,
+                s.epoch,
+                Command {
+                    id: Uuid::new_v4(),
+                    expected: s.revision,
+                    intent,
+                },
+                None,
+            )?
+            .0;
+    }
+    materials(&mut db, &mut s, host)?;
+    let next = now + Duration::from_secs(1500);
+    db.heartbeat_at(true, 7, next)?;
+    for action in [
+        Open,
+        Pack(Kit::Pot),
+        LoadDeck(true),
+        Depart,
+        FitDeck(true),
+        Latch,
+        Sample,
+        FitDeck(false),
+        Return,
+    ] {
+        assert!(
+            op(&mut db, &mut s, &[host], host, next, action)?,
+            "{action:?}"
+        );
+    }
+    assert_eq!((s.fill, s.logs), (2, 1));
+    assert_eq!(db.chart.screen.unwrap().encounter, 1);
+    assert_eq!(cases(&mut h)?, (1, 0, 0));
+    db.close(8)
 }
 
 #[test]

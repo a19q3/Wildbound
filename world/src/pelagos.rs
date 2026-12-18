@@ -8,7 +8,7 @@ use common::{
     },
     vol::{ReadVol, RectVolSize, WriteVol},
 };
-use common_net::msg::orun::voyage::{CENTRE, Port};
+use common_net::msg::orun::voyage::{CENTRE, Port, TreadPlan, Walk};
 
 #[cfg(test)] mod tests;
 use vek::{Rgb, Vec2, Vec3};
@@ -275,6 +275,107 @@ pub fn restore(key: Vec2<i32>, chunk: &mut TerrainChunk, flow: bool, rescued: bo
             chunk
                 .set(p - key.cpos_to_wpos().with_z(0), b)
                 .expect("reed channel");
+        }
+    }
+}
+
+/// Both modern contacts have a longer dry branch. Only the crosswalk
+/// between the two bollards changes with the tide. Use the same footprint
+/// to undo a projection when a cached chunk outlives a passage.
+pub fn walk_cells(walk: Walk) -> impl Iterator<Item = (Vec3<i32>, Block)> {
+    use std::sync::OnceLock;
+    type Cells = OnceLock<Vec<(Vec3<i32>, Block)>>;
+    static OLD: Cells = OnceLock::new();
+    static DRY: Cells = OnceLock::new();
+    static WET: Cells = OnceLock::new();
+    static SPAN: Cells = OnceLock::new();
+    let cache = match walk {
+        Walk::Original => &OLD,
+        Walk::Dry => &DRY,
+        Walk::Flooded => &WET,
+        Walk::Bridged => &SPAN,
+    };
+    cache.get_or_init(|| build_walk(walk)).iter().copied()
+}
+
+fn build_walk(walk: Walk) -> Vec<(Vec3<i32>, Block)> {
+    let mut cells = Vec::new();
+    let deck = TreadPlan::cells();
+    let pier = TreadPlan::pier();
+    let water = paint(K::Water, [0; 3]);
+    let beam = paint(K::Wood, [103, 69, 44]);
+    let timber = paint(K::Wood, [174, 119, 70]);
+    let beacon = paint(K::Misc, [87, 196, 198]);
+    for x in 6i32..=23 {
+        for y in 6i32..=21 {
+            let branch = ((7..=9).contains(&y) && (6..=23).contains(&x))
+                || ((6..=8).contains(&x) || (21..=23).contains(&x)) && (10..16).contains(&y);
+            let gap = (14..=16).contains(&x) && (16..=20).contains(&y);
+            let marker = matches!((x, y), (12, 16) | (18, 16) | (6, 7) | (23, 7));
+            let rail = (12..=18).contains(&x) && y == 21;
+            if !(branch || gap || marker || rail) {
+                continue;
+            }
+            let mut original = [Block::empty(); 6];
+            column(x, y, |z, b| {
+                if (-1..=4).contains(&z) {
+                    original[(z + 1) as usize] = b;
+                }
+            });
+            for z in -1..=4 {
+                if rail && z < 2 {
+                    continue;
+                } // the sluice owns its rim
+                let p = (CENTRE + Vec2::new(x, y)).with_z(SEA + z);
+                let base = original[(z + 1) as usize];
+                let b = if walk == Walk::Original {
+                    base
+                } else if marker {
+                    match z {
+                        4 => beacon,
+                        _ => beam,
+                    }
+                } else if rail {
+                    if z <= 3 { beam } else { Block::empty() }
+                } else if branch {
+                    match z {
+                        1 => {
+                            if (x + y) % 4 == 0 {
+                                beam
+                            } else {
+                                timber
+                            }
+                        },
+                        -1..=0 if x % 4 == 0 && y % 4 == 0 => beam,
+                        2.. => Block::empty(),
+                        _ => base,
+                    }
+                } else if walk == Walk::Dry {
+                    base
+                } else if walk == Walk::Bridged && deck.contains(&p) {
+                    common::orun::work::Tile::Deck.block()
+                } else if walk == Walk::Bridged && (p == pier || p == pier - Vec3::unit_z()) {
+                    common::orun::work::Tile::Footing.block()
+                } else if z <= 0 {
+                    water
+                } else {
+                    Block::empty()
+                };
+                cells.push((p, b));
+            }
+        }
+    }
+    cells
+}
+
+pub fn restore_walk(key: Vec2<i32>, chunk: &mut TerrainChunk, walk: Walk) {
+    if walk == Walk::Original {
+        return;
+    }
+    let origin = key.cpos_to_wpos().with_z(0);
+    for (p, b) in walk_cells(walk) {
+        if p.xy().wpos_to_cpos() == key {
+            chunk.set(p - origin, b).expect("reed walk");
         }
     }
 }

@@ -713,7 +713,9 @@ impl PlayState for SessionState {
 
             // Set break_block_pos based on currently selected block
             self.inputs.break_block_pos = if self.hud.chalk.is_some() {
-                if let Some(turn) = self.hud.tank_turn {
+                if let Some(card) = self.client.borrow().voyage_chalk() {
+                    self.scene.set_work_target(card.target);
+                } else if let Some(turn) = self.hud.tank_turn {
                     let client = self.client.borrow();
                     self.scene.set_tank_target(if let Some(t) = client.orun.and_then(|s|s.tank) {
                         Some((t.plan,true))
@@ -792,6 +794,11 @@ impl PlayState for SessionState {
                                     && self.hud.chalk.is_some() => {
                                 let tile = self.hud.chalk.unwrap();
                                 match input {
+                                    _ if self.client.borrow().voyage_chalk().is_some() => {
+                                        if input == GameInput::Primary {
+                                            self.client.borrow_mut().apply_voyage_chalk();
+                                        }
+                                    },
                                     GameInput::Secondary if self.hud.tank_turn.is_some() => {
                                         self.hud.tank_turn = None;
                                         self.hud.chalk = Some(common::orun::work::Tile::Cut);
