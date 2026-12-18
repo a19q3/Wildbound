@@ -56,7 +56,9 @@ INSERT INTO wb_workshop(campaign,east,south,level)
 VALUES ('<campaign>',129,385,24);
 ```
 
-Registered residents share the world soil, brick and tile bins within the marked volume. The grant covers digging, packing, foundations, presses, splitters, piers, lintels, roofs and their removal. Keep sensitive structures out of the volume. This is a shared construction site, including shared salvage. The grant excludes timber decks, changes to the sluice, crew administration and cistern controls. Existing terrain reservations, support and exit checks remain in force. Remove the workshop row to withdraw permission. The ledger rechecks the site and enrollment when committing each job.
+Registered residents share soil, masonry, planting beds, cord, boards and salvage within the marked volume. Keep sensitive structures outside it. The grant excludes sluice changes, crew administration and cistern controls.
+
+To let residents place or salvage decks and operate chopping blocks and joiner's benches, set `timber=true` on the workshop row. This gives them access to all unreserved logs in the world store, including the orchard log. Existing sites start with this permission off. A resident can collect another resident's boards. Finish outstanding cuts before withdrawing timber access or have the operator collect them. Set `timber=false` to revoke the timber grant or delete the row to withdraw the whole site. The ledger rechecks enrollment, site and timber permission when each job commits. Terrain reservations, support and exit checks still apply.
 
 ## Home worker
 

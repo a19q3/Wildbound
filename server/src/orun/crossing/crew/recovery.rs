@@ -78,7 +78,7 @@ impl Trial {
                     assert_eq!(cut, Cut::BeforeCommit);
                     break;
                 },
-                Completion::Step(Some((s, Some(e)))) => {
+                Completion::Step(Some((s, Some((e, _))))) => {
                     assert_eq!(cut, Cut::BeforePublish);
                     assert_eq!(s.revision, before.revision + 1);
                     assert_eq!(e.pos, job.target);

@@ -25,7 +25,9 @@ pub(super) const LEASE: Duration = Duration::from_secs(6);
 #[cfg(test)]
 pub(super) type Sample = (u64, u64, usize, u64, u64);
 
-type Works = Vec<(common::orun::work::Edit, i64)>;
+type Clocks = Vec<(vek::Vec3<i32>, common::orun::work::Cycle, i64)>;
+type Works = (Vec<(common::orun::work::Edit, i64)>, Clocks);
+type Change = (common::orun::work::Edit, Clocks);
 
 pub(super) enum Job {
     Range(i64, super::range::Batch),
@@ -37,12 +39,12 @@ pub(super) enum Job {
         tick: i64,
         sent: Instant,
     },
-    Action(Entity, Uuid, i64, Command, Option<Outcome>),
+    Action(Entity, Uuid, i64, Command, Option<Outcome>, super::works::BenchSurvey),
     Ground(i64, i64, common::terrain::TerrainGrid),
     Dew(i64, Duration, bool, Option<f32>, Option<super::ledger::dew::away::Sun>, common_net::msg::orun::spray::Lane),
     Talk(i64, Entity, Uuid, Talk, bool, vek::Vec3<f32>),
     Assign(OrunTread),
-    Step(Snapshot, super::crew::Step),
+    Step(Snapshot, super::crew::Step, super::works::BenchSurvey),
     Pump(Operate, Instant),
     Voyage(Uuid, Vec<Uuid>, common_net::msg::orun::voyage::Request, Instant),
     #[cfg(test)]
@@ -72,9 +74,9 @@ pub(super) enum Completion {
     Pump(Snapshot, Pulse),
     Voyage(Snapshot, common_net::msg::orun::voyage::Chart, Option<Dew>, Pulse),
     Builder(Snapshot, Option<Uuid>, Option<Entity>),
-    Step(Option<(Snapshot, Option<common::orun::work::Edit>)>),
+    Step(Option<(Snapshot, Option<Change>)>),
     Unavailable,
-    Action(Entity, Uuid, Snapshot, Receipt, Option<common::orun::work::Edit>, Pulse),
+    Action(Entity, Uuid, Snapshot, Receipt, Option<Change>, Pulse),
 }
 
 struct Worker {
@@ -211,7 +213,7 @@ impl Worker {
                         let latest = store.move_pulse()?.or(nursery);
                         if delivered { Some(store.resumed_garden()?) } else { latest }
                     },
-                    works: restored.is_some().then(|| store.works()).transpose()?,
+                    works: if restored.is_some() { Some((store.works()?,store.cycles(None)?)) } else { None },
                     restored,
                     pump: store.pump,
                     chart: store.chart.clone(),
@@ -310,15 +312,20 @@ impl Worker {
                     .assign_tread(self.host, request)?
                     .map(|(state, builder)| Completion::Builder(state, builder, self.connection)))
             },
-            Job::Step(expected, step) => {
+            Job::Step(expected, step, survey) => {
                 let applied = if self.active_epoch == Some(expected.epoch)
                     && self.last_pulse.is_some_and(|at| at.elapsed() < LEASE)
                 {
-                    self.store.as_mut().unwrap().progress(expected, step)?
+                    self.store.as_mut().unwrap().progress(expected, step, &survey)?
                 } else { None };
-                Ok(Some(Completion::Step(applied)))
+                let result = match applied {
+                    Some((s, Some(edit))) => Some((s, Some((edit, self.store.as_mut().unwrap().cycles(Some(s.revision))?)))),
+                    Some((s, None)) => Some((s,None)),
+                    None => None,
+                };
+                Ok(Some(Completion::Step(result)))
             },
-            Job::Action(entity, actor, epoch, command, denial) => {
+            Job::Action(entity, actor, epoch, command, denial, survey) => {
                 if self.active_epoch != Some(epoch)
                     || self.last_pulse.is_none_or(|at| at.elapsed() >= LEASE)
                 {
@@ -328,12 +335,14 @@ impl Worker {
                     .store
                     .as_mut()
                     .unwrap()
-                    .execute(actor, epoch, command, denial)?;
+                    .execute_surveyed(actor, epoch, command, denial, &survey)?;
                 info!(id=%ack.id,expected=command.expected,revision=ack.revision,result=?ack.outcome,replay=ack.replay,logs=state.logs,jug=?state.jug,"orun committed");
                 let work = match command.intent {
                     common::orun::Intent::Work(edit) if !ack.replay && matches!(ack.outcome,
                         Outcome::Excavated | Outcome::Packed | Outcome::Founded |
-                        Outcome::Decked | Outcome::Built | Outcome::Reclaimed) => Some(edit),
+                        Outcome::Decked | Outcome::Built | Outcome::Reclaimed |
+                        Outcome::Sawing | Outcome::BoardsReady | Outcome::HarvestLogs | Outcome::HarvestReeds
+                    ) => Some((edit, self.store.as_mut().unwrap().cycles(Some(state.revision))?)),
                     _ => None,
                 };
                 let pump = self.store.as_ref().unwrap().pump;
@@ -413,7 +422,8 @@ pub(super) fn run(
             return;
         },
     };
-    let works = match worker.store.as_mut().unwrap().works() {
+    let store = worker.store.as_mut().unwrap();
+    let works = match store.works().and_then(|edits| Ok((edits, store.cycles(None)?))) {
         Ok(works) => works,
         Err(err) => {
             let _ = init.send(Err(err.to_string()));
@@ -570,7 +580,7 @@ mod tests {
                 ));
             }
             let Some(Completion::Action(_, _, _, ack, _, _)) =
-                worker.process(Job::Action(entity, actor, epoch, command, None))
+                worker.process(Job::Action(entity, actor, epoch, command, None, Default::default()))
             else {
                 panic!("missing commit")
             };
@@ -588,7 +598,7 @@ mod tests {
                 intent: Intent::Gallery(orun::gallery::Edit { index, dig: true }),
             };
             let Some(Completion::Action(_, _, _, ack, _, _)) =
-                worker.process(Job::Action(entity, host, epoch, dig, None))
+                worker.process(Job::Action(entity, host, epoch, dig, None, Default::default()))
             else {
                 panic!("missing dig")
             };
@@ -639,8 +649,8 @@ mod tests {
         let cell = orun::world(Vec2::new(124, 383)).with_z(orun::SEA + 23);
         let edit = orun::work::Edit { pos: cell, tile: orun::work::Tile::Cut };
         let dig = Command { id: Uuid::new_v4(), expected: revision, intent: Intent::Work(edit) };
-        assert!(matches!(worker.process(Job::Action(entity, host, epoch, dig, None)),
-            Some(Completion::Action(_, _, _, ack, Some(e), _)) if e == edit
+        assert!(matches!(worker.process(Job::Action(entity, host, epoch, dig, None, Default::default())),
+            Some(Completion::Action(_, _, _, ack, Some((e, _)), _)) if e == edit
                 && ack.outcome == Outcome::Excavated && !ack.replay));
         revision += 1;
         worker.store.as_mut().unwrap().fail_writes()?;
@@ -652,7 +662,7 @@ mod tests {
         assert!(worker.process(stale).is_none());
         assert!(
             worker
-                .process(Job::Action(entity, guest, epoch, cut, None))
+                .process(Job::Action(entity, guest, epoch, cut, None, Default::default()))
                 .is_none()
         );
         let (jobs, _rx) = mpsc::sync_channel(2);
@@ -764,7 +774,7 @@ mod tests {
                 actor,
                 epoch,
                 command,
-                Some(Outcome::OutOfReach),
+                Some(Outcome::OutOfReach), Default::default(),
             )) else {
                 panic!("missing replay")
             };

@@ -15,6 +15,8 @@ use vek::{Vec2, Vec3};
 
 fn address(pos: Vec3<i32>) -> (Vec2<i32>, i32) { (pos.xy().wpos_to_cpos(), pos.z.div_euclid(4)) }
 
+pub(super) type BenchSurvey = std::collections::HashMap<Vec3<i32>, bool>;
+
 impl Session {
     pub(super) fn put_work(&mut self, edit: Edit, revision: i64, state: Option<&State>) {
         let key = address(edit.pos);
@@ -30,6 +32,14 @@ impl Session {
         }
     }
 
+    pub(super) fn put_cycles(&mut self, clocks: Vec<(Vec3<i32>, work::Cycle, i64)>) {
+        for (pos,cycle,rev) in clocks {
+            if let Some(patch) = self.works.get_mut(&address(pos)) {
+                patch.update_cycle(pos,cycle,rev);
+            }
+        }
+    }
+
     pub(super) fn restore_work(&self, key: Vec2<i32>, chunk: &mut TerrainChunk) {
         let origin = key.cpos_to_wpos().with_z(0);
         for patch in self.works.values().filter(|p| p.key == key) {
@@ -39,6 +49,39 @@ impl Session {
                     .expect("validated work cell");
             }
         }
+    }
+
+    // Measure the proposed shape against loaded native collision. A rock
+    // wall, deep water or an unloaded lane cannot qualify for faster work.
+    // Only the server supplies this survey, alongside a revision-bound edit.
+    pub(super) fn survey_benches(&self, edit: Edit, grid: &TerrainGrid) -> BenchSurvey {
+        use work::Tile;
+        let at = |v| self.works.get(&address(v)).and_then(|p| p.tile(v));
+        let after = |v: Vec3<i32>| {
+            if v == edit.pos { return Some(edit.tile); }
+            if let Some(t @ (Tile::Roof | Tile::Panel)) = at(v) { return Some(t); }
+            if grid.contains_key_real(v.xy().wpos_to_cpos())
+                && grid.get(v).is_ok_and(|b| !b.is_solid() && !b.kind().is_liquid())
+            {
+                None
+            } else {
+                Some(Tile::Fill)
+            }
+        };
+        let mut survey = BenchSurvey::new();
+        for dz in 0..=2 {
+            let base = edit.pos - Vec3::unit_z() * dz;
+            for dir in [Vec3::unit_x(), Vec3::unit_y()] {
+                for d in -2..=2 {
+                    if (d == 0 && dir == Vec3::unit_y()) || (dz == 2 && d != 0) { continue; }
+                    let p = base + dir * d;
+                    if at(p) == Some(Tile::Bench) {
+                        survey.insert(p, work::sheltered(p, after));
+                    }
+                }
+            }
+        }
+        survey
     }
 
     pub(super) fn work_denial(
@@ -69,6 +112,7 @@ impl Session {
             grid,
             feet,
             work::Bill::available(common::orun::Snapshot { fill, ..self.state }, self.builder.is_some()),
+            self.works.get(&address(edit.pos)).and_then(|patch| patch.cycle(edit.pos)),
             |p| self.works.get(&address(p))?.tile(p),
             |p| self.checks.iter().any(|c| c.covers(p)),
         ) {
@@ -137,9 +181,9 @@ mod tests {
             grid.set(start - east + up * z, Block::empty()).unwrap();
         }
         assert!(!blocks_exit(&grid, feet, edit));
-        assert_eq!(edit.check(&grid, feet, work::Bill::new(1, 0, 0, 0), |_| None, |_| false), Ok(()));
+        assert_eq!(edit.check(&grid, feet, work::Bill::new(1, 0, 0, 0), None, |_| None, |_| false), Ok(()));
         assert_eq!(
-            edit.check(&grid, feet, work::Bill::new(1, 0, 0, 0), |_| None, |_| true),
+            edit.check(&grid, feet, work::Bill::new(1, 0, 0, 0), None, |_| None, |_| true),
             Err(Outcome::Protected)
         );
         let under = Edit {
@@ -147,7 +191,7 @@ mod tests {
             tile: Tile::Cut,
         };
         assert_eq!(
-            under.check(&grid, feet, work::Bill::new(0, 0, 0, 0), |_| None, |_| false),
+            under.check(&grid, feet, work::Bill::new(0, 0, 0, 0), None, |_| None, |_| false),
             Err(Outcome::WorkOccupied)
         );
         let hidden = Edit {
@@ -155,7 +199,7 @@ mod tests {
             tile: Tile::Cut,
         };
         assert_eq!(
-            hidden.check(&grid, feet, work::Bill::new(0, 0, 0, 0), |_| None, |_| false),
+            hidden.check(&grid, feet, work::Bill::new(0, 0, 0, 0), None, |_| None, |_| false),
             Err(Outcome::Obstructed)
         );
         let far = Edit {
@@ -163,7 +207,7 @@ mod tests {
             tile: Tile::Fill,
         };
         assert_eq!(
-            far.check(&grid, feet, work::Bill::new(1, 0, 0, 0), |_| None, |_| false),
+            far.check(&grid, feet, work::Bill::new(1, 0, 0, 0), None, |_| None, |_| false),
             Err(Outcome::OutOfReach)
         );
         assert!(work::reserved(Vec3::broadcast(i32::MIN)));

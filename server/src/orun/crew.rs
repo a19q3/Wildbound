@@ -299,6 +299,9 @@ impl Session {
         if matches!(step,Step::Wait(reason) if j.pause==Some(reason)) {
             return;
         }
-        self.crew_pending = self.jobs.try_send(Job::Step(self.state, step)).is_ok();
+        let survey = if matches!(step, Step::Tap) {
+            self.survey_benches(Edit { pos: j.target, tile: Tile::Footing }, grid)
+        } else { Default::default() };
+        self.crew_pending = self.jobs.try_send(Job::Step(self.state, step, survey)).is_ok();
     }
 }

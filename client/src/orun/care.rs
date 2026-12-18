@@ -590,6 +590,7 @@ mod tests {
             fill: 1,
             bricks: None,
             shingles: None,
+            joinery: Default::default(),
             planked: true,
             gallery: 0,
             jug: jug::Jug {

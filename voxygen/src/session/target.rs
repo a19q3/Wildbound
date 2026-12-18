@@ -354,3 +354,37 @@ pub(super) fn ray_entities(
         .map(|(dist, e)| (dist, Some(e)))
         .unwrap_or((cast_dist, None))
 }
+
+// The next tread touches only the edge of the previous one. A side face
+// supplies the horizontal direction even when there is no backing wall.
+impl Target<Terrain> {
+    pub(super) fn chalk_face(
+        self,
+        tool: common::orun::work::Tile,
+        hit: Option<common::orun::work::Tile>,
+    ) -> Vec3<i32> {
+        use common::orun::work::Tile::*;
+        let face = self.kind.0;
+        if tool == Stair && matches!(hit, Some(Footing | Deck | Stair))
+            && self.position_int().z == face.z
+        {
+            face + Vec3::unit_z()
+        } else {
+            face
+        }
+    }
+}
+
+#[test]
+fn only_treads_snap_up_from_the_side_of_a_step() {
+    use common::orun::work::Tile::*;
+    let p = Vec3::new(-1, 2, 3);
+    for d in [Vec3::unit_x(), -Vec3::unit_x(), Vec3::unit_y(), -Vec3::unit_y(), Vec3::unit_z()] {
+        let face = p + d;
+        let hit = Target { kind: Terrain(face), position: p.as_::<f32>() + 0.5 };
+        assert_eq!(hit.chalk_face(Stair, Some(Stair)).z, p.z + 1);
+        assert_eq!(hit.chalk_face(Stair, Some(Footing)).xy(), face.xy());
+        assert_eq!(hit.chalk_face(Floor, Some(Stair)), face);
+        assert_eq!(hit.chalk_face(Stair, Some(Fill)), face);
+    }
+}

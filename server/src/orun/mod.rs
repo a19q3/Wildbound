@@ -535,7 +535,8 @@ impl Room {
             .collect::<String>();
         info!(%package,?state,"orun loaded");
         let mut session = Session::new(profile, host, guests, channel, state, jobs, done);
-        for (edit, rev) in works { session.put_work(edit, rev, None); }
+        for (edit, rev) in works.0 { session.put_work(edit, rev, None); }
+        session.put_cycles(works.1);
         session.chart = chart;
         session.worker = Some(worker);
         if let Some(h) = home {
@@ -902,7 +903,11 @@ impl Room {
                 _ => None,
             }
         };
-        let job = Job::Action(entity, actor, r.state.epoch, request, denial);
+        let survey = match request.intent {
+            Intent::Work(e) if denial.is_none() => r.survey_benches(e, terrain),
+            _ => Default::default(),
+        };
+        let job = Job::Action(entity, actor, r.state.epoch, request, denial, survey);
         if let Err(e) = r.jobs.try_send(job) {
             reject(match e {
                 mpsc::TrySendError::Full(_) => Outcome::Busy,
@@ -984,8 +989,9 @@ impl Room {
                 Ok(Completion::Step(result)) => {
                     r.crew_pending = false;
                     if let Some((snapshot, installed)) = result && snapshot.epoch == r.state.epoch {
-                        if let Some(edit) = installed {
+                        if let Some((edit, clocks)) = installed {
                             r.put_work(edit, snapshot.revision, Some(state));
+                            r.put_cycles(clocks);
                         }
                         if snapshot.revision == r.state.revision {
                             r.state.yard = snapshot.yard;
@@ -1099,7 +1105,8 @@ impl Room {
                     if let Some(works) = works {
                         r.crew_chunks.clear();
                         r.works.clear();
-                        for (edit, rev) in works { r.put_work(edit, rev, Some(state)); }
+                        for (edit, rev) in works.0 { r.put_work(edit, rev, Some(state)); }
+                        r.put_cycles(works.1);
                     }
                     if let Some(snapshot) = restored {
                         r.ground_sent = None;
@@ -1133,7 +1140,10 @@ impl Room {
                         continue;
                     }
                     r.project_pump(pump, state);
-                    if let Some(edit) = work { r.put_work(edit, snapshot.revision, Some(state)); }
+                    if let Some((edit, clocks)) = work {
+                        r.put_work(edit, snapshot.revision, Some(state));
+                        r.put_cycles(clocks);
+                    }
                     r.project(snapshot, state, tick);
                     if r.drop_guest == VisitorDrop::Armed
                         && actor != r.host

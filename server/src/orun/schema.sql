@@ -125,7 +125,7 @@ CREATE TABLE IF NOT EXISTS orun_receipts (
     command_id text NOT NULL,
     digest bytea NOT NULL,
     revision bigint NOT NULL,
-    result text NOT NULL CHECK (result IN ('felled','stale','opened','closed','fitted','salvaged','need_timber','filled','spilled','watered','dug','backfilled','excavated','packed','founded','decked','built','pressed','split_tiles','need_brick','need_shingle','need_pier','need_span','need_roof_seat','need_base','reclaimed','need_fill','ordered','store_full','tank_built','tank_lifted','tank_filled','tank_watered','tank_drained','tank_packed','sill_cleared','sill_tended')),
+    result text NOT NULL CHECK (result IN ('felled','stale','opened','closed','fitted','salvaged','need_timber','filled','spilled','watered','dug','backfilled','excavated','packed','founded','decked','built','pressed','split_tiles','harvest_logs','harvest_reeds','twisted','sawing','boards_ready','need_boards','need_cord','need_reeds','need_post','need_stair','working','collect_first','need_brick','need_shingle','need_pier','need_span','need_roof_seat','need_base','reclaimed','need_fill','ordered','store_full','tank_built','tank_lifted','tank_filled','tank_watered','tank_drained','tank_packed','sill_cleared','sill_tended')),
     PRIMARY KEY (campaign, actor, command_id)
 );
 
@@ -133,9 +133,9 @@ CREATE TABLE IF NOT EXISTS orun_receipts (
 DO $$ BEGIN
     IF EXISTS (SELECT FROM pg_constraint WHERE conrelid='orun_receipts'::regclass
           AND conname='orun_receipts_result_check'
-          AND position('split_tiles' in pg_get_constraintdef(oid))=0) THEN
+          AND position('collect_first' in pg_get_constraintdef(oid))=0) THEN
         ALTER TABLE orun_receipts DROP CONSTRAINT orun_receipts_result_check,
-            ADD CONSTRAINT orun_receipts_result_check CHECK (result IN ('felled','stale','opened','closed','fitted','salvaged','need_timber','filled','spilled','watered','dug','backfilled','excavated','packed','founded','decked','built','pressed','split_tiles','need_brick','need_shingle','need_pier','need_span','need_roof_seat','need_base','reclaimed','need_fill','ordered','store_full','tank_built','tank_lifted','tank_filled','tank_watered','tank_drained','tank_packed','sill_cleared','sill_tended'));
+            ADD CONSTRAINT orun_receipts_result_check CHECK (result IN ('felled','stale','opened','closed','fitted','salvaged','need_timber','filled','spilled','watered','dug','backfilled','excavated','packed','founded','decked','built','pressed','split_tiles','harvest_logs','harvest_reeds','twisted','sawing','boards_ready','need_boards','need_cord','need_reeds','need_post','need_stair','working','collect_first','need_brick','need_shingle','need_pier','need_span','need_roof_seat','need_base','reclaimed','need_fill','ordered','store_full','tank_built','tank_lifted','tank_filled','tank_watered','tank_drained','tank_packed','sill_cleared','sill_tended'));
     END IF;
 END $$;
 
@@ -209,18 +209,48 @@ CREATE TABLE IF NOT EXISTS orun_work (
 ALTER TABLE orun_work
     ADD COLUMN IF NOT EXISTS brick_delta smallint NOT NULL DEFAULT 0,
     ADD COLUMN IF NOT EXISTS shingle_delta smallint NOT NULL DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS bill jsonb,
+    ADD COLUMN IF NOT EXISTS recipe text,
     DROP CONSTRAINT IF EXISTS orun_work_tile_check,
     DROP CONSTRAINT IF EXISTS orun_work_check,
     DROP CONSTRAINT IF EXISTS orun_work_bill;
+-- Older receipts have four signed deltas. Keep those columns available to
+-- old readers and migrate their sparse bills once, including salvaged parts.
+UPDATE orun_work SET bill=jsonb_strip_nulls(jsonb_build_object(
+    'fill', NULLIF(fill_delta,0), 'log', NULLIF(log_delta,0),
+    'brick', NULLIF(brick_delta,0), 'shingle', NULLIF(shingle_delta,0)
+)) WHERE bill IS NULL;
+ALTER TABLE orun_work ALTER COLUMN bill SET NOT NULL;
+CREATE OR REPLACE VIEW orun_work_line AS
+    SELECT campaign,revision,recipe,entry.key AS item,entry.value::bigint AS quantity
+    FROM orun_work CROSS JOIN LATERAL jsonb_each_text(bill) entry;
+CREATE TABLE IF NOT EXISTS orun_cycle (
+    campaign text NOT NULL,
+    x integer NOT NULL, y integer NOT NULL, z integer NOT NULL,
+    revision bigint NOT NULL,
+    recipe text NOT NULL,
+    at_ms bigint NOT NULL CHECK (at_ms >= 0),
+    units bigint NOT NULL CHECK (units >= 0),
+    sheltered boolean NOT NULL,
+    PRIMARY KEY (campaign,x,y,z),
+    FOREIGN KEY (campaign,revision) REFERENCES orun_work ON DELETE CASCADE
+);
 -- The tile remains in place during processing. Each use has its own
 -- revision and signed material deltas, including the finished batch.
 ALTER TABLE orun_work ADD CONSTRAINT orun_work_bill CHECK (
-    (tile,fill_delta,log_delta,brick_delta,shingle_delta) IN (
+    jsonb_typeof(bill)='object' AND bill <> '{}'::jsonb
+    AND COALESCE((bill->>'fill')::bigint,0)=fill_delta
+    AND COALESCE((bill->>'log')::bigint,0)=log_delta
+    AND COALESCE((bill->>'brick')::bigint,0)=brick_delta
+    AND COALESCE((bill->>'shingle')::bigint,0)=shingle_delta
+    AND (tile BETWEEN 9 AND 17
+        OR (tile=0 AND bill ? 'board')
+        OR (tile,fill_delta,log_delta,brick_delta,shingle_delta) IN (
         (0,1,0,0,0),(0,2,0,0,0),(0,0,1,0,0),(0,0,0,1,0),(0,0,0,3,0),(0,0,0,0,1),
         (1,-1,0,0,0),(2,-2,0,0,0),(3,0,-1,0,0),
         (4,-2,0,0,0),(4,-2,0,4,0),(5,0,0,-1,0),(6,0,0,-1,0),
         (7,0,0,-3,0),(7,0,0,-1,3),(8,0,0,0,-1)
-    )
+    ))
 );
 CREATE INDEX IF NOT EXISTS orun_work_cell ON orun_work (campaign,x,y,z,revision DESC);
 

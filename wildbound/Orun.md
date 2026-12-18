@@ -102,7 +102,7 @@ Start at the pump and walk northeast to the orchard. The host can work on open g
 | Default input | Chalk action |
 | --- | --- |
 | Z or right shoulder + north face button | Take out or put away the chalk |
-| Right mouse or left trigger | Cycle through dig, fill, footing, deck, cistern and clay press. The first bricks add pier, lintel and tile splitter. The first tiles add roof. |
+| Right mouse or left trigger | Cycle through dig, fill, footing, deck, cistern and clay press, then coppice, reed bed and chopping block. Bricks open masonry, reeds open rope making, boards open framing and cord plus boards open sheltered joinery. |
 | Middle mouse or the roll binding | Sample a material or rotate the cistern |
 | Left mouse or right trigger | Attempt the displayed operation by hand |
 | Interact (E) | Operate the work site or issue a crew order |
@@ -117,7 +117,7 @@ Run `./wildbound/play chalk` on an X11 Vulkan display to repeat the work test an
 
 ### Public workshop
 
-On an [official server with a surveyed workshop](../signin/README.md#public-workshop), press **Z** to read its centre and height limits. Work within five cells of the centre on each horizontal axis, from three cells below the survey level to eight above it. Residents may use the common soil, bricks and roof tiles there. Anything built with the public grant can be dismantled by another resident if it carries no load. The original protected sites remain protected. Timber requires a separate grant.
+On an [official server with a surveyed workshop](../signin/README.md#public-workshop), press **Z** to read its centre and height limits. Work within five cells of the centre on each horizontal axis, from three cells below the survey level to eight above it. Residents can work the soil, masonry, planted beds and rope pegs. They can build from finished boards and cord. Decks and cutting stations require the operator’s timber grant. A resident can finish another resident’s paid batch. Collect the boards before removing a loaded station. Protected sites and the log reserved for a bridge repair stay protected.
 
 ### From spoil to a covered opening
 
@@ -130,6 +130,20 @@ Keep the orchard log for the bridge. The following build uses six loads of excav
 5. **Extend or move.** A tile can project one cell from a tile seated directly on a pier or lintel. A projecting tile cannot carry another projection. Remove the unsupported edge first, then the ridge, lintel, piers and footings. An alternate support counts when checking removal.
 
 A material stays in the shared palette when its bin reaches zero. The placement preview and the PostgreSQL transaction use the same recipes and support rules. Every press or splitter operation is a new work revision. Retry a lost receipt with its original command ID. A duplicate cannot mint another batch. The two-peer workshop exercise in `./wildbound/play work` retries a batch after restart and dismantles a roof after another restart.
+
+### A roofed landing from six logs
+
+Keep the orchard tree standing. Start with four loads of soil and an open patch of ground. **Z** opens the chalk. Middle-click a station to select its tool. Aim the matching tool at its face and left-click to work. The card shows the price before starting and the time remaining while busy. Each station runs independently on active world time.
+
+1. **Grow timber and fibre.** Spend one soil each on a coppice, reed bed and chopping block. A coppice yields two logs after 45 seconds. A reed bed yields three bundles after 30 seconds. Harvest three crops of wood and two of reeds. Leaving the roots restarts growth. Harvesting late gives one crop.
+2. **Split and twist.** Once reeds enter stock, spend the fourth soil on a rope peg. Twist two reeds at a time for three cords. Split four logs, one at a time, for eight boards. Starting a batch spends one unreserved log. Collect two boards after 30 seconds. A paid batch stays put when its keeper leaves.
+3. **Move the yard.** Dig up all four temporary sites to recover four soil. Spend it on two adjacent footings. Top them with two decks at one log each. To keep the beds growing instead, leave them in place and excavate replacement soil.
+4. **Build the shed.** Put the bench at the open end of the landing. Stack two posts at each of the next two cells along one side. Place one roof panel on the nearer stack and extend the other over the bench, two cells above its base. The posts cost four boards, the panels two boards and two cords, and the bench two boards and one cord. Every bin should now be empty.
+5. **Check the lane.** Leave two cells in a straight line and an open cell to turn on one side, all with two cells of headroom. A sheltered bench cuts the next log in 20 seconds. Removing the roof or blocking the lane during cutting changes the remaining rate to hand speed. A batch halfway through still owes 15 seconds by hand. Collect the boards with the same tool.
+
+**Reach a second floor.** Aim the stair tool at the side of a footing or deck. Each side click on a tread extends the staircase one cell outward and one up. Place a floor beside the top step or a post, or directly above a post. Each tread and floor costs one board. Extend the landing with more posts. Dismantle from the free end to keep the load supported.
+
+The [recipes](../common/src/orun/work/recipes.ron) set the rates and yields. The ledger exposes signed quantities in `orun_work_line` and retains the original four delta columns. `./wildbound/play work` exercises the full bill, a mid-cut roof removal, a restart, replay and a two-resident handoff on native network streams. `./wildbound/play walk` includes a walk up and back across a chunk boundary with ordinary movement input.
 
 ## Portable cistern
 

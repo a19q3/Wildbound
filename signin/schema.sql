@@ -102,6 +102,7 @@ CREATE TABLE IF NOT EXISTS wb_workshop (
     south integer NOT NULL CHECK (south BETWEEN -1376 AND 671),
     level integer NOT NULL CHECK (level BETWEEN -1164 AND 3955)
 );
+ALTER TABLE wb_workshop ADD COLUMN IF NOT EXISTS timber boolean NOT NULL DEFAULT false;
 CREATE TABLE IF NOT EXISTS wb_origin (
     asset uuid PRIMARY KEY,
     kind text NOT NULL CHECK(kind IN ('day','mist','egg','young','builder','ledge','wing','temper')),

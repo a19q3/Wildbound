@@ -227,6 +227,7 @@ mod tests {
             fill: 0,
             bricks: None,
             shingles: None,
+            joinery: Default::default(),
             logs: 0,
             planked: false,
             gallery: 0,

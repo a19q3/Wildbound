@@ -132,9 +132,13 @@ impl TerrainSync {
     }
 
     pub(super) fn tile(&self, pos: Vec3<i32>) -> Option<orun::work::Tile> {
+        self.patch(pos)?.tile(pos)
+    }
+
+    pub(super) fn patch(&self, pos: Vec3<i32>) -> Option<&Patch> {
         self.watches.iter().find_map(|w| match &w.check {
             Probe::Work(p) if p.key == pos.xy().wpos_to_cpos()
-                && p.band == pos.z.div_euclid(4) => p.tile(pos),
+                && p.band == pos.z.div_euclid(4) => Some(p),
             _ => None,
         })
     }
@@ -267,6 +271,7 @@ mod tests {
             fill: 0,
             bricks: None,
             shingles: None,
+            joinery: Default::default(),
             logs: 0,
             planked: false,
             gallery: 0,

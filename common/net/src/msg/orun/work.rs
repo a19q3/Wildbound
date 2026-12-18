@@ -1,7 +1,7 @@
 //! A verification record covers four vertical layers of one native chunk.
 //! At most 4096 cells, including excavated air. It never installs terrain.
 use common::{
-    orun::work::{Edit, Tile, reserved},
+    orun::work::{Cycle, Edit, Tile, reserved},
     terrain::{CoordinateConversions, TerrainChunk},
     vol::ReadVol,
 };
@@ -15,6 +15,7 @@ pub struct Patch {
     pub band: i32,
     pub revision: i64,
     cells: Vec<Edit>,
+    cycles: std::collections::BTreeMap<[i32; 3], Cycle>,
     digest: [u8; 32],
 }
 
@@ -25,6 +26,7 @@ impl Patch {
             band: edit.pos.z.div_euclid(4),
             revision,
             cells: vec![edit],
+            cycles: Default::default(),
             digest: [0; 32],
         };
         patch.digest = patch.expected();
@@ -42,7 +44,18 @@ impl Patch {
         self.search(pos).ok().map(|i| self.cells[i].tile)
     }
 
+    pub fn cycle(&self, pos: Vec3<i32>) -> Option<Cycle> {
+        self.cycles.get(&pos.into_array()).copied()
+    }
+
+    pub fn update_cycle(&mut self, pos: Vec3<i32>, cycle: Cycle, revision: i64) {
+        self.cycles.insert(pos.into_array(), cycle);
+        self.revision = self.revision.max(revision);
+        self.digest = self.expected();
+    }
+
     pub fn set(&mut self, edit: Edit, revision: i64) {
+        self.cycles.remove(&edit.pos.into_array());
         assert_eq!(edit.pos.xy().wpos_to_cpos(), self.key);
         assert_eq!(edit.pos.z.div_euclid(4), self.band);
         match self.search(edit.pos) {
@@ -62,6 +75,14 @@ impl Patch {
             }
             h.update(value(edit)?.to_le_bytes());
         }
+        for (pos, cycle) in &self.cycles {
+            for v in pos {
+                h.update(v.to_le_bytes());
+            }
+            h.update(cycle.at.to_le_bytes());
+            h.update(cycle.units.to_le_bytes());
+            h.update([cycle.sheltered as u8]);
+        }
         Some(h.finalize().into())
     }
 
@@ -78,6 +99,15 @@ impl Patch {
                 !reserved(e.pos)
                     && e.pos.xy().wpos_to_cpos() == self.key
                     && e.pos.z.div_euclid(4) == self.band
+            })
+            && self.cycles.iter().all(|(pos, c)| {
+                c.at >= 0
+                    && c.units >= 0
+                    && self.tile((*pos).into()).is_some_and(|t| {
+                        (t.growing() || t.saw())
+                            && (!c.sheltered || t == Tile::Bench)
+                            && c.units <= Cycle::start(t, 0, false).units
+                    })
             })
             && self.expected() == self.digest
     }

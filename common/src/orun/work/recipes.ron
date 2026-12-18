@@ -1,0 +1,6 @@
+(
+    coppice: (duration_ms: 45000, output: (logs: 2)),
+    reeds: (duration_ms: 30000, output: (reeds: 3)),
+    split: (duration_ms: 30000, input: (logs: 1), output: (boards: 2)),
+    twist: (input: (reeds: 2), output: (cord: 1)),
+)

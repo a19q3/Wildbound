@@ -7,6 +7,7 @@ mod tank;
 mod wash;
 mod step;
 mod home;
+mod joinery;
 use super::{Client, Room, district, ledger::Result};
 use common::{
     ViewDistances,
@@ -1520,7 +1521,7 @@ fn workshop_batches_reopen_without_duplication_and_support_a_roof() -> Result<()
         let s = t.snapshot();
         (s.fill, s.bricks.unwrap_or_default(), s.shingles.unwrap_or_default())
     };
-    assert_eq!(Press.next(&t.snapshot()), Cut);
+    assert_eq!(Press.next(&t.snapshot()), Coppice);
     for x in [124, 123] {
         for y in [382, 383, 384] {
             t.stand(true, cell(122, y));
@@ -1537,7 +1538,7 @@ fn workshop_batches_reopen_without_duplication_and_support_a_roof() -> Result<()
     t.submit(true, work(station, Press), Outcome::NeedFill);
     assert_eq!(bill(&t), (0, 4, 0));
     assert_eq!(Press.next(&t.snapshot()), Pier);
-    assert_eq!(Splitter.next(&t.snapshot()), Cut);
+    assert_eq!(Splitter.next(&t.snapshot()), Coppice);
     t.stop();
     let mut t = start(&mut wire)?;
     t.stand(true, cell(122, 385));

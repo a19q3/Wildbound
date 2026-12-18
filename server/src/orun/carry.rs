@@ -58,7 +58,7 @@ impl Crossing {
             return None;
         }
         *sent = Some(now);
-        Some(Job::Action(entity, actor, state.epoch, *cmd, None))
+        Some(Job::Action(entity, actor, state.epoch, *cmd, None, Default::default()))
     }
 }
 

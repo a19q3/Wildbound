@@ -425,9 +425,11 @@ for row in map(json.loads,sys.stdin):
     test_name=two_peers_one_tree_after_lost_ack_unload_and_restart
     if [[ "$1" == work ]]; then
       test_name=free_work_across_native_chunks_reopens_and_salvages_once
-      cargo test --locked -p wildbound-server --lib \
+      cargo test --locked -p wildbound-server --lib -- \
         orun::crossing::workshop_batches_reopen_without_duplication_and_support_a_roof \
-        -- --exact --ignored --nocapture
+        orun::crossing::joinery::joinery_from_four_soil_six_logs_and_six_reeds_survives_a_wet_restart \
+        orun::crossing::home::two_official_residents_share_a_press_without_host_powers \
+        --exact --ignored --nocapture --test-threads=1
     fi
     exec cargo test --locked -p wildbound-server --lib "orun::crossing::$test_name" \
       -- --exact --ignored --nocapture ;;

@@ -676,3 +676,26 @@ fn a_keeper_can_reach_the_wind_screen_between_both_leaves() {
         }
     }
 }
+
+#[test]
+fn walk_up_and_back_over_a_joinery_floor_across_the_chunk_seam() {
+    use orun::work::{Bill, Edit, Tile::*};
+    let start = Vec3::new(123, 385, 24);
+    let landing = Vec3::new(128, 385, 27);
+    let mut walk = Walk::at(Overlay::default(), start);
+    let mut built = std::collections::HashMap::new();
+    let mut stock = Bill { fill: 2, boards: 3, ..Bill::default() };
+    for (x, rise, tile) in [(125,0,Footing),(126,1,Stair),(127,2,Stair),(128,2,Floor)] {
+        let pos = orun::world(Vec2::new(x,385)).with_z(orun::SEA + 24 + rise);
+        let edit = Edit { pos, tile };
+        let (_, delta) = edit.quote(stock, None, |p| built.get(&p).copied()).unwrap();
+        stock.fill += delta.fill;
+        stock.boards += delta.boards;
+        built.insert(pos,tile);
+        walk.state.set_block(pos, tile.block());
+    }
+    assert_eq!(stock, Bill::default());
+    walk.state.apply_terrain_changes(|_, _| {});
+    walk.approach(landing,true);
+    walk.approach(start,true);
+}

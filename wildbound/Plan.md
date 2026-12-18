@@ -95,13 +95,14 @@ Routine work and experience use server records. Evaluate bounded, expiring grant
 
 ## Settlement progression
 
-Follow the construction and working settlement sections of the architecture, §19.1–19.5.4. Teach the next operation where its prerequisite becomes useful. Ordinary building draws from in-game stores and works without a wallet balance.
+Follow the construction and working settlement sections of the architecture, §19.1–19.9. Teach the next operation where its prerequisite becomes useful. Ordinary building draws from in-game stores and works without a wallet balance.
 
 | Stage | What opens it | What changes for the player |
 | --- | --- | --- |
 | Hand work · available | Exposed ground, soil and the orchard log | Cut a path, pack a bank, lay a footing or restore a crossing. |
 | Earthworks · available | A footing and two more loads of soil | [Press bricks and split tiles](Orun.md#from-spoil-to-a-covered-opening). Build piers, bridge a gap and project eaves. Reuse a machine pad to keep timber free. |
-| Joinery · planned | A renewable timber source and a bench | Cut boards and beams, connect stairs and floors, and move supported sections without rebuilding the whole crossing. |
+| Joinery · available | A managed coppice, reeds and temporary hand tools | [Build a roofed landing](Orun.md#a-roofed-landing-from-six-logs), split wood faster under cover and climb supported treads to a second floor. |
+| Framing · planned | Wood joints and beams | Span wider rooms and relocate supported sections. |
 | Shelter and heat · planned | A roof, cross ventilation, clay and measured fuel | Shelter a kiln, fire weatherproof components and add typed water, heat and power connections. |
 | Crew production · planned | Linked bins, accessible paths and explicit work grants | Reserve stock, assign companion deliveries and expose a stopped job at the broken link. |
 | Shared plans · planned | A surveyed plot and a working assembly | Preview a copy, fund it from new stock and relocate it with recoverable salvage. |

@@ -704,7 +704,7 @@ impl PlayState for SessionState {
                     || (tile.station() && hit_tile == Some(tile))
                 {
                     target.position_int()
-                } else { target.kind.0 },
+                } else { target.chalk_face(tile, hit_tile) },
             });
             self.hud.chalk_target = self.hud.chalk.and_then(chalk_edit);
             self.hud.sill_hit = terrain_target.map(|hit| hit.position_int())

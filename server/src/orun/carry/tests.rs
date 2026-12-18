@@ -94,14 +94,14 @@ fn one_spill_debits_the_full_jug_even_across_lost_replies_and_restart() -> Resul
     for p in [low, high] {
         crossing.observe(Some((keeper, p)), full, &grid);
     }
-    let Some(Job::Action(_, _, _, first, _)) = crossing.poll(host, full, now) else {
+    let Some(Job::Action(_, _, _, first, ..)) = crossing.poll(host, full, now) else {
         panic!("missed spill")
     };
     assert!(crossing.poll(host, full, now).is_none());
     let (cut, _) = ledger.execute(guest, epoch, action(1, Intent::FellOrchardTree), None)?;
     let (_, ack) = ledger.execute(host, epoch, first, None)?;
     assert_eq!(ack.outcome, Outcome::Stale);
-    let Some(Job::Action(_, _, _, spill, _)) = crossing.poll(host, cut, now) else {
+    let Some(Job::Action(_, _, _, spill, ..)) = crossing.poll(host, cut, now) else {
         panic!("lost spill")
     };
     assert_ne!(spill.id, first.id);
@@ -110,7 +110,7 @@ fn one_spill_debits_the_full_jug_even_across_lost_replies_and_restart() -> Resul
         (wet.jug.carried, wet.jug.spilled, ack.outcome),
         (1, 1, Outcome::Spilled)
     );
-    let Some(Job::Action(_, _, _, retry, _)) =
+    let Some(Job::Action(_, _, _, retry, ..)) =
         crossing.poll(host, cut, now + Duration::from_secs(1))
     else {
         panic!("no retry")

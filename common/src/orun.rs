@@ -197,6 +197,8 @@ pub struct Snapshot {
     #[serde(default)]
     pub shingles: Option<i64>,
     #[serde(default)]
+    pub joinery: work::Joinery,
+    #[serde(default)]
     pub yard: Option<crew::Yard>,
     #[serde(default)]
     pub tank: Option<tank::Tank>,
@@ -268,6 +270,18 @@ pub enum Outcome {
     NeedSpan,
     NeedRoofSeat,
     NeedBase,
+    HarvestLogs,
+    HarvestReeds,
+    Twisted,
+    Sawing,
+    BoardsReady,
+    NeedBoards,
+    NeedCord,
+    NeedReeds,
+    NeedPost,
+    NeedStair,
+    Working,
+    CollectFirst,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]

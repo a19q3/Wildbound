@@ -147,6 +147,7 @@ fn official_workshop_grant_stops_at_the_survey_marks_and_revokes_in_flight() -> 
     apply(p, work(cell(124,385,20), Cut), Outcome::HostOnly)?;
     apply(p, work(cell(124,385,33), Cut), Outcome::HostOnly)?;
     apply(p, work(cell(124,385,25), Deck), Outcome::HostOnly)?;
+    apply(p, work(cell(124,385,24), SplitBlock), Outcome::HostOnly)?;
     apply(p, Intent::SetSluice { diverted: true }, Outcome::HostOnly)?;
     for x in 125..131 {
         apply(p, work(cell(x,385,23), Cut), Outcome::Excavated)?;
@@ -177,7 +178,7 @@ fn two_official_residents_share_a_press_without_host_powers() -> Result<()> {
             &[&id, &player.to_string()],
         )?;
     }
-    f.db.execute("INSERT INTO wb_workshop VALUES($1,128,385,24)", &[&id])?;
+    f.db.execute("INSERT INTO wb_workshop VALUES($1,128,385,24,true)", &[&id])?;
     let instance = f.reserve()?;
     let mut wire = Wire::listen()?;
     let mut state = State::server(
@@ -217,6 +218,29 @@ fn two_official_residents_share_a_press_without_host_powers() -> Result<()> {
     assert_eq!(t.snapshot().bricks, Some(4));
     t.submit(false, work(cell(122, 387) - up, Cut), Outcome::HostOnly);
     assert_eq!(t.snapshot().fill, 0);
+    t.submit(true, work(base + up, Cut), Outcome::Reclaimed);
+    let plant = work(cell(124,386), Coppice);
+    let split = work(cell(124,387), SplitBlock);
+    t.stand(true,cell(122,387));
+    t.submit(true,split,Outcome::Built);
+    t.submit(false,plant,Outcome::Built);
+    let crew = [f.resident, f.guest];
+    super::joinery::advance(&mut t,crew,46)?;
+    t.submit(false,plant,Outcome::HarvestLogs);
+    t.submit(true,split,Outcome::Sawing);
+    t.submit(false,split,Outcome::Working);
+    super::joinery::advance(&mut t,crew,31)?;
+    let old = t.snapshot().revision;
+    t.submit(false,split,Outcome::BoardsReady);
+    let duplicate = Command { id: Uuid::new_v4(), expected: old, intent: split };
+    t.send(true,duplicate);
+    replies(&mut t.room,&t.state,10,duplicate.id);
+    t.sync();
+    t.ack(true,duplicate,Outcome::Stale,false);
+    assert_eq!((t.snapshot().logs,t.snapshot().joinery.boards), (1,Some(2)));
+    f.db.execute("UPDATE wb_workshop SET timber=false WHERE campaign=$1",&[&id])?;
+    t.submit(true,split,Outcome::HostOnly);
+    assert_eq!(t.snapshot().logs,1);
     t.stop();
     Ok(())
 }

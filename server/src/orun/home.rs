@@ -40,10 +40,10 @@ fn read(tx: &mut Transaction<'_>, id: &str, instance: Uuid) -> Result<Lease> {
         &[&id, &instance.to_string()],
     )?;
     let workshop = tx.query_opt(
-        "SELECT east,south,level FROM wb_workshop JOIN wb_world USING(campaign)
+        "SELECT east,south,level,timber FROM wb_workshop JOIN wb_world USING(campaign)
          WHERE campaign=$1 AND listed",
         &[&id],
-    )?.map(|r| Workshop { east: r.get(0), south: r.get(1), level: r.get(2) });
+    )?.map(|r| Workshop { east: r.get(0), south: r.get(1), level: r.get(2), timber: r.get(3) });
     let mut home = Lease {
         workshop,
         instance,
@@ -140,9 +140,9 @@ impl Lease {
             "SELECT 1 FROM wb_workshop s JOIN wb_world w USING(campaign)
              JOIN wb_world_resident r USING(campaign)
              WHERE campaign=$1 AND w.listed AND r.player=$2::text::uuid
-               AND (s.east,s.south,s.level)=($3,$4,$5)
+               AND (s.east,s.south,s.level,s.timber)=($3,$4,$5,$6)
              FOR SHARE OF s,w,r",
-            &[&id, &actor.to_string(), &site.east, &site.south, &site.level],
+            &[&id, &actor.to_string(), &site.east, &site.south, &site.level, &site.timber],
         )?.is_some())
     }
 

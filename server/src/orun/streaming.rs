@@ -312,6 +312,7 @@ fn client_checks_cover_regeneration_and_detect_incomplete_native_updates() {
             fill: 0,
             bricks: None,
             shingles: None,
+            joinery: Default::default(),
             logs: i64::from(overlay.felled && !overlay.planked),
             felled: overlay.felled,
             diverted: overlay.diverted,

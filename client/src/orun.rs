@@ -558,10 +558,16 @@ impl Client {
         }
     }
 
+    pub fn work_time(&self, edit: orun::work::Edit) -> Option<(i64, bool)> {
+        let c = self.orun_sync.patch(edit.pos)?.cycle(edit.pos)?;
+        Some((c.left_ms(self.orun_pulse()?.ms), c.sheltered))
+    }
+
     pub fn work_preview(&self, edit: orun::work::Edit) -> Result<(), Outcome> {
         let room = self.orun.ok_or(Outcome::Unavailable)?;
         let shared = self.orun_workshop.is_some_and(|site| site.permits(edit))
             && !(edit.tile == orun::work::Tile::Cut
+                && !self.orun_workshop.is_some_and(|site| site.timber)
                 && self.orun_sync.tile(edit.pos) == Some(orun::work::Tile::Deck));
         if !self.orun_is_host && !shared {
             let Some(y) = room.yard else {return Err(Outcome::HostOnly)};
@@ -578,9 +584,15 @@ impl Client {
         if !matches!(self.orun_feedback(), None | Some(Feedback::Result(_))) {
             return Err(Outcome::Busy);
         }
+        let cycle = self.orun_sync.patch(edit.pos).and_then(|p| p.cycle(edit.pos));
+        if edit.tile.station() && self.orun_sync.tile(edit.pos) == Some(edit.tile)
+            && self.work_time(edit).is_some_and(|(ms, _)| ms > 0)
+        {
+            return Err(Outcome::Working);
+        }
         edit.check(&self.state().terrain(), self.position().ok_or(Outcome::Unavailable)?,
             orun::work::Bill::available(room, self.orun_builder.is_some()),
-            |p| self.orun_sync.tile(p), |p| self.orun_sync.protected(p))?;
+            cycle, |p| self.orun_sync.tile(p), |p| self.orun_sync.protected(p))?;
         if self.dewgullet().is_some_and(|dew| orun::work::occupied(edit.pos, dew.pos)
             || dew.family.and_then(|f| f.child).is_some_and(|y| orun::work::occupied(edit.pos, y.pos))) {
             return Err(Outcome::WorkOccupied);

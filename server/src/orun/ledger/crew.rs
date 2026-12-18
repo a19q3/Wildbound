@@ -92,6 +92,7 @@ pub(super) fn order(
     request: Command,
     denial: Option<Outcome>,
     ack: &mut Receipt,
+    now: i64,
 ) -> Result<Outcome> {
     let Intent::Crew { epoch, order } = request.intent else {
         unreachable!()
@@ -170,7 +171,7 @@ pub(super) fn order(
                 }
                 debit(y, actor, edit)?;
             }
-            let (result, delta) = works::price(tx, id, edit, s, false)?;
+            let (result, delta) = works::price(tx, id, edit, s, false, now)?;
             if delta != common::orun::work::Bill::new(-2, 0, 0, 0) {
                 return Ok(result);
             }
@@ -297,7 +298,9 @@ impl Ledger {
         &mut self,
         expected: Snapshot,
         step: Step,
+        survey: &crate::orun::works::BenchSurvey,
     ) -> Result<Option<(Snapshot, Option<Edit>)>> {
+        let now = self.pump_time(std::time::Instant::now());
         let mut tx = crate::orun::home::write(&mut self.db, &self.id, self.home.as_ref())?;
         let id = &self.id;
         let Some(row) = tx.query_opt(
@@ -358,7 +361,7 @@ impl Ledger {
                         tile: Tile::Footing,
                     };
                     let (_, bill) =
-                        works::price(&mut tx, id, edit, Snapshot { fill: 2, ..s }, false)?;
+                        works::price(&mut tx, id, edit, Snapshot { fill: 2, ..s }, false, now)?;
                     if bill != common::orun::work::Bill::new(-2, 0, 0, 0) {
                         return Ok(None);
                     }
@@ -372,7 +375,7 @@ impl Ledger {
                         &format!("brace:{}", j.id),
                     )?;
                     settle(&mut tx, id, y, j, rev, true)?;
-                    works::record(&mut tx, id, edit, rev, bill)?;
+                    works::record(&mut tx, id, edit, rev, bill, now, survey)?;
                     let k = edit.pos.xy().wpos_to_cpos();
                     tx.execute(
                         "INSERT INTO orun_chunks(campaign,x,y,revision) VALUES($1,$2,$3,$4)

@@ -58,6 +58,18 @@ const RECEIPTS: &[(&str, Outcome)] = &[
     ("need_span", Outcome::NeedSpan),
     ("need_roof_seat", Outcome::NeedRoofSeat),
     ("need_base", Outcome::NeedBase),
+    ("harvest_logs", Outcome::HarvestLogs),
+    ("harvest_reeds", Outcome::HarvestReeds),
+    ("twisted", Outcome::Twisted),
+    ("sawing", Outcome::Sawing),
+    ("boards_ready", Outcome::BoardsReady),
+    ("need_boards", Outcome::NeedBoards),
+    ("need_cord", Outcome::NeedCord),
+    ("need_reeds", Outcome::NeedReeds),
+    ("need_post", Outcome::NeedPost),
+    ("need_stair", Outcome::NeedStair),
+    ("working", Outcome::Working),
+    ("collect_first", Outcome::CollectFirst),
     ("reclaimed", Outcome::Reclaimed),
     ("need_fill", Outcome::NeedFill),
     ("dug", Outcome::Dug),
@@ -109,7 +121,10 @@ fn snapshot(db: &mut impl GenericClient, id: &str) -> Result<Snapshot> {
       COALESCE((SELECT quantity FROM orun_stock WHERE campaign=$1 AND item='fill'),0),r.yard,
       (SELECT balance FROM orun_tanks WHERE campaign=$1 AND NOT packed),
       (SELECT quantity FROM orun_stock WHERE campaign=$1 AND item='brick'),
-      (SELECT quantity FROM orun_stock WHERE campaign=$1 AND item='shingle')
+      (SELECT quantity FROM orun_stock WHERE campaign=$1 AND item='shingle'),
+      (SELECT quantity FROM orun_stock WHERE campaign=$1 AND item='reed'),
+      (SELECT quantity FROM orun_stock WHERE campaign=$1 AND item='board'),
+      (SELECT quantity FROM orun_stock WHERE campaign=$1 AND item='cord')
       FROM orun_rooms r LEFT JOIN orun_jug j USING (campaign) WHERE campaign=$1",
         &[&id, &TREE_ID],
     )?;
@@ -121,6 +136,7 @@ fn snapshot(db: &mut impl GenericClient, id: &str) -> Result<Snapshot> {
         fill: row.get(11),
         bricks: row.get(14),
         shingles: row.get(15),
+        joinery: orun::work::Joinery { reeds: row.get(16), boards: row.get(17), cord: row.get(18) },
         yard: crew::read(row.get(12))?,
         tank: tank::read(row.get(13))?,
         diverted: row.get(4),
@@ -619,12 +635,20 @@ impl Ledger {
         Ok(Some((state, self.builder)))
     }
 
+    #[cfg(test)]
     pub fn execute(
+        &mut self, actor: Uuid, epoch: i64, request: Command, denial: Option<Outcome>,
+    ) -> Result<(Snapshot, Receipt)> {
+        self.execute_surveyed(actor, epoch, request, denial, &Default::default())
+    }
+
+    pub(super) fn execute_surveyed(
         &mut self,
         actor: Uuid,
         epoch: i64,
         request: Command,
         denial: Option<Outcome>,
+        survey: &crate::orun::works::BenchSurvey,
     ) -> Result<(Snapshot, Receipt)> {
         let sent = std::time::Instant::now();
         let now = self.pump_time(sent);
@@ -645,7 +669,7 @@ impl Ledger {
         let shared_work = match (&self.home, request.intent) {
             (Some(h), Intent::Work(edit)) => {
                 h.can_build(&mut tx, id, actor, edit)?
-                    && !(edit.tile == orun::work::Tile::Cut
+                    && !(edit.tile == orun::work::Tile::Cut && !h.workshop(actor).is_some_and(|s| s.timber)
                         && works::installed(&mut tx, id, edit.pos)? == Some(orun::work::Tile::Deck))
             },
             _ => false,
@@ -681,7 +705,7 @@ impl Ledger {
                 else if let Some(reason) = denial { reason }
                 else { tank::act(&mut tx, id, actor_id, request, &mut ack, self.builder.is_some(), self.dew.cistern.is_some())? };
         } else if matches!(request.intent, Intent::Crew { .. }) {
-            ack.outcome = crew::order(&mut tx, id, actor_id, owner, request, denial, &mut ack)?;
+            ack.outcome = crew::order(&mut tx, id, actor_id, owner, request, denial, &mut ack, now)?;
         } else if matches!(request.intent, Intent::Work(_)) && request.expected != current {
             ack.outcome = Outcome::Stale;
         } else if request.intent != Intent::FellOrchardTree && actor != owner && !assigned && !shared_work
@@ -715,7 +739,7 @@ impl Ledger {
                     None
                 },
                 Intent::Work(edit) if request.expected == current => {
-                    let (result, delta) = works::price(&mut tx, id, edit, previous, self.builder.is_some())?;
+                    let (result, delta) = works::price(&mut tx, id, edit, previous, self.builder.is_some(), now)?;
                     bill = delta;
                     if delta == orun::work::Bill::default() {
                         ack.outcome = result;
@@ -844,7 +868,7 @@ impl Ledger {
                         &transfer_chunk[..]
                     },
                     Intent::Work(edit) => {
-                        works::commit(&mut tx, id, edit, ack.revision, bill)?;
+                        works::commit(&mut tx, id, edit, ack.revision, bill, now, survey)?;
                         if actor != owner && !shared_work {
                             crew::spend(&mut tx, id, previous, actor_id, edit)?;
                         }

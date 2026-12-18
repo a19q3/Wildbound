@@ -45,7 +45,8 @@ fn outcome(result: Outcome, replay: bool) -> &'static str {
         Outcome::NeedFill => "orun-chalk-need",
         Outcome::NoExit => "orun-chalk-exit",
         Outcome::Excavated | Outcome::Packed | Outcome::Founded | Outcome::Decked
-            | Outcome::Built | Outcome::Pressed | Outcome::SplitTiles | Outcome::Reclaimed if replay => "orun-chalk-confirmed",
+            | Outcome::Built | Outcome::Pressed | Outcome::SplitTiles | Outcome::HarvestLogs | Outcome::HarvestReeds
+            | Outcome::Twisted | Outcome::Sawing | Outcome::BoardsReady | Outcome::Reclaimed if replay => "orun-chalk-confirmed",
         Outcome::Excavated => "orun-chalk-dug",
         Outcome::Packed => "orun-chalk-packed",
         Outcome::Founded => "orun-chalk-founded",
@@ -53,6 +54,18 @@ fn outcome(result: Outcome, replay: bool) -> &'static str {
         Outcome::Built => "orun-mason-built",
         Outcome::Pressed => "orun-mason-pressed",
         Outcome::SplitTiles => "orun-mason-split",
+        Outcome::HarvestLogs => "orun-join-harvest-logs",
+        Outcome::HarvestReeds => "orun-join-harvest-reeds",
+        Outcome::Twisted => "orun-join-twisted",
+        Outcome::Sawing => "orun-join-sawing",
+        Outcome::BoardsReady => "orun-join-boards-ready",
+        Outcome::NeedBoards => "orun-join-need-boards",
+        Outcome::NeedCord => "orun-join-need-cord",
+        Outcome::NeedReeds => "orun-join-need-reeds",
+        Outcome::NeedPost => "orun-join-need-post",
+        Outcome::NeedStair => "orun-join-need-stair",
+        Outcome::Working => "orun-join-working",
+        Outcome::CollectFirst => "orun-join-collect-first",
         Outcome::NeedBase => "orun-mason-base",
         Outcome::NeedBrick => "orun-mason-brick",
         Outcome::NeedShingle => "orun-mason-shingle",
@@ -513,6 +526,7 @@ pub(super) fn work_card(
     room: common::orun::Snapshot, tile: common::orun::work::Tile,
     preview: Option<(common::orun::work::Edit, Result<(), Outcome>)>,
     workshop: Option<common::orun::work::Workshop>,
+    time: Option<(i64, bool)>,
     processing: bool,
     crew_hint: &'static str,
     feedback: Option<Feedback>, key: impl Fn(super::GameInput) -> String,
@@ -537,24 +551,46 @@ pub(super) fn work_card(
         Tile::Lintel => "orun-mason-lintel",
         Tile::Splitter => "orun-mason-splitter",
         Tile::Roof => "orun-mason-roof",
+        Tile::Coppice if processing => "orun-join-prune",
+        Tile::ReedBed if processing => "orun-join-gather",
+        Tile::Twister if processing => "orun-join-spin",
+        Tile::SplitBlock | Tile::Bench if processing && time.is_some() => "orun-join-take",
+        Tile::SplitBlock | Tile::Bench if processing => "orun-join-split",
+        Tile::Coppice => "orun-join-coppice",
+        Tile::ReedBed => "orun-join-reedbed",
+        Tile::SplitBlock => "orun-join-splitblock",
+        Tile::Twister => "orun-join-twister",
+        Tile::Post => "orun-join-post",
+        Tile::Panel => "orun-join-panel",
+        Tile::Bench => "orun-join-bench",
+        Tile::Stair => "orun-join-stair",
+        Tile::Floor => "orun-join-floor",
     });
     let stock_key = match (room.bricks, room.shingles) {
+        _ if tile.recipe().is_some() || matches!(tile, Tile::Post | Tile::Floor | Tile::Stair | Tile::Panel) => "orun-join-stock",
         (None, None) => "orun-mason-raw",
         (_, None) => "orun-mason-stock",
         _ => "orun-chalk-stock",
     };
     let stock = i18n.get_msg_ctx(stock_key, &i18n::fluent_args! {
         "earth" => room.fill, "logs" => room.logs,
+        "reeds" => room.joinery.reeds.unwrap_or_default(), "boards" => room.joinery.boards.unwrap_or_default(),
+        "cord" => room.joinery.cord.unwrap_or_default(),
         "bricks" => room.bricks.unwrap_or_default(), "tiles" => room.shingles.unwrap_or_default(),
     });
     let target = match preview {
         None => i18n.get_msg("orun-chalk-aim").to_string(),
         Some((_, Err(Outcome::HostOnly))) if workshop.is_some() => {
-            i18n.get_msg(if tile == Tile::Deck {
+            i18n.get_msg(if tile == Tile::Deck || tile.saw() {
                 "orun-mason-public-timber"
             } else {
                 "orun-mason-outside"
             }).to_string()
+        },
+        Some((_, Err(Outcome::Working))) => {
+            let (ms,dry) = time.unwrap_or_default();
+            let k = if tile.growing() { "orun-join-growing" } else if dry { "orun-join-dry" } else { "orun-join-hand" };
+            i18n.get_msg_ctx(k, &i18n::fluent_args! { "secs" => (ms + 999)/1000 }).to_string()
         },
         Some((_, Err(reason))) => i18n.get_msg(outcome(reason, false)).to_string(),
         Some((e, Ok(()))) => {
@@ -577,6 +613,11 @@ pub(super) fn work_card(
     };
     let hint = i18n.get_msg_ctx(match tile {
         Tile::Cut | Tile::Fill | Tile::Footing | Tile::Deck if workshop.is_some() => "orun-mason-public-hint",
+        Tile::Bench => "orun-join-feed",
+        Tile::Coppice | Tile::ReedBed => "orun-join-regrow",
+        Tile::SplitBlock | Tile::Twister => "orun-mason-use",
+        Tile::Post | Tile::Panel => "orun-join-support",
+        Tile::Stair | Tile::Floor => "orun-join-rise",
         Tile::Press | Tile::Splitter if processing => "orun-mason-batch",
         Tile::Press | Tile::Splitter => "orun-mason-use",
         Tile::Pier | Tile::Lintel => "orun-mason-support",
