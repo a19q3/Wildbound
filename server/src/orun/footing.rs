@@ -196,6 +196,39 @@ mod tests {
     }
 
     #[test]
+    fn a_crowd_leaves_no_keeper_records_when_the_doorway_empties() {
+        use specs::{Builder, World, WorldExt};
+        let mut world = World::new();
+        let crowd: Vec<_> = (0..10_000).map(|_| world.create_entity().build()).collect();
+        let mut watch = Watch::default();
+        let start = Instant::now();
+        let door = pump::doorway();
+        let away = door + Vec3::unit_y() * 24.;
+        for (frame, walkers) in crowd.chunks(100).enumerate() {
+            watch.sample(
+                start + Duration::from_millis(frame as u64 * 40),
+                Pulse::default(),
+                None,
+                walkers.iter().enumerate().map(|(i, &entity)| {
+                    (entity, if i < 2 { door } else { away })
+                }),
+            );
+            assert_eq!(watch.tracks.len(), 2);
+            assert_eq!(watch.take().load, 4);
+        }
+        watch.sample(
+            start + Duration::from_secs(5),
+            Pulse::default(),
+            None,
+            crowd.into_iter().map(|entity| (entity, away)),
+        );
+        assert!(watch.tracks.is_empty());
+        let sample = watch.take();
+        assert!(sample.clear && !sample.visitors);
+        assert_eq!((sample.load, sample.crossed, sample.paused), (0, None, None));
+    }
+
+    #[test]
     fn opposing_groups_share_one_neutral_sample_in_both_iteration_orders() {
         use specs::{Builder, World, WorldExt};
         let mut world = World::new();

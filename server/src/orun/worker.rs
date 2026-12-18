@@ -730,8 +730,17 @@ mod tests {
             );
         }
         assert!(restored.pump.plate.tilted());
-        assert!(world::orun_plate::updates(restored.pump.plate)
-            .all(|(p,b)| state.get_block(p) == Some(b)));
+        // The wet tread contains one parcel taken from a source. Verify
+        // the entire published surface, including the downstream cell.
+        let mut water = 0;
+        for (p, block) in world::orun_plate::surface(restored.pump) {
+            let actual = state.get_block(p).expect("loaded pump surface");
+            assert_eq!(actual, block, "recovered pump surface at {p:?}");
+            water += usize::from(actual.kind().is_liquid());
+        }
+        assert_eq!(water, 7);
+        let tread = common_net::msg::orun::pump::doorway().map(|v| v.floor() as i32);
+        assert_eq!(state.get_block(tread).unwrap().kind().is_liquid(), restored.pump.door_flow().wet());
         assert!(restored.channel.matches(&state.terrain(), true));
         for key in district::terrace::keys() {
             assert!(district::terrace::matches(key, restored.state.jug, |p| {
