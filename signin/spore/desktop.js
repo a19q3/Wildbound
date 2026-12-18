@@ -25,19 +25,40 @@ function observer(pool,url) {
     check(status.status==='committed' && status.block_hash===block_hash &&
       tx.hash===txid && Object.keys(body).every(k=>same(tx[k],body[k])))
     for(const i of indices){
-      const {cell,status}=await rpc('get_live_cell',{tx_hash:txid,index:'0x'+i},true)
+      const {cell,status}=await rpc('get_live_cell',{tx_hash:txid,index:'0x'+i.toString(16)},true)
       check(status==='live' && same(cell.output,body.outputs[i]) && cell.data.content===body.outputs_data[i])
     }
     check(await rpc('get_block_hash','0x'+BigInt(height).toString(16))===block_hash)
   }
-  return async(asset,actor,op)=>{
+  async function network(genesis) {
+    check((await rpc('get_blockchain_info')).chain.toLowerCase().includes('dev') &&
+      await rpc('get_block_hash','0x0')===genesis)
+  }
+  async function review(ref,player) {
+    const r=await one(pool,`SELECT p.genesis,p.asset,r.phase,r.body,r.sources
+      FROM wb_channel_review r JOIN wb_listing l ON l.id=r.listing JOIN wb_pair p USING(asset)
+      WHERE l.id=$1 AND $2 IN (l.seller,l.buyer) AND r.phase=$3 AND r.digest=$4 AND NOT r.complete
+      AND l.status='settling' AND NOT p.quarantined`,[ref.id,player,ref.phase,ref.digest])
+    await network(r.genesis)
+    if(r.phase==='sale'){
+      await confirmed(await record(pool,r.asset,1),[0,1,2])
+      return
+    }
+    // Include both cash contributions, both cells of the pair and fee
+    // change. No body, source or node address comes from the desktop.
+    for(const [i,{previous_output:out}] of r.body.inputs.entries()){
+      const {tx_status:s}=await rpc('get_transaction',out.tx_hash)
+      await confirmed({txid:out.tx_hash,body:r.sources[i],block_hash:s.block_hash,height:s.block_number},
+        [Number(out.index)])
+    }
+  }
+  async function live(asset,actor,op){
     const {head,genesis}=await one(pool,`SELECT p.head,p.genesis FROM wb_pair p JOIN wb_assignment a USING(asset)
       WHERE asset=$1 AND a.purpose='stable' AND NOT p.quarantined AND p.contracts->>'profile'='MORPHMX2'
       AND p.contracts->'joyid' IS NOT NULL AND (p.head=3 OR p.head=0 AND cardinality(p.players)=1)
       AND (a.principal=$2 OR ($3='hold' AND EXISTS (SELECT FROM wb_listing l
         WHERE l.asset=p.asset AND l.status='open' AND l.expires>clock_timestamp())))`,[asset,actor,op])
-    check((await rpc('get_blockchain_info')).chain.toLowerCase().includes('dev') &&
-      await rpc('get_block_hash','0x0')===genesis)
+    await network(genesis)
     const base=await record(pool,asset,head)
     const live={genesis,tx:base.txid,body:base.body,block:base.block_hash}
     if(head===3){
@@ -49,12 +70,14 @@ function observer(pool,url) {
     await confirmed(base,[0,1])
     return live
   }
+  return {live,review}
 }
 
-export function desktop(pool,issuer,market,url) {
-  const live=observer(pool,url)
+export function desktop(pool,issuer,market,url,channel) {
+  const {live,review}=observer(pool,url)
   async function freeport(input,bearer) {
     const page=await (input.view==='stable'?market.stable:market.journal)(input,bearer)
+    for(const order of page.orders)if(order.status==='settling')await channel.describe(order)
     return {...page,actions:true}
   }
 
@@ -103,7 +126,7 @@ export function desktop(pool,issuer,market,url) {
   // cancels a listing, retracts an approval or changes a wallet request.
   async function portdecline({request,address}) {
     await one(pool,`UPDATE wb_pair_consent c SET expires=clock_timestamp() FROM wb_player p
-      WHERE c.request=$1 AND c.issuer=$2 AND c.order_message IS NOT NULL
+      WHERE c.request=$1 AND c.issuer=$2 AND (c.order_message IS NOT NULL OR c.channel IS NOT NULL)
       AND c.player=p.id AND p.account_lock=$3 AND p.network='testnet'
       AND c.approved_at IS NULL AND c.expires>clock_timestamp() RETURNING c.asset`,
       [hash(token(request)),issuer,lockIdentity(address,'testnet')])
@@ -119,5 +142,22 @@ export function desktop(pool,issuer,market,url) {
     const receipt=await market.accept(bearer,{op,id,asset,expires,version,wallet,until},observation,input)
     return {status:'accepted',receipt}
   }
-  return {freeport,portrequest,portstatus,portaccept,portdecline}
+  async function channelrequest(input,bearer) {
+    fields(input,['id','phase','digest','wallet'])
+    check(uuid(input.id) && ['deposit','fund','sale'].includes(input.phase) &&
+      typeof input.digest==='string' && /^0x[0-9a-f]{64}$/.test(input.digest))
+    const player=await playerSession(pool,bearer,issuer,'testnet')
+    await review(input,player.id)
+    const {wallet,...ref}=input
+    return channel.request(ref,bearer,wallet)
+  }
+  async function channelstatus(input,bearer) {
+    fields(input,['request'])
+    return channel.status(input.request,bearer)
+  }
+  async function channelaccept(input,bearer) {
+    fields(input,['request','signature'])
+    return channel.accept(input,bearer,review)
+  }
+  return {freeport,portrequest,portstatus,portaccept,portdecline,channelrequest,channelstatus,channelaccept}
 }

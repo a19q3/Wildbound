@@ -26,3 +26,6 @@ ALTER TABLE wb_pair_consent ADD COLUMN IF NOT EXISTS witness text
 -- bearer, browser request handle or client-supplied transaction is stored.
 ALTER TABLE wb_pair_consent ADD COLUMN IF NOT EXISTS order_message text
     CHECK (order_message IS NULL OR packet IS NULL);
+ALTER TABLE wb_pair_consent ADD COLUMN IF NOT EXISTS channel jsonb
+    CHECK (channel IS NULL OR (order_message IS NULL AND
+        (channel->>'phase'='deposit')=(packet IS NOT NULL)));

@@ -9,6 +9,9 @@ import { owner, verifyPasskeys } from './passkey.js'
 
 export const growth=p=>p.contracts.profile==='MORPHMX2'
 export const growthSteps=['mint','fund','sale','rest']
+export function deliveryTerms({revision,skill,jobs,stamina}) {
+  return {revision,skill,jobs,stamina}
+}
 const unit=100_000_000n
 const point=(tx_hash,i)=>({tx_hash,index:'0x'+i.toString(16)})
 const packed=(tx,i)=>tx+Buffer.from([i,0,0,0]).toString('hex')

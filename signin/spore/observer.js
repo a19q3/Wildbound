@@ -13,6 +13,7 @@ import { registry } from './registry.js'
 import { passkey, signGroups } from './passkey-fixture.js'
 import { freeport } from './freeport.js'
 import { exerciseBook } from './freeport-fixture.js'
+import { reviewChannel } from './channel-fixture.js'
 import { checkJournal, withJournal } from './journal-fixture.js'
 import { growthSteps } from './growth.js'
 import { identity, steps } from './pair.js'
@@ -34,8 +35,8 @@ const addresses=[]
 const membership=async(network,address,key)=>network==='testnet' &&
   keys[addresses.indexOf(address)]?.pubkey===key
 const game=service(pool,issuer,'testnet',membership)
-const wallet=consent(pool,issuer,membership)
 const ledger=registry(pool,issuer)
+const wallet=consent(pool,issuer,membership,ledger.channel.deposit)
 const read=async(sql,args=[])=>{
   const r=await pool.query(sql,args)
   assert.equal(r.rows.length,1)
@@ -89,6 +90,8 @@ async function run({op,network,step,tx,body,receipt,funding,buyer,match}) {
   const snapshot=()=>read('SELECT * FROM wb_assignment WHERE asset=$1',[asset])
   const binding=()=>read('SELECT * FROM wb_pair WHERE asset=$1',[asset])
   const market=freeport(pool,issuer)
+  const review=(phase,reference,terms)=>reviewChannel({issuer,database,schema,phase,reference,terms,
+    asset,addresses,sessions,keys,wallet,signer,signTerms,loginProofs,cycle,ledger,read})
   if(op==='freeport'){
     assert.equal((await binding()).players.length,cycle?2:1)
     if(cycle){
@@ -171,6 +174,12 @@ async function run({op,network,step,tx,body,receipt,funding,buyer,match}) {
   assert(seq>=0)
   if(op==='wallet'){
     assert(native && paid && [0,1,3].includes(seq))
+    if(seq===1){
+      const {funding:id}=await read("SELECT funding FROM wb_listing WHERE status='settling'")
+      await assert.rejects(ledger.spend(asset,step,body,funding,sessions[0]))
+      await review('deposit',id)
+      return registry(pool,issuer).channel.assembled(asset,id)
+    }
     const parties=seq===3?[1]:seq===0?[0]:[0,1]
     const requests=[]
     const spend=i=>ledger.spend(asset,step,body,funding,sessions[i])
@@ -245,6 +254,21 @@ async function run({op,network,step,tx,body,receipt,funding,buyer,match}) {
     }
     const signatures=parties.map(sign)
     await assert.rejects(ledger.prepare(asset,step,body,funding,sessions,signatures))
+    if(native && [1,2].includes(seq)){
+      await assert.rejects(ledger.request(asset,step,body,funding,sessions[0]))
+      if(offer){
+        await assert.rejects(ledger.stageSale(asset,short))
+        assert.equal((await ledger.stageSale(asset,body)).reference,tx)
+        await assert.rejects(ledger.stageSale(asset,body))
+      }
+      await review(step,tx,message)
+      const b=await binding()
+      assert((await snapshot()).reservation)
+      if(offer)assert.equal(b.agreement.commitment,tx)
+      else assert.equal((await read('SELECT txid FROM wb_pair_step WHERE asset=$1 AND cycle=$2 AND seq=1',
+        [asset,cycle])).txid,tx)
+      return tx
+    }
     const approvals=[]
     for(const i of parties){
       const {request,url}=await ledger.request(asset,step,body,funding,sessions[i])
@@ -435,6 +459,15 @@ async function run({op,network,step,tx,body,receipt,funding,buyer,match}) {
     const {actions}=await read(`SELECT count(*)::int AS actions FROM wb_listing_action l
       JOIN wb_pair_consent c ON l.digest=c.consumed_by WHERE c.asset=$1`,[asset])
     assert.equal(actions,7*(1+cycle))
+    let reviews
+    if(native){
+      const result=await pool.query(`SELECT phase,reference,digest FROM wb_channel_review
+        WHERE listing=$1 AND complete AND replies->>0 IS NOT NULL AND replies->>1 IS NOT NULL
+        ORDER BY CASE phase WHEN 'deposit' THEN 1 WHEN 'fund' THEN 2 ELSE 3 END`,[id])
+      reviews=result.rows
+      assert.deepEqual(reviews.map(r=>r.phase),['deposit','fund','sale'])
+      assert.deepEqual(reviews.map(r=>r.reference),[funding,funding,b.agreement.commitment])
+    }
     const {rows:actionsSigned}=await pool.query(`SELECT message,signature FROM wb_listing_action
       WHERE listing=$1 AND (version=1 OR digest=$2) ORDER BY version`,[id,match])
     const {rows:steps}=await pool.query(`SELECT body,terms,signatures,resolved FROM wb_pair_step
@@ -443,7 +476,7 @@ async function run({op,network,step,tx,body,receipt,funding,buyer,match}) {
     archive={schema:cycle?'wildbound.freeport.resale.v1':'wildbound.freeport.v1',
       contracts:b.contracts,actions:actionsSigned,steps,rest}
     freeportReceipt={id,version,status,match,funding,settlement,price:terms.price,
-      currency:terms.currency,market_fee:terms.market_fee,actions,competing_buyers:2,hold_winners:1}
+      currency:terms.currency,market_fee:terms.market_fee,actions,competing_buyers:2,hold_winners:1,reviews}
   }
   return {archive,identity:identity(b.birth),same_birth:true,homes,asleep_at_sale:asleep,
     ...(paid?{profile:b.contracts.profile,disputed:b.contracts.disputed,progress:b.progress,

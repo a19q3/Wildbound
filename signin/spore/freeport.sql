@@ -33,3 +33,20 @@ CREATE TABLE wb_listing_action (
     signature text NOT NULL,
     PRIMARY KEY(listing,version)
 );
+
+-- One immutable proposal per phase. Replies are indexed by the channel
+-- party, independent of the order in which the two players sign in.
+CREATE TABLE wb_channel_review (
+    listing uuid NOT NULL REFERENCES wb_listing,
+    phase text NOT NULL CHECK (phase IN ('deposit','fund','sale')),
+    reference text NOT NULL,
+    terms text NOT NULL,
+    digest text NOT NULL UNIQUE,
+    body jsonb NOT NULL,
+    sources jsonb,
+    progress jsonb,
+    replies jsonb NOT NULL DEFAULT '[null,null]' CHECK (jsonb_array_length(replies)=2),
+    complete boolean NOT NULL DEFAULT false,
+    PRIMARY KEY(listing,phase)
+);
+CREATE UNIQUE INDEX wb_channel_pending ON wb_channel_review(listing) WHERE NOT complete;

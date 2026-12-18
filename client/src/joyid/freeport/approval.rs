@@ -1,4 +1,4 @@
-use super::{Order, Role, Service, Status, Uuid, bearer_for};
+use super::{Order, Phase, Role, Service, Status, Uuid, bearer_for};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -20,6 +20,7 @@ pub enum Operation {
     List,
     Hold,
     Cancel,
+    Channel(Phase),
 }
 
 fn now() -> Option<i64> {
@@ -39,6 +40,11 @@ impl Order {
             return None;
         }
         match (self.status, self.role) {
+            (Status::Settling, Role::Buyer | Role::Seller) => self
+                .channel
+                .as_ref()
+                .filter(|c| !c.approved)
+                .map(|c| Operation::Channel(c.phase)),
             (Status::Ready, Role::Seller) => Some(Operation::List),
             _ if self.held_until.unwrap_or(self.expires) <= time => None,
             (Status::Open, Role::Visitor) => Some(Operation::Hold),
@@ -48,6 +54,9 @@ impl Order {
     }
 
     fn intent(&self, op: Operation, wallet: &str) -> Value {
+        if let (Operation::Channel(phase), Some(c)) = (op, &self.channel) {
+            return json!({"id":self.id,"phase":phase,"digest":c.digest,"wallet":wallet});
+        }
         let mut input = json!({"op":op,"asset":self.asset,"version":self.version,"wallet":wallet});
         if op == Operation::List {
             input["generation"] = json!(self.generation);
@@ -89,7 +98,7 @@ impl Ticket {
     }
 }
 
-fn hex(s: &str, n: usize) -> bool {
+pub(super) fn hex(s: &str, n: usize) -> bool {
     s.len() == 2 + 2 * n && s.starts_with("0x") && s[2..].bytes().all(|c| c.is_ascii_hexdigit())
 }
 
@@ -164,6 +173,10 @@ fn checked_message(
     } else if seller != player || a.as_object()?.len() != 3 {
         return None;
     }
+    digest(message)
+}
+
+pub(super) fn digest(message: &str) -> Option<String> {
     use std::fmt::Write;
     let mut digest = String::from("0x");
     for byte in Sha256::digest(message.as_bytes()) {
@@ -180,11 +193,12 @@ fn signer() -> Option<PathBuf> {
 pub fn enabled() -> bool { signer().is_some() }
 
 // No shell, session, browser request, or transaction enters the helper.
-async fn channel(input: Value) -> Option<Value> {
+async fn channel(input: Value, matched: bool) -> Option<Value> {
     invoke(
         signer()?,
         std::env::var_os("WILDBOUND_FREEPORT_PARTICIPANT"),
         input,
+        matched,
     )
     .await
 }
@@ -193,6 +207,7 @@ async fn invoke(
     path: PathBuf,
     participant: Option<std::ffi::OsString>,
     input: Value,
+    matched: bool,
 ) -> Option<Value> {
     let mut cmd = Command::new(path);
     cmd.env_clear();
@@ -200,7 +215,11 @@ async fn invoke(
         cmd.env("WILDBOUND_FREEPORT_PARTICIPANT", key);
     }
     let mut child = cmd
-        .arg("--order-wallet")
+        .arg(if matched {
+            "--channel-wallet"
+        } else {
+            "--order-wallet"
+        })
         .kill_on_drop(true)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -231,55 +250,83 @@ async fn invoke(
 pub async fn review(player: Uuid, order: Order) -> Option<Uuid> {
     let service = Service::configured()?;
     let bearer = bearer_for(player, &service).await?;
-    let key = channel(json!({})).await?;
+    let matched = order.channel.is_some();
+    let key = channel(json!({}), matched).await?;
     let wallet = key["wallet"].as_str()?;
     if !hex(wallet, 33) || !matches!(&wallet[2..4], "02" | "03") {
         return None;
     }
     let op = order.operation(now()?)?;
+    let (ask, poll, submit) = if matched {
+        ("channelrequest", "channelstatus", "channelaccept")
+    } else {
+        ("portrequest", "portstatus", "portaccept")
+    };
     let response = service
-        .call("portrequest", &order.intent(op, wallet), Some(&bearer))
+        .call(ask, &order.intent(op, wallet), Some(&bearer))
         .await?;
-    let ticket: Ticket = serde_json::from_value(response).ok()?;
-    if !ticket.valid(&order, op, now()?) || bearer_for(player, &service).await? != bearer {
+    let (id, request, ticket) = if let Some(c) = &order.channel {
+        let handle = response["request"].as_str()?;
+        if !c.matches(&response) || B64.decode(handle).ok()?.len() != 32 {
+            return None;
+        }
+        (order.id?, handle.to_string(), None)
+    } else {
+        let ticket: Ticket = serde_json::from_value(response).ok()?;
+        (ticket.id, ticket.request.clone(), Some(ticket))
+    };
+    let current = || {
+        now().is_some_and(|time| {
+            order.operation(time) == Some(op)
+                && ticket.as_ref().is_none_or(|t| t.valid(&order, op, time))
+        })
+    };
+    if !current() || bearer_for(player, &service).await? != bearer {
         return None;
     }
     // The endpoint cannot override the browser destination.
-    open::that_detached(format!("{}/approve#{}", service.origin, ticket.request)).ok()?;
-    let query = json!({"request":ticket.request});
-    let status = || service.call("portstatus", &query, Some(&bearer));
+    open::that_detached(format!("{}/approve#{}", service.origin, request)).ok()?;
+    let query = json!({"request":request});
+    let status = || service.call(poll, &query, Some(&bearer));
     for _ in 0..90 {
         sleep(Duration::from_secs(2)).await;
-        if !ticket.valid(&order, op, now()?) || bearer_for(player, &service).await? != bearer {
+        if !current() || bearer_for(player, &service).await? != bearer {
             return None;
         }
         let reply = status().await?;
         match reply["status"].as_str()? {
             "waiting" => continue,
+            "accepted" if op == Operation::Channel(Phase::Deposit) => {
+                return (reply["receipt"] == order.channel.as_ref()?.digest
+                    && bearer_for(player, &service).await? == bearer)
+                    .then_some(id);
+            },
             "approved" => {},
             _ => return None,
         }
         let message = reply["message"].as_str()?;
-        let digest = checked_message(message, &ticket, &order, op, wallet, player)?;
-        let result = channel(json!({"message":message})).await?;
+        let digest = match &order.channel {
+            Some(c) => c.checked_message(message, &order, wallet, player)?,
+            None => checked_message(message, ticket.as_ref()?, &order, op, wallet, player)?,
+        };
+        let result = channel(json!({"message":message}), matched).await?;
         let sig = result["signature"].as_str()?;
         if result["wallet"] != wallet
             || !hex(sig, 64)
             || bearer_for(player, &service).await? != bearer
-            || !ticket.valid(&order, op, now()?)
-            || order.operation(now()?) != Some(op)
+            || !current()
         {
             return None;
         }
-        let input = json!({"request":ticket.request,"signature":sig});
-        let accepted = match service.call("portaccept", &input, Some(&bearer)).await {
+        let input = json!({"request":request,"signature":sig});
+        let accepted = match service.call(submit, &input, Some(&bearer)).await {
             Some(value) => value,
             None => status().await?,
         };
         return (accepted["status"] == "accepted"
             && accepted["receipt"] == digest
             && bearer_for(player, &service).await? == bearer)
-            .then_some(ticket.id);
+            .then_some(id);
     }
     None
 }
@@ -314,6 +361,88 @@ mod tests {
         assert_eq!(parse(&value).operation(299), Some(Operation::Cancel));
         value["price"] = json!("99999999999");
         assert_eq!(parse(&value).operation(1), None);
+    }
+
+    #[test]
+    #[ignore = "needs both players' channel review captures and the public fixture adapter"]
+    fn channel_scopes_match_both_parties() {
+        use super::super::{Page, View};
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let adapter = PathBuf::from(std::env::var_os("WILDBOUND_TEST_ORDER_WALLET").unwrap());
+        let source = PathBuf::from(std::env::var_os("WILDBOUND_JOURNAL_SAMPLE").unwrap());
+        for cycle in 0..=1 {
+            for party in 0..=1 {
+                let index = if cycle == 0 { party } else { 1 - party };
+                let sign = |input, matched| {
+                    runtime.block_on(invoke(
+                        adapter.clone(),
+                        Some(index.to_string().into()),
+                        input,
+                        matched,
+                    ))
+                };
+                let key = sign(json!({}), true).unwrap();
+                let wallet = key["wallet"].as_str().unwrap();
+                let mut prior = None;
+                for phase in ["deposit", "fund", "sale"] {
+                    let path = source.with_file_name(format!("{phase}-{cycle}-{party}.json"));
+                    let sample: Value =
+                        serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+                    let page = serde_json::from_value::<Page>(sample["page"].clone())
+                        .unwrap()
+                        .checked(View::Mine, None)
+                        .unwrap();
+                    let mut o = page.orders.into_iter().next().unwrap();
+                    let c = o.channel.as_ref().unwrap();
+                    let player = sample["player"].as_str().unwrap().parse().unwrap();
+                    let op = o.operation(o.expires + 1).unwrap();
+                    assert_eq!(o.intent(op, wallet), sample["input"]);
+                    assert_eq!(c.other, party != cycle);
+                    if phase == "deposit" {
+                        assert!(c.checked_message("", &o, wallet, player).is_none());
+                        prior = Some(c.reference.clone());
+                    } else {
+                        assert_eq!(prior.as_ref() == Some(&c.reference), phase == "fund");
+                        let msg = sample["message"].as_str().unwrap();
+                        assert_eq!(
+                            c.checked_message(msg, &o, wallet, player).as_ref(),
+                            Some(&c.digest)
+                        );
+                        assert!(c.checked_message(msg, &o, wallet, Uuid::new_v4()).is_none());
+                        let mut wrong_route = o.clone();
+                        wrong_route.disputed = !o.disputed;
+                        assert!(
+                            c.checked_message(msg, &wrong_route, wallet, player)
+                                .is_none()
+                        );
+                        let mut changed = c.clone();
+                        if let Some(d) = &mut changed.delivery {
+                            d.stamina -= 1;
+                            assert!(changed.checked_message(msg, &o, wallet, player).is_none());
+                        }
+                        assert!(
+                            c.checked_message(
+                                &msg.replace("100000000000", "100"),
+                                &o,
+                                wallet,
+                                player
+                            )
+                            .is_none()
+                        );
+                        assert!(sign(json!({"message":msg}), false).is_none());
+                        assert_eq!(
+                            sign(json!({"message":msg}), true).unwrap()["signature"],
+                            sample["signature"]
+                        );
+                    }
+                    o.channel.as_mut().unwrap().approved = true;
+                    assert!(o.operation(0).is_none());
+                }
+            }
+        }
     }
 
     #[test]
@@ -360,6 +489,7 @@ mod tests {
                         adapter.clone(),
                         Some(index.to_string().into()),
                         input,
+                        false,
                     ))
                 };
                 assert_eq!(sign(json!({})).unwrap()["wallet"], wallet);

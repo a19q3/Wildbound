@@ -13,6 +13,7 @@ if(socket)check(isAbsolute(socket))
 const pool=new pg.Pool({max:12,statement_timeout:5000,connectionTimeoutMillis:4000})
 const api=service(pool,issuer,network)
 const approvals=process.env.WILDBOUND_SPORE_APPROVALS==='1'
+let channel
 const file=name=>readFile(new URL(name,import.meta.url))
 const page=(await file('signin.html')).toString().replaceAll('JOYID_APP',networks[network].app)
 const script=await file('dist/signin.js')
@@ -27,7 +28,10 @@ if(process.env.WILDBOUND_FREEPORT_JOURNAL==='1'){
   api.freeport=market.journal
   if(approvals && process.env.WILDBOUND_FREEPORT_RPC){
     const {desktop}=await import('./spore/desktop.js')
-    Object.assign(api,desktop(pool,issuer,market,process.env.WILDBOUND_FREEPORT_RPC))
+    const {registry}=await import('./spore/registry.js')
+    channel=registry(pool,issuer).channel
+    await pool.query('SELECT listing FROM wb_channel_review LIMIT 0')
+    Object.assign(api,desktop(pool,issuer,market,process.env.WILDBOUND_FREEPORT_RPC,channel))
   }
 }
 let approvalPage,approvalScript
@@ -37,7 +41,7 @@ if(approvals){
   await pool.query((await file('spore/consent.sql')).toString())
   approvalPage=(await file('spore/approve.html')).toString().replaceAll('JOYID_APP',networks.testnet.app)
   approvalScript=await file('dist/approve.js')
-  Object.assign(api,consent(pool,issuer))
+  Object.assign(api,consent(pool,issuer,undefined,channel?.deposit))
 }
 setInterval(()=>{
   if(approvals)pool.query('DELETE FROM wb_pair_consent WHERE expires<=clock_timestamp() AND consumed_by IS NULL')

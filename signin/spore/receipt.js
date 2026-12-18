@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { check, hash } from '../identity.js'
 import { canonical } from './custody.js'
 import { offer } from './freeport.js'
-import { agree, growth, inspectGrowth } from './growth.js'
+import { agree, deliveryTerms, growth, inspectGrowth } from './growth.js'
 import { approval, digest, identity, transactionId } from './pair.js'
 import { owner } from './passkey.js'
 
@@ -73,6 +73,12 @@ function verify(anchor,proof,records,{schema,contracts,actions,steps,rest},prior
     trade.beneficiary===owner(p,1) && trade.market===anchor.market)
   p.agreement=agree(p,fund,records)
   const delivered=inspectGrowth(p,2,sale.body,fund,sale.resolved)
+  // Earlier archives committed to the checkpoint alone. New desktop
+  // agreements also sign the individual values shown in the diary.
+  if(deposit.disputed!==undefined || trade.delivery!==undefined){
+    check(deposit.disputed===t.disputed && trade.disputed===t.disputed &&
+      same(trade.delivery,deliveryTerms(delivered.progress)))
+  }
   check(same(p.agreement.anchor,anchor) && same(delivered.proof,proof) &&
     trade.checkpoint===delivered.checkpoint && trade.holder===delivered.holder)
   const receipt={id:t.id,match:order.match,asset:t.asset,genesis:t.genesis,price:t.price,currency:t.currency,

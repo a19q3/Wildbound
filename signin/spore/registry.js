@@ -6,12 +6,13 @@ import { check, hash } from '../identity.js'
 import { atomic, playerSession } from '../service.js'
 import { lock, role } from '../home.js'
 import { move } from '../stable.js'
-import { agree, growth, growthSteps, inspectGrowth } from './growth.js'
+import { agree, deliveryTerms, growth, growthSteps, inspectGrowth } from './growth.js'
 import { collect, consume, solicit } from './consent.js'
 import { approval, bytes, fee, identity, inspect, steps, transactionId } from './pair.js'
 import { accountCell, owner, walletPacket } from './passkey.js'
 import { invalidate, matched, pinFunding, resumeFunding, sold } from './freeport.js'
 import { canonical, current, one, record, update } from './custody.js'
+import { channelReviews } from './channel.js'
 
 export function registry(pool,issuer) {
   const session=async(db,bearer)=>(await playerSession(db,bearer,issuer,'testnet')).id
@@ -58,8 +59,15 @@ export function registry(pool,issuer) {
     })
   }
 
-  const pin=(asset,match,live,body,sources)=>atomic(pool,async db=>
-    pinFunding(db,await current(db,asset),match,live,body,sources))
+  const channel=channelReviews(pool,issuer,proposal,write)
+  const pin=(asset,match,live,body,sources)=>atomic(pool,async db=>{
+    const p=await current(db,asset)
+    const tx=await pinFunding(db,p,match,live,body,sources)
+    if(p.contracts.joyid)await channel.stage(db,'deposit',asset,body,sources)
+    return tx
+  })
+
+  const stageSale=(asset,records)=>atomic(pool,db=>channel.stage(db,'sale',asset,records))
 
   const resume=(asset,match)=>atomic(pool,async db=>resumeFunding(db,await current(db,asset),match))
 
@@ -91,6 +99,8 @@ export function registry(pool,issuer) {
       fee:paid?'1000000':fee(p,seq,body,funding,prev),currency:'CKB-shannons',
       price:(paid?offer:seq===3)?'100000000000':'0',payout:(paid?offer:seq===3)?owner(p,0):null,
       ...(p.contracts.joyid?{settlement_locks:p.wallets.map((_,i)=>owner(p,i))}:{}),
+      ...(p.contracts.joyid && seq===1?{disputed:p.contracts.disputed}:{}),
+      ...(p.contracts.joyid && offer?{delivery:deliveryTerms(accepted.latest.progress)}:{}),
       ...(paid?{profile:p.contracts.profile,beneficiary:seq===0?null:owner(p,1),order}:{}),
     }
     const terms='wildbound.dev.spore.v1\n'+canonical(details)
@@ -99,9 +109,12 @@ export function registry(pool,issuer) {
 
   // A browser sees only a transaction already resolved by the operator.
   // It returns the first witness of its own group, never an amended body.
+  // Matched JoyID orders must use independent, durable channel reviews.
+  const direct=q=>check(!q.p.contracts.joyid || ![1,2].includes(q.seq))
   async function spend(asset,op,body,funding,bearer) {
     return atomic(pool,async db=>{
       const q=await proposal(db,asset,op,body,funding,true)
+      direct(q)
       const index=q.p.players.indexOf(await session(db,bearer))
       check(q.parties.includes(index))
       return solicit(db,issuer,bearer,q,index,walletPacket(q.p,q.seq,body,index))
@@ -110,7 +123,9 @@ export function registry(pool,issuer) {
 
   async function assemble(asset,op,body,funding,bearers,requests) {
     return atomic(pool,async db=>{
-      const {p,seq,terms,txid,parties}=await proposal(db,asset,op,body,funding,true)
+      const q=await proposal(db,asset,op,body,funding,true)
+      direct(q)
+      const {p,seq,terms,txid,parties}=q
       check(requests.length===parties.length)
       const tx=structuredClone(body)
       for(const [j,i] of parties.entries()){
@@ -126,6 +141,7 @@ export function registry(pool,issuer) {
   async function request(asset,op,body,funding,bearer) {
     return atomic(pool,async db=>{
       const q=await proposal(db,asset,op,body,funding)
+      direct(q)
       const index=q.p.players.indexOf(await session(db,bearer))
       check(q.parties.includes(index))
       return solicit(db,issuer,bearer,q,index)
@@ -134,24 +150,31 @@ export function registry(pool,issuer) {
 
   async function prepare(asset,op,body,funding,bearers,signatures,consents=[]) {
     return atomic(pool,async db=>{
-      const {p,terms,txid,seq,parties,accepted}=await proposal(db,asset,op,body,funding)
+      const q=await proposal(db,asset,op,body,funding)
+      direct(q)
+      const {p,terms,txid,parties}=q
       check(signatures.length===parties.length && signatures.length===consents.length)
       for(const [j,i] of parties.entries()){
         check(p.players[i]===await session(db,bearers[i]))
         approval(p.wallets[i],terms,signatures[j])
         await consume(db,issuer,bearers[i],p.players[i],consents[j],terms,txid)
       }
-      if(accepted){
-        await one(db,`UPDATE wb_pair SET agreement=$2 WHERE asset=$1 AND agreement IS NULL RETURNING asset`,
-          [asset,{...accepted,terms,signatures,commitment:txid}])
-        return txid
-      }
-      await db.query(`INSERT INTO wb_pair_step(asset,seq,txid,body,terms,signatures,resolved,cycle)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8)`,[asset,seq,txid,body,terms,JSON.stringify(signatures),
-          growth(p)?JSON.stringify(funding):null,p.cycle])
-      if(seq===3)await update(db,asset,p.principal,p.nonce,txid)
-      return txid
+      return write(db,q,body,funding,signatures)
     })
+  }
+
+  async function write(db,{p,terms,txid,seq,accepted},body,funding,signatures) {
+    const asset=p.asset
+    if(accepted){
+      await one(db,`UPDATE wb_pair SET agreement=$2 WHERE asset=$1 AND agreement IS NULL RETURNING asset`,
+        [asset,{...accepted,terms,signatures,commitment:txid}])
+      return txid
+    }
+    await db.query(`INSERT INTO wb_pair_step(asset,seq,txid,body,terms,signatures,resolved,cycle)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8)`,[asset,seq,txid,body,terms,JSON.stringify(signatures),
+        growth(p)?JSON.stringify(funding):null,p.cycle])
+    if(seq===3)await update(db,asset,p.principal,p.nonce,txid)
+    return txid
   }
 
   // An already authorised sale may settle while the seller is offline.
@@ -243,5 +266,6 @@ export function registry(pool,issuer) {
   }
 
   return {reserve,cancel,pin,resume,spend,assemble,request,prepare,settle,confirm,orphan,dispatch,
+    stageSale,channel,
     quote:(...args)=>atomic(pool,async db=>(await proposal(db,...args)).terms)}
 }

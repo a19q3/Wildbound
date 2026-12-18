@@ -2,7 +2,7 @@
 //! authority.
 use client::joyid::{
     self,
-    freeport::{self, Operation, Order, Page, Role, Status, View},
+    freeport::{self, Operation, Order, Page, Phase, Role, Status, View},
 };
 use common::uuid::Uuid;
 use conrod_core::{
@@ -412,6 +412,9 @@ impl Journal {
                 Operation::List => "orun-fp-list",
                 Operation::Hold => "orun-fp-hold",
                 Operation::Cancel => "orun-fp-cancel",
+                Operation::Channel(Phase::Deposit) => "orun-fp-sign-deposit",
+                Operation::Channel(Phase::Fund) => "orun-fp-sign-fund",
+                Operation::Channel(Phase::Sale) => "orun-fp-sign-sale",
             };
             if p.button(574., 717., 544., &p.msg(label), true) {
                 return Some(Action::Review);
@@ -429,6 +432,11 @@ impl Paper<'_, '_> {
             .top_left_with_margins_on(self.root, 148., 979.)
             .set(self.id(), self.ui);
         let (key, tint) = status(o);
+        let channel = o.channel.as_ref();
+        let delivery = channel.and_then(|c| c.delivery.as_ref());
+        let (stamina, jobs, revision) = delivery
+            .map(|d| (d.stamina, d.jobs, d.revision))
+            .unwrap_or((o.stamina, o.jobs, o.revision));
         let role = self.msg(match o.role {
             Role::Visitor => "orun-fp-offer",
             Role::Buyer => "orun-fp-buy",
@@ -439,7 +447,14 @@ impl Paper<'_, '_> {
             178.,
             20,
             tint,
-            &if o.id.is_none() {
+            &if let Some(c) = channel {
+                let phase = match c.phase {
+                    Phase::Deposit => "orun-fp-deposit-phase",
+                    Phase::Fund => "orun-fp-fund-phase",
+                    Phase::Sale => "orun-fp-sale-phase",
+                };
+                format!("{}   /   {}", role, self.msg(phase))
+            } else if o.id.is_none() {
                 self.msg(key)
             } else {
                 format!("{}   /   {}   /   v{}", role, self.msg(key), o.version)
@@ -461,7 +476,9 @@ impl Paper<'_, '_> {
             273.,
             20,
             MUTED,
-            &self.msg(if o.skill.is_some() {
+            &self.msg(if delivery.is_some() {
+                "orun-fp-delivery"
+            } else if o.skill.is_some() {
                 "orun-fp-irrigate"
             } else {
                 "orun-fp-untrained"
@@ -475,24 +492,42 @@ impl Paper<'_, '_> {
             &self
                 .lang
                 .get_msg_ctx("orun-fp-progress", &i18n::fluent_args! {
-                    "stamina"=>o.stamina,"jobs"=>o.jobs,"revision"=>o.revision,
+                    "stamina"=>stamina,"jobs"=>jobs,"revision"=>revision,
                 }),
         );
         self.rect(574., 360., 544., 7., INK);
-        if o.stamina > 0 {
-            self.rect(574., 360., 544. * f64::from(o.stamina) / 80., 7., MINT);
+        if stamina > 0 {
+            self.rect(574., 360., 544. * f64::from(stamina) / 80., 7., MINT);
         } else {
             self.id();
         }
-        for (i, (key, value)) in [
-            ("orun-fp-price", o.price),
-            ("orun-fp-fee", o.market_fee),
-            ("orun-fp-fund", o.fund_fee),
-            ("orun-fp-close", o.close_fee),
-        ]
-        .into_iter()
-        .enumerate()
-        {
+        let rows = if channel.is_some() {
+            let buyer = o.role == Role::Buyer;
+            [
+                ("orun-fp-price", o.price),
+                (
+                    "orun-fp-your-deposit",
+                    if buyer { 1600 } else { 600 } * 100_000_000,
+                ),
+                (
+                    "orun-fp-your-payout",
+                    if buyer { 600 } else { 1600 } * 100_000_000,
+                ),
+                if buyer {
+                    ("orun-fp-close", o.close_fee)
+                } else {
+                    ("orun-fp-fund", o.fund_fee)
+                },
+            ]
+        } else {
+            [
+                ("orun-fp-price", o.price),
+                ("orun-fp-fee", o.market_fee),
+                ("orun-fp-fund", o.fund_fee),
+                ("orun-fp-close", o.close_fee),
+            ]
+        };
+        for (i, (key, value)) in rows.into_iter().enumerate() {
             let y = 400. + 38. * i as f64;
             let color = if i == 0 { GOLD } else { WHITE };
             self.text(574., y, 21, color, &self.msg(key));
@@ -510,11 +545,41 @@ impl Paper<'_, '_> {
             }),
         );
         self.rect(574., 604., 544., 2., SELECT);
-        self.text(574., 629., 18, MUTED, &match o.id {
-            Some(id) => format!("{}   {}", self.msg("orun-fp-order"), id),
-            None => format!("{}   {}", self.msg("orun-fp-asset"), o.asset),
+        self.text(574., 629., 18, MUTED, &match (o.id, channel) {
+            (Some(id), Some(c)) => format!(
+                "{} {:08X}   /   {} {}...{}",
+                self.msg("orun-fp-order"),
+                id.as_fields().0,
+                self.msg(if c.phase == Phase::Sale {
+                    "orun-fp-agreement"
+                } else {
+                    "orun-fp-tx"
+                }),
+                &c.reference[..12],
+                &c.reference[58..]
+            ),
+            (Some(id), None) => format!("{}   {}", self.msg("orun-fp-order"), id),
+            (None, _) => format!("{}   {}", self.msg("orun-fp-asset"), o.asset),
         });
-        if o.status == Status::Ready {
+        if let Some(c) = channel {
+            let key = if c.approved {
+                "orun-fp-signed"
+            } else if c.other {
+                "orun-fp-other"
+            } else {
+                "orun-fp-both"
+            };
+            self.text(
+                574.,
+                666.,
+                18,
+                if c.approved || c.other { MINT } else { GOLD },
+                &self.msg(key),
+            );
+            if c.approved {
+                self.text(574., 728., 18, MUTED, &self.msg("orun-fp-check"));
+            }
+        } else if o.status == Status::Ready {
             self.text(574., 672., 18, WHITE, &self.msg("orun-fp-term"));
         } else if let Some(tx) = &o.settlement {
             self.text(574., 672., 18, MINT, &self.msg("orun-fp-receipt"));

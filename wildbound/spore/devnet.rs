@@ -324,7 +324,7 @@ fn audit(req: &Value) -> Result<Value> {
 
 // Desktop demo adapter. The local operator picks a public fixture key.
 // A remote request cannot select a participant or sign a CKB transaction.
-pub fn order_wallet() -> Result<()> {
+pub fn order_wallet(channel: bool) -> Result<()> {
     use k256::ecdsa::signature::Signer;
     let index = match std::env::var("WILDBOUND_FREEPORT_PARTICIPANT").as_deref() {
         Ok("0") => 0,
@@ -341,7 +341,25 @@ pub fn order_wallet() -> Result<()> {
             .strip_prefix("wildbound.dev.spore.v1\n")
             .ok_or("domain")?;
         let a: Value = serde_json::from_str(body).map_err(|_| "terms")?;
-        if !matches!(a["op"].as_str(), Some("list" | "hold" | "cancel"))
+        if channel {
+            if !matches!(a["op"].as_str(), Some("fund" | "sale"))
+                || a["profile"] != "MORPHMX2"
+                || a["order"]["price"] != "100000000000"
+                || a["currency"] != "CKB-shannons"
+                || a["carrier"] != "220000000000"
+                || a["capacity"] != "75700000000"
+                || a["fee"] != "1000000"
+                || !a["wallets"]
+                    .as_array()
+                    .is_some_and(|v| v.len() == 2 && v.iter().any(|k| k == &wallet))
+                || a["beneficiary"] != a["settlement_locks"][1]
+                || a["order"]["payout"] != a["settlement_locks"][0]
+                || (a["op"] == "sale"
+                    && (a["price"] != a["order"]["price"] || a["payout"] != a["order"]["payout"]))
+            {
+                return Err("unsupported channel agreement");
+            }
+        } else if !matches!(a["op"].as_str(), Some("list" | "hold" | "cancel"))
             || a["offer"]["profile"] != "MORPHMX2"
             || a["offer"]["price"] != "100000000000"
             || a["offer"]["currency"] != "CKB-shannons"

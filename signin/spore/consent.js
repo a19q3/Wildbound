@@ -16,14 +16,16 @@ async function one(db,sql,args){
 
 // Called by the internal registry after it has resolved the birth, current
 // assignment, both scripts, input values, change, seller payout and fee.
-export async function solicit(db,issuer,bearer,proposal,index,packet=null){
+export async function solicit(db,issuer,bearer,proposal,index,packet=null,channel=null){
   const {p,seq,terms,details:d}=proposal
   const paid=d.profile==='MORPHMX2'
   const progress=proposal.accepted?.latest.progress
   const role=(paid?[['Mint'],['Fund','Fund'],['Sell','Buy'],[null,'Rest']]:roles)[seq][index]
   check(role)
   return solicitAction(db,issuer,bearer,p,p.players[index],terms,[
-    role+' Dewgullet '+d.asset,
+    (channel?.phase==='fund'?'Confirm signed funding for':role)+' Dewgullet '+d.asset,
+    ...(channel?['Your role '+(index?'buyer':'seller')+'.',
+      ...(channel.phase==='fund'?['Both wallet groups signed. Confirm the funding record for broadcast.']:[])]:[]),
     'Spore '+d.spore,
     ...(packet?['Sign CKB inputs '+packet.witnessIndexes.join(', ')+' with the connected JoyID account.']:[]),
     'Generation '+p.generation+' / revision '+p.revision,
@@ -35,7 +37,8 @@ export async function solicit(db,issuer,bearer,proposal,index,packet=null){
       'Seller receives '+ckb(d.price)+' test CKB at lock '+d.payout]:[]),
     ...(seq===1 || seq===2?['State capacity '+ckb(d.carrier)+' test CKB '+(seq===1?'reserved':'refunded')]:[]),
     ...(paid && seq===1?['Seller deposits 600 test CKB. Buyer deposits 1600 test CKB.',
-      'Price 1000 test CKB. Challenge period 24 blocks.']:[]),
+      'Price 1000 test CKB. Challenge period 24 blocks.',
+      d.disputed?'Disputed exit. Publication fees are separate.':'Cooperative exit.']:[]),
     ...(paid && seq===2?['Seller payout 1600 test CKB including returned deposit.',
       'Buyer receives 600 test CKB and the trained pair.',
       'Uphill irrigation, '+progress.stamina+' stamina, '+progress.jobs+
@@ -48,10 +51,10 @@ export async function solicit(db,issuer,bearer,proposal,index,packet=null){
     ...(d.order?['Freeport order '+d.order.id+' / match '+d.order.match]:[]),
     'Genesis '+d.genesis,
     (paid && seq===2?'Agreement ':'Transaction ')+d.txid,
-  ],packet)
+  ],packet,null,channel)
 }
 
-export async function solicitAction(db,issuer,bearer,p,player,terms,lines,packet=null,orderDeadline=null){
+export async function solicitAction(db,issuer,bearer,p,player,terms,lines,packet=null,orderDeadline=null,channel=null){
   const request=secret(),expires=new Date(Math.min(Date.now()+180000,orderDeadline??Infinity))
   const digest=hash(terms)
   const text=[
@@ -65,9 +68,9 @@ export async function solicitAction(db,issuer,bearer,p,player,terms,lines,packet
       'Approve one game operation. This message alone cannot spend CKB.',
   ].join('\n')
   await db.query(`INSERT INTO wb_pair_consent(request,issuer,session_digest,player,asset,generation,
-    revision,terms_digest,challenge,expires,packet,order_message) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+    revision,terms_digest,challenge,expires,packet,order_message,channel) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
     [hash(request),issuer,hash(token(bearer)),player,p.asset,p.generation,p.revision,digest,text,expires,packet,
-      orderDeadline===null?null:terms])
+      orderDeadline===null?null:terms,channel])
   return {request,url:issuer+'/approve#'+request}
 }
 
@@ -80,15 +83,16 @@ const valid=`c.request=$1 AND c.issuer=$2 AND c.consumed_by IS NULL AND c.expire
 
 // Consume all parties in the very transaction that stores the signed body.
 // Failed preparation leaves all approvals untouched.
-export async function consume(db,issuer,bearer,player,request,terms,txid){
+export async function consume(db,issuer,bearer,player,request,terms,txid,channel=null){
   await one(db,`UPDATE wb_pair_consent c SET consumed_by=$6 WHERE ${valid}
     AND c.packet IS NULL AND c.approved_at IS NOT NULL AND c.player=$3 AND c.session_digest=$4
-    AND c.terms_digest=$5 RETURNING c.asset`,[hash(token(request)),issuer,player,hash(token(bearer)),hash(terms),txid])
+    AND c.terms_digest=$5 AND c.channel IS NOT DISTINCT FROM $7::jsonb RETURNING c.asset`,
+    [hash(token(request)),issuer,player,hash(token(bearer)),hash(terms),txid,channel])
 }
 
 export async function collect(db,issuer,bearer,player,request,terms,txid) {
   const {witness}=await one(db,`UPDATE wb_pair_consent c SET consumed_by=$6 WHERE ${valid}
-    AND c.packet IS NOT NULL AND c.witness IS NOT NULL AND c.player=$3 AND c.session_digest=$4
+    AND c.channel IS NULL AND c.packet IS NOT NULL AND c.witness IS NOT NULL AND c.player=$3 AND c.session_digest=$4
     AND c.terms_digest=$5 RETURNING c.witness`,
     [hash(token(request)),issuer,player,hash(token(bearer)),hash(terms),'wallet:'+txid])
   return witness
@@ -96,16 +100,16 @@ export async function collect(db,issuer,bearer,player,request,terms,txid) {
 
 // The only two functions exposed to the approval page. The production
 // issuer never takes a credential registry URL or a verifier from the caller.
-export function consent(pool,issuer,membership=authorised){
+export function consent(pool,issuer,membership=authorised,deposit=null){
   async function review({request,address}){
     const lock=lockIdentity(address,'testnet')
-    return one(pool,`SELECT c.challenge,c.packet FROM wb_pair_consent c JOIN wb_player p ON p.id=c.player
+    return one(pool,`SELECT c.challenge,c.packet,c.channel FROM wb_pair_consent c JOIN wb_player p ON p.id=c.player
       WHERE ${valid} AND c.approved_at IS NULL AND p.network='testnet' AND p.account_lock=$3`,
       [hash(token(request)),issuer,lock])
   }
 
   async function approve({request,address,proof,witness}){
-    const {challenge,packet}=await review({request,address})
+    const {challenge,packet,channel}=await review({request,address})
     const lock=lockIdentity(address,'testnet')
     if(packet){
       check(proof===undefined)
@@ -116,10 +120,16 @@ export function consent(pool,issuer,membership=authorised){
       await checkProof({address,challenge,network:'testnet'},proof,membership)
     }
     // Avoid holding a database lock across the credential lookup.
-    await one(pool,`UPDATE wb_pair_consent c SET approved_at=clock_timestamp(),witness=$5
+    const save=(db,receipt=null)=>one(db,`UPDATE wb_pair_consent c SET approved_at=clock_timestamp(),witness=$5,
+      consumed_by=$6
       FROM wb_player p WHERE ${valid} AND c.approved_at IS NULL AND c.challenge=$3
-      AND c.player=p.id AND p.network='testnet' AND p.account_lock=$4 RETURNING c.asset`,
-      [hash(token(request)),issuer,challenge,lock,witness??null])
+      AND c.player=p.id AND p.network='testnet' AND p.account_lock=$4
+      RETURNING c.asset,c.player,c.terms_digest,c.packet,c.channel`,
+      [hash(token(request)),issuer,challenge,lock,witness??null,receipt])
+    // Persist a signed input group immediately, even if its desktop closes
+    // before the browser returns. Only the pinned operator accepts it.
+    if(channel && packet)await deposit(channel,hash(request),witness,save)
+    else await save(pool)
     return {approved:true}
   }
 

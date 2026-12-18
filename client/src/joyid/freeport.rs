@@ -6,6 +6,8 @@ use serde_json::json;
 
 mod approval;
 pub use approval::{Operation, enabled, review};
+mod channel;
+pub use channel::{Channel, Phase};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
@@ -38,7 +40,7 @@ pub enum Role {
     Buyer,
 }
 
-#[derive(Debug, Deserialize, Clone)]
+#[derive(Debug, Serialize, Deserialize, Clone)]
 #[serde(rename_all = "snake_case")]
 pub enum Skill {
     UphillIrrigation,
@@ -67,6 +69,7 @@ fn amount<'de, D: Deserializer<'de>>(d: D) -> Result<u64, D::Error> {
 
 #[derive(Debug, Deserialize, Clone)]
 pub struct Order {
+    pub channel: Option<Channel>,
     pub id: Option<Uuid>,
     pub generation: Option<String>,
     pub asset: Uuid,
@@ -127,6 +130,7 @@ impl Page {
                         || o.expires != 0
                         || o.generation.as_deref()?.parse::<u64>().is_err()))
                 || o.price == 0
+                || o.channel.as_ref().is_some_and(|c| !c.valid(o, view))
                 || (!stable && o.expires <= 0)
                 || (o.status == Status::Held) != o.held_until.is_some()
                 || o.held_until.is_some_and(|t| t <= 0 || t > o.expires)

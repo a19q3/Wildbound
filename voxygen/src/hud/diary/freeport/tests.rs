@@ -38,8 +38,23 @@ fn order_sheets() {
     }
 }
 
+#[test]
+#[ignore = "requires the two-home JoyID channel review captures"]
+fn matched_order_sheets() {
+    let source = std::path::PathBuf::from(std::env::var_os("WILDBOUND_JOURNAL_SAMPLE").unwrap());
+    for phase in ["deposit", "fund", "sale"] {
+        for cycle in 0..=1 {
+            for party in 0..=1 {
+                let path = source.with_file_name(format!("{phase}-{cycle}-{party}.json"));
+                sheet(&path, View::Mine, true);
+            }
+        }
+    }
+}
+
 fn sheet(source: &std::path::Path, view: View, actions: bool) {
-    let page = serde_json::from_slice::<Page>(&std::fs::read(&source).unwrap())
+    let data: serde_json::Value = serde_json::from_slice(&std::fs::read(source).unwrap()).unwrap();
+    let page = serde_json::from_value::<Page>(data.get("page").unwrap_or(&data).clone())
         .unwrap()
         .checked(view, None)
         .unwrap();
@@ -49,7 +64,8 @@ fn sheet(source: &std::path::Path, view: View, actions: bool) {
         .iter()
         .position(|o| {
             if actions {
-                matches!(o.status, Status::Ready | Status::Open | Status::Held)
+                o.channel.is_some()
+                    || matches!(o.status, Status::Ready | Status::Open | Status::Held)
             } else {
                 o.status == Status::Sold && o.role == Role::Buyer
             }
@@ -131,6 +147,17 @@ fn sheet(source: &std::path::Path, view: View, actions: bool) {
                 },
                 PrimitiveKind::Text { color, text, .. } => {
                     let glyphs = text.positioned_glyphs(1.);
+                    if view == View::Mine
+                        && journal.page.as_ref().unwrap().orders[selected]
+                            .channel
+                            .is_some()
+                    {
+                        assert!(
+                            glyphs.iter().all(|g| g.id().0 != 0),
+                            "missing glyph in {locale} at {:?}",
+                            p.rect
+                        );
+                    }
                     strings.push(glyphs.iter().map(|g| g.id()).collect::<Vec<_>>());
                     let [r, g, b, _] = color.to_byte_fsa();
                     for glyph in glyphs {
@@ -155,13 +182,29 @@ fn sheet(source: &std::path::Path, view: View, actions: bool) {
             }
         }
         drop(stream);
-        let expected = match view {
-            View::Stable => "orun-fp-list",
-            View::Market => "orun-fp-hold",
-            View::Mine if actions => "orun-fp-cancel",
-            View::Mine => "orun-fp-receipt",
+        let matched = journal.page.as_ref().unwrap().orders[selected]
+            .channel
+            .as_ref();
+        let expected = if let Some(c) = matched {
+            match c.phase {
+                Phase::Deposit => "orun-fp-sign-deposit",
+                Phase::Fund => "orun-fp-sign-fund",
+                Phase::Sale => "orun-fp-sign-sale",
+            }
+        } else {
+            match view {
+                View::Stable => "orun-fp-list",
+                View::Market => "orun-fp-hold",
+                View::Mine if actions => "orun-fp-cancel",
+                View::Mine => "orun-fp-receipt",
+            }
         };
-        for key in [expected, "orun-fp-price", "orun-fp-fund", "orun-fp-close"] {
+        let pair = if matched.is_some() {
+            ["orun-fp-your-deposit", "orun-fp-your-payout"]
+        } else {
+            ["orun-fp-fund", "orun-fp-close"]
+        };
+        for key in [expected, "orun-fp-price", pair[0], pair[1]] {
             let label = lang.get_msg(key);
             assert_ne!(label, key);
             let face = ui.fonts.get(font).unwrap();
@@ -197,7 +240,7 @@ fn sheet(source: &std::path::Path, view: View, actions: bool) {
         if actions {
             assert!(matches!(click(462., 61.), Some(Action::Tab(View::Stable))));
             assert!(matches!(click(841., 740.), Some(Action::Review)));
-            if view != View::Stable {
+            if view != View::Stable && matched.is_none() {
                 frame_time.set(time + 500);
                 assert!(click(841., 740.).is_none());
             }

@@ -5,7 +5,7 @@ const node=id=>document.getElementById(id)
 const request=location.hash.slice(1)
 history.replaceState(null,'','/approve')
 const go=node('go'),skip=node('skip')
-let address,challenge,packet
+let address,challenge,packet,channel
 function finish(text){
   go.hidden=skip.hidden=node('request').hidden=true
   node('title').textContent='Wildbound'
@@ -21,7 +21,7 @@ async function post(op,fields){
 }
 if(!/^[A-Za-z0-9_-]{43}$/.test(request))finish('Open a fresh approval request from the game.')
 skip.onclick=async()=>{
-  if(challenge && /^(List|Reserve|Cancel listing for) Dewgullet /.test(challenge.split('\n')[2])){
+  if(channel || (challenge && /^(List|Reserve|Cancel listing for) Dewgullet /.test(challenge.split('\n')[2]))){
     go.disabled=skip.disabled=true
     try {await post('portdecline',{})}
     catch {finish('Check My orders in Wildbound for the latest status.');return}
@@ -38,10 +38,11 @@ go.onclick=async()=>{
       const result=await post('review',{})
       challenge=result.challenge
       packet=result.packet
+      channel=result.channel
       const lines=challenge.split('\n')
       const heading=lines[2]?.match(/^(.+ Dewgullet) ([0-9a-f-]{36})$/)
       node('title').textContent=heading?.[1]??'Review with JoyID'
-      const amounts=lines.filter(line=>/^(Freeport order |Price |Seller |Buyer |Pair capacity |Fee |Funding fee |Listing expires |Hold until |Stamina |Uphill )/.test(line))
+      const amounts=lines.filter(line=>/^(Your role |Both wallet |Freeport order |Price |Seller |Buyer |Pair capacity |State capacity |Fee |Funding fee |Listing expires |Hold until |Stamina |Uphill |Disputed |Cooperative )/.test(line))
       node('summary').textContent=[heading?'Individual '+heading[2]:lines[2],...amounts].join('\n')
       node('terms').textContent=challenge
       node('request').hidden=false
@@ -54,7 +55,7 @@ go.onclick=async()=>{
       const {tx,witnessIndexes}=packet
       const signed=await signRawTransaction(structuredClone(tx),address,{witnessIndexes})
       await post('approve',{witness:signed.witnesses[witnessIndexes[0]]})
-      finish('Test transaction signed. Return to Wildbound to check settlement.')
+      finish('Test transaction signed. Return to Wildbound to check the order.')
     }else{
       const proof=await signChallenge(challenge,address)
       await post('approve',{proof})
