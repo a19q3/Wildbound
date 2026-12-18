@@ -122,6 +122,7 @@ rand_chacha = { workspace = true }
 rayon = { workspace = true }
 ron = { workspace = true }
 serde = { workspace = true, features = ["rc"] }
+serde_json = { workspace = true }
 serde_with = { version = "3", features = ["hashbrown_0_17"] }
 slab = { workspace = true }
 strum = { workspace = true }
@@ -152,7 +153,6 @@ mimalloc = { workspace = true }
 mumble-link = "0.2.0"
 
 [dev-dependencies]
-serde_json = { workspace = true }
 criterion = { workspace = true }
 world = { package = "wildbound-world", path = "../world" }
 rayon = { workspace = true }
