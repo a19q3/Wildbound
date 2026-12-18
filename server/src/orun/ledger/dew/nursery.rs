@@ -8,6 +8,7 @@ use common_net::msg::orun::nursery::{self, Birth, Care, Egg, Family, Young};
 use postgres::Transaction;
 use serde::{Deserialize, Serialize};
 mod inheritance;
+use common_net::msg::orun::mist::{Lane, Site, Task};
 use inheritance::inherit;
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
@@ -26,6 +27,8 @@ pub(super) struct Nest {
     pub(super) grove: common_net::msg::orun::wing::Grove,
     #[serde(default)]
     pub(super) survey: common_net::msg::orun::spring::Survey,
+    #[serde(default)]
+    pub(super) lane: Lane,
     egg: Option<Egg>,
     young: Option<Shift>,
     #[serde(skip)]
@@ -43,6 +46,7 @@ impl Default for Nest {
             pods: 1,
             plot: Default::default(),
             survey: Default::default(),
+            lane: Default::default(),
             shoal: Default::default(),
             grove: Default::default(),
             egg: None,
@@ -126,6 +130,7 @@ impl Carrier {
             pods: n.pods,
             plot: n.plot,
             survey: n.survey,
+            lane: n.lane,
             shoal: n.shoal,
             grove: n.grove,
             night: self.night,
@@ -180,6 +185,7 @@ impl Carrier {
     }
 
     pub(super) fn trip_owner(&self, event: &str) -> Option<Uuid> {
+        if event == "mist_fruit" { return self.nest?.keeper; }
         if matches!(event, "alight" | "flutter") {
             return self.nest?.grove.courier.map(|c| c.keeper);
         }
@@ -277,6 +283,8 @@ impl Carrier {
             || request.epoch != s.epoch
             || match care {
                 Care::Teach | Care::Rest => self.nest?.young?.keeper() != actor,
+                Care::Trail(task) => task.site() == Site::Lamp
+                    && self.nest?.keeper.is_some_and(|owner| owner != actor),
                 // The room host is checked under the writer lock.
                 Care::Repair(_) | Care::Ration(_) | Care::Release { .. } => false,
                 Care::Flower(_) | Care::Terrace(_) | Care::Survey(_) => self.gardener() != Some(actor),
@@ -299,7 +307,7 @@ impl Carrier {
         }
         let mut n = self.nest?;
         let target = match care {
-            Care::Shade | Care::Lash | Care::Bond => n.veilmist,
+            Care::Shade | Care::Lash | Care::Bond | Care::Trail(_) => n.veilmist,
             Care::Teach | Care::Rest => n.young?.birth.id,
             _ => self.individual,
         };
@@ -309,6 +317,13 @@ impl Carrier {
         match care {
             Care::Repair(_) | Care::Ration(_) => return self.dispatch(care, s),
             Care::Survey(find) => n.survey.apply(find, self.night, &mut n.pods)?,
+            Care::Trail(task) => {
+                n.lane.apply(task, n.shaded, n.egg.is_some(), &mut n.pods)?;
+                if task == Task::Weave {
+                    n.shaded = true;
+                    n.mist_revision += 1;
+                }
+            },
             Care::Lash if n.survey.charted && !n.shaded && n.pods > 0 => {
                 n.pods -= 1;
                 n.shaded = true;
@@ -319,6 +334,7 @@ impl Carrier {
                 n.mist_revision += 1;
             },
             Care::Bond if self.night && n.shaded && n.keeper.is_none() && n.pods > 0 => {
+                n.lane.stop();
                 n.keeper = Some(actor);
                 n.pods -= 1;
                 n.mist_revision += 1;
@@ -348,6 +364,7 @@ impl Carrier {
             {
                 // The row lock and both reservations precede publication.
                 self.working = false;
+                n.lane.stop();
                 n.pods -= nursery::MEAL;
                 n.egg = Some(Egg {
                     job: Uuid::new_v4(),
@@ -380,14 +397,14 @@ impl Carrier {
         revision: i64,
         care: Care,
     ) -> Result<()> {
-        if matches!(care, Care::Shade | Care::Lash) {
+        if matches!(care, Care::Shade | Care::Lash | Care::Trail(Task::Weave)) {
             let k = world::orun_nursery::garden_key();
             tx.execute(
                 "INSERT INTO orun_chunks(campaign,x,y,revision) VALUES($1,$2,$3,$4)
                  ON CONFLICT(campaign,x,y) DO UPDATE SET revision=excluded.revision",
                 &[&id, &k.x, &k.y, &revision],
             )?;
-            if care == Care::Lash { return Ok(()); }
+            if care != Care::Shade { return Ok(()); }
             tx.query_one(
                 "UPDATE orun_stock SET quantity=quantity-1 WHERE campaign=$1 AND item='fill'
                 AND quantity>0 RETURNING quantity",
@@ -474,6 +491,7 @@ impl Carrier {
             || n.pods > nursery::PANTRY
             || !n.plot.valid()
             || !n.survey.valid()
+            || !n.lane.valid(n.shaded, n.egg.is_some())
             || !n.shoal.valid()
             || !n.grove.valid()
             || n.keeper.is_some_and(|p| !n.shaded || p.is_nil() || (!hosted && self.owner != Some(p)))

@@ -1200,7 +1200,7 @@ impl Scene {
         self.guides.update(renderer, spring.map(|f| (f.survey, f.night)), scene_data.state.get_time() as f32);
         self.channel_figures.update(renderer, bank.map(|p|p.joint), scene_data.state.get_time() as f32);
         self.family.update(renderer, scene_data.client.dewgullet().and_then(|d| d.family),
-            scene_data.state.get_time() as f32, |p| {
+            scene_data.state.get_time() as f32, Some((entity_pos, viewpoint_ori * Vec3::unit_y())), |p| {
                 p.distance(self.camera.get_focus_pos()) <= 125.
                     && scene_data.state.get_block((p - Vec3::unit_z() * 0.2)
                         .map(|v| v.floor() as i32)).is_some()

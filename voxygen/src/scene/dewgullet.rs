@@ -25,6 +25,7 @@ use vek::*;
 mod builder;
 mod channel;
 mod pollen;
+mod mist;
 mod copperfin;
 mod shellscript;
 pub use shellscript::Shellscript;
@@ -46,6 +47,7 @@ struct Pose {
     sleeping: bool,
     size: f32,
     moving: bool,
+    peek: bool,
 }
 
 pub struct Carrier {
@@ -69,13 +71,25 @@ impl Carrier {
         let asset = DotVox::load_expect(&definition.model);
         let vox = asset.read();
         assert_eq!(vox.0.models.len(), 15);
-        let parts = (0..15)
+        let mut parts = (0..15)
             .map(|i| {
                 let segment = Segment::from_vox_model_index(&vox.0, i, None);
                 if look.palette == 0 { segment }
                 else { segment.map_rgb(|rgb| coat(look.palette, rgb)) }
             })
             .collect::<Vec<_>>();
+        // The night coat can lift one eyelid. Keep the source model and
+        // the common rigs unchanged by using the last free bone at load.
+        if look == Look::resolve(1) {
+            use common::{figure::Cell, vol::ReadVol};
+            let half = |left: bool| Segment::from_fn(Vec3::broadcast(grid), (), |p| {
+                if (p.x < (grid / 2) as i32) == left { *parts[13].get(p).unwrap() }
+                else { Cell::empty() }
+            });
+            let (left, right) = (half(true), half(false));
+            parts[13] = left;
+            parts.push(right);
+        }
         Self::from_segments(renderer, parts, grid, definition.id)
     }
 
@@ -142,6 +156,7 @@ impl Carrier {
                 sleeping: d.sleeping,
                 size: 1.,
                 moving: d.owner.is_none() || d.working,
+                peek: false,
             },
             time,
             ear_cue,
@@ -155,7 +170,7 @@ impl Carrier {
         self.last = None;
         self.pose(r, Pose {
             pos, yaw, action: if work { Pour } else { Home },
-            pouch: if work { 2 } else { 0 }, sleeping: false, size: 1., moving: false,
+            pouch: if work { 2 } else { 0 }, sleeping: false, size: 1., moving: false, peek: false,
         }, 1.85, false);
     }
 
@@ -296,6 +311,9 @@ impl Carrier {
         }
         if sleepy || time.rem_euclid(4.76) < 0.14 {
             bones[13] = head;
+            if !d.peek || time.rem_euclid(4.76) < 0.14 {
+                bones[15] = head;
+            }
         }
         if d.action == Offer {
             bones[14] = head;
@@ -388,6 +406,7 @@ impl Colony {
                 sleeping: false,
                 size: wild::SIZE[index],
                 moving,
+                peek: false,
             };
             let animal = member.get_or_insert_with(|| base.instance(renderer));
             animal.pose(
@@ -486,45 +505,99 @@ fn coat(palette: u8, rgb: Rgb<u8>) -> Rgb<u8> {
 // Cool reflected light from nocturnal ear fans makes the two animals
 // readable under the blind and on the night route.
 pub fn family_lights(f: Family) -> impl Iterator<Item = crate::render::Light> {
-    let mist = (nursery::garden(), 1.64, 1.0);
-    let young = f.child.map(|y| (y.pos, y.yaw, 0.76));
-    let dew = f.shoal.roost.into_iter().enumerate().filter_map(move |(i,seat)| {
-        let r = seat?;
-        if !f.night || (!r.full && r.trip == 0) { return None; }
-        let (p,yaw) = r.pose(i as u8);
-        let point = p + Vec3::new(-yaw.sin()*0.40, yaw.cos()*0.40, 0.79);
-        Some(crate::render::Light::new(point, Rgb::new(0.43, 0.87, 0.99),
-            if r.full {4.5} else {1.4}))
+    let adult = mist::pose(f, 0.);
+    let mist = (
+        adult.pos,
+        adult.yaw,
+        1.0,
+        if f.lane.covered { 3.9 } else { 1.35 },
+    );
+    let lamp = (!f.lane.covered && f.night).then(|| {
+        crate::render::Light::new(
+            mist::lamp() + Vec3::new(0., 0.5, 0.32),
+            Rgb::new(1., 0.68, 0.32),
+            3.8,
+        )
     });
-    std::iter::once(mist).chain(young).filter(move |_| f.night).map(|(p, yaw, size)| {
-        let centre = p + Vec3::new(-yaw.sin(), yaw.cos(), 1.65) * size;
-        crate::render::Light::new(centre, Rgb::new(0.50, 0.86, 1.), 1.35 * size)
-    }).chain(dew)
+    let fruit = (f.lane.ripe && f.night).then(|| {
+        crate::render::Light::new(
+            mist::plant() + Vec3::new(-0.51, 0.18, 1.01),
+            Rgb::new(1., 0.61, 0.26),
+            1.75,
+        )
+    });
+    let young = f.child.map(|y| (y.pos, y.yaw, 0.76, 1.35));
+    let dew = f
+        .shoal
+        .roost
+        .into_iter()
+        .enumerate()
+        .filter_map(move |(i, seat)| {
+            let r = seat?;
+            if !f.night || (!r.full && r.trip == 0) {
+                return None;
+            }
+            let (p, yaw) = r.pose(i as u8);
+            let point = p + Vec3::new(-yaw.sin() * 0.40, yaw.cos() * 0.40, 0.79);
+            Some(crate::render::Light::new(
+                point,
+                Rgb::new(0.43, 0.87, 0.99),
+                if r.full { 4.5 } else { 1.4 },
+            ))
+        });
+    std::iter::once(mist)
+        .chain(young)
+        .filter(move |_| f.night)
+        .map(|(p, yaw, size, strength)| {
+            let centre = p + Vec3::new(-yaw.sin(), yaw.cos(), 1.65) * size;
+            crate::render::Light::new(centre, Rgb::new(0.50, 0.86, 1.), strength * size)
+        })
+        .chain(dew)
+        .chain(lamp)
+        .chain(fruit)
 }
 
 pub fn family_shadows(f: Family) -> impl Iterator<Item = (Vec3<f32>, f32)> {
-    std::iter::once((nursery::garden(), 1.38)).chain(f.child.map(|y| (y.pos, 1.05)))
-        .chain(f.shoal.roost.into_iter().enumerate().filter_map(|(i, r)| Some((r?.pose(i as u8).0, 0.7))))
+    std::iter::once((f.lane.pose().0, 1.38))
+        .chain(f.child.map(|y| (y.pos, 1.05)))
+        .chain(
+            f.shoal
+                .roost
+                .into_iter()
+                .enumerate()
+                .filter_map(|(i, r)| Some((r?.pose(i as u8).0, 0.7))),
+        )
 }
 
 #[derive(Default)]
 pub struct FamilyFigures {
+    signs: mist::Markers,
     slots: [Option<(Look, Carrier)>; 2 + wild::COUNT],
     mask: u8,
 }
 
 impl FamilyFigures {
+    #[cfg(test)]
+    pub(crate) fn reset_motion(&mut self) {
+        for (_, model) in self.slots.iter_mut().flatten() {
+            model.last = None;
+        }
+    }
+
     pub fn update(&mut self, renderer: &mut Renderer, family: Option<Family>, time: f32,
-        visible: impl Fn(Vec3<f32>) -> bool) {
+        observer: Option<(Vec3<f32>, Vec3<f32>)>, visible: impl Fn(Vec3<f32>) -> bool) {
         self.mask = 0;
-        let Some(f) = family else { return };
-        let adult = Pose {
-            pos: nursery::garden(), yaw: 1.64 + 0.25 * (time * 0.72).sin(),
-            action: Home, pouch: 0, sleeping: !f.night, size: 0.96, moving: false,
-        };
+        let Some(f) = family else { self.signs.clear(); return };
+        self.signs.update(renderer, f, time, &visible);
+        let mut adult = mist::pose(f, time);
+        if let Some((at, facing)) = observer {
+            let delta = adult.pos - at;
+            adult.peek = f.night && adult.sleeping && delta.magnitude_squared() < 36.
+                && delta.xy().dot(facing.xy()) < -0.25;
+        }
         let young = f.child.map(|y| (y.birth.look, Pose {
             pos: y.pos, yaw: y.yaw, action: y.action, pouch: y.pouch,
-            sleeping: !f.night, size: 0.76, moving: y.assigned,
+            sleeping: !f.night, size: 0.76, moving: y.assigned, peek: false,
         }));
         let runners = f.shoal.roost.into_iter().enumerate().map(|(i,seat)| {
             let r = seat?;
@@ -537,7 +610,7 @@ impl FamilyFigures {
             };
             Some((Look::resolve(0),Pose {
                 pos, yaw, action, pouch:if r.full {2} else {0}, sleeping:false,
-                size:wild::SIZE[r.origin as usize], moving:matches!(action,Haul|Return),
+                size:wild::SIZE[r.origin as usize], moving:matches!(action,Haul|Return), peek:false,
             }))
         });
         for (i, entry) in [Some((Look::resolve(1), adult)), young].into_iter().chain(runners).enumerate() {
@@ -561,6 +634,6 @@ impl FamilyFigures {
     pub fn visible(&self) -> impl Iterator<Item = &Carrier> {
         self.slots.iter().enumerate().filter_map(|(i, slot)| {
             if self.mask & (1 << i) != 0 { slot.as_ref().map(|(_, c)| c) } else { None }
-        })
+        }).chain(self.signs.visible())
     }
 }

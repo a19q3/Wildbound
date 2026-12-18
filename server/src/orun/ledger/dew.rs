@@ -349,6 +349,8 @@ impl Carrier {
         let crossing = self.nest.as_mut().and_then(|n| n.grove.tick());
         let landed = self.nest.as_mut().is_some_and(|n| n.plot.tick());
         let caught = self.nest.as_mut().is_some_and(|n| n.plot.terrace.tick());
+        let fruit = self.nest.as_mut().is_some_and(|n| n.lane.tick(night));
+        if fruit { self.sequence += 1; }
         let surfaced = self.nest.as_mut().is_some_and(|n| n.survey.tick(night));
         let event = self.garden(s, dt, night, true);
         let relay = self.run_ledge(s, event.is_some());
@@ -360,6 +362,7 @@ impl Carrier {
             .or(landed.then_some("land"))
             .or(caught.then_some("bead"))
             .or(surfaced.then_some("surface"))
+            .or(fruit.then_some("mist_fruit"))
     }
 
     fn dry_rate(&self, night: bool) -> f32 {
@@ -379,6 +382,7 @@ impl Carrier {
 
     fn garden(&mut self, s: &mut Snapshot, dt: f32, night: bool, present: bool) -> Option<&'static str> {
         let dusk = night && !self.night;
+        if !present && !night && let Some(n) = &mut self.nest { n.lane.sunrise(); }
         if dusk { self.condense(); }
         self.night = night;
         // A previously watered save must still have a first delivery.

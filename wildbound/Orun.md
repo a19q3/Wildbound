@@ -128,7 +128,7 @@ The first two runs keep the crossing loaded. The first resolves every carrier ti
 
 The Spring Cut silt ridge loads from the room joint. Builds `2d40154dbd` through `29fc6958cf` included the ridge overlay code in the terrain digest. Protocol 25 clients and servers on current main read both version 6 save identifiers, including pending actions. A restored room keeps its recorded identifier for existing voyages. Peers still compare the exact advertised package and protocol on login.
 
-Room protocol 33 retains the verification plan introduced in version 13. The server sends it on entry and after ledger recovery. For the version 6 map it covers 59 sets of cells in 19 chunks and takes 9,082 bytes before transport compression. Each settlement snapshot selects the expected SHA-256 digest for each set. These chunks use lossless terrain encoding so the client can check paint as well as collision. All changes still arrive through native block or chunk messages.
+Room protocol 34 retains the verification plan introduced in version 13. The server sends it on entry and after ledger recovery. For the version 6 map it covers 59 sets of cells in 19 chunks and takes 9,082 bytes before transport compression. Each settlement snapshot selects the expected SHA-256 digest for each set. These chunks use lossless terrain encoding so the client can check paint as well as collision. All changes still arrive through native block or chunk messages.
 
 A free edit adds a separate record for a four-cell-high band of its chunk. The latest material at each changed coordinate, including empty air, is checked against the native terrain. The room restores these cells after generation and terrain persistence, and advances visible revisions after loaded collision agrees. The campaign ledger stores signed soil and timber changes with each operation. Opening an older version 6 save starts with zero soil and no free edits.
 
@@ -398,6 +398,23 @@ ORUN_SPRING_DIR="$PWD/target/orun-evidence/orun/spring" \
   cargo test --locked -p wildbound-server --lib -- orun::crossing::home::spring:: --ignored
 ./wildbound/play spring
 ```
+
+## The missing shift
+
+The tracks lead to an extra source of food for the [night nursery](#night-nursery). Start from the nursery tiles at A or go straight to either trail with your chalk put away. Follow page 001 in the field notebook after the first rubbing. Everyone in the home shares the two observations. Your own notes record the work you did.
+
+| Stop | What to try |
+| --- | --- |
+| C · Reed Pool, east 258, south 326 | Use **Interact** on the broad golden prints four metres north of the jug pool. |
+| E · Mist Saddle, east 306, south 152 | Trace the narrow toes with dew between them. Both prints remain visible by day. Visit in either order or send a friend to the other stop. |
+| F · Night Garden, east 201, south 130 | Stand by the east lamp. Use **Interact** to weave the blind and shade the last stretch. This uses the two observations and costs no soil or pods. An existing blind works too. |
+| F · Trough | Keep the lamp covered for ten active night seconds. Watch the carrier drink, return with a full pouch and water the mint. Use **Interact** at the lamp to pick one pod. |
+
+A full pantry holds six pods. The ripe pod waits on the stem through sunrise, a restart or a transfer. Spend a pod before picking if the pantry is full. **Sneak + Interact** at the post raises the lamp and interrupts an unfinished trip. Closing it again restarts the walk. A finished round cannot pay twice in the same night. Dawn clears unfinished progress. An empty home cannot start another round.
+
+Before bonding, any resident can tend the lamp. The shy animal folds its fins under the light and peeks when you turn away at night. The day keeper can still feed it at the original post two metres west. Bonding stops the trip and reserves the lamp for its keeper. With the starter pod and two nights of mint you can feed the Veilmist parent once and pay the two-pod nursery meal without harvesting the beds at A. Close the lamp again after bonding. Pairing rests the parents until the egg hatches. A transfer stops work at both ends. The receiving home still needs its own blind. This garden uses spring water, so the jug, cistern and distant herb rows stay independent.
+
+Run `./wildbound/play mist` on X11 with Vulkan and `ORUN_TEST_DATABASE` set to a disposable `wildbound_test…` database. The two-client test splits the rubbings. The ledger run closes the room with a full pouch and resumes before watering. A separate transfer test checks that picking a pod in the old home cannot claim one in the new home. Open `target/orun-evidence/orun/mist/index.html` to compare the lamp, shade and night round. Later runs can reuse the recorded `lane.ron` without a database. Rebuild the five voxel assets with `python3 -B wildbound/foundry/mist.py`.
 
 ## Night nursery
 

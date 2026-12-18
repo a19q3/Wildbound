@@ -7,6 +7,7 @@ pub mod pollen;
 pub mod pump;
 pub mod species;
 pub mod spring;
+pub mod mist;
 pub mod terrace;
 pub mod wild;
 pub mod wing;

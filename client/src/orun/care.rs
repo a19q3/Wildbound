@@ -426,6 +426,8 @@ impl Client {
             card.action.map(Care::Wild)
         } else if let Some(card) = &wing {
             card.action.map(Care::Wing)
+        } else if let Some(card) = self.mist_card() {
+            card.action.map(Care::Trail)
         } else if let Some(card) = self.spring_card() {
             card.action.map(Care::Survey)
         } else if let Some(card) = self.terrace_card() {
@@ -439,7 +441,7 @@ impl Client {
             && match self.orun_feedback() {
                 None | Some(Feedback::Result(_)) => true,
                 // A call made too early can be retried as soon as the keeper settles.
-                Some(Feedback::Declined) => matches!(care, Care::Flower(_) | Care::Terrace(_) | Care::Survey(_) | Care::Lash | Care::Wild(_) | Care::Wing(_)),
+                Some(Feedback::Declined) => matches!(care, Care::Flower(_) | Care::Terrace(_) | Care::Survey(_) | Care::Trail(_) | Care::Lash | Care::Wild(_) | Care::Wing(_)),
                 _ => false,
             }
             && let Some(dew) = self.dewgullet()
@@ -455,7 +457,7 @@ impl Client {
                     let Some(card) = wild else { return true };
                     card.individual
                 },
-                Care::Shade | Care::Lash | Care::Bond => family.veilmist,
+                Care::Shade | Care::Lash | Care::Bond | Care::Trail(_) => family.veilmist,
                 Care::Teach | Care::Rest => family.child.unwrap().birth.id,
                 _ => dew.individual,
             };
@@ -482,6 +484,27 @@ impl Client {
 mod tests {
     use super::*;
 
+    #[test]
+    fn lamp_controls_keep_the_garden_and_the_claim_separate() {
+        use common_net::msg::orun::mist::{Site::*, Task::*};
+        let mut f = garden_fixture().0.family.unwrap();
+        let visit = |f, spot, keeper, sneak| super::super::MistCard::preview(f, spot, keeper, true, sneak).action;
+        assert_eq!(visit(f, Pool, false, false), Some(Print));
+        assert_eq!(visit(f, Lamp, true, false), None);
+        f.lane.pool = true;
+        f.lane.saddle = true;
+        assert_eq!(visit(f, Lamp, true, false), Some(Weave));
+        f.shaded = true;
+        assert_eq!(visit(f, Lamp, true, false), Some(Screen));
+        f.lane.covered = true;
+        f.lane.ripe = true;
+        assert_eq!(visit(f, Lamp, false, false), None);
+        assert_eq!(visit(f, Lamp, true, false), Some(Pick));
+        assert_eq!(visit(f, Lamp, true, true), Some(Light));
+        f.pods = nursery::PANTRY;
+        assert_eq!(visit(f, Lamp, true, false), None);
+    }
+
     fn garden_fixture() -> (Dew, Snapshot) {
         let owner = Uuid::new_v4();
         let f = Family {
@@ -489,6 +512,7 @@ mod tests {
             survey: Default::default(),
             shoal: Default::default(),
             grove: Default::default(),
+            lane: Default::default(),
             veilmist: Uuid::new_v4(),
             keeper: None,
             shaded: false,

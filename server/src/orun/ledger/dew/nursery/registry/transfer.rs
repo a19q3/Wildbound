@@ -36,6 +36,7 @@ impl Carrier {
                 std::mem::take(&mut self.pouch)
             },
             Portable::Mist => {
+                n.lane.stop();
                 n.keeper = None;
                 n.veilmist = Uuid::new_v4();
                 n.mist_revision = 0;
@@ -96,6 +97,7 @@ impl Carrier {
                 self.cleared = s.felled;
             },
             Portable::Mist if n.shaded && n.keeper.is_none() => {
+                n.lane.stop();
                 n.keeper = Some(claim.keeper);
                 n.veilmist = claim.asset;
                 n.mist_revision += 1;

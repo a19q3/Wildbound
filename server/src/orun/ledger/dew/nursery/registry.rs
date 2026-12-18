@@ -75,7 +75,7 @@ impl Carrier {
                 out.push(Claim {
                     asset: n.veilmist,
                     keeper,
-                    purpose: parent,
+                    purpose: if n.lane.covered { "work" } else { parent },
                     body: Portable::Mist,
                 });
                 if let Some(egg) = n.egg {

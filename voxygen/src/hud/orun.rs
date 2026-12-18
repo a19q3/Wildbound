@@ -550,6 +550,98 @@ pub(super) fn voyage_card(
     }
 }
 
+pub(super) fn mist_card(
+    ui: &mut UiCell<'_>,
+    ids: &super::Ids,
+    fonts: &super::Fonts,
+    lang: &i18n::Localization,
+    card: client::orun::MistCard,
+    feedback: Option<Feedback>,
+    key: impl Fn(super::GameInput) -> String,
+) {
+    use common_net::msg::orun::mist::{FINISH, Site};
+    let f = card.family;
+    let l = f.lane;
+    let paper = ids.orchard_paper;
+    let ink = Color::Rgba(0.11, 0.20, 0.22, 1.);
+    let sea = Color::Rgba(0.04, 0.38, 0.35, 1.);
+    let rust = Color::Rgba(0.62, 0.24, 0.10, 1.);
+    Rectangle::fill([456., 161.])
+        .rgba(0.96, 0.92, 0.81, 0.98)
+        .mid_top_with_margin_on(ui.window, 24.)
+        .set(paper, ui);
+    let Some(rect) = ui.rect_of(paper) else {
+        return;
+    };
+    let [x, y] = rect.xy();
+    let mut pads = Shapes::new();
+    let mut toes = Shapes::new();
+    for (i, seen) in [l.pool, l.saddle].into_iter().enumerate() {
+        let at = [x - 187. + i as f64 * 32., y + 56.];
+        let stamp = if seen { &mut pads } else { &mut toes };
+        disc(stamp, at, 6.);
+        for a in [0.84, 1.57, 2.30] {
+            disc(stamp, offset(at, 10., a), 2.8);
+        }
+    }
+    for (id, c, marks) in [
+        (ids.pump_face, sea, pads),
+        (ids.pump_rim, Color::Rgba(0.72, 0.66, 0.53, 1.), toes),
+    ] {
+        if !marks.is_empty() {
+            Triangles::single_color(c, marks)
+                .with_bounding_rect(rect)
+                .graphics_for(paper)
+                .set(id, ui);
+        }
+    }
+    let title = match card.site {
+        Site::Pool => "orun-mist-c",
+        Site::Saddle => "orun-mist-e",
+        Site::Lamp => "orun-mist-f",
+    };
+    let args = i18n::fluent_args! {
+        "key" => key(super::GameInput::Interact), "sneak" => key(super::GameInput::Sneak),
+        "pods" => i32::from(f.pods), "seconds" => i32::from(FINISH.saturating_sub(l.leg).div_ceil(30)),
+    };
+    let prompt = match feedback {
+        Some(status) if !matches!(status, Feedback::Declined | Feedback::Result(_)) => {
+            label(status)
+        },
+        _ => card.hint,
+    };
+    let state = if l.ripe {
+        "orun-mist-crop"
+    } else if l.running(f.night) {
+        "orun-mist-trip"
+    } else if f.night {
+        "orun-mist-night"
+    } else {
+        "orun-mist-day"
+    };
+    for (id, k, top, size, c) in [
+        (ids.orchard_stock, title, 13., 17, ink),
+        (ids.orchard_route, state, 49., 14, ink),
+        (
+            ids.orchard_prompt,
+            prompt,
+            82.,
+            15,
+            if card.action.is_some() { sea } else { rust },
+        ),
+        (ids.orchard_feedback, card.lead, 121., 14, ink),
+    ] {
+        let text = lang.get_msg_ctx(k, &args);
+        Text::new(&text)
+            .font_id(fonts.cyri.conrod_id)
+            .font_size(fonts.cyri.scale(size))
+            .color(c)
+            .mid_top_with_margin_on(paper, top)
+            .graphics_for(paper)
+            .set(id, ui);
+    }
+}
+
 pub(super) fn survey_card(
     ui: &mut UiCell<'_>, ids: &super::Ids, fonts: &super::Fonts, i18n: &i18n::Localization,
     card: client::orun::SpringCard, feedback: Option<Feedback>, key: impl Fn(super::GameInput) -> String,
@@ -833,7 +925,8 @@ pub(super) fn nest_card(
     };
     let text = |name| i18n.get_msg_ctx(name, &args).to_string();
     let title = text(if card.garden { "orun-nest-garden" } else { "orun-nest-title" });
-    let line = text(if card.garden { "orun-nest-habitat" }
+    let line = text(if card.garden && f.lane.matched() && f.egg.is_none() { "orun-mist-garden" }
+        else if card.garden { "orun-nest-habitat" }
         else if f.egg.is_some() { "orun-nest-timer" }
         else if f.child.is_some() { "orun-nest-genome" }
         else { "orun-nest-forecast" });
@@ -845,8 +938,16 @@ pub(super) fn nest_card(
         _ => card.hint,
     });
     let notes = text(if card.harvest { "orun-nest-reap" }
+        else if f.lane.ripe && f.pods < PANTRY { "orun-mist-ready" }
+        else if !card.garden && f.lane.covered && f.pods < MEAL { "orun-mist-next" }
+        else if !card.garden && f.keeper.is_none() && !f.lane.covered && f.lane.matched() { "orun-mist-garden" }
+        else if !f.lane.matched() && (f.lane.pool || f.lane.saddle) {
+            if f.lane.pool { "orun-mist-pass" } else { "orun-mist-reed" }
+        }
+        else if !card.garden && f.keeper.is_none() && !f.shaded { "orun-mist-trail" }
         else if card.garden && !f.shaded && f.survey.charted && f.pods > 0 { "orun-spring-option" }
         else if card.garden && !f.shaded && !f.survey.charted { "orun-spring-begin" }
+        else if card.garden && !f.lane.matched() { "orun-mist-trail" }
         else if card.garden { "orun-nest-map" }
         else if f.pods >= PANTRY - 2 && f.plot.terrace.holes == 0 { "orun-terrace-find" }
         else if f.pods >= PANTRY - 2 { "orun-nest-full" }

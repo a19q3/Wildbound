@@ -32,6 +32,7 @@ pub enum Care {
     Wild(super::wild::Call),
     Wing(super::wing::Task),
     Release { stored: u8, watered: i16 },
+    Trail(super::mist::Task),
 }
 
 impl Care {
@@ -61,6 +62,7 @@ impl Care {
             Self::Terrace(job) => job.spot().feet(),
             Self::Flower(task) => task.flower().root(),
             Self::Survey(find) => find.point(),
+            Self::Trail(t) => t.site().feet(),
             Self::Shade | Self::Lash | Self::Bond => garden(),
             Self::Repair(_) | Self::Ration(_) | Self::Release { .. } => super::dew::tap(),
             _ => bench(),
@@ -88,7 +90,9 @@ impl Care {
             },
             Self::Terrace(_) => Decision::Tended,
             Self::Flower(_) => Decision::Pollination,
-            Self::Survey(_) => Decision::Surveyed,
+            Self::Trail(super::mist::Task::Pick) => Decision::Harvested,
+            Self::Trail(super::mist::Task::Weave) => Decision::Shaded,
+            Self::Survey(_) | Self::Trail(_) => Decision::Surveyed,
             Self::Shade | Self::Lash => Decision::Shaded,
             Self::Bond => Decision::Veilmist,
             Self::Harvest => Decision::Harvested,
@@ -108,6 +112,7 @@ impl Care {
             Self::Terrace(job) => job.event(),
             Self::Flower(task) => task.event(),
             Self::Survey(find) => find.event(),
+            Self::Trail(t) => t.event(),
             Self::Lash => "lash",
             Self::Shade => "shade",
             Self::Bond => "mist",
@@ -200,6 +205,8 @@ pub struct Family {
     pub shoal: super::wild::Shoal,
     #[serde(default)]
     pub grove: super::wing::Grove,
+    #[serde(default)]
+    pub lane: super::mist::Lane,
     pub night: bool,
     pub egg: Option<Egg>,
     pub seconds: u16,
@@ -224,6 +231,7 @@ impl Family {
             && self.survey.valid()
             && self.shoal.valid()
             && self.grove.valid()
+            && self.lane.valid(self.shaded, self.egg.is_some())
             && self
                 .keeper
                 .is_none_or(|id| !id.is_nil() && self.shaded)

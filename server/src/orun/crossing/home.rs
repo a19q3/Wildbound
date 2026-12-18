@@ -4,6 +4,7 @@ mod stable;
 mod jobs;
 mod pollen;
 mod spring;
+mod mist;
 mod wild;
 mod wing;
 mod voyage;

@@ -8,6 +8,8 @@ mod crew;
 mod tank;
 mod voyage;
 mod spring;
+mod mist;
+pub use mist::MistCard;
 mod wing;
 pub use wing::WingCard;
 mod wild;

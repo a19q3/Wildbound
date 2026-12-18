@@ -277,6 +277,92 @@ fn photograph_work() {
 }
 
 #[test]
+#[ignore = "requires Vulkan and the missing shift ledger run"]
+fn photograph_mist() {
+    use common_net::msg::orun::{mist::Site, nursery::garden, spring::bank};
+    let output = std::env::var_os("ORUN_MIST_DIR").unwrap();
+    let dir = Path::new(&output);
+    let lane: Vec<Dew> = ron::from_str(&fs::read_to_string(dir.join("lane.ron")).unwrap()).unwrap();
+    assert_eq!(lane.len(), 6);
+    assert!(
+        lane.iter()
+            .all(|d| d.family.is_some_and(|f| f.valid_for(d)))
+    );
+    assert!(lane[5].family.unwrap().lane.ripe);
+    let mut views = Vec::new();
+    let mut frames = Vec::new();
+    let bed = garden() + Vec3::unit_z() * 0.62;
+    let lamp = garden() + Vec3::new(1.82, -1., 1.45);
+    for (name, i, look, eye) in [
+        (
+            "01-pool",
+            0,
+            Site::Pool.feet(),
+            Vec3::new(-0.51, -1.43, 1.67),
+        ),
+        (
+            "02-saddle",
+            0,
+            Site::Saddle.feet(),
+            Vec3::new(1.07, -1.28, 1.42),
+        ),
+        ("03-light", 0, lamp, Vec3::new(1.91, 0.68, 0.5)),
+        ("03-screen", 1, lamp, Vec3::new(1.91, 0.68, 0.5)),
+        (
+            "03-shade",
+            1,
+            garden() + Vec3::new(-0.44, -1.65, 2.45),
+            Vec3::new(-3.64, -3.41, 2.85),
+        ),
+        (
+            "04-drink",
+            2,
+            bank() + Vec3::unit_z() * 0.43,
+            Vec3::new(-1.28, -1.84, 0.97),
+        ),
+        (
+            "05-haul",
+            3,
+            lane[3].family.unwrap().lane.pose().0 + Vec3::unit_z() * 0.61,
+            Vec3::new(-1.37, 1.53, 0.77),
+        ),
+        (
+            "06-pour",
+            4,
+            bed + Vec3::new(-0.07, 0.63, -0.09),
+            Vec3::new(-1.99, 0.85, 0.86),
+        ),
+        (
+            "07-fruit",
+            5,
+            bed + Vec3::new(-0.08, 1.13, -0.11),
+            Vec3::new(-1.45, 0.76, 0.54),
+        ),
+    ] {
+        let focus = look.floor();
+        let center = look - focus;
+        views.push((name, 0, false, center + eye, center, None));
+        frames.push(StudyFrame {
+            edits: vec![],
+            animal: lane[i],
+            focus,
+            ground: Overlay::default(),
+            hour: if i < 2 { 11. } else { 5.8 } * 3600.,
+        });
+    }
+    study(
+        dir,
+        world::orun_nursery::garden_key(),
+        garden(),
+        &views,
+        Subjects {
+            animals: &frames,
+            ..Default::default()
+        },
+    );
+}
+
+#[test]
 #[ignore = "requires Vulkan and a completed PostgreSQL incubation"]
 fn photograph_nursery() {
     use common_net::msg::orun::nursery::garden;
@@ -647,7 +733,12 @@ fn study(
         let mut shadows=usize::from(animal.is_some());
         let mut lights = 0;
         let relatives = frame.and_then(|f| f.animal.family);
-        family.update(r, relatives, pose_time, |p| p.distance(focus) < 65.);
+        // A contact sheet reuses the same timestamp for unrelated poses.
+        // Start each still at its recorded yaw and keep motion across film frames.
+        if !name.starts_with("frame-") {
+            family.reset_motion();
+        }
+        family.update(r, relatives, pose_time, None, |p| p.distance(focus) < 65.);
         if let Some(f) = relatives {
             let glow = crate::scene::dewgullet::family_lights(f).collect::<Vec<_>>();
             lights = glow.len();

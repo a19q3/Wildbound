@@ -682,6 +682,15 @@ impl Room {
             use common_net::msg::orun::wild::Gesture;
             let present = call.gesture == Gesture::Send || r.pump.wild(call.slot).is_some();
             (present && call.near(pos), call.target() + Vec3::unit_z() * 0.48)
+        } else if let Some(Care::Trail(task)) = request.care {
+            use common_net::msg::orun::mist::{Site, Task};
+            let site = task.site();
+            let loaded = site.supported(|p| {
+                if !terrain.contains_key_real(p.xy().wpos_to_cpos()) { return None; }
+                terrain.get(p).ok().copied()
+            });
+            (Site::at(pos) == Some(site) && (loaded || task == Task::Light),
+                site.feet() + Vec3::unit_z() * 0.7)
         } else if let Some(Care::Survey(find)) = request.care {
             (find.near(pos) && find.supported(|p| terrain.get(p).ok().copied()),
                 find.point() + Vec3::unit_z() * 0.6)
@@ -695,7 +704,7 @@ impl Room {
         } else {
             (dew.can_handle(actor) && dew.nearby(pos), dew.pos + Vec3::unit_z() * 0.8)
         };
-        let blocked = matches!(request.care, Some(Care::Shade | Care::Lash))
+        let blocked = matches!(request.care, Some(Care::Shade | Care::Lash | Care::Trail(common_net::msg::orun::mist::Task::Weave)))
             && world::orun_nursery::blind().any(|(p, _)|
                 keepers.iter().any(|feet| common::orun::work::occupied(p, *feet)));
         let eligible = !blocked

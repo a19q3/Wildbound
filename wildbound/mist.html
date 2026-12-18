@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>The missing shift · Orun field notebook</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0 auto;padding:clamp(18px,4vw,60px);max-width:1220px;background:#f6f0df;color:#173936;font:17px/1.5 system-ui,sans-serif}
+header,footer{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;padding:12px 0;border-block:1px solid #9ca994}
+header,b,footer{font:600 13px/1.6 ui-monospace,monospace;letter-spacing:.07em;text-transform:uppercase}
+b{color:#913c23;display:block;margin-bottom:6px}
+h1{font:normal clamp(42px,7vw,82px)/1.05 Georgia,serif;letter-spacing:-.04em;margin:36px 0 8px}
+p{max-width:64ch;margin:0 0 26px}
+section{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:32px 24px;margin:32px 0}
+figure{margin:0}
+img{display:block;width:100%;height:auto;aspect-ratio:4/3}
+figcaption{padding-top:12px}
+label{cursor:pointer;color:#12665e;font-weight:600;display:inline-flex;align-items:center;gap:.5rem}
+input{accent-color:#12665e;width:1.2rem;height:1.2rem}
+#screen,.shaded{display:none}
+figure:has(:checked) #screen,figure:has(:checked) .shaded{display:block}
+figure:has(:checked) #open,figure:has(:checked) .lit{display:none}
+@media(max-width:660px){section{grid-template-columns:1fr}}
+</style>
+<header><span>Wildbound &nbsp; / &nbsp; Orun</span><span>001 &nbsp; · &nbsp; Veilmist Dewgullet</span></header>
+<main>
+<h1>The missing shift</h1>
+<p>Someone has been watering the mint. The day carrier is asleep. Follow two sets of tracks to the lamp at the Night Garden.</p>
+<section aria-label="The tracks and the lamp">
+<figure><img src="01-pool.png" alt="Broad yellow prints on the dry trail"><figcaption><b>C · Reed Pool &nbsp; 258 / 326</b>Use Interact on the dusty prints. Notice the broad webs.</figcaption></figure>
+<figure><img src="02-saddle.png" alt="Long blue toes with beads of dew"><figcaption><b>E · Mist Saddle &nbsp; 306 / 152</b>Trace the narrow toes. A teammate can take this rubbing first.</figcaption></figure>
+<figure><img id="open" src="03-light.png" alt="Brass post lantern with the shade raised"><img id="screen" src="03-screen.png" alt="Blue reed sleeve over the lamp"><figcaption><b>F · East post &nbsp; 201 / 130</b>
+<label><input type="checkbox">Cover the lamp</label>
+<div class="lit">The light reaches the trough. The shy carrier folds its fins.</div>
+<div class="shaded">The reed sleeve cuts the glare. At dusk the carrier can make its round.</div></figcaption></figure>
+<figure><img src="03-shade.png" alt="Reed mat extending from the blind towards the bank"><figcaption><b>F · Shaded lane</b>Use Interact at the post to fit the shade. Sneak and interact to open the lamp and interrupt the trip.</figcaption></figure>
+</section>
+<header><span>One night round</span><span>Spring to trough &nbsp; / &nbsp; 10 seconds</span></header>
+<section aria-label="The night round">
+<figure><img src="04-drink.png" alt="Veilmist drinking at the water's edge"><figcaption><b>03.6 s &nbsp; / &nbsp; Spring</b>The carrier dips its bill and fills its pouch.</figcaption></figure>
+<figure><img src="05-haul.png" alt="The full blue pouch below the bill"><figcaption><b>05.7 s &nbsp; / &nbsp; Return</b>This frame was saved before the room restarted.</figcaption></figure>
+<figure><img src="06-pour.png" alt="The carrier watering a plant in a copper trough"><figcaption><b>09.2 s &nbsp; / &nbsp; Mint</b>After recovery, the same carrier finishes the trip. The herb beds at A keep their water.</figcaption></figure>
+<figure><img src="07-fruit.png" alt="One ripe red and amber pod on the mint"><figcaption><b>10.0 s &nbsp; / &nbsp; Harvest</b>Pick the pod at the lamp. A full pantry leaves it on the plant, even after sunrise.</figcaption></figure>
+</section>
+</main>
+<footer><span>Voxygen &nbsp; / &nbsp; Render study</span><span>Recorded room states &nbsp; · &nbsp; Fixed cameras</span></footer>
+</html>

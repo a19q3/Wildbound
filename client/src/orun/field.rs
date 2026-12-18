@@ -77,6 +77,10 @@ impl Page {
 pub enum Sign {
     Whistle,
     Recoil,
+    Webbing,
+    Condensation,
+    Shutter,
+    Nightpod,
     Friend,
     Relay,
     Order,
@@ -104,7 +108,7 @@ impl Sign {
     pub fn page(self) -> Page {
         use Sign::*;
         match self {
-            Whistle | Recoil | Friend | Relay => Dewgullet,
+            Whistle | Recoil | Friend | Relay | Webbing | Condensation | Shutter | Nightpod => Dewgullet,
             Order => Wedgeknuckle,
             Call | Fold | Open | Honey | Marsh | Cross => Pleatwing,
             Hole | Plant => Thimbleroot,
@@ -147,6 +151,16 @@ impl Sign {
             return None;
         }
         let sign = match care {
+            Care::Trail(task) => {
+                use common_net::msg::orun::mist::Task::*;
+                match task {
+                    Print => Self::Webbing,
+                    Dew => Self::Condensation,
+                    Weave | Screen => return Some((Self::Shutter, individual)),
+                    Pick => return Some((Self::Nightpod, individual)),
+                    Light => return None,
+                }
+            },
             Care::Wild(c) => {
                 return Some((
                     match c.gesture {
@@ -306,6 +320,13 @@ impl Client {
         }
         let f = self.dewgullet()?.family?;
         let target = match page {
+            Dewgullet if f.lane.pool != f.lane.saddle => {
+                use common_net::msg::orun::mist::Site;
+                if f.lane.pool { Site::Saddle.feet() } else { Site::Pool.feet() }
+            },
+            Dewgullet if f.lane.matched() && (f.lane.ripe || !f.lane.spent && f.egg.is_none()) => {
+                common_net::msg::orun::mist::Site::Lamp.feet()
+            },
             Dewgullet => pump::doorway(),
             Wedgeknuckle => self.orun?.yard.map_or_else(
                 || orun::feet(Vec3::new(122, 384, 24)),
