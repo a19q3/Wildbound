@@ -220,6 +220,11 @@ for row in map(json.loads,sys.stdin):
     if row["reason"]=="compiler-message" and row["message"]["level"]=="error": print(row["message"]["rendered"],file=sys.stderr)')
     export PAIR_SERVER
     exec node signin/spore/exercise.js ;;
+ spore-growth)
+    exec ./wildbound/spore/run --growth ;;
+ spore-growth-recover)
+    shift
+    exec ./wildbound/spore/run --growth-recover "$@" ;;
  spore-chain)
     exec ./wildbound/spore/run --devnet ;;
  spore)
@@ -325,5 +330,5 @@ RON
       printf '(graphics: (terrain_view_distance: 5, entity_view_distance: 5))\n' >"$cfg"
     fi
     exec "$bin/wildbound" --server 127.0.0.1:24114 ;;
- *) echo 'Usage: wildbound/play {build|probe|walk|relief|inlet|family|gallery|plate|dew|nursery|ecology|colony|spore|spore-chain|spore-registry|spore-film|spore-recover|station|orders|station-orders|habitat [seed]|watershed [seed]|startup|crossing|work|chalk|recovery|jobs|voyage|delta|away|replay|routes|tank|wash|crew|account|home|solo|server|serve-home|settle-home|host|visitor}' >&2; exit 2 ;;
+ *) echo 'Usage: wildbound/play {build|probe|walk|relief|inlet|family|gallery|plate|dew|nursery|ecology|colony|spore|spore-chain|spore-growth|spore-growth-recover|spore-registry|spore-film|spore-recover|station|orders|station-orders|habitat [seed]|watershed [seed]|startup|crossing|work|chalk|recovery|jobs|voyage|delta|away|replay|routes|tank|wash|crew|account|home|solo|server|serve-home|settle-home|host|visitor}' >&2; exit 2 ;;
 esac

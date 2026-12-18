@@ -164,6 +164,8 @@ For direct binary launches, export `WILDBOUND_SIGNIN_ORIGIN=https://wildbound.ut
 
 Run [`./wildbound/play spore`](wildbound/spore/README.md) for two offline Spore v3 and RNA handovers. A Dewgullet keeps uphill irrigation and a Keeper character keeps bridge building. The replay checks both signatures and derives the paired exit without submitting a transaction. Run [`./wildbound/play spore-chain`](wildbound/spore/README.md#ckb-development-chain) for real minting, custody, progression, dispute recovery and one atomic wallet sale on a disposable CKB network. Use [`./wildbound/play spore-registry`](wildbound/spore/README.md#two-home-registry-exercise) to start with an Orun hatch and test both keepers in their own homes.
 
+Run [`./wildbound/play spore-growth`](wildbound/spore/README.md#paid-growth-channel) to settle a paid handover and a learned skill in one Morph channel on an isolated development chain. Either participant can recover the signed history offline. The settled skill can also be reconstructed from the funding record and settlement witnesses.
+
 For the isolated [field station development channel](wildbound/station/README.md), use `./wildbound/play station`. This runs two local Morph Hubs, a wallet simulation, participant signers and a fresh CKB devnet. It compares local invoice records with recoverable channel updates and actual exit payouts. It grants no paid jobs and requires no gameplay save. The separate `./wildbound/play orders` and `./wildbound/play station-orders` exercises use a disposable PostgreSQL schema for reservation races and native births.
 
 ### Orun solo

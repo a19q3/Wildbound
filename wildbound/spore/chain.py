@@ -44,7 +44,7 @@ def script(code, arg, mode="type"):
 
 def script_hash(s):
     arg = raw(s["args"])
-    mode = {"type": 1, "data1": 2}[s["hash_type"]]
+    mode = {"type": 1, "data1": 2, "data2": 4}[s["hash_type"]]
     return hx(ckb(struct.pack("<4I", len(arg) + 53, 16, 48, 49) + raw(s["code_hash"])
                   + struct.pack("<BI", mode, len(arg)) + arg))
 
@@ -209,7 +209,8 @@ class Chain(Network):
         check(data["status"] == "live", "spent or missing input")
         return data["cell"]["output"], data["cell"]["data"]["content"]
 
-    def submit(self, label, inputs, outputs, deps=(), witness="0x", since=0, reject=None):
+    def submit(self, label, inputs, outputs, deps=(), witness="0x", since=0, reject=None,
+               *, extra=None, prefix=()):
         coins = [self.cell(p)[0] for p in inputs]
         groups = [[i for i, c in enumerate(coins) if c["lock"] == w] for w in WALLET]
         change = sum(map(capacity, coins)) - sum(capacity(o) for o, _ in outputs) - FEE
@@ -224,6 +225,11 @@ class Chain(Network):
             "cell_deps": [self.secp] + [dict(out_point=p, dep_type="code") for p in deps],
             "witnesses": [witness] + ["0x"] * (len(inputs) - 1),
         }
+        tx["cell_deps"][:0] = [dict(out_point=p, dep_type="code") for p in prefix]
+        for i, value in (extra or {}).items():
+            while len(tx["witnesses"]) <= i:
+                tx["witnesses"].append("0x")
+            tx["witnesses"][i] = value
         signed = helper("sign", tx=tx, groups=groups)
         tx["witnesses"] = signed["witnesses"]
         try:
@@ -313,7 +319,7 @@ class Chain(Network):
                                 "old_height": r["height"], "new_height": replacement["height"],
                                 "witnesses_reused": True})
 
-    def deploy(self):
+    def deploy_native(self):
         block = self.rpc("get_block_by_number", "0x0")
         awards, group = block["transactions"][:2]
         self.secp = dict(out_point=point(group["hash"], 0), dep_type="dep_group")
@@ -340,6 +346,10 @@ class Chain(Network):
         self.spore, _, self.mutant = [script_hash(c["type"]) for c, _ in native]
         self.deps = self.submit("native_spore_v3", [self.coin], native)
         self.deps.pop(1)
+        return native, code
+
+    def deploy(self):
+        native, code = self.deploy_native()
         directory = Path(os.environ["PAIR_CONTRACTS"])
         contracts = [code(directory / ("morph-" + name))
                      for name in ("rna-state-type", "spore-state-lock", "spore-vault-lock")]

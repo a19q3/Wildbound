@@ -5,11 +5,14 @@ cd "$(dirname "$0")/../.."
 game=$PWD
 source_repo=$(realpath "${MORPH_DIR:-$game/../Morph}")
 export PAIR_REV=b1a1fe9e815a2ced25f59288d2854d793d602d7b
+if [[ ${1:-} == --growth || ${1:-} == --growth-recover ]]; then
+    export PAIR_REV=e8dbea1a28e17f36ef13a5887d6d41d90ed2958f
+fi
 export SPORE_REV=1e33eed5c26056b4dfba723c2ddb58df4b72e590
 base="$game/target/spore"
 output="$game/target/orun-evidence/spore"
 mkdir -p "$base" "$output"
-if [[ ${1:-} == --devnet ]]; then
+if [[ ${1:-} == --devnet || ${1:-} == --growth ]]; then
     CKB_BIN=${CKB_BIN:-$(command -v ckb || true)}
     [[ -x "$CKB_BIN" ]] || { echo "Set CKB_BIN to a development CKB node executable." >&2; exit 2; }
     CKB_BIN=$(realpath "$CKB_BIN")
@@ -35,6 +38,43 @@ example=crates/morph-core/examples/replay
 mkdir -p "$example"
 cp "$game/wildbound/spore/replay.rs" "$example/main.rs"
 cp "$game"/wildbound/spore/{channel,devnet,recovery}.rs "$example/"
+if [[ ${1:-} == --growth || ${1:-} == --growth-recover ]]; then
+    cp "$game"/wildbound/spore/growth/{growth,policy}.rs "$example/"
+    printf '\n[features]\nwildbound-growth = ["morph-script-common/rna-growth", "morph-script-common/rna-market"]\n' >> crates/morph-core/Cargo.toml
+    host=(--locked -q -p morph-core --features wildbound-growth --example replay)
+    export REPLAY="$CARGO_TARGET_DIR/debug/examples/replay"
+    if [[ $1 == --growth-recover ]]; then
+        shift
+        cargo build --offline "${host[@]}"
+        cd "$game"
+        python3 -B wildbound/spore/growth.py recover "$@"
+        exit
+    fi
+    cargo test "${host[@]}"
+    cargo build "${host[@]}"
+    mkdir -p target "$CARGO_TARGET_DIR/rna-growth"
+    ln -s "$CARGO_TARGET_DIR/rna-growth" target/rna-growth
+    ./scripts/build-rna-contracts.sh --growth
+    export PAIR_CONTRACTS="$CARGO_TARGET_DIR/rna-growth/riscv64imac-unknown-none-elf/release"
+    cp -r "$game/wildbound/spore/growth" app
+    CARGO_TARGET_DIR="$CARGO_TARGET_DIR/rna-growth" \
+        RUSTFLAGS="-C passes=lower-atomic --remap-path-prefix=$work=/wildbound --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo" \
+        cargo build --manifest-path app/Cargo.toml --release --locked --target riscv64imac-unknown-none-elf --bins
+    export SPORE_SOURCE="$work/native" SPORE_TARGET="$base/$SPORE_REV"
+    mkdir "$SPORE_SOURCE"
+    git -C "$upstream" archive "$SPORE_REV" | tar -x -C "$SPORE_SOURCE"
+    export PAIR_REPORT="$work/growth.json"
+    cd "$game"
+    python3 -B wildbound/spore/growth.py
+    mkdir -p "$output/recovery"
+    archive=$(mktemp -d "$output/recovery/growth.XXXXXXXX")
+    mv "$work/growth"/* "$archive/"
+    mv "$PAIR_REPORT" "$output/growth.json"
+    echo "$archive"
+    echo "$output/growth.json"
+    exit
+fi
+printf '\n[features]\nwildbound-growth = []\n' >> crates/morph-core/Cargo.toml
 if [[ ${1:-} == --recover ]]; then
     cargo build --offline --locked -q -p morph-core --example replay
     cd "$game"

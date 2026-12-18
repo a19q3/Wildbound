@@ -10,6 +10,10 @@ use morph_script_common::{
     spore_custody::SporeCustodyPair,
 };
 
+#[cfg(feature = "wildbound-growth")]
+#[path = "growth.rs"]
+mod growth;
+
 fn raw(v: &Value) -> Vec<u8> {
     let s = v.as_str().unwrap();
     hex::decode(s.strip_prefix("0x").unwrap_or(s)).unwrap()
@@ -26,7 +30,8 @@ fn wallet_sign(req: &Value) -> Value {
     let keys = demo_keys();
     let witnesses = tx.witnesses();
     let mut out: Vec<_> = witnesses.into_iter().map(|w| w.raw_data()).collect();
-    assert_eq!(out.len(), tx.raw().inputs().len());
+    let inputs = tx.raw().inputs().len();
+    assert!(out.len() >= inputs);
     for (key, group) in keys.iter().zip(req["groups"].as_array().unwrap()) {
         let indexes: Vec<usize> = serde_json::from_value(group.clone()).unwrap();
         if indexes.is_empty() {
@@ -41,7 +46,7 @@ fn wallet_sign(req: &Value) -> Value {
         };
         out[first] = witness(vec![0; 65]);
         let mut data = id.as_slice().to_vec();
-        for i in indexes {
+        for i in indexes.into_iter().chain(inputs..out.len()) {
             data.extend_from_slice(&(out[i].len() as u64).to_le_bytes());
             data.extend_from_slice(&out[i]);
         }
@@ -313,6 +318,8 @@ fn audit(req: &Value) -> Result<Value> {
 pub fn command() -> Result<()> {
     let req: Value = serde_json::from_reader(std::io::stdin()).map_err(|_| "input")?;
     let response = match req["op"].as_str() {
+        #[cfg(feature = "wildbound-growth")]
+        Some("growth") => growth::command(&req)?,
         Some("sign") => wallet_sign(&req),
         Some("approve") => {
             use k256::ecdsa::signature::Signer;

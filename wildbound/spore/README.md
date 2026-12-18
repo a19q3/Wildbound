@@ -41,7 +41,50 @@ The test starts a new loopback-only chain and redirects one development genesis 
 
 Read `target/orun-evidence/spore/devnet.json` after a successful run. It includes the build revisions, deployment hashes, 13 canonical transactions, 14 refused candidates, three replacement confirmations, the signed asset transactions, both development journals and the post-restart observations. The node directory is removed on exit. The report does not constitute an independent chain archive.
 
-The standalone chain command uses disposable assets and synthetic births. Both signers run in the test harness. The portable recovery exercise below covers skills acquired during one channel opening. The production registry, player wallets and Voxygen have no issuance or sale entry point. The paid sale uses an ordinary atomic L1 transaction after the channel exit. No paid channel trade, public deployment or production custody is enabled.
+The standalone chain command uses disposable assets and synthetic births. Both signers run in the test harness. The portable recovery exercise below covers skills acquired during one channel opening. The production registry, player wallets and Voxygen have no issuance or sale entry point. The paid sale uses an ordinary atomic L1 transaction after the channel exit. Use the separate growth command below for in-channel consideration. Public deployment and production custody are disabled.
+
+## Paid growth channel
+
+```sh
+CKB_BIN=/path/to/ckb ./wildbound/play spore-growth
+```
+
+The runner uses a temporary loopback development chain, the same Spore source as `spore-chain` and [Morph e8dbea1](https://github.com/Morph-Channel-Network/Morph/blob/e8dbea1a28e17f36ef13a5887d6d41d90ed2958f/docs/rna-growth.md). It builds the RNA Core, rule and MORPHMX2 market before building the [Wildbound policy crate](growth/Cargo.toml) alongside that archive. The crate imports the pinned contract interface. Both classes share identical infrastructure and each pins its own application executable. No change to a Morph checkout, production service, player wallet or registry is involved.
+
+By default both birth records are synthetic. To replay the Dewgullet birth from an earlier development registry run, use the following command. The runner compares the individual commitment to the previous report. It issues a fresh pair on a disposable chain. It neither migrates title nor updates the two homes. The lessons here reproduce the demonstration route.
+
+```sh
+WILDBOUND_GROWTH_BIRTH_REPORT=target/orun-evidence/spore/registry.json \
+  CKB_BIN=/path/to/ckb ./wildbound/play spore-growth
+```
+
+Alice contributes 600 CKB and Bob contributes 1600 CKB per channel. The individual keeps 407 CKB in its Spore and 350 CKB in its RNA throughout. The 2200 CKB State includes the 408 CKB occupied by its shell. Each step below has a separate joint signature. Only publication or retirement exposes the events to the chain.
+
+| Turn | Action | RNA revision | CKB payable to Alice and Bob |
+| --- | --- | --- | --- |
+| 1 | Alice teaches the first lesson | 1 | 600 and 1600 |
+| 2 | Alice teaches the second lesson | 2 | 600 and 1600 |
+| 3 | Bob buys the pair for 1000 CKB | 2 | 1600 and 600 |
+| 4 | Bob uses the learned ability | 3 | 1600 and 600 |
+
+The Dewgullet closes cooperatively. For the Keeper, the first signed turn is published, then challenged with the fourth. The buyer can finalize after 24 blocks using the stored record. No new issuer receipt or channel signature is required. An external fee input covers 0.01 CKB per transaction. The harness signs with publicly known test keys. The issuer attests to the actions. The RISC-V programs check the receipts, skill order, arithmetic, exact successor and payment. The application replay checks who acted on each turn. Neither a gameplay simulation nor JoyID wallet consent runs in these scripts.
+
+The [application state](growth/policy.rs) is eight bytes. It carries format version 1, class, proficiency, stamina and a little-endian 32-bit completed job count. An action carries version 1, actor index and one byte for the operation. Values 1 and 2 teach the two class-specific skills. Value 3 performs the job and 4 restores up to ten stamina without erasing experience.
+
+### Offline recovery
+
+Use the directory printed by the growth command. Replace `RUN` below with its actual directory name.
+
+```sh
+asset=target/orun-evidence/spore/recovery/RUN/dewgullet
+./wildbound/play spore-growth-recover "$asset" alice
+./wildbound/play spore-growth-recover "$asset" bob
+./wildbound/play spore-growth-recover "$asset" settlement
+```
+
+Each option needs the trusted `anchor.json` from funding, the pinned source archives and cached Rust dependencies. The participant options read only the named replica and check all four agreed versions. The settlement option reads only `settlement.json` alongside the anchor. It recovers the skill from the RNA batch in the actual closing witness, the final checkpoint and the signed close or disputed publication. It cannot recover private intermediate approvals. Preserve both participant copies before signing. They are separate files on the test host, with no independent remote storage.
+
+The runner checks canonical inclusion, recipient, capacity and fees against the node after restart. `target/orun-evidence/spore/growth.json` records 12 canonical transactions, 17 refused candidates, two replacement inclusions, build identities and post-shutdown recovery checks. Keep the original funding and observation files from a trusted source. Offline replay verifies commitments and signatures. It cannot establish current chain ownership or finality. This exercise leaves production listings disabled.
 
 ## Two-home registry exercise
 
@@ -67,7 +110,7 @@ The trusted observer reads the local node before dispatch. One canonical inclusi
 
 ## Restore skills without the operator
 
-Both chain exercises print a new directory under `target/orun-evidence/spore/recovery/`. Each contains `dewgullet` and `keeper` exports. Use the printed path in place of `RUN`. The recovery command requires the pinned Morph source and cached Rust dependencies. It builds offline and has no database, wallet or node requirement.
+The original chain and registry exercises print a new directory under `target/orun-evidence/spore/recovery/`. Each contains `dewgullet` and `keeper` exports. Use the printed path in place of `RUN`. The recovery command requires the pinned Morph source and cached Rust dependencies. It builds offline and has no database, wallet or node requirement.
 
 ```sh
 asset=target/orun-evidence/spore/recovery/RUN/dewgullet

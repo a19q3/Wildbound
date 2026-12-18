@@ -1,0 +1,27 @@
+# The runner puts this crate next to the contracts in a pinned archive.
+[workspace]
+
+[package]
+name = "wildbound-policies"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[[bin]]
+name = "wildbound-dewgullet"
+path = "dewgullet.rs"
+
+[[bin]]
+name = "wildbound-keeper"
+path = "keeper.rs"
+
+[dependencies]
+ckb-std = { version = "1.1.0", default-features = false, features = ["allocator", "calc-hash", "ckb-types"] }
+morph-script-common = { path = "../contracts/morph-script-common", features = ["rna-growth"] }
+
+[profile.release]
+panic = "abort"
+lto = true
+codegen-units = 1
+opt-level = "s"
+strip = true
