@@ -20,6 +20,11 @@ impl Carrier {
                 0
             },
             Portable::Ledge { .. } => {
+                if let Some(run) = n.shoal.wheel.run && run.owned()
+                    && n.shoal.roost[usize::from(run.call.slot)].is_some_and(|r| r.id == claim.asset)
+                {
+                    n.shoal.wheel.run = None;
+                }
                 let seat = n.shoal.roost.iter_mut()
                     .find(|seat| seat.is_some_and(|r| r.id == claim.asset))
                     .ok_or("missing ledge runner")?;

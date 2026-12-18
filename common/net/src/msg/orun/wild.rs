@@ -74,6 +74,8 @@ pub enum Gesture {
     Flinch,
     Bond,
     Send,
+    Lure,
+    Screen,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -92,8 +94,12 @@ pub fn perch(i: u8) -> Vec3<f32> {
 }
 
 impl Call {
+    pub fn jet(self) -> bool { matches!(self.gesture, Gesture::Lure | Gesture::Screen) }
+
     pub fn target(self) -> Vec3<f32> {
-        if self.gesture == Gesture::Send {
+        if self.jet() {
+            super::spray::mark()
+        } else if self.gesture == Gesture::Send {
             perch(self.slot)
         } else {
             bank(self.slot, self.south)
@@ -106,6 +112,7 @@ impl Call {
             && match self.gesture {
                 Gesture::Whistle => d > 0.96 && d <= 1.9,
                 Gesture::Flinch | Gesture::Bond => d <= 0.96,
+                Gesture::Lure | Gesture::Screen => d <= 0.78,
                 Gesture::Send => !self.south && d <= 1.35,
             }
     }
@@ -116,6 +123,8 @@ impl Call {
             Gesture::Flinch => "flinch",
             Gesture::Bond => "ledge",
             Gesture::Send => "relay",
+            Gesture::Lure => "lure",
+            Gesture::Screen => "screen_jet",
         }
     }
 }
@@ -177,35 +186,40 @@ impl Runner {
 
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Shoal {
+    #[serde(default)]
+    pub wheel: super::spray::Wheel,
     pub signals: [Signal; COUNT],
     pub roost: [Option<Runner>; COUNT],
 }
 
 impl Shoal {
     pub fn valid(self) -> bool {
-        self.signals.iter().all(|s| match *s {
-            Signal::Quiet => true,
-            Signal::Listening { left, .. } => (1..=BREATH + OPEN).contains(&left),
-            Signal::Hidden(left) => (1..=STARTLE).contains(&left),
-        }) && self.roost.iter().enumerate().all(|(i, r)| {
-            r.is_none_or(|r| {
-                !r.id.is_nil()
-                    && !r.keeper.is_nil()
-                    && r.origin < COUNT as u8
-                    && r.trip < ROUND
-                    && r.settling <= SETTLE
-                    && (r.trip == 0 || r.settling == 0)
-                    && (r.trip == 0 || r.trip > POUR || r.full)
-                    && !self.roost[..i]
-                        .iter()
-                        .flatten()
-                        .any(|other| other.id == r.id)
+        self.valid_wheel()
+            && self.signals.iter().all(|s| match *s {
+                Signal::Quiet => true,
+                Signal::Listening { left, .. } => (1..=BREATH + OPEN).contains(&left),
+                Signal::Hidden(left) => (1..=STARTLE).contains(&left),
             })
-        })
+            && self.roost.iter().enumerate().all(|(i, r)| {
+                r.is_none_or(|r| {
+                    !r.id.is_nil()
+                        && !r.keeper.is_nil()
+                        && r.origin < COUNT as u8
+                        && r.trip < ROUND
+                        && r.settling <= SETTLE
+                        && (r.trip == 0 || r.settling == 0)
+                        && (r.trip == 0 || r.trip > POUR || r.full)
+                        && !self.roost[..i]
+                            .iter()
+                            .flatten()
+                            .any(|other| other.id == r.id)
+                })
+            })
     }
 
     pub fn active(self) -> bool {
-        self.signals.iter().any(|s| *s != Signal::Quiet)
+        self.wheel.run.is_some()
+            || self.signals.iter().any(|s| *s != Signal::Quiet)
             || self
                 .roost
                 .iter()
@@ -218,21 +232,28 @@ impl Shoal {
         if i >= COUNT || actor.is_nil() {
             return false;
         }
-        if call.gesture == Gesture::Send {
+        if call.jet() && self.wheel.run.is_some() {
+            return false;
+        }
+        let owned = matches!(call.gesture, Gesture::Send | Gesture::Screen);
+        if self.at_wheel(call.slot, owned) {
+            return false;
+        }
+        if owned {
             return !call.south && self.roost[i].is_some_and(|r| r.keeper == actor && r.ready());
         }
         if colony.banks[usize::from(call.south)] & (1 << i) == 0
             || plate.tilted() != call.south
-            || self.roost.iter().all(Option::is_some)
+            || (call.gesture != Gesture::Lure && self.roost.iter().all(Option::is_some))
         {
             return false;
         }
         let s = self.signals[i];
         match call.gesture {
-            Gesture::Whistle => s == Signal::Quiet,
+            Gesture::Whistle | Gesture::Lure => s == Signal::Quiet,
             Gesture::Flinch => !s.open(call.south) && !matches!(s, Signal::Hidden(_)),
             Gesture::Bond => s.open(call.south),
-            Gesture::Send => false,
+            Gesture::Send | Gesture::Screen => false,
         }
     }
 }

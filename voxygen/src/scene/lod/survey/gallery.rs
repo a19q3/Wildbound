@@ -883,9 +883,9 @@ fn study(
         if let Some(&pulse)=colonies.get(i) {
             use common_net::msg::orun::species;
             let base=crate::scene::dewgullet::Carrier::new(r,species::registry().unwrap().get(species::DEWGULLET).unwrap());
-            let signals = relatives.map(|f|f.shoal.signals).unwrap_or_default();
-            colony.respond(r,&base,pulse,pose_time,signals);
-            let mut marks=(0..6).filter_map(|slot|Some(Shadow::new(pulse.wild(slot)?.0,0.7))).collect::<Vec<_>>();
+            let shoal = relatives.map(|f|f.shoal).unwrap_or_default();
+            colony.respond(r,&base,pulse,pose_time,shoal);
+            let mut marks=(0..6).filter(|&slot| !shoal.at_wheel(slot, false)).filter_map(|slot|Some(Shadow::new(pulse.wild(slot)?.0,0.7))).collect::<Vec<_>>();
             if let Some(f)=relatives {
                 marks.extend(crate::scene::dewgullet::family_shadows(f).map(|(p, size)|Shadow::new(p,size)));
                 marks.push(Shadow::new(frame.unwrap().animal.pos,1.42));

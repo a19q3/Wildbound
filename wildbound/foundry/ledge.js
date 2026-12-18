@@ -10,5 +10,14 @@ const pages=[
  'Guests can direct their own companions. Keep the drop for later if another carrier is already near the beds.'],
  ['Return','A single row','07-pour','The runner leans over the lip.','08-return','An empty pouch on the way home.',
  'The room restarted during this delivery. The runner finished its trip and watered one row.',
- 'When another worker gets there first or the jug covers both rows, the runner brings the drop back.']
+ 'When another worker gets there first or the jug covers both rows, the runner brings the drop back.'],
+ ['Boots','Stand clear','09-fold','The runner folds its ears before the shot.','10-boots','The second keeper stayed on the ring.',
+ 'Stand in the copper circle just south of camp. Call a runner, then step onto either blue tile before it fires.',
+ 'The whole crew shares the jet. Someone stood in the way on the first attempt. No water left the hand jug.'],
+ ['Reverse','The arrow under the wheel','11-jet','An unobstructed jet spins the vanes backwards.','12-arrow','The old mark points northeast to Broken Arch.',
+ 'This time the crew cleared the stream. Follow the runner home and offer a hand during its seven-second reply.',
+ 'The wheel also uncovers a reed screen. Anyone who owns a runner can use it with a full pouch.'],
+ ['Screen','One drop after dusk','13-screen','The screen turns the stream towards the herbs.','14-lesson','One wet row and an empty pouch.',
+ 'Sneak on the copper ring and call your own runner. Dodge again. The screen takes the same drop you could have sent from the roost.',
+ 'The room restarted one tick before the jet and again after the pour. The second keeper could not spend the same drop.']
 ];

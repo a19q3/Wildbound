@@ -1,11 +1,16 @@
 //! The wild roster stays with RTSim. The family keeps the invitations and
 //! the runners that have already crossed into the keeper's care.
-use super::{Carrier, MOISTURE, Result, Snapshot, Talk, Uuid, jug};
+use super::{Carrier, Ledger, MOISTURE, Result, Snapshot, Talk, Uuid, jug};
 use common_net::msg::orun::{
     nursery::Care,
     pump::Pulse,
+    spray::{END, FIRE, Impact, Lane, Run},
     wild::{self, BREATH, Call, Gesture, OPEN, POUR, ROUND, Runner, SETTLE, STARTLE, Signal},
 };
+
+impl Ledger {
+    pub(in crate::orun) fn set_lane(&mut self, lane: Lane) { self.dew.lane = lane; }
+}
 
 impl Carrier {
     pub(super) fn encounter(
@@ -27,7 +32,26 @@ impl Carrier {
             return None;
         }
         let i = usize::from(call.slot);
-        if call.gesture == Gesture::Send {
+        if call.jet() {
+            let owned = call.gesture == Gesture::Screen;
+            let id = if owned {
+                shoal.roost[i]?.id
+            } else {
+                wild::identity(campaign, call.slot)
+            };
+            if request.individual != id
+                || (owned && shoal.wheel.learned && s.jug.watered + s.jug.carried >= jug::ROWS)
+            {
+                return None;
+            }
+            self.lane = Lane::default();
+            shoal.wheel.run = Some(Run {
+                caller: actor,
+                call,
+                age: 0,
+                impact: None,
+            });
+        } else if call.gesture == Gesture::Send {
             let runner = shoal.roost[i].as_mut()?;
             if request.individual != runner.id || s.jug.watered + s.jug.carried >= jug::ROWS {
                 return None;
@@ -57,7 +81,7 @@ impl Carrier {
                     });
                     Signal::Quiet
                 },
-                Gesture::Send => unreachable!(),
+                Gesture::Send | Gesture::Screen | Gesture::Lure => unreachable!(),
             };
         }
         self.sequence += 1;
@@ -73,8 +97,11 @@ impl Carrier {
 
     pub(super) fn condense(&mut self) {
         if let Some(n) = &mut self.nest {
-            for runner in n.shoal.roost.iter_mut().flatten() {
-                if runner.trip == 0 {
+            for i in 0..wild::COUNT {
+                if !n.shoal.at_wheel(i as u8, true)
+                    && let Some(runner) = n.shoal.roost[i].as_mut()
+                    && runner.trip == 0
+                {
                     runner.full = true;
                 }
             }
@@ -89,6 +116,69 @@ impl Carrier {
             signal.tick();
         }
         let mut event = None;
+        if let Some(mut run) = shoal.wheel.run {
+            // Never publish a shot without its water edit. Pause one tick
+            // before impact if a different garden job won this tick.
+            if !busy || (run.age + 1 != FIRE && run.age + 1 != END) {
+                run.age += 1;
+            }
+            let i = usize::from(run.call.slot);
+            if run.age == FIRE && run.impact.is_none() {
+                let hit = self.lane.hit();
+                let impact = if !hit {
+                    if self.lane.blocked() {
+                        Impact::Boots
+                    } else {
+                        Impact::Miss
+                    }
+                } else if run.owned() && shoal.wheel.learned {
+                    if s.jug.watered + s.jug.carried < jug::ROWS {
+                        Impact::Bed
+                    } else {
+                        Impact::Reserved
+                    }
+                } else {
+                    Impact::Reverse
+                };
+                if run.owned() {
+                    let runner = shoal.roost[i].as_mut().expect("validated spray runner");
+                    runner.full = impact == Impact::Reserved;
+                    if impact == Impact::Bed {
+                        s.jug.watered += 1;
+                        self.wet = MOISTURE;
+                        runner.drops = runner.drops.saturating_add(1);
+                    }
+                }
+                shoal.wheel.learned |= impact == Impact::Reverse;
+                shoal.wheel.last = Some(impact);
+                run.impact = Some(impact);
+                self.sequence += 1;
+                event = Some(match impact {
+                    Impact::Boots => "wet_boot",
+                    Impact::Miss => "jet_miss",
+                    Impact::Reverse => "reverse",
+                    Impact::Bed => "screen_drop",
+                    Impact::Reserved => "keep_drop",
+                });
+            }
+            if run.age == END {
+                if !run.owned() {
+                    shoal.signals[i] = if run.impact == Some(Impact::Reverse) {
+                        Signal::Listening {
+                            south: run.call.south,
+                            left: OPEN,
+                        }
+                    } else {
+                        Signal::Hidden(STARTLE)
+                    };
+                }
+                self.sequence += 1;
+                shoal.wheel.run = None;
+                event = Some("jet_return");
+            } else {
+                shoal.wheel.run = Some(run);
+            }
+        }
         for runner in shoal.roost.iter_mut().flatten() {
             runner.settling = runner.settling.saturating_sub(1);
             if runner.trip == 0 {
@@ -174,9 +264,8 @@ pub(in crate::orun::ledger) fn verify(
 mod tests {
     use super::*;
 
-    #[test]
-    fn the_jug_and_other_workers_get_their_water_first() {
-        let mut s = Snapshot {
+    fn beds() -> Snapshot {
+        Snapshot {
             yard: None,
             tank: None,
             epoch: 1,
@@ -190,7 +279,73 @@ mod tests {
             diverted: false,
             crop_flow: 0,
             route_mm: None,
+        }
+    }
+
+    #[test]
+    fn a_busy_worker_defers_the_shot_and_a_reserved_row_keeps_the_drop() {
+        use common_net::msg::orun::spray::mark;
+        let mut dew = Carrier::default();
+        let mut n = super::super::nursery::Nest::default();
+        let caller = Uuid::new_v4();
+        let id = Uuid::new_v4();
+        let mut s = beds();
+        let call = Call {
+            slot: 0,
+            south: false,
+            gesture: Gesture::Screen,
         };
+        n.shoal.roost[0] = Some(Runner {
+            id,
+            keeper: caller,
+            origin: 5,
+            south: false,
+            drops: 0,
+            full: true,
+            settling: 0,
+            trip: 0,
+        });
+        n.shoal.wheel.learned = true;
+        n.shoal.wheel.run = Some(Run {
+            caller,
+            call,
+            age: FIRE - 1,
+            impact: None,
+        });
+        assert!(n.shoal.valid());
+        assert!(!n.shoal.allows(
+            Call {
+                gesture: Gesture::Send,
+                ..call
+            },
+            Pulse::default().colony,
+            Default::default(),
+            caller
+        ));
+        dew.nest = Some(n);
+        dew.lane = Lane::sample(
+            caller,
+            std::iter::once((caller, mark() + vek::Vec3::unit_y())),
+        );
+        assert_eq!(dew.run_ledge(&mut s, true), None);
+        assert_eq!(dew.nest.unwrap().shoal, n.shoal);
+        s.jug.carried = 2;
+        assert_eq!(dew.run_ledge(&mut s, false), Some("keep_drop"));
+        assert_eq!(s.jug.watered, 0);
+        assert!(dew.nest.unwrap().shoal.roost[0].unwrap().full);
+        // A real miss spends the pouch and a dusk in mid-trip cannot refill it.
+        dew.nest = Some(n);
+        dew.lane = Lane::sample(caller, std::iter::once((caller, mark())));
+        assert_eq!(dew.run_ledge(&mut s, false), Some("wet_boot"));
+        dew.condense();
+        let result = dew.nest.unwrap().shoal;
+        assert!(result.valid() && !result.roost[0].unwrap().full);
+        assert_eq!(s.jug.carried, 2);
+    }
+
+    #[test]
+    fn the_jug_and_other_workers_get_their_water_first() {
+        let mut s = beds();
         let mut dew = Carrier::default();
         let mut n = super::super::nursery::Nest::default();
         for i in 0..2 {

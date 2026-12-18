@@ -115,6 +115,7 @@ struct Session {
     pump: Pulse,
     dew: Option<Dew>,
     dew_dt: Duration,
+    jet_lane: common_net::msg::orun::spray::Lane,
     flower_watch: pollen::Watch,
     sun: Option<ledger::dew::away::Sun>,
     ground_sent: Option<(i64, i64)>,
@@ -173,6 +174,7 @@ impl Session {
             pump: Pulse::default(),
             dew: None,
             dew_dt: Duration::ZERO,
+            jet_lane: Default::default(),
             flower_watch: Default::default(),
             sun: None,
             ground_sent: None,
@@ -656,7 +658,7 @@ impl Room {
         // A warm reconnect can retain both the epoch and a distant wake
         // tick, but the new session has no pose to measure distance from.
         let nearest = if r.dew.is_some() { nearest } else { Some(0.) };
-        if r.jobs.try_send(Job::Dew(r.state.epoch, r.dew_dt, night, nearest, r.sun)).is_ok() {
+        if r.jobs.try_send(Job::Dew(r.state.epoch, r.dew_dt, night, nearest, r.sun, r.jet_lane)).is_ok() {
             r.dew_dt = Duration::ZERO;
         }
     }
@@ -701,7 +703,7 @@ impl Room {
             (r.flower_watch.wing(entity, pos, task, Instant::now()), care.target() + Vec3::unit_z() * 0.8)
         } else if let Some(Care::Wild(call)) = request.care {
             use common_net::msg::orun::wild::Gesture;
-            let present = call.gesture == Gesture::Send || r.pump.wild(call.slot).is_some();
+            let present = matches!(call.gesture, Gesture::Send | Gesture::Screen) || r.pump.wild(call.slot).is_some();
             (present && call.near(pos), call.target() + Vec3::unit_z() * 0.48)
         } else if let Some(Care::Trail(task)) = request.care {
             use common_net::msg::orun::mist::{Site, Task};
@@ -1278,6 +1280,11 @@ impl Room {
                 .join().map(|(_, _, p, player)| (p.0, player.uuid())).unzip();
             r.advance_crew(&terrain, &feet, &actors);
         }
+        r.jet_lane = r.dew.and_then(|d| d.family).and_then(|f| f.shoal.wheel.run)
+            .map(|run| common_net::msg::orun::spray::Lane::sample(run.caller,
+                (&clients, &presences, &positions, &players).join()
+                    .map(|(_, _, p, player)| (player.uuid(), p.0))))
+            .unwrap_or_default();
         let mut keeper = None;
         let status = r.status(Instant::now());
         // RTSim owns one materialization shared by every observer. An

@@ -95,7 +95,7 @@ impl Care {
                     Whistle => Decision::Whistled,
                     Flinch => Decision::Startled,
                     Bond => Decision::Captured,
-                    Send => Decision::Dispatched,
+                    Send | Lure | Screen => Decision::Dispatched,
                 }
             },
             Self::Temper(super::temper::Task::Bond { .. }) => Decision::Captured,

@@ -98,6 +98,7 @@ pub struct PlayerDebugLines {
 pub struct SessionState {
     scene: Scene,
     post_sound: Option<(i64, bool)>,
+    jet_age: Option<u16>,
     orun_sound: Option<(i64, bool)>,
     dew_voice: Option<i64>,
     survey_voice: Option<common_net::msg::orun::spring::Survey>,
@@ -188,6 +189,7 @@ impl SessionState {
             walk_forward_dir,
             walk_right_dir,
             post_sound: None,
+            jet_age: None,
             orun_sound: None,
             dew_voice: None,
             survey_voice: None,
@@ -1853,6 +1855,23 @@ impl PlayState for SessionState {
                         global_state.audio.emit_sfx(sfx_triggers.0.get_key_value(&SfxEvent::DewCall),
                             pump::doorway(),Some(0.60),SfxTag::Interaction);
                     }
+                    use common_net::msg::orun::spray::{self, ARRIVE, FIRE, Impact};
+                    if let Some(run) = client.dewgullet().and_then(|d| d.family).and_then(|f| f.shoal.wheel.run) {
+                        let old = self.jet_age.replace(run.age).unwrap_or(0);
+                        for (at, pos, sound) in [
+                            (ARRIVE, spray::nozzle(), SfxEvent::DewCall),
+                            (FIRE, spray::nozzle(), SfxEvent::SplashSmall),
+                            (FIRE + 10, spray::wheel(), SfxEvent::OrunHollow),
+                        ] {
+                            if old < at && at <= run.age && run.age - at < 10
+                                && (at != FIRE || run.impact != Some(Impact::Reserved))
+                                && (at <= FIRE || matches!(run.impact, Some(Impact::Bed | Impact::Reverse)))
+                            {
+                                global_state.audio.emit_sfx(sfx_triggers.0.get_key_value(&sound),
+                                    pos, Some(0.66), SfxTag::Interaction);
+                            }
+                        }
+                    } else { self.jet_age = None; }
                     let bowl = client.at_pump();
                     let warm = bowl && pulse.warm();
                     let beat = pulse.beat();

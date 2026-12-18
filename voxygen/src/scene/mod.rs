@@ -1263,9 +1263,9 @@ impl Scene {
                     .expect("validated colony");
                 dewgullet::Carrier::new(renderer, def)
             });
-            let signals = scene_data.client.dewgullet().and_then(|d| d.family)
-                .map(|f| f.shoal.signals).unwrap_or_default();
-            self.colony.respond(renderer, base, pulse, scene_data.state.get_time() as f32, signals);
+            let shoal = scene_data.client.dewgullet().and_then(|d| d.family)
+                .map(|f| f.shoal).unwrap_or_default();
+            self.colony.respond(renderer, base, pulse, scene_data.state.get_time() as f32, shoal);
         }
         let _figure_bounds = self.figure_mgr.maintain(
             renderer,

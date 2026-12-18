@@ -336,6 +336,10 @@ fn garden_trial() -> Result<(Home, Wire, Trial)> {
     let (mut db, _, _) = stable::founder(&mut h)?;
     db.close(2)?;
     drop(db);
+    pump_trial(h)
+}
+
+fn pump_trial(mut h: Home) -> Result<(Home, Wire, Trial)> {
     let mut wire = Wire::listen()?;
     let mut state = State::server(
         State::pools(GameMode::Server),

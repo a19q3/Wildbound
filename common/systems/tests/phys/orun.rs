@@ -511,6 +511,47 @@ fn veilmist_spring_on_foot() {
 }
 
 #[test]
+fn wet_boot_sidestep_and_every_apron_run_have_support() {
+    use common_net::msg::orun::{
+        pump::Plate,
+        spray::{END, FIRE, Lane, Run},
+        wild::{COUNT, Call, Gesture},
+    };
+    let caller = common::uuid::Uuid::from_u128(1);
+    for south in [false, true] {
+        let mut walk = Walk::new(Overlay::default());
+        let key = world::orun_plate::key();
+        let mut chunk = district::generate(key, walk.overlay).unwrap();
+        world::orun_plate::restore(&mut chunk, Plate { full: south, braced: false });
+        walk.state.terrain_mut().insert(key, Arc::new(chunk));
+        for slot in 0..COUNT as u8 {
+            for gesture in [Gesture::Lure, Gesture::Screen] {
+                let call = Call { slot, south: south && gesture == Gesture::Lure, gesture };
+                for age in 0..END {
+                    let run = Run { caller, call, age, impact: None };
+                    let p = run.pose().0.floor().as_::<i32>();
+                    assert!(orun::work::reserved(p));
+                    for h in [-1, 0, 1] {
+                        let b = walk.state.get_block(p + Vec3::unit_z() * h).unwrap();
+                        assert_eq!(b.is_solid(), h == -1, "{call:?} tick {age} at {:?} h {h}", orun::local(p.xy()));
+                    }
+                }
+            }
+        }
+        let call = Call { slot: 5, south, gesture: Gesture::Lure };
+        walk.approach(Vec3::new(112, 399, 24), true);
+        assert!(call.near(walk.pos()));
+        let start = walk.samples.len();
+        walk.approach(Vec3::new(112, if south { 401 } else { 397 }, 24), true);
+        let steps = walk.samples.len() - start;
+        assert!(Lane::sample(caller, std::iter::once((caller, walk.pos()))).hit());
+        assert!(steps < usize::from(FIRE));
+        println!("Wet boot south={south} sidestep={steps} ticks");
+        walk.save(if south { "boot-south.json" } else { "boot-north.json" });
+    }
+}
+
+#[test]
 fn ledge_founding_and_return_route_use_real_pump_floor() {
     use common_net::msg::orun::{
         pump::Plate,

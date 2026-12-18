@@ -128,7 +128,7 @@ The first two runs keep the crossing loaded. The first resolves every carrier ti
 
 The Spring Cut silt ridge loads from the room joint. Builds `2d40154dbd` through `29fc6958cf` included the ridge overlay code in the terrain digest. Protocol 25 clients and servers on current main read both version 6 save identifiers, including pending actions. A restored room keeps its recorded identifier for existing voyages. Peers still compare the exact advertised package and protocol on login.
 
-Room protocol 40 retains the verification plan introduced in version 13. The server sends it on entry and after ledger recovery. For the version 6 map it covers 59 sets of cells in 19 chunks and takes 9,082 bytes before transport compression. Each settlement snapshot selects the expected SHA-256 digest for each set. These chunks use lossless terrain encoding so the client can check paint as well as collision. All changes still arrive through native block or chunk messages.
+Room protocol 41 retains the verification plan introduced in version 13. The server sends it on entry and after ledger recovery. For the version 6 map it covers 59 sets of cells in 19 chunks and takes 9,082 bytes before transport compression. Each settlement snapshot selects the expected SHA-256 digest for each set. These chunks use lossless terrain encoding so the client can check paint as well as collision. All changes still arrive through native block or chunk messages.
 
 A free edit adds a separate record for a four-cell-high band of its chunk. The latest material at each changed coordinate, including empty air, is checked against the native terrain. The room restores these cells after generation and terrain persistence, and advances visible revisions after loaded collision agrees. The campaign ledger stores signed soil and timber changes with each operation. Opening an older version 6 save starts with zero soil and no free edits.
 
@@ -218,6 +218,19 @@ Run `./wildbound/play ecology` to open the same experiment offline in `target/or
 
 The server test `interrupted_transfer_resumes_once_and_returns_after_bracing` uses a disposable database, drops the publisher during the first transfer and verifies the distribution and unchanged jug after recovery. The automated rule timings cover the catchment alone. They do not measure four-player server frame time.
 
+### The wet boot
+
+Look one pace south of the starting point for a copper ring between reeds and a ceramic wheel. This encounter is open to guests. You can still whistle at the ledge or go straight to the bridge.
+
+1. Stand at east 112, south 399 and press **Interact**. A wild Dewgullet leaves the wet ledge. Watch it settle behind the reeds and fold its ears. The call reserves this animal until it returns. Other runners can still answer a whistle.
+2. Move north or south onto either blue tile. Hold there until the shot, 4.5 seconds after the call. Keep the line clear of other players. A jump or running back to the doorway will miss the catch. Wet boots cost no cargo. Let a startled runner settle or try another one.
+3. On a clean shot the little wheel turns backwards. Follow the arrow northeast to Broken Arch or follow the caller's runner home. On arrival it welcomes a hand for seven seconds. Step close and use **Interact**. Any keeper can take the offer. Pin Dewgullet on page 001 to follow it. After the offer, the bearing can point up the ridge to the broken step. The night tracks still take priority when you are comparing them.
+4. The reversed wheel reveals a reed screen for the whole room. Once your own runner has gathered a drop at dusk, **Sneak + Interact** on the ring aims it at the herbs. Sidestep again. A miss spends that runner's drop. A hit waters one row. If a jug or another worker has claimed the last row by impact, a clean shot keeps the water in the pouch. You can always use the regular delivery from the roost instead.
+
+The wild spray spins the wheel without adding water to the farm. If no wild runners remain, a keeper can spend one owned drop to uncover the screen. Only its keeper can call a roost animal. A runner on this trip cannot take a second order or refill at dusk. The new wheel state defaults to idle in older terrain version 6 campaigns.
+
+Run `./wildbound/play walk` for the two foot traces `boot-north.json` and `boot-south.json`. The route test also checks every ledge and roost path against the protected pump floor.
+
 ### Call a ledge runner
 
 Walk northwest from spawn to the east door at (107, 395). Put the chalk away. On a level plate, the inner ledge is wet. With an unbraced full tank, look outside at the south groove. A migrating animal finishes its crossing before it can answer. Closer to the plate or bowl, **Interact** still controls the instrument.
@@ -231,7 +244,7 @@ This is a manual reserve for one row. A trained night worker can cover repeated 
 
 Guests own their captures. Hosted keepers can [recall a runner or send it to a different home](../README.md#move-a-companion-between-hosted-homes) with a free roost. A runner carries its origin, deliveries and unspent drop. A transfer ends its current trip. Local worlds save runners with the family. These animals have no paid order or minting path.
 
-Run `./wildbound/play wild` with a disposable `ORUN_TEST_DATABASE`, X11 and Vulkan. Open `target/orun-evidence/orun/wild/index.html` for eight Voxygen views. The replay uses two post-admission game streams and the hosted PostgreSQL ledger with a materialized ledge. It records the shared response, contention, receipt recovery, a restart mid-delivery and transfer. The final check restores stale population data in the test home. The permanent registry prevents that home from loading a second copy. Use `./wildbound/play ecology` for the separate migration experiment.
+Run `./wildbound/play wild` with a disposable `ORUN_TEST_DATABASE`, X11 and Vulkan. Open `target/orun-evidence/orun/wild/index.html` for fourteen Voxygen views. The final three pairs use the `boot.ron` replay of a blocked shot, a reverse turn and a screened drop with restarts on both sides of impact. The replay uses two post-admission game streams and the hosted PostgreSQL ledger with a materialized ledge. It records the shared response, contention, receipt recovery, a restart mid-delivery and transfer. The final check restores stale population data in the test home. The permanent registry prevents that home from loading a second copy. Use `./wildbound/play ecology` for the separate migration experiment.
 
 ## Spring Cut gallery
 
@@ -589,7 +602,7 @@ The voyage log records the tide, time and observer. A clean jaw means a crew has
 
 At A, fit the fixed cistern at (117, 402) and divert Spring Cut. When the screen catches the second measure at night, a white crust builds on the copper inlet. It stays there even if both rows drink the water. During the day, leave the spring diverted and check that the pump is working. When the cistern is empty, the host can press **Interact** to scrape the screen. The fresh flow supplies one measure. Leave it for dusk or use **Interact** to water a row now. **Sneak + Interact** still packs an empty liner. Crust does not stack. Another night catch can restore it. The jug stays untouched.
 
-Room protocol 40 keeps the landing of an expedition already at sea. The skimmer appears on newly accepted voyages. Existing home terrain and reed screens remain usable.
+Room protocol 41 keeps the landing of an expedition already at sea. The skimmer appears on newly accepted voyages. Existing home terrain and reed screens remain usable.
 
 ## Return at high water
 

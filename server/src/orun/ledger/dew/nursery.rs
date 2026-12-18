@@ -196,6 +196,9 @@ impl Carrier {
     }
 
     pub(super) fn trip_owner(&self, event: &str) -> Option<Uuid> {
+        if matches!(event, "wet_boot" | "jet_miss" | "reverse" | "screen_drop" | "keep_drop") {
+            return Some(self.nest?.shoal.wheel.run?.caller);
+        }
         if event.starts_with("first_light") { return Some(self.nest?.young?.keeper()); }
         if event == "mist_fruit" { return self.nest?.keeper; }
         if matches!(event, "alight" | "flutter") {

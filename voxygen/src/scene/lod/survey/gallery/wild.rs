@@ -72,6 +72,37 @@ fn photograph_ledge() {
             hour: if f.night { 21.0 } else { 11. } * 3600.,
         });
     }
+    use common_net::msg::orun::spray::{self, Impact};
+    let jet = fs::read_to_string(dir.join("boot.ron")).expect("Run wildbound/play wild to record the wheel");
+    let jet: Vec<(Pulse, Dew, common::orun::jug::Jug)> = ron::from_str(&jet).unwrap();
+    let names = ["09-fold", "10-boots", "11-jet", "12-arrow", "13-screen", "14-lesson"];
+    assert_eq!(jet.len(), names.len());
+    for (i, (mut pulse, animal, jug)) in jet.into_iter().enumerate() {
+        let f = animal.family.unwrap();
+        pulse.colony.live = pulse.colony.banks[0] | pulse.colony.banks[1] | pulse.colony.moving;
+        let expected = [None, Some(Impact::Boots), Some(Impact::Reverse), Some(Impact::Reverse),
+            Some(Impact::Bed), Some(Impact::Bed)];
+        assert_eq!(f.shoal.wheel.last, expected[i]);
+        if i >= 4 {
+            assert_eq!(jug.watered, 1);
+            assert!(!f.shoal.roost[0].unwrap().full);
+        }
+        let (focus, eye) = match i {
+            0 => (spray::nozzle() + Vec3::new(0.03,0.,0.31), Vec3::new(1.05,-1.31,0.47)),
+            1 => (spray::mark() + Vec3::new(-0.96,0.,0.36), Vec3::new(0.36,-2.96,1.08)),
+            3 => (spray::wheel() + Vec3::new(-0.52,-0.46,0.36), Vec3::new(-1.72,-2.52,2.37)),
+            _ => (spray::mark() + Vec3::new(if i==4 {0.75} else {0.},0.,0.39),
+                Vec3::new(-1.16,-5.62,2.52)),
+        };
+        let look = focus.map(f32::fract);
+        views.push((names[i],0,false,look+eye,look,Some(pulse)));
+        pulses.push(pulse);
+        animals.push(StudyFrame {
+            edits: vec![], animal, focus,
+            ground: Overlay { jug, ..Default::default() },
+            hour: if f.night { 21.0 } else { 11. } * 3600.,
+        });
+    }
     study(dir, world::orun_plate::key(), p, &views, Subjects {
         animals: &animals,
         colonies: &pulses,

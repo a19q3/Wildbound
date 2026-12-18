@@ -8,6 +8,8 @@ use common_net::msg::orun::{
     wild::{self, BREATH, Call, Gesture, OPEN, STARTLE, Signal},
 };
 
+mod spray;
+
 fn order(id: &str, s: Snapshot, d: Dew, gesture: Gesture) -> Talk {
     Talk {
         id: Uuid::new_v4(),
@@ -16,7 +18,7 @@ fn order(id: &str, s: Snapshot, d: Dew, gesture: Gesture) -> Talk {
         individual: wild::identity(id, 5),
         install: None,
         care: Some(Care::Wild(Call {
-            slot: if gesture == Gesture::Send { 0 } else { 5 },
+            slot: if matches!(gesture, Gesture::Send | Gesture::Screen) { 0 } else { 5 },
             south: false,
             gesture,
         })),

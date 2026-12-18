@@ -1278,7 +1278,11 @@ pub(super) fn wild_card(
             Triangles::single_color(color,shape).with_bounding_rect(rect).graphics_for(paper).set(id,ui);
         }
     }
-    let hint = if card.title == "orun-wild-bank" { "orun-wild-tell" } else { "orun-wild-work" };
+    let hint = match card.title {
+        "orun-boot-title" => "orun-boot-foot",
+        "orun-wild-bank" => "orun-wild-tell",
+        _ => "orun-wild-work",
+    };
     for (id,name,top,size,color) in [
         (ids.orchard_stock,card.title,16.,16,ink),
         (ids.orchard_prompt,prompt,53.,15,if card.action.is_some(){jade}else{clay}),

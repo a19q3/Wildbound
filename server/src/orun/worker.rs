@@ -37,7 +37,7 @@ pub(super) enum Job {
     },
     Action(Entity, Uuid, i64, Command, Option<Outcome>),
     Ground(i64, i64, common::terrain::TerrainGrid),
-    Dew(i64, Duration, bool, Option<f32>, Option<super::ledger::dew::away::Sun>),
+    Dew(i64, Duration, bool, Option<f32>, Option<super::ledger::dew::away::Sun>, common_net::msg::orun::spray::Lane),
     Talk(i64, Entity, Uuid, Talk, bool, vek::Vec3<f32>),
     Assign(OrunTread),
     Step(Snapshot, super::crew::Step),
@@ -240,7 +240,7 @@ impl Worker {
                 }
                 Ok(None)
             },
-            Job::Dew(epoch, dt, night, nearest, sun) => {
+            Job::Dew(epoch, dt, night, nearest, sun, lane) => {
                 if self.active_epoch != Some(epoch)
                     || self.last_pulse.is_none_or(|at| at.elapsed() >= LEASE)
                 {
@@ -251,6 +251,7 @@ impl Worker {
                 let store = self.store.as_mut().unwrap();
                 if store.route_dirty { return Ok(None); }
                 store.observe(sun);
+                store.set_lane(lane);
                 Ok(store.run_carrier(self.committed, dt, night, nearest)?
                     .map(|(state, dew)| Completion::Dew(state, dew)))
             },

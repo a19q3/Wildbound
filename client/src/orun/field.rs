@@ -107,13 +107,14 @@ pub enum Sign {
     Groove,
     Rescue,
     Flume,
+    Spray,
 }
 
 impl Sign {
     pub fn page(self) -> Page {
         use Sign::*;
         match self {
-            Whistle | Recoil | Friend | Relay | Webbing | Condensation | Shutter | Nightpod | FirstLight => Dewgullet,
+            Whistle | Recoil | Friend | Relay | Spray | Webbing | Condensation | Shutter | Nightpod | FirstLight => Dewgullet,
             Order | Strut | Groove | Rescue | Flume => Wedgeknuckle,
             Call | Fold | Open | Honey | Marsh | Cross => Pleatwing,
             Hole | Plant => Thimbleroot,
@@ -179,6 +180,7 @@ impl Sign {
                         wild::Gesture::Flinch => Self::Recoil,
                         wild::Gesture::Bond => Self::Friend,
                         wild::Gesture::Send => Self::Relay,
+                        wild::Gesture::Lure | wild::Gesture::Screen => Self::Spray,
                     },
                     individual,
                 ));
@@ -330,6 +332,16 @@ impl Client {
             return None;
         }
         let f = self.dewgullet()?.family?;
+        if page == Dewgullet {
+            if let Some(run) = f.shoal.wheel.run {
+                return Some(run.pose().0 - self.position()?);
+            }
+            for (i, signal) in f.shoal.signals.iter().enumerate() {
+                if let wild::Signal::Listening { south, .. } = signal {
+                    return Some(pump::bank(i as u8, *south) - self.position()?);
+                }
+            }
+        }
         let target = match page {
             Dewgullet if f.lane.pool != f.lane.saddle => {
                 use common_net::msg::orun::mist::Site;
@@ -338,6 +350,8 @@ impl Client {
             Dewgullet if f.lane.matched() && (f.lane.ripe || !f.lane.spent && f.egg.is_none()) => {
                 common_net::msg::orun::mist::Site::Lamp.feet()
             },
+            Dewgullet if !f.shoal.wheel.learned => common_net::msg::orun::spray::mark(),
+            Dewgullet if !self.orun?.planked && self.dewgullet()?.deliveries == 0 => orun::plank_rim(),
             Dewgullet => pump::doorway(),
             Wedgeknuckle if self.clutch_trail().is_some() => {
                 let way = self.clutch_trail()?;

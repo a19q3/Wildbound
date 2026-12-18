@@ -24,6 +24,7 @@ use vek::*;
 
 mod builder;
 mod warning;
+mod spray;
 pub use warning::Drummer;
 pub(crate) use warning::impact as post_impact;
 mod channel;
@@ -366,7 +367,7 @@ pub struct Colony {
 impl Colony {
     pub fn respond(
         &mut self, renderer: &mut Renderer, base: &Carrier,
-        pulse: common_net::msg::orun::pump::Pulse, time: f32, signals: [Signal; wild::COUNT],
+        pulse: common_net::msg::orun::pump::Pulse, time: f32, shoal: wild::Shoal,
     ) {
         self.mask = 0;
         for (index, member) in self.members.iter_mut().enumerate() {
@@ -374,7 +375,12 @@ impl Colony {
                 continue;
             };
             self.mask |= 1 << index;
-            let signal = if moving {Signal::Quiet} else {signals[index]};
+            if let Some(run) = shoal.wheel.run.filter(|run| !run.owned() && usize::from(run.call.slot) == index) {
+                let animal = member.get_or_insert_with(|| base.instance(renderer));
+                animal.pose(renderer, spray::runner(run, wild::SIZE[index]), time, true);
+                continue;
+            }
+            let signal = if moving {Signal::Quiet} else {shoal.signals[index]};
             let south = pulse.colony.banks[1] & (1 << index) != 0;
             let open = signal.open(south);
             let mut retreat = Vec3::zero();
@@ -558,7 +564,8 @@ pub fn family_lights(f: Family) -> impl Iterator<Item = crate::render::Light> {
             if !f.night || (!r.full && r.trip == 0) {
                 return None;
             }
-            let (p, yaw) = r.pose(i as u8);
+            let (p, yaw) = f.shoal.wheel.run.filter(|run| run.owned() && usize::from(run.call.slot) == i)
+                .map_or_else(|| r.pose(i as u8), |run| run.pose());
             let point = p + Vec3::new(-yaw.sin() * 0.40, yaw.cos() * 0.40, 0.79);
             Some(crate::render::Light::new(
                 point,
@@ -577,6 +584,15 @@ pub fn family_lights(f: Family) -> impl Iterator<Item = crate::render::Light> {
         .chain(lamp)
         .chain(fruit)
         .chain(bead)
+        .chain(f.night.then(|| {
+            use common_net::msg::orun::spray;
+            let lamp = |x, color, power| crate::render::Light::new(
+                spray::mark() + Vec3::new(x, -0.91, 1.74), color, power);
+            [
+                lamp(1.71, Rgb::new(1., 0.70, 0.39), 5.2),
+                lamp(-1.73, Rgb::new(0.43, 0.83, 1.), 3.9),
+            ]
+        }).into_iter().flatten())
 }
 
 pub fn family_shadows(f: Family) -> impl Iterator<Item = (Vec3<f32>, f32)> {
@@ -587,12 +603,18 @@ pub fn family_shadows(f: Family) -> impl Iterator<Item = (Vec3<f32>, f32)> {
                 .roost
                 .into_iter()
                 .enumerate()
-                .filter_map(|(i, r)| Some((r?.pose(i as u8).0, 0.7))),
+                .filter_map(move |(i, r)| {
+                    let r = r?;
+                    (!f.shoal.at_wheel(i as u8,true)).then(|| (r.pose(i as u8).0,0.7))
+                }),
         )
+        .chain(f.shoal.wheel.run.map(|run| (run.pose().0, 0.7)))
 }
 
 #[derive(Default)]
 pub struct FamilyFigures {
+    apron: Option<Carrier>,
+    wheel_visible: bool,
     signs: mist::Markers,
     slots: [Option<(Look, Carrier)>; 2 + wild::COUNT],
     mask: u8,
@@ -609,7 +631,9 @@ impl FamilyFigures {
     pub fn update(&mut self, renderer: &mut Renderer, family: Option<Family>, time: f32,
         observer: Option<(Vec3<f32>, Vec3<f32>)>, visible: impl Fn(Vec3<f32>) -> bool) {
         self.mask = 0;
+        self.wheel_visible = family.is_some() && visible(common_net::msg::orun::spray::mark());
         let Some(f) = family else { self.signs.clear(); return };
+        if self.wheel_visible { spray::draw(&mut self.apron, renderer, f.shoal.wheel); }
         self.signs.update(renderer, f, time, &visible);
         let mut adult = mist::pose(f, time);
         if let Some((at, facing)) = observer {
@@ -633,6 +657,9 @@ impl FamilyFigures {
         });
         let runners = f.shoal.roost.into_iter().enumerate().map(|(i,seat)| {
             let r = seat?;
+            if let Some(run) = f.shoal.wheel.run.filter(|run| run.owned() && usize::from(run.call.slot) == i) {
+                return Some((Look::resolve(0), spray::runner(run, wild::SIZE[r.origin as usize])));
+            }
             let (pos,yaw) = r.pose(i as u8);
             let action = match r.trip {
                 0 if r.settling == 0 => Home,
@@ -666,6 +693,6 @@ impl FamilyFigures {
     pub fn visible(&self) -> impl Iterator<Item = &Carrier> {
         self.slots.iter().enumerate().filter_map(|(i, slot)| {
             if self.mask & (1 << i) != 0 { slot.as_ref().map(|(_, c)| c) } else { None }
-        }).chain(self.signs.visible())
+        }).chain(self.signs.visible()).chain(self.apron.iter().filter(|_| self.wheel_visible))
     }
 }

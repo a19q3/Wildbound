@@ -24,6 +24,8 @@ const MOISTURE: f32 = 210.;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub(in crate::orun) struct Carrier {
+    #[serde(skip)]
+    lane: common_net::msg::orun::spray::Lane,
     schema: u16,
     simulation: u16,
     individual: Uuid,
@@ -76,6 +78,7 @@ pub(in crate::orun) struct Carrier {
 impl Default for Carrier {
     fn default() -> Self {
         Self {
+            lane: Default::default(),
             schema: 1,
             simulation: 2,
             routes: Default::default(),
