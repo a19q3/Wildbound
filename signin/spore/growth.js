@@ -17,7 +17,7 @@ const plain=(o,data,owner,amount)=>check(o.type===null && data==='0x' && script(
 
 function replay(phase,anchor,extra={}) {
   // The binary and its mode are selected locally. Never forward a client op.
-  check(['open','review','verify_rest'].includes(phase))
+  check(['genesis','open','review','verify_rest'].includes(phase))
   const input=JSON.stringify({...anchor,...extra,op:'growth',phase})
   check(input.length<131072)
   return JSON.parse(execFileSync(process.env.REPLAY,['--chain'],{input,encoding:'utf8',
@@ -102,7 +102,7 @@ export function inspectGrowth(p,seq,tx,prev,sources) {
   check(holder===script(rna.lock) && BigInt(native.capacity)===407n*unit && BigInt(rna.capacity)===350n*unit)
   const pair={spore:a.spore,rna:a.rna,holder,checkpoint}
   if(seq<2){
-    const open=replay('open',a)
+    const open=replay(seq===0?'genesis':'open',a)
     check(open.genesis===checkpoint && open.identity===identity(p.birth))
     if(!seq)check(holder===seller)
     else {

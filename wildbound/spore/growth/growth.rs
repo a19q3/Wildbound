@@ -302,6 +302,10 @@ fn asset<const K: u8>(req: &Value, kind: Kind) -> Result<Value> {
         return Err("birth or policy differs from funded pair");
     }
     let opening = Checkpoint::genesis(&args, Rules::<K>::initial(&args));
+    // Issuance precedes discovery of the counterparty on Freeport.
+    if req["phase"] == "genesis" {
+        return Ok(json!({"genesis":hx(opening.encode()),"identity":hx(identity)}));
+    }
     let pair = market::commitment(
         AssetCell {
             ty: args.spore_identity,

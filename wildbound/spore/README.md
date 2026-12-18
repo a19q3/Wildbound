@@ -103,7 +103,7 @@ export CKB_BIN=/path/to/ckb
 ./wildbound/play spore-growth-film
 ```
 
-Alice recalls the untaught nocturnal hatchling from Orun. The stable reserves its assignment and checks the birth against the official nursery, parents and egg. The registry reconstructs the Type scripts and opening state from the resolved cells. It verifies both contributions, the 1000 test CKB price and the 24-block dispute delay. Six separate test JoyID approvals cover minting, funding by both parties, the two sides of the signed sale and the buyer's later rest. Consent to the sale commits to the four signed turns, frozen outpoint, identity, policy, payout, checkpoint and exit route. The approval transaction stores the agreement without handing over the animal.
+Alice recalls the untaught nocturnal hatchling from Orun. The stable reserves its assignment and checks the birth against the official nursery, parents and egg. The registry reconstructs the Type scripts and opening state from the resolved cells. It verifies both contributions, the 1000 test CKB price and the 24-block dispute delay. In addition to order actions, six separate test JoyID approvals cover minting, funding by both parties, the two sides of the signed sale and the buyer's later rest. Consent to the sale commits to the four signed turns, frozen outpoint, identity, policy, payout, checkpoint and exit route. The approval transaction stores the agreement without handing over the animal.
 
 For a dispute the runner disables registry calls from the first publication through confirmation of the final transaction. Only Bob's saved package and fee wallet are needed. The operator subsequently resolves the winning State, final outputs and witnesses against the stored agreement. Alice receives 1600 test CKB including her deposit. Bob receives 600 test CKB and the intact pair. A successful canonical receipt advances the assignment exactly once. The test also removes that inclusion while the animal is deposited, checks that dispatch is suspended and reconciles the original signed transaction in another block.
 
@@ -111,7 +111,30 @@ The buyer's first dispatch checks the live Spore and RNA. The server rejects Ali
 
 Use `target/orun-evidence/spore/growth-cooperate.json` and `growth-final.json` to inspect the two runs. The dispute report contains 16 canonical transactions and 26 refused candidates across the registered Dewgullet and a synthetic Keeper. The cooperative report contains 14 and 21 respectively. Both include two reorg exercises. Use `spore-growth-recover` with the corresponding archive from each run.
 
-`spore-growth-film` uses X11, Vulkan and FFmpeg with libass. It reads `growth-final-frames`, verifies the birth UUID and registry receipts against `growth-final.json`, and writes `growth-film/night-delivery.mp4`. The replay uses recorded nursery states and a survey camera. Captions describe the agreement and settlement while the animal is deposited. The field work plays at 4.8 times simulation speed. No wallet UI or player input is recorded.
+`spore-growth-film` uses X11, Vulkan and FFmpeg with libass. It reads `growth-final-frames`, verifies the birth UUID and registry receipts against `growth-final.json`, and writes `growth-film/night-delivery.mp4`. The replay uses recorded nursery states and a survey camera. Captions identify the reservation race, cancellation, final order, agreement and settlement while the animal is deposited. The field work plays at 4.8 times simulation speed. No wallet UI or player input is recorded.
+
+### Freeport order and receipt
+
+Both paid registry commands run a private [Freeport order book](../../signin/spore/freeport.js). The first sale uses one untaught Dewgullet, a fixed price of 1000 test CKB including pair capacity, no market fee and separate funding and exit fees of 0.01 test CKB each. Dispute publications also need fee inputs. The seller alone authorises issuance. The first buyer is selected after minting.
+
+| State | What can change |
+| --- | --- |
+| Open | The seller signs the order ID, network, policy, mint, Spore, RNA checkpoint, assignment generation and revision, payout, fee terms and expiry. The stable reserves the idle animal. An order lasts up to 24 hours. |
+| Held | One distinct buyer signs for the advertised revision and a wallet for at most 90 seconds. A timed-out hold reopens the listing at a new revision. An expired listing or signed cancellation frees the assignment before funding. Each read sweeps due orders. An operator can also call `sweep` directly. |
+| Settling | Before the first CKB signature the operator verifies the live mint and both contributions, then saves one unsigned funding body and binds the winner. A restart can recover it with `resume`. The signed journal takes over before broadcast. Timeouts and cancellations cannot free an executable sale. An abandoned funding attempt stays reserved pending proof of invalidation. |
+| Sold | Canonical payment and delivery change the caretaker and order together while both homes sleep. The buyer requests a separate dispatch. A removed inclusion quarantines the asset. Reconciliation requires the original signed transaction in a new canonical block. |
+
+Two independent readers see the same order revision. Two generated buyers race for the first reservation and Alice cancels that order. The exercise then expires a listing and a hold using the database clock. Bob reserves the reopened offer. Seven signed order actions across these cases are counted separately from the six transaction and agreement approvals. Only the successful order and match enter the portable trade receipt.
+
+After the command prints its recovery directory, set `asset` to its `dewgullet` subdirectory.
+
+```sh
+./wildbound/play spore-growth-recover "$asset" freeport
+```
+
+Keep the trusted `anchor.json`, `freeport.json`, `settlement.json` and either participant's signed history (`bob.json` or `alice.json`). The [verifier](../../signin/spore/receipt.js) uses the cached Rust replay binary and installed sign-in dependencies. It verifies the development wallet signatures, match digest, funding inputs, price, payout, fees, original identity, application history and delivered checkpoint. It reports the settlement transaction ID. The runner repeats verification from each replica after node shutdown and rejects a changed price, replaced reservation, swapped signatures and redirected payout.
+
+Keep this archive private. It includes test player IDs, public keys and transaction bodies. Login sessions and signing credentials stay outside it. The archive cannot prove account membership, database time, CKB script execution, canonical inclusion or present ownership. Recheck the live chain before granting use. This pilot covers the initial paid opening only. Public listings, service-independent order discovery and resale after a later RNA update remain open.
 
 The observer trusts its isolated CKB node for script execution, canonical inclusion and current unspent cells. A single inclusion is sufficient in this disposable network. Reconciliation covers the deposited assignment and dispatch boundaries. There is no continuous production watcher while the animal works. The test uses generated credentials, public development keys and private database schemas. It enables no public exchange.
 

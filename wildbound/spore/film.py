@@ -60,12 +60,17 @@ def growth_chapters(data):
     record, animal = data["registry"], data["assets"][0]
     steps = {row["step"]: row for row in data["transactions"]}
     mint, fund, sale, rest = record["receipts"]
+    order = record["freeport"]
     stale, challenge = steps["dewgullet_stale"], steps["dewgullet_challenge"]
     state = animal["progress"]
     balances = state["balances"]
     price = (balances[0] - 600 * 100_000_000) // 100_000_000
     if not (data["schema"] == "wildbound.growth.registry.v1" and record["profile"] == "MORPHMX2"
             and animal["source"] == "stable" and animal["offline_settlement"] and record["disputed"]
+            and data["freeport_copies_checked"] == 2 and order["status"] == "sold"
+            and order["settlement"] == sale["txid"] and order["funding"] == fund["txid"]
+            and order["competing_buyers"] == 2 and order["hold_winners"] == 1
+            and int(order["price"]) == price * 100_000_000 and order["market_fee"] == "0"
             and record["previously_taught"] is False and record["delivered_after_rest"]
             and record["distinct_caretakers"] == 2 and record["joyid"]["approvals"] == 6
             and animal["paid"][2]["tx_hash"] == animal["paid"][3]["tx_hash"] == sale["txid"]
@@ -80,19 +85,21 @@ def growth_chapters(data):
         row = steps["dewgullet_" + tag]
         if (row["tx"], row["block"]) != (receipt["txid"], receipt["block_hash"]):
             raise ValueError("registry and canonical chain disagree")
-    trail = ("08   /   NIGHT SHIFT", "The hatchling heads for the spring.", "4.8x")
-    haul = ("09   /   NIGHT SHIFT", "It carries two units of water back up the steps.", "4.8x")
+    trail = ("10   /   NIGHT SHIFT", "The hatchling heads for the spring.", "4.8x")
+    haul = ("11   /   NIGHT SHIFT", "It carries two units of water back up the steps.", "4.8x")
     return {
         "parents": ("01   /   ALICE      ORUN", "A Dewgullet egg grows while Alice’s home sleeps.", "INCUBATION   90 s"),
         "hatch": ("02   /   HATCHING", "The hatchling is nocturnal and still untrained.", "STAMINA   80"),
         "mint": ("03   /   SPORE V3", "Its birth record binds this individual to a single Spore.", mint["txid"][:16]),
-        "channel": ("04   /   MORPH      SIGNED HISTORY", "Alice teaches uphill irrigation. Bob agrees to buy.", f"{price:,} TEST CKB"),
-        "dispute": ("05   /   CHALLENGE      OPERATOR OFFLINE", "Bob replaces a stale claim with the latest signed record.", challenge["tx"][:16]),
-        "sale": ("06   /   SETTLED      CKB DEVNET", "After 24 blocks, payment and ownership settle together.", sale["txid"][:16]),
-        "arrival": ("07   /   BOB      ORUN", "Bob calls it home. Alice’s old save has lost control.", "RNA   03"),
+        "race": ("04   /   FREEPORT", "Two buyers try to reserve it. Only one gets a hold.", "FIRST LISTING"),
+        "listing": ("05   /   FREEPORT", "Alice cancels. Bob reserves the new listing.", "ORDER   "+order["id"][:8]),
+        "channel": ("06   /   MORPH      SIGNED HISTORY", "Alice teaches uphill irrigation. Bob agrees to buy.", f"{price:,} TEST CKB"),
+        "dispute": ("07   /   CHALLENGE      OPERATOR OFFLINE", "Bob replaces a stale claim with the latest signed record.", challenge["tx"][:16]),
+        "sale": ("08   /   SETTLED      CKB DEVNET", "After 24 blocks, payment and ownership settle together.", sale["txid"][:16]),
+        "arrival": ("09   /   BOB      ORUN", "Bob calls it home. Alice’s old save has lost control.", "RNA   03"),
         "trail": trail, "spring": trail, "haul": haul, "pour": haul,
-        "done": ("10   /   HERB GARDEN", "One trip waters both rows. The learned skill survived the sale.", "WATER   2 / 2"),
-        "rest": ("11   /   REST      RNA UPDATE", "After a rest, the same hatchling returns with its skill.",
+        "done": ("12   /   HERB GARDEN", "One trip waters both rows. The learned skill survived the sale.", "WATER   2 / 2"),
+        "rest": ("13   /   REST      RNA UPDATE", "After a rest, the same hatchling returns with its skill.",
                  f"STAMINA   {state['stamina']}  →  {animal['after_rest']['stamina']}"),
     }
 
@@ -125,6 +132,8 @@ Format: Layer,Start,End,Style,Name,MarginL,MarginR,MarginV,Effect,Text"""]
         corrected = receipt["dewgullet_challenge"]["height"]
         badges = {
             "mint": ("NATIVE SPORE V3", "RNA revision 0", "One paired identity"),
+            "race": ("ONE ORDER BOOK", "Buyers          2", "Holds           1"),
+            "listing": ("SIGNED RESERVATION", "Price   1,000 test CKB", "Market fee      0"),
             "channel": ("BOTH PARTIES SIGNED", "Uphill irrigation", f"RNA revision {state['revision']}"),
             "dispute": ("SIGNED TURN   01  →  04", f"Stale claim     #{stale}", f"Challenge       #{corrected}"),
             "sale": ("PAYOUT  /  TEST CKB", f"Alice    {seller:>5,}  (+1,000)", f"Bob      {buyer:>5,}  (−1,000)"),

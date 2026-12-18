@@ -17,14 +17,10 @@ async function one(db,sql,args){
 // assignment, both scripts, input values, change, seller payout and fee.
 export async function solicit(db,issuer,bearer,proposal,index){
   const {p,seq,terms,details:d}=proposal
-  const request=secret(),expires=new Date(Date.now()+180000)
   const paid=d.profile==='MORPHMX2'
   const role=(paid?[['Mint'],['Fund','Fund'],['Sell','Buy'],[null,'Rest']]:roles)[seq][index]
   check(role)
-  const digest=hash(terms)
-  const text=[
-    'Wildbound • development chain only',
-    issuer,
+  return solicitAction(db,issuer,bearer,p,p.players[index],terms,[
     role+' Dewgullet '+d.asset,
     'Spore '+d.spore,
     'Generation '+p.generation+' / revision '+p.revision,
@@ -42,8 +38,19 @@ export async function solicit(db,issuer,bearer,proposal,index){
       d.disputed?'Disputed exit after 24 blocks. Publication fees are separate.':'Cooperative exit.']:[]),
     ...(paid && seq===3?['Stamina 63 to 73. RNA revision 4.']:[]),
     'Fee '+ckb(d.fee)+' test CKB paid by '+((paid?seq>=2:seq===3)?'buyer':'breeder'),
+    ...(d.order?['Freeport order '+d.order.id+' / match '+d.order.match]:[]),
     'Genesis '+d.genesis,
     (paid && seq===2?'Agreement ':'Transaction ')+d.txid,
+  ])
+}
+
+export async function solicitAction(db,issuer,bearer,p,player,terms,lines){
+  const request=secret(),expires=new Date(Date.now()+180000)
+  const digest=hash(terms)
+  const text=[
+    'Wildbound • development chain only',
+    issuer,
+    ...lines,
     'Terms '+digest.toString('hex'),
     'Nonce '+secret(),
     'Expires '+expires.toISOString(),
@@ -51,7 +58,7 @@ export async function solicit(db,issuer,bearer,proposal,index){
   ].join('\n')
   await db.query(`INSERT INTO wb_pair_consent(request,issuer,session_digest,player,asset,generation,
     revision,terms_digest,challenge,expires) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
-    [hash(request),issuer,hash(token(bearer)),p.players[index],p.asset,p.generation,p.revision,digest,text,expires])
+    [hash(request),issuer,hash(token(bearer)),player,p.asset,p.generation,p.revision,digest,text,expires])
   return {request,url:issuer+'/approve#'+request}
 }
 

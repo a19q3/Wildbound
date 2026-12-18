@@ -85,7 +85,7 @@ class Growth(Chain):
                   "seller required to sign during dispute")
         return coins[-1]["lock"]
 
-    def prepare_step(self, step, txid, tx):
+    def sources(self, tx):
         funding = []
         for item in tx["inputs"]:
             row = self.rpc("get_transaction", item["previous_output"]["tx_hash"])
@@ -93,6 +93,19 @@ class Growth(Chain):
             check(status["status"] == "committed" and self.rpc("get_block_hash", status["block_number"])
                   == status["block_hash"], "funding is not canonical")
             funding.append(row["transaction"])
+        return funding
+
+    def before_sign(self, label, tx):
+        if self.registered_step(label) == "fund":
+            result = registry("pin", step="fund", receipt=self.observation(self.committed[-1]),
+                              match=self.match, body=tx, funding=self.sources(tx))
+            check(result.startswith("0x"), "funding is not reserved")
+            self.pinned = result
+
+    def prepare_step(self, step, txid, tx):
+        funding = self.sources(tx)
+        if step == "fund":
+            check(txid == self.pinned, "different funding transaction after signing")
         op = "settle" if step == "sale" else "prepare"
         check(registry(op, step=step, tx=txid, body=tx, funding=funding) == txid,
               "missing signed growth reservation")
@@ -156,7 +169,7 @@ class Growth(Chain):
                              manifest=manifest, policy=hx(policy), spore=self.spore, rna=self.rna,
                              dependencies=self.deps, secp=self.secp, market=self.market, disputed=disputed)
             self.registered = birth = registry("reserve", network=dict(
-                genesis=self.genesis, contracts=contracts, wallets=PUB))
+                genesis=self.genesis, contracts=contracts, wallets=PUB[:1]))
         issue = helper("prepare", kind=kind, registered=birth, rule_id=hx(self.rule_id), policy=hx(policy))
         if record:
             check(issue["identity"] == record["identity"], "birth digest mismatch")
@@ -178,6 +191,9 @@ class Growth(Chain):
 
         self.submit(kind + "_unpaired", [self.coin], pair(WALLET[0])[:1], self.deps, reject=INVALID)
         minted = self.submit(kind + "_mint", [self.coin], pair(WALLET[0]), self.deps)
+        if registered:
+            self.match = registry("freeport", step="mint", receipt=self.observation(self.committed[-1]),
+                                  buyer=PUB[1])
         shell = output(2200 * CKB, state, market, start["state"])
         funded = self.submit(kind + "_fund", [*funds, *minted, self.coin], [shell, *pair(vault)], self.deps)
         anchor.update(opening=start["state"], identity=issue["identity"],
@@ -411,9 +427,56 @@ def rested(folder):
                   **load(folder / "anchor.json"), **load(folder / "rest.json"))
 
 
+def freeport(folder, party, *, reject=False):
+    script = Path(__file__).resolve().parents[2] / "signin" / "spore" / "receipt.js"
+    return json.loads(subprocess.check_output(["node", script, folder, party], text=True, timeout=20,
+                                              stderr=subprocess.PIPE if reject else None))
+
+
+def audit_freeport(folder, registry_record, progress):
+    order = registry_record["freeport"]
+    for party in ("alice", "bob"):
+        checked = freeport(folder, party)
+        check(all(checked[k] == order[k] for k in
+                  ("id", "match", "funding", "settlement", "price", "currency", "market_fee"))
+              and checked["progress"] == progress and checked["agreement"] == registry_record["agreement"],
+              "receipt disagrees with signed history")
+    # Exercise the portable verifier with a changed listing, a different
+    # reservation, an altered signature and a redirected payout.
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        for name in ("bob.json", "anchor.json", "settlement.json"):
+            (root / name).write_bytes((folder / name).read_bytes())
+        original = load(folder / "freeport.json")
+        for case in ("price", "hold", "signature", "payout"):
+            bad = copy.deepcopy(original)
+            if case == "price":
+                message = bad["actions"][0]["message"]
+                bad["actions"][0]["message"] = message.replace('"price":"100000000000"', '"price":"99999999999"')
+            if case == "hold":
+                bad["actions"][1] = bad["actions"][0]
+            if case == "signature":
+                bad["steps"][1]["signatures"].reverse()
+            if case == "payout":
+                outputs = bad["steps"][2]["body"]["outputs"]
+                outputs[0]["lock"] = outputs[1]["lock"]
+            check(original != bad, "invalid receipt test")
+            save(root / "freeport.json", bad)
+            try:
+                freeport(root, "bob", reject=True)
+            except subprocess.CalledProcessError as error:
+                check(error.returncode == 1 and "Request rejected" in error.stderr, "unexpected receipt error")
+            else:
+                raise RuntimeError("accepted invalid " + case)
+
+
 def main():
     if sys.argv[1:2] == ["recover"]:
-        check(len(sys.argv) == 4, "usage: spore-growth-recover DIRECTORY alice|bob|settlement|rest")
+        check(len(sys.argv) == 4, "usage: spore-growth-recover DIRECTORY alice|bob|settlement|rest|freeport")
+        if sys.argv[3] == "freeport":
+            folder = Path(sys.argv[2])
+            print(json.dumps(freeport(folder, "bob" if (folder / "bob.json").exists() else "alice"), indent=2))
+            return
         if sys.argv[3] == "rest":
             print(json.dumps(rested(Path(sys.argv[2])), indent=2))
             return
@@ -457,6 +520,7 @@ def main():
                       "rest applied twice")
                 net.deliver(row)
                 result = registry("summary", step="rest")
+                save(directory / "dewgullet" / "freeport.json", result.pop("archive"))
                 check(result["identity"] == restored["assets"][0]["identity"] and result["orphaned"] == 1
                       and result["progress"] == restored["assets"][0]["after_rest"]
                       and result["purpose"] == "stable", "incorrect growth assignment")
@@ -478,6 +542,9 @@ def main():
         for party in ("alice", "bob"):
             _, versions = recover(directory / asset["kind"], party)
             check(versions[-1]["progress"] == asset["progress"], "offline recovery mismatch")
+    if net.registered:
+        audit_freeport(directory / "dewgullet", restored["registry"], restored["assets"][0]["progress"])
+        restored.update(freeport_copies_checked=2, freeport_rejections=4)
     restored.update(restart_checked=True, offline_replicas_checked=4, settlement_proofs_checked=2, offline_rejections=8)
     save(report, restored)
     print("verified", len(restored["transactions"]), "canonical transactions,",

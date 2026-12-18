@@ -220,6 +220,9 @@ class Chain(Network):
     def change_lock(self, label, coins):
         return coins[-1]["lock"] if label.endswith("_purchase") else WALLET[0]
 
+    def before_sign(self, label, tx):
+        pass
+
     def submit(self, label, inputs, outputs, deps=(), witness="0x", since=0, reject=None,
                *, extra=None, prefix=()):
         coins = [self.cell(p)[0] for p in inputs]
@@ -241,6 +244,7 @@ class Chain(Network):
             while len(tx["witnesses"]) <= i:
                 tx["witnesses"].append("0x")
             tx["witnesses"][i] = value
+        self.before_sign(label, tx)
         signed = helper("sign", tx=tx, groups=groups)
         tx["witnesses"] = signed["witnesses"]
         try:

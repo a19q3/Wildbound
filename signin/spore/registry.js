@@ -9,28 +9,8 @@ import { move } from '../stable.js'
 import { agree, growth, growthSteps, inspectGrowth } from './growth.js'
 import { consume, solicit } from './consent.js'
 import { approval, bytes, fee, identity, inspect, lock as walletLock, steps, transactionId } from './pair.js'
-
-async function one(db,sql,args) {
-  const {rows}=await db.query(sql,args)
-  check(rows.length===1)
-  return rows[0]
-}
-const record=(db,asset,seq)=>one(db,'SELECT * FROM wb_pair_step WHERE asset=$1 AND seq=$2',[asset,seq])
-const canonical=value=>JSON.stringify(value,(_,v)=>v && typeof v==='object' && !Array.isArray(v)
-  ? Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v)
-
-async function current(db,asset) {
-  return one(db,`SELECT p.*,a.principal,a.reservation,a.generation,a.revision,o.spore FROM wb_pair p
-    JOIN wb_assignment a USING(asset) JOIN wb_origin o USING(asset)
-    WHERE asset=$1 AND a.purpose='stable' AND a.world IS NULL AND a.state#>'{Young,birth}'=o.lineage FOR UPDATE OF a,p`,[asset])
-}
-
-async function update(db,asset,holder,reservation,receipt,taught=false) {
-  await one(db,`UPDATE wb_assignment SET principal=$2,reservation=$3,receipt=$4,
-    generation=generation+1,revision=revision+1,
-    state=CASE WHEN $5 THEN jsonb_set(state,'{Young,taught}','true',false) ELSE state END
-    WHERE asset=$1 AND purpose='stable' RETURNING generation`,[asset,holder,reservation,receipt,taught])
-}
+import { invalidate, matched, pinFunding, resumeFunding, sold } from './freeport.js'
+import { canonical, current, one, record, update } from './custody.js'
 
 export function registry(pool,issuer) {
   const session=async(db,bearer)=>(await playerSession(db,bearer,issuer,'testnet')).id
@@ -40,6 +20,7 @@ export function registry(pool,issuer) {
       const players=[]
       for(const s of bearers)players.push(await session(db,s))
       const {genesis,contracts,wallets}=network
+      check(players.length===(growth(network)?1:2) && wallets.length===players.length)
       const r=await one(db,`SELECT o.*,b.birth::jsonb AS certificate FROM wb_origin o
         JOIN wb_assignment a USING(asset)
         JOIN orun_births b ON b.campaign=o.issuer AND b.individual=o.asset::text AND o.event='birth:'||b.job
@@ -73,6 +54,11 @@ export function registry(pool,issuer) {
     })
   }
 
+  const pin=(asset,match,live,body,sources)=>atomic(pool,async db=>
+    pinFunding(db,await current(db,asset),match,live,body,sources))
+
+  const resume=(asset,match)=>atomic(pool,async db=>resumeFunding(db,await current(db,asset),match))
+
   async function proposal(db,asset,op,body,funding) {
     const p=await current(db,asset)
     const paid=growth(p)
@@ -83,12 +69,13 @@ export function registry(pool,issuer) {
     check(seq===3?p.reservation===null:p.reservation===p.nonce)
     const prev=seq===0?null:await record(db,asset,p.head)
     if(offer)check(!p.agreement && prev.block_hash)
-    const accepted=offer?agree(p,prev,body):null
+    const order=paid && (seq===1 || offer)?await matched(db,p,offer?prev.txid:transactionId(body)):null
+    const accepted=offer?{...agree(p,prev,body),order}:null
     const pair=offer?{spore:accepted.spore,rna:accepted.rna,holder:accepted.holder,
       checkpoint:accepted.checkpoint,market:accepted.market,disputed:p.contracts.disputed}:
       paid?inspectGrowth(p,seq,body,prev,funding):inspect(p,seq,body,prev)
     check(seq===0?p.spore===null:p.spore.equals(bytes(pair.spore)))
-    const txid=offer?'0x'+hash('wildbound.growth.sale.v1\n'+canonical([p.nonce,prev.txid,body])).toString('hex')
+    const txid=offer?'0x'+hash('wildbound.growth.sale.v1\n'+canonical([p.nonce,prev.txid,order,body])).toString('hex')
       :transactionId(body)
     const details={
       asset,op,txid,nonce:p.nonce,genesis:p.genesis,policy:p.contracts.policy,
@@ -98,7 +85,7 @@ export function registry(pool,issuer) {
       witnesses:hash(canonical(offer?body:body.witnesses)).toString('hex'),
       fee:paid?'1000000':fee(p,seq,body,funding,prev),currency:'CKB-shannons',
       price:(paid?offer:seq===3)?'100000000000':'0',payout:(paid?offer:seq===3)?walletLock(p.wallets[0]):null,
-      ...(paid?{profile:p.contracts.profile,beneficiary:walletLock(p.wallets[1])}:{}),
+      ...(paid?{profile:p.contracts.profile,beneficiary:seq===0?null:walletLock(p.wallets[1]),order}:{}),
     }
     const terms='wildbound.dev.spore.v1\n'+canonical(details)
     return {p,terms,txid,seq,details,accepted,parties:buyer?[1]:seq===0?[0]:[0,1]}
@@ -143,7 +130,7 @@ export function registry(pool,issuer) {
       check(growth(p) && p.head===1 && !p.quarantined && p.agreement &&
         p.reservation===p.nonce && p.principal===p.players[0])
       const prev=await record(db,asset,1)
-      check(prev.block_hash)
+      check(prev.block_hash && same(p.agreement.order,await matched(db,p,prev.txid)))
       const pair=inspectGrowth(p,2,body,prev,funding)
       check(p.spore.equals(bytes(pair.spore)))
       const txid=transactionId(body)
@@ -183,7 +170,9 @@ export function registry(pool,issuer) {
         await db.query(`UPDATE wb_pair SET progress=$2,agreement=$3 WHERE asset=$1`,
           [asset,pair.progress,seq===2?{...p.agreement,proof:pair.proof}:p.agreement])
       }
-      await update(db,asset,p.players[seq>=(paid?2:3)?1:0],seq<2?p.nonce:null,tx,seq===2)
+      if(paid && seq===2)await sold(db,p,tx)
+      const reserved=seq===1 || (seq===0 && (!paid || p.players.length===2))
+      await update(db,asset,p.players[seq>=(paid?2:3)?1:0],reserved?p.nonce:null,tx,seq===2)
       return p.quarantined?'reconciled':'confirmed'
     })
   }
@@ -196,6 +185,7 @@ export function registry(pool,issuer) {
       await db.query('INSERT INTO wb_pair_orphan VALUES($1,$2,$3)',[txid,block,s.height])
       await db.query('UPDATE wb_pair_step SET block_hash=NULL,height=NULL WHERE txid=$1',[txid])
       await db.query('UPDATE wb_pair SET quarantined=true WHERE asset=$1',[asset])
+      if(growth(p))await invalidate(db,p)
       await update(db,asset,p.principal,p.nonce,'orphan:'+txid)
     })
   }
@@ -205,11 +195,12 @@ export function registry(pool,issuer) {
       const actor=await session(db,bearer)
       await role(db,await lock(db,request.destination),actor)
       const p=await current(db,request.asset)
-      check(!p.quarantined && p.head>=2 && p.principal===actor && p.reservation===null)
+      const issued=growth(p) && p.head===0 && p.players.length===1
+      check(!p.quarantined && (p.head>=2 || issued) && p.principal===actor && p.reservation===null)
       const s=await record(db,p.asset,p.head)
       check(s.block_hash && live.genesis===p.genesis && live.tx===s.txid &&
         live.block===s.block_hash && same(live.body,s.body))
-      if(growth(p)){
+      if(growth(p) && !issued){
         const sale=await record(db,p.asset,2)
         check(p.progress?.skill==='uphill_irrigation' && live.spore===sale.txid &&
           live.rna===s.txid && live.checkpoint===s.body.outputs_data[p.head===2?3:0])
@@ -218,6 +209,6 @@ export function registry(pool,issuer) {
     })
   }
 
-  return {reserve,cancel,request,prepare,settle,confirm,orphan,dispatch,
+  return {reserve,cancel,pin,resume,request,prepare,settle,confirm,orphan,dispatch,
     quote:(...args)=>atomic(pool,async db=>(await proposal(db,...args)).terms)}
 }

@@ -6,8 +6,12 @@ CREATE TABLE wb_pair (
     genesis text NOT NULL,
     contracts jsonb NOT NULL,
     birth jsonb NOT NULL,
-    players uuid[] NOT NULL CHECK (cardinality(players)=2 AND players[1]<>players[2]),
-    wallets text[] NOT NULL CHECK (cardinality(wallets)=2 AND wallets[1]<>wallets[2]),
+    players uuid[] NOT NULL,
+    wallets text[] NOT NULL,
+    CHECK (cardinality(players)=cardinality(wallets) AND array_position(players,NULL) IS NULL
+        AND array_position(wallets,NULL) IS NULL AND
+        ((cardinality(players)=1 AND contracts->>'profile'='MORPHMX2' AND head<=0)
+         OR (cardinality(players)=2 AND players[1]<>players[2] AND wallets[1]<>wallets[2]))),
     head integer NOT NULL DEFAULT -1 CHECK (head BETWEEN -1 AND 3),
     quarantined boolean NOT NULL DEFAULT false,
     agreement jsonb,

@@ -82,10 +82,10 @@ fn night_delivery() {
         // the original child in view while the captions show the receipts.
         orbit("parents", hatch[0], hatch[0].pos, 72, 3.0);
         orbit("hatch", hatch[1], home, 76, 1.95);
-        for j in 0..240 {
-            let t = j as f32 / 240.;
+        for j in 0..400 {
+            let t = j as f32 / 400.;
             let a = 0.59 + 1.12 * t;
-            let label = ["mint", "channel", "dispute"][j / 80];
+            let label = ["mint", "race", "listing", "channel", "dispute"][j / 80];
             add(
                 label,
                 hatch[1],

@@ -10,6 +10,8 @@ import { device, makeAccount } from '../device-fixture.js'
 import { hash, lockIdentity, secret } from '../identity.js'
 import { service } from '../service.js'
 import { registry } from './registry.js'
+import { freeport } from './freeport.js'
+import { exerciseBook } from './freeport-fixture.js'
 import { growthSteps } from './growth.js'
 import { identity, steps } from './pair.js'
 
@@ -18,7 +20,7 @@ assert.match(database,/^wildbound_test_[a-z0-9_]+$/)
 assert.match(schema,/^pair_[a-f0-9]{32}$/)
 const pool=new pg.Pool({database,options:'-c search_path='+schema})
 const issuer='https://pair.invalid'
-const keys=[device(),device()]
+const keys=[device(),device(),device()]
 const addresses=[]
 const membership=async(network,address,key)=>network==='testnet' &&
   keys[addresses.indexOf(address)]?.pubkey===key
@@ -31,7 +33,10 @@ const read=async(sql,args=[])=>{
   return r.rows[0]
 }
 
-async function run({op,network,step,tx,body,receipt,funding}) {
+const signTerms=(participant,message)=>JSON.parse(execFileSync(process.env.REPLAY,['--chain'],
+  {input:JSON.stringify({op:'approve',message,participant}),encoding:'utf8'}))
+
+async function run({op,network,step,tx,body,receipt,funding,buyer,match}) {
   const {asset,issuer:source,administrator,lineage,home}=await read(`SELECT o.*,buyer.administrator,
     buyer.campaign AS home FROM wb_origin o JOIN wb_home h ON h.campaign=o.issuer
     JOIN wb_home buyer ON buyer.campaign<>o.issuer WHERE o.kind='young'`)
@@ -43,7 +48,12 @@ async function run({op,network,step,tx,body,receipt,funding}) {
   const {asleep}=await read("SELECT count(*)::int AS asleep FROM wb_home WHERE phase='idle' AND instance IS NULL")
   assert.equal(asleep,2)
   const players=[lineage.owner,administrator]
-  // These two generated identities replace the native test UUID placeholders
+  if(op==='freeport'){
+    const id=randomUUID()
+    await pool.query("INSERT INTO wb_player(id,network,account_lock) VALUES($1,'testnet',uuid_send($1))",[id])
+    players.push(id)
+  }
+  // These generated identities replace the native test UUID placeholders
   // once, inside this random schema. Use the ordinary PKCE flow thereafter.
   const sessions=[]
   const loginProofs=[]
@@ -68,13 +78,37 @@ async function run({op,network,step,tx,body,receipt,funding}) {
   const request=expected=>({asset,expected,destination,ticket:randomUUID()})
   const snapshot=()=>read('SELECT * FROM wb_assignment WHERE asset=$1',[asset])
   const binding=()=>read('SELECT * FROM wb_pair WHERE asset=$1',[asset])
+  const market=freeport(pool,issuer)
+  if(op==='freeport'){
+    assert.equal((await binding()).players.length,1)
+    return exerciseBook({pool,issuer,asset,buyer,receipt,sessions,keys,addresses,wallet,
+      signTerms,item,game,request})
+  }
+  if(op==='pin'){
+    await assert.rejects(ledger.quote(asset,step,body,funding))
+    await assert.rejects(ledger.pin(asset,'wrong',receipt,body,funding))
+    await assert.rejects(ledger.pin(asset,match,{...receipt,genesis:'foreign'},body,funding))
+    const different=structuredClone(body)
+    different.outputs[0].capacity='0x1'
+    await assert.rejects(ledger.pin(asset,match,receipt,different,funding))
+    const txid=await ledger.pin(asset,match,receipt,body,funding)
+    await assert.rejects(ledger.pin(asset,match,receipt,body,funding))
+    await assert.rejects(ledger.resume(asset,'wrong'))
+    assert.deepEqual(await registry(pool,issuer).resume(asset,match),body)
+    const {id,version}=await read("SELECT * FROM wb_listing WHERE status='settling'")
+    await assert.rejects(market.request(sessions[0],{op:'cancel',id,asset,version},receipt))
+    assert.equal((await market.read(sessions[1],{id}))[0].status,'settling')
+    assert.deepEqual((await binding()).players,players)
+    return txid
+  }
   if(op==='reserve'){
+    const parties=paid?sessions.slice(0,1):sessions
     const {generation}=await item(0)
-    await assert.rejects(ledger.reserve(asset,generation,sessions.toReversed(),network))
-    await ledger.reserve(asset,generation,sessions,network)
+    await assert.rejects(ledger.reserve(asset,generation,paid?[sessions[1]]:sessions.toReversed(),network))
+    await ledger.reserve(asset,generation,parties,network)
     await assert.rejects(ledger.cancel(asset,sessions[1]))
     await ledger.cancel(asset,sessions[0])
-    const start=async()=>ledger.reserve(asset,(await item(0)).generation,sessions,network)
+    const start=async()=>ledger.reserve(asset,(await item(0)).generation,parties,network)
     const race=await Promise.allSettled([start(),start()])
     const winners=race.filter(r=>r.status==='fulfilled')
     if(!winners.length)throw race[0].reason
@@ -116,8 +150,12 @@ async function run({op,network,step,tx,body,receipt,funding}) {
       change.capacity='0x'+(BigInt(change.capacity)+1n).toString(16)
       await assert.rejects(ledger.quote(asset,step,underpaid,funding))
     }
-    const sign=participant=>JSON.parse(execFileSync(process.env.REPLAY,['--chain'],
-      {input:JSON.stringify({op:'approve',message,participant}),encoding:'utf8'}))
+    const sign=participant=>signTerms(participant,message)
+    if(paid && [1,2].includes(seq)){
+      const {order}=JSON.parse(message.split('\n')[1])
+      const [entry]=await market.read(sessions[1],{id:order.id})
+      assert(entry.status==='settling' && entry.buying && entry.terms.price===order.price)
+    }
     const signatures=parties.map(sign)
     await assert.rejects(ledger.prepare(asset,step,body,funding,sessions,signatures))
     const approvals=[]
@@ -166,12 +204,21 @@ async function run({op,network,step,tx,body,receipt,funding}) {
     const signed=await read('SELECT * FROM wb_pair_step WHERE asset=$1 AND seq=$2',[asset,seq])
     assert.equal(signed.txid,tx)
     assert.equal(signed.block_hash,null)
+    if(paid && seq===1){
+      const {order}=JSON.parse(signed.terms.split('\n')[1])
+      await assert.rejects(ledger.resume(asset,order.match))
+    }
     assert((await snapshot()).reservation)
     return signed.body
   }
   if(op==='orphan'){
     await ledger.orphan(asset,receipt.tx,receipt.block)
     const held=await snapshot()
+    if(paid){
+      const {id}=(await binding()).agreement.order
+      assert.equal((await market.read(sessions[1],{id}))[0].status,'quarantined')
+      assert.deepEqual(await market.read(sessions[0]),[])
+    }
     assert.equal((await item(1)).purpose,'reserved')
     assert.equal(await item(0),undefined)
     await assert.rejects(ledger.confirm(asset,receipt))
@@ -189,7 +236,15 @@ async function run({op,network,step,tx,body,receipt,funding}) {
     assert.deepEqual(await snapshot(),after)
     assert.equal(after.principal,players[owner])
     if(!noLogin)assert.equal(await item(1-owner),undefined)
-    if(paid && seq<2)assert(!after.state.Young.taught && after.reservation)
+    if(paid && seq<2)assert(!after.state.Young.taught && !!after.reservation===(seq===1))
+    if(paid && seq===2){
+      const {id}=(await binding()).agreement.order
+      const order=await read('SELECT * FROM wb_listing WHERE id=$1',[id])
+      assert.equal(order.status,'sold')
+      assert.equal(order.buyer,after.principal)
+      assert.equal(order.settlement,receipt.tx)
+      if(status!=='duplicate')assert.equal(order.version,status==='confirmed'?6:8)
+    }
     if(status!=='duplicate')assert.equal(BigInt(after.generation),BigInt(before.generation)+1n)
     else assert.deepEqual(before,after)
     assert.deepEqual(after.state.Young.birth,lineage)
@@ -247,6 +302,7 @@ async function run({op,network,step,tx,body,receipt,funding}) {
     WHERE c.asset=$1 AND (c.consumed_by IN (SELECT txid FROM wb_pair_step WHERE asset=$1)
     OR c.consumed_by=$2)`,[asset,b.agreement?.commitment??null])
   assert.equal(approvals,paid?6:7)
+  let freeportReceipt,archive
   if(paid){
     assert.equal(b.progress.revision,4)
     assert.equal(b.progress.stamina,73)
@@ -254,10 +310,24 @@ async function run({op,network,step,tx,body,receipt,funding}) {
     const count=await read(`SELECT count(*)::int AS n FROM wb_transfer WHERE asset=$1
       AND destination=$2 AND principal=$3 AND status='delivered'`,[asset,home,players[1]])
     assert.equal(count.n,2)
+    const {id,match}=b.agreement.order
+    const {version,status,funding,settlement,terms}=await read('SELECT * FROM wb_listing WHERE id=$1',[id])
+    assert.equal(funding,rows[1].txid)
+    assert.equal(settlement,rows[2].txid)
+    const {actions}=await read(`SELECT count(*)::int AS actions FROM wb_listing_action l
+      JOIN wb_pair_consent c ON l.digest=c.consumed_by WHERE c.asset=$1`,[asset])
+    assert.equal(actions,7)
+    const {rows:actionsSigned}=await pool.query(`SELECT message,signature FROM wb_listing_action
+      WHERE listing=$1 AND (version=1 OR digest=$2) ORDER BY version`,[id,match])
+    const {rows:steps}=await pool.query(`SELECT body,terms,signatures,resolved FROM wb_pair_step
+      WHERE asset=$1 AND seq<=2 ORDER BY seq`,[asset])
+    archive={schema:'wildbound.freeport.v1',contracts:b.contracts,actions:actionsSigned,steps}
+    freeportReceipt={id,version,status,match,funding,settlement,price:terms.price,
+      currency:terms.currency,market_fee:terms.market_fee,actions,competing_buyers:2,hold_winners:1}
   }
-  return {identity:identity(b.birth),same_birth:true,homes,asleep_at_sale:asleep,
+  return {archive,identity:identity(b.birth),same_birth:true,homes,asleep_at_sale:asleep,
     ...(paid?{profile:b.contracts.profile,disputed:b.contracts.disputed,progress:b.progress,
-      previously_taught:false,agreement:b.agreement.commitment,delivered_after_rest:true}:{}),
+      previously_taught:false,freeport:freeportReceipt,agreement:b.agreement.commitment,delivered_after_rest:true}:{}),
     joyid:{approvals,credentials:'generated',membership:'fixture'},
     taught:a.state.Young.taught,distinct_caretakers:visits,night_deliveries:deliveries,watered,
     old_assignment:'revoked',

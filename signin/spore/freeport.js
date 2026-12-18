@@ -1,0 +1,225 @@
+// Private devnet operator. Live cell observations come only from the CKB
+// worker. Each port and the journal read the same PostgreSQL order.
+import { isDeepStrictEqual as same } from 'node:util'
+import { check, hash } from '../identity.js'
+import { atomic, playerSession } from '../service.js'
+import { consume, solicitAction } from './consent.js'
+import { canonical, current, one, record, update } from './custody.js'
+import { growth, inspectGrowth } from './growth.js'
+import { approval, lock, script, transactionId } from './pair.js'
+
+const domain='wildbound.dev.spore.v1\n'
+const digest=message=>'0x'+hash(message).toString('hex')
+const uuid=value=>typeof value==='string' && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(value)
+const clock=async db=>Number((await one(db,
+  'SELECT floor(extract(epoch FROM clock_timestamp())*1000) AS ms',[])).ms)
+const listed=(db,asset)=>one(db,`SELECT * FROM wb_listing WHERE asset=$1
+  AND status IN ('open','held','settling') FOR UPDATE`,[asset])
+
+async function available(db,p,live) {
+  check(growth(p) && !p.quarantined && p.head===0 && p.principal===p.players[0] &&
+    p.players.length===1 && p.state.Young.taught===false && !p.state.Young.assigned)
+  const mint=await record(db,p.asset,0)
+  check(mint.block_hash && live.genesis===p.genesis && live.tx===mint.txid &&
+    live.block===mint.block_hash && same(live.body,mint.body))
+  await one(db,`SELECT 1 WHERE NOT EXISTS (SELECT FROM wb_transfer
+    WHERE asset=$1 AND status IN ('queued','transit'))`,[p.asset])
+  return mint
+}
+
+export function offer(p,mint,id,expires) {
+  const {body,txid}=mint
+  return {id,asset:p.asset,genesis:p.genesis,profile:p.contracts.profile,
+    policy:p.contracts.policy,seller:p.principal,payout:lock(p.wallets[0]),
+    generation:p.generation,revision:p.revision,spore:script(body.outputs[0].type),
+    rna:script(body.outputs[1].type),checkpoint:body.outputs_data[1],mint:txid,
+    currency:'CKB-shannons',price:'100000000000',market_fee:'0',fund_fee:'1000000',
+    close_fee:'1000000',disputed:p.contracts.disputed,expires}
+}
+
+function unchanged(p,mint,row) {
+  const t=row.terms
+  check(p.reservation===p.nonce && BigInt(t.generation)+1n===BigInt(p.generation) &&
+    BigInt(t.revision)+1n===BigInt(p.revision) && same(t,offer({...p,generation:t.generation,
+      revision:t.revision},mint,row.id,row.expires.getTime())))
+}
+
+async function action(db,p,actor,intent,live) {
+  const {op,id,expires,version}=intent
+  check(uuid(id) && ['list','hold','cancel'].includes(op))
+  const mint=await available(db,p,live)
+  const now=await clock(db)
+  if(op==='list'){
+    check(actor===p.principal && !p.reservation && version===0 && Number.isSafeInteger(expires) &&
+      expires>now && expires<=now+86400000)
+    return {op,version,offer:offer(p,mint,id,expires)}
+  }
+  const row=await listed(db,p.asset)
+  unchanged(p,mint,row)
+  check(row.id===id && row.version===version && row.expires.getTime()>now)
+  if(op==='cancel'){
+    check(actor===p.principal && ['open','held'].includes(row.status))
+    return {op,version,offer:row.terms}
+  }
+  const {wallet,until}=intent
+  check(actor!==p.principal && row.status==='open' && /^0x0[23][0-9a-f]{64}$/.test(wallet) &&
+    lock(wallet)!==row.terms.payout && Number.isSafeInteger(until) && until>now &&
+    until<=Math.min(now+90000,row.expires.getTime()))
+  return {op,version,offer:row.terms,buyer:actor,wallet,until}
+}
+
+export function freeport(pool,issuer) {
+  const session=async(db,bearer)=>(await playerSession(db,bearer,issuer,'testnet')).id
+
+  async function request(bearer,intent,live) {
+    return atomic(pool,async db=>{
+      const actor=await session(db,bearer)
+      const p=await current(db,intent.asset)
+      const a=await action(db,p,actor,intent,live)
+      const {op,version,offer:t}=a
+      const message=domain+canonical(a)
+      const title={list:'List',hold:'Reserve',cancel:'Cancel listing for'}[op]
+      const consent=await solicitAction(db,issuer,bearer,p,actor,message,[
+        title+' Dewgullet '+p.asset,
+        'Freeport order '+t.id+' / revision '+version,
+        'Untaught at issuance. RNA checkpoint '+t.checkpoint,
+        'Spore '+t.spore,'Policy '+t.policy,'Genesis '+t.genesis,
+        'Price including capacity 1000 test CKB. No market fee.',
+        'Seller receives 1000 test CKB at lock '+t.payout,
+        'Funding fee 0.01 test CKB from seller. Closing fee 0.01 from buyer.',
+        t.disputed?'Disputed exit. Publication fees are separate.':'Cooperative exit.',
+        'Listing expires '+new Date(t.expires).toISOString(),
+        ...(op==='hold'?['Buyer lock '+lock(a.wallet),'Hold until '+new Date(a.until).toISOString()]:[]),
+        'Separate signatures are required for funding and settlement.',
+      ])
+      return {...consent,message}
+    })
+  }
+
+  async function accept(bearer,intent,live,{request,signature}) {
+    return atomic(pool,async db=>{
+      const actor=await session(db,bearer)
+      const p=await current(db,intent.asset)
+      const a=await action(db,p,actor,intent,live)
+      const {offer:t,op}=a
+      const message=domain+canonical(a)
+      const receipt=digest(message)
+      approval(a.wallet??p.wallets[0],message,signature)
+      await consume(db,issuer,bearer,actor,request,message,receipt)
+      if(op==='list'){
+        await one(db,`INSERT INTO wb_listing(id,asset,seller,terms,expires)
+          SELECT $1,$2,$3,$4,$5 WHERE $5::timestamptz>clock_timestamp() RETURNING id`,
+          [t.id,p.asset,actor,t,new Date(t.expires)])
+        await update(db,p.asset,actor,p.nonce,receipt)
+      }else if(op==='hold'){
+        await one(db,`UPDATE wb_listing SET status='held',version=version+1,buyer=$2,wallet=$3,
+          held_until=$4 WHERE id=$1 AND $4::timestamptz>clock_timestamp() RETURNING id`,
+          [t.id,actor,a.wallet,new Date(a.until)])
+      }else{
+        await db.query(`UPDATE wb_listing SET status='cancelled',version=version+1,
+          held_until=NULL,buyer=NULL,wallet=NULL WHERE id=$1`,[t.id])
+        await update(db,p.asset,actor,null,receipt)
+      }
+      await db.query('INSERT INTO wb_listing_action(listing,version,digest,message,signature) VALUES($1,$2,$3,$4,$5)',
+        [t.id,a.version+1,receipt,message,signature])
+      return receipt
+    })
+  }
+
+  // A delayed worker can only release an unsigned reservation. Pinning
+  // funding and sweeping a timeout take the same locks in the same order.
+  async function sweep() {
+    const {rows}=await pool.query(`SELECT asset,id FROM wb_listing WHERE status IN ('open','held')
+      AND least(expires,held_until)<=clock_timestamp() ORDER BY expires LIMIT 64`)
+    for(const {asset,id} of rows)await atomic(pool,async db=>{
+      // Another worker may already have released it and dispatched the asset.
+      const active=await db.query(`SELECT FROM wb_assignment a JOIN wb_pair p USING(asset) JOIN wb_listing l USING(asset)
+        WHERE a.asset=$1 AND l.id=$2 AND l.status IN ('open','held')
+        AND a.purpose='stable' FOR UPDATE OF a,p`,[asset,id])
+      if(!active.rowCount)return
+      const p=await current(db,asset)
+      const {rows:[r]}=await db.query(`UPDATE wb_listing SET version=version+1,
+        status=CASE WHEN expires<=clock_timestamp() THEN 'expired' ELSE 'open' END,
+        held_until=NULL,buyer=NULL,wallet=NULL WHERE id=$1 AND status IN ('open','held')
+        AND least(expires,held_until)<=clock_timestamp() RETURNING status`,[id])
+      if(r?.status==='expired'){
+        check(!p.quarantined && p.head===0 && p.reservation===p.nonce)
+        await update(db,asset,p.principal,null,'expired:'+id)
+      }
+    })
+  }
+
+  async function read(bearer,{id=null,after=null}={}) {
+    check((id===null || uuid(id)) && (after===null || uuid(after)))
+    await sweep()
+    return atomic(pool,async db=>{
+      const actor=await session(db,bearer)
+      const {rows}=await db.query(`SELECT l.id,l.version,l.terms-'seller' AS terms,l.held_until,l.settlement,
+        CASE WHEN p.quarantined AND l.status IN ('sold','settling') THEN 'quarantined' ELSE l.status END AS status,
+        l.seller=$1 AS selling,coalesce(l.buyer=$1,false) AS buying
+        FROM wb_listing l JOIN wb_pair p USING(asset) JOIN wb_assignment a USING(asset)
+        WHERE ($2::uuid IS NULL OR l.id=$2) AND ($3::uuid IS NULL OR l.id>$3)
+        AND ((l.status='open' AND l.expires>clock_timestamp() AND NOT p.quarantined
+          AND p.head=0 AND a.reservation=p.nonce AND a.purpose='stable' AND a.principal=l.seller)
+          OR ($2 IS NOT NULL AND $1 IN (l.seller,l.buyer)))
+        ORDER BY l.id LIMIT 20`,[actor,id,after])
+      return rows
+    })
+  }
+
+  return {request,accept,sweep,read}
+}
+
+// Called before the first CKB signature. A transaction with live inputs
+// can remain executable past both deadlines, including during a crash.
+export async function pinFunding(db,p,match,live,body,sources) {
+  const mint=await available(db,p,live)
+  const row=await listed(db,p.asset)
+  unchanged(p,mint,row)
+  check(row.status==='held')
+  await one(db,'SELECT 1 FROM wb_listing_action WHERE listing=$1 AND version=$2 AND digest=$3',
+    [row.id,row.version,match])
+  const players=[p.principal,row.buyer],wallets=[p.wallets[0],row.wallet]
+  inspectGrowth({...p,players,wallets},1,body,mint,sources)
+  const tx=transactionId(body)
+  check(body.witnesses.every(w=>w==='0x'))
+  await one(db,`UPDATE wb_listing SET version=version+1,status='settling',funding=$2,held_until=NULL,
+    unsigned=$3 WHERE id=$1 AND held_until>clock_timestamp() AND expires>clock_timestamp()
+    RETURNING id`,[row.id,tx,body])
+  await db.query('UPDATE wb_pair SET players=$2,wallets=$3 WHERE asset=$1',[p.asset,players,wallets])
+  return tx
+}
+
+// Recover the exact unsigned transaction after a crash. Once the signed
+// step exists the broadcast journal is the sole source for retries.
+export async function resumeFunding(db,p,match) {
+  check(growth(p) && p.head===0 && !p.quarantined && p.reservation===p.nonce)
+  const row=await listed(db,p.asset)
+  const order=await matched(db,p,row.funding)
+  check(order.match===match && transactionId(row.unsigned)===row.funding)
+  await one(db,'SELECT 1 WHERE NOT EXISTS (SELECT FROM wb_pair_step WHERE asset=$1 AND seq=1)',[p.asset])
+  return row.unsigned
+}
+
+export async function matched(db,p,funding) {
+  check(p.players.length===2)
+  const r=await one(db,`SELECT l.id,l.terms,h.digest AS match FROM wb_listing l
+    JOIN wb_listing_action h ON h.listing=l.id AND h.version=l.version-1
+    WHERE l.asset=$1 AND l.status='settling' AND l.seller=$2 AND l.buyer=$3 AND l.wallet=$4
+    AND l.funding=$5 FOR UPDATE OF l`,[p.asset,...p.players,p.wallets[1],funding])
+  return {id:r.id,match:r.match,price:r.terms.price,payout:r.terms.payout}
+}
+
+export async function sold(db,p,tx) {
+  await one(db,`UPDATE wb_listing SET status='sold',settlement=$2,version=version+1
+    WHERE asset=$1 AND buyer=$3 AND seller=$4 AND id=$5
+    AND (CASE WHEN $6 THEN status='sold' AND settlement=$2 ELSE status='settling' END)
+    RETURNING id`,[p.asset,tx,p.players[1],p.players[0],p.agreement.order.id,p.quarantined])
+}
+
+export async function invalidate(db,p) {
+  if(p.head===2)await db.query(`UPDATE wb_listing SET version=version+1
+    WHERE asset=$1 AND status='sold' AND id=$2`,[p.asset,p.agreement.order.id])
+  if(p.head===0)await db.query(`UPDATE wb_listing SET status='invalidated',version=version+1,
+    held_until=NULL,buyer=NULL,wallet=NULL WHERE asset=$1 AND status IN ('open','held')`,[p.asset])
+}
