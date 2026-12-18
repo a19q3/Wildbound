@@ -1,15 +1,4 @@
-//! NOTE: Some of these arguments are used by airshipper, so those needs to be
-//! kept fairly stable (probably with some sort of migration period if we need
-//! to modify the name or semantics).
-//!
-//! The arguments used by airshipper are:
-//! * `server`
-//!
-//! Airshipper should only use arguments listed above! Since we will not try to
-//! be careful about their stability otherwise.
-//!
-//! Likewise Airshipper should only use the following subcommands:
-//! * `ListWgpuBackends`
+//! Wildbound desktop launch options and graphics diagnostics.
 use std::str::FromStr;
 
 use clap::{Parser, Subcommand};
@@ -17,16 +6,11 @@ use common_net::msg::ClientType;
 
 #[derive(Parser, Clone)]
 pub struct Args {
-    /// Value to auto-fill into the server field.
-    ///
-    /// This allows passing in server selection performed in airshipper.
+    /// Pre-fill the server address.
     #[clap(short, long)]
     pub server: Option<String>,
 
-    /// The [`ClientType`] voxygen will use to initialize the client.
-    ///
-    /// The only supported values are currently `game` and `silent_spectator`,
-    /// the latter one only being usable by moderators.
+    /// Connect as game or silent_spectator. Only moderators can spectate silently.
     #[clap(short, long, env = "WILDBOUND_CLIENT_TYPE", default_value_t = VoxygenClientType(ClientType::Game))]
     pub client_type: VoxygenClientType,
 
@@ -36,11 +20,9 @@ pub struct Args {
 
 #[derive(Subcommand, Clone)]
 pub enum Commands {
-    /// List available wgpu backends. This is called by Airshipper to show a
-    /// dropbox of available backends.
+    /// List graphics backends for this platform.
     ListWgpuBackends,
-    /// List available wgpu devices. This is called by Airshipper to show a
-    /// dropbox of available devices.
+    /// List graphics devices visible to Wildbound.
     ListWgpuDevices,
 }
 
@@ -54,7 +36,7 @@ impl FromStr for VoxygenClientType {
         Ok(Self(match s.to_lowercase().as_str() {
             "game" => ClientType::Game,
             "silent_spectator" => ClientType::SilentSpectator,
-            c_type => return Err(format!("Invalid client type for voxygen: {c_type}")),
+            c_type => return Err(format!("Invalid Wildbound client type: {c_type}")),
         }))
     }
 }

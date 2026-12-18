@@ -448,7 +448,13 @@ for row in map(json.loads,sys.stdin):
  home|account)
     unset ORUN_DATABASE WILDBOUND_HOME_DATABASE WILDBOUND_HOME_INSTANCE
     if [[ "$1" == home ]]; then exec "$bin/keeper_account" "$@"; fi
-    exec "$bin/keeper_account" ;;
+    shift
+    if (( $# == 0 )); then exec "$bin/keeper_account"; fi
+    if (( $# == 1 )) && [[ "$1" == -h || "$1" == --help ]]; then
+      exec "$bin/keeper_account" --help
+    fi
+    echo 'Usage: wildbound/play account [--help]' >&2
+    exit 2 ;;
  settle-home)
     [[ "$ORUN_CAMPAIGN" =~ ^wb-home-[a-f0-9]{32}$ ]] || exit 2
     : "${WILDBOUND_HOME_INSTANCE:?Missing settlement reservation}"
