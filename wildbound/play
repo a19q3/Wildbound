@@ -224,14 +224,15 @@ REPORT
       --lib scene::lod::survey::gallery::exchange::night_delivery -- --exact --ignored --nocapture
     exec python3 -B wildbound/spore/film.py ;;
  spore-registry|spore-growth-registry)
-    unset WILDBOUND_PAIR_JOYID
+    unset WILDBOUND_PAIR_JOYID WILDBOUND_PAIR_CYCLE WILDBOUND_PAIR_RESALE
     if [[ $1 == spore-growth-registry ]]; then
         export WILDBOUND_PAIR_SALE=cooperate
         for flag in "${@:2}"; do
             case "$flag" in
                 --joyid) export WILDBOUND_PAIR_JOYID=1 ;;
                 --dispute) export WILDBOUND_PAIR_SALE=final ;;
-                *) echo 'Usage: wildbound/play spore-growth-registry [--joyid] [--dispute]' >&2; exit 2 ;;
+                --resale) export WILDBOUND_PAIR_RESALE=1 ;;
+                *) echo 'Usage: wildbound/play spore-growth-registry [--joyid] [--dispute] [--resale]' >&2; exit 2 ;;
             esac
         done
     else
@@ -357,5 +358,5 @@ RON
       printf '(graphics: (terrain_view_distance: 5, entity_view_distance: 5))\n' >"$cfg"
     fi
     exec "$bin/wildbound" --server 127.0.0.1:24114 ;;
- *) echo 'Usage: wildbound/play {build|probe|walk|relief|inlet|family|gallery|plate|dew|nursery|ecology|colony|spore|spore-chain|spore-growth|spore-growth-recover|spore-growth-registry [--joyid] [--dispute]|spore-registry|spore-film|spore-growth-film [--joyid]|spore-recover|station|orders|station-orders|habitat [seed]|watershed [seed]|startup|crossing|work|chalk|recovery|jobs|voyage|delta|away|replay|routes|tank|wash|crew|account|home|solo|server|serve-home|settle-home|host|visitor}' >&2; exit 2 ;;
+ *) echo 'Usage: wildbound/play {build|probe|walk|relief|inlet|family|gallery|plate|dew|nursery|ecology|colony|spore|spore-chain|spore-growth|spore-growth-recover|spore-growth-registry [--joyid] [--dispute] [--resale]|spore-registry|spore-film|spore-growth-film [--joyid]|spore-recover|station|orders|station-orders|habitat [seed]|watershed [seed]|startup|crossing|work|chalk|recovery|jobs|voyage|delta|away|replay|routes|tank|wash|crew|account|home|solo|server|serve-home|settle-home|host|visitor}' >&2; exit 2 ;;
 esac

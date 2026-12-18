@@ -20,7 +20,7 @@ export async function exerciseBook({pool,issuer,asset,buyer,receipt,sessions,key
     const address=addresses[i]
     const {challenge}=await wallet.review({request,address})
     assert(challenge.includes(asset) && challenge.includes(intent.id) &&
-      challenge.includes('1000 test CKB') && challenge.includes(receipt.body.outputs_data[1]))
+      challenge.includes('1000 test CKB') && challenge.includes(receipt.checkpoint??receipt.body.outputs_data[1]))
     await wallet.approve({address,request,proof:keys[i].proof(challenge)})
     const signature=i===2?'0x'+sign('sha256',Buffer.from(message),
       {key:third.privateKey,dsaEncoding:'ieee-p1363'}).toString('hex'):signTerms(i,message)

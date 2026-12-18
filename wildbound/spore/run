@@ -67,6 +67,7 @@ if [[ ${1:-} == --growth || ${1:-} == --growth-recover ]]; then
     if [[ -n ${WILDBOUND_PAIR_SCHEMA:-} ]]; then
         if [[ ${WILDBOUND_PAIR_JOYID:-} == 1 ]]; then name=growth-joyid; fi
         name="$name-${WILDBOUND_PAIR_SALE:?Expected a settlement route}"
+        if [[ ${WILDBOUND_PAIR_RESALE:-} == 1 ]]; then name="$name-resale"; fi
     fi
     export PAIR_REPORT="$work/$name.json"
     cd "$game"

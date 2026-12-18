@@ -146,9 +146,9 @@ export function registry(pool,issuer) {
           [asset,{...accepted,terms,signatures,commitment:txid}])
         return txid
       }
-      await db.query(`INSERT INTO wb_pair_step(asset,seq,txid,body,terms,signatures,resolved)
-        VALUES($1,$2,$3,$4,$5,$6,$7)`,[asset,seq,txid,body,terms,JSON.stringify(signatures),
-          growth(p)?JSON.stringify(funding):null])
+      await db.query(`INSERT INTO wb_pair_step(asset,seq,txid,body,terms,signatures,resolved,cycle)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8)`,[asset,seq,txid,body,terms,JSON.stringify(signatures),
+          growth(p)?JSON.stringify(funding):null,p.cycle])
       if(seq===3)await update(db,asset,p.principal,p.nonce,txid)
       return txid
     })
@@ -166,9 +166,9 @@ export function registry(pool,issuer) {
       const pair=inspectGrowth(p,2,body,prev,funding)
       check(p.spore.equals(bytes(pair.spore)))
       const txid=transactionId(body)
-      await db.query(`INSERT INTO wb_pair_step(asset,seq,txid,body,terms,signatures,resolved)
-        VALUES($1,2,$2,$3,$4,$5,$6)`,[asset,txid,body,p.agreement.terms,
-          JSON.stringify(p.agreement.signatures),JSON.stringify(funding)])
+      await db.query(`INSERT INTO wb_pair_step(asset,seq,txid,body,terms,signatures,resolved,cycle,agreement)
+        VALUES($1,2,$2,$3,$4,$5,$6,$7,$8)`,[asset,txid,body,p.agreement.terms,
+          JSON.stringify(p.agreement.signatures),JSON.stringify(funding),p.cycle,p.agreement])
       return txid
     })
   }
@@ -185,7 +185,8 @@ export function registry(pool,issuer) {
         check(step.block_hash===block && Number(step.height)===height)
         return 'duplicate'
       }
-      check(p.reservation===p.nonce && (p.quarantined?seq===p.head:seq===p.head+1))
+      check(step.cycle===p.cycle && p.reservation===p.nonce &&
+        (p.quarantined?seq===p.head:seq===p.head+1))
       const prev=seq===0?null:await record(db,asset,seq-1)
       check(!prev || (prev.block_hash && Number(prev.height)<height))
       const paid=growth(p)

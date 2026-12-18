@@ -16,7 +16,8 @@ assert.match(user,/^[a-zA-Z0-9_-]+$/)
 const sale=process.env.WILDBOUND_PAIR_SALE
 assert([undefined,'cooperate','final'].includes(sale))
 const profile=process.env.WILDBOUND_PAIR_JOYID==='1'?'growth-joyid':'growth'
-const frames=process.cwd()+'/target/orun-evidence/spore/'+(sale?profile+'-'+sale+'-frames':'frames')
+const suffix=process.env.WILDBOUND_PAIR_RESALE==='1'?'-resale':''
+const frames=process.cwd()+'/target/orun-evidence/spore/'+(sale?profile+'-'+sale+suffix+'-frames':'frames')
 mkdirSync(frames,{recursive:true})
 const env={...process.env,WILDBOUND_PAIR_SCHEMA:schema,WILDBOUND_PAIR_FRAMES:frames,
   ORUN_TEST_DATABASE:`host=${host} port=${port} user=${user} dbname=${database} options=-csearch_path=${schema}`}

@@ -45,7 +45,7 @@ def registered_birth(kind):
 
 
 def review(anchor, records):
-    check(anchor["kind"] in KINDS and anchor["keys"] == PUB, "wrong fixture")
+    check(anchor["kind"] in KINDS and sorted(anchor["keys"]) == sorted(PUB), "wrong fixture")
     return helper("growth", phase="review", records=records, **anchor)
 
 
@@ -74,6 +74,7 @@ def archive(directory, anchor):
 
 class Growth(Chain):
     wallets = WALLET
+    resale = False
     passkeys = os.environ.get("WILDBOUND_PAIR_JOYID") == "1"
 
     def sign(self, label, tx, coins):
@@ -88,7 +89,7 @@ class Growth(Chain):
         else:
             # Fee-only exits, recovery and unregistered assets must work
             # without an active registry or a session with the other party.
-            signed = joyid.driver("sign", tx=tx, groups=groups)
+            signed = joyid.driver("sign", tx=tx, groups=groups[::-1] if self.resale else groups)
         if label in ("dewgullet_mint", "dewgullet_fund", "dewgullet_rest"):
             for actor, group in enumerate(groups):
                 if not group:
@@ -134,7 +135,7 @@ class Growth(Chain):
 
     def before_sign(self, label, tx):
         if self.registered_step(label) == "fund":
-            result = registry("pin", step="fund", receipt=self.observation(self.committed[-1]),
+            result = registry("pin", step="fund", receipt=self.observation(self.source),
                               match=self.match, body=tx, funding=self.sources(tx))
             check(result.startswith("0x"), "funding is not reserved")
             self.pinned = result
@@ -153,7 +154,7 @@ class Growth(Chain):
             return super().observation(row)
         # Rest consumes only the RNA. Confirm the two live outpoints even
         # when the Spore and its companion now come from distinct blocks.
-        sale = next(r for r in self.committed if self.registered_step(r["step"]) == "sale")
+        sale = next(r for r in reversed(self.committed) if self.registered_step(r["step"]) == "sale")
         index = 3 if step == "sale" else 0
         check(self.rpc("get_block_hash", "0x0") == self.genesis, "wrong network")
         for receipt, slot in [(sale, 2), (row, index)]:
@@ -237,7 +238,8 @@ class Growth(Chain):
         self.submit(kind + "_unpaired", [self.coin], pair(self.wallets[0])[:1], self.deps, reject=INVALID)
         minted = self.submit(kind + "_mint", [self.coin], pair(self.wallets[0]), self.deps)
         if registered:
-            self.match = registry("freeport", step="mint", receipt=self.observation(self.committed[-1]),
+            self.source = self.committed[-1]
+            self.match = registry("freeport", step="mint", receipt=self.observation(self.source),
                                   buyer=PUB[1])
         shell = output(2200 * CKB, state, market, start["state"])
         funded = self.submit(kind + "_fund", [*funds, *minted, self.coin], [shell, *pair(vault)], self.deps)
@@ -245,21 +247,59 @@ class Growth(Chain):
                       state_point=hx(packed(funded[0])), frozen=hx(packed(funded[2])))
         return anchor, funded, bool(record)
 
-    def exercise(self, kind, directory):
-        anchor, funded, from_registry = self.fund(kind)
+    def reopen(self, previous, folder):
+        # The two CKB outputs of the prior sale exactly fund the next
+        # channel in reverse order. Each party retains its own fee change.
+        self.resale = True
+        os.environ["WILDBOUND_PAIR_CYCLE"] = "1"
+        self.wallets = self.wallets[::-1]
+        self.coin, self.buyer_fee = self.buyer_fee, self.coin
+        payout, refund, spore, _ = previous["paid"]
+        rna = previous["rested"]
+        self.source = next(r for r in self.committed if r["tx"] == rna["tx_hash"])
+        receipt = self.observation(self.source)
+        prior = load(folder / "anchor.json")
+        resume = dict(spore=spore["tx_hash"], rna=rna["tx_hash"], checkpoint=receipt["checkpoint"],
+                      snapshot=rested(folder)["snapshot"])
+        market = script(self.market, type_id(refund, 0), "data2")
+        mid = script_hash(market)
+        check(mid != prior["market"], "reused market")
+        vault = script(self.market, b"RNAVLT01" + raw(mid), "data2")
+        state = script(self.market, b"RNAMKT01" + raw(mid), "data2")
+        anchor = dict(prior, keys=prior["keys"][::-1], resume=resume, market=mid)
+        if self.passkeys:
+            anchor["owners"] = [script_hash(w) for w in self.wallets]
+        start = helper("growth", phase="open", **anchor)
+        check(start["checkpoint"] == receipt["checkpoint"] != start["genesis"]
+              and start["identity"] == previous["identity"], "reset on reopening")
+        pair = [({**cell, "lock": vault}, data) for cell, data in map(self.cell, (spore, rna))]
+        shell = output(2200 * CKB, state, market, start["state"])
+        inputs = [refund, payout, spore, rna, self.coin]
+        self.submit("dewgullet_reset", inputs, [shell, pair[0], (pair[1][0], start["genesis"])],
+                    self.deps, reject=INVALID)
+        self.match = registry("freeport", step="rest", receipt=receipt, buyer=anchor["keys"][1])
+        funded = self.submit("dewgullet_fund", inputs, [shell, *pair], self.deps)
+        anchor.update(opening=start["state"], state_point=hx(packed(funded[0])), frozen=hx(packed(funded[2])))
+        return anchor, funded, True
+
+    def exercise(self, kind, directory, previous=None):
+        anchor, funded, from_registry = (self.reopen(previous, directory.parent) if previous
+                                         else self.fund(kind))
         save(directory / "anchor.json", anchor)
         versions = archive(directory, anchor)
         first, learned, sold, latest = versions
         check([s["progress"]["owner"] for s in versions] == [0, 0, 1, 1]
               and learned["checkpoint"] == sold["checkpoint"]
               and sold["progress"]["balances"] == [1600 * CKB, 600 * CKB]
-              and latest["progress"]["jobs"] == 1, "incomplete signed history")
+              and latest["progress"]["jobs"] == (previous["after_rest"]["jobs"] + 2 if previous else 1),
+              "incomplete signed history")
         state, *pair = funded
         shell = self.cell(state)[0]
         frozen = [self.cell(p) for p in pair]
         registered = self.registered_step(kind + "_fund")
         if registered:
-            check(registry("prepare", step="sale", body=load(directory / "bob.json")).startswith("0x"),
+            buyer = "alice" if self.resale else "bob"
+            check(registry("prepare", step="sale", body=load(directory / (buyer + ".json"))).startswith("0x"),
                   "unapproved signed trade")
             # The dispute and subsequent updates require only buyer fee cells.
             self.coin, self.buyer_fee = self.buyer_fee, self.coin
@@ -268,7 +308,7 @@ class Growth(Chain):
             # Use only the buyer's retained signatures and fee wallet from
             # this point. No operator RPC or issuer approval until inclusion.
             os.environ["WILDBOUND_PAIR_OFFLINE"] = "1"
-            anchor, versions = recover(directory, "bob")
+            anchor, versions = recover(directory, buyer)
             first, learned, sold, latest = versions
         if force:
             def publish(label, version, witness=None, reject=None):
@@ -344,7 +384,7 @@ def settled(folder):
     anchor = load(folder / "anchor.json")
     proof = load(folder / "settlement.json")
     check(proof["anchor_hash"] == hx(ckb((folder / "anchor.json").read_bytes())), "wrong funding anchor")
-    check(anchor["kind"] in KINDS and anchor["keys"] == PUB, "wrong fixture")
+    check(anchor["kind"] in KINDS and sorted(anchor["keys"]) == sorted(PUB), "wrong fixture")
     result = helper("growth", phase="settled", proof=proof, **anchor)
     return dict(kind=anchor["kind"], identity=anchor["identity"], progress=result)
 
@@ -361,7 +401,7 @@ def audit(net, report, directory):
     if net.passkeys:
         import joyid
         evidence = report["wallet"]
-        check(evidence["program"] == joyid.CODE and evidence["locks"] == net.wallets,
+        check(evidence["program"] == joyid.CODE and evidence["locks"] == (net.wallets[::-1] if net.resale else net.wallets),
               "wrong wallet program or accounts")
         deployed = next(row["tx"] for row in report["transactions"] if row["step"] == "joyid_programs")
         for index, expected in enumerate(joyid.programs()):
@@ -378,7 +418,7 @@ def audit(net, report, directory):
         bodies[row["step"]] = saved
     for asset in report["assets"]:
         kind = asset["kind"]
-        folder = directory / kind
+        folder = directory if net.resale else directory / kind
         check(hx(ckb((folder / "anchor.json").read_bytes())) == asset["anchor_hash"], "funding anchor")
         anchor, versions = recover(folder, "bob")
         latest = versions[-1]
@@ -470,8 +510,9 @@ def audit_rest(net, asset, folder):
     record = dict(point=hx(packed(old)), checkpoint=checkpoint, witness=tx["witnesses"][0])
     save(folder / "rest.json", record)
     progress = rested(folder)
-    check(progress["revision"] == 4 and progress["stamina"] == asset["progress"]["stamina"] + 10
-          and progress["skill"] == asset["progress"]["skill"] and progress["jobs"] == 1,
+    check(progress["revision"] == asset["progress"]["revision"] + 1
+          and progress["stamina"] == min(80, asset["progress"]["stamina"] + 10)
+          and progress["skill"] == asset["progress"]["skill"] and progress["jobs"] == asset["progress"]["jobs"],
           "rest lost skill or changed completed work")
     return progress
 
@@ -481,9 +522,10 @@ def rested(folder):
                   **load(folder / "anchor.json"), **load(folder / "rest.json"))
 
 
-def freeport(folder, party, *, reject=False):
+def freeport(folder, party, *, lineage=False, reject=False):
     script = Path(__file__).resolve().parents[2] / "signin" / "spore" / "receipt.js"
-    return json.loads(subprocess.check_output(["node", script, folder, party], text=True, timeout=20,
+    args = ["node", script, folder, party] + (["lineage"] if lineage else [])
+    return json.loads(subprocess.check_output(args, text=True, timeout=20,
                                               stderr=subprocess.PIPE if reject else None))
 
 
@@ -537,12 +579,87 @@ def audit_freeport(folder, registry_record, progress):
         return len(cases)
 
 
+def audit_lineage(folder, report):
+    # Each party can independently connect both sales through the signed
+    # standalone rest. Never trust a new seller's unverified snapshot.
+    for party in ("alice", "bob"):
+        result = freeport(folder, party, lineage=True)
+        check(result["identity"] == report["assets"][0]["identity"], "wrong birth")
+        for i, (trade, asset, registry_record) in enumerate(zip(
+                result["orders"], [report["assets"][0], report["resale"]["asset"]],
+                [report["registry"], report["resale"]["registry"]], strict=True)):
+            check(trade["id"] == registry_record["freeport"]["id"] and
+                  trade["agreement"] == registry_record["agreement"] and
+                  trade["settlement"] == asset["paid"][2]["tx_hash"] and
+                  trade["rest"] == asset["rested"]["tx_hash"] and
+                  trade["progress"] == asset["progress"] and trade["after_rest"] == asset["after_rest"],
+                  "resale recovery mismatch")
+            if "wallet" in report:
+                check(trade["passkey_groups_verified"] == 5 - i, "missing passkey proof")
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        (root / "resale").mkdir()
+        original = load(folder / "freeport.json")
+        for fault in ("previous_rest", "changed_history", "previous_signatures", "wrong_successor"):
+            for part in (Path("."), Path("resale")):
+                for name in ("anchor", "settlement", "rest", "bob", "freeport"):
+                    file = part / (name + ".json")
+                    (root / file).write_bytes((folder / file).read_bytes())
+            if fault == "previous_rest":
+                save(root / "freeport.json", dict(original, rest=load(root / "resale/freeport.json")["rest"]))
+            elif fault == "changed_history":
+                save(root / "resale/bob.json", load(root / "bob.json"))
+            elif fault == "previous_signatures":
+                second = load(root / "resale/freeport.json")
+                second["steps"][0]["signatures"] = original["steps"][1]["signatures"]
+                save(root / "resale/freeport.json", second)
+            else:
+                save(root / "resale/rest.json", load(root / "rest.json"))
+            try:
+                freeport(root, "bob", lineage=True, reject=True)
+            except subprocess.CalledProcessError as error:
+                check(error.returncode == 1 and "Request rejected" in error.stderr, "unexpected lineage failure")
+            else:
+                raise RuntimeError("accepted " + fault)
+
+
+def resale(net, restored, directory):
+    first = restored["assets"][0]
+    folder = directory / "dewgullet" / "resale"
+    folder.mkdir()
+    second = net.exercise("dewgullet", folder, previous=first)
+    check(first["identity"] == second["identity"] and first["birth"] == second["birth"],
+          "different animal on resale")
+    audit(net, dict(restored, assets=[second], transactions=net.committed), folder)
+    second["rested"] = rest(net, second, folder)
+    restored.update(transactions=net.committed, rejected=net.rejected, reorgs=net.reorgs,
+                    tip=net.rpc("get_tip_header")["hash"], resale=dict(asset=second))
+
+
+def verify_resale(net, restored, directory):
+    folder = directory / "dewgullet" / "resale"
+    check(net.rpc("get_tip_header")["hash"] == restored["tip"], "resale changed after restart")
+    asset = restored["resale"]["asset"]
+    asset["after_rest"] = audit_rest(net, asset, folder)
+    row = net.committed[-1]
+    check(row["tx"] == asset["rested"]["tx_hash"] and
+          registry("confirm", step="rest", receipt=net.observation(row)) == "duplicate", "rest applied twice")
+    net.deliver(row)
+    result = registry("summary", step="rest")
+    save(folder / "freeport.json", result.pop("archive"))
+    check(result["identity"] == asset["identity"] and result["orphaned"] == 2
+          and result["progress"] == asset["after_rest"] and result["purpose"] == "stable"
+          and result["previously_taught"] and result["night_deliveries"] == 2, "incorrect resale assignment")
+    restored["resale"]["registry"] = result
+
+
 def main():
     if sys.argv[1:2] == ["recover"]:
-        check(len(sys.argv) == 4, "usage: spore-growth-recover DIRECTORY alice|bob|settlement|rest|freeport")
-        if sys.argv[3] == "freeport":
+        check(len(sys.argv) == 4, "usage: spore-growth-recover DIRECTORY alice|bob|settlement|rest|freeport|lineage")
+        if sys.argv[3] in ("freeport", "lineage"):
             folder = Path(sys.argv[2])
-            print(json.dumps(freeport(folder, "bob" if (folder / "bob.json").exists() else "alice"), indent=2))
+            party = "bob" if (folder / "bob.json").exists() else "alice"
+            print(json.dumps(freeport(folder, party, lineage=sys.argv[3] == "lineage"), indent=2))
             return
         if sys.argv[3] == "rest":
             print(json.dumps(rested(Path(sys.argv[2])), indent=2))
@@ -596,6 +713,12 @@ def main():
                       and result["progress"] == restored["assets"][0]["after_rest"]
                       and result["purpose"] == "stable", "incorrect growth assignment")
                 restored.update(schema="wildbound.growth.registry.v1", registry=result)
+                if os.environ.get("WILDBOUND_PAIR_RESALE"):
+                    resale(net, restored, directory)
+        if net.resale:
+            with running([os.environ["CKB_BIN"], "-C", net.root / "node", "run"], net.root / "resale.log") as proc:
+                ready(proc, lambda: net.rpc("get_tip_header"))
+                verify_resale(net, restored, directory)
     for asset in restored["assets"]:
         folder = directory / asset["kind"]
         proof = load(folder / "settlement.json")
@@ -616,15 +739,19 @@ def main():
     if net.registered:
         if net.passkeys:
             rejected = [r["step"] for r in restored["rejected"] if r["expected"] == "JoyID 11"]
-            check(rejected == ["dewgullet_mint_signature_0", "dewgullet_fund_signature_0",
-                               "dewgullet_fund_signature_1", "dewgullet_rest_signature_1"],
+            group = ["dewgullet_fund_signature_0", "dewgullet_fund_signature_1", "dewgullet_rest_signature_1"]
+            check(rejected == ["dewgullet_mint_signature_0"] + group * (2 if net.resale else 1),
                   "missing JoyID refusal")
         rejected_count = audit_freeport(directory / "dewgullet", restored["registry"], restored["assets"][0]["progress"])
         restored.update(freeport_copies_checked=2, freeport_rejections=rejected_count)
     restored.update(restart_checked=True, offline_replicas_checked=4, settlement_proofs_checked=2, offline_rejections=8)
+    if net.resale:
+        audit_lineage(directory / "dewgullet", restored)
+        restored.update(lineage_copies_checked=2, lineage_rejections=4, offline_replicas_checked=6,
+                        settlement_proofs_checked=3)
     save(report, restored)
     print("verified", len(restored["transactions"]), "canonical transactions,",
-          len(restored["rejected"]), "rejections, two reorgs and four offline copies")
+          len(restored["rejected"]), "rejections,", len(restored["reorgs"]), "reorgs")
 
 
 if __name__ == "__main__":

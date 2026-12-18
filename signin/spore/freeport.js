@@ -17,46 +17,60 @@ const clock=async db=>Number((await one(db,
 const listed=(db,asset)=>one(db,`SELECT * FROM wb_listing WHERE asset=$1
   AND status IN ('open','held','settling') FOR UPDATE`,[asset])
 
+const seller=p=>p.head===3?1:0
+
 async function available(db,p,live) {
-  check(growth(p) && !p.quarantined && p.head===0 && p.principal===p.players[0] &&
-    p.players.length===1 && p.state.Young.taught===false && !p.state.Young.assigned)
-  const mint=await record(db,p.asset,0)
-  check(mint.block_hash && live.genesis===p.genesis && live.tx===mint.txid &&
-    live.block===mint.block_hash && same(live.body,mint.body))
+  const resale=p.head===3
+  check(growth(p) && !p.quarantined && (resale || (p.head===0 && p.players.length===1)) &&
+    p.principal===p.players[seller(p)] && p.state.Young.taught===resale && !p.state.Young.assigned)
+  const base=await record(db,p.asset,p.head)
+  check(base.block_hash && live.genesis===p.genesis && live.tx===base.txid &&
+    live.block===base.block_hash && same(live.body,base.body))
+  if(resale){
+    const sale=await record(db,p.asset,2)
+    check(sale.block_hash && live.spore===sale.txid && live.rna===base.txid &&
+      live.checkpoint===base.body.outputs_data[0] && p.progress.skill==='uphill_irrigation')
+    const verified=inspectGrowth(p,3,base.body,sale,base.resolved)
+    check(same(verified.progress,p.progress) && verified.holder===owner(p,1))
+    base.resume={spore:sale.txid,rna:base.txid,checkpoint:live.checkpoint,snapshot:p.progress.snapshot}
+    base.sale=sale
+  }
   await one(db,`SELECT 1 WHERE NOT EXISTS (SELECT FROM wb_transfer
     WHERE asset=$1 AND status IN ('queued','transit'))`,[p.asset])
-  return mint
+  return base
 }
 
-export function offer(p,mint,id,expires) {
-  const {body,txid}=mint
+export function offer(p,base,id,expires) {
+  const {body,txid,resume,sale}=base
   return {id,asset:p.asset,genesis:p.genesis,profile:p.contracts.profile,
-    policy:p.contracts.policy,seller:p.principal,payout:owner(p,0),
-    generation:p.generation,revision:p.revision,spore:script(body.outputs[0].type),
-    rna:script(body.outputs[1].type),checkpoint:body.outputs_data[1],mint:txid,
+    policy:p.contracts.policy,seller:p.principal,payout:owner(p,seller(p)),
+    generation:p.generation,revision:p.revision,
+    spore:script(resume?sale.body.outputs[2].type:body.outputs[0].type),
+    rna:script(body.outputs[resume?0:1].type),checkpoint:body.outputs_data[resume?0:1],
+    ...(resume?{resume}:{mint:txid}),
     currency:'CKB-shannons',price:'100000000000',market_fee:'0',fund_fee:'1000000',
     close_fee:'1000000',disputed:p.contracts.disputed,expires}
 }
 
-function unchanged(p,mint,row) {
+function unchanged(p,base,row) {
   const t=row.terms
   check(p.reservation===p.nonce && BigInt(t.generation)+1n===BigInt(p.generation) &&
     BigInt(t.revision)+1n===BigInt(p.revision) && same(t,offer({...p,generation:t.generation,
-      revision:t.revision},mint,row.id,row.expires.getTime())))
+      revision:t.revision},base,row.id,row.expires.getTime())))
 }
 
 async function action(db,p,actor,intent,live) {
   const {op,id,expires,version}=intent
   check(uuid(id) && ['list','hold','cancel'].includes(op))
-  const mint=await available(db,p,live)
+  const base=await available(db,p,live)
   const now=await clock(db)
   if(op==='list'){
     check(actor===p.principal && !p.reservation && version===0 && Number.isSafeInteger(expires) &&
       expires>now && expires<=now+86400000)
-    return {op,version,offer:offer(p,mint,id,expires)}
+    return {op,version,offer:offer(p,base,id,expires)}
   }
   const row=await listed(db,p.asset)
-  unchanged(p,mint,row)
+  unchanged(p,base,row)
   check(row.id===id && row.version===version && row.expires.getTime()>now)
   if(op==='cancel'){
     check(actor===p.principal && ['open','held'].includes(row.status))
@@ -64,7 +78,7 @@ async function action(db,p,actor,intent,live) {
   }
   const {wallet,until}=intent
   check(actor!==p.principal && row.status==='open' && /^0x0[23][0-9a-f]{64}$/.test(wallet) &&
-    wallet!==p.wallets[0] && Number.isSafeInteger(until) && until>now &&
+    wallet!==p.wallets[seller(p)] && Number.isSafeInteger(until) && until>now &&
     until<=Math.min(now+90000,row.expires.getTime()))
   const destination=p.contracts.joyid?script(await accountCell(db,actor)):lock(wallet)
   check(destination!==row.terms.payout)
@@ -85,7 +99,10 @@ export function freeport(pool,issuer) {
       const consent=await solicitAction(db,issuer,bearer,p,actor,message,[
         title+' Dewgullet '+p.asset,
         'Freeport order '+t.id+' / revision '+version,
-        'Untaught at issuance. RNA checkpoint '+t.checkpoint,
+        ...(t.resume?['Uphill irrigation. Stamina '+p.progress.stamina+'. Jobs '+p.progress.jobs+
+          '. RNA revision '+p.progress.revision+'.','Previous settlement '+t.resume.spore,
+          'Last rest '+t.resume.rna]:['Untaught at issuance.']),
+        'RNA checkpoint '+t.checkpoint,
         'Spore '+t.spore,'Policy '+t.policy,'Genesis '+t.genesis,
         'Price including capacity 1000 test CKB. No market fee.',
         'Seller receives 1000 test CKB at lock '+t.payout,
@@ -107,7 +124,7 @@ export function freeport(pool,issuer) {
       const {offer:t,op}=a
       const message=domain+canonical(a)
       const receipt=digest(message)
-      approval(a.wallet??p.wallets[0],message,signature)
+      approval(a.wallet??p.wallets[seller(p)],message,signature)
       await consume(db,issuer,bearer,actor,request,message,receipt)
       if(op==='list'){
         await one(db,`INSERT INTO wb_listing(id,asset,seller,terms,expires)
@@ -146,7 +163,7 @@ export function freeport(pool,issuer) {
         held_until=NULL,buyer=NULL,wallet=NULL WHERE id=$1 AND status IN ('open','held')
         AND least(expires,held_until)<=clock_timestamp() RETURNING status`,[id])
       if(r?.status==='expired'){
-        check(!p.quarantined && p.head===0 && p.reservation===p.nonce)
+        check(!p.quarantined && [0,3].includes(p.head) && p.reservation===p.nonce)
         await update(db,asset,p.principal,null,'expired:'+id)
       }
     })
@@ -163,7 +180,7 @@ export function freeport(pool,issuer) {
         FROM wb_listing l JOIN wb_pair p USING(asset) JOIN wb_assignment a USING(asset)
         WHERE ($2::uuid IS NULL OR l.id=$2) AND ($3::uuid IS NULL OR l.id>$3)
         AND ((l.status='open' AND l.expires>clock_timestamp() AND NOT p.quarantined
-          AND p.head=0 AND a.reservation=p.nonce AND a.purpose='stable' AND a.principal=l.seller)
+          AND p.head IN (0,3) AND a.reservation=p.nonce AND a.purpose='stable' AND a.principal=l.seller)
           OR ($2 IS NOT NULL AND $1 IN (l.seller,l.buyer)))
         ORDER BY l.id LIMIT 20`,[actor,id,after])
       return rows
@@ -176,26 +193,31 @@ export function freeport(pool,issuer) {
 // Called before the first CKB signature. A transaction with live inputs
 // can remain executable past both deadlines, including during a crash.
 export async function pinFunding(db,p,match,live,body,sources) {
-  const mint=await available(db,p,live)
+  const base=await available(db,p,live)
   const row=await listed(db,p.asset)
-  unchanged(p,mint,row)
+  unchanged(p,base,row)
   check(row.status==='held')
   const signed=await one(db,'SELECT message FROM wb_listing_action WHERE listing=$1 AND version=$2 AND digest=$3',
     [row.id,row.version,match])
-  const players=[p.principal,row.buyer],wallets=[p.wallets[0],row.wallet]
+  const players=[p.principal,row.buyer],wallets=[p.wallets[seller(p)],row.wallet]
   const contracts={...p.contracts}
   if(contracts.joyid){
     const buyer=await accountCell(db,row.buyer)
     check(JSON.parse(signed.message.slice(domain.length)).destination===script(buyer))
-    contracts.joyid=[...contracts.joyid,buyer]
+    contracts.joyid=[contracts.joyid[seller(p)],buyer]
   }
-  inspectGrowth({...p,players,wallets,contracts},1,body,mint,sources,{unsigned:true})
+  const resume=base.resume??null
+  inspectGrowth({...p,players,wallets,contracts,resume},1,body,base,sources,{unsigned:true})
   const tx=transactionId(body)
   check(body.witnesses.every(w=>w==='0x'))
   await one(db,`UPDATE wb_listing SET version=version+1,status='settling',funding=$2,held_until=NULL,
     unsigned=$3 WHERE id=$1 AND held_until>clock_timestamp() AND expires>clock_timestamp()
     RETURNING id`,[row.id,tx,body])
-  await db.query('UPDATE wb_pair SET players=$2,wallets=$3,contracts=$4 WHERE asset=$1',[p.asset,players,wallets,contracts])
+  // Rotate the parties only once cancellation is no longer possible.
+  // Keep the old steps and the signed agreement for offline verification.
+  await db.query(`UPDATE wb_pair SET players=$2,wallets=$3,contracts=$4,resume=$5,
+    cycle=$6,head=0,agreement=NULL WHERE asset=$1`,
+    [p.asset,players,wallets,contracts,resume,p.cycle+(resume?1:0)])
   return tx
 }
 
@@ -206,7 +228,7 @@ export async function resumeFunding(db,p,match) {
   const row=await listed(db,p.asset)
   const order=await matched(db,p,row.funding)
   check(order.match===match && transactionId(row.unsigned)===row.funding)
-  await one(db,'SELECT 1 WHERE NOT EXISTS (SELECT FROM wb_pair_step WHERE asset=$1 AND seq=1)',[p.asset])
+  await one(db,'SELECT 1 WHERE NOT EXISTS (SELECT FROM wb_pair_step WHERE asset=$1 AND cycle=$2 AND seq=1)',[p.asset,p.cycle])
   return row.unsigned
 }
 
@@ -229,6 +251,6 @@ export async function sold(db,p,tx) {
 export async function invalidate(db,p) {
   if(p.head===2)await db.query(`UPDATE wb_listing SET version=version+1
     WHERE asset=$1 AND status='sold' AND id=$2`,[p.asset,p.agreement.order.id])
-  if(p.head===0)await db.query(`UPDATE wb_listing SET status='invalidated',version=version+1,
+  if([0,3].includes(p.head))await db.query(`UPDATE wb_listing SET status='invalidated',version=version+1,
     held_until=NULL,buyer=NULL,wallet=NULL WHERE asset=$1 AND status IN ('open','held')`,[p.asset])
 }

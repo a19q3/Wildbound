@@ -13,6 +13,9 @@ CREATE TABLE wb_pair (
         ((cardinality(players)=1 AND contracts->>'profile'='MORPHMX2' AND head<=0)
          OR (cardinality(players)=2 AND players[1]<>players[2] AND wallets[1]<>wallets[2]))),
     head integer NOT NULL DEFAULT -1 CHECK (head BETWEEN -1 AND 3),
+    cycle integer NOT NULL DEFAULT 0 CHECK (cycle>=0),
+    resume jsonb,
+    CHECK ((cycle=0)=(resume IS NULL)),
     quarantined boolean NOT NULL DEFAULT false,
     agreement jsonb,
     progress jsonb
@@ -22,6 +25,8 @@ CREATE TABLE wb_pair (
 -- releases the reservation or authorises a different mint.
 CREATE TABLE wb_pair_step (
     asset uuid NOT NULL REFERENCES wb_pair,
+    cycle integer NOT NULL DEFAULT 0 CHECK (cycle>=0),
+    CHECK (cycle=0 OR seq>0),
     seq integer NOT NULL CHECK (seq BETWEEN 0 AND 3),
     txid text NOT NULL UNIQUE,
     body jsonb NOT NULL,
@@ -30,7 +35,8 @@ CREATE TABLE wb_pair_step (
     resolved jsonb,
     block_hash text,
     height bigint,
-    PRIMARY KEY(asset,seq),
+    agreement jsonb,
+    PRIMARY KEY(asset,cycle,seq),
     CHECK ((block_hash IS NULL)=(height IS NULL))
 );
 CREATE TABLE wb_pair_orphan (

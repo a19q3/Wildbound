@@ -6,7 +6,11 @@ export async function one(db,sql,args) {
   check(rows.length===1)
   return rows[0]
 }
-export const record=(db,asset,seq)=>one(db,'SELECT * FROM wb_pair_step WHERE asset=$1 AND seq=$2',[asset,seq])
+// The opening of a later cycle is the last confirmed RNA successor.
+// Never synthesize a second mint or discard earlier signed steps.
+export const record=(db,asset,seq)=>one(db,`SELECT s.* FROM wb_pair_step s JOIN wb_pair p USING(asset)
+  WHERE s.asset=$1 AND CASE WHEN $2=0 AND p.cycle>0 THEN s.txid=p.resume->>'rna'
+    ELSE s.cycle=p.cycle AND s.seq=$2 END`,[asset,seq])
 export const canonical=value=>JSON.stringify(value,(_,v)=>v && typeof v==='object' && !Array.isArray(v)
   ? Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v)
 

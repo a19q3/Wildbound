@@ -21,8 +21,9 @@ function signed(message,signatures,keys) {
   return parsed
 }
 
-function verify(anchor,proof,records,{schema,contracts,actions,steps}) {
-  check(schema==='wildbound.freeport.v1' && actions.length===2 && steps.length===3)
+function verify(anchor,proof,records,{schema,contracts,actions,steps,rest},prior,restProof) {
+  check(schema===(prior?'wildbound.freeport.resale.v1':'wildbound.freeport.v1') &&
+    actions.length===2 && steps.length===(prior?2:3))
   const {keys,birth}=anchor
   const [listing,hold]=actions.map(({message,signature},i)=>signed(message,[signature],[keys[i]]))
   const t=listing.offer
@@ -32,25 +33,40 @@ function verify(anchor,proof,records,{schema,contracts,actions,steps}) {
     generation:t.generation,revision:t.revision}
   check(growth(p) && Buffer.from(birth.individual).toString('hex')===t.asset.replaceAll('-',''))
   if(contracts.joyid)check(hold.destination===owner(p,1))
-  const [mint,fund,sale]=steps.map(s=>({...s,txid:transactionId(s.body)}))
-  const [issue,deposit,trade]=steps.map((s,i)=>signed(s.terms,s.signatures,i===0?[keys[0]]:keys))
-  const initial=inspectGrowth(p,0,mint.body,null,mint.resolved)
-  const opening=inspectGrowth(p,1,fund.body,mint,fund.resolved)
-  check(same(t,offer(p,mint,t.id,t.expires)) && t.checkpoint===initial.checkpoint &&
-    t.spore===initial.spore && t.rna===initial.rna)
+  const resolved=s=>({...s,txid:transactionId(s.body)})
+  const [fund,sale]=steps.slice(-2).map(resolved)
+  let base,issue
+  if(prior){
+    base=prior.base
+    p.resume=base.resume
+    check(prior.buyer===t.seller && prior.key===keys[0] && prior.lock===owner(p,0) &&
+      prior.genesis===t.genesis && prior.asset===t.asset && prior.identity===identity(birth) &&
+      prior.market!==anchor.market && prior.id!==t.id && same(anchor.resume,base.resume))
+  }else{
+    base=resolved(steps[0])
+    issue=signed(base.terms,base.signatures,[keys[0]])
+    const initial=inspectGrowth(p,0,base.body,null,base.resolved)
+    check(issue.txid===base.txid && issue.checkpoint===initial.checkpoint)
+  }
+  const deposit=signed(fund.terms,fund.signatures,keys)
+  const trade=signed(sale.terms,sale.signatures,keys)
+  const opening=inspectGrowth(p,1,fund.body,base,fund.resolved)
+  check(same(t,offer(p,base,t.id,t.expires)) && t.checkpoint===opening.checkpoint &&
+    t.spore===opening.spore && t.rna===opening.rna)
   const order={id:t.id,match:id(actions[1].message),price:t.price,payout:t.payout}
   const players=[t.seller,hold.buyer]
+  const nonce=prior?prior.nonce:issue.nonce
   for(const [i,d] of [issue,deposit,trade].entries()){
+    if(!i && prior)continue
     if(contracts.joyid)check(same(d.settlement_locks,anchor.owners.slice(0,i===0?1:2)))
-    check(d.asset===p.asset && d.genesis===p.genesis && d.nonce===issue.nonce &&
+    check(d.asset===p.asset && d.genesis===p.genesis && d.nonce===nonce &&
       d.policy===contracts.policy && d.profile===contracts.profile && d.identity===identity(birth) &&
       d.op===['mint','fund','sale'][i] && d.spore===t.spore && d.rna===t.rna &&
       same(d.players,i===0?[players[0]]:players) && same(d.wallets,i===0?[keys[0]]:keys) &&
-      d.predecessor===[null,mint.txid,fund.txid][i] && same(d.order,i===0?null:order) &&
-      d.witnesses===hash(canonical(i===2?records:steps[i].body.witnesses)).toString('hex'))
+      d.predecessor===[null,base.txid,fund.txid][i] && same(d.order,i===0?null:order) &&
+      d.witnesses===hash(canonical(i===2?records:(i?fund:base).body.witnesses)).toString('hex'))
   }
-  check(issue.txid===mint.txid && issue.checkpoint===initial.checkpoint &&
-    deposit.txid===fund.txid && deposit.checkpoint===opening.checkpoint &&
+  check(deposit.txid===fund.txid && deposit.checkpoint===opening.checkpoint &&
     deposit.fee===t.fund_fee && trade.fee===t.close_fee &&
     trade.txid===id('wildbound.growth.sale.v1\n'+canonical([trade.nonce,fund.txid,order,records])) &&
     trade.price===t.price && trade.payout===t.payout && trade.currency===t.currency &&
@@ -59,17 +75,44 @@ function verify(anchor,proof,records,{schema,contracts,actions,steps}) {
   const delivered=inspectGrowth(p,2,sale.body,fund,sale.resolved)
   check(same(p.agreement.anchor,anchor) && same(delivered.proof,proof) &&
     trade.checkpoint===delivered.checkpoint && trade.holder===delivered.holder)
-  return {id:t.id,match:order.match,asset:t.asset,genesis:t.genesis,price:t.price,currency:t.currency,
+  const receipt={id:t.id,match:order.match,asset:t.asset,genesis:t.genesis,price:t.price,currency:t.currency,
     market_fee:t.market_fee,funding:fund.txid,agreement:trade.txid,settlement:sale.txid,
-    ...(contracts.joyid?{passkey_groups_verified:4,settlement_locks:anchor.owners}:{}),
+    ...(contracts.joyid?{passkey_groups_verified:prior?3:4,settlement_locks:anchor.owners}:{}),
     progress:delivered.progress,canonical_inclusion_checked:false}
+  if(!restProof)return receipt
+
+  p.agreement.proof=proof
+  const update=resolved(rest)
+  const d=signed(rest.terms,rest.signatures,[keys[1]])
+  const verified=inspectGrowth(p,3,rest.body,sale,rest.resolved)
+  check(d.op==='rest' && d.txid===update.txid && d.predecessor===sale.txid && d.asset===p.asset &&
+    d.genesis===p.genesis && d.nonce===nonce && d.identity===identity(birth) &&
+    d.policy===contracts.policy && d.profile===contracts.profile &&
+    same(d.players,players) && same(d.wallets,keys) && d.spore===t.spore && d.rna===t.rna &&
+    d.holder===owner(p,1) && d.checkpoint===verified.checkpoint && same(d.progress,verified.progress) &&
+    d.witnesses===hash(canonical(rest.body.witnesses)).toString('hex') &&
+    same(restProof,{point:sale.txid+'03000000',checkpoint:d.checkpoint,witness:rest.body.witnesses[0]}))
+  const resume={spore:sale.txid,rna:update.txid,checkpoint:d.checkpoint,snapshot:verified.progress.snapshot}
+  return {id:t.id,asset:t.asset,genesis:t.genesis,nonce,identity:identity(birth),market:anchor.market,
+    buyer:hold.buyer,key:keys[1],lock:owner(p,1),base:{...update,sale,resume},
+    receipt:{...receipt,rest:update.txid,after_rest:verified.progress,
+      ...(contracts.joyid?{passkey_groups_verified:receipt.passkey_groups_verified+1}:{})}}
 }
 
-const folder=process.argv[2]
-const load=name=>JSON.parse(readFileSync(join(folder,name+'.json'),'utf8'))
-const anchor=readFileSync(join(folder,'anchor.json'))
-const {anchor_hash,...proof}=load('settlement')
-check(anchor_hash===digest(anchor))
+function read(folder,party,prior,lineage){
+  const load=name=>JSON.parse(readFileSync(join(folder,name+'.json'),'utf8'))
+  const anchor=readFileSync(join(folder,'anchor.json'))
+  const {anchor_hash,...proof}=load('settlement')
+  check(anchor_hash===digest(anchor))
+  return verify(JSON.parse(anchor),proof,load(party),load('freeport'),prior,lineage?load('rest'):null)
+}
+
 const party=process.argv[3]
 check(['alice','bob'].includes(party))
-console.log(JSON.stringify(verify(JSON.parse(anchor),proof,load(party),load('freeport')),null,2))
+const lineage=process.argv[4]==='lineage'
+const first=read(process.argv[2],party,null,lineage)
+if(lineage){
+  const next=read(join(process.argv[2],'resale'),party,first,true)
+  console.log(JSON.stringify({identity:first.identity,orders:[first.receipt,next.receipt],
+    canonical_inclusion_checked:false},null,2))
+}else console.log(JSON.stringify(first,null,2))

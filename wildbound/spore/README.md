@@ -154,7 +154,32 @@ After the command prints its recovery directory, set `asset` to its `dewgullet` 
 
 Keep the trusted `anchor.json`, `freeport.json`, `settlement.json` and either participant's signed history (`bob.json` or `alice.json`). The [verifier](../../signin/spore/receipt.js) uses the cached Rust replay binary and installed sign-in dependencies. It verifies the development wallet signatures, match digest, funding inputs, price, payout, fees, original identity, application history and delivered checkpoint. It reports the settlement transaction ID. The runner repeats verification from each replica after node shutdown and rejects a changed price, replaced reservation, swapped signatures and redirected payout.
 
-Keep this archive private. It includes test player IDs, public keys and transaction bodies. Login sessions and signing credentials stay outside it. The archive cannot prove account membership, database time, CKB script execution, canonical inclusion or present ownership. Recheck the live chain before granting use. This pilot covers the initial paid opening only. Public listings, service-independent order discovery and resale after a later RNA update remain open.
+Keep this archive private. It includes test player IDs, public keys and transaction bodies. Login sessions and signing credentials stay outside it. The archive cannot prove account membership, database time, CKB script execution, canonical inclusion or present ownership. Recheck the live chain before granting use. Public listings and service-independent order discovery remain open.
+
+### Resale after recovery
+
+Use the same private PostgreSQL and CKB setup as the registry exercise. Choose one of the following routes.
+
+```sh
+./wildbound/play spore-growth-registry --joyid --resale
+./wildbound/play spore-growth-registry --joyid --resale --dispute
+./wildbound/play spore-growth-recover "$asset" lineage
+```
+
+For the last command set `asset` to the new run's `dewgullet` directory. Retain both the top level and its `resale` subdirectory. Each needs its own anchor, settlement, rest, Freeport archive and one party's signed journal. The verifier checks both orders, the rest in between and the final successor. It compares the first buyer's player ID, channel key and settlement lock to the second seller's. It can run after the node and database stop. The original `freeport` command still reads older first-sale receipts.
+
+Bob recalls the trained animal and lists it after a standalone rest. The listing binds the original Spore at settlement output 2 and the later RNA at rest output 0. Before accepting funding, the observer resolves both outputs, verifies the signed rest and checks the snapshot against its state root. Cancellation or expiry leaves Bob in control. Pinning a new funding transaction starts a fresh cycle. The registry retains the signed steps and agreement of the previous cycle.
+
+| Event | RNA revision | Stamina | Policy jobs |
+| --- | ---: | ---: | ---: |
+| First delivery to Bob | 3 | 63 | 1 |
+| Bob rests | 4 | 73 | 1 |
+| Second delivery to Alice | 7 | 77 | 3 |
+| Alice rests | 8 | 80 | 3 |
+
+The two original payout cells fund the second market in reverse order. Alice buys the same animal back for 1000 test CKB. This exercises a return sale between two test accounts. It provides no evidence of market demand. During resale Bob demonstrates the skill and rests, then Alice takes over and works. These are signed development events. The server separately measures two actual night deliveries, one per home, and rejects both sellers' old room images. A policy job counter alone cannot certify that a garden received water.
+
+Reports use the `-resale` suffix. The JoyID cooperative route confirms 18 transactions and rejects 36 candidates. The disputed route confirms 22 and rejects 46. Both include three chain reorganisations across the Dewgullet and Keeper exercises. The two-order verifier checks nine JoyID input groups, including both standalone rests and both closing fees. It rejects a substituted rest, an old history, reused funding signatures and a mismatched final successor.
 
 The observer trusts its isolated CKB node for script execution, canonical inclusion and current unspent cells. A single inclusion is sufficient in this disposable network. Reconciliation covers the deposited assignment and dispatch boundaries. There is no continuous production watcher while the animal works. The test uses generated credentials, public development keys and private database schemas. It enables no public exchange.
 

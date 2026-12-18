@@ -73,14 +73,16 @@ fn registry_round_trip() -> Result<()> {
         guest: birth.owner,
     };
     let buyer: Uuid = row.get::<_, &str>(5).parse()?;
+    let resale = std::env::var("WILDBOUND_PAIR_CYCLE").as_deref() == Ok("1");
     let (keeper, former) = match phase.as_str() {
         "retire" => (birth.owner, buyer),
+        "purchase" | "rest" if resale => (birth.owner, buyer),
         "purchase" | "rest" => (buyer, birth.owner),
         _ => return Err("unknown delivery".into()),
     };
-    assert_eq!(row.get::<_, bool>(6), phase == "retire");
+    assert_eq!(row.get::<_, bool>(6), keeper == birth.owner);
     if phase == "purchase" {
-        reject_old_save(&mut a.db, &a.dsn, birth.owner, buyer)?;
+        reject_old_save(&mut a.db, &a.dsn, former, keeper)?;
     }
     assert_eq!(a.admin, keeper);
     assert_eq!(row.get::<_, &str>(4), keeper.to_string());
@@ -90,7 +92,18 @@ fn registry_round_trip() -> Result<()> {
     assert_eq!((young.birth, young.keeper), (birth, keeper));
     assert!(young.taught && !young.assigned);
     if phase == "rest" {
-        assert_eq!((young.deliveries, s.jug.watered), (1, 2));
+        assert_eq!(
+            (young.deliveries, s.jug.watered),
+            (if resale { 2 } else { 1 }, 2)
+        );
+        if !resale {
+            // Keep the second seller's real room image as well as the breeder's.
+            a.db.query_one(
+                "INSERT INTO pre_sale SELECT campaign,dew FROM orun_rooms
+                 WHERE campaign=$1 AND dew::jsonb#>>'{nest,young,birth,id}'=$2 RETURNING campaign",
+                &[&a.profile.campaign, &birth.id.to_string()],
+            )?;
+        }
         recall(&mut a, &mut room, birth.id)?;
         return room.close(2);
     }
@@ -128,7 +141,7 @@ fn registry_round_trip() -> Result<()> {
             (worked.deliveries, worked.pouch, s.jug.watered),
             (count + 1, 0, 2)
         );
-        assert_eq!((worked.keeper, worked.birth), (buyer, birth));
+        assert_eq!((worked.keeper, worked.birth), (keeper, birth));
     }
     save_frames(&phase, &frames)?;
     issue(&mut room, s, d, keeper, birth.id, Some(Care::Rest))
@@ -150,8 +163,9 @@ fn deposit(source: &mut Home, mut room: Ledger, id: Uuid) -> Result<()> {
 // The global assignment must independently refuse the obsolete claim.
 fn reject_old_save(db: &mut Pg, dsn: &str, seller: Uuid, buyer: Uuid) -> Result<()> {
     let row = db.query_one(
-        "SELECT s.campaign,s.dew,r.dew FROM pre_sale s JOIN orun_rooms r USING(campaign)",
-        &[],
+        "SELECT s.campaign,s.dew,r.dew FROM pre_sale s JOIN orun_rooms r USING(campaign)
+         JOIN wb_home h USING(campaign) WHERE h.administrator=$1::text::uuid",
+        &[&seller.to_string()],
     )?;
     let campaign: String = row.get(0);
     let instance = Uuid::new_v4();
@@ -215,7 +229,13 @@ fn recall(a: &mut Home, room: &mut Ledger, asset: Uuid) -> Result<()> {
 fn save_frames(phase: &str, frames: &[Dew]) -> Result<()> {
     if let Some(dir) = std::env::var_os("WILDBOUND_PAIR_FRAMES") {
         std::fs::write(
-            std::path::Path::new(&dir).join(format!("{phase}.ron")),
+            std::path::Path::new(&dir).join(
+                if std::env::var_os("WILDBOUND_PAIR_CYCLE").is_some() {
+                    format!("resale-{phase}.ron")
+                } else {
+                    format!("{phase}.ron")
+                },
+            ),
             ron::ser::to_string(frames)?,
         )?;
     }

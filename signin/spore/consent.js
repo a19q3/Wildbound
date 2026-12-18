@@ -19,6 +19,7 @@ async function one(db,sql,args){
 export async function solicit(db,issuer,bearer,proposal,index,packet=null){
   const {p,seq,terms,details:d}=proposal
   const paid=d.profile==='MORPHMX2'
+  const progress=proposal.accepted?.latest.progress
   const role=(paid?[['Mint'],['Fund','Fund'],['Sell','Buy'],[null,'Rest']]:roles)[seq][index]
   check(role)
   return solicitAction(db,issuer,bearer,p,p.players[index],terms,[
@@ -37,11 +38,13 @@ export async function solicit(db,issuer,bearer,proposal,index,packet=null){
       'Price 1000 test CKB. Challenge period 24 blocks.']:[]),
     ...(paid && seq===2?['Seller payout 1600 test CKB including returned deposit.',
       'Buyer receives 600 test CKB and the trained pair.',
-      'Uphill irrigation, 63 stamina, 1 job. RNA revision 3.',
+      'Uphill irrigation, '+progress.stamina+' stamina, '+progress.jobs+
+        (progress.jobs===1?' job.':' jobs.')+' RNA revision '+progress.revision+'.',
       'Market '+d.market,'Checkpoint '+d.checkpoint,
       d.disputed?'Disputed exit after 24 blocks. Publication fees are separate.':'Cooperative exit.']:[]),
-    ...(paid && seq===3?['Stamina 63 to 73. RNA revision 4.']:[]),
-    'Fee '+ckb(d.fee)+' test CKB paid by '+((paid?seq>=2:seq===3)?'buyer':'breeder'),
+    ...(paid && seq===3?['Stamina '+p.progress.stamina+' to '+d.progress.stamina+
+      '. RNA revision '+d.progress.revision+'.']:[]),
+    'Fee '+ckb(d.fee)+' test CKB paid by '+((paid?seq>=2:seq===3)?'buyer':paid && seq===1?'seller':'breeder'),
     ...(d.order?['Freeport order '+d.order.id+' / match '+d.order.match]:[]),
     'Genesis '+d.genesis,
     (paid && seq===2?'Agreement ':'Transaction ')+d.txid,

@@ -3,7 +3,7 @@
 use super::*;
 use morph_script_common::{
     rna::{
-        Checkpoint, Event as Step, Manifest, Policy, Verification, issuer_id,
+        Checkpoint, Event as Step, Manifest, Policy, Verification, issuer_id, state_root,
         market::{
             self, AssetCell, Lot, Terms,
             live::{Head, Journal},
@@ -54,6 +54,7 @@ struct ChannelPlan {
     args: RnaArgs,
     verification: Verification,
     opening: Checkpoint,
+    snapshot: [u8; 8],
     market: Digest,
     state: [u8; 36],
     frozen: [u8; 36],
@@ -61,12 +62,22 @@ struct ChannelPlan {
 }
 
 impl ChannelPlan {
+    // An experienced seller demonstrates the skill and rests. A newly
+    // issued asset first learns both lessons. Only the buyer works last.
+    fn operations(&self) -> [u8; 4] {
+        if self.opening.revision == 0 { [1, 2, 0, 3] } else { [3, 4, 0, 3] }
+    }
+
     fn seal(&self, book: &Journal, retire: bool) -> Result<Record> {
         let head = checked(book.head(&self.terms))?;
         let approve = |point: Option<&[u8; 36]>| -> Result<String> {
             let digest = checked(head.digest(&self.terms, &self.market, point))?;
             let mut sigs = vec![];
-            for key in demo_keys() {
+            for public in self.terms.keys {
+                let key = demo_keys()
+                    .into_iter()
+                    .find(|k| k.verifying_key().to_sec1_point(true).as_bytes() == public)
+                    .ok_or("unknown test signer")?;
                 sigs.extend(sign(&key, digest)?);
             }
             Ok(hx(sigs))
@@ -86,13 +97,13 @@ impl ChannelPlan {
         let key = issuer()?;
         let mut book = Journal::default();
         let mut checkpoint = self.opening;
-        let mut before = Rules::<K>::INITIAL;
+        let mut before = self.snapshot;
         let mut records = vec![];
-        for (actor, op) in [(0, 1), (0, 2), (0, 0), (1, 3)] {
+        for (turn, op) in self.operations().into_iter().enumerate() {
             if op == 0 {
                 checked(book.move_to(1))?;
             } else {
-                let action = [1, actor, op];
+                let action = [1, u8::from(turn == 3), op];
                 let after = checked(Rules::<K>::advance(&before, &action))?;
                 let event = Step {
                     before: &before,
@@ -109,7 +120,7 @@ impl ChannelPlan {
                 }))?;
                 before = after;
             }
-            records.push(self.seal(&book, op == 3 && self.cooperative)?);
+            records.push(self.seal(&book, turn == 3 && self.cooperative)?);
         }
         Ok(json!(records))
     }
@@ -122,10 +133,12 @@ impl ChannelPlan {
             &self.frozen,
             self.verification,
         ))?;
-        let mut state = Rules::<K>::INITIAL;
+        let mut state = self.snapshot;
+        let [first, second, _, last] = self.operations();
+        let actions = [[1, 0, first], [1, 0, second], [1, 1, last]];
         for n in 0..batch.len() {
             let event = checked(batch.event(n))?;
-            if event.action != [1, u8::from(n == 2), (n + 1) as u8] {
+            if actions.get(n).map(|a| a.as_slice()) != Some(event.action) {
                 return Err("wrong beneficiary or lesson");
             }
             state.copy_from_slice(event.after);
@@ -301,11 +314,26 @@ fn asset<const K: u8>(req: &Value, kind: Kind) -> Result<Value> {
     {
         return Err("birth or policy differs from funded pair");
     }
-    let opening = Checkpoint::genesis(&args, Rules::<K>::initial(&args));
+    let genesis = Checkpoint::genesis(&args, Rules::<K>::initial(&args));
     // Issuance precedes discovery of the counterparty on Freeport.
     if req["phase"] == "genesis" {
-        return Ok(json!({"genesis":hx(opening.encode()),"identity":hx(identity)}));
+        return Ok(json!({"genesis":hx(genesis.encode()),"identity":hx(identity)}));
     }
+    // The observer checks both live outpoints. The market commits to
+    // the complete checkpoint, including the history before this sale.
+    let (opening, snapshot) = match req.get("resume") {
+        None => (genesis, Rules::<K>::INITIAL),
+        Some(resume) => {
+            let previous = checked(Checkpoint::parse(&bytes(&resume["checkpoint"])?))?;
+            let state = fixed::<8>(&resume["snapshot"])?;
+            if previous.revision == 0 || state_root(&state) != previous.state_root
+                || state[..3] != [1, K, 2]
+            {
+                return Err("wrong reopening snapshot");
+            }
+            (previous, state)
+        },
+    };
     let pair = market::commitment(
         AssetCell {
             ty: args.spore_identity,
@@ -341,7 +369,8 @@ fn asset<const K: u8>(req: &Value, kind: Kind) -> Result<Value> {
     let initial = checked(Head::opening(&terms))?;
     let data = hx(checked(initial.data(&terms, false))?);
     if req["phase"] == "open" {
-        return Ok(json!({"genesis":hx(opening.encode()),"state":data,"identity":hx(identity)}));
+        return Ok(json!({"genesis":hx(genesis.encode()),"checkpoint":hx(opening.encode()),
+            "state":data,"identity":hx(identity)}));
     }
     if req["opening"] != data || req["identity"] != hx(identity) {
         return Err("wrong funding record");
@@ -350,6 +379,7 @@ fn asset<const K: u8>(req: &Value, kind: Kind) -> Result<Value> {
         terms,
         args,
         opening,
+        snapshot,
         verification: manifest.verification,
         market: fixed(&req["market"])?,
         state: fixed(&req["state_point"])?,

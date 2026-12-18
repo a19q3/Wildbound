@@ -25,7 +25,10 @@ assert.match(schema,/^pair_[a-f0-9]{32}$/)
 const pool=new pg.Pool({database,options:'-c search_path='+schema})
 const issuer='https://pair.invalid'
 const native=process.env.WILDBOUND_PAIR_JOYID==='1'
-const keys=native?[0,1,2].map(passkey):[device(),device(),device()]
+const cycle=Number(process.env.WILDBOUND_PAIR_CYCLE??0)
+assert([0,1].includes(cycle))
+const signer=i=>cycle?1-i:i
+const keys=native?[signer(0),signer(1),2].map(passkey):[device(),device(),device()]
 const addresses=[]
 const membership=async(network,address,key)=>network==='testnet' &&
   keys[addresses.indexOf(address)]?.pubkey===key
@@ -39,7 +42,7 @@ const read=async(sql,args=[])=>{
 }
 
 const signTerms=(participant,message)=>JSON.parse(execFileSync(process.env.REPLAY,['--chain'],
-  {input:JSON.stringify({op:'approve',message,participant}),encoding:'utf8'}))
+  {input:JSON.stringify({op:'approve',message,participant:signer(participant)}),encoding:'utf8'}))
 
 async function run({op,network,step,tx,body,receipt,funding,buyer,match}) {
   const {asset,issuer:source,administrator,lineage,home}=await read(`SELECT o.*,buyer.administrator,
@@ -47,15 +50,16 @@ async function run({op,network,step,tx,body,receipt,funding,buyer,match}) {
     JOIN wb_home buyer ON buyer.campaign<>o.issuer WHERE o.kind='young'`)
   assert.notEqual(source,home)
   const paid=!!process.env.WILDBOUND_PAIR_SALE
-  const destination=['purchase','sale','rest'].includes(step)?home:source
+  const destination=['purchase','sale','rest'].includes(step)!==Boolean(cycle)?home:source
   const seq=(paid?growthSteps:steps).indexOf(step)
   const owner=seq>=(paid?2:3)?1:0
   const {asleep}=await read("SELECT count(*)::int AS asleep FROM wb_home WHERE phase='idle' AND instance IS NULL")
   assert.equal(asleep,2)
-  const players=[lineage.owner,administrator]
+  const players=cycle?[administrator,lineage.owner]:[lineage.owner,administrator]
   if(op==='freeport'){
-    const id=randomUUID()
-    await pool.query("INSERT INTO wb_player(id,network,account_lock) VALUES($1,'testnet',uuid_send($1))",[id])
+    const id=cycle && native?(await read("SELECT id FROM wb_player WHERE account_lock=$1",
+      [lockIdentity(keys[2].address,'testnet')])).id:randomUUID()
+    if(!cycle || !native)await pool.query("INSERT INTO wb_player(id,network,account_lock) VALUES($1,'testnet',uuid_send($1))",[id])
     players.push(id)
   }
   // These generated identities replace the native test UUID placeholders
@@ -85,7 +89,15 @@ async function run({op,network,step,tx,body,receipt,funding,buyer,match}) {
   const binding=()=>read('SELECT * FROM wb_pair WHERE asset=$1',[asset])
   const market=freeport(pool,issuer)
   if(op==='freeport'){
-    assert.equal((await binding()).players.length,1)
+    assert.equal((await binding()).players.length,cycle?2:1)
+    if(cycle){
+      const first=(await binding()).agreement.order
+      assert.equal((await market.read(sessions[0],{id:first.id}))[0].status,'sold')
+      const resale={op:'list',asset,id:randomUUID(),version:0,expires:Date.now()+10000}
+      for(const field of ['spore','rna','checkpoint']){
+        await assert.rejects(market.request(sessions[0],resale,{...receipt,[field]:'0x'}))
+      }
+    }
     return exerciseBook({pool,issuer,asset,buyer,receipt,sessions,keys,addresses,wallet,
       signTerms,item,game,request})
   }
@@ -96,6 +108,15 @@ async function run({op,network,step,tx,body,receipt,funding,buyer,match}) {
     const different=structuredClone(body)
     different.outputs[0].capacity='0x1'
     await assert.rejects(ledger.pin(asset,match,receipt,different,funding))
+    if(cycle){
+      const old=await read('SELECT body FROM wb_pair_step WHERE asset=$1 AND seq=0',[asset])
+      const reset=structuredClone(body)
+      reset.outputs_data[2]=old.body.outputs_data[1]
+      await assert.rejects(ledger.pin(asset,match,receipt,reset,funding))
+      const stale=structuredClone(body)
+      stale.inputs[3].previous_output={tx_hash:receipt.spore,index:'0x3'}
+      await assert.rejects(ledger.pin(asset,match,receipt,stale,funding.with(3,funding[2])))
+    }
     const txid=await ledger.pin(asset,match,receipt,body,funding)
     await assert.rejects(ledger.pin(asset,match,receipt,body,funding))
     await assert.rejects(ledger.resume(asset,'wrong'))
@@ -136,7 +157,7 @@ async function run({op,network,step,tx,body,receipt,funding,buyer,match}) {
     await assert.rejects(ledger.settle(asset,invalid,funding))
     await assert.rejects(ledger.settle(asset,{...body,witnesses:[]},funding))
     const stale=structuredClone(body)
-    stale.outputs_data[3]=(await read('SELECT body FROM wb_pair_step WHERE asset=$1 AND seq=1',[asset])).body.outputs_data[2]
+    stale.outputs_data[3]=(await read('SELECT body FROM wb_pair_step WHERE asset=$1 AND seq=1 AND cycle=$2',[asset,cycle])).body.outputs_data[2]
     await assert.rejects(ledger.settle(asset,stale,funding))
     assert.equal(await ledger.settle(asset,body,funding),tx)
     await assert.rejects(ledger.settle(asset,body,funding))
@@ -158,16 +179,16 @@ async function run({op,network,step,tx,body,receipt,funding,buyer,match}) {
       assert(challenge.includes('authorises spending test cells') && challenge.includes(asset))
       const {tx,witnessIndexes}=packet
       const first=witnessIndexes[0]
-      const signatures=await signGroups(tx,i===0?[witnessIndexes]:[[],witnessIndexes])
+      const signatures=await signGroups(tx,signer(i)===0?[witnessIndexes]:[[],witnessIndexes])
       const witness=signatures[first]
       await assert.rejects(wallet.approve({request,address,proof:keys[i].proof(challenge)}))
       await assert.rejects(wallet.approve({request,address,witness:witness.slice(0,-2)}))
-      const other=await signGroups(tx,i===1?[witnessIndexes]:[[],witnessIndexes])
+      const other=await signGroups(tx,signer(i)===1?[witnessIndexes]:[[],witnessIndexes])
       await assert.rejects(wallet.approve({request,address,witness:other[first]}))
       if(seq===3){
         const wrong=structuredClone(tx)
         wrong.witnesses[first]='0x'
-        const signed=await signGroups(wrong,[[],witnessIndexes])
+        const signed=await signGroups(wrong,cycle?[witnessIndexes]:[[],witnessIndexes])
         await assert.rejects(wallet.approve({request,address,witness:signed[first]}))
       }
       const response={request,address,witness}
@@ -198,6 +219,10 @@ async function run({op,network,step,tx,body,receipt,funding,buyer,match}) {
       tx=JSON.parse(message.split('\n')[1]).txid
       short.at(-1).publish='0x'
       await assert.rejects(ledger.quote(asset,step,body.slice(0,-1),funding))
+      if(cycle){
+        const first=await read('SELECT agreement FROM wb_pair_step WHERE asset=$1 AND cycle=0 AND seq=2',[asset])
+        await assert.rejects(ledger.quote(asset,step,first.agreement.records,funding))
+      }
     }else short.outputs.at(-1).capacity='0x'+(BigInt(short.outputs.at(-1).capacity)-1n).toString(16)
     await assert.rejects(ledger.quote(asset,step,short,funding))
     if(!paid && seq===3){
@@ -226,7 +251,7 @@ async function run({op,network,step,tx,body,receipt,funding,buyer,match}) {
       assert(challenge.includes('Fee 0.01 test CKB'))
       if(offer || (!paid && seq===3))assert(challenge.includes('Seller receives 1000 test CKB'))
       if(offer)assert(challenge.includes('Agreement '+tx) && challenge.includes('Uphill irrigation'))
-      if(paid && seq===3)assert(challenge.includes('Stamina 63 to 73'))
+      if(paid && seq===3)assert(challenge.includes(cycle?'Stamina 77 to 80':'Stamina 63 to 73'))
       await assert.rejects(wallet.approve({address,request,proof:loginProofs[i]}))
       await assert.rejects(wallet.approve({address,request,proof:keys[1-i].proof(challenge)}))
       const response={address,request,proof:keys[i].proof(challenge)}
@@ -258,7 +283,7 @@ async function run({op,network,step,tx,body,receipt,funding,buyer,match}) {
     return tx
   }
   if(op==='pending'){
-    const signed=await read('SELECT * FROM wb_pair_step WHERE asset=$1 AND seq=$2',[asset,seq])
+    const signed=await read('SELECT * FROM wb_pair_step WHERE asset=$1 AND seq=$2 AND cycle=$3',[asset,seq,cycle])
     assert.equal(signed.txid,tx)
     assert.equal(signed.block_hash,null)
     if(paid && seq===1){
@@ -293,7 +318,7 @@ async function run({op,network,step,tx,body,receipt,funding,buyer,match}) {
     assert.deepEqual(await snapshot(),after)
     assert.equal(after.principal,players[owner])
     if(!noLogin)assert.equal(await item(1-owner),undefined)
-    if(paid && seq<2)assert(!after.state.Young.taught && !!after.reservation===(seq===1))
+    if(paid && seq<2)assert(after.state.Young.taught===Boolean(cycle) && !!after.reservation===(seq===1))
     if(paid && seq===2){
       const {id}=(await binding()).agreement.order
       const order=await read('SELECT * FROM wb_listing WHERE id=$1',[id])
@@ -315,7 +340,7 @@ async function run({op,network,step,tx,body,receipt,funding,buyer,match}) {
       assert.equal((await item(1)).purpose,'stable')
       await assert.rejects(ledger.dispatch(sessions[1],request(a.generation),{...receipt,checkpoint:'0x'}))
       if(seq===3){
-        const sale=await read('SELECT txid FROM wb_pair_step WHERE asset=$1 AND seq=2',[asset])
+        const sale=await read('SELECT txid FROM wb_pair_step WHERE asset=$1 AND seq=2 AND cycle=$2',[asset,cycle])
         await assert.rejects(ledger.dispatch(sessions[1],request(a.generation),{...receipt,rna:sale.txid}))
       }
     }
@@ -337,8 +362,9 @@ async function run({op,network,step,tx,body,receipt,funding,buyer,match}) {
   const b=await binding()
   const a=await snapshot()
   const {rows}=await pool.query(`SELECT seq,txid,block_hash,height FROM wb_pair_step
-    WHERE asset=$1 AND block_hash IS NOT NULL ORDER BY seq`,[asset])
-  assert.equal(rows.length,4)
+    WHERE asset=$1 AND cycle=$2 AND block_hash IS NOT NULL ORDER BY seq`,[asset,cycle])
+  assert.equal(rows.length,cycle?3:4)
+  assert.equal(b.cycle,cycle)
   const {visits,homes}=await read(`SELECT count(DISTINCT principal)::int AS visits,
     count(DISTINCT source)::int AS homes FROM wb_transfer
     WHERE asset=$1 AND status='stable' AND destination IS NULL AND departure IS NOT NULL`,[asset])
@@ -348,47 +374,49 @@ async function run({op,network,step,tx,body,receipt,funding,buyer,match}) {
   assert.equal(a.principal,players[1])
   assert.deepEqual(a.state.Young.birth,lineage)
   const {deliveries}=a.state.Young
-  assert.equal(deliveries,1)
-  const {watered}=await read('SELECT watered FROM orun_jug WHERE campaign=$1',[home])
+  assert.equal(deliveries,cycle+1)
+  const {watered}=await read('SELECT watered FROM orun_jug WHERE campaign=$1',[destination])
   assert.equal(watered,2)
   const {count}=await read(`SELECT count(*)::int FROM orun_edits WHERE campaign=$1
     AND actor=$2 AND resource='orun.001.pour' AND revision>
-    (SELECT min(arrival) FROM wb_transfer WHERE asset=$3 AND destination=$1)`,[home,players[1],asset])
+    (SELECT min(arrival) FROM wb_transfer WHERE asset=$3 AND destination=$1)`,[destination,players[1],asset])
   assert.equal(count,1)
   const {approvals}=await read(`SELECT count(*)::int AS approvals FROM wb_pair_consent c
-    WHERE c.asset=$1 AND (c.consumed_by IN (SELECT txid FROM wb_pair_step WHERE asset=$1)
-    OR c.consumed_by=$2)`,[asset,b.agreement?.commitment??null])
-  assert.equal(approvals,paid?6:7)
+    WHERE c.asset=$1 AND (c.consumed_by IN (SELECT txid FROM wb_pair_step WHERE asset=$1 AND cycle=$3)
+    OR c.consumed_by=$2)`,[asset,b.agreement?.commitment??null,cycle])
+  assert.equal(approvals,paid?6-cycle:7)
   let freeportReceipt,archive
   const {groups}=await read(`SELECT count(*)::int AS groups FROM wb_pair_consent
     WHERE asset=$1 AND witness IS NOT NULL AND consumed_by IN
-    (SELECT 'wallet:'||txid FROM wb_pair_step WHERE asset=$1)`,[asset])
-  assert.equal(groups,native?4:0)
+    (SELECT 'wallet:'||txid FROM wb_pair_step WHERE asset=$1 AND cycle=$2)`,[asset,cycle])
+  assert.equal(groups,native?4-cycle:0)
   if(paid){
-    assert.equal(b.progress.revision,4)
-    assert.equal(b.progress.stamina,73)
+    assert.equal(b.progress.revision,cycle?8:4)
+    assert.equal(b.progress.stamina,cycle?80:73)
     assert.equal(b.progress.skill,'uphill_irrigation')
     const count=await read(`SELECT count(*)::int AS n FROM wb_transfer WHERE asset=$1
-      AND destination=$2 AND principal=$3 AND status='delivered'`,[asset,home,players[1]])
+      AND destination=$2 AND principal=$3 AND status='delivered'`,[asset,destination,players[1]])
     assert.equal(count.n,2)
     const {id,match}=b.agreement.order
     const {version,status,funding,settlement,terms}=await read('SELECT * FROM wb_listing WHERE id=$1',[id])
-    assert.equal(funding,rows[1].txid)
-    assert.equal(settlement,rows[2].txid)
+    assert.equal(funding,rows.at(-3).txid)
+    assert.equal(settlement,rows.at(-2).txid)
     const {actions}=await read(`SELECT count(*)::int AS actions FROM wb_listing_action l
       JOIN wb_pair_consent c ON l.digest=c.consumed_by WHERE c.asset=$1`,[asset])
-    assert.equal(actions,7)
+    assert.equal(actions,7*(1+cycle))
     const {rows:actionsSigned}=await pool.query(`SELECT message,signature FROM wb_listing_action
       WHERE listing=$1 AND (version=1 OR digest=$2) ORDER BY version`,[id,match])
     const {rows:steps}=await pool.query(`SELECT body,terms,signatures,resolved FROM wb_pair_step
-      WHERE asset=$1 AND seq<=2 ORDER BY seq`,[asset])
-    archive={schema:'wildbound.freeport.v1',contracts:b.contracts,actions:actionsSigned,steps}
+      WHERE asset=$1 AND cycle=$2 ORDER BY seq`,[asset,cycle])
+    const rest=steps.pop()
+    archive={schema:cycle?'wildbound.freeport.resale.v1':'wildbound.freeport.v1',
+      contracts:b.contracts,actions:actionsSigned,steps,rest}
     freeportReceipt={id,version,status,match,funding,settlement,price:terms.price,
       currency:terms.currency,market_fee:terms.market_fee,actions,competing_buyers:2,hold_winners:1}
   }
   return {archive,identity:identity(b.birth),same_birth:true,homes,asleep_at_sale:asleep,
     ...(paid?{profile:b.contracts.profile,disputed:b.contracts.disputed,progress:b.progress,
-      previously_taught:false,freeport:freeportReceipt,agreement:b.agreement.commitment,delivered_after_rest:true}:{}),
+      previously_taught:Boolean(cycle),freeport:freeportReceipt,agreement:b.agreement.commitment,delivered_after_rest:true}:{}),
     joyid:{approvals,credentials:native?'public-p256-fixtures':'generated',membership:'fixture',
       ...(native?{settlement:'joyid-data2',signed_groups:groups,program:b.contracts.joyid[0].code_hash}:{})},
     taught:a.state.Young.taught,distinct_caretakers:visits,night_deliveries:deliveries,watered,

@@ -36,6 +36,7 @@ function anchor(p,tx,i) {
   const descriptor=bytes(c.manifest).subarray(8,208)
   check(descriptor.subarray(136,168).equals(bytes(c.rule)) && descriptor.subarray(8,40).equals(bytes(c.spore)))
   return {kind:'dewgullet',keys:p.wallets,birth:p.birth,manifest:c.manifest,program:c.program,
+    ...(p.resume?{resume:p.resume}:{}),
     ...(c.joyid?{owners:p.wallets.map((_,j)=>owner(p,j))}:{}),
     spore,rna:script(rna.type),native:tx.outputs_data[i],disputed:c.disputed}
 }
@@ -52,9 +53,12 @@ export function agree(p,fund,records) {
   const versions=replay('review',a,{records})
   const latest=versions.at(-1)
   const {progress}=latest
-  check(progress.owner===1 && progress.sequence===4 && progress.revision===3 &&
+  const snapshot=p.resume && bytes(p.resume.snapshot)
+  const revision=p.resume?Number(bytes(p.resume.checkpoint).readBigUInt64LE()):0
+  check(progress.owner===1 && progress.sequence===4 && progress.revision===revision+3 &&
     same(progress.balances,[160000000000,60000000000]) && progress.skill==='uphill_irrigation' &&
-    progress.stamina===63 && progress.jobs===1)
+    progress.stamina===(snapshot?Math.min(snapshot[3]+7,80)-3:63) &&
+    progress.jobs===(snapshot?snapshot.readUInt32LE(4)+2:1))
   return {anchor:a,latest,records,spore:a.spore,rna:a.rna,checkpoint:latest.checkpoint,
     holder:owner(p,1),market:a.market}
 }
@@ -94,7 +98,9 @@ export function inspectGrowth(p,seq,tx,prev,sources,{unsigned=false}={}) {
     check(same(tx.outputs[0],prev.body.outputs[3]))
     const checkpoint=tx.outputs_data[0]
     const progress=replay('verify_rest',a,{point:packed(prev.txid,3),witness:tx.witnesses[0],checkpoint,proof})
-    check(progress.revision===4 && progress.stamina===73 && progress.skill==='uphill_irrigation')
+    const prior=p.agreement.latest.progress
+    check(progress.revision===prior.revision+1 && progress.stamina===Math.min(80,prior.stamina+10) &&
+      progress.jobs===prior.jobs && progress.skill===prior.skill)
     return {spore:a.spore,rna:a.rna,holder:buyer,checkpoint,progress}
   }
   const i=[0,1,2][seq]
@@ -106,16 +112,26 @@ export function inspectGrowth(p,seq,tx,prev,sources,{unsigned=false}={}) {
   const pair={spore:a.spore,rna:a.rna,holder,checkpoint}
   if(seq<2){
     const open=replay(seq===0?'genesis':'open',a)
-    check(open.genesis===checkpoint && open.identity===identity(p.birth))
+    check((seq?open.checkpoint:open.genesis)===checkpoint && open.identity===identity(p.birth))
     if(!seq)check(holder===seller)
     else {
-      spends(2,0)
-      spends(3,1)
+      if(p.resume){
+        check(prev.txid===p.resume.rna && same(tx.inputs[2].previous_output,point(p.resume.spore,2)))
+        spends(3,0)
+        const sale=sources[2],rest=sources[3]
+        check(same(rest.outputs,prev.body.outputs) && same(rest.inputs[0].previous_output,point(p.resume.spore,3))
+          && same(sale.outputs[2].type,native.type) && same(rest.outputs[0].type,rna.type)
+          && script(sale.outputs[2].lock)===seller && script(rest.outputs[0].lock)===seller
+          && sale.outputs_data[2]===a.native && rest.outputs_data[0]===checkpoint)
+      }else{
+        spends(2,0)
+        spends(3,1)
+        check(same(anchor(p,prev.body,0),a))
+      }
       const state=tx.outputs[0],market=script(state.type)
       check(state.type.code_hash===c.market && state.type.hash_type==='data2' &&
         same(state.lock,role(c,'RNAMKT01',market)) && same(native.lock,role(c,'RNAVLT01',market)) &&
         BigInt(state.capacity)===2200n*unit && tx.outputs_data[0]===open.state)
-      check(same(anchor(p,prev.body,0),a))
     }
     return pair
   }
