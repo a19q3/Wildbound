@@ -104,6 +104,8 @@ impl Carrier {
             },
             Portable::Young {
                 birth,
+                fatigue,
+                morning_rows,
                 taught,
                 deliveries,
                 spills,
@@ -118,6 +120,7 @@ impl Carrier {
                     - 1) as f32;
                 n.young = Some(Shift {
                     birth,
+                    relay: Relay { leg: 0, fatigue, rows: morning_rows },
                     caretaker: (claim.keeper != birth.owner).then_some(claim.keeper),
                     taught,
                     deliveries,

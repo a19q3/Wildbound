@@ -502,6 +502,16 @@ fn coat(palette: u8, rgb: Rgb<u8>) -> Rgb<u8> {
     DYES[usize::from(palette - 1)][i].into()
 }
 
+// The server keeps the reserved bead on the books until the row is wet.
+// During the carry it appears in exactly one place, inside the pouch.
+pub(super) fn visible_plot(f: Family) -> common_net::msg::orun::pollen::Plot {
+    let mut plot = f.plot;
+    if f.child.is_some_and(|y| y.relay.carried()) {
+        plot.terrace.beads = plot.terrace.beads.saturating_sub(1);
+    }
+    plot
+}
+
 // Cool reflected light from nocturnal ear fans makes the two animals
 // readable under the blind and on the night route.
 pub fn family_lights(f: Family) -> impl Iterator<Item = crate::render::Light> {
@@ -525,6 +535,10 @@ pub fn family_lights(f: Family) -> impl Iterator<Item = crate::render::Light> {
             Rgb::new(1., 0.61, 0.26),
             1.75,
         )
+    });
+    let bead = f.child.filter(|y| y.relay.carried()).map(|y| {
+        let centre = y.pos + Vec3::new(-y.yaw.sin()*0.63, y.yaw.cos()*0.63, 0.54);
+        crate::render::Light::new(centre, Rgb::new(0.30, 0.93, 1.), 1.1)
     });
     let young = f.child.map(|y| (y.pos, y.yaw, 0.76, 1.35));
     let dew = f
@@ -555,6 +569,7 @@ pub fn family_lights(f: Family) -> impl Iterator<Item = crate::render::Light> {
         .chain(dew)
         .chain(lamp)
         .chain(fruit)
+        .chain(bead)
 }
 
 pub fn family_shadows(f: Family) -> impl Iterator<Item = (Vec3<f32>, f32)> {
@@ -595,10 +610,20 @@ impl FamilyFigures {
             adult.peek = f.night && adult.sleeping && delta.magnitude_squared() < 36.
                 && delta.xy().dot(facing.xy()) < -0.25;
         }
-        let young = f.child.map(|y| (y.birth.look, Pose {
-            pos: y.pos, yaw: y.yaw, action: y.action, pouch: y.pouch,
-            sleeping: !f.night, size: 0.76, moving: y.assigned, peek: false,
-        }));
+        let young = f.child.map(|y| {
+            let (action, pouch) = if y.relay.active() {
+                (y.relay.pose().2, u8::from(y.relay.carried()))
+            } else {
+                (y.action, y.pouch)
+            };
+            let ready = y.relay.fatigue == common_net::msg::orun::firstlight::Fatigue::Fresh
+                && !y.assigned && y.action == Home;
+            (y.birth.look, Pose {
+                pos: y.pos, yaw: y.yaw, action, pouch,
+                sleeping: !f.night && !ready && !y.relay.active(), size: 0.76,
+                moving: y.assigned || y.relay.active(), peek: false,
+            })
+        });
         let runners = f.shoal.roost.into_iter().enumerate().map(|(i,seat)| {
             let r = seat?;
             let (pos,yaw) = r.pose(i as u8);

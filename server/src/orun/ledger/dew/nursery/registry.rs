@@ -21,6 +21,10 @@ enum Portable {
     Mist,
     Young {
         birth: Birth,
+        #[serde(default)]
+        fatigue: Fatigue,
+        #[serde(default)]
+        morning_rows: u32,
         taught: bool,
         deliveries: u32,
         spills: u32,
@@ -91,9 +95,11 @@ impl Carrier {
                 out.push(Claim {
                     asset: y.birth.id,
                     keeper: y.keeper(),
-                    purpose: if y.assigned { "work" } else { "home" },
+                    purpose: if y.assigned || y.relay.active() { "work" } else { "home" },
                     body: Portable::Young {
                         birth: y.birth,
+                        fatigue: y.relay.fatigue,
+                        morning_rows: y.relay.rows,
                         taught: y.taught,
                         deliveries: y.deliveries,
                         spills: y.spills,

@@ -10,7 +10,7 @@ Develop and push on `main`. Spend at least 60% of development effort on gameplay
 | Terrain | Seven authored sites and a seeded 2,048 m square district in WorldSim | Offspring relief, runoff, reservoir and migration studies run offline. |
 | Room | Operator-managed homes, resident wake and stay rights, PostgreSQL lease fencing, edit receipts, reconnect, limited construction delegation | The host can excavate, fill, set footings and lay timber decks on ordinary terrain. Visitors can fit a reserved tread or use a scoped footing and deck allowance. Automated peers enter after admission. |
 | Companion | On-foot delivery, failed climb, repair, bonding, irrigation, sleep and surplus storage | One Wedgeknuckle carries prepaid soil to a chosen footing. Its construction claim stays with the worksite. |
-| Nursery | One day parent, one night parent, a timed cross, a teachable night worker and two seed varieties | One child slot per home. Hosted parents and offspring can move independently through the global stable. Local campaigns stay isolated. |
+| Nursery | One day parent, one night parent, a timed cross, a short daytime run, a teachable night worker and two seed varieties | One child slot per home. Hosted parents and offspring can move independently through the global stable. Local campaigns stay isolated. |
 | Ecology | RTSim catchment, six capturable ledge founders and one wild Pleatwing, overflow migration, delayed return and a living seam at Spring Cut | The seam reacts to local digging, wash and support. Food and shelter use a controlled fixture. The wild group is separate from the companion. |
 | Travel | Pelagos contact, flooded span, deck, packet, reed screen, twin intake, Shellscript and shared voyage log | One expedition at a time. Mordane is a chart preview. |
 | Presentation | Voxygen, Foundry voxel parts, pose studies, in-world terrain changes and bilingual guidance | Captures use the renderer offline. The first full journal and scalable art workflow still need work. |
@@ -25,7 +25,11 @@ The first five [Water watch](Orun.md#water-watch) observations link the living s
 
 ## The missing shift
 
-[The missing shift](Orun.md#the-missing-shift) gives a new home a way to grow food at F before pairing the parents. Room members can split the two tracking stops. The player can cover the last stretch, keep the lamp open or reserve the parent for incubation. The spring supplies the night mint. The offspring still needs food and training to water the distant rows at A. The hosted transfer check follows the parent across homes and leaves the plant, work order and harvest in their original garden.
+[The missing shift](Orun.md#the-missing-shift) gives a new home a way to grow food at F before pairing the parents. Room members can split the two tracking stops. The player can cover the last stretch, keep the lamp open or reserve the parent for incubation. The spring supplies the night mint. The offspring needs food and training for the long night route. The hosted transfer check follows the parent across homes and leaves the plant, work order and harvest in their original garden.
+
+## First light
+
+[First light](Orun.md#first-light) connects the nursery to Beadwalker’s basin. A rested hatchling saves one bead on a single daylight row. Teaching the longer route opens an overnight shift that costs food and the next day’s short run. The keeper can leave a night to gravity feed to recover. The field book records the first dispatch and the nursery records successful rows. Hosted transfers preserve fatigue and deliveries while the garden keeps its water.
 
 ## A second heartbeat
 

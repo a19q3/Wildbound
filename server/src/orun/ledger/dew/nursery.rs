@@ -4,7 +4,10 @@ pub(in crate::orun::ledger) mod registry;
 use super::{
     Action, Carrier, Dew, Ledger, Result, Snapshot, Talk, Uuid, record_edit, snapshot,
 };
-use common_net::msg::orun::nursery::{self, Birth, Care, Egg, Family, Young};
+use common_net::msg::orun::{
+    firstlight::{self, Fatigue, Relay},
+    nursery::{self, Birth, Care, Egg, Family, Young},
+};
 use postgres::Transaction;
 use serde::{Deserialize, Serialize};
 mod inheritance;
@@ -60,6 +63,8 @@ impl Default for Nest {
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 struct Shift {
     birth: Birth,
+    #[serde(default)]
+    relay: Relay,
     // Older rooms only recorded the original breeder.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     caretaker: Option<Uuid>,
@@ -97,17 +102,19 @@ impl Shift {
         } else {
             dir
         };
+        let day = self.relay.active().then(|| self.relay.pose());
         Some(Young {
             birth: self.birth,
+            relay: self.relay,
             keeper: self.keeper(),
             taught: self.taught,
             assigned: self.assigned,
-            pos: if self.action == Action::Home {
+            pos: if let Some((p, _, _)) = day { p } else if self.action == Action::Home {
                 pos + vek::Vec3::new(-0.65, -1.35, 0.)
             } else {
                 pos
             },
-            yaw: if self.action == Action::Home {
+            yaw: if let Some((_, heading, _)) = day { heading } else if self.action == Action::Home {
                 1.1
             } else {
                 (-dir.x).atan2(dir.y)
@@ -185,6 +192,7 @@ impl Carrier {
     }
 
     pub(super) fn trip_owner(&self, event: &str) -> Option<Uuid> {
+        if event.starts_with("first_light") { return Some(self.nest?.young?.keeper()); }
         if event == "mist_fruit" { return self.nest?.keeper; }
         if matches!(event, "alight" | "flutter") {
             return self.nest?.grove.courier.map(|c| c.keeper);
@@ -245,6 +253,45 @@ impl Carrier {
         }
     }
 
+    pub(super) fn short_run(&self) -> bool {
+        self.nest.and_then(|n| n.young).is_some_and(|y| y.relay.active())
+    }
+
+    // Rest only renews the short run after a night without long-haul work.
+    // Dusk cancels an unfinished run. Its bead is still in the basin.
+    pub(super) fn lights_out(&mut self) {
+        if let Some(y) = self.nest.as_mut().and_then(|n| n.young.as_mut()) {
+            y.relay.dusk(y.action != Action::Home);
+        }
+    }
+
+    pub(super) fn run_bead(&mut self, s: &mut Snapshot, busy: bool) -> Option<&'static str> {
+        let n = self.nest.as_mut()?;
+        let y = n.young.as_mut()?;
+        let run = &mut y.relay;
+        if !run.active() { return None; }
+        if run.leg == firstlight::TIP {
+            if busy { return None; }
+            run.leg += 1;
+            self.sequence += 1;
+            if !firstlight::dry(s.jug) || n.plot.terrace.beads == 0 {
+                return Some("first_light_saved");
+            }
+            n.plot.terrace.beads -= 1;
+            s.jug.watered += 1;
+            self.wet = super::MOISTURE;
+            run.rows = run.rows.saturating_add(1);
+            return Some("first_light_row");
+        }
+        run.leg += 1;
+        if run.leg == firstlight::HOME {
+            run.leg = 0;
+            self.sequence += 1;
+            return Some("first_light_home");
+        }
+        None
+    }
+
     pub(super) fn night_trip(&mut self, state: &mut Snapshot, dt: f32) -> Option<&'static str> {
         let mut n = self.nest?;
         let mut child = n.young?;
@@ -257,6 +304,9 @@ impl Carrier {
                 return None;
             }
             n.pods -= 1;
+        }
+        if departing || child.action != Action::Home {
+            child.relay.fatigue = Fatigue::NightHaul;
         }
         // A visiting night worker may share the beds with an unclaimed
         // day animal. Only the latter can enter the first-bond offer.
@@ -282,7 +332,7 @@ impl Carrier {
             || request.sequence != self.sequence
             || request.epoch != s.epoch
             || match care {
-                Care::Teach | Care::Rest => self.nest?.young?.keeper() != actor,
+                Care::Teach | Care::Rest | Care::FirstLight(_) => self.nest?.young?.keeper() != actor,
                 Care::Trail(task) => task.site() == Site::Lamp
                     && self.nest?.keeper.is_some_and(|owner| owner != actor),
                 // The room host is checked under the writer lock.
@@ -308,7 +358,7 @@ impl Carrier {
         let mut n = self.nest?;
         let target = match care {
             Care::Shade | Care::Lash | Care::Bond | Care::Trail(_) => n.veilmist,
-            Care::Teach | Care::Rest => n.young?.birth.id,
+            Care::Teach | Care::Rest | Care::FirstLight(_) => n.young?.birth.id,
             _ => self.individual,
         };
         if request.individual != target {
@@ -339,7 +389,16 @@ impl Carrier {
                 n.pods -= 1;
                 n.mist_revision += 1;
             },
+            Care::FirstLight(order) => {
+                let y = n.young.as_mut()?;
+                if !y.birth.nocturnal() || y.relay.order(self.night, y.assigned, y.action,
+                    y.pouch, n.plot.terrace.beads, s.jug) != Some(order) { return None; }
+                y.relay.start();
+            },
             Care::Terrace(job) => {
+                if job.spot() == common_net::msg::orun::terrace::Spot::Basin
+                    && n.young.is_some_and(|y| y.relay.holds_last_pair(n.plot.terrace.beads))
+                { return None; }
                 n.plot.work(job, &mut n.pods, &mut s.jug, &mut self.cistern)?;
                 if job == common_net::msg::orun::terrace::Tend::Decant {
                     self.wet = super::MOISTURE;
@@ -375,7 +434,7 @@ impl Carrier {
                     finish_ms: 0,
                 });
             },
-            Care::Teach if n.young.is_some_and(|y| !y.assigned) => {
+            Care::Teach if n.young.is_some_and(|y| !y.assigned && !y.relay.active()) => {
                 let y = n.young.as_mut()?;
                 y.taught = true;
                 y.assigned = true;
@@ -535,6 +594,7 @@ impl Carrier {
                     || recorded != y.birth
                     || birth != recorded
                     || y.pouch > 2
+                    || !y.relay.valid(self.night, y.assigned, y.action, y.pouch, n.plot.terrace.beads)
                     || y.assigned && !y.taught
                 {
                     return Err("invalid nursery output".into());
@@ -586,6 +646,7 @@ impl Carrier {
                     n.young = Some(Shift {
                         birth,
                         caretaker: None,
+                        relay: Relay::default(),
                         taught: false,
                         assigned: false,
                         action: Action::Home,

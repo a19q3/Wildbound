@@ -1,6 +1,7 @@
 //! Offline inspection of the actual local terrain. Use the Voxygen chunk
 //! mesher, its light map, materials and water pass, with no player or room.
 mod exchange;
+mod firstlight;
 mod foundry;
 mod pollen;
 mod spring;
@@ -772,7 +773,7 @@ fn study(
             shadows = marks.len();
             assert_eq!(channel.visible().count(), 3);
         }
-        if let Some((plot, opening)) = plots.get(i).copied().or_else(|| relatives.map(|f| (f.plot, 0.))) {
+        if let Some((plot, opening)) = plots.get(i).copied().or_else(|| relatives.map(|f| (crate::scene::dewgullet::visible_plot(f), 0.))) {
             pollinator.update(r, Some(plot), pose_time, opening);
             if relatives.is_none() {
                 let marks = crate::scene::dewgullet::Pollinator::shadows(plot)

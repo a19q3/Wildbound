@@ -81,6 +81,7 @@ pub enum Sign {
     Condensation,
     Shutter,
     Nightpod,
+    FirstLight,
     Friend,
     Relay,
     Order,
@@ -108,7 +109,7 @@ impl Sign {
     pub fn page(self) -> Page {
         use Sign::*;
         match self {
-            Whistle | Recoil | Friend | Relay | Webbing | Condensation | Shutter | Nightpod => Dewgullet,
+            Whistle | Recoil | Friend | Relay | Webbing | Condensation | Shutter | Nightpod | FirstLight => Dewgullet,
             Order => Wedgeknuckle,
             Call | Fold | Open | Honey | Marsh | Cross => Pleatwing,
             Hole | Plant => Thimbleroot,
@@ -151,6 +152,7 @@ impl Sign {
             return None;
         }
         let sign = match care {
+            Care::FirstLight(_) => return Some((Self::FirstLight, individual)),
             Care::Trail(task) => {
                 use common_net::msg::orun::mist::Task::*;
                 match task {

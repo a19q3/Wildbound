@@ -33,6 +33,7 @@ pub enum Care {
     Wing(super::wing::Task),
     Release { stored: u8, watered: i16 },
     Trail(super::mist::Task),
+    FirstLight(super::firstlight::Order),
 }
 
 impl Care {
@@ -97,6 +98,7 @@ impl Care {
             Self::Bond => Decision::Veilmist,
             Self::Harvest => Decision::Harvested,
             Self::Pair(_) => Decision::Incubating,
+            Self::FirstLight(_) => Decision::Dispatched,
             Self::Teach => Decision::NightShift,
             Self::Rest => Decision::OffDuty,
             Self::Repair(_) => Decision::RepairQueued,
@@ -118,6 +120,7 @@ impl Care {
             Self::Bond => "mist",
             Self::Harvest => "harvest",
             Self::Pair(_) => "pair",
+            Self::FirstLight(_) => "first_light",
             Self::Teach => "teach",
             Self::Rest => "off_duty",
             Self::Repair(_) => "dispatch",
@@ -179,6 +182,8 @@ impl Birth {
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Young {
     pub birth: Birth,
+    #[serde(default)]
+    pub relay: super::firstlight::Relay,
     /// Current caretaker. The birth certificate always names the original breeder.
     pub keeper: Uuid,
     pub taught: bool,
@@ -251,6 +256,7 @@ impl Family {
                     && b.markings.iter().all(|m| *m <= 1)
                     && (!y.assigned || y.taught)
                     && y.pouch <= 2
+                    && y.relay.valid(self.night, y.assigned, y.action, y.pouch, self.plot.terrace.beads)
                     && y.pos.into_array().iter().all(|v| v.is_finite())
                     && y.yaw.is_finite()
             })

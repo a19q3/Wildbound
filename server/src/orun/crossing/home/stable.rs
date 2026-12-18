@@ -162,7 +162,7 @@ fn visitor_recalls_work_once_even_after_expulsion() -> Result<()> {
     Ok(())
 }
 
-fn clutch(a: &mut Home, actor: Uuid) -> Result<(Ledger, Uuid, Uuid)> {
+pub(super) fn clutch(a: &mut Home, actor: Uuid) -> Result<(Ledger, Uuid, Uuid)> {
     let (mut db, mut s, mut d) = founder_as(a, actor)?;
     let day = d.individual;
     let mist = d.family.unwrap().veilmist;

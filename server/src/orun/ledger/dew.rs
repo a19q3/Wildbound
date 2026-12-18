@@ -352,12 +352,16 @@ impl Carrier {
         let fruit = self.nest.as_mut().is_some_and(|n| n.lane.tick(night));
         if fruit { self.sequence += 1; }
         let surfaced = self.nest.as_mut().is_some_and(|n| n.survey.tick(night));
+        let interrupted = night && !self.night && self.short_run();
         let event = self.garden(s, dt, night, true);
         let relay = self.run_ledge(s, event.is_some());
+        let bead = self.run_bead(s, event.is_some() || relay.is_some());
         // Preserve a concurrent water or shift event. Both states are saved
         // by the same transaction, including the stamp on the receiving bed.
         event
             .or(relay)
+            .or(bead)
+            .or(interrupted.then_some("first_light_dusk"))
             .or(crossing)
             .or(landed.then_some("land"))
             .or(caught.then_some("bead"))
@@ -383,7 +387,10 @@ impl Carrier {
     fn garden(&mut self, s: &mut Snapshot, dt: f32, night: bool, present: bool) -> Option<&'static str> {
         let dusk = night && !self.night;
         if !present && !night && let Some(n) = &mut self.nest { n.lane.sunrise(); }
-        if dusk { self.condense(); }
+        if dusk {
+            self.lights_out();
+            self.condense();
+        }
         self.night = night;
         // A previously watered save must still have a first delivery.
         // Let a full garden dry before an unbonded carrier pours.

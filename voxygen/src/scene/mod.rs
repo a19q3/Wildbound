@@ -1161,7 +1161,7 @@ impl Scene {
             scene_data.client.orun.is_some() && ledge.distance(self.camera.get_focus_pos()) <= 64.
                 && scene_data.state.get_block(ledge.map(|v| v.floor() as i32) - Vec3::unit_z()).is_some()
         });
-        let plot = scene_data.client.dewgullet().and_then(|d| d.family).map(|f| f.plot).filter(|_| {
+        let plot = scene_data.client.dewgullet().and_then(|d| d.family).map(dewgullet::visible_plot).filter(|_| {
             let p = common_net::msg::orun::pollen::Bloom::Wild.root();
             p.distance(self.camera.get_focus_pos()) <= 64.
                 && scene_data.state.get_block(p.as_::<i32>() - Vec3::unit_z()).is_some()

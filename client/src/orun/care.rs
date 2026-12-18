@@ -9,7 +9,7 @@ use super::{
 use common::orun::Snapshot;
 #[cfg(test)]
 use common::orun::jug;
-use common_net::msg::orun::dew::Wait;
+use common_net::msg::orun::{dew::Wait, firstlight::{self, Fatigue}};
 
 pub struct PumpCard {
     pub title: &'static str,
@@ -157,11 +157,13 @@ impl TerraceCard {
     ) -> Self {
         let p = family.plot;
         let t = p.terrace;
-        let action = p.tend(spot, family.pods, jug, cistern, sneak).filter(|_| keeper);
+        let held = spot == Spot::Basin && family.child.is_some_and(|y| y.relay.holds_last_pair(t.beads));
+        let action = p.tend(spot, family.pods, jug, cistern, sneak).filter(|_| keeper && !held);
         let hint = if !keeper {
             "orun-pollen-keeper"
         } else {
             match (spot, action) {
+                (Spot::Basin, _) if held => "orun-light-held",
                 (_, Some(Tend::Stamp(_))) => "orun-terrace-stamp",
                 (_, Some(Tend::Fill(_))) => "orun-terrace-fill",
                 (_, Some(Tend::Plant(..))) => "orun-terrace-plant",
@@ -205,6 +207,7 @@ pub struct NurseryCard {
     pub action: Option<Care>,
     pub harvest: bool,
     pub yield_pods: u8,
+    pub morning: Option<&'static str>,
 }
 
 impl NurseryCard {
@@ -226,11 +229,35 @@ impl NurseryCard {
             && actor.is_some()
             && (actor == gardener || (host && d.service.is_some() && f.pods == 0))
             && yield_pods > 0;
+        let juvenile = f.child.filter(|y| !garden && Some(y.keeper) == actor);
+        let run = juvenile.and_then(|y| y.relay.order(f.night, y.assigned, y.action,
+            y.pouch, f.plot.terrace.beads, room.jug));
+        let morning = juvenile.map(|y| match y.relay {
+            r if r.active() => "orun-light-progress",
+            r if r.fatigue == Fatigue::NightHaul => "orun-light-tired",
+            _ if f.night && y.assigned => "orun-light-cost",
+            _ if f.night => "orun-light-sleep",
+            r if r.fatigue == Fatigue::MorningRun => "orun-light-spent",
+            _ if y.assigned || y.action != DewAction::Home => "orun-light-duty",
+            _ if f.plot.terrace.beads == 0 => "orun-light-empty",
+            _ if run.is_none() => "orun-light-wet",
+            _ => "orun-light-send",
+        });
         let (hint, action) = if sneak && harvest {
             ("orun-nest-harvest", Some(Care::Harvest))
         } else if !garden && let Some(y) = f.child {
             if Some(y.keeper) != actor {
                 ("orun-nest-guest", None)
+            } else if y.relay.active() {
+                (match y.relay.leg {
+                    k if k < firstlight::BANK => "orun-light-out",
+                    k if k < firstlight::LIFT => "orun-light-drink",
+                    k if k < firstlight::BED => "orun-light-haul",
+                    k if k <= firstlight::TIP => "orun-light-pour",
+                    _ => "orun-light-back",
+                }, None)
+            } else if sneak && !f.night && !y.assigned {
+                ("orun-light-short", run.map(Care::FirstLight))
             } else if y.assigned {
                 ("orun-nest-rest", Some(Care::Rest))
             } else if y.taught {
@@ -291,6 +318,7 @@ impl NurseryCard {
             action,
             harvest,
             yield_pods,
+            morning,
         }
     }
 }
@@ -316,6 +344,9 @@ impl NightPlan {
             .and_then(|_| d.cistern)
             .map(|stored| rows(Some(stored - 1)));
         let store = d.family.and_then(|f| {
+            if f.child.is_some_and(|y| y.relay.holds_last_pair(f.plot.terrace.beads)) {
+                return None;
+            }
             match f.plot.tend(Spot::Basin, f.pods, room.jug, d.cistern, true) {
                 Some(Tend::Store(stored)) => Some(rows(Some(stored + 1))),
                 _ => None,
@@ -441,7 +472,7 @@ impl Client {
             && match self.orun_feedback() {
                 None | Some(Feedback::Result(_)) => true,
                 // A call made too early can be retried as soon as the keeper settles.
-                Some(Feedback::Declined) => matches!(care, Care::Flower(_) | Care::Terrace(_) | Care::Survey(_) | Care::Trail(_) | Care::Lash | Care::Wild(_) | Care::Wing(_)),
+                Some(Feedback::Declined) => matches!(care, Care::Flower(_) | Care::Terrace(_) | Care::Survey(_) | Care::Trail(_) | Care::FirstLight(_) | Care::Lash | Care::Wild(_) | Care::Wing(_)),
                 _ => false,
             }
             && let Some(dew) = self.dewgullet()
@@ -458,7 +489,7 @@ impl Client {
                     card.individual
                 },
                 Care::Shade | Care::Lash | Care::Bond | Care::Trail(_) => family.veilmist,
-                Care::Teach | Care::Rest => family.child.unwrap().birth.id,
+                Care::Teach | Care::Rest | Care::FirstLight(_) => family.child.unwrap().birth.id,
                 _ => dew.individual,
             };
             let talk = Talk {
@@ -560,6 +591,52 @@ mod tests {
             service: None,
         };
         (day, room)
+    }
+
+    #[test]
+    fn the_keeper_can_send_a_hatchling_without_buying_a_lesson_or_spending_a_harvest() {
+        use common_net::msg::orun::nursery::{Birth, Egg, Look, Young};
+        let (day, mut room) = garden_fixture();
+        let mut f = day.family.unwrap();
+        let keeper = day.owner.unwrap();
+        f.plot.terrace.beads = 2;
+        f.child = Some(Young {
+            birth: Birth {
+                egg: Egg {
+                    job: Uuid::new_v4(), parents: [day.individual, f.veilmist],
+                    revisions: [1, 2], rhythms: [[0, 0], [1, 1]], rules: nursery::RULES,
+                    finish_ms: 1,
+                },
+                id: Uuid::new_v4(), owner: keeper, rhythm: [0, 1], markings: [0, 0],
+                look: Look::resolve(2),
+            },
+            keeper, taught: false, assigned: false, pos: day.pos, yaw: 0.,
+            action: DewAction::Home, pouch: 0, deliveries: 0, spills: 0,
+            relay: Default::default(),
+        });
+        let preview = |f, room, actor, sneak| NurseryCard::preview(
+            day, f, room, false, Some(actor), sneak, false, 0,
+        );
+        assert_eq!(preview(f, room, keeper, true).action, Some(Care::Harvest));
+        room.jug.watered = 1;
+        assert_eq!(preview(f, room, keeper, false).action, Some(Care::Teach));
+        assert_eq!(preview(f, room, keeper, false).morning, Some("orun-light-send"));
+        assert_eq!(preview(f, room, Uuid::new_v4(), true).action, None);
+        assert_eq!(preview(f, room, keeper, true).action,
+            Some(Care::FirstLight(firstlight::Order { beads: 2, watered: 1 })));
+        f.child.as_mut().unwrap().relay.start();
+        assert_eq!(preview(f, room, keeper, false).action, None);
+        let basin = TerraceCard::preview(f, Spot::Basin, room.jug, Some(0), 0, true, true);
+        assert_eq!((basin.hint, basin.action), ("orun-light-held", None));
+        let forecast = |f| NightPlan::read(Dew { family: Some(f), cistern: Some(0), ..day }, room, false);
+        assert_eq!(forecast(f).store, None);
+        f.plot.terrace.beads += 1;
+        assert_eq!(forecast(f).store, Some(1));
+        let spare = TerraceCard::preview(f, Spot::Basin, room.jug, Some(0), 0, true, true);
+        assert_eq!(spare.action, Some(Tend::Store(0)));
+        f.child.as_mut().unwrap().relay.dusk(true);
+        assert_eq!(preview(f, room, keeper, true).action, None);
+        assert_eq!(preview(f, room, keeper, false).morning, Some("orun-light-tired"));
     }
 
     #[test]

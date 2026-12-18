@@ -376,6 +376,7 @@ pub(super) fn dew_hint(
     if let Some(f) = d.family && (d.owner.is_some() || f.child.is_some()) && !near {
         if f.egg.is_some() { return "orun-nest-timer"; }
         if let Some(y) = f.child {
+            if y.relay.active() { return "orun-light-running"; }
             if !y.taught { return "orun-nest-born"; }
             if y.assigned && f.night {
                 return if f.pods == 0 && y.action == Home { "orun-nest-hungry" }
@@ -921,6 +922,11 @@ pub(super) fn nest_card(
         "pods" => i32::from(f.pods), "max" => i32::from(PANTRY), "cost" => i32::from(MEAL),
         "time" => DURATION as i32, "hatch" => i32::from(f.seconds),
         "haul" => i32::from(f.child.map_or(0, |y| y.pouch)),
+        "beads" => i32::from(f.plot.terrace.beads.saturating_sub(
+            u8::from(f.child.is_some_and(|y| y.relay.carried())))),
+        "morning" => f.child.map_or(0, |y| y.relay.rows) as i32,
+        "seconds" => i32::from(f.child.map_or(0, |y|
+            common_net::msg::orun::firstlight::HOME.saturating_sub(y.relay.leg).div_ceil(30))),
         "trips" => f.child.map_or(0, |y| y.deliveries) as i32
     };
     let text = |name| i18n.get_msg_ctx(name, &args).to_string();
@@ -928,6 +934,7 @@ pub(super) fn nest_card(
     let line = text(if card.garden && f.lane.matched() && f.egg.is_none() { "orun-mist-garden" }
         else if card.garden { "orun-nest-habitat" }
         else if f.egg.is_some() { "orun-nest-timer" }
+        else if f.child.is_some_and(|y| !y.taught) { "orun-light-innate" }
         else if f.child.is_some() { "orun-nest-genome" }
         else { "orun-nest-forecast" });
     let status = text(if card.trays { "orun-nest-keys" }
@@ -937,7 +944,10 @@ pub(super) fn nest_card(
         Some(f) if !matches!(f, Feedback::Result(_)) => label(f),
         _ => card.hint,
     });
-    let notes = text(if card.harvest { "orun-nest-reap" }
+    let notes = text(if matches!(card.action, Some(client::orun::nursery::Care::Pair(_))) { "orun-light-cost" }
+        else if card.harvest { "orun-nest-reap" }
+        else if let Some(note) = card.morning { note }
+        else if card.trays { "orun-light-cost" }
         else if f.lane.ripe && f.pods < PANTRY { "orun-mist-ready" }
         else if !card.garden && f.lane.covered && f.pods < MEAL { "orun-mist-next" }
         else if !card.garden && f.keeper.is_none() && !f.lane.covered && f.lane.matched() { "orun-mist-garden" }
@@ -979,7 +989,13 @@ pub(super) fn nest_card(
         let p = [x + dx, y + 43.];
         disc(&mut rims, p, 21.);
         disc(&mut faces, p, 18.);
-        if i == 1 && f.egg.is_some() {
+        if i == 1 && let Some(y) = f.child && y.relay.active() {
+            let fraction = f64::from(y.relay.leg) / f64::from(common_net::msg::orun::firstlight::HOME);
+            disc(&mut day, p, 15.);
+            disc(&mut etching, p, 10.);
+            needle(&mut enamel, p, 14., TAU * (0.25 - fraction));
+            if y.relay.carried() { disc(&mut enamel, p, 5.); }
+        } else if i == 1 && f.egg.is_some() {
             disc(&mut day, p, 14.);
             needle(&mut etching, p, 14., TAU * (0.25 + f.seconds as f64 / DURATION as f64));
         } else if i == 1 && f.child.is_none() {
