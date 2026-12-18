@@ -343,7 +343,7 @@ impl Worker {
                     common::orun::Intent::Production(req) if !ack.replay && matches!(ack.outcome,
                         Outcome::Queued | Outcome::Stocking | Outcome::Collected | Outcome::Stopped | Outcome::PriorityChanged
                     ) => Some((req.site(), self.store.as_mut().unwrap().cycles(Some(ack.revision))?)),
-                    common::orun::Intent::Work(edit) if !ack.replay && matches!(ack.outcome,
+                    common::orun::Intent::Work(edit) | common::orun::Intent::FitPart(edit) if !ack.replay && matches!(ack.outcome,
                         Outcome::Excavated | Outcome::Packed | Outcome::Founded |
                         Outcome::Decked | Outcome::Built | Outcome::Reclaimed |
                         Outcome::Sawing | Outcome::BoardsReady | Outcome::HarvestLogs | Outcome::HarvestReeds |

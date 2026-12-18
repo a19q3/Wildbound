@@ -88,6 +88,48 @@ impl Session {
         self.works.get(&address(p))?.cycle(p)
     }
 
+    pub(super) fn drawing_denial(
+        &self, op: work::plan::Request, grid: &TerrainGrid, feet: Vec3<f32>,
+    ) -> Option<Outcome> {
+        use work::plan::{Request, Site, Sheet};
+        let here = |p: Vec3<i32>| self.works.get(&address(p))?.tile(p);
+        let eye = feet + Vec3::unit_z();
+        let near = |p: Vec3<i32>| {
+            let target = p.as_::<f32>() + Vec3::broadcast(0.5);
+            eye.distance(target) <= common::orun::REACH
+        };
+        let (sheet, site) = match op {
+            Request::Lift => return None,
+            Request::Trace {first, last} => {
+                if !near(first) || !near(last) { return Some(Outcome::OutOfReach); }
+                let sheet = match Sheet::trace(self.host, first, last, here) {
+                    Ok(s) => s,
+                    Err(reason) => return Some(reason),
+                };
+                (sheet, Site {anchor: first, turn: 0})
+            },
+            Request::Pin(site) => {
+                let Some(sheet) = self.state.joinery.drawing else {return Some(Outcome::PlanEmpty)};
+                if !near(site.anchor) {return Some(Outcome::OutOfReach);}
+                if let Err(reason) = sheet.allowed(site) {return Some(reason);}
+                (sheet, site)
+            },
+        };
+        for edit in sheet.edits(site) {
+            let p = edit.pos;
+            if self.checks.iter().any(|c| c.covers(p))
+                || self.state.tank.is_some_and(|t| t.plan.holds(p))
+            {
+                return Some(Outcome::Protected);
+            }
+            if !grid.contains_key_real(p.xy().wpos_to_cpos()) {return Some(Outcome::Obstructed);}
+            if matches!(op, Request::Trace { .. }) && grid.get(p).ok() != Some(&edit.tile.block()) {
+                return Some(Outcome::Stale);
+            }
+        }
+        None
+    }
+
     pub(super) fn production_denial(
         &self, req: work::orders::Request, grid: &TerrainGrid, feet: Vec3<f32>,
     ) -> Option<Outcome> {

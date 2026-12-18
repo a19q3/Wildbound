@@ -813,7 +813,8 @@ impl Room {
             Intent::Spill => return reject(Outcome::Unavailable),
             // Replays must reach the saved receipt even after the grant is spent.
             Intent::SetPlank { fitted: true } => orun::plank_rim(),
-            Intent::Work(edit) => edit.target(),
+            Intent::Work(edit) | Intent::FitPart(edit) => edit.target(),
+            Intent::Drawing(_) => eye,
             Intent::Production(req) => req.site().target(),
             Intent::Tank { .. } => eye, // The operation determines the working face.
             Intent::Crew { order, .. } => match order {
@@ -858,12 +859,18 @@ impl Room {
                 Intent::Crew { epoch, order } =>
                     r.order_denial(actor, epoch, order, terrain, position, keepers),
                 Intent::Production(req) => r.production_denial(req, terrain, position),
-                Intent::Work(e) if actor != r.host
+                Intent::Drawing(_) if request.expected != r.state.revision => Some(Outcome::Stale),
+                Intent::Drawing(op) => r.drawing_denial(op, terrain, position),
+                Intent::FitPart(e) if !r.state.joinery.drawing.is_some_and(|d| d.includes(e))
+                    || r.works.get(&(e.pos.xy().wpos_to_cpos(), e.pos.z.div_euclid(4)))
+                        .and_then(|patch| patch.tile(e.pos)).is_some_and(|t| t != orun::work::Tile::Cut) =>
+                    Some(Outcome::Stale),
+                Intent::Work(e) | Intent::FitPart(e) if actor != r.host
                     && !r.home.as_ref().and_then(|h| h.workshop(actor)).is_some_and(|site| site.permits(e))
                     && !r.state.yard.is_some_and(|y|y.permits(actor,e)) =>
                     Some(Outcome::HostOnly),
-                Intent::Work(_) if request.expected != r.state.revision => Some(Outcome::Stale),
-                Intent::Work(edit) => r.work_denial(edit, terrain, position, keepers),
+                Intent::Work(_) | Intent::FitPart(_) if request.expected != r.state.revision => Some(Outcome::Stale),
+                Intent::Work(edit) | Intent::FitPart(edit) => r.work_denial(edit, terrain, position, keepers),
                 Intent::DrawWater | Intent::WaterHerbs
                     if !carry::reachable(
                         terrain,
@@ -909,7 +916,7 @@ impl Room {
         };
         let survey = match request.intent {
             Intent::Production(req) if denial.is_none() => r.survey_benches(req.site(), terrain),
-            Intent::Work(e) if denial.is_none() => r.survey_benches(e, terrain),
+            Intent::Work(e) | Intent::FitPart(e) if denial.is_none() => r.survey_benches(e, terrain),
             _ => Default::default(),
         };
         let job = Job::Action(entity, actor, r.state.epoch, request, denial, survey);

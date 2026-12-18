@@ -114,6 +114,7 @@ pub struct Scene {
     terrain: Terrain<TerrainChunk>,
     pub debug: Debug,
     freight: freight::Chalk,
+    drawing: Option<DebugShapeId>,
     frame_preview: bool,
     pub lod: Lod,
     loaded_distance: f32,
@@ -380,6 +381,7 @@ impl Scene {
             terrain,
             debug: Debug::new(),
             freight: freight::Chalk::default(),
+            drawing: None,
             frame_preview: false,
             lod,
             loaded_distance: 0.0,
@@ -465,6 +467,21 @@ impl Scene {
         self.select_pos = target.map(|(plan, _)| plan.outlet);
         self.tank_turn = target.map(|(plan, _)| plan.turn);
         self.work_mode = target.map(|(_, allowed)| (true, allowed));
+    }
+
+    pub fn set_drawing(&mut self, marks: &[(Vec3<i32>, client::orun::drawing::Ink)]) {
+        if let Some(id) = self.drawing {
+            if matches!(self.debug.get_shape(id), Some(DebugShape::Drawing(old)) if old == marks) {
+                return;
+            }
+            self.debug.remove_shape(id);
+            self.drawing = None;
+        }
+        if !marks.is_empty() {
+            let id = self.debug.add_shape(DebugShape::Drawing(marks.to_vec()));
+            self.debug.set_context(id, [0.;4], [1.;4], [0.,0.,0.,1.]);
+            self.drawing = Some(id);
+        }
     }
 
     pub fn set_work_target(&mut self, target: Option<(common::orun::work::Edit, bool)>) {

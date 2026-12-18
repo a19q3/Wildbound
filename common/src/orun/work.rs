@@ -2,6 +2,7 @@
 //! chalk preview, the authoritative room and the native chunk projection.
 mod joinery;
 pub mod orders;
+pub mod plan;
 use super::{Outcome, REACH, SITES, local};
 use crate::{
     terrain::{Block, BlockKind as K, CoordinateConversions, TerrainGrid, exploration},

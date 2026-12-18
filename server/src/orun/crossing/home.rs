@@ -218,7 +218,31 @@ fn two_official_residents_share_a_press_without_host_powers() -> Result<()> {
     assert_eq!(t.snapshot().bricks, Some(4));
     t.submit(false, work(cell(122, 387) - up, Cut), Outcome::HostOnly);
     assert_eq!(t.snapshot().fill, 0);
+    // Neither builder is the administrator. The second resident places
+    // the first one's drawing, then loses permission between two parts.
+    use common::orun::work::{Edit, plan::{Request, Site}};
+    let trace = Request::Trace { first: base, last: base + up };
+    t.submit(true, Intent::Drawing(trace), Outcome::PlanSaved);
+    let anchor = cell(124,386);
+    let pin = |anchor| Intent::Drawing(Request::Pin(Site {anchor, turn: 0}));
+    t.submit(false, pin(cell(122,387)), Outcome::HostOnly);
+    t.submit(false, pin(anchor), Outcome::PlanPinned);
+    assert_eq!(t.snapshot().joinery.drawing.unwrap().author, f.resident);
     t.submit(true, work(base + up, Cut), Outcome::Reclaimed);
+    t.submit(true, work(base, Cut), Outcome::Reclaimed);
+    let part = |pos,tile| Intent::FitPart(Edit {pos,tile});
+    t.submit(true, part(anchor, Footing), Outcome::Founded);
+    let machine = part(anchor+up, Press);
+    f.db.execute("UPDATE wb_workshop SET timber=false WHERE campaign=$1",&[&id])?;
+    t.submit(false, machine, Outcome::HostOnly);
+    assert_eq!(t.snapshot().fill, 2);
+    f.db.execute("UPDATE wb_workshop SET timber=true WHERE campaign=$1",&[&id])?;
+    t.submit(false, machine, Outcome::Built);
+    assert_eq!((t.snapshot().fill,t.snapshot().bricks), (0,Some(4)));
+    t.submit(false, Intent::Drawing(Request::Lift), Outcome::PlanLifted);
+    t.submit(true, work(anchor+up, Cut), Outcome::Reclaimed);
+    t.submit(true, work(anchor, Cut), Outcome::Reclaimed);
+    t.submit(true, work(base, Footing), Outcome::Founded);
     let plant = work(cell(124,386), Coppice);
     let split = work(cell(124,387), SplitBlock);
     t.stand(true,cell(122,387));

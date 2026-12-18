@@ -8,6 +8,7 @@ mod register;
 mod invitation;
 mod care;
 mod crew;
+pub mod drawing;
 mod tank;
 mod voyage;
 mod spring;

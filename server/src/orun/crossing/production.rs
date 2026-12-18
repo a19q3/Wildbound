@@ -115,6 +115,26 @@ fn competing_kilns_wait_for_timber_and_release_each_rack_once() -> Result<()> {
     assert!(state(&t, a).running && !state(&t, b).running);
     assert_eq!(t.snapshot().logs, 0);
     let paid = clock(&t, a);
+    // Trace a paid, running kiln. The drawing costs a fresh housing,
+    // and cannot spend the input committed to the live batch.
+    use orun::work::plan::{Request as Drawing, Site, bill};
+    let destination = Site {
+        anchor: site(387),
+        turn: 0,
+    };
+    t.submit(
+        true,
+        Intent::Drawing(Drawing::Trace { first: a, last: a }),
+        PlanSaved,
+    );
+    t.submit(true, Intent::Drawing(Drawing::Pin(destination)), PlanPinned);
+    let drawing = t.snapshot().joinery.drawing.unwrap();
+    assert_eq!(bill(drawing.edits(destination)), Kiln.cost());
+    let copy = Intent::FitPart(drawing.edits(destination).next().unwrap());
+    t.submit(true, copy, NeedTimber);
+    assert_eq!(clock(&t, a), paid);
+    assert_eq!(clock(&t, destination.anchor), None);
+    assert_eq!(t.snapshot().logs, 0);
     t.stop();
     let mut t = start(&mut wire)?;
     t.stand(true, cell(122, 385));
@@ -209,6 +229,14 @@ fn competing_kilns_wait_for_timber_and_release_each_rack_once() -> Result<()> {
     t.stand(true, cell(122, 386));
     advance(&mut t, crew, 26)?;
     t.submit(true, order(b, Collect), Collected);
+    assert_eq!(t.snapshot().joinery.coal, Some(12));
+    assert_eq!(t.snapshot().logs, 0);
+    // Reclaim the remaining kiln to pay for the copy. No orders,
+    // products or heat should travel with the drawing across restarts.
+    assert_eq!(t.snapshot().joinery.drawing, Some(drawing));
+    t.submit(true, work(b, Cut), Reclaimed);
+    t.submit(true, copy, Built);
+    assert_eq!(clock(&t, destination.anchor), None);
     assert_eq!(t.snapshot().joinery.coal, Some(12));
     assert_eq!(t.snapshot().logs, 0);
     t.stop();

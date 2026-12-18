@@ -111,7 +111,7 @@ Follow the construction and working settlement sections of the architecture, §1
 | Copper · available | Green seams at Spring Cut, charcoal and a vented kiln | [Bend a second elbow or isolate a branch](Orun.md#copper-and-isolation-valves). Share a pouch across a raised tank and the fixed trough. |
 | Building services · planned | Shelter, heat and measured flow | Add cross ventilation, weatherproofing, heat and power connections. |
 | Crew production · in progress | Work flag, ordered bench and a reachable support | One reserved pair, a visible working face and an empty return walk. Linked bins, worker shifts and delegation across sites remain open. |
-| Shared plans · planned | A surveyed plot and a working assembly | Preview a copy, fund it from new stock and relocate it with recoverable salvage. |
+| Shared plans · in progress | A built assembly within reach | [Trace, rotate and share one drawing](Orun.md#shared-workshop-drawing). Reuse matching parts and fund each new piece independently. Multi-design libraries, automated assembly and transactional relocation remain open. |
 
 ## Implementation order
 

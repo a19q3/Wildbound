@@ -239,7 +239,7 @@ pub(super) fn insert(
 
 type Site = std::collections::HashMap<Vec3<i32>, Tile>;
 
-fn nearby(tx: &mut Transaction<'_>, id: &str, p: Vec3<i32>, radius: i32) -> Result<Site> {
+pub(super) fn nearby(tx: &mut Transaction<'_>, id: &str, p: Vec3<i32>, radius: i32) -> Result<Site> {
     let mut local = Site::new();
     for row in tx.query(
         "SELECT DISTINCT ON (x,y,z) x,y,z,tile FROM orun_work WHERE campaign=$1

@@ -694,6 +694,15 @@ impl PlayState for SessionState {
                 );
 
             if client.orun.is_none() { self.hud.chalk = None; }
+            if self.hud.chalk.is_none() || client.voyage_chalk().is_some() {
+                self.hud.drawing = None;
+            }
+            if let Some(tool) = self.hud.drawing.as_mut() {
+                tool.update(&client, terrain_target.map(|t| (t.position_int(), t.kind.0)));
+                self.scene.set_drawing(&tool.view.marks);
+            } else {
+                self.scene.set_drawing(&[]);
+            }
             if self.hud.chalk.is_some() || !client.nursery_card(0).is_some_and(|c| c.trays) {
                 self.hud.trays = 0;
             }
@@ -765,6 +774,8 @@ impl PlayState for SessionState {
             self.inputs.break_block_pos = if self.hud.chalk.is_some() {
                 if let Some(card) = self.client.borrow().voyage_chalk() {
                     self.scene.set_work_target(card.target);
+                } else if self.hud.drawing.is_some() {
+                    self.scene.set_work_target(None);
                 } else if let Some(turn) = self.hud.tank_turn {
                     let client = self.client.borrow();
                     self.scene.set_tank_target(if let Some(t) = client.orun.and_then(|s|s.tank) {
@@ -836,7 +847,11 @@ impl PlayState for SessionState {
                             GameInput::Chalk if state && controlling_char
                                 && self.client.borrow().orun.is_some() => {
                                 self.hud.tank_turn = None;
-                                self.hud.chalk = self.hud.chalk.is_none()
+                                let sketch = self.hud.drawing.is_none()
+                                    && self.inputs_state.contains(&GameInput::Sneak)
+                                    && self.client.borrow().voyage_chalk().is_none();
+                                self.hud.drawing = sketch.then(Default::default);
+                                self.hud.chalk = (sketch || self.hud.chalk.is_none())
                                     .then_some(common::orun::work::Tile::Cut);
                             },
                             GameInput::Primary | GameInput::Secondary | GameInput::Roll
@@ -848,6 +863,16 @@ impl PlayState for SessionState {
                                         if input == GameInput::Primary {
                                             self.client.borrow_mut().apply_voyage_chalk();
                                         }
+                                    },
+                                    _ if let Some(tool) = self.hud.drawing.as_mut() => {
+                                        use client::orun::drawing::Press;
+                                        let press = match input {
+                                            GameInput::Primary => Press::Primary,
+                                            GameInput::Secondary => Press::Back,
+                                            GameInput::Roll => Press::Rotate,
+                                            _ => Press::Lift,
+                                        };
+                                        tool.input(&mut self.client.borrow_mut(), press);
                                     },
                                     GameInput::Secondary if self.hud.tank_turn.is_some() => {
                                         self.hud.tank_turn = None;

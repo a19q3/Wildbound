@@ -102,6 +102,7 @@ Start at the pump and walk northeast to the orchard. The host can work on open g
 | Default input | Chalk action |
 | --- | --- |
 | Z or right shoulder + north face button | Take out or put away the chalk |
+| Hold Sneak and press Chalk (Shift + Z) | Open the [shared workshop drawing](#shared-workshop-drawing) |
 | Right mouse or left trigger | Cycle through dig, fill, footing, deck, cistern and clay press, then coppice, reed bed and chopping block. Bricks open masonry, reeds open rope making, boards open framing and cord plus boards open sheltered joinery and gutters. Kiln follows the woodworking tools. Making charcoal adds sealed pipes. Mining a green seam at Spring Cut adds the copper tool. |
 | Middle mouse or the roll binding | Sample a material, rotate the cistern or [rush the next pair](#workshop-orders). Sneak at a station to set a hand reserve. |
 | Left mouse or right trigger | Attempt the displayed operation by hand |
@@ -144,6 +145,23 @@ Keep the orchard tree standing. Start with four loads of soil and an open patch 
 **Reach a second floor.** Aim the stair tool at the side of a footing or deck. Each side click on a tread extends the staircase one cell outward and one up. Place a floor beside the top step or a post, or directly above a post. Each tread and floor costs one board. Extend the landing with more posts. Dismantle from the free end to keep the load supported.
 
 The [recipes](../common/src/orun/work/recipes.ron) set the rates and yields. The ledger exposes signed quantities in `orun_work_line` and retains the original four delta columns. `./wildbound/play work` exercises the full bill, a mid-cut roof removal, a restart, replay and a two-resident handoff on native network streams. `./wildbound/play walk` includes a walk up and back across a chunk boundary with ordinary movement input.
+
+## Shared workshop drawing
+
+Open the drawing with **Shift + Z** on Orun. Each home has one saved design and one optional shared projection. Try a clay press with two footings at the orchard.
+
+1. Place two footings side by side. Put the press on the second. This takes six soil.
+2. Aim at the first footing and press Primary. Aim at the press diagonally opposite and press Primary again. The first part is the pivot. Keep both corners within reach. Blue outlines show what will be saved.
+3. Aim at an open face, use Roll (middle mouse) to turn the copy in quarter turns, then press Primary to pin it. At the orchard, try turning the press twice and placing the first footing at east 124, south 384. The second base lands across the chunk seam.
+4. Anyone opening the drawing sees the same destination. Each builder sees an arrow over their next reachable part. Aim near a different face to favour it. Press Primary once per part. The card shows free stock and what remains to build. An amber outline means waiting. A red cross marks an obstruction or a restricted face. The projection has no collision.
+5. Supply more soil or close the drawing with **Z** and salvage the original press before lifting its supports. Reopen the drawing to continue. Building by hand also counts. Reselect a finished station in ordinary chalk mode to use it.
+6. Press **E** to lift the projection. Completed work stays in place. You can pin the drawing again or use Secondary to start a replacement. Secondary during selection backs up a step. Saving a new drawing replaces the previous one.
+
+The server records the author and up to 32 installed parts in a six-cell box on each axis. Each end of the diagonal must be a copyable part. The drawing skips excavation, loose fill, planted beds and valves. Empty station bodies, timber, masonry, gutters and sealed pipe can be copied. Contents, orders and work grants stay at the original site.
+
+A home administrator or a resident with a current public workshop grant can trace, pin or lift a drawing. The grant must cover every selected piece. Each installation checks the builder's current rights, available materials, local support, occupancy and escape routes. Existing matching parts reduce the bill. A different part in the way must be removed separately. Pinning spends nothing and reserves no stock. The plan and paid parts survive restart.
+
+Run `./wildbound/play drawing` with a disposable `ORUN_TEST_DATABASE` and a Vulkan display. Two native clients trace, rotate and rebuild the press, including a restart and repeated commands. Open `target/orun-evidence/orun/drawing/index.html` for five fixed-camera views. The official workshop test in `./wildbound/play work` also changes a resident's grant between two placements.
 
 ## Workshop orders
 
@@ -290,9 +308,9 @@ The first two runs keep the crossing loaded. The first resolves every carrier ti
 
 The Spring Cut silt ridge loads from the room joint. Builds `2d40154dbd` through `29fc6958cf` included the ridge overlay code in the terrain digest. Protocol 25 clients and servers on current main read both version 6 save identifiers, including pending actions. A restored room keeps its recorded identifier for existing voyages. Peers still compare the exact advertised package and protocol on login.
 
-Room protocol 48 carries one-batch priority, queue times and shared hand reserves. Existing orders resume at normal priority with their paid work intact. All reserves start off. Protocol 47 introduced timber beams and direct installation jobs. Protocol 46 introduced delivery jobs and handoffs. Protocol 45 introduced workshop orders and rack contents. Existing manual batches keep their clocks and have no order. Protocol 44 introduced copper stocks and valve states. Use matching client and server builds. The copper survey colours six existing rock cells. It preserves the version 6 campaign identity, pending actions and the recorded origins of existing voyages. Older galleries start with no copper extracted. An open cell must be backfilled before its first ore extraction.
+Room protocol 49 carries shared drawings and individual installations. Earlier version 6 homes start with an empty drawing slot. Protocol 48 introduced one-batch priority, queue times and shared hand reserves. Existing orders resume at normal priority with their paid work intact. All reserves start off. Protocol 47 introduced timber beams and direct installation jobs. Protocol 46 introduced delivery jobs and handoffs. Protocol 45 introduced workshop orders and rack contents. Existing manual batches keep their clocks and have no order. Protocol 44 introduced copper stocks and valve states. Use matching client and server builds. The copper survey colours six existing rock cells. It preserves the version 6 campaign identity, pending actions and the recorded origins of existing voyages. Older galleries start with no copper extracted. An open cell must be backfilled before its first ore extraction.
 
-Room protocol 48 retains the verification plan introduced in version 13. The server sends it on entry and after ledger recovery. For the version 6 map it covers 59 sets of cells in 19 chunks and takes 9,082 bytes before transport compression. Each settlement snapshot selects the expected SHA-256 digest for each set. These chunks use lossless terrain encoding so the client can check paint as well as collision. All changes still arrive through native block or chunk messages.
+Room protocol 49 retains the verification plan introduced in version 13. The server sends it on entry and after ledger recovery. For the version 6 map it covers 59 sets of cells in 19 chunks and takes 9,082 bytes before transport compression. Each settlement snapshot selects the expected SHA-256 digest for each set. These chunks use lossless terrain encoding so the client can check paint as well as collision. All changes still arrive through native block or chunk messages.
 
 A free edit adds a separate record for a four-cell-high band of its chunk. The latest material at each changed coordinate, including empty air, is checked against the native terrain. The room restores these cells after generation and terrain persistence, and advances visible revisions after loaded collision agrees. The campaign ledger stores signed soil and timber changes with each operation. Opening an older version 6 save starts with zero soil and no free edits.
 

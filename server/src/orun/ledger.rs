@@ -9,6 +9,7 @@ mod voyage;
 mod wash;
 mod works;
 mod production;
+mod drawing;
 mod freight;
 mod tank;
 mod crew;
@@ -46,6 +47,9 @@ const RECEIPTS: &[(&str, Outcome)] = &[
     ("order_active", Outcome::OrderActive),
     ("priority_changed", Outcome::PriorityChanged),
     ("reserves_changed", Outcome::ReservesChanged),
+    ("plan_saved", Outcome::PlanSaved),
+    ("plan_pinned", Outcome::PlanPinned),
+    ("plan_lifted", Outcome::PlanLifted),
     ("ordered", Outcome::Ordered),
     ("store_full", Outcome::StoreFull),
     ("felled", Outcome::Felled),
@@ -163,7 +167,7 @@ fn snapshot(db: &mut impl GenericClient, id: &str) -> Result<Snapshot> {
       (SELECT quantity FROM orun_stock WHERE campaign=$1 AND item='ore'),
       (SELECT quantity FROM orun_stock WHERE campaign=$1 AND item='blank'),
       (SELECT quantity FROM orun_stock WHERE campaign=$1 AND item='elbow'),
-      COALESCE((SELECT mined FROM orun_gallery WHERE campaign=$1),0),r.hand_reserves
+      COALESCE((SELECT mined FROM orun_gallery WHERE campaign=$1),0),r.hand_reserves,r.drawing
       FROM orun_rooms r LEFT JOIN orun_jug j USING (campaign) WHERE campaign=$1",
         &[&id, &TREE_ID],
     )?;
@@ -176,6 +180,7 @@ fn snapshot(db: &mut impl GenericClient, id: &str) -> Result<Snapshot> {
         bricks: row.get(14),
         shingles: row.get(15),
         joinery: orun::work::Joinery {
+            drawing: drawing::read(row.get(28))?,
             reserves: row.get::<_, Option<&str>>(27).map(serde_json::from_str).transpose()?.unwrap_or_default(),
             reeds: row.get(16), boards: row.get(17), cord: row.get(18),
             clay: row.get(19), coal: row.get(20), gutters: row.get(21), sleeves: row.get(22),
@@ -723,6 +728,14 @@ impl Ledger {
         let owner: &str = row.get(1);
         let fitting = matches!(request.intent, Intent::SetPlank { fitted: true });
         let actor_id = actor;
+        // Bind the receipt to the original intent. Fitting uses the hand
+        // placement path, with an extra check against the locked plan.
+        let digest = request.digest();
+        let planned = matches!(request.intent, Intent::FitPart(_));
+        let request = match request.intent {
+            Intent::FitPart(edit) => Command { intent: Intent::Work(edit), ..request },
+            _ => request,
+        };
         let shared_work = match (&self.home, request.intent) {
             (Some(h), Intent::Work(edit)) => {
                 h.can_build(&mut tx, id, actor, edit)?
@@ -735,7 +748,6 @@ impl Ledger {
         let assigned = fitting && self.builder == Some(actor);
         let actor = actor.to_string();
         let key = request.id.to_string();
-        let digest = request.digest();
         let mut tended = None;
         let mut ack = Receipt {
             id: request.id,
@@ -758,6 +770,10 @@ impl Ledger {
                     .find_map(|&(name, outcome)| (name == result).then_some(outcome))
                     .ok_or("invalid saved receipt")?;
             }
+        } else if let Intent::Drawing(req) = request.intent {
+            ack.outcome = if request.expected != current || request.id.is_nil() { Outcome::Stale }
+                else if let Some(reason) = denial { reason }
+                else { drawing::apply(&mut tx, id, actor_id, actor == owner, self.home.as_ref(), req, &mut ack)? };
         } else if let Intent::Production(req) = request.intent {
             ack.outcome = if actor != owner { Outcome::HostOnly }
                 else if request.expected != current || request.id.is_nil() { Outcome::Stale }
@@ -794,6 +810,14 @@ impl Ledger {
             let transfer = reserve.change(request.intent);
             let mut bill = orun::work::Bill::default();
             let change = match request.intent {
+                Intent::Work(e) if planned && (request.id.is_nil()
+                    || !previous.joinery.drawing.is_some_and(|d| d.includes(e))
+                    || works::installed(&mut tx, id, e.pos)?.is_some_and(|t| t != orun::work::Tile::Cut)) =>
+                {
+                    // Never turn a racing placement into a machine operation.
+                    ack.outcome = Outcome::Stale;
+                    None
+                },
                 Intent::Work(e) if previous.tank.is_some_and(|t| t.plan.holds(e.pos)) => {
                     ack.outcome = Outcome::Reserved;
                     None
@@ -907,7 +931,8 @@ impl Ledger {
                 let transfer_chunk;
                 let renewed_chunks;
                 let chunks = match request.intent {
-                    Intent::Crew { .. } | Intent::Tank { .. } | Intent::Production(_) => unreachable!(),
+                    Intent::Crew { .. } | Intent::Tank { .. } | Intent::Production(_) |
+                    Intent::Drawing(_) | Intent::FitPart(_) => unreachable!(),
                     Intent::TendSill { task: orun::sill::Task::Haul, .. } => {
                         let mut next = previous.jug;
                         next.carried -= 1;

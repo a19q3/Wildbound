@@ -90,6 +90,13 @@ if(nursery){
   document.querySelector('header small').textContent='ORUN  /  A · F  ·  NURSERY'
   document.querySelector('footer').textContent='PostgreSQL records supply the hatching and delivery poses. Voxygen replays them under fixed lighting without players, HUD or plant sprites.'
 }
+const drawing=document.documentElement.dataset.field==='drawing'
+if(drawing){
+  document.title='Wildbound · The second press'
+  document.querySelector('h1').textContent='The second press'
+  document.querySelector('header small').textContent='ORUN  /  A  ·  SHARED DRAWING'
+  document.querySelector('footer').textContent='Voxygen replays the saved building and work journal of two local clients. The same camera follows each change. Players and HUD are omitted.'
+}
 const frame=document.documentElement.dataset.field==='frame'
 if(frame){
   document.title='Wildbound · From bench to beam'
@@ -134,6 +141,11 @@ const views=voyage?[
   ['Shellscript',null,'14-shell','','West blue post','On the first flood, put the chalk away and interact beside the violet marks. Shellscript dips its brush feet and sets off.'],
   ['Ink trail',null,'15-ink','','High-water line','Three strokes cross the open water in eight seconds. The banks carry quarter-metre marks. Go round the south loop or have a friend wait on the other bank.'],
   ['East pull',null,'16-reading','','East blue post','Read the line together or alone. Use the eastern pull to open the nursery sluice on this and later floods. The temporary tread leaves the ink lane clear.']
+]:drawing?[
+  ['Trace','01-source','02-outline','Three parts','Empty store','The blue edges mark the source. Rotate it half a turn. Amber outlines mark the unfunded copy across the chunk boundary.'],
+  ['Restart','02-outline','03-resume','No soil','One footing','Recover the original press and fit the first footing. After reopening the world, reclaim the remaining two bases. The green arrow marks a reachable part.'],
+  ['Support','03-resume','04-seat','First footing','Both fitted','Place the second footing. The press now has a support. Two soil remain in hand.'],
+  ['Complete','04-seat','05-built','One part left','Ready to use','Install the clay press. All three outlines disappear. The original six soil are now in the new structure.']
 ]:frame?[
   ['Mark the span',null,'01-plan','','Beam plan','Order boards at a bench. With chalk out, select Beam and press E on the side of a post. Blue arrows lead to the bench, amber to the outlined beam and green back to the flag.'],
   ['Lift the pair',null,'02-boards','','Pickup','The bench has paid for one log. Wedgeknuckle lifts the two boards from the rack. The shared board count stays at zero.'],

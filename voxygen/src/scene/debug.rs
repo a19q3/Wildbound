@@ -9,6 +9,7 @@ use vek::*;
 
 #[derive(Debug, PartialEq)]
 pub enum DebugShape {
+    Drawing(Vec<(Vec3<i32>, client::orun::drawing::Ink)>),
     /// [Start, End], width
     Line([Vec3<f32>; 2], f32),
     Cylinder {
@@ -137,6 +138,45 @@ impl DebugShape {
             };
 
         match self {
+            DebugShape::Drawing(parts) => {
+                use client::orun::drawing::Ink;
+                for &(p, ink) in parts {
+                    let (color, width) = match ink {
+                        Ink::Source => ([0.20, 0.78, 1., 0.92], 0.034),
+                        Ink::Ready => ([0.14, 0.96, 0.71, 0.8], 0.025),
+                        Ink::Waiting => ([1., 0.54, 0.08, 0.8], 0.024),
+                        Ink::Blocked => ([1., 0.085, 0.045, 0.94], 0.037),
+                        Ink::Next => ([0.74, 1., 0.1, 1.], 0.06),
+                    };
+                    let centre = p.as_::<f32>() + Vec3::broadcast(0.5);
+                    let mut stroke = |a, b| box_along_line(
+                        LineSegment3 {start: centre + a, end: centre + b},
+                        width, width, color, &mut mesh);
+                    for (axis, a, b) in [(0,1,2), (1,2,0), (2,0,1)] {
+                        for u in [-0.5,0.5] {
+                            for v in [-0.5,0.5] {
+                                let mut side = Vec3::zero();
+                                side[a] = u;
+                                side[b] = v;
+                                let mut d = Vec3::zero();
+                                d[axis] = 0.5;
+                                stroke(side-d, side+d);
+                            }
+                        }
+                    }
+                    // The next work face and a clash also have distinct
+                    // marks for keepers who cannot rely on colour alone.
+                    if ink == Ink::Blocked {
+                        for sign in [-1.,1.] {
+                            stroke(Vec3::new(-0.49,sign*0.49,0.52),Vec3::new(0.49,-sign*0.49,0.52));
+                        }
+                    } else if ink == Ink::Next {
+                        for sign in [-1.,1.] {
+                            stroke(Vec3::new(0.,0.,0.64),Vec3::new(sign*0.24,0.,0.86));
+                        }
+                    }
+                }
+            },
             DebugShape::Line([a, b], width) => {
                 //let h = Vec3::new(0.0, 1.0, 0.0);
                 //mesh.push_quad(quad(*a, a + h, b + h, *b));

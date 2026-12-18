@@ -1,6 +1,7 @@
 //! Command feedback is separate from the shared stock total. Displaying a
 //! recovered receipt must never appear to grant the yield a second time.
 pub(super) mod sight;
+pub(super) mod drawing;
 use client::orun::Feedback;
 use common::orun::Outcome;
 
@@ -53,6 +54,12 @@ fn outcome(result: Outcome, replay: bool) -> &'static str {
             | Outcome::Queued | Outcome::Stocking | Outcome::Stopped | Outcome::Collected
             | Outcome::PriorityChanged | Outcome::ReservesChanged
             | Outcome::OpenedValve | Outcome::ClosedValve if replay => "orun-chalk-confirmed",
+        Outcome::PlanEmpty => "orun-plan-empty",
+        Outcome::PlanLimit => "orun-plan-limit",
+        Outcome::PlanActive => "orun-plan-active",
+        Outcome::PlanSaved => "orun-plan-saved",
+        Outcome::PlanPinned => "orun-plan-pinned",
+        Outcome::PlanLifted => "orun-plan-lifted",
         Outcome::PriorityChanged => "orun-order-priority",
         Outcome::ReservesChanged => "orun-order-protection",
         Outcome::Queued => "orun-order-queued",
@@ -556,6 +563,35 @@ pub(super) fn dew_hint(
     }
 }
 
+fn placement_tool(tile: common::orun::work::Tile) -> &'static str {
+    use common::orun::work::Tile;
+    match tile {
+        Tile::Valve | Tile::ShutValve => "orun-copper-tool",
+        Tile::Kiln => "orun-fire-kiln",
+        Tile::Gutter => "orun-fire-gutter",
+        Tile::Sleeve => "orun-fire-sleeve",
+        Tile::Cut => "orun-chalk-cut",
+        Tile::Fill => "orun-chalk-fill",
+        Tile::Footing => "orun-chalk-foot",
+        Tile::Deck => "orun-chalk-deck",
+        Tile::Press => "orun-mason-press",
+        Tile::Pier => "orun-mason-pier",
+        Tile::Lintel => "orun-mason-lintel",
+        Tile::Splitter => "orun-mason-splitter",
+        Tile::Roof => "orun-mason-roof",
+        Tile::Coppice => "orun-join-coppice",
+        Tile::ReedBed => "orun-join-reedbed",
+        Tile::SplitBlock => "orun-join-splitblock",
+        Tile::Twister => "orun-join-twister",
+        Tile::Post => "orun-join-post",
+        Tile::Beam => "orun-frame-tool",
+        Tile::Panel => "orun-join-panel",
+        Tile::Bench => "orun-join-bench",
+        Tile::Stair => "orun-join-stair",
+        Tile::Floor => "orun-join-floor",
+    }
+}
+
 fn order_supply(
     product: common::orun::work::orders::Product,
     free: Option<common::orun::work::Bill>,
@@ -661,36 +697,14 @@ pub(super) fn work_card(
             _ if tile == Tile::Sleeve => "orun-fire-bake",
             _ => "orun-fire-char",
         },
-        Tile::Valve | Tile::ShutValve => "orun-copper-tool",
-        Tile::Kiln => "orun-fire-kiln",
-        Tile::Gutter => "orun-fire-gutter",
-        Tile::Sleeve => "orun-fire-sleeve",
-        Tile::Cut => "orun-chalk-cut",
-        Tile::Fill => "orun-chalk-fill",
-        Tile::Footing => "orun-chalk-foot",
-        Tile::Deck => "orun-chalk-deck",
         Tile::Press if processing => "orun-mason-run-press",
         Tile::Splitter if processing => "orun-mason-run-splitter",
-        Tile::Press => "orun-mason-press",
-        Tile::Pier => "orun-mason-pier",
-        Tile::Lintel => "orun-mason-lintel",
-        Tile::Splitter => "orun-mason-splitter",
-        Tile::Roof => "orun-mason-roof",
         Tile::Coppice if processing => "orun-join-prune",
         Tile::ReedBed if processing => "orun-join-gather",
         Tile::Twister if processing => "orun-join-spin",
         Tile::SplitBlock | Tile::Bench if processing && time.is_some() => "orun-join-take",
         Tile::SplitBlock | Tile::Bench if processing => "orun-join-split",
-        Tile::Coppice => "orun-join-coppice",
-        Tile::ReedBed => "orun-join-reedbed",
-        Tile::SplitBlock => "orun-join-splitblock",
-        Tile::Twister => "orun-join-twister",
-        Tile::Post => "orun-join-post",
-        Tile::Beam => "orun-frame-tool",
-        Tile::Panel => "orun-join-panel",
-        Tile::Bench => "orun-join-bench",
-        Tile::Stair => "orun-join-stair",
-        Tile::Floor => "orun-join-floor",
+        _ => placement_tool(tile),
     });
     let stock_key = match (room.bricks, room.shingles) {
         _ if tile == Tile::Valve => "orun-copper-stock",
@@ -774,7 +788,7 @@ pub(super) fn work_card(
         None => "orun-order-pick",
     });
     let controls = i18n.get_msg_ctx(controls_key, &i18n::fluent_args! {
-        "action" => pick.as_ref(),
+        "action" => pick.as_ref(), "sneak" => key(GameInput::Sneak),
         "apply" => key(GameInput::Primary), "cycle" => key(GameInput::Secondary),
         "pick" => key(GameInput::Roll), "close" => key(GameInput::Chalk),
     });

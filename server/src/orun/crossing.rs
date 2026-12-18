@@ -10,6 +10,7 @@ mod home;
 mod joinery;
 mod pottery;
 mod production;
+mod drawing;
 use super::{Client, Room, district, ledger::Result};
 use common::{
     ViewDistances,

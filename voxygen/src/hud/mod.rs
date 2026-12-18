@@ -1337,6 +1337,7 @@ pub struct Hud {
     tray_slide: [f64; 2],
     pub(crate) chalk: Option<common::orun::work::Tile>,
     pub(crate) tank_turn: Option<u8>,
+    pub(crate) drawing: Option<client::orun::drawing::Tool>,
     pub(crate) chalk_target: Option<common::orun::work::Edit>,
     pub(crate) hammer: sounding::Hammer,
     pub(crate) sill_hit: Option<vek::Vec3<i32>>,
@@ -1458,6 +1459,7 @@ impl Hud {
             tray_slide: [0.; 2],
             chalk: None,
             tank_turn: None,
+            drawing: None,
             chalk_target: None,
             hammer: Default::default(),
             sill_hit: None,
@@ -1731,6 +1733,9 @@ impl Hud {
                         .map(|key| key.display_string()).unwrap_or_default();
                     if let Some(card) = client.voyage_chalk() {
                         orun::voyage_card(ui_widgets, &self.ids, &self.fonts, i18n, card, binding);
+                    } else if let Some(drawing) = &self.drawing {
+                        orun::drawing::card(ui_widgets, &self.ids, &self.fonts, i18n, client,
+                            &drawing.view, stock, binding);
                     } else if let Some(turn) = self.tank_turn {
                         let plan = self.chalk_target.map(|e|common::orun::tank::Plan::new(e.pos,turn));
                         orun::tank_card(ui_widgets, &self.ids, &self.fonts, i18n, client, stock, plan, binding);

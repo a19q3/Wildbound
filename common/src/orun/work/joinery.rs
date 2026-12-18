@@ -25,6 +25,8 @@ pub struct Joinery {
     pub sleeves: Option<i64>,
     #[serde(default)]
     pub reserves: super::orders::Reserves,
+    #[serde(default)]
+    pub drawing: Option<super::plan::Sheet>,
 }
 
 impl Joinery {
