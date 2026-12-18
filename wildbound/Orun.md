@@ -350,6 +350,8 @@ Only a pause with weight on the lip can delay a splash. Opposing directions in t
 
 Open **P** by the lip after a pause to see the mark in the journal. With the sighting vane, **Compare next trace** also reconstructs the shoreline at the last pause. The runner cannot teach the instrument a survey or change a sailing time. The room saves the latest physical hold alongside the seam for the journal and any outstanding release. Partial foot movements expire on disconnect.
 
+On upgrade the database removes old crossing schedules, predicted holds, intake cues and migration scores from all saved worlds, including dormant ones. No keeper history controls the next release. A pending prime at an intake with the old automatic cue needs a fresh call because the old save did not record who started it. Running siphons, water balances, current flights and actual crossings survive the upgrade.
+
 If an idle companion sees the stair wait, stand clear for one more cycle. It watches the bead, flinches when the water breaks and hops under the next ordinary splash with its bill open. The first nearby resident in roost order gets the spot, whether on a strap or a perch. A trip, wheel call, change of keeper or occupied landing cancels the hop. This gesture never fills a pouch. Turning off flashing lights keeps the marks and captions and skips the hop.
 
 Frames 15–20 in `./wildbound/play nell` stage the ordinary crest, pause, delayed release, return and the next splash. The two-peer server exercise uses the same foot sampler and checks the conserved water and the restored tread across a room restart.

@@ -28,33 +28,6 @@ pub(super) fn inputs(s: Snapshot) -> Result<(bool, bool)> {
     Ok((gallery::is_open(s.gallery, SILL), wet))
 }
 
-// Old saves can contain a scheduled hold without contact or a pending
-// automatic prime. Keep committed water, fittings and real contact intact.
-fn decode_sill(data: &str) -> Result<Seam> {
-    let mut saved: serde_json::Value = serde_json::from_str(data)?;
-    let mut pending = false;
-    if let Some(root) = saved.as_object_mut() {
-        let legacy = root.remove("knows_intake");
-        let relations = root.remove("memory");
-        pending = legacy.is_some_and(|flag| flag == true)
-            || relations.is_some_and(|v| v["intake"]["cue"] == "Flowing");
-        if let Some(step) = root.get_mut("step").and_then(|v| v.as_object_mut()) {
-            step.remove("habit");
-            step.remove("walked_day");
-            if step.get("last").is_some_and(|w| w["early"] == true) {
-                step.remove("last");
-            }
-        }
-    }
-    let mut sill: Seam = serde_json::from_value(saved)?;
-    // A legacy pending prime at a previously used intake had no source tag.
-    // Require a fresh call in this ambiguous case. Running siphons stay live.
-    if pending && sill.bank.siphon == sill::Siphon::Filling {
-        sill.bank.siphon = sill::Siphon::Empty;
-    }
-    Ok(sill)
-}
-
 pub(super) fn read(raw: Option<&str>, ms: i64, s: Snapshot) -> Result<Seam> {
     let (open, wet) = inputs(s)?;
     let cycle = ms / CYCLE;
@@ -68,7 +41,7 @@ pub(super) fn read(raw: Option<&str>, ms: i64, s: Snapshot) -> Result<Seam> {
             sill::rib_load(s.gallery),
         ));
     };
-    let sill = decode_sill(data)?;
+    let sill: Seam = serde_json::from_str(data)?;
     if sill.trial.last_ms > ms
         || !sill.valid(cycle, s.revision, open, wet, sill::rib_load(s.gallery))
     {
@@ -119,31 +92,104 @@ mod tests {
     use std::time::{Duration, Instant};
 
     #[test]
-    fn retired_fields_cannot_schedule_spills_or_prime_an_intake() -> Result<()> {
+    fn live_sills_only_accept_physical_contact() -> Result<()> {
         use serde_json::json;
+        let mut saved = serde_json::to_value(Seam::new(0, 0, true, true, 6))?;
+        saved["step"]["last"] = json!({"crest":2,"direction":"West","crossed":true});
+        let physical = serde_json::from_value::<Seam>(saved.clone())?;
+        assert!(physical.step.last.unwrap().crossed);
+        for (path, key) in [("/step/last", "early"), ("/step", "habit"), ("", "memory")] {
+            let mut extra = saved.clone();
+            extra.pointer_mut(path).unwrap()[key] = json!(true);
+            assert!(serde_json::from_value::<Seam>(extra).is_err(), "{path}/{key}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requires a disposable ORUN_TEST_DATABASE"]
+    fn retire_cues_from_dormant_worlds_without_touching_manual_flow() -> Result<()> {
+        use serde_json::{Value, json};
+        let dsn = std::env::var("ORUN_TEST_DATABASE")?;
+        assert!(
+            dsn.parse::<postgres::Config>()?
+                .get_dbname()
+                .is_some_and(|name| name.starts_with("wildbound_test"))
+        );
+        let mut db = postgres::Client::connect(&dsn, postgres::NoTls)?;
+        let mut tx = db.transaction()?;
+        tx.batch_execute(
+            "CREATE TEMP TABLE orun_rooms(campaign text PRIMARY KEY, spring_sill text, habitat \
+             text) ON COMMIT DROP",
+        )?;
         let mut seam = Seam::new(0, 0, true, true, 6);
         seam.advance(12);
-        let mut old = serde_json::to_value(seam)?;
+        let current = serde_json::to_value(seam)?;
+        let mut old = current.clone();
         old["step"]["habit"] = json!({"mornings":3});
         old["step"]["walked_day"] = json!(9);
         old["step"]["last"] = json!({"crest":38,"direction":"East","early":true,"crossed":false});
         old["bank"]["siphon"] = json!("Filling");
         old["knows_intake"] = json!(true);
-        assert_eq!(decode_sill(&old.to_string())?, seam);
-        old["knows_intake"] = json!(false);
-        old["memory"] = json!({"intake":{"cue":"Flowing"}});
-        assert_eq!(decode_sill(&old.to_string())?, seam);
-        old["step"]["last"]["early"] = json!(false);
-        old["bank"]["siphon"] = json!("Running");
-        let restored = decode_sill(&old.to_string())?;
-        assert_eq!(restored.bank.siphon, sill::Siphon::Running);
-        assert_eq!(restored.step.last.unwrap().crest, 38);
-        let clean = serde_json::to_value(restored)?;
-        assert!(clean.get("memory").is_none() && clean.get("knows_intake").is_none());
-        assert!(clean["step"].get("habit").is_none());
-        assert!(clean["step"]["last"].get("early").is_none());
-        old["unexpected"] = json!(true);
-        assert!(decode_sill(&old.to_string()).is_err());
+        let mut second = old.clone();
+        second["knows_intake"] = json!(false);
+        second["memory"] = json!({"intake":{"cue":"Flowing"}});
+        let mut active = second.clone();
+        active["bank"]["siphon"] = json!("Running");
+        active["step"]["last"]["early"] = json!(false);
+        let mut manual = current.clone();
+        manual["bank"]["siphon"] = json!("Filling");
+        let mut unrelated = manual.clone();
+        unrelated["memory"] = json!({"intake":{"cue":"Dry"}});
+        for (id, value) in [
+            ("first", old),
+            ("second", second),
+            ("live", active),
+            ("manual", unrelated),
+            ("current", manual.clone()),
+        ] {
+            tx.execute(
+                "INSERT INTO orun_rooms(campaign,spring_sill) VALUES ($1,$2)",
+                &[&id, &value.to_string()],
+            )?;
+        }
+        let colony = serde_json::to_value(rtsim::rule::orun::Colony::new(0))?;
+        let mut old_colony = colony.clone();
+        old_colony["routes"] = json!([{"cue":0,"strength":3},null]);
+        tx.execute(
+            "INSERT INTO orun_rooms(campaign,habitat) VALUES ('away',$1)",
+            &[&old_colony.to_string()],
+        )?;
+        let migration = include_str!("../retire_cues.sql");
+        tx.batch_execute(migration)?;
+        let load = |tx: &mut postgres::Transaction<'_>, id: &str| -> Result<Value> {
+            let row = tx.query_one("SELECT spring_sill FROM orun_rooms WHERE campaign=$1", &[
+                &id,
+            ])?;
+            let value: Value = serde_json::from_str(row.get(0))?;
+            // No runtime decoder has to know the retired keys.
+            assert_eq!(
+                serde_json::to_value(serde_json::from_value::<Seam>(value.clone())?)?,
+                value
+            );
+            Ok(value)
+        };
+        assert_eq!(load(&mut tx, "first")?, current);
+        assert_eq!(load(&mut tx, "second")?, current);
+        assert_eq!(load(&mut tx, "manual")?, manual);
+        assert_eq!(load(&mut tx, "current")?, manual);
+        let mut live = current;
+        live["bank"]["siphon"] = json!("Running");
+        live["step"]["last"] = json!({"crest":38,"direction":"East","crossed":false});
+        assert_eq!(load(&mut tx, "live")?, live);
+        let row = tx.query_one("SELECT habitat FROM orun_rooms WHERE campaign='away'", &[])?;
+        assert_eq!(serde_json::from_str::<Value>(row.get(0))?, colony);
+        for result in tx.simple_query(migration)? {
+            if let postgres::SimpleQueryMessage::CommandComplete(changed) = result {
+                assert_eq!(changed, 0);
+            }
+        }
+        tx.rollback()?;
         Ok(())
     }
 

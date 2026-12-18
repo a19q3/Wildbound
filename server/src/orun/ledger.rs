@@ -299,7 +299,11 @@ impl Ledger {
             return Err("campaign is already served".into());
         }
         if previous.is_none() {
-            ensure_schema(&mut db, "room", include_str!("schema.sql"))?;
+            ensure_schema(
+                &mut db,
+                "room",
+                concat!(include_str!("schema.sql"), "\n", include_str!("retire_cues.sql")),
+            )?;
         }
         let mut tx = db.transaction()?;
         let host = host.to_string();

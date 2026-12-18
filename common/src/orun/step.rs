@@ -25,6 +25,7 @@ pub struct Feet {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Wait {
     /// Third beat that would have discharged.
     pub crest: i64,
@@ -33,6 +34,7 @@ pub struct Wait {
 }
 
 #[derive(Default, Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Step {
     #[serde(default)]
     pub branch: branch::Branch,
