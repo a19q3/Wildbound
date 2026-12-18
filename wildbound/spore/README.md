@@ -15,7 +15,7 @@ The immutable unclustered Spore data carries a rule ID, a policy digest and a co
 
 The offline pair contains two distinct Type scripts and separate fixed capacities. The fixture tests the extended identity against both wallet destinations and a Vault. Admission freezes RNA at sequence 1. Four application updates cover two lessons, the transfer and one completed job. Each signature binds its predecessor, action, counter and full Morph candidate. Both participants must approve every update. The receiver checks the retained prefix before accepting a newer package. On simulated exit, both cells have the same beneficiary, the original Spore data is preserved, and the RNA successor is at sequence 2 and game revision 3.
 
-The application reconstructs mastery and skills from the retained history. The bounded Morph trace tracks wear and game revision. The checkpoint alone cannot reconstruct the learned route. Keep the birth descriptor and signed application history alongside the checkpoint.
+The application reconstructs mastery and skills from the retained history. The bounded Morph trace tracks wear and game revision. The checkpoint alone cannot reconstruct the learned route. Save the compact snapshot with the cell observation. Keep the signed application journal to verify every intermediate approval.
 
 ## Evidence and limits
 
@@ -41,7 +41,7 @@ The test starts a new loopback-only chain and redirects one development genesis 
 
 Read `target/orun-evidence/spore/devnet.json` after a successful run. It includes the build revisions, deployment hashes, 13 canonical transactions, 14 refused candidates, three replacement confirmations, the signed asset transactions, both development journals and the post-restart observations. The node directory is removed on exit. The report does not constitute an independent chain archive.
 
-The standalone chain command uses disposable assets and synthetic births. Both signers run in the test harness. The application journal is still required to restore learned skills. The production registry, player wallets and Voxygen have no issuance or sale entry point. The paid sale uses an ordinary atomic L1 transaction after the channel exit. No paid channel trade, public deployment or production custody is enabled.
+The standalone chain command uses disposable assets and synthetic births. Both signers run in the test harness. The portable recovery exercise below covers skills acquired during one channel opening. The production registry, player wallets and Voxygen have no issuance or sale entry point. The paid sale uses an ordinary atomic L1 transaction after the channel exit. No paid channel trade, public deployment or production custody is enabled.
 
 ## Two-home registry exercise
 
@@ -63,4 +63,22 @@ Inspect `target/orun-evidence/spore/registry.json`. The registry section records
 
 With that report and its matching `frames/*.ron`, use `./wildbound/play spore-film` on an X11 Vulkan display. FFmpeg with libass and libx264, DejaVu Sans Mono and DejaVu Sans are required. The output is `target/orun-evidence/spore/night-delivery.mp4`. Voxygen replays the actual recorded poses through its terrain and figure renderer. The camera moves around selected nursery states. The delivery samples play at 4.8 times simulation speed. Captions use the matching individual and transaction receipts. This is an automated replay with test wallets. It contains no live desktop or wallet footage.
 
-The trusted observer reads the local node before dispatch. One canonical inclusion is sufficient only for this exercise. It covers a rollback while the child is deposited. Continuous monitoring of a working animal, external wallet changes, arbitrary species, production issuance and a public market remain outside this runner. The signed application journal is required to interpret the skill. The registry projects it into the nursery's taught flag and grants no crops or stock.
+The trusted observer reads the local node before dispatch. One canonical inclusion is sufficient only for this exercise. It covers a rollback while the child is deposited. Continuous monitoring of a working animal, external wallet changes, arbitrary species, production issuance and a public market remain outside this runner. The registry projects the verified skill into the nursery's taught flag and grants no crops or stock.
+
+## Restore skills without the operator
+
+Both chain exercises print a new directory under `target/orun-evidence/spore/recovery/`. Each contains `dewgullet` and `keeper` exports. Use the printed path in place of `RUN`. The recovery command requires the pinned Morph source and cached Rust dependencies. It builds offline and has no database, wallet or node requirement.
+
+```sh
+asset=target/orun-evidence/spore/recovery/RUN/dewgullet
+./wildbound/play spore-recover "$asset/observation.json" "$asset/snapshot.json"
+./wildbound/play spore-recover "$asset/observation.json" "$asset/snapshot.json" "$asset"/receiver/*.json
+```
+
+The first command derives a `wildbound.spore.skills.v1` result from the birth descriptor, channel configuration, spent State outpoint, ordered actions and final bilateral publication signatures. It rebuilds each action commitment and the final Morph candidate. Recomputing settlement must reproduce the observed RNA, including the settlement digest. This profile accepts the first retirement or one subsequent wallet sale. It cannot infer earlier openings, a full genome or current ownership from the files.
+
+An observation records the genesis hash, both Type hashes, immutable Spore data and RNA bytes. During the exercise the buyer reads both live cells and verifies the complete journal before the purchase. After restart the runner captures the final pair again, then stops CKB and verifies the exports. Outside that exercise, obtain an independent observation to check a particular chain state. A bundled observation is historical evidence only. These public test keys provide no production authority.
+
+The second command verifies every application signature and returns the CKB BLAKE2b digest of the exact journal bytes. Compare it with `after_restart[].recovery.verified_journal` and the filename. Without a journal this field is null. A corrupt journal fails the command. Sender and receiver copies are separate files on one machine. Losing both leaves the compact action history recoverable from the snapshot, without the original intermediate signatures. Losing both journals and the snapshot leaves only the bounded on-chain state.
+
+`after_restart[].capacity` records integer shannons. Custody totals the three observed Cells. Exit retains the Spore and RNA and returns the State capacity. Per-step fees use canonical inputs minus outputs and exclude contract deployment, replaced blocks and the sale price.

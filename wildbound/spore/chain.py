@@ -73,6 +73,79 @@ def capacity(cell):
     return int(cell["capacity"], 16)
 
 
+def snapshot(birth, config, authority, history):
+    return dict(version=1, birth=birth, config=config, state_outpoint=hx(packed(authority)),
+                events=[u["action"]["event"] for u in history], witness=history[-1]["witness"])
+
+
+def observation(genesis, spore_cell, rna_cell):
+    spore, native = spore_cell
+    rna, checkpoint = rna_cell
+    check(spore["lock"] == rna["lock"], "split pair during recovery")
+    return dict(genesis=genesis, spore_type=script_hash(spore["type"]), rna_type=script_hash(rna["type"]),
+                native=native, checkpoint=checkpoint)
+
+
+def recover_files(directory, journal=None, *, refuse=False):
+    cmd = [os.environ["REPLAY"], "--recover", directory / "observation.json", directory / "snapshot.json"]
+    if journal is not None:
+        cmd.append(journal)
+    p = subprocess.run(cmd, capture_output=True, text=True, timeout=15)
+    if refuse:
+        check(p.returncode == 1 and p.stderr.startswith("Error:"), "invalid recovery was not rejected")
+        return
+    check(p.returncode == 0, "recovery failed: " + p.stderr[:140])
+    return json.loads(p.stdout)
+
+
+def archive(directory, anchor, compact, history, expected_identity):
+    directory.mkdir(parents=True)
+    # Two independently readable local exports. A real deployment must
+    # separate their failure domains. No server database is needed to open one.
+    data = json.dumps([u["action"] for u in history], sort_keys=True, separators=(",", ":")).encode()
+    digest = ckb(data).hex()
+    for party in ("sender", "receiver"):
+        path = directory / party / (digest + ".json")
+        path.parent.mkdir()
+        path.write_bytes(data)
+    (directory / "observation.json").write_text(json.dumps(anchor))
+    (directory / "snapshot.json").write_text(json.dumps(compact))
+    result = recover_files(directory, path)
+    progress = history[-1]["progress"]
+    check(result["verified_journal"] == digest and result["identity"] == expected_identity
+          and all(progress[k] == result[k] for k in ("skill", "mastery", "completed", "revision", "remaining")),
+          "buyer could not recover the offered progression")
+    return result
+
+
+def verify_archive(directory, result):
+    name = result["verified_journal"] + ".json"
+    check(recover_files(directory, directory / "sender" / name) == result, "missing sender backup")
+    check(recover_files(directory, directory / "receiver" / name) == result, "missing receiver backup")
+    check(recover_files(directory) == dict(result, verified_journal=None), "snapshot needs the journal")
+    # Isolate the negative probes from both exported copies.
+    with tempfile.TemporaryDirectory() as tmp:
+        trial = Path(tmp)
+        compact = json.loads((directory / "snapshot.json").read_text())
+        anchor = json.loads((directory / "observation.json").read_text())
+        journal = json.loads((directory / "receiver" / name).read_text())
+        journal[0]["signatures"][0] = journal[0]["signatures"][1]
+        invalid = trial / name
+        invalid.write_text(json.dumps(journal))
+        recover_files(directory, invalid, refuse=True)
+        (trial / "observation.json").write_text(json.dumps(anchor))
+        for patch in (dict(version=2), dict(events=compact["events"][:-1]),
+                      dict(state_outpoint=hx(bytes(36))), dict(witness="0x01"),
+                      dict(birth=dict(compact["birth"], look=compact["birth"]["look"] + 1))):
+            (trial / "snapshot.json").write_text(json.dumps({**compact, **patch}))
+            recover_files(trial, refuse=True)
+        (trial / "snapshot.json").write_text(json.dumps(compact))
+        checkpoint = bytearray(raw(anchor["checkpoint"]))
+        checkpoint[-1] ^= 1
+        (trial / "observation.json").write_text(json.dumps(dict(anchor, checkpoint=hx(checkpoint))))
+        recover_files(trial, refuse=True)
+
+
 class Rejected(Exception):
     pass
 
@@ -401,6 +474,10 @@ class Chain(Network):
         check(seq == 2 and revision == 3 and stamina == latest["progress"]["remaining"] and
               raw_state[2] == 0 and raw_state[64:] == raw(close["commitment"]),
               "settled progression mismatch")
+        compact = snapshot(prepared["birth"], config, current, history)
+        anchor = observation(self.genesis, self.cell(out[1]), self.cell(out[2]))
+        recovered = archive(self.root / "offer" / kind, anchor, compact, history, prepared["identity"])
+        check(recovered["sequence"] == seq, "unexpected recovery sequence before sale")
         sale = None
         if cooperative:
             # One atomic wallet transaction. The new owner supplies fresh test CKB,
@@ -516,7 +593,28 @@ class Chain(Network):
             check(self.cell(live[0]) == output(407 * CKB, owner, spore, native)
                   and self.cell(live[1]) == output(350 * CKB, owner, rna, history(live[1])[1]),
                   "wrong live owner")
-            reviewed.append(dict(verified, kind=asset["kind"], current=live, current_lock=script_hash(owner)))
+            compact = snapshot(asset["birth"], state[1], authority, asset["updates"])
+            anchor = observation(report["genesis"], self.cell(live[0]), self.cell(live[1]))
+            saved = archive(Path(os.environ["PAIR_REPORT"]).with_suffix("") / asset["kind"],
+                            anchor, compact, asset["updates"], asset["identity"])
+            check(saved["sequence"] == (3 if sale else 2), "wrong recovery checkpoint")
+            locked = [capacity(history(p)[0]) for p in funded]
+            retained = sum(capacity(history(p)[0]) for p in live)
+            refund = capacity(close["outputs"][0])
+            check(locked[0] == refund and sum(locked[1:]) == retained, "capacity not returned")
+            fees = {}
+            for row in report["transactions"]:
+                if not row["step"].startswith(asset["kind"] + "_"):
+                    continue
+                tx = txs[row["tx"]]
+                paid = (sum(capacity(history(i["previous_output"])[0]) for i in tx["inputs"])
+                        - sum(map(capacity, tx["outputs"])))
+                check(paid == row["fee"], "canonical fee mismatch")
+                fees[row["step"]] = paid
+            costs = dict(unit="shannons", spore=locked[1], rna=locked[2], state_refund=refund,
+                         in_custody=sum(locked), after_exit=retained, fees=fees, fee_total=sum(fees.values()))
+            reviewed.append(dict(verified, kind=asset["kind"], current=live, current_lock=script_hash(owner),
+                                 recovery=saved, capacity=costs))
         return reviewed
 
 
@@ -552,8 +650,12 @@ def main():
                 restored["registry"] = result
                 restored["schema"] = "wildbound.spore.registry.v1"
             check(n.rpc("get_tip_header")["hash"] == restored["tip"], "unexpected resubmission")
-            Path(os.environ["PAIR_REPORT"]).write_text(json.dumps(restored, indent=2) + "\n")
-            print("replayed both asset histories after CKB restart")
+        # The node is stopped. Restore without any login, node or server request.
+        report = Path(os.environ["PAIR_REPORT"])
+        for review in restored["after_restart"]:
+            verify_archive(report.with_suffix("") / review["kind"], review["recovery"])
+        report.write_text(json.dumps(restored, indent=2) + "\n")
+        print("verified both histories and compact snapshots after node shutdown")
 
 
 if __name__ == "__main__":

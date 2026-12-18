@@ -34,7 +34,13 @@ export CARGO_TARGET_DIR="$base/$PAIR_REV"
 example=crates/morph-core/examples/replay
 mkdir -p "$example"
 cp "$game/wildbound/spore/replay.rs" "$example/main.rs"
-cp "$game"/wildbound/spore/{channel,devnet}.rs "$example/"
+cp "$game"/wildbound/spore/{channel,devnet,recovery}.rs "$example/"
+if [[ ${1:-} == --recover ]]; then
+    cargo build --offline --locked -q -p morph-core --example replay
+    cd "$game"
+    "$CARGO_TARGET_DIR/debug/examples/replay" "$@"
+    exit
+fi
 cargo test --locked -q -p morph-core --example replay
 cargo run --locked -q -p morph-core --example replay > "$work/evidence.json"
 "$CARGO_TARGET_DIR/debug/examples/replay" "$work/evidence.json"
@@ -52,6 +58,10 @@ if [[ ${1:-} == --devnet ]]; then
     if [[ -n ${WILDBOUND_PAIR_SCHEMA:-} ]]; then name=registry; fi
     export PAIR_REPORT="$work/$name.json"
     python3 -B "$game/wildbound/spore/chain.py"
+    mkdir -p "$output/recovery"
+    archive=$(mktemp -d "$output/recovery/$name.XXXXXXXX")
+    mv "$work/$name"/* "$archive/"
+    echo "$archive"
     mv "$PAIR_REPORT" "$output/$name.json"
     echo "$output/$name.json"
 fi

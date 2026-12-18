@@ -2,6 +2,7 @@
 //! process for deterministic test-wallet signatures and evidence review.
 mod channel;
 mod devnet;
+mod recovery;
 use channel::*;
 use ckb_types::{packed::Script, prelude::*};
 use k256::ecdsa::{SigningKey, VerifyingKey};
@@ -239,6 +240,9 @@ fn verify(saved: &Value) -> Result<()> {
 
 fn main() -> Result<()> {
     if let Some(path) = std::env::args_os().nth(1) {
+        if path == "--recover" {
+            return recovery::command();
+        }
         if path == "--chain" {
             return devnet::command();
         }

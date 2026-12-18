@@ -233,6 +233,22 @@ impl Room {
         Ok(())
     }
 
+    /// Recompute the application commitment from the small action list. The
+    /// caller must check the final signed state and settled RNA before use.
+    pub fn rebuild(&self, events: &[Event]) -> Result<(Progress, Vec<u8>)> {
+        if events.is_empty() || events.len() > 32 {
+            return Err("invalid snapshot length");
+        }
+        let mut r = self.begin()?;
+        for &event in events {
+            self.step(&mut r, event)?;
+        }
+        let mut body = (r.sequence + 1).to_le_bytes().to_vec();
+        body.extend_from_slice(&r.head);
+        body.extend_from_slice(&r.candidate);
+        Ok((r.progress, body))
+    }
+
     pub fn rehearse(&self, events: &[Event], keys: &[SigningKey; 2]) -> Result<Vec<Signed>> {
         let mut r = self.begin()?;
         let mut records = vec![];
