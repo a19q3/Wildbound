@@ -12,13 +12,25 @@ const socket=process.env.WILDBOUND_SIGNIN_SOCKET
 if(socket)check(isAbsolute(socket))
 const pool=new pg.Pool({max:12,statement_timeout:5000,connectionTimeoutMillis:4000})
 const api=service(pool,issuer,network)
+const approvals=process.env.WILDBOUND_SPORE_APPROVALS==='1'
 const file=name=>readFile(new URL(name,import.meta.url))
 const page=(await file('signin.html')).toString().replaceAll('JOYID_APP',networks[network].app)
 const script=await file('dist/signin.js')
 const style=await file('signin.css')
 const home=(await file('index.html')).toString().replaceAll('JOYID_NETWORK',network)
 await pool.query(await file('schema.sql').then(s=>s.toString()))
+let approvalPage,approvalScript
+if(approvals){
+  check(network==='testnet')
+  const {consent}=await import('./spore/consent.js')
+  await pool.query((await file('spore/consent.sql')).toString())
+  approvalPage=(await file('spore/approve.html')).toString().replaceAll('JOYID_APP',networks.testnet.app)
+  approvalScript=await file('dist/approve.js')
+  Object.assign(api,consent(pool,issuer))
+}
 setInterval(()=>{
+  if(approvals)pool.query('DELETE FROM wb_pair_consent WHERE expires<=clock_timestamp() AND consumed_by IS NULL')
+    .catch(()=>console.error('Expired approval cleanup failed'))
   discardExpired(pool).catch(()=>console.error('Expired sign-in cleanup failed'))
 },15*60*1000).unref()
 
@@ -43,6 +55,8 @@ async function handle(req,res) {
           return send(503,'application/json','{"ready":false}')
         }
       }
+      if(approvals && req.url==='/approve')return send(200,'text/html; charset=utf-8',approvalPage)
+      if(approvals && req.url==='/approve.js')return send(200,'text/javascript',approvalScript)
       if(req.url==='/signin.js')return send(200,'text/javascript',script)
       if(req.url==='/signin.css')return send(200,'text/css',style)
       if(/^\/signin\?request=[\w-]{43}$/.test(req.url))return send(200,'text/html; charset=utf-8',page)

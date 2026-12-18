@@ -21,7 +21,7 @@ try {
   await pool.query('CREATE SCHEMA '+schema)
   execFileSync(PAIR_SERVER,['--ignored','--exact','orun::crossing::home::stable::spore::registry_round_trip',
     '--nocapture'],{stdio:'inherit',env:{...env,WILDBOUND_PAIR_PHASE:'hatch'}})
-  await pool.query(readFileSync(new URL('schema.sql',import.meta.url),'utf8'))
+  for(const file of ['schema.sql','consent.sql'])await pool.query(readFileSync(new URL(file,import.meta.url),'utf8'))
   execFileSync('./wildbound/spore/run',['--devnet'],{stdio:'inherit',env})
 } finally {
   try {await pool.query('DROP SCHEMA IF EXISTS '+schema+' CASCADE')}

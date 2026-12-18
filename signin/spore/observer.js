@@ -5,7 +5,9 @@ import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import pg from 'pg'
-import { hash, secret } from '../identity.js'
+import { consent } from './consent.js'
+import { device, makeAccount } from '../device-fixture.js'
+import { hash, lockIdentity, secret } from '../identity.js'
 import { service } from '../service.js'
 import { registry } from './registry.js'
 import { identity, steps } from './pair.js'
@@ -15,7 +17,12 @@ assert.match(database,/^wildbound_test_[a-z0-9_]+$/)
 assert.match(schema,/^pair_[a-f0-9]{32}$/)
 const pool=new pg.Pool({database,options:'-c search_path='+schema})
 const issuer='https://pair.invalid'
-const game=service(pool,issuer,'testnet')
+const keys=[device(),device()]
+const addresses=[]
+const membership=async(network,address,key)=>network==='testnet' &&
+  keys[addresses.indexOf(address)]?.pubkey===key
+const game=service(pool,issuer,'testnet',membership)
+const wallet=consent(pool,issuer,membership)
 const ledger=registry(pool,issuer)
 const read=async(sql,args=[])=>{
   const r=await pool.query(sql,args)
@@ -32,10 +39,24 @@ async function run({op,network,step,tx,body,receipt,funding}) {
   const {asleep}=await read("SELECT count(*)::int AS asleep FROM wb_home WHERE phase='idle' AND instance IS NULL")
   assert.equal(asleep,2)
   const players=[lineage.owner,administrator]
-  const sessions=[secret(),secret()]
-  for(const [i,bearer] of sessions.entries()){
-    await pool.query(`INSERT INTO wb_session(digest,player,issuer,audience,expires)
-      VALUES($1,$2,$3,'wildbound.desktop',now()+interval '1 minute')`,[hash(bearer),players[i],issuer])
+  // These two generated identities replace the native test UUID placeholders
+  // once, inside this random schema. Use the ordinary PKCE flow thereafter.
+  const sessions=[]
+  const loginProofs=[]
+  for(const [i,player] of players.entries()){
+    const address=makeAccount(hash('wildbound.dev.account:'+player).subarray(0,20))
+    addresses.push(address)
+    await pool.query(`UPDATE wb_player SET account_lock=$2 WHERE id=$1 AND account_lock=uuid_send(id)`,
+      [player,lockIdentity(address,'testnet')])
+    const verifier=secret(),callback='http://127.0.0.1:47253/joyid/callback'
+    const {request}=await game.start({state:secret(),callback,pkce:hash(verifier).toString('base64url')})
+    const {challenge}=await game.challenge({address,request})
+    const proof=keys[i].proof(challenge)
+    loginProofs.push(proof)
+    const {code}=await game.verify({request,proof})
+    const result=await game.exchange({code,verifier,callback})
+    assert.equal(result.player,player)
+    sessions.push(result.session)
   }
   const item=async i=>(await game.stable({},sessions[i])).companions.find(a=>a.asset===asset)
   const request=expected=>({asset,expected,destination,ticket:randomUUID()})
@@ -73,12 +94,42 @@ async function run({op,network,step,tx,body,receipt,funding}) {
     const sign=participant=>JSON.parse(execFileSync(process.env.REPLAY,['--chain'],
       {input:JSON.stringify({op:'approve',message,participant}),encoding:'utf8'}))
     const signatures=seq===0?[sign(0)]:[sign(0),sign(1)]
-    await assert.rejects(ledger.prepare(asset,step,{...body,witnesses:[]},funding,sessions,signatures))
-    await assert.rejects(ledger.prepare(asset,step,body,funding,sessions,[sign(1),...signatures.slice(1)]))
-    await assert.rejects(ledger.prepare(asset,step,body,funding,sessions.toReversed(),signatures))
-    assert.equal(await ledger.prepare(asset,step,body,funding,sessions,signatures),tx)
-    await assert.rejects(ledger.cancel(asset,sessions[0]))
     await assert.rejects(ledger.prepare(asset,step,body,funding,sessions,signatures))
+    const approvals=[]
+    for(const i of signatures.keys()){
+      const {request,url}=await ledger.request(asset,step,body,funding,sessions[i])
+      assert.equal(new URL(url).hash,'#'+request)
+      const address=addresses[i]
+      await assert.rejects(wallet.review({request,address:addresses[1-i]}))
+      const {challenge}=await wallet.review({request,address})
+      assert(challenge.includes(asset) && challenge.includes(tx))
+      assert(challenge.includes('Fee 0.01 test CKB'))
+      if(seq===3)assert(challenge.includes('Seller receives 1000 test CKB'))
+      await assert.rejects(wallet.approve({address,request,proof:loginProofs[i]}))
+      await assert.rejects(wallet.approve({address,request,proof:keys[1-i].proof(challenge)}))
+      const response={address,request,proof:keys[i].proof(challenge)}
+      const race=await Promise.allSettled([wallet.approve(response),wallet.approve(response)])
+      assert.equal(race.filter(r=>r.status==='fulfilled').length,1)
+      await assert.rejects(wallet.approve(response))
+      approvals.push(request)
+    }
+    if(seq===0){
+      const {request}=await ledger.request(asset,step,body,funding,sessions[0])
+      const address=addresses[0]
+      const {challenge}=await wallet.review({request,address})
+      await pool.query('UPDATE wb_pair_consent SET expires=now() WHERE request=$1',[hash(request)])
+      await assert.rejects(wallet.approve({request,address,proof:keys[0].proof(challenge)}))
+    }
+    if(seq===3){
+      await assert.rejects(ledger.prepare(asset,step,body,funding,sessions,signatures,approvals.toReversed()))
+      await assert.rejects(ledger.prepare(asset,step,body,funding,sessions,signatures,[approvals[0],secret()]))
+    }
+    await assert.rejects(ledger.prepare(asset,step,{...body,witnesses:[]},funding,sessions,signatures,approvals))
+    await assert.rejects(ledger.prepare(asset,step,body,funding,sessions,[sign(1),...signatures.slice(1)],approvals))
+    await assert.rejects(ledger.prepare(asset,step,body,funding,sessions.toReversed(),signatures,approvals))
+    assert.equal(await ledger.prepare(asset,step,body,funding,sessions,signatures,approvals),tx)
+    await assert.rejects(ledger.cancel(asset,sessions[0]))
+    await assert.rejects(ledger.prepare(asset,step,body,funding,sessions,signatures,approvals))
     const a=await snapshot()
     assert(a.reservation)
     await assert.rejects(game.move(request(a.generation),sessions[players.indexOf(a.principal)]))
@@ -157,7 +208,11 @@ async function run({op,network,step,tx,body,receipt,funding}) {
     AND actor=$2 AND resource='orun.001.pour' AND revision>
     (SELECT max(arrival) FROM wb_transfer WHERE asset=$3 AND destination=$1)`,[home,players[1],asset])
   assert.equal(count,1)
+  const {approvals}=await read(`SELECT count(*)::int AS approvals FROM wb_pair_consent c
+    JOIN wb_pair_step s ON s.txid=c.consumed_by AND c.asset=s.asset WHERE c.asset=$1`,[asset])
+  assert.equal(approvals,7)
   return {identity:identity(b.birth),same_birth:true,homes,asleep_at_sale:asleep,
+    joyid:{approvals,credentials:'generated',membership:'fixture'},
     taught:a.state.Young.taught,distinct_caretakers:visits,night_deliveries:deliveries,watered,
     old_assignment:'revoked',
     generation:a.generation,purpose:a.purpose,receipts:rows,orphaned:(await read('SELECT count(*)::int AS n FROM wb_pair_orphan')).n}

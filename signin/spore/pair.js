@@ -8,7 +8,7 @@ import { check } from '../identity.js'
 export const steps=['mint','enter','retire','purchase']
 export const bytes=x=>Buffer.from(x.slice(2),'hex')
 const digest=b=>'0x'+blake2b(32,null,null,PERSONAL).update(b).digest('hex')
-const lock=pub=>scriptToHash({codeHash:systemScripts.SECP256K1_BLAKE160.codeHash,
+export const lock=pub=>scriptToHash({codeHash:systemScripts.SECP256K1_BLAKE160.codeHash,
   hashType:'type',args:'0x'+blake160(pub,'hex')})
 const script=s=>scriptToHash({codeHash:s.code_hash,hashType:s.hash_type,args:s.args})
 const capacity=o=>BigInt(o.capacity)

@@ -6,7 +6,7 @@
     "node": ">=22"
   },
   "scripts": {
-    "build": "esbuild browser.js --bundle --platform=browser --target=es2022 --outfile=dist/signin.js",
+    "build": "esbuild browser.js --bundle --platform=browser --target=es2022 --outfile=dist/signin.js && esbuild spore/approve.js --bundle --platform=browser --target=es2022 --outfile=dist/approve.js",
     "start": "node server.js",
     "test": "node --test"
   },

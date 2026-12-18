@@ -1,28 +1,14 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { generateKeyPairSync, randomBytes, randomUUID, sign } from 'node:crypto'
+import { randomBytes, randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import pg from 'pg'
-import { getJoyIDLockScript } from '@joyid/ckb'
-import { scriptToAddress } from '@nervosnetwork/ckb-sdk-utils'
+import { device, makeAccount } from './device-fixture.js'
 import { secret, hash, nameKey, lockIdentity, checkProof } from './identity.js'
 import { discardExpired, service } from './service.js'
 
 const issuer='https://signin.example.test'
 const callback='http://127.0.0.1:49363/joyid/callback'
-const makeAccount=()=>scriptToAddress({...getJoyIDLockScript(false),args:'0x0001'+randomBytes(20).toString('hex')},false)
-function device(){
-  const {publicKey,privateKey}=generateKeyPairSync('ec',{namedCurve:'prime256v1'})
-  const pubkey=publicKey.export({format:'der',type:'spki'}).subarray(-64).toString('hex')
-  return {pubkey,proof(challenge){
-    const auth=Buffer.concat([hash('joyid.dev'),Buffer.from([5,0,0,0,1])])
-    const client=Buffer.from(JSON.stringify({type:'webauthn.get',origin:'https://testnet.joyid.dev',
-      challenge:Buffer.from(challenge).toString('base64url')}))
-    return {challenge,alg:-7,keyType:'main_key',pubkey,message:Buffer.concat([auth,client]).toString('base64url'),
-      signature:sign('sha256',Buffer.concat([auth,hash(client)]),privateKey).toString('base64url')}
-  }}
-}
-
 test('names reserve generated labels and fold Unicode independently of display spelling',()=>{
   assert.equal(nameKey('Straße'),nameKey('ＳＴＲＡＳＳＥ'))
   for(const name of ['Keeper-001','ＡＤＭＩＮ','a\u200Db','ab\u200B','xy','a b','k\u00ADw','\u3164xx']) {

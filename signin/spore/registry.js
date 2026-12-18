@@ -6,7 +6,8 @@ import { check, hash } from '../identity.js'
 import { atomic, playerSession } from '../service.js'
 import { lock, role } from '../home.js'
 import { move } from '../stable.js'
-import { approval, bytes, fee, identity, inspect, steps, transactionId } from './pair.js'
+import { consume, solicit } from './consent.js'
+import { approval, bytes, fee, identity, inspect, lock as walletLock, steps, transactionId } from './pair.js'
 
 async function one(db,sql,args) {
   const {rows}=await db.query(sql,args)
@@ -80,25 +81,35 @@ export function registry(pool,issuer) {
     const pair=inspect(p,seq,body,prev)
     check(seq===0?p.spore===null:p.spore.equals(bytes(pair.spore)))
     const txid=transactionId(body)
-    const terms='wildbound.dev.spore.v1\n'+canonical({
+    const details={
       asset,op,txid,nonce:p.nonce,genesis:p.genesis,policy:p.contracts.policy,
       generation:p.generation,revision:p.revision,players:p.players,wallets:p.wallets,
       predecessor:prev?.txid??null,identity:identity(p.birth),...pair,
       capacity:'75700000000',carrier:seq===1 || seq===2?'80000000000':'0',
       witnesses:hash(canonical(body.witnesses)).toString('hex'),
       fee:fee(p,seq,body,funding,prev),currency:'CKB-shannons',
-      price:seq===3?'100000000000':'0',payout:seq===3?p.wallets[0]:null,
-    })
-    return {p,terms,txid,seq}
+      price:seq===3?'100000000000':'0',payout:seq===3?walletLock(p.wallets[0]):null,
+    }
+    const terms='wildbound.dev.spore.v1\n'+canonical(details)
+    return {p,terms,txid,seq,details}
   }
 
-  async function prepare(asset,op,body,funding,bearers,signatures) {
+  async function request(asset,op,body,funding,bearer) {
+    return atomic(pool,async db=>{
+      const q=await proposal(db,asset,op,body,funding)
+      const index=q.p.players.indexOf(await session(db,bearer))
+      return solicit(db,issuer,bearer,q,index)
+    })
+  }
+
+  async function prepare(asset,op,body,funding,bearers,signatures,consents=[]) {
     return atomic(pool,async db=>{
       const {p,terms,txid,seq}=await proposal(db,asset,op,body,funding)
-      check(signatures.length===(seq===0?1:2))
+      check(signatures.length===(seq===0?1:2) && signatures.length===consents.length)
       for(const [i,s] of signatures.entries()){
         check(p.players[i]===await session(db,bearers[i]))
         approval(p.wallets[i],terms,s)
+        await consume(db,issuer,bearers[i],p.players[i],consents[i],terms,txid)
       }
       await db.query(`INSERT INTO wb_pair_step(asset,seq,txid,body,terms,signatures)
         VALUES($1,$2,$3,$4,$5,$6)`,[asset,seq,txid,body,terms,JSON.stringify(signatures)])
@@ -161,6 +172,6 @@ export function registry(pool,issuer) {
     })
   }
 
-  return {reserve,cancel,prepare,confirm,orphan,dispatch,
+  return {reserve,cancel,request,prepare,confirm,orphan,dispatch,
     quote:(...args)=>atomic(pool,async db=>(await proposal(db,...args)).terms)}
 }
