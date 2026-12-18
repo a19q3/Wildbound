@@ -102,6 +102,9 @@ pub(super) fn price(
         if !local.get(&e.pos).is_some_and(|t| c.valid(*t)) {
             return Err("invalid workshop cycle".into());
         }
+        if c.order.is_some() {
+            return Ok((Outcome::OrderActive, Bill::default()));
+        }
         if e.tile != Tile::Cut && c.blocked {
             return Ok((Outcome::NeedVent, Bill::default()));
         }
@@ -184,7 +187,6 @@ pub(super) fn record(
     survey: &crate::orun::works::BenchSurvey,
     outcome: Outcome,
 ) -> Result<()> {
-    let p = edit.pos;
     let recipe = match outcome {
         Outcome::MadeGutters => Some("gutter.v1"),
         Outcome::PressedClay => Some("clay.v1"),
@@ -196,6 +198,19 @@ pub(super) fn record(
         Outcome::Firing | Outcome::Fired => Some(Fire::Ceramic.recipe()),
         _ => edit.tile.recipe().map(|(id, _)| id),
     };
+    insert(tx, id, edit, revision, delta, recipe)?;
+    update_orders(tx, id, edit, revision, now, survey, outcome)
+}
+
+pub(super) fn insert(
+    tx: &mut Transaction<'_>,
+    id: &str,
+    edit: Edit,
+    revision: i64,
+    delta: Bill,
+    recipe: Option<&str>,
+) -> Result<()> {
+    let p = edit.pos;
     let bill = serde_json::to_string(&delta.lines().collect::<std::collections::BTreeMap<_, _>>())?;
     tx.execute(
         "INSERT INTO \
@@ -217,7 +232,7 @@ pub(super) fn record(
             &recipe,
         ],
     )?;
-    update_orders(tx, id, edit, revision, now, survey, outcome)
+    Ok(())
 }
 
 type Site = std::collections::HashMap<Vec3<i32>, Tile>;
@@ -240,7 +255,7 @@ fn nearby(tx: &mut Transaction<'_>, id: &str, p: Vec3<i32>, radius: i32) -> Resu
     Ok(local)
 }
 
-fn read_order(row: &postgres::Row) -> Result<(Vec3<i32>, Cycle)> {
+pub(super) fn read_order(row: &postgres::Row) -> Result<(Vec3<i32>, Cycle)> {
     let fire = match row.get::<_, &str>(6) {
         "charcoal.v1" => Some(Fire::Coal),
         "sleeves.v1" => Some(Fire::Ceramic),
@@ -255,17 +270,22 @@ fn read_order(row: &postgres::Row) -> Result<(Vec3<i32>, Cycle)> {
         sheltered: row.get(5),
         fire,
         blocked: row.get(7),
+        order: row
+            .get::<_, Option<&str>>(8)
+            .map(serde_json::from_str)
+            .transpose()?,
     }))
 }
 
-fn orders(
+pub(super) fn orders(
     tx: &mut Transaction<'_>,
     id: &str,
     p: Vec3<i32>,
     radius: i32,
 ) -> Result<Vec<(Vec3<i32>, Cycle)>> {
     tx.query(
-        "SELECT x,y,z,at_ms,units,sheltered,recipe,blocked FROM orun_cycle WHERE campaign=$1
+        "SELECT x,y,z,at_ms,units,sheltered,recipe,blocked,production FROM orun_cycle WHERE \
+         campaign=$1
            AND x BETWEEN $2::integer-$5::integer AND $2::integer+$5
            AND y BETWEEN $3::integer-$5 AND $3::integer+$5
            AND z BETWEEN $4::integer-$5 AND $4::integer+$5",
@@ -283,14 +303,15 @@ impl Ledger {
     ) -> Result<Vec<(Vec3<i32>, Cycle, i64)>> {
         self.db
             .query(
-                "SELECT x,y,z,at_ms,units,sheltered,recipe,blocked,revision FROM orun_cycle
+                "SELECT x,y,z,at_ms,units,sheltered,recipe,blocked,production,revision FROM \
+                 orun_cycle
              WHERE campaign=$1 AND ($2::bigint IS NULL OR revision=$2)",
                 &[&self.id, &revision],
             )?
             .iter()
             .map(|row| {
                 let (p, c) = read_order(row)?;
-                Ok((p, c, row.get(8)))
+                Ok((p, c, row.get(9)))
             })
             .collect()
     }
@@ -344,13 +365,17 @@ fn update_orders(
         let t = *local.get(&q).ok_or("missing work surface")?;
         let c = if p == q {
             old
-        } else if old.burning() && p.xy() == q.xy() && (1..=2).contains(&(p.z - q.z)) {
+        } else if t == Tile::Kiln
+            && (old.burning() || old.order.is_some())
+            && p.xy() == q.xy()
+            && (1..=2).contains(&(p.z - q.z))
+        {
             let blocked = (1..=2).any(|dz| {
                 local
                     .get(&(q + Vec3::unit_z() * dz))
                     .is_some_and(|&v| v != Tile::Cut)
             });
-            if blocked == old.blocked || old.left_ms(now) == 0 {
+            if blocked == old.blocked || (old.order.is_none() && old.left_ms(now) == 0) {
                 continue;
             }
             old.vent(now, blocked)
@@ -362,33 +387,47 @@ fn update_orders(
         } else {
             continue;
         };
-        if !c.valid(t) {
-            return Err("invalid clock for workshop station".into());
-        }
-        let recipe = match c.fire {
-            Some(f) => f.recipe(),
-            None => t.recipe().ok_or("invalid production site")?.0,
-        };
-        tx.execute(
-            "INSERT INTO orun_cycle(campaign,x,y,z,revision,recipe,at_ms,units,sheltered,blocked)
-             VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+        store_cycle(tx, id, q, t, revision, c)?;
+    }
+    Ok(())
+}
+
+pub(super) fn store_cycle(
+    tx: &mut Transaction<'_>,
+    id: &str,
+    q: Vec3<i32>,
+    t: Tile,
+    revision: i64,
+    c: Cycle,
+) -> Result<()> {
+    if !c.valid(t) {
+        return Err("invalid clock for workshop station".into());
+    }
+    let recipe = match c.fire {
+        Some(f) => f.recipe(),
+        None => t.recipe().ok_or("invalid production site")?.0,
+    };
+    tx.execute(
+        "INSERT INTO \
+         orun_cycle(campaign,x,y,z,revision,recipe,at_ms,units,sheltered,blocked,production)
+             VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
              ON CONFLICT(campaign,x,y,z) DO UPDATE SET
              \
-             revision=excluded.revision,at_ms=excluded.at_ms,units=excluded.units,\
-             sheltered=excluded.sheltered,blocked=excluded.blocked,recipe=excluded.recipe",
-            &[
-                &id,
-                &q.x,
-                &q.y,
-                &q.z,
-                &revision,
-                &recipe,
-                &c.at,
-                &c.units,
-                &c.sheltered,
-                &c.blocked,
-            ],
-        )?;
-    }
+         revision=excluded.revision,at_ms=excluded.at_ms,units=excluded.units,sheltered=excluded.\
+         sheltered,blocked=excluded.blocked,recipe=excluded.recipe,production=excluded.production",
+        &[
+            &id,
+            &q.x,
+            &q.y,
+            &q.z,
+            &revision,
+            &recipe,
+            &c.at,
+            &c.units,
+            &c.sheltered,
+            &c.blocked,
+            &c.order.map(|o| serde_json::to_string(&o)).transpose()?,
+        ],
+    )?;
     Ok(())
 }

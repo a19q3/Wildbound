@@ -563,6 +563,45 @@ impl Client {
         Some((c.left_ms(self.orun_pulse()?.ms), c))
     }
 
+    // An order can remain unfunded. Interaction only requires access to the
+    // actual station. The ordinary hand tool still requires a payable bill.
+    pub fn order_station(&mut self, edit: orun::work::Edit) -> bool {
+        use orun::work::orders::{Action, Mode, Product, Request};
+        let Some(room) = self.orun else { return false };
+        let Some(product) = self.orun_sync.tile(edit.pos)
+            .and_then(|t| Product::select(edit.tile, t)) else { return false };
+        let cycle = self.orun_sync.patch(edit.pos).and_then(|p| p.cycle(edit.pos));
+        if !self.orun_is_host || !matches!(self.orun_feedback(), None | Some(Feedback::Result(_)))
+            || room.tank.is_some_and(|t| t.plan.holds(edit.pos))
+            || room.yard.is_some_and(|y| y.held(edit.pos))
+        { return true; }
+        let (product, action) = if let Some(order) = cycle.and_then(|c| c.order) {
+            if order.mode == Mode::Finish { return true; }
+            (order.product, Action::Stop)
+        } else if cycle.is_some_and(|c| !c.warm()) {
+            return true;
+        } else if self.current::<CharacterState>().is_some_and(|s| s.is_stealthy()) {
+            (product, Action::KeepFour)
+        } else {
+            (product, Action::MakeTwo)
+        };
+        let req = Request {pos:edit.pos, product, action};
+        if let Some(feet) = self.position()
+            && req.check(&self.state().terrain(), feet, cycle,
+                |p| self.orun_sync.tile(p), |p| self.orun_sync.protected(p)).is_ok()
+        {
+            self.stage_intent(Intent::Production(req), room.revision);
+        }
+        true
+    }
+
+    fn rack(&self, edit: orun::work::Edit) -> Option<orun::work::orders::Request> {
+        use orun::work::orders::{Action, Product, Request};
+        Product::select(edit.tile, self.orun_sync.tile(edit.pos)?)?;
+        let product = self.orun_sync.patch(edit.pos)?.cycle(edit.pos)?.order?.product;
+        Some(Request {pos:edit.pos, product, action:Action::Collect})
+    }
+
     pub fn work_preview(&self, edit: orun::work::Edit) -> Result<(), Outcome> {
         let room = self.orun.ok_or(Outcome::Unavailable)?;
         use orun::work::Tile;
@@ -588,6 +627,14 @@ impl Client {
             return Err(Outcome::Busy);
         }
         let cycle = self.orun_sync.patch(edit.pos).and_then(|p| p.cycle(edit.pos));
+        if let Some(req) = self.rack(edit) {
+            if !self.orun_is_host { return Err(Outcome::HostOnly); }
+            req.check(&self.state().terrain(), self.position().ok_or(Outcome::Unavailable)?,
+                cycle, |p| self.orun_sync.tile(p), |p| self.orun_sync.protected(p))?;
+            return if cycle.and_then(|c| c.order).is_some_and(|o| o.ready > 0) {
+                Ok(())
+            } else { Err(Outcome::OrderActive) };
+        }
         if edit.tile.processes(site) && let Some((ms, c)) = self.work_cycle(edit) {
             if c.blocked { return Err(Outcome::NeedVent); }
             if !c.warm() && ms > 0 { return Err(Outcome::Working); }
@@ -608,7 +655,8 @@ impl Client {
 
     pub fn do_work(&mut self, edit: orun::work::Edit) {
         if let Some(room) = self.orun && self.work_preview(edit).is_ok() {
-            self.stage_intent(Intent::Work(edit), room.revision);
+            let action = self.rack(edit).map_or(Intent::Work(edit), Intent::Production);
+            self.stage_intent(action, room.revision);
         }
     }
 

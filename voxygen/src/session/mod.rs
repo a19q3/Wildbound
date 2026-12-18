@@ -877,7 +877,10 @@ impl PlayState for SessionState {
                                     },
                                     GameInput::Interact => {
                                         let mut client = self.client.borrow_mut();
-                                        if let Some(order) = client.crew_control(tile, chalk_edit(tile)).1 {
+                                        let edit = chalk_edit(tile);
+                                        if !edit.is_some_and(|e| client.order_station(e))
+                                            && let Some(order) = client.crew_control(tile, edit).1
+                                        {
                                             client.order_crew(order);
                                         }
                                     },

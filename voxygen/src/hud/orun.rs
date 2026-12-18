@@ -50,7 +50,13 @@ fn outcome(result: Outcome, replay: bool) -> &'static str {
             | Outcome::MadeGutters | Outcome::PressedClay | Outcome::Charring
             | Outcome::Firing | Outcome::Charred | Outcome::Fired
             | Outcome::Smelting | Outcome::Smelted | Outcome::BentElbow | Outcome::FittedValve
+            | Outcome::Queued | Outcome::Stocking | Outcome::Stopped | Outcome::Collected
             | Outcome::OpenedValve | Outcome::ClosedValve if replay => "orun-chalk-confirmed",
+        Outcome::Queued => "orun-order-queued",
+        Outcome::Stocking => "orun-order-stocking",
+        Outcome::Stopped => "orun-order-stop",
+        Outcome::Collected => "orun-order-collected",
+        Outcome::OrderActive => "orun-order-active",
         Outcome::Excavated => "orun-chalk-dug",
         Outcome::Packed => "orun-chalk-packed",
         Outcome::Founded => "orun-chalk-founded",
@@ -555,6 +561,7 @@ pub(super) fn work_card(
     fixed_cistern: bool,
     time: Option<(i64, common::orun::work::Cycle)>,
     site: Option<common::orun::work::Tile>,
+    free: Option<common::orun::work::Bill>,
     crew_hint: &'static str,
     feedback: Option<Feedback>, key: impl Fn(super::GameInput) -> String,
 ) {
@@ -567,8 +574,24 @@ pub(super) fn work_card(
         Color::Rgba(0.62, 0.21, 0.12, 1.)
     };
     use common::orun::work::Fire;
+    use common::orun::work::orders::{Product, Mode, CAPACITY};
     let processing = tile.processes(site);
+    let station = site.and_then(|s| Product::select(tile, s));
+    let order = station.and_then(|_| time?.1.order);
+    let offer = free.is_some() && station.is_some() && time.is_none_or(|(_,c)| c.warm())
+        && !matches!(preview, Some((_, Err(Outcome::NeedVent | Outcome::Reserved |
+            Outcome::OutOfReach | Outcome::Obstructed | Outcome::Protected))));
+    let tile = match order.map(|o| o.product) {
+        Some(Product::Copper) => Tile::Valve,
+        Some(Product::Sleeves) => Tile::Sleeve,
+        Some(Product::Charcoal) => Tile::Kiln,
+        _ => tile,
+    };
     let tool = i18n.get_msg(match tile {
+        Tile::Bench if order.is_some() => "orun-join-split",
+        Tile::Kiln if order.is_some() => "orun-fire-char",
+        Tile::Sleeve if order.is_some() => "orun-fire-bake",
+        Tile::Valve if order.is_some() => "orun-copper-smelt",
         Tile::Kiln if site == Some(Tile::Press) => "orun-fire-mix",
         Tile::Gutter if processing => "orun-fire-bind",
         Tile::Valve if site == Some(Tile::Bench) => "orun-copper-bend",
@@ -662,7 +685,37 @@ pub(super) fn work_card(
                 p.x, p.y, e.pos.z - common::orun::SEA)
         },
     };
-    let controls = i18n.get_msg_ctx("orun-chalk-keys", &i18n::fluent_args! {
+    let target = if let Some(o) = order
+        && let Some((ms, c)) = time
+        && matches!(preview, Some((_, Ok(()) | Err(Outcome::OrderActive))))
+    {
+        let mode = match o.mode {
+            Mode::Two => "orun-order-two",
+            Mode::Four => "orun-order-four",
+            Mode::Finish => "orun-order-final",
+        };
+        let state = if !o.running && o.mode == Mode::Finish { "orun-order-ready" }
+            else if o.ready == CAPACITY { "orun-order-full" }
+            else if c.blocked { "orun-order-vent" }
+            else if o.running && c.sheltered { "orun-join-dry" }
+            else if o.running { "orun-order-running" }
+            else { match free.and_then(|b| o.product.missing(b)) {
+                Some(Outcome::NeedTimber) => "orun-order-log",
+                Some(Outcome::NeedOre) => "orun-order-ore",
+                Some(Outcome::NeedClay) => "orun-order-clay",
+                Some(Outcome::NeedCoal) => "orun-order-coal",
+                Some(Outcome::NeedCan) => "orun-order-water",
+                _ => "orun-order-next",
+            }};
+        format!("{}   {}/{}   ·   {}", i18n.get_msg(mode), o.ready, CAPACITY,
+            i18n.get_msg_ctx(state, &i18n::fluent_args! { "secs" => (ms + 999) / 1000 }))
+    } else { target };
+    let controls_key = match order {
+        Some(o) if o.ready > 0 && free.is_some() => "orun-order-keys",
+        Some(_) => "orun-order-browse",
+        None => "orun-chalk-keys",
+    };
+    let controls = i18n.get_msg_ctx(controls_key, &i18n::fluent_args! {
         "apply" => key(GameInput::Primary), "cycle" => key(GameInput::Secondary),
         "pick" => key(GameInput::Roll), "close" => key(GameInput::Chalk),
     });
@@ -675,6 +728,11 @@ pub(super) fn work_card(
         "order" => key(GameInput::Interact), "sneak" => key(GameInput::Sneak)
     };
     let hint = i18n.get_msg_ctx(match tile {
+        _ if order.is_some() && free.is_none() => "orun-order-owner",
+        _ if order.is_some_and(|o| o.mode == Mode::Finish) => "orun-order-last",
+        _ if order.is_some_and(|o| !o.running) => "orun-order-cancel",
+        _ if order.is_some() => "orun-order-end",
+        _ if offer => "orun-order-offer",
         Tile::Cut | Tile::Fill | Tile::Footing | Tile::Deck if workshop.is_some() => "orun-mason-public-hint",
         Tile::Valve if site == Some(Tile::Bench) => "orun-copper-both",
         Tile::Valve if matches!(site, Some(Tile::Valve | Tile::ShutValve | Tile::Sleeve)) => "orun-copper-bypass",

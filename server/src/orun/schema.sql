@@ -125,7 +125,7 @@ CREATE TABLE IF NOT EXISTS orun_receipts (
     command_id text NOT NULL,
     digest bytea NOT NULL,
     revision bigint NOT NULL,
-    result text NOT NULL CHECK (result IN ('felled','stale','opened','closed','fitted','salvaged','need_timber','filled','spilled','watered','dug','backfilled','excavated','packed','founded','decked','built','pressed','split_tiles','harvest_logs','harvest_reeds','twisted','sawing','boards_ready','need_boards','need_cord','need_reeds','need_post','need_stair','working','collect_first','made_gutters','pressed_clay','charring','firing','charred','fired','need_gutter','need_sleeve','need_coal','need_clay','need_can','need_vent','open_top','smelting','smelted','bent_elbow','fitted_valve','opened_valve','closed_valve','need_ore','need_blank','need_elbow','need_brick','need_shingle','need_pier','need_span','need_roof_seat','need_base','reclaimed','need_fill','ordered','store_full','tank_built','tank_lifted','tank_filled','tank_watered','tank_drained','tank_packed','sill_cleared','sill_tended')),
+    result text NOT NULL CHECK (result IN ('felled','stale','opened','closed','fitted','salvaged','need_timber','filled','spilled','watered','dug','backfilled','excavated','packed','founded','decked','built','pressed','split_tiles','harvest_logs','harvest_reeds','twisted','sawing','boards_ready','need_boards','need_cord','need_reeds','need_post','need_stair','working','collect_first','made_gutters','pressed_clay','charring','firing','charred','fired','need_gutter','need_sleeve','need_coal','need_clay','need_can','need_vent','open_top','smelting','smelted','bent_elbow','fitted_valve','opened_valve','closed_valve','need_ore','need_blank','need_elbow','queued','stocking','stopped','collected','order_active','need_brick','need_shingle','need_pier','need_span','need_roof_seat','need_base','reclaimed','need_fill','ordered','store_full','tank_built','tank_lifted','tank_filled','tank_watered','tank_drained','tank_packed','sill_cleared','sill_tended')),
     PRIMARY KEY (campaign, actor, command_id)
 );
 
@@ -133,9 +133,9 @@ CREATE TABLE IF NOT EXISTS orun_receipts (
 DO $$ BEGIN
     IF EXISTS (SELECT FROM pg_constraint WHERE conrelid='orun_receipts'::regclass
           AND conname='orun_receipts_result_check'
-          AND position('need_elbow' in pg_get_constraintdef(oid))=0) THEN
+          AND position('order_active' in pg_get_constraintdef(oid))=0) THEN
         ALTER TABLE orun_receipts DROP CONSTRAINT orun_receipts_result_check,
-            ADD CONSTRAINT orun_receipts_result_check CHECK (result IN ('felled','stale','opened','closed','fitted','salvaged','need_timber','filled','spilled','watered','dug','backfilled','excavated','packed','founded','decked','built','pressed','split_tiles','harvest_logs','harvest_reeds','twisted','sawing','boards_ready','need_boards','need_cord','need_reeds','need_post','need_stair','working','collect_first','made_gutters','pressed_clay','charring','firing','charred','fired','need_gutter','need_sleeve','need_coal','need_clay','need_can','need_vent','open_top','smelting','smelted','bent_elbow','fitted_valve','opened_valve','closed_valve','need_ore','need_blank','need_elbow','need_brick','need_shingle','need_pier','need_span','need_roof_seat','need_base','reclaimed','need_fill','ordered','store_full','tank_built','tank_lifted','tank_filled','tank_watered','tank_drained','tank_packed','sill_cleared','sill_tended'));
+            ADD CONSTRAINT orun_receipts_result_check CHECK (result IN ('felled','stale','opened','closed','fitted','salvaged','need_timber','filled','spilled','watered','dug','backfilled','excavated','packed','founded','decked','built','pressed','split_tiles','harvest_logs','harvest_reeds','twisted','sawing','boards_ready','need_boards','need_cord','need_reeds','need_post','need_stair','working','collect_first','made_gutters','pressed_clay','charring','firing','charred','fired','need_gutter','need_sleeve','need_coal','need_clay','need_can','need_vent','open_top','smelting','smelted','bent_elbow','fitted_valve','opened_valve','closed_valve','need_ore','need_blank','need_elbow','queued','stocking','stopped','collected','order_active','need_brick','need_shingle','need_pier','need_span','need_roof_seat','need_base','reclaimed','need_fill','ordered','store_full','tank_built','tank_lifted','tank_filled','tank_watered','tank_drained','tank_packed','sill_cleared','sill_tended'));
     END IF;
 END $$;
 
@@ -239,10 +239,14 @@ CREATE TABLE IF NOT EXISTS orun_cycle (
     FOREIGN KEY (campaign,revision) REFERENCES orun_work ON DELETE CASCADE
 );
 ALTER TABLE orun_cycle ADD COLUMN IF NOT EXISTS blocked boolean NOT NULL DEFAULT false;
+ALTER TABLE orun_cycle ADD COLUMN IF NOT EXISTS production text;
+CREATE INDEX IF NOT EXISTS orun_production ON orun_cycle(campaign,x,y,z)
+    WHERE production IS NOT NULL;
 -- The tile remains in place during processing. Each use has its own
 -- revision and signed material deltas, including the finished batch.
 ALTER TABLE orun_work ADD CONSTRAINT orun_work_bill CHECK (
     jsonb_typeof(bill)='object' AND (bill <> '{}'::jsonb
+        OR (tile IN (15,18) AND recipe IS NOT DISTINCT FROM 'order.v1')
         OR (tile IN (21,22) AND recipe IS NOT DISTINCT FROM 'turn-valve.v1'))
     AND COALESCE((bill->>'fill')::bigint,0)=fill_delta
     AND COALESCE((bill->>'log')::bigint,0)=log_delta

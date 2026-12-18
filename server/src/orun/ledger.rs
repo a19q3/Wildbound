@@ -8,6 +8,7 @@ mod pump;
 mod voyage;
 mod wash;
 mod works;
+mod production;
 mod tank;
 mod crew;
 use super::home;
@@ -37,6 +38,11 @@ const RECEIPTS: &[(&str, Outcome)] = &[
     ("tank_watered", Outcome::TankWatered),
     ("tank_drained", Outcome::TankDrained),
     ("tank_packed", Outcome::TankPacked),
+    ("queued", Outcome::Queued),
+    ("stocking", Outcome::Stocking),
+    ("stopped", Outcome::Stopped),
+    ("collected", Outcome::Collected),
+    ("order_active", Outcome::OrderActive),
     ("ordered", Outcome::Ordered),
     ("store_full", Outcome::StoreFull),
     ("felled", Outcome::Felled),
@@ -465,12 +471,12 @@ impl Ledger {
         tick: i64,
         sent: std::time::Instant,
     ) -> Result<(i64, Phase)> {
-        self.heartbeat_with_feet(host_online, tick, sent, Default::default()).map(|(e, phase, _)| (e, phase))
+        self.heartbeat_with_feet(host_online, tick, sent, Default::default()).map(|(e, phase, ..)| (e, phase))
     }
 
     pub(super) fn heartbeat_with_feet(
         &mut self, host_online: bool, tick: i64, sent: std::time::Instant, feet: orun::step::Feet,
-    ) -> Result<(i64, Phase, bool)> {
+    ) -> Result<(i64, Phase, bool, super::worker::Clocks)> {
         let ms = self.pump_time(sent);
         let colony = self.colony_at(ms)?;
         let mut sill = self.sill_at(ms);
@@ -494,6 +500,7 @@ impl Ledger {
             dew::away::settle(&mut tx, &self.id, dew, &mut sill, host_online)?;
         }
         let mut director = self.director;
+        let mut progress = Vec::new();
         let mut delivered = false;
         if host_online && self.chart.port == common_net::msg::orun::voyage::Port::Orun {
             let mut s = snapshot(&mut tx, &self.id)?;
@@ -509,6 +516,8 @@ impl Ledger {
                     delivered = true;
                 }
             }
+            progress = production::tick(&mut tx, &self.id, &mut s, ms, self.builder.is_some())?;
+            delivered |= !progress.is_empty();
             if let Some(d) = pending.as_ref().unwrap_or(&self.dew).view(s) {
                 watch::observe(&mut director, ms, s, d, wash::view(sill), colony, ecology::supply(self.pump.plate)?);
             }
@@ -582,7 +591,7 @@ impl Ledger {
             self.builder = None;
         }
         self.epoch = row.get(0);
-        Ok((self.epoch, phase, delivered))
+        Ok((self.epoch, phase, delivered, progress))
     }
 
     pub fn close(&mut self, tick: i64) -> Result<()> {
@@ -745,6 +754,12 @@ impl Ledger {
                     .find_map(|&(name, outcome)| (name == result).then_some(outcome))
                     .ok_or("invalid saved receipt")?;
             }
+        } else if let Intent::Production(req) = request.intent {
+            ack.outcome = if actor != owner { Outcome::HostOnly }
+                else if request.expected != current || request.id.is_nil() { Outcome::Stale }
+                else if let Some(reason) = denial { reason }
+                else { production::act(&mut tx, id, &actor, req, &mut ack, now, self.builder.is_some(),
+                    survey.get(&req.pos).copied().unwrap_or(false))? };
         } else if matches!(request.intent, Intent::Tank { .. }) {
             ack.outcome = if actor != owner { Outcome::HostOnly }
                 else if let Some(reason) = denial { reason }
@@ -888,7 +903,7 @@ impl Ledger {
                 let transfer_chunk;
                 let renewed_chunks;
                 let chunks = match request.intent {
-                    Intent::Crew { .. } | Intent::Tank { .. } => unreachable!(),
+                    Intent::Crew { .. } | Intent::Tank { .. } | Intent::Production(_) => unreachable!(),
                     Intent::TendSill { task: orun::sill::Task::Haul, .. } => {
                         let mut next = previous.jug;
                         next.carried -= 1;

@@ -25,7 +25,7 @@ pub(super) const LEASE: Duration = Duration::from_secs(6);
 #[cfg(test)]
 pub(super) type Sample = (u64, u64, usize, u64, u64);
 
-type Clocks = Vec<(vek::Vec3<i32>, common::orun::work::Cycle, i64)>;
+pub(super) type Clocks = Vec<(vek::Vec3<i32>, common::orun::work::Cycle, i64)>;
 type Works = (Vec<(common::orun::work::Edit, i64)>, Clocks);
 type Change = (common::orun::work::Edit, Clocks);
 
@@ -66,6 +66,7 @@ pub(super) enum Completion {
         time: Option<common::resources::TimeOfDay>,
         nursery: Option<(Snapshot, Dew)>,
         works: Option<Works>,
+        progress: Clocks,
         pump: Pulse,
         chart: common_net::msg::orun::voyage::Chart,
     },
@@ -179,7 +180,7 @@ impl Worker {
                 }
                 let staying = connection.is_some() || store.home.as_ref()
                     .is_some_and(|h| present.iter().any(|p| h.residents.contains(p)));
-                let (epoch, phase, delivered) = store.heartbeat_with_feet(
+                let (epoch, phase, delivered, progress) = store.heartbeat_with_feet(
                     staying, tick, sent, if reconnecting { Default::default() } else { feet },
                 )?;
                 if store.reconcile_crew(self.host, &crew, sent)? {
@@ -213,6 +214,7 @@ impl Worker {
                         let latest = store.move_pulse()?.or(nursery);
                         if delivered { Some(store.resumed_garden()?) } else { latest }
                     },
+                    progress,
                     works: if restored.is_some() { Some((store.works()?,store.cycles(None)?)) } else { None },
                     restored,
                     pump: store.pump,
@@ -338,6 +340,9 @@ impl Worker {
                     .execute_surveyed(actor, epoch, command, denial, &survey)?;
                 info!(id=%ack.id,expected=command.expected,revision=ack.revision,result=?ack.outcome,replay=ack.replay,logs=state.logs,jug=?state.jug,"orun committed");
                 let work = match command.intent {
+                    common::orun::Intent::Production(req) if !ack.replay && matches!(ack.outcome,
+                        Outcome::Queued | Outcome::Stocking | Outcome::Collected | Outcome::Stopped
+                    ) => Some((req.site(), self.store.as_mut().unwrap().cycles(Some(ack.revision))?)),
                     common::orun::Intent::Work(edit) if !ack.replay && matches!(ack.outcome,
                         Outcome::Excavated | Outcome::Packed | Outcome::Founded |
                         Outcome::Decked | Outcome::Built | Outcome::Reclaimed |

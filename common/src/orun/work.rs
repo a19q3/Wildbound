@@ -1,6 +1,7 @@
 //! One hand-work unit occupies [p, p + 1). The palette is shared by the
 //! chalk preview, the authoritative room and the native chunk projection.
 mod joinery;
+pub mod orders;
 use super::{Outcome, REACH, SITES, local};
 use crate::{
     terrain::{Block, BlockKind as K, CoordinateConversions, TerrainGrid, exploration},
@@ -171,6 +172,52 @@ pub struct Bill {
 }
 
 impl Bill {
+    fn covers(self, delta: Bill) -> Result<(), Outcome> {
+        if self.fill < -delta.fill {
+            return Err(Outcome::NeedFill);
+        }
+        if delta.logs < 0 && self.logs < -delta.logs {
+            return Err(Outcome::NeedTimber);
+        }
+        if self.bricks < -delta.bricks {
+            return Err(Outcome::NeedBrick);
+        }
+        if self.shingles < -delta.shingles {
+            return Err(Outcome::NeedShingle);
+        }
+        if self.ore < -delta.ore {
+            return Err(Outcome::NeedOre);
+        }
+        if self.blanks < -delta.blanks {
+            return Err(Outcome::NeedBlank);
+        }
+        if self.clay < -delta.clay {
+            return Err(Outcome::NeedClay);
+        }
+        if self.coal < -delta.coal {
+            return Err(Outcome::NeedCoal);
+        }
+        if self.gutters < -delta.gutters {
+            return Err(Outcome::NeedGutter);
+        }
+        if self.sleeves < -delta.sleeves {
+            return Err(Outcome::NeedSleeve);
+        }
+        if self.can < -delta.can {
+            return Err(Outcome::NeedCan);
+        }
+        if self.boards < -delta.boards {
+            return Err(Outcome::NeedBoards);
+        }
+        if self.cord < -delta.cord {
+            return Err(Outcome::NeedCord);
+        }
+        if self.reeds < -delta.reeds {
+            return Err(Outcome::NeedReeds);
+        }
+        Ok(())
+    }
+
     pub fn new(fill: i64, logs: i64, bricks: i64, shingles: i64) -> Self {
         Self {
             fill,
@@ -371,6 +418,9 @@ impl Edit {
                 _ => true,
             }
         };
+        if cycle.is_some_and(|c| c.order.is_some()) {
+            return Err(Outcome::OrderActive);
+        }
         if self.tile == ShutValve {
             return Err(Outcome::Stale);
         }
@@ -463,48 +513,7 @@ impl Edit {
             let c = self.tile.cost();
             (outcome, -c)
         };
-        if stock.fill < -delta.fill {
-            return Err(Outcome::NeedFill);
-        }
-        if delta.logs < 0 && stock.logs < -delta.logs {
-            return Err(Outcome::NeedTimber);
-        }
-        if stock.bricks < -delta.bricks {
-            return Err(Outcome::NeedBrick);
-        }
-        if stock.shingles < -delta.shingles {
-            return Err(Outcome::NeedShingle);
-        }
-        if stock.ore < -delta.ore {
-            return Err(Outcome::NeedOre);
-        }
-        if stock.blanks < -delta.blanks {
-            return Err(Outcome::NeedBlank);
-        }
-        if stock.clay < -delta.clay {
-            return Err(Outcome::NeedClay);
-        }
-        if stock.coal < -delta.coal {
-            return Err(Outcome::NeedCoal);
-        }
-        if stock.gutters < -delta.gutters {
-            return Err(Outcome::NeedGutter);
-        }
-        if stock.sleeves < -delta.sleeves {
-            return Err(Outcome::NeedSleeve);
-        }
-        if stock.can < -delta.can {
-            return Err(Outcome::NeedCan);
-        }
-        if stock.boards < -delta.boards {
-            return Err(Outcome::NeedBoards);
-        }
-        if stock.cord < -delta.cord {
-            return Err(Outcome::NeedCord);
-        }
-        if stock.reeds < -delta.reeds {
-            return Err(Outcome::NeedReeds);
-        }
+        stock.covers(delta)?;
         Ok((outcome, delta))
     }
 
@@ -513,6 +522,20 @@ impl Edit {
         terrain: &TerrainGrid,
         feet: Vec3<f32>,
         stock: Bill,
+        cycle: Option<Cycle>,
+        installed: impl Fn(Vec3<i32>) -> Option<Tile>,
+        protected: impl Fn(Vec3<i32>) -> bool,
+    ) -> Result<(), Outcome> {
+        self.inspect(terrain, feet, Some(stock), cycle, installed, protected)
+    }
+
+    // An order only needs access to an existing surface. Its next bill
+    // is checked under the stock lock when the machine actually starts.
+    fn inspect(
+        self,
+        terrain: &TerrainGrid,
+        feet: Vec3<f32>,
+        stock: Option<Bill>,
         cycle: Option<Cycle>,
         installed: impl Fn(Vec3<i32>) -> Option<Tile>,
         protected: impl Fn(Vec3<i32>) -> bool,
@@ -544,6 +567,9 @@ impl Edit {
         // Centre rays can hit the bank in front of a visible floor.
         // Test the centres of the faces that actually face the keeper.
         let processing = self.tile.processes(previous);
+        if stock.is_none() && !processing {
+            return Err(Outcome::Stale);
+        }
         let visible = |point| {
             let mut first = None;
             let mut loaded = true;
@@ -576,7 +602,9 @@ impl Edit {
                 return Err(Outcome::Obstructed);
             }
             if processing {
-                if previous == Some(Tile::Kiln) && !cycle.is_some_and(Cycle::burning) {
+                if previous == Some(Tile::Kiln)
+                    && !cycle.is_some_and(|c| c.burning() || c.order.is_some())
+                {
                     for dz in [1, 2] {
                         let b = read(p + up * dz)?;
                         if b.is_solid() || b.kind().is_liquid() {
@@ -584,9 +612,11 @@ impl Edit {
                         }
                     }
                 }
-                return self.quote(stock, cycle, installed).map(|_| ());
+                return stock.map_or(Ok(()), |stock| {
+                    self.quote(stock, cycle, installed).map(|_| ())
+                });
             }
-            self.quote(stock, cycle, &installed)?;
+            self.quote(stock.ok_or(Outcome::Stale)?, cycle, &installed)?;
             // Do not undermine a built-in instrument or open a hole under
             // a liquid without a measured hydraulic edge.
             let above = read(p + up)?;
@@ -601,7 +631,7 @@ impl Edit {
             if self.tile == Tile::Gutter && read(p + up)? != Block::empty() {
                 return Err(Outcome::OpenTop);
             }
-            self.quote(stock, cycle, &installed)?;
+            self.quote(stock.ok_or(Outcome::Stale)?, cycle, &installed)?;
             if matches!(
                 self.tile,
                 Tile::Coppice

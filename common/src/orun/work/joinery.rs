@@ -1,6 +1,9 @@
 //! One paid batch per workstation. Growth and cutting use active world time.
 //! The owner of the batch is the stockroom, so another resident can collect.
-use super::{Bill, Outcome, Tile};
+use super::{
+    Bill, Outcome, Tile,
+    orders::{Order, Product},
+};
 use serde::{Deserialize, Serialize};
 use std::sync::LazyLock;
 use vek::Vec3;
@@ -57,6 +60,17 @@ struct Recipes {
 
 static RECIPES: LazyLock<Recipes> =
     LazyLock::new(|| ron::from_str(include_str!("recipes.ron")).expect("workshop recipes"));
+
+impl Product {
+    pub fn recipe(self) -> &'static Recipe {
+        match self {
+            Self::Boards => &RECIPES.split,
+            Self::Charcoal => &RECIPES.charcoal,
+            Self::Sleeves => &RECIPES.sleeves,
+            Self::Copper => &RECIPES.copper,
+        }
+    }
+}
 
 impl Tile {
     pub fn recipe(self) -> Option<(&'static str, &'static Recipe)> {
@@ -166,6 +180,8 @@ pub struct Cycle {
     pub sheltered: bool,
     pub fire: Option<Fire>,
     pub blocked: bool,
+    #[serde(default)]
+    pub order: Option<Order>,
 }
 
 impl Cycle {
@@ -176,6 +192,7 @@ impl Cycle {
             sheltered,
             fire: None,
             blocked: false,
+            order: None,
         }
     }
 
@@ -203,6 +220,7 @@ impl Cycle {
             units: (fire.duration() + delay) * 2,
             fire: Some(fire),
             blocked: false,
+            order: None,
             sheltered: false,
         }
     }
@@ -210,6 +228,7 @@ impl Cycle {
     pub fn valid(self, tile: Tile) -> bool {
         self.units >= 0
             && self.at >= 0
+            && self.order.is_none_or(|order| order.valid(tile, self))
             && match self.fire {
                 None => {
                     (tile.growing() || tile.saw())
@@ -220,7 +239,9 @@ impl Cycle {
                 Some(f) => {
                     tile == Tile::Kiln
                         && !self.sheltered
-                        && (!self.blocked || (self.burning() && self.units > 0))
+                        && (!self.blocked
+                            || self.order.is_some()
+                            || (self.burning() && self.units > 0))
                         && self.units <= Self::kiln(f, 0, None).units
                 },
             }
@@ -228,7 +249,7 @@ impl Cycle {
 
     pub fn vent(self, now: i64, blocked: bool) -> Self {
         let mut c = self.advance(now, false);
-        c.blocked = blocked && c.units > 0;
+        c.blocked = blocked && (c.units > 0 || c.order.is_some());
         c
     }
 
@@ -236,7 +257,7 @@ impl Cycle {
 
     pub fn advance(self, now: i64, sheltered: bool) -> Self {
         let at = now.max(self.at);
-        let elapsed = if self.blocked {
+        let elapsed = if self.blocked && self.burning() {
             0
         } else {
             at.saturating_sub(self.at).saturating_mul(self.rate())

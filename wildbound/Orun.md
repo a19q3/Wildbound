@@ -145,6 +145,26 @@ Keep the orchard tree standing. Start with four loads of soil and an open patch 
 
 The [recipes](../common/src/orun/work/recipes.ron) set the rates and yields. The ledger exposes signed quantities in `orun_work_line` and retains the original four delta columns. `./wildbound/play work` exercises the full bill, a mid-cut roof removal, a restart, replay and a two-resident handoff on native network streams. `./wildbound/play walk` includes a walk up and back across a chunk boundary with ordinary movement input.
 
+## Workshop orders
+
+Take out the chalk (**Z**) and aim at a station you have installed. Select **Bench** for boards, **Kiln** for charcoal, **Pipe** for sealed pipe or **Copper** for copper blanks. The last three all use the same kiln. A chopping block still works by hand.
+
+| At the station | Action |
+| --- | --- |
+| Primary, no order | Start or collect one manual batch. Finish this before ordering. |
+| **E**, no order | Order two pieces, even if the ingredients are missing. |
+| Sneak and **E**, no order | Keep four finished pieces on this station's rack. |
+| Primary, order active | Move all finished pieces from the rack to shared stock. This frees space for the next batch. |
+| **E**, order active | Stop ordering. A paid batch finishes and any pieces already made stay on the rack. |
+
+The owner manages orders. Workshop grants still cover manual work. The card shows rack contents, time remaining or the first missing supply. A kiln can only run one recipe at a time. Stop it and collect its output before changing recipes or removing the kiln.
+
+Each station takes only the next batch from free shared stock. A reserved bridge log stays with the builder. Pipe firing uses water from the cistern can and leaves the hand jug alone. Finished pieces wait on the rack until collected. Two stations waiting for the same supply draw in world coordinate order. A full rack consumes nothing.
+
+Try ordering four boards with an empty timber bin. Prune a coppice, then watch the bench use one log at a time. Clear the feed lane and cover the bench to speed up the remaining work. A blocked kiln stops its clock until both cells above it are clear. Orders run on the active workshop clock while the room is on Orun and survive restarts. Time spent with nobody present does not produce new batches.
+
+The two-peer run in `./wildbound/play work` starts two empty kilns with one salvaged log between them, restarts the room, collects from both and retries a lost collection receipt.
+
 ## Portable cistern
 
 The host can build one lined cistern before bonding with Dewgullet. The starter elbow fits either the tank or the fixed trough at A. If it is in use, empty and pack that trough or [make a second elbow](#copper-and-isolation-valves). The wild colony's plate tank has a separate water supply.
@@ -231,9 +251,9 @@ The first two runs keep the crossing loaded. The first resolves every carrier ti
 
 The Spring Cut silt ridge loads from the room joint. Builds `2d40154dbd` through `29fc6958cf` included the ridge overlay code in the terrain digest. Protocol 25 clients and servers on current main read both version 6 save identifiers, including pending actions. A restored room keeps its recorded identifier for existing voyages. Peers still compare the exact advertised package and protocol on login.
 
-Room protocol 44 adds copper stocks, valve states and the extended workshop clock. Use matching client and server builds. The copper survey colours six existing rock cells. It preserves the version 6 campaign identity, pending actions and the recorded origins of existing voyages. Older galleries start with no copper extracted. An open cell must be backfilled before its first ore extraction.
+Room protocol 45 carries workshop orders and rack contents. Existing manual batches keep their clocks and have no order. Protocol 44 introduced copper stocks and valve states. Use matching client and server builds. The copper survey colours six existing rock cells. It preserves the version 6 campaign identity, pending actions and the recorded origins of existing voyages. Older galleries start with no copper extracted. An open cell must be backfilled before its first ore extraction.
 
-Room protocol 44 retains the verification plan introduced in version 13. The server sends it on entry and after ledger recovery. For the version 6 map it covers 59 sets of cells in 19 chunks and takes 9,082 bytes before transport compression. Each settlement snapshot selects the expected SHA-256 digest for each set. These chunks use lossless terrain encoding so the client can check paint as well as collision. All changes still arrive through native block or chunk messages.
+Room protocol 45 retains the verification plan introduced in version 13. The server sends it on entry and after ledger recovery. For the version 6 map it covers 59 sets of cells in 19 chunks and takes 9,082 bytes before transport compression. Each settlement snapshot selects the expected SHA-256 digest for each set. These chunks use lossless terrain encoding so the client can check paint as well as collision. All changes still arrive through native block or chunk messages.
 
 A free edit adds a separate record for a four-cell-high band of its chunk. The latest material at each changed coordinate, including empty air, is checked against the native terrain. The room restores these cells after generation and terrain persistence, and advances visible revisions after loaded collision agrees. The campaign ledger stores signed soil and timber changes with each operation. Opening an older version 6 save starts with zero soil and no free edits.
 

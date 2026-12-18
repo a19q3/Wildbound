@@ -1740,6 +1740,7 @@ impl Hud {
                             client.dewgullet().is_some_and(|d| d.cistern.is_some()),
                             self.chalk_target.and_then(|e| client.work_cycle(e)),
                             self.chalk_target.map(|e| client.sample_work(e.pos)),
+                            client.orun_is_host.then(|| common::orun::work::Bill::available(stock, client.orun_builder.is_some())),
                             client.crew_control(tile, self.chalk_target).0,
                             client.orun_feedback(), binding);
                     }

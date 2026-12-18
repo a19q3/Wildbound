@@ -86,6 +86,17 @@ impl Patch {
                 cycle.fire.map_or(0, |f| f as u8),
                 cycle.blocked as u8,
             ]);
+            if let Some(order) = cycle.order {
+                h.update([
+                    1,
+                    order.product as u8,
+                    order.mode as u8,
+                    order.ready,
+                    order.running as u8,
+                ]);
+            } else {
+                h.update([0]);
+            }
         }
         Some(h.finalize().into())
     }
@@ -131,6 +142,37 @@ impl Patch {
 mod tests {
     use super::*;
     use common::orun;
+
+    #[test]
+    fn an_order_and_its_rack_are_verified_even_when_the_block_never_changes() {
+        use orun::work::{
+            Bill,
+            orders::{Action, Mode, Product, Request},
+        };
+        let order = Request {
+            pos: orun::world(Vec2::new(124, 383)).with_z(24),
+            product: Product::Copper,
+            action: Action::KeepFour,
+        };
+        let mut patch = Patch::new(order.site(), 3);
+        let (_, waiting) = order.apply(None, 0, false, Bill::default()).unwrap();
+        let c = waiting.cycle.unwrap();
+        patch.update_cycle(order.pos, c, 4);
+        assert!(patch.valid());
+        for action in 0..4 {
+            let mut changed = patch.clone();
+            let cycle = changed.cycles.get_mut(&order.pos.into_array()).unwrap();
+            let state = cycle.order.as_mut().unwrap();
+            match action {
+                0 => state.mode = Mode::Two,
+                1 => state.ready = 2,
+                2 => state.product = Product::Charcoal,
+                _ => cycle.order = None,
+            }
+            assert!(cycle.valid(Tile::Kiln));
+            assert!(!changed.valid());
+        }
+    }
 
     #[test]
     fn digest_covers_position_material_and_revision_in_any_load_order() {

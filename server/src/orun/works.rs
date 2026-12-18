@@ -84,6 +84,14 @@ impl Session {
         survey
     }
 
+    pub(super) fn production_denial(
+        &self, req: work::orders::Request, grid: &TerrainGrid, feet: Vec3<f32>,
+    ) -> Option<Outcome> {
+        let cycle = self.works.get(&address(req.pos)).and_then(|p| p.cycle(req.pos));
+        req.check(grid, feet, cycle, |p| self.works.get(&address(p))?.tile(p),
+            |p| self.checks.iter().any(|c| c.covers(p))).err()
+    }
+
     pub(super) fn work_denial(
         &self,
         edit: Edit,

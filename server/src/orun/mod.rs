@@ -814,6 +814,7 @@ impl Room {
             // Replays must reach the saved receipt even after the grant is spent.
             Intent::SetPlank { fitted: true } => orun::plank_rim(),
             Intent::Work(edit) => edit.target(),
+            Intent::Production(req) => req.site().target(),
             Intent::Tank { .. } => eye, // The operation determines the working face.
             Intent::Crew { order, .. } => match order {
                 orun::crew::Order::Pitch(p) | orun::crew::Order::Brace(p) =>
@@ -854,6 +855,7 @@ impl Room {
                 Intent::Tank { epoch, op } => r.tank_denial(actor, epoch, op, terrain, position, keepers),
                 Intent::Crew { epoch, order } =>
                     r.order_denial(actor, epoch, order, terrain, position, keepers),
+                Intent::Production(req) => r.production_denial(req, terrain, position),
                 Intent::Work(e) if actor != r.host
                     && !r.home.as_ref().and_then(|h| h.workshop(actor)).is_some_and(|site| site.permits(e))
                     && !r.state.yard.is_some_and(|y|y.permits(actor,e)) =>
@@ -904,6 +906,7 @@ impl Room {
             }
         };
         let survey = match request.intent {
+            Intent::Production(req) if denial.is_none() => r.survey_benches(req.site(), terrain),
             Intent::Work(e) if denial.is_none() => r.survey_benches(e, terrain),
             _ => Default::default(),
         };
@@ -1059,6 +1062,7 @@ impl Room {
                     restored,
                     time,
                     nursery,
+                    progress,
                     works,
                     pump,
                     chart,
@@ -1107,6 +1111,8 @@ impl Room {
                         r.works.clear();
                         for (edit, rev) in works.0 { r.put_work(edit, rev, Some(state)); }
                         r.put_cycles(works.1);
+                    } else {
+                        r.put_cycles(progress);
                     }
                     if let Some(snapshot) = restored {
                         r.ground_sent = None;

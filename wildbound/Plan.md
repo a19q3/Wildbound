@@ -104,6 +104,7 @@ Follow the construction and working settlement sections of the architecture, §1
 | Joinery · available | A managed coppice, reeds and temporary hand tools | [Build a roofed landing](Orun.md#a-roofed-landing-from-six-logs), split wood faster under cover and climb supported treads to a second floor. |
 | Framing · planned | Wood joints and beams | Span wider rooms and relocate supported sections. |
 | Gravity and firing · available | Bench, pressed clay, a vented kiln and the cistern can | [Route water across a drop](Orun.md#gravity-and-fired-pipe), recover gutters and fire a sealed return line. |
+| Workshop orders · available | A bench or kiln, even before supplies arrive | [Make two or keep four on the rack](Orun.md#workshop-orders). Collect finished pieces, stop a repeat order and finish the paid batch. |
 | Copper · available | Green seams at Spring Cut, charcoal and a vented kiln | [Bend a second elbow or isolate a branch](Orun.md#copper-and-isolation-valves). Share a pouch across a raised tank and the fixed trough. |
 | Building services · planned | Shelter, heat and measured flow | Add cross ventilation, weatherproofing, heat and power connections. |
 | Crew production · planned | Linked bins, accessible paths and explicit work grants | Reserve stock, assign companion deliveries and expose a stopped job at the broken link. |

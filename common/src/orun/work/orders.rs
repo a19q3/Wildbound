@@ -1,0 +1,398 @@
+//! A workstation has one paid slot and one four-piece output rack. Waiting
+//! requests are free. Only the next batch can claim space or materials.
+use super::{Bill, Cycle, Edit, Fire, Outcome, TerrainGrid, Tile};
+use serde::{Deserialize, Serialize};
+use vek::Vec3;
+
+pub const CAPACITY: u8 = 4;
+const BATCH: u8 = 2;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[repr(u8)]
+pub enum Product {
+    Boards,
+    Charcoal,
+    Sleeves,
+    Copper,
+}
+
+impl Product {
+    pub fn select(tool: Tile, site: Tile) -> Option<Self> {
+        Some(match (tool, site) {
+            (Tile::Bench, Tile::Bench) => Self::Boards,
+            (Tile::Kiln, Tile::Kiln) => Self::Charcoal,
+            (Tile::Sleeve, Tile::Kiln) => Self::Sleeves,
+            (Tile::Valve, Tile::Kiln) => Self::Copper,
+            _ => return None,
+        })
+    }
+
+    pub fn station(self) -> Tile {
+        if self == Self::Boards {
+            Tile::Bench
+        } else {
+            Tile::Kiln
+        }
+    }
+
+    fn fire(self) -> Option<Fire> {
+        match self {
+            Self::Boards => None,
+            Self::Charcoal => Some(Fire::Coal),
+            Self::Sleeves => Some(Fire::Ceramic),
+            Self::Copper => Some(Fire::Copper),
+        }
+    }
+
+    fn output(self, ready: u8) -> Bill {
+        let n = i64::from(ready);
+        match self {
+            Self::Boards => Bill {
+                boards: n,
+                ..Bill::default()
+            },
+            Self::Charcoal => Bill {
+                coal: n,
+                ..Bill::default()
+            },
+            Self::Sleeves => Bill {
+                sleeves: n,
+                ..Bill::default()
+            },
+            Self::Copper => Bill {
+                blanks: n,
+                ..Bill::default()
+            },
+        }
+    }
+
+    pub fn missing(self, free: Bill) -> Option<Outcome> { free.covers(-self.recipe().input).err() }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[repr(u8)]
+pub enum Mode {
+    Two,
+    Four,
+    Finish,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct Order {
+    pub product: Product,
+    pub mode: Mode,
+    pub ready: u8,
+    pub running: bool,
+}
+
+impl Order {
+    pub(super) fn valid(self, tile: Tile, c: Cycle) -> bool {
+        self.product.station() == tile
+            && matches!(self.ready, 0 | 2 | 4)
+            && (!self.running || self.ready <= CAPACITY - BATCH)
+            && (self.mode != Mode::Two || self.ready == 0)
+            && (self.mode != Mode::Finish || self.running || self.ready != 0)
+            && if self.running {
+                c.fire == self.product.fire()
+            } else {
+                match tile {
+                    Tile::Bench => c.units == 0 && c.fire.is_none(),
+                    Tile::Kiln => c.warm(),
+                    _ => false,
+                }
+            }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[repr(u8)]
+pub enum Action {
+    MakeTwo,
+    KeepFour,
+    Stop,
+    Collect,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct Request {
+    pub pos: Vec3<i32>,
+    pub product: Product,
+    pub action: Action,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Change {
+    pub cycle: Option<Cycle>,
+    pub bill: Bill,
+}
+
+impl Request {
+    pub fn site(self) -> Edit {
+        Edit {
+            pos: self.pos,
+            tile: self.product.station(),
+        }
+    }
+
+    pub fn check(
+        self,
+        terrain: &TerrainGrid,
+        feet: Vec3<f32>,
+        cycle: Option<Cycle>,
+        installed: impl Fn(Vec3<i32>) -> Option<Tile>,
+        protected: impl Fn(Vec3<i32>) -> bool,
+    ) -> Result<(), Outcome> {
+        if installed(self.pos) != Some(self.product.station()) {
+            return Err(Outcome::Stale);
+        }
+        self.site()
+            .inspect(terrain, feet, None, cycle, installed, protected)
+    }
+
+    pub fn apply(
+        self,
+        prior: Option<Cycle>,
+        now: i64,
+        sheltered: bool,
+        free: Bill,
+    ) -> Result<(Outcome, Change), Outcome> {
+        let product = self.product;
+        if prior.is_some_and(|c| !c.valid(product.station())) {
+            return Err(Outcome::Stale);
+        }
+        if matches!(self.action, Action::MakeTwo | Action::KeepFour) {
+            if prior.is_some_and(|c| c.order.is_some()) {
+                return Err(Outcome::OrderActive);
+            }
+            if prior.is_some_and(|c| !c.warm()) {
+                return Err(Outcome::CollectFirst);
+            }
+            let repeat = self.action == Action::KeepFour;
+            let mut c = prior.unwrap_or(Cycle {
+                at: now,
+                units: 0,
+                sheltered: product == Product::Boards && sheltered,
+                fire: product.fire().map(|_| Fire::Warm),
+                blocked: false,
+                order: None,
+            });
+            c.order = Some(Order {
+                product,
+                mode: if repeat { Mode::Four } else { Mode::Two },
+                ready: 0,
+                running: false,
+            });
+            let change = c.produce(now, free).unwrap_or(Change {
+                cycle: Some(c),
+                bill: Bill::default(),
+            });
+            return Ok((
+                if repeat {
+                    Outcome::Stocking
+                } else {
+                    Outcome::Queued
+                },
+                change,
+            ));
+        }
+        let mut c = prior.ok_or(Outcome::Stale)?;
+        let mut order = c
+            .order
+            .filter(|o| o.product == product)
+            .ok_or(Outcome::Stale)?;
+        let (result, bill) = match self.action {
+            Action::Collect if order.ready != 0 => {
+                let bill = product.output(order.ready);
+                order.ready = 0;
+                (Outcome::Collected, bill)
+            },
+            Action::Collect => return Err(Outcome::Working),
+            Action::Stop if order.mode != Mode::Finish => {
+                order.mode = Mode::Finish;
+                (Outcome::Stopped, Bill::default())
+            },
+            _ => return Err(Outcome::Stale),
+        };
+        // A stop never refunds a paid slot. Preserve a kiln's original
+        // cooling clock even after the final piece leaves the rack.
+        let cycle = if order.mode == Mode::Finish && !order.running && order.ready == 0 {
+            c.order = None;
+            c.blocked = false;
+            (c.warm() && c.left_ms(now) > 0).then_some(c)
+        } else {
+            c.order = Some(order);
+            Some(c)
+        };
+        Ok((result, Change { cycle, bill }))
+    }
+}
+
+impl Cycle {
+    /// A completed batch lands before a subsequent debit. No backdating
+    /// production through a period where stock may have been unavailable.
+    pub fn produce(mut self, now: i64, free: Bill) -> Option<Change> {
+        let mut order = self.order?;
+        let mut bill = Bill::default();
+        let finished = order.running && self.left_ms(now) == 0;
+        if finished {
+            order.ready += BATCH;
+            order.running = false;
+            if order.mode == Mode::Two {
+                order.mode = Mode::Finish;
+            }
+            if self.burning() {
+                let blocked = self.blocked;
+                self = Self::kiln(Fire::Warm, now, Some(self));
+                self.blocked = blocked;
+            } else {
+                self = self.advance(now, self.sheltered);
+            }
+        }
+        if !order.running
+            && !self.blocked
+            && order.ready <= CAPACITY - BATCH
+            && order.mode != Mode::Finish
+            && order.product.missing(free).is_none()
+        {
+            bill = -order.product.recipe().input;
+            self = match order.product.fire() {
+                Some(fire) => Self::kiln(fire, now, Some(self)),
+                None => Self::start(Tile::Bench, now, self.sheltered),
+            };
+            order.running = true;
+        } else if !finished {
+            return None;
+        }
+        self.order = Some(order);
+        Some(Change {
+            cycle: Some(self),
+            bill,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use Action::*;
+    use Product::*;
+
+    fn request(product: Product, action: Action) -> Request {
+        Request {
+            pos: Vec3::zero(),
+            product,
+            action,
+        }
+    }
+
+    #[test]
+    fn every_recipe_pays_once_and_collects_the_manual_yield() {
+        let none = Bill::default();
+        for product in [Boards, Charcoal, Sleeves, Copper] {
+            let recipe = product.recipe();
+            let tile = product.station();
+            let (_, waiting) = request(product, MakeTwo)
+                .apply(None, 0, false, none)
+                .unwrap();
+            assert_eq!(waiting.bill, none);
+            let idle = waiting.cycle.unwrap();
+            assert!(idle.valid(tile));
+            assert!(idle.produce(89_000, none).is_none());
+            let cancelled = request(product, Stop)
+                .apply(Some(idle), 89_000, false, none)
+                .unwrap()
+                .1;
+            assert_eq!(cancelled, Change {
+                cycle: None,
+                bill: none
+            });
+            let paid = idle.produce(90_000, recipe.input).unwrap();
+            assert_eq!(paid.bill, -recipe.input);
+            let c = paid.cycle.unwrap();
+            assert!(c.valid(tile));
+            let end = 90_000 + c.left_ms(90_000);
+            assert!(c.produce(end - 1, recipe.input).is_none());
+            let finished = c.produce(end, recipe.input).unwrap();
+            assert_eq!(finished.bill, none);
+            let full = finished.cycle.unwrap();
+            assert!(full.valid(tile));
+            assert!(full.produce(end + 1, recipe.input).is_none());
+            let pickup = request(product, Collect)
+                .apply(Some(full), end, false, none)
+                .unwrap()
+                .1;
+            assert_eq!(pickup.bill, recipe.output);
+            assert_eq!(
+                request(product, Collect).apply(pickup.cycle, end, false, none),
+                Err(Outcome::Stale)
+            );
+        }
+    }
+
+    #[test]
+    fn a_blocked_flue_neither_starts_a_cold_order_nor_recharges_a_paid_one() {
+        let free = Sleeves.recipe().input;
+        let (_, queued) = request(Sleeves, KeepFour)
+            .apply(None, 0, false, Bill::default())
+            .unwrap();
+        let sealed = queued.cycle.unwrap().vent(3_000, true);
+        assert!(sealed.valid(Tile::Kiln));
+        assert!(sealed.produce(10_000, free).is_none());
+        let paid = sealed.vent(20_000, false).produce(20_000, free).unwrap();
+        assert_eq!(paid.bill.can, -1);
+        let paused = paid.cycle.unwrap().vent(25_000, true);
+        assert!(paused.produce(100_000, free).is_none());
+        let lit = paused.vent(100_000, false);
+        assert_eq!(lit.left_ms(100_000), 25_000);
+        let waiting = lit.produce(125_000, Bill::default()).unwrap();
+        assert_eq!(waiting.bill, Bill::default());
+        let rack = waiting.cycle.unwrap().vent(126_000, true);
+        assert!(rack.valid(Tile::Kiln));
+        assert!(rack.produce(200_000, free).is_none());
+        let collected = request(Sleeves, Collect)
+            .apply(Some(rack), 200_000, false, free)
+            .unwrap()
+            .1;
+        assert_eq!(collected.bill, Sleeves.recipe().output);
+        let next = collected
+            .cycle
+            .unwrap()
+            .vent(200_001, false)
+            .produce(200_001, free)
+            .unwrap();
+        assert_eq!(next.cycle.unwrap().left_ms(200_001), 30_000);
+        assert_eq!(next.bill, -free);
+    }
+
+    #[test]
+    fn a_dry_bench_reserves_space_before_sawing_and_keeps_a_paid_slot_on_stop() {
+        let log = Boards.recipe().input;
+        let (_, first) = request(Boards, KeepFour).apply(None, 0, true, log).unwrap();
+        assert_eq!(first.bill, -log);
+        let c = first.cycle.unwrap().advance(10_000, false);
+        assert_eq!(c.left_ms(10_000), 15_000);
+        let second = c.produce(25_000, log).unwrap();
+        assert_eq!(second.bill, -log);
+        let running = second.cycle.unwrap();
+        let mut impossible = running;
+        impossible.order.as_mut().unwrap().ready = CAPACITY;
+        assert!(!impossible.valid(Tile::Bench));
+        let stopped = request(Boards, Stop)
+            .apply(Some(running), 26_000, false, log)
+            .unwrap()
+            .1;
+        let partial = request(Boards, Collect)
+            .apply(stopped.cycle, 30_000, false, log)
+            .unwrap()
+            .1;
+        assert_eq!(partial.bill.boards, 2);
+        let last = partial.cycle.unwrap().produce(55_000, log).unwrap();
+        assert_eq!(last.bill, Bill::default());
+        let end = request(Boards, Collect)
+            .apply(last.cycle, 55_000, false, log)
+            .unwrap()
+            .1;
+        assert_eq!(end.bill.boards, 2);
+        assert!(end.cycle.is_none());
+    }
+}
