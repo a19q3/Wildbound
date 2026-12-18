@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# Two clean source archives, separate cargo targets and no link into the game.
+set -euo pipefail
+umask 077
+cd "$(dirname "$0")/../.."
+game=$PWD
+source_repo=$(realpath "${MORPH_DIR:-$game/../Morph}")
+CKB_BIN=${CKB_BIN:-$(command -v ckb || true)}
+if [[ ! -x "$CKB_BIN" ]]; then
+    echo 'Set CKB_BIN to a local CKB node executable with development RPC support.' >&2
+    exit 2
+fi
+export CKB_BIN="$(realpath "$CKB_BIN")"
+export HUB_REV=66a2ec775b9fd24f2e0b6452388b4e0f195c1585
+export CHAIN_REV=a8f427579b5bbe25a68f0fcb6f70cd93819c79db
+if [[ "$(git -C "$source_repo" rev-parse 'v4.1.0^{commit}')" != "$HUB_REV" ]]; then
+    echo 'Unexpected Morph v4.1.0 tag' >&2
+    exit 2
+fi
+git -C "$source_repo" cat-file -e "$CHAIN_REV^{commit}"
+base="$game/target/station"
+mkdir -p "$base"
+work=$(mktemp -d "$base/build.XXXXXXXX")
+trap 'rm -rf -- "$work"' EXIT
+# Keep the workspace's nightly flags and existing operator configuration out.
+unset RUSTFLAGS CARGO_ENCODED_RUSTFLAGS RUSTUP_TOOLCHAIN
+for key in "${!MORPH_@}"; do unset "$key"; done
+build_source() {
+    local revision=$1
+    local path=$2
+    mkdir "$path"
+    git -C "$source_repo" archive "$revision" | tar -x -C "$path"
+    cd "$path"
+    export CARGO_TARGET_DIR="$base/$revision"
+    cargo build --locked -q -p morph-cli --features devnet
+}
+build_source "$HUB_REV" "$work/hub"
+export TAG_CLI="$CARGO_TARGET_DIR/debug/morph-cli"
+mkdir -p crates/morph-sdk/examples
+cp "$game/wildbound/station/invoice.rs" crates/morph-sdk/examples/wildbound_invoice.rs
+cargo build --locked -q -p morph-sdk --example wildbound_invoice
+export SDK="$CARGO_TARGET_DIR/debug/examples/wildbound_invoice"
+
+build_source "$CHAIN_REV" "$work/chain"
+export CLI="$CARGO_TARGET_DIR/debug/morph-cli"
+export contracts="$PWD/target/riscv64imac-unknown-none-elf/release"
+make -s build-contracts >"$work/contracts.log" 2>&1 || { tail -30 "$work/contracts.log"; exit 1; }
+"$CLI" verify-contract-manifest --manifest release/factory-preproduction/contracts.json --contracts-dir "$contracts"
+export STATION_REPORT="$game/target/orun-evidence/station"
+python3 -B "$game/wildbound/station/devnet.py"

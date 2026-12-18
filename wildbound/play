@@ -200,6 +200,8 @@ REPORT
     cargo test --locked -p wildbound-voxygen --no-default-features --features simd,singleplayer,shaderc-from-source \
       --lib scene::lod::survey::gallery::photograph_cut -- --exact --ignored --nocapture
     cp wildbound/gallery.html "$ORUN_GALLERY_DIR/index.html" ;;
+ station)
+    exec ./wildbound/station/run ;;
  habitat)
     export ORUN_HABITAT_DIR="${ORUN_HABITAT_DIR:-$PWD/target/orun-evidence/habitat}"
     exec cargo run --locked -p wildbound-server --example habitat -- "${2:-0}" ;;
@@ -291,5 +293,5 @@ RON
       printf '(graphics: (terrain_view_distance: 5, entity_view_distance: 5))\n' >"$cfg"
     fi
     exec "$bin/wildbound" --server 127.0.0.1:24114 ;;
- *) echo 'Usage: wildbound/play {build|probe|walk|relief|inlet|family|gallery|plate|dew|nursery|ecology|colony|habitat [seed]|watershed [seed]|startup|crossing|work|chalk|recovery|jobs|voyage|delta|away|replay|routes|tank|wash|crew|account|home|solo|server|serve-home|settle-home|host|visitor}' >&2; exit 2 ;;
+ *) echo 'Usage: wildbound/play {build|probe|walk|relief|inlet|family|gallery|plate|dew|nursery|ecology|colony|station|habitat [seed]|watershed [seed]|startup|crossing|work|chalk|recovery|jobs|voyage|delta|away|replay|routes|tank|wash|crew|account|home|solo|server|serve-home|settle-home|host|visitor}' >&2; exit 2 ;;
 esac
