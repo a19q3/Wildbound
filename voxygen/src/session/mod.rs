@@ -1779,6 +1779,8 @@ impl PlayState for SessionState {
             }
 
             let mut has_repaired = false;
+            let reply = self.hud.nell_playback();
+            self.scene.answer_across_inlet(reply.map(|(time,_)|time));
             let sfx_triggers = self.scene.sfx_mgr.triggers.read();
             {
                 use client::orun::pump;
@@ -1893,7 +1895,7 @@ impl PlayState for SessionState {
                         let tap = if beat % 4 == 0 { SfxEvent::OrunTap } else { SfxEvent::OrunHollow };
                         (feet.distance(pos) < 3.0).then_some((pos, tap, 0.42))
                     } else { None };
-                    let sound = if let Some(cue) = self.hud.nell_sound() {
+                    let sound = if let Some((_, cue)) = reply {
                         cue.zip(client.position()).map(|(n, feet)| {
                             if n == 4 {
                                 (feet + Vec3::new(-7., -8., 2.), SfxEvent::OrunHollow, 1.0)

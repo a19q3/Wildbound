@@ -1473,8 +1473,8 @@ impl Hud {
         }
     }
 
-    pub(crate) fn nell_sound(&mut self) -> Option<Option<usize>> {
-        self.answer.active().then(|| self.answer.cue.take())
+    pub(crate) fn nell_playback(&mut self) -> Option<(f32, Option<usize>)> {
+        self.answer.elapsed.map(|t| (t, self.answer.cue.take()))
     }
 
     pub fn clear_chat(&mut self) { self.clear_chat = true; }

@@ -17,6 +17,8 @@ At the pump house, open **P** (Diary) to read the slip from Nell. The six prints
 5. Stop the wheel at the bowl, try the one-beat valve and visit the broken ring. The three [shared readings](#a-second-heartbeat) work in any order. A visitor can read the same evidence. The arch, names, catches and pollen are optional.
 6. Open Nell's last page and select **Close the book and listen**. Face southwest if you like. Listen for three taps underfoot and a fourth from the sea. Movement and camera control stay live. The title fades, the slip retires and the book keeps a replay button.
 
+The first occupied roost for each keeper also has a travelling pose. Walk away after the runner settles. It hops onto the left pack strap, taking its light with it at night. It hops back before you enter the send radius. A wheel call, a water trip or a missing keeper pose takes priority. The seat is a visual attachment to a streamed keeper on Orun. Its work position, water supply, custody and transfer rules still come from the room.
+
 Only local annotations, slip visibility and the completed playback flag live in the adjacent `.nell.json` file. Losing that file leaves the shared observations intact.
 
 ## Field notes
@@ -211,7 +213,9 @@ Open **Field notes** and choose **Water watch**. When the banks are quiet the pa
 
 Open the old wash valve with Interact. Wait one beat and press Interact to close it. This prototype accepts 650–1,350 milliseconds between the two inputs at the room. Early or late closes let you reopen immediately. After a good close wait 1.5 seconds for warm water, then press Interact to record the observation and start the wheel again. Sneak and interact to reset an unfinished run. You can repeat the experiment without a timber harvest, a gallery edit or any jug water.
 
-The host handles the controls and visitors see the same result. The room saves elapsed active time, valve position and notes. The client interpolates the instruments between room samples. Turn off flashing lights in Accessibility for the still display. It keeps the pressure reading, beat markers and return colour. The wheel, bowl and survey plate are HUD instruments. With all three observations, the coast on the plate lifts and opens an eye on every third beat. The still display holds the eye open. Watch at A or G, then follow the new bearing in Water watch to the [brass rail](#first-voyage-to-pelagos). The boat runs independently of the survey. The moving coast is an instrument illustration. There is no new island simulation.
+The host handles the controls and visitors see the same result. The room saves elapsed active time, valve position and notes. The client interpolates the instruments between room samples. Turn off flashing lights in Accessibility for the still display. It keeps the pressure reading, beat markers and return colour. The wheel, bowl and survey plate are HUD instruments. With all three observations, the coast on the plate lifts and opens an eye on every third beat. The still display holds the eye open. Watch at A or G, then follow the new bearing in Water watch to the [brass rail](#first-voyage-to-pelagos). The boat runs independently of the survey. Look southwest from the ring for the matching island beyond the inlet. The dark neck rises and the eyelid opens as the room answers. Reading Nell's page again cues a local nod to the fourth tap. Turning off flashing lights keeps the head in its resting or raised pose. This distant figure has no collision, travel destination or independent island simulation.
+
+Run `./wildbound/play nell` on a Vulkan display to capture the same three-quarter view from G before, during and after the rise. The three stills in `target/orun-evidence/orun/nell` use the Voxygen renderer, authored ring chunks and the campaign's seeded terrain. They sample staged pulse readings. The diary, sound and player controls are outside this capture.
 
 ## Pump house load trial
 

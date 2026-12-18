@@ -12,7 +12,7 @@ pub(in crate::hud) mod catchment;
 mod expedition;
 pub(in crate::hud) mod nell;
 
-pub(super) const WIDGETS: usize = 194;
+pub(super) const WIDGETS: usize = 195;
 const INK: Color = Color::Rgba(0.11, 0.19, 0.19, 1.);
 const JADE: Color = Color::Rgba(0.06, 0.34, 0.30, 1.);
 const RUST: Color = Color::Rgba(0.57, 0.23, 0.11, 1.);
@@ -25,8 +25,12 @@ fn name(lang: &Localization, page: Page) -> String {
 }
 
 fn bearing(lang: &Localization, d: Vec3<f32>) -> String {
+    bearing_within(lang, d, 1.5)
+}
+
+fn bearing_within(lang: &Localization, d: Vec3<f32>, radius: f32) -> String {
     let flat = d.xy();
-    if flat.magnitude() < 1.5 {
+    if flat.magnitude() < radius {
         return lang.get_msg("orun-field-here").into_owned();
     }
     let heading = (flat.x.atan2(flat.y) / std::f32::consts::FRAC_PI_4).round() as i32;

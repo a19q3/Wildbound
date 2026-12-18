@@ -22,6 +22,9 @@ use common_net::msg::orun::{
 };
 use vek::*;
 
+pub(crate) mod coast;
+mod ride;
+pub(crate) use ride::Rides;
 mod builder;
 mod warning;
 mod spray;
@@ -527,7 +530,7 @@ pub(super) fn visible_plot(f: Family) -> common_net::msg::orun::pollen::Plot {
 
 // Cool reflected light from nocturnal ear fans makes the two animals
 // readable under the blind and on the night route.
-pub fn family_lights(f: Family) -> impl Iterator<Item = crate::render::Light> {
+pub fn family_lights(f: Family, rides: Rides) -> impl Iterator<Item = crate::render::Light> {
     let adult = mist::pose(f, 0.);
     let mist = (
         adult.pos,
@@ -565,7 +568,7 @@ pub fn family_lights(f: Family) -> impl Iterator<Item = crate::render::Light> {
                 return None;
             }
             let (p, yaw) = f.shoal.wheel.run.filter(|run| run.owned() && usize::from(run.call.slot) == i)
-                .map_or_else(|| r.pose(i as u8), |run| run.pose());
+                .map_or_else(|| rides.pose(i, r), |run| run.pose());
             let point = p + Vec3::new(-yaw.sin() * 0.40, yaw.cos() * 0.40, 0.79);
             Some(crate::render::Light::new(
                 point,
@@ -595,7 +598,7 @@ pub fn family_lights(f: Family) -> impl Iterator<Item = crate::render::Light> {
         }).into_iter().flatten())
 }
 
-pub fn family_shadows(f: Family) -> impl Iterator<Item = (Vec3<f32>, f32)> {
+pub fn family_shadows(f: Family, rides: Rides) -> impl Iterator<Item = (Vec3<f32>, f32)> {
     std::iter::once((f.lane.pose().0, 1.38))
         .chain(f.child.map(|y| (y.pos, 1.05)))
         .chain(
@@ -605,7 +608,7 @@ pub fn family_shadows(f: Family) -> impl Iterator<Item = (Vec3<f32>, f32)> {
                 .enumerate()
                 .filter_map(move |(i, r)| {
                     let r = r?;
-                    (!f.shoal.at_wheel(i as u8,true)).then(|| (r.pose(i as u8).0,0.7))
+                    (!f.shoal.at_wheel(i as u8,true)).then(|| (rides.pose(i,r).0,0.7))
                 }),
         )
         .chain(f.shoal.wheel.run.map(|run| (run.pose().0, 0.7)))
@@ -628,7 +631,7 @@ impl FamilyFigures {
         }
     }
 
-    pub fn update(&mut self, renderer: &mut Renderer, family: Option<Family>, time: f32,
+    pub fn update(&mut self, renderer: &mut Renderer, family: Option<Family>, time: f32, rides: Rides,
         observer: Option<(Vec3<f32>, Vec3<f32>)>, visible: impl Fn(Vec3<f32>) -> bool) {
         self.mask = 0;
         self.wheel_visible = family.is_some() && visible(common_net::msg::orun::spray::mark());
@@ -660,7 +663,7 @@ impl FamilyFigures {
             if let Some(run) = f.shoal.wheel.run.filter(|run| run.owned() && usize::from(run.call.slot) == i) {
                 return Some((Look::resolve(0), spray::runner(run, wild::SIZE[r.origin as usize])));
             }
-            let (pos,yaw) = r.pose(i as u8);
+            let (pos,yaw) = rides.pose(i,r);
             let action = match r.trip {
                 0 if r.settling == 0 => Home,
                 t if t > wild::POUR => Return,

@@ -1122,3 +1122,4 @@ orun-nell-fourth = A fourth knock, across the sea.
 orun-nell-carry = Send it from a side flower. Watch the bell for pollen.
 orun-nell-runner = { $pet }   ·   Rows watered { $drops }
 orun-nell-carrier = { $pet }   /   { $distance } m   /   Water { $water }   /   Trips { $trips }
+orun-nell-face = Face southwest. Watch the ridge below the bell tower.

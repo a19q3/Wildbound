@@ -20,6 +20,9 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
     for locale in ["en", "zh-Hans"] {
         let handle = i18n::LocalizationHandle::load_expect(locale);
         let lang = handle.read();
+        let delta = common_net::msg::orun::spray::mark() - common::orun::feet(common::orun::SITES[0].1);
+        assert_eq!(nell::bearing(&lang,delta),format!("{}  ·  1 m",lang.get_msg("orun-field-s")));
+        assert_eq!(nell::bearing(&lang,Vec3::zero()),lang.get_msg("orun-field-here"));
         let raw = RawFont::load(&lang.fonts()["cyri"].asset_key)
             .unwrap()
             .cloned();
@@ -33,7 +36,7 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
         use common_net::msg::orun::voyage::{
             self, Branch, Chart, Passage, Port, Site, Sounding, Walk, Yield,
         };
-        for (i, current) in PAGES.into_iter().chain([Page::Pleatwing; 19]).enumerate() {
+        for (i, current) in PAGES.into_iter().chain([Page::Pleatwing; 20]).enumerate() {
             let mode = i.saturating_sub(PAGES.len() - 1);
             let encounter = [1, 1, 3, 4, 4, 5][mode.min(5)];
             let mut chart = Chart::default();
@@ -134,10 +137,10 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
                     nell::Page{
                         card: Card {
                             lines: ["hand","step","fill","flower","pulse","roof"].map(|clue| Ink {
-                                clue, delta: Vec3::new(-189.,134.,0.), done: mode==19,
+                                clue, delta: Vec3::new(-189.,134.,0.), done: mode>=19,
                             }),
-                            next: (mode!=19).then_some(Stop::Wheel),
-                            answered: mode==19, heard:false, quiet:false, guest:mode==18,
+                            next: (mode<19).then_some(Stop::Wheel),
+                            answered: mode>=19, heard:mode==20, quiet:false, guest:mode==18,
                             runner: (mode!=17).then_some((common::uuid::Uuid::nil(),"Pepper")),
                             count: if mode == 18 {3} else {1},
                         },
@@ -293,12 +296,12 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
                     draw(&mut ui)
                 };
                 use client::orun::nell::Pencil;
-                assert!(matches!(click(590., 754.), Some(Event::Mark(Pencil::Quiet(true)))));
+                assert_eq!(matches!(click(590., 754.), Some(Event::Mark(Pencil::Quiet(true)))), mode < 20);
                 if mode == 18 {
                     assert!(matches!(click(675., 170.), Some(Event::Paw(1))));
                     assert!(matches!(click(1050., 205.), Some(Event::Mark(Pencil::Name(_, s))) if s == "Pepper"));
                 }
-                assert_eq!(matches!(click(880., 755.), Some(Event::Listen)), mode == 19);
+                assert_eq!(matches!(click(880., 755.), Some(Event::Listen)), mode >= 19);
             }
             if current == Page::Pleatwing && mode == 0 {
                 if let Some(dir) = std::env::var_os("ORUN_FIELD_DIR") {

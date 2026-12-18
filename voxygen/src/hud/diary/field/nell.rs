@@ -1,5 +1,5 @@
 //! A loose maintenance slip. The keeper can ignore it or come back to it.
-use super::{Event, INK, JADE, LEAF, PAPER, RUST, bearing};
+use super::{Event, INK, JADE, LEAF, PAPER, RUST, bearing_within};
 use client::orun::nell::{Card, Pencil, STOPS};
 use common::uuid::Uuid;
 use conrod_core::{
@@ -7,6 +7,12 @@ use conrod_core::{
     widget::{Button, Id, Rectangle, Text, TextEdit},
 };
 use i18n::Localization;
+
+// A new keeper starts a metre from the wheel, outside its 0.78 m trigger.
+// Keep the last step on the slip even when a species pin would say "here".
+pub(super) fn bearing(lang: &Localization, delta: vek::Vec3<f32>) -> String {
+    bearing_within(lang, delta, 0.70)
+}
 
 pub(super) struct Page<'a> {
     pub card: Card<'a>,
@@ -178,14 +184,19 @@ impl Page<'_> {
             "margin"
         };
         text(ui, 54, 505., 671., 626., 19, RUST, &label(footer));
-        if button(
-            ui,
-            55,
-            505.,
-            740.,
-            283.,
-            if card.quiet { "show" } else { "hide" },
-        ) {
+        if card.answered {
+            text(ui, 57, 505., 703., 624., 16, JADE, &label("face"));
+        }
+        if !card.heard
+            && button(
+                ui,
+                55,
+                505.,
+                740.,
+                283.,
+                if card.quiet { "show" } else { "hide" },
+            )
+        {
             out = Some(Event::Mark(Pencil::Quiet(!card.quiet)));
         }
         if card.answered
@@ -221,8 +232,17 @@ pub(in crate::hud) fn hint(
                 lang.get_msg(&format!("orun-nell-row-{i}")),
                 bearing(lang, line.delta)
             ),
-            lang.get_msg(&format!("orun-nell-{}", line.clue))
-                .into_owned(),
+            if card.guest
+                && matches!(
+                    s,
+                    client::orun::nell::Stop::Ring | client::orun::nell::Stop::Bowl
+                )
+            {
+                lang.get_msg("orun-nell-guest").into_owned()
+            } else {
+                lang.get_msg(&format!("orun-nell-{}", line.clue))
+                    .into_owned()
+            },
         )
     } else {
         (
@@ -253,7 +273,7 @@ pub(in crate::hud) fn hint(
 // into simultaneous taps, or let a menu consume the silence before the reply.
 #[derive(Default)]
 pub(in crate::hud) struct Answer {
-    elapsed: Option<f32>,
+    pub(in crate::hud) elapsed: Option<f32>,
     count: usize,
     pub(in crate::hud) cue: Option<usize>,
 }
@@ -280,7 +300,7 @@ impl Answer {
             self.count += 1;
             self.cue = Some(self.count);
         }
-        if *t >= 10.7 {
+        if *t >= 11.7 {
             self.elapsed = None;
             return true;
         }
@@ -303,7 +323,7 @@ impl Answer {
                 (t * 2.).min((4.9 - t) * 2.),
                 23,
             )
-        } else if t < 6.55 {
+        } else if t < 7.55 {
             if self.count < 4 {
                 return;
             }
@@ -311,7 +331,7 @@ impl Answer {
         } else {
             (
                 "W I L D B O U N D".into(),
-                ((t - 6.55) * 1.6).min(10.7 - t),
+                ((t - 7.55) * 1.6).min(11.7 - t),
                 43,
             )
         };
@@ -342,7 +362,7 @@ fn fourth_knock_precedes_title_even_after_a_stall() {
         }
         if let Some(n) = scene.cue {
             beats.push(n);
-            assert!(scene.elapsed.unwrap() < 6.55);
+            assert!(scene.elapsed.unwrap() < 7.55);
         }
     }
     assert_eq!(beats, [1, 2, 3, 4]);

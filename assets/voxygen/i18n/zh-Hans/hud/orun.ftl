@@ -1122,3 +1122,4 @@ orun-nell-fourth = 海的那边，传来第四声敲击。
 orun-nell-carry = 到两侧的花边请它出发。看花粉落回中间的风铃花。
 orun-nell-runner = { $pet }   ·   已浇灌 { $drops } 排
 orun-nell-carrier = { $pet }   /   { $distance } 米   /   储水 { $water }   /   已送达 { $trips } 趟
+orun-nell-face = 面向西南，留意钟楼下的山脊。

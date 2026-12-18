@@ -85,6 +85,20 @@ type View<'a> = (
     Vec3<f32>,
     Option<Pulse>,
 );
+#[test]
+#[ignore = "requires Vulkan and ORUN_NELL_DIR"]
+fn photograph_answer() {
+    use crate::scene::dewgullet::coast;
+    let dir = std::env::var_os("ORUN_NELL_DIR").unwrap();
+    let focus = common_net::msg::orun::pump::ring();
+    let eye = Vec3::new(0.,0.,1.68);
+    let look = coast::anchor() + Vec3::unit_z()*182. - focus;
+    let views = ["01-sleep", "02-hear", "03-answer"].map(|name| (name,0,false,eye,look,None));
+    let heard = Pulse {irrigated:true,notes:1,sight:Some(1),..Default::default()};
+    study(Path::new(&dir),focus.xy().as_::<i32>().wpos_to_cpos(),focus,&views,
+        Subjects {distant:&[heard,Pulse {ms:1400,..heard},Pulse {ms:3300,..heard}],..Default::default()});
+}
+
 fn capture(dir: &Path, key: Vec2<i32>, focus: Vec3<f32>, views: &[View]) {
     study(dir, key, focus, views, Subjects::default());
 }
@@ -782,6 +796,7 @@ fn photograph_voyage() {
 
 #[derive(Default)]
 struct Subjects<'a> {
+    distant: &'a [Pulse],
     animals: &'a [StudyFrame],
     colonies: &'a [Pulse],
     work: &'a [WorkStep],
@@ -797,15 +812,35 @@ fn study(
     key: Vec2<i32>,
     focus: Vec3<f32>,
     views: &[View],
-    Subjects { animals, colonies, work, crew, tanks, plots, groves, surveys }: Subjects<'_>,
+    Subjects { animals, colonies, work, crew, tanks, plots, groves, surveys, distant }: Subjects<'_>,
 ) {
     fs::create_dir_all(dir).unwrap();
     let (_events, _runtime, mut renderer, mut data) = studio();
     let r = &mut renderer;
     let size = r.resolution();
     let sky = r.create_model(&create_skybox_mesh()).unwrap();
-    // The scene is cropped to loaded chunks. No distant substitute geometry.
-    let lod = LodData::dummy(r);
+    // Local studies only need the loaded chunks. The observatory looks
+    // beyond the inlet, so bind the actual campaign relief and horizon.
+    let (lod, skyline, heights, detail) = if distant.is_empty() {
+        (LodData::dummy(r), None, Vec2::new(100.,230.), 1.)
+    } else {
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(8).build().unwrap();
+        let tmp = std::env::temp_dir().join(format!("wildbound-inlet-{:016x}",rand::random::<u64>()));
+        let plan = world::sim::ancient::Plan::ORUN;
+        let (sim, hash) = plan.fresh(&pool,&tmp).unwrap();
+        fs::remove_dir_all(tmp).unwrap();
+        assert_eq!(hash,common::orun::RELIEF);
+        let index = IndexOwned::new(Index::new(plan.ecology));
+        let mut map = pool.install(||sim.get_map(index.as_index_ref(),None));
+        world::orun::map(&mut map);
+        let [(wa,wh),(ea,eh)] = map.horizons;
+        let horizon = (0..wa.len()).map(|i|u32::from_le_bytes([wa[i],wh[i],ea[i],eh[i]])).collect::<Vec<_>>();
+        let detail = 500;
+        let lod = LodData::new(r,sim.get_size(),map.rgba.raw(),map.alt.raw(),&horizon,
+            sim.get_size()/weather::CHUNKS_PER_CELL,detail);
+        (lod, r.create_model(&create_lod_terrain_mesh(detail)),
+            Vec2::new(map.default_chunk.get_min_z() as f32,map.max_height),detail as f32)
+    };
     let bindings = r.bind_globals(&data, &lod);
     let mut grid = TerrainGrid::new(
         MapSizeLg::new(Vec2::new(7, 7)).unwrap(),
@@ -815,6 +850,7 @@ fn study(
     let registry =
         (!animals.is_empty()).then(|| common_net::msg::orun::species::comparison().unwrap());
     let mut loaded = None;
+    let mut coast = crate::scene::dewgullet::coast::Coast::default();
     let mut family = crate::scene::dewgullet::FamilyFigures::default();
     let mut channel = crate::scene::dewgullet::ChannelFigures::default();
     let mut drummer = crate::scene::dewgullet::Drummer::default();
@@ -826,6 +862,7 @@ fn study(
     let mut salt = crate::scene::dewgullet::Saltspoon::default();
     let mut tempertoe = crate::scene::dewgullet::Tempertoe::default();
     for (i, &(name, mask, diverted, eye, look, pulse)) in views.iter().enumerate() {
+        coast.update(r, distant.get(i).copied(),true);
         let frame = animals.get(i);
         let basin = tanks.get(i);
         let (key, focus) = frame
@@ -868,13 +905,13 @@ fn study(
         if !name.starts_with("frame-") {
             family.reset_motion();
         }
-        family.update(r, relatives, pose_time, None, |p| p.distance(focus) < 65.);
+        family.update(r, relatives, pose_time, Default::default(), None, |p| p.distance(focus) < 65.);
         if let Some(f) = relatives {
-            let glow = crate::scene::dewgullet::family_lights(f).collect::<Vec<_>>();
+            let glow = crate::scene::dewgullet::family_lights(f, Default::default()).collect::<Vec<_>>();
             lights = glow.len();
             if lights > 0 { r.update_consts(&mut data.lights, &glow); }
             let mut marks = vec![Shadow::new(frame.unwrap().animal.pos, 1.42)];
-            marks.extend(crate::scene::dewgullet::family_shadows(f)
+            marks.extend(crate::scene::dewgullet::family_shadows(f, Default::default())
                 .chain(crate::scene::dewgullet::Pollinator::shadows(f.plot))
                 .map(|(p, size)| Shadow::new(p, size)));
             shadows = marks.len();
@@ -887,7 +924,7 @@ fn study(
             colony.respond(r,&base,pulse,pose_time,shoal);
             let mut marks=(0..6).filter(|&slot| !shoal.at_wheel(slot, false)).filter_map(|slot|Some(Shadow::new(pulse.wild(slot)?.0,0.7))).collect::<Vec<_>>();
             if let Some(f)=relatives {
-                marks.extend(crate::scene::dewgullet::family_shadows(f).map(|(p, size)|Shadow::new(p,size)));
+                marks.extend(crate::scene::dewgullet::family_shadows(f, Default::default()).map(|(p, size)|Shadow::new(p,size)));
                 marks.push(Shadow::new(frame.unwrap().animal.pos,1.42));
             }
             shadows=marks.len();
@@ -1159,9 +1196,9 @@ fn study(
             proj,
             eye,
             focus,
-            80.,
-            1.,
-            Vec2::new(100., 230.),
+            if skyline.is_some() {36.} else {80.},
+            detail,
+            heights,
             if reading.is_some_and(|(_, night)| night) { 21. * 3600. } else { frame.map_or(11.0 * 3600., |f| f.hour) },
             15.,
             15.,
@@ -1193,6 +1230,7 @@ fn study(
             frame.clear_shadows();
             {
                 let mut pass = frame.first_pass().unwrap();
+                if let Some(mesh) = &skyline { pass.draw_lod_terrain(mesh); }
                 {
                     let mut terrain = pass.draw_terrain();
                     for (model, _, textures, locals, indices) in &models {
@@ -1202,7 +1240,7 @@ fn study(
                 if let Some(animal) = animal.as_ref().or(portrait) {
                     animal.draw(&mut pass.draw_figures());
                 }
-                for member in colony.visible().chain(family.visible()).chain(builder.visible()).chain(channel.visible()).chain(drummer.visible()).chain(pollinator.visible()).chain(guides.visible()).chain(fish.visible()).chain(shell.visible()).chain(salt.visible()).chain(tempertoe.visible()) {
+                for member in colony.visible().chain(family.visible()).chain(builder.visible()).chain(channel.visible()).chain(drummer.visible()).chain(pollinator.visible()).chain(guides.visible()).chain(fish.visible()).chain(shell.visible()).chain(salt.visible()).chain(tempertoe.visible()).chain(coast.visible()) {
                     member.draw(&mut pass.draw_figures());
                 }
                 pass.draw_skybox(&sky);

@@ -128,6 +128,7 @@ pub struct Scene {
     figure_mgr: FigureMgr,
     dew: Option<dewgullet::Carrier>,
     dew_visible: bool,
+    coast: dewgullet::coast::Coast,
     colony: dewgullet::Colony,
     family: dewgullet::FamilyFigures,
     builder: dewgullet::Builder,
@@ -388,6 +389,7 @@ impl Scene {
             figure_mgr: FigureMgr::new(renderer),
             dew: None,
             dew_visible: false,
+            coast: Default::default(),
             colony: Default::default(),
             family: Default::default(),
             builder: Default::default(),
@@ -414,6 +416,8 @@ impl Scene {
             debug_vectors_enabled: false,
         }
     }
+
+    pub(crate) fn answer_across_inlet(&mut self, time: Option<f32>) { self.coast.listen(time); }
 
     /// Get a reference to the scene's globals.
     pub fn globals(&self) -> &Consts<Globals> { &self.data.globals }
@@ -929,8 +933,24 @@ impl Scene {
                 })
                 .flatten(),
         );
+        let mut rides = dewgullet::Rides::default();
         if let Some(f) = scene_data.client.dewgullet().and_then(|d| d.family) {
-            lights.extend(dewgullet::family_lights(f)
+            use common_net::sync::WorldSyncExt;
+            if client.expedition_chart().port == common_net::msg::orun::voyage::Port::Orun {
+                rides = dewgullet::Rides::gather(f.shoal, |keeper| {
+                    let uid = client.player_list().iter()
+                        .find_map(|(uid,p)| (p.uuid == keeper).then_some(*uid))?;
+                    let player = ecs.entity_from_uid(uid)?;
+                    if ecs.read_storage::<comp::Health>().get(player)?.is_dead { return None; }
+                    let body = *ecs.read_storage::<comp::Body>().get(player)?;
+                    if !matches!(body,comp::Body::Humanoid(_)) { return None; }
+                    let size = ecs.read_storage::<comp::Scale>().get(player).map_or(1.,|s|s.0);
+                    let pose = ecs.read_storage::<Interpolated>();
+                    let p = pose.get(player)?;
+                    Some((p.pos, p.ori.to_horizontal().look_vec(),body.height()*size))
+                });
+            }
+            lights.extend(dewgullet::family_lights(f, rides)
                 .chain(dewgullet::Guides::lights(f.survey, f.night))
                 .filter(|l| l.get_pos().distance_squared(viewpoint_pos) < max_light_dist));
         }
@@ -997,7 +1017,7 @@ impl Scene {
             shadows.push(Shadow::new(cue.position(), 0.94));
         }
         if let Some(f) = scene_data.client.dewgullet().and_then(|d| d.family) {
-            for (p, size) in dewgullet::family_shadows(f).chain(dewgullet::Pollinator::shadows(f.plot))
+            for (p, size) in dewgullet::family_shadows(f, rides).chain(dewgullet::Pollinator::shadows(f.plot))
                 .chain(dewgullet::Pollinator::grove_shadows(f.grove))
                 .chain(dewgullet::Guides::shadows(f.survey, f.night)) {
                 if p.distance(viewpoint_pos) < SHADOW_MAX_DIST {
@@ -1214,6 +1234,9 @@ impl Scene {
         });
         self.shellscript.update(renderer, shore, scene_data.state.get_time() as f32);
         let chart = scene_data.client.expedition_chart();
+        self.coast.update(renderer, client.orun_pulse().filter(|_| {
+            chart.port == common_net::msg::orun::voyage::Port::Orun
+        }), scene_data.flashing_lights_enabled);
         let nearby = |p: Vec3<f32>| p.distance(self.camera.get_focus_pos()) <= 64.
             && scene_data.state.get_block(p.as_::<i32>() - Vec3::unit_z()).is_some();
         let jaw = scene_data.client.orun_pulse().and_then(|pulse| chart.jaw(pulse.ms))
@@ -1241,7 +1264,7 @@ impl Scene {
         self.drummer.update(renderer, bank, basket);
         self.channel_figures.update(renderer, bank.map(|p|p.joint), scene_data.state.get_time() as f32);
         self.family.update(renderer, scene_data.client.dewgullet().and_then(|d| d.family),
-            scene_data.state.get_time() as f32, Some((entity_pos, viewpoint_ori * Vec3::unit_y())), |p| {
+            scene_data.state.get_time() as f32, rides, Some((entity_pos, viewpoint_ori * Vec3::unit_y())), |p| {
                 p.distance(self.camera.get_focus_pos()) <= 125.
                     && scene_data.state.get_block((p - Vec3::unit_z() * 0.2)
                         .map(|v| v.floor() as i32)).is_some()
@@ -1791,7 +1814,7 @@ impl Scene {
             if self.dew_visible && let Some(dew) = &self.dew {
                 dew.draw(&mut first_pass.draw_figures());
             }
-            for animal in self.colony.visible().chain(self.family.visible()).chain(self.builder.visible()).chain(self.channel_figures.visible()).chain(self.drummer.visible()).chain(self.pollinator.visible()).chain(self.guides.visible()).chain(self.copperfin.visible()).chain(self.shellscript.visible()).chain(self.saltspoon.visible()).chain(self.tempertoe.visible()) {
+            for animal in self.colony.visible().chain(self.family.visible()).chain(self.builder.visible()).chain(self.channel_figures.visible()).chain(self.drummer.visible()).chain(self.pollinator.visible()).chain(self.guides.visible()).chain(self.copperfin.visible()).chain(self.shellscript.visible()).chain(self.saltspoon.visible()).chain(self.tempertoe.visible()).chain(self.coast.visible()) {
                 animal.draw(&mut first_pass.draw_figures());
             }
             self.figure_mgr.render(

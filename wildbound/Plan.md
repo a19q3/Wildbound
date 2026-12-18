@@ -36,6 +36,12 @@ Prioritize the three existing islands. Next, extend the body adapters to working
 
 [First light](Orun.md#first-light) connects the nursery to Beadwalker’s basin. A rested hatchling saves one bead on a single daylight row. Teaching the longer route opens an overnight shift that costs food and the next day’s short run. The keeper can leave a night to gravity feed to recover. The field book records the first dispatch and the nursery records successful rows. Hosted transfers preserve fatigue and deliveries while the garden keeps its water.
 
+## The opening on Orun
+
+[Nell's repair slip](Orun.md#nells-repairs) follows the runner, the broken tread, the herb beds, the pollen crossing and the two instruments. The diary can be put away. The room remembers discoveries regardless of order. The local book remembers names by individual. Each keeper's first ledge runner can ride on the pack between jobs.
+
+The distant bell tower and its sleeping head use a six-part Foundry figure. On the last page three taps underfoot precede a fourth from the southwest and the title. The camera stays free. Further work includes environmental sound, the workshop props and a score for the approach to the ring.
+
 ## A second heartbeat
 
 The [opening investigation](Orun.md#a-second-heartbeat) connects the ring at G with the pulse and herb beds at A. The old sight fixes the roof but misses the moving coast. Three independent observations reveal an eye that opens on the third beat. The quiet Water watch page points toward missing observations and then the Pelagos berth. Visitors can read the same result from camp.
