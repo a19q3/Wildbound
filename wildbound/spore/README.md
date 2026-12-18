@@ -43,6 +43,18 @@ Read `target/orun-evidence/spore/devnet.json` after a successful run. It include
 
 The standalone chain command uses disposable assets and synthetic births. Both signers run in the test harness. The portable recovery exercise below covers skills acquired during one channel opening. The production registry, player wallets and Voxygen have no issuance or sale entry point. The paid sale uses an ordinary atomic L1 transaction after the channel exit. Use the separate growth command below for in-channel consideration. Public deployment and production custody are disabled.
 
+## Fixed-beneficiary training
+
+Run `./wildbound/spore/run --training` to build the read-only replay binary and run the local signer exercises. This uses the same pinned Morph revision as the growth market. No network deposit is made. A dedicated channel key at index 1 is distinct from both the player and the policy issuer. The exercises sign eight separate heads, reload after each lesson, reject a changed opening and a valid alternative prefix, refuse a hidden round trip and verify a separate terminal close.
+
+The [training adapter](growth/training.rs) accepts three phases of the existing `growth` command on the replay binary's `--chain` interface. Configure `WILDBOUND_TRAINING_PUBLIC_KEY` with the compressed operator public key, `WILDBOUND_TRAINING_RETURN` with the operator payout lock hash and `WILDBOUND_TRAINING_POLICY` with the attested policy ID. All three values are public, 0x-prefixed hex. Supply the observed one-pair funding anchor, both settlement lock hashes and the ordered keys. Keep the Freeport sale template and its work list out of these requests.
+
+- `bind_training` derives the initial archive binding. State, Spore and RNA occupy outputs 0, 1 and 2 of the same funding transaction.
+- `prepare_training` takes the saved archive and the ordered observation digests. For purpose `lesson`, include one new observation and the complete proposed journal. For `close`, provide the current observations and omit the journal. A second pass with the player's 64-byte approval validates it against the recomputed digest before operator review.
+- `verify_training` checks the retained archive including both signatures on every publishable prefix and any terminal close. It returns the checkpoint, snapshot, sequence, allocation and whether the archive contains a close. The chain still determines delivery.
+
+The adapter verifies the supplied history. Only the isolated exercise signs as the operator. Live funding observation, the exclusive play grant, durable per-opening serialization before the second signature and exit reconciliation remain service work. The service must source observations from its own ledger. A submitted archive cannot authorize play. A generic MORPHMX2 opening still permits transfers under its own rules. The training signer rejects them even if final balances and owner match.
+
 ## Paid growth channel
 
 ```sh

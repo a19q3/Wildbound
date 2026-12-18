@@ -5,7 +5,7 @@ cd "$(dirname "$0")/../.."
 game=$PWD
 source_repo=$(realpath "${MORPH_DIR:-$game/../Morph}")
 export PAIR_REV=b1a1fe9e815a2ced25f59288d2854d793d602d7b
-if [[ ${1:-} == --growth || ${1:-} == --growth-recover ]]; then
+if [[ ${1:-} == --growth || ${1:-} == --growth-recover || ${1:-} == --training ]]; then
     export PAIR_REV=e8dbea1a28e17f36ef13a5887d6d41d90ed2958f
 fi
 export SPORE_REV=1e33eed5c26056b4dfba723c2ddb58df4b72e590
@@ -38,11 +38,16 @@ example=crates/morph-core/examples/replay
 mkdir -p "$example"
 cp "$game/wildbound/spore/replay.rs" "$example/main.rs"
 cp "$game"/wildbound/spore/{channel,devnet,recovery}.rs "$example/"
-if [[ ${1:-} == --growth || ${1:-} == --growth-recover ]]; then
-    cp "$game"/wildbound/spore/growth/{growth,policy}.rs "$example/"
+if [[ ${1:-} == --growth || ${1:-} == --growth-recover || ${1:-} == --training ]]; then
+    cp "$game"/wildbound/spore/growth/{growth,policy,training}.rs "$example/"
     printf '\n[features]\nwildbound-growth = ["morph-script-common/rna-growth", "morph-script-common/rna-market"]\n' >> crates/morph-core/Cargo.toml
     host=(--locked -q -p morph-core --features wildbound-growth --example replay)
     export REPLAY="$CARGO_TARGET_DIR/debug/examples/replay"
+    if [[ $1 == --training ]]; then
+        cargo test "${host[@]}"
+        cargo build "${host[@]}"
+        exit
+    fi
     if [[ $1 == --growth-recover ]]; then
         shift
         cargo build --offline "${host[@]}"

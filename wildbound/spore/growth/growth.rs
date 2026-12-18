@@ -16,6 +16,7 @@ use morph_script_common::{
 use serde::{Deserialize, Serialize};
 
 #[path = "policy.rs"] mod policy;
+#[path = "training.rs"] mod training;
 use policy::Rules;
 
 const CKB: u64 = 100_000_000;
@@ -635,6 +636,9 @@ fn asset<const K: u8>(req: &Value, kind: Kind) -> Result<Value> {
         },
     };
     match req["phase"].as_str() {
+        Some("bind_training" | "prepare_training" | "verify_training")
+            if kind == Kind::Dewgullet && plan.work.is_none() && req.get("owners").is_some()
+                && req["disputed"] != true => training::command(&plan, req),
         Some("rest") => plan.rest::<K>(req, false),
         Some("verify_rest") => plan.rest::<K>(req, true),
         Some("settled") => plan.settled::<K>(&req["proof"]),
