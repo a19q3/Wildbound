@@ -226,7 +226,8 @@ impl Worker {
                     store.still_near(self.committed, pos)?
                 };
                 let (ack, changed) = store.handle_carrier(self.committed, actor, request, eligible)?;
-                let colony = (ack.result == common_net::msg::orun::dew::Decision::Captured)
+                let colony = (ack.result == common_net::msg::orun::dew::Decision::Captured
+                    && matches!(request.care, Some(common_net::msg::orun::nursery::Care::Wild(_))))
                     .then_some(store.pump.colony);
                 Ok(Some(Completion::Talk(entity,actor,ack,changed,colony)))
             },

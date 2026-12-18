@@ -23,6 +23,8 @@ pub(super) struct Nest {
     #[serde(default)]
     pub(super) shoal: common_net::msg::orun::wild::Shoal,
     #[serde(default)]
+    pub(super) grove: common_net::msg::orun::wing::Grove,
+    #[serde(default)]
     pub(super) survey: common_net::msg::orun::spring::Survey,
     egg: Option<Egg>,
     young: Option<Shift>,
@@ -42,6 +44,7 @@ impl Default for Nest {
             plot: Default::default(),
             survey: Default::default(),
             shoal: Default::default(),
+            grove: Default::default(),
             egg: None,
             young: None,
             now_ms: 0,
@@ -124,6 +127,7 @@ impl Carrier {
             plot: n.plot,
             survey: n.survey,
             shoal: n.shoal,
+            grove: n.grove,
             night: self.night,
             egg: n.egg,
             child: n.young.and_then(|y| y.view(&self.routes, state)),
@@ -176,6 +180,9 @@ impl Carrier {
     }
 
     pub(super) fn trip_owner(&self, event: &str) -> Option<Uuid> {
+        if matches!(event, "alight" | "flutter") {
+            return self.nest?.grove.courier.map(|c| c.keeper);
+        }
         if matches!(event, "dew_drop" | "dew_back") {
             return self.nest?.shoal.roost.iter().flatten()
                 .find(|r| r.trip == common_net::msg::orun::wild::POUR + 1)
@@ -458,6 +465,7 @@ impl Carrier {
             || !n.plot.valid()
             || !n.survey.valid()
             || !n.shoal.valid()
+            || !n.grove.valid()
             || n.keeper.is_some_and(|p| !n.shaded || p.is_nil() || (!hosted && self.owner != Some(p)))
             || (n.young.is_some() && n.egg.is_some())
         {

@@ -1094,3 +1094,43 @@ pub(super) fn wild_card(
             .color(color).mid_top_with_margin_on(paper,top).graphics_for(paper).set(id,ui);
     }
 }
+
+pub(super) fn wing_card(
+    ui: &mut UiCell<'_>, ids: &super::Ids, fonts: &super::Fonts, i18n: &i18n::Localization,
+    card: client::orun::WingCard, feedback: Option<Feedback>, key: String,
+) {
+    let prompt = match feedback {
+        Some(status) if !matches!(status, Feedback::Result(_) | Feedback::Declined) => label(status),
+        _ => card.hint,
+    };
+    let args = i18n::fluent_args! {
+        "key" => key, "flower" => i18n.get_msg(card.station.name()).to_string(),
+        "seed" => i18n.get_msg(card.seed.map_or("orun-wing-empty", |s|s.name())).to_string(),
+        "trips" => i64::from(card.trips), "seconds" => i32::from(card.seconds)
+    };
+    let ink = Color::Rgba(0.12,0.20,0.22,1.);
+    let accent = if card.seed == Some(common_net::msg::orun::pollen::Seed::Marsh) {
+        Color::Rgba(0.38,0.24,0.56,1.)
+    } else { Color::Rgba(0.58,0.30,0.07,1.) };
+    let paper = ids.orchard_paper;
+    Rectangle::fill([424.,124.]).rgba(0.96,0.92,0.81,0.98)
+        .top_right_with_margins_on(ui.window, 66., 24.).set(paper,ui);
+    let Some(rect) = ui.rect_of(paper) else {return;};
+    let [x,y] = rect.xy();
+    let mut marks = Shapes::new();
+    let spread = 3. + 8.*f64::from(card.opening);
+    for sign in [-1.,1.] {
+        disc(&mut marks,[x-182.+sign*spread,y+37.],6.);
+        disc(&mut marks,[x-182.+sign*spread*0.65,y+28.],4.);
+    }
+    Triangles::single_color(accent,marks).with_bounding_rect(rect).graphics_for(paper).set(ids.pump_face,ui);
+    for (id,name,top,size,color) in [
+        (ids.orchard_stock,"orun-wing-title",17.,16,ink),
+        (ids.orchard_prompt,prompt,54.,15,accent),
+        (ids.orchard_feedback,card.detail,90.,13,ink),
+    ] {
+        let text = i18n.get_msg_ctx(name,&args);
+        Text::new(&text).font_id(fonts.cyri.conrod_id).font_size(fonts.cyri.scale(size))
+            .color(color).mid_top_with_margin_on(paper,top).graphics_for(paper).set(id,ui);
+    }
+}

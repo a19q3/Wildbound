@@ -56,7 +56,7 @@ impl Approach {
     const STILL: Duration = Duration::from_secs(1);
 
     pub fn sample(previous: Option<Self>, pos: Vec3<f32>, now: Instant) -> Option<Self> {
-        let station = Bloom::at(pos)?;
+        let station = Self::station(pos)?;
         let mut current = previous.filter(|p| p.holds(pos, now)).unwrap_or(Self {
             station,
             origin: pos,
@@ -67,10 +67,14 @@ impl Approach {
         Some(current)
     }
 
+    fn station(pos: Vec3<f32>) -> Option<Bloom> {
+        Bloom::at(pos).or_else(|| super::wing::at(pos))
+    }
+
     fn holds(self, pos: Vec3<f32>, now: Instant) -> bool {
         pos.distance(self.origin) <= 0.12
             && now.duration_since(self.seen) <= Duration::from_millis(350)
-            && Bloom::at(pos) == Some(self.station)
+            && Self::station(pos) == Some(self.station)
     }
 
     pub fn observed_at(self, now: Instant) -> bool { self.seen == now }

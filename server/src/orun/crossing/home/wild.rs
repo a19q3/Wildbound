@@ -23,9 +23,9 @@ fn order(id: &str, s: Snapshot, d: Dew, gesture: Gesture) -> Talk {
     }
 }
 
-fn live(t: &Trial) -> Dew { t.room.0.as_ref().unwrap().dew.unwrap() }
+pub(super) fn live(t: &Trial) -> Dew { t.room.0.as_ref().unwrap().dew.unwrap() }
 
-fn send(t: &mut Trial, actor: Uuid, host: bool, p: Vec3<f32>, talk: Talk) {
+pub(super) fn send(t: &mut Trial, actor: Uuid, host: bool, p: Vec3<f32>, talk: Talk) {
     let peer = if host { &mut t.a } else { &mut t.b };
     t.state
         .ecs()
@@ -36,7 +36,7 @@ fn send(t: &mut Trial, actor: Uuid, host: bool, p: Vec3<f32>, talk: Talk) {
     peer.game.send(ClientGeneral::OrunDew(talk)).unwrap();
     let mut clients = t.state.ecs().write_storage::<Client>();
     let client = clients.get_mut(peer.entity).unwrap();
-    let ClientGeneral::OrunDew(request) = wait_for("ledge", || client.recv(2).unwrap()) else {
+    let ClientGeneral::OrunDew(request) = wait_for("companion order", || client.recv(2).unwrap()) else {
         panic!()
     };
     drop(clients);
@@ -44,7 +44,7 @@ fn send(t: &mut Trial, actor: Uuid, host: bool, p: Vec3<f32>, talk: Talk) {
         .talk(peer.entity, actor, p, &t.state.terrain(), request, &[p]);
 }
 
-fn flush(t: &mut Trial) {
+pub(super) fn flush(t: &mut Trial) {
     let (tx, rx) = std::sync::mpsc::sync_channel(1);
     t.room
         .0

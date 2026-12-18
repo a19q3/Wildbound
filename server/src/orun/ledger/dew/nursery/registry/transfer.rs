@@ -6,6 +6,13 @@ impl Carrier {
     fn detach(&mut self, claim: &Claim, s: Snapshot) -> Result<u8> {
         let n = self.nest.as_mut().ok_or("missing nursery")?;
         let water = match claim.body {
+            Portable::Wing { .. } => {
+                if n.grove.courier.take().is_none_or(|c| c.id != claim.asset) {
+                    return Err("missing Pleatwing".into());
+                }
+                n.grove.phase = Phase::Perched;
+                0
+            },
             Portable::Ledge { .. } => {
                 let seat = n.shoal.roost.iter_mut()
                     .find(|seat| seat.is_some_and(|r| r.id == claim.asset))
@@ -47,10 +54,14 @@ impl Carrier {
 
     fn receive(&mut self, claim: Claim, s: Snapshot) -> Result<bool> {
         let n = self.nest.as_mut().ok_or("missing nursery")?;
-        if n.egg.is_some() && !matches!(claim.body,Portable::Ledge { .. }) {
+        if n.egg.is_some() && !matches!(claim.body,Portable::Ledge { .. } | Portable::Wing { .. }) {
             return Ok(false);
         }
         match claim.body {
+            Portable::Wing {first,trips,pollen} if n.grove.courier.is_none() && !n.grove.active() => {
+                n.grove.courier = Some(Courier {id:claim.asset,keeper:claim.keeper,first,trips,pollen});
+                if !n.grove.valid() { return Err("invalid Pleatwing cargo".into()); }
+            },
             Portable::Ledge {origin,south,drops,full} => {
                 use common_net::msg::orun::wild::{COUNT,Runner};
                 let Some(seat) = n.shoal.roost.iter_mut().find(|r| r.is_none()) else {
@@ -160,7 +171,7 @@ impl Ledger {
             let claim = next.claims().into_iter().find(|c| {
                 c.asset == asset && c.keeper == keeper && matches!(c.purpose, "home" | "work")
             });
-            let Some(claim) = claim.filter(|c| (matches!(c.body, Portable::Ledge{..}) || !next.reserved()) && !(next.passage.is_some() && next.individual == asset)) else {
+            let Some(claim) = claim.filter(|c| (matches!(c.body, Portable::Ledge{..} | Portable::Wing {..}) || !next.reserved()) && !(next.passage.is_some() && next.individual == asset)) else {
                 reject(tx, ticket, "unavailable")?;
                 return Ok(None);
             };

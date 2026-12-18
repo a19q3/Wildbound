@@ -365,8 +365,11 @@ impl Client {
 
     pub fn tend_nursery(&mut self, trays: u8) -> bool {
         let wild = self.wild_card();
+        let wing = self.wing_card();
         let action = if let Some(card) = &wild {
             card.action.map(Care::Wild)
+        } else if let Some(card) = &wing {
+            card.action.map(Care::Wing)
         } else if let Some(card) = self.spring_card() {
             card.action.map(Care::Survey)
         } else if let Some(card) = self.terrace_card() {
@@ -380,7 +383,7 @@ impl Client {
             && match self.orun_feedback() {
                 None | Some(Feedback::Result(_)) => true,
                 // A call made too early can be retried as soon as the keeper settles.
-                Some(Feedback::Declined) => matches!(care, Care::Flower(_) | Care::Terrace(_) | Care::Survey(_) | Care::Lash | Care::Wild(_)),
+                Some(Feedback::Declined) => matches!(care, Care::Flower(_) | Care::Terrace(_) | Care::Survey(_) | Care::Lash | Care::Wild(_) | Care::Wing(_)),
                 _ => false,
             }
             && let Some(dew) = self.dewgullet()
@@ -388,6 +391,10 @@ impl Client {
             && let Some(room) = self.orun
         {
             let individual = match care {
+                Care::Wing(_) => {
+                    let Some(card) = wing else { return true };
+                    card.individual
+                },
                 Care::Wild(_) => {
                     let Some(card) = wild else { return true };
                     card.individual
@@ -425,6 +432,7 @@ mod tests {
             plot: Default::default(),
             survey: Default::default(),
             shoal: Default::default(),
+            grove: Default::default(),
             veilmist: Uuid::new_v4(),
             keeper: None,
             shaded: false,

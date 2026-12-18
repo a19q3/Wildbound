@@ -517,3 +517,18 @@ fn ledge_founding_and_return_route_use_real_pump_floor() {
         }
     }
 }
+
+#[test]
+fn south_bell_is_reachable_from_spawn_and_both_donors() {
+    use common_net::msg::orun::{pollen::Bloom, wing};
+    let mut walk = Walk::new(Overlay::default());
+    for b in [Bloom::Bell, Bloom::Sun, Bloom::Bell, Bloom::Wild, Bloom::Bell] {
+        let delta = (wing::downwind(b) - orun::feet(Vec3::zero())).map(|v| v.round() as i32);
+        walk.approach(Vec3::new(delta.x, -delta.y, delta.z), true);
+        for _ in 0..TPS*2 {
+            walk.step(Vec2::zero());
+            assert_eq!(wing::at(walk.pos()), Some(b));
+            assert_eq!(Bloom::at(walk.pos()), None);
+        }
+    }
+}

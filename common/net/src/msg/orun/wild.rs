@@ -18,8 +18,12 @@ pub const SIZE: [f32; COUNT] = [0.42, 0.36, 0.45, 0.39, 0.47, 0.40];
 
 /// Stable across transfers, stream-out and a reload before first contact.
 pub fn identity(campaign: &str, slot: u8) -> Uuid {
+    founder(b"wildbound:orun:ledge:1\0", campaign, slot)
+}
+
+pub(super) fn founder(domain: &[u8], campaign: &str, slot: u8) -> Uuid {
     let hash = Sha256::new()
-        .chain_update(b"wildbound:orun:ledge:1\0")
+        .chain_update(domain)
         .chain_update(campaign)
         .chain_update([slot])
         .finalize();

@@ -973,6 +973,7 @@ impl Scene {
         }
         if let Some(f) = scene_data.client.dewgullet().and_then(|d| d.family) {
             for (p, size) in dewgullet::family_shadows(f).chain(dewgullet::Pollinator::shadows(f.plot))
+                .chain(dewgullet::Pollinator::grove_shadows(f.grove))
                 .chain(dewgullet::Guides::shadows(f.survey, f.night)) {
                 if p.distance(viewpoint_pos) < SHADOW_MAX_DIST {
                     shadows.push(Shadow::new(p, size));
@@ -1163,6 +1164,12 @@ impl Scene {
         });
         let opening = plot.and_then(|_| scene_data.client.flower_card()).map_or(0., |c| c.opening);
         self.pollinator.update(renderer, plot, scene_data.state.get_time() as f32, opening);
+        let grove = scene_data.client.dewgullet().and_then(|d| d.family).map(|f| f.grove).filter(|_| {
+            let p = common_net::msg::orun::wing::root(common_net::msg::orun::pollen::Bloom::Bell);
+            p.distance(self.camera.get_focus_pos()) <= 64.
+                && scene_data.state.get_block(p.as_::<i32>() - Vec3::unit_z()).is_some()
+        });
+        self.pollinator.south(renderer, grove, scene_data.state.get_time() as f32);
         let spring = scene_data.client.dewgullet().and_then(|d| d.family).filter(|_| {
             let p = common_net::msg::orun::spring::bank();
             p.distance(self.camera.get_focus_pos()) <= 72.

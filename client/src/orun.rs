@@ -7,6 +7,8 @@ mod crew;
 mod tank;
 mod voyage;
 mod spring;
+mod wing;
+pub use wing::WingCard;
 mod wild;
 pub use wild::WildCard;
 pub use spring::SpringCard;

@@ -5,6 +5,7 @@ mod foundry;
 mod pollen;
 mod spring;
 mod wild;
+mod wing;
 use super::*;
 use crate::{
     mesh::terrain::generate_mesh,
@@ -566,6 +567,7 @@ struct Subjects<'a> {
     work: &'a [WorkStep],
     crew: Option<&'a CrewTrace>,
     tanks: &'a [TankFrame],
+    groves: &'a [common_net::msg::orun::wing::Grove],
     plots: &'a [(common_net::msg::orun::pollen::Plot, f32)],
     surveys: &'a [(common_net::msg::orun::spring::Survey, bool)],
 }
@@ -575,7 +577,7 @@ fn study(
     key: Vec2<i32>,
     focus: Vec3<f32>,
     views: &[View],
-    Subjects { animals, colonies, work, crew, tanks, plots, surveys }: Subjects<'_>,
+    Subjects { animals, colonies, work, crew, tanks, plots, groves, surveys }: Subjects<'_>,
 ) {
     fs::create_dir_all(dir).unwrap();
     let (_events, _runtime, mut renderer, mut data) = studio();
@@ -678,6 +680,14 @@ fn study(
             }
         } else {
             pollinator.update(r, None, pose_time, 0.);
+        }
+        let grove = groves.get(i).copied();
+        pollinator.south(r, grove, pose_time);
+        if let Some(g) = grove {
+            let marks = crate::scene::dewgullet::Pollinator::grove_shadows(g)
+                .map(|(pos, size)| Shadow::new(pos, size)).collect::<Vec<_>>();
+            shadows = marks.len();
+            r.update_consts(&mut data.shadows, &marks);
         }
         let reading = surveys.get(i).copied();
         guides.update(r, reading, pose_time);

@@ -79,7 +79,7 @@ ALTER TABLE wb_home ADD COLUMN IF NOT EXISTS settling boolean NOT NULL DEFAULT f
 ALTER TABLE wb_home ADD COLUMN IF NOT EXISTS family_digest bytea;
 CREATE TABLE IF NOT EXISTS wb_origin (
     asset uuid PRIMARY KEY,
-    kind text NOT NULL CHECK(kind IN ('day','mist','egg','young','builder','ledge')),
+    kind text NOT NULL CHECK(kind IN ('day','mist','egg','young','builder','ledge','wing')),
     species text NOT NULL,
     issuer text NOT NULL REFERENCES wb_home,
     event text NOT NULL,
@@ -93,9 +93,9 @@ CREATE TABLE IF NOT EXISTS wb_origin (
 DO $$
 BEGIN
     IF EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='wb_origin'::regclass
-        AND conname='wb_origin_kind_check' AND pg_get_constraintdef(oid) NOT LIKE '%ledge%') THEN
+        AND conname='wb_origin_kind_check' AND pg_get_constraintdef(oid) NOT LIKE '%wing%') THEN
         ALTER TABLE wb_origin DROP CONSTRAINT wb_origin_kind_check,
-            ADD CONSTRAINT wb_origin_kind_check CHECK(kind IN ('day','mist','egg','young','builder','ledge'));
+            ADD CONSTRAINT wb_origin_kind_check CHECK(kind IN ('day','mist','egg','young','builder','ledge','wing'));
     END IF;
 END $$;
 -- A single row owns all purposes. World eviction never frees an assignment.

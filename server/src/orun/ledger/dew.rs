@@ -2,6 +2,7 @@
 //! district even when one end is outside every player's streaming radius.
 mod jobs;
 pub(super) mod wild;
+mod wing;
 mod route;
 pub(in crate::orun) mod away;
 mod nursery;
@@ -371,6 +372,7 @@ impl Carrier {
     // The spring replenishes the shallows between rounds. The keeper's
     // carried water is reserved even if this animal arrives first.
     fn step(&mut self, s: &mut Snapshot, dt: f32, night: bool) -> Option<&'static str> {
+        let crossing = self.nest.as_mut().and_then(|n| n.grove.tick());
         let landed = self.nest.as_mut().is_some_and(|n| n.plot.tick());
         let caught = self.nest.as_mut().is_some_and(|n| n.plot.terrace.tick());
         let surfaced = self.nest.as_mut().is_some_and(|n| n.survey.tick(night));
@@ -380,6 +382,7 @@ impl Carrier {
         // by the same transaction, including the stamp on the receiving bed.
         event
             .or(relay)
+            .or(crossing)
             .or(landed.then_some("land"))
             .or(caught.then_some("bead"))
             .or(surfaced.then_some("surface"))
@@ -693,6 +696,8 @@ impl Ledger {
             }
             let result = if let Some(common_net::msg::orun::nursery::Care::Wild(call)) = request.care {
                 next.encounter(&self.id, self.pump, actor, request, &state, call)
+            } else if let Some(common_net::msg::orun::nursery::Care::Wing(task)) = request.care {
+                next.visit(&self.id, actor, request, &mut state, task)
             } else if let Some(care) = request.care {
                 next.care(actor, request, &mut state, care)
             } else {
@@ -770,7 +775,7 @@ impl Ledger {
                 next.event_id()?
             };
             let species = match event {
-                "land" => "003",
+                "land" | "alight" | "flutter" => "003",
                 "bead" => "026",
                 "surface" => "033",
                 _ => talk.and_then(|(_, t)| t.care).map_or("001", Care::species),

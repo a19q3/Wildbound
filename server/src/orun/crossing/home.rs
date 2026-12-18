@@ -5,6 +5,7 @@ mod jobs;
 mod pollen;
 mod spring;
 mod wild;
+mod wing;
 mod voyage;
 mod away;
 mod replay;

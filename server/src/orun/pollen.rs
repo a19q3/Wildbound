@@ -23,6 +23,13 @@ impl Watch {
         self.0.retain(|_, a| a.observed_at(now));
     }
 
+    pub(super) fn wing(&self, entity: Entity, pos: Vec3<f32>,
+        task: common_net::msg::orun::wing::Task, now: Instant) -> bool {
+        use common_net::msg::orun::wing::{self, Task::*};
+        wing::at(pos) == Some(task.station()) && (!matches!(task, Invite(_) | Bond(_))
+            || self.0.get(&entity).is_some_and(|a| a.ready(pos, now)))
+    }
+
     pub(super) fn allows(&self, entity: Entity, pos: Vec3<f32>, task: Task, now: Instant) -> bool {
         Bloom::at(pos) == Some(task.flower())
             && (!matches!(task, Task::Lead(_))

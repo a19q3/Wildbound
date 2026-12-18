@@ -93,7 +93,7 @@ The first two runs keep the crossing loaded. The first resolves every carrier ti
 
 The Spring Cut silt ridge loads from the room joint. Builds `2d40154dbd` through `29fc6958cf` included the ridge overlay code in the terrain digest. Protocol 25 clients and servers on current main read both version 6 save identifiers, including pending actions. A restored room keeps its recorded identifier for existing voyages. Peers still compare the exact advertised package and protocol on login.
 
-Room protocol 28 retains the verification plan introduced in version 13. The server sends it on entry and after ledger recovery. For the version 6 map it covers 59 sets of cells in 19 chunks and takes 9,082 bytes before transport compression. Each settlement snapshot selects the expected SHA-256 digest for each set. These chunks use lossless terrain encoding so the client can check paint as well as collision. All changes still arrive through native block or chunk messages.
+Room protocol 29 retains the verification plan introduced in version 13. The server sends it on entry and after ledger recovery. For the version 6 map it covers 59 sets of cells in 19 chunks and takes 9,082 bytes before transport compression. Each settlement snapshot selects the expected SHA-256 digest for each set. These chunks use lossless terrain encoding so the client can check paint as well as collision. All changes still arrive through native block or chunk messages.
 
 A free edit adds a separate record for a four-cell-high band of its chunk. The latest material at each changed coordinate, including empty air, is checked against the native terrain. The room restores these cells after generation and terrain persistence, and advances visible revisions after loaded collision agrees. The campaign ledger stores signed soil and timber changes with each operation. Opening an older version 6 save starts with zero soil and no free edits.
 
@@ -277,6 +277,19 @@ Run `cargo test --locked -p wildbound-server --lib -- orun::ledger::dew::schedul
 Run `./wildbound/play dew` under X11 and Vulkan for the nine simulation snapshots and seven fixed-pose Voxygen views in `target/orun-evidence/orun/dew/index.html`. The nine journey images use recorded room positions, daylight and mutable terrain from the accelerated test. The pose studies share a pump-house backdrop. The 32-cell comparison is a data-only fixture. Gameplay uses 48 cells and the native small quadruped gait. Edit `wildbound/foundry/dewgullet.py` for the rigid parts and `assets/common/orun/carriers.ron` for the carrier definition. Run the generator with `--check` to verify both models.
 
 Run `cargo test --locked -p wildbound-server --lib -- orun::ledger::dew` for the accelerated day cycle and full-jug test. With a disposable `ORUN_TEST_DATABASE` named `wildbound_test_*`, add `--include-ignored` and use the broader filter `orun::` for persistence and two loopback game streams. The simulation advances the clock and scripts the repair, bond, work order, second-day installation and second-night diversion. It measures the watering cycle. Human play duration remains unmeasured.
+
+## The south bell
+
+Walk south from spawn with chalk put away. A wild Pleatwing rests at (116, 405). To the west the sun cup at (110, 405) offers Honey. To the east the violet at (122, 405) offers Marsh. This second flight path stays clear of the nursery hood and the [north garden](#pleatwing-in-the-herb-garden).
+
+1. Stand on the petal south of either outer flower. Hold still for one second and press **Interact**. Follow the visitor's wings. Touching it in the first 1.5 seconds after landing sends it home.
+2. When the wings open, press **Interact** within seven seconds. Any keeper who stood still at this flower can offer a hand. The room accepts the first successful offer. The new companion immediately brings that flower's pollen to the middle bell.
+3. At either outer flower, the keeper can order another round trip with **Interact**. This discards the previous load. The colour at the bell changes on delivery. Pollen on the courier can wait through dry weather or a full seed shelf.
+4. At the middle bell the gardener can press **Interact** to save one seed. Honey needs two wet rows and Marsh needs one. Both cost one wet row. This leaves the northern pollinator and any growing crop alone. Sow the seed with **Sneak + Interact** at the northern violet. With two wet rows and an empty shelf you can save Marsh, sow it and harvest two pods straight away.
+
+One courier can work here at a time. A hosted transfer cancels a flight and carries the first flower, trip count and any completed load. A visiting courier occupies the bell until it leaves. A local founder that has already bonded stays out of the wild population after departure. Transfers use the Global Stable. The courier has no market listing or minting path.
+
+Run `./wildbound/play wing` with a disposable `ORUN_TEST_DATABASE`, X11 and Vulkan. The eight Voxygen views in `target/orun-evidence/orun/wing/index.html` use the two-connection test's saved room states. Omit the database to render a recorded `bell.ron` again.
 
 ## Pleatwing in the herb garden
 

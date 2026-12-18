@@ -30,12 +30,13 @@ pub enum Care {
     Survey(super::spring::Find),
     Lash,
     Wild(super::wild::Call),
+    Wing(super::wing::Task),
 }
 
 impl Care {
     pub fn species(self) -> &'static str {
         match self {
-            Self::Flower(_) => "003",
+            Self::Flower(_) | Self::Wing(_) => "003",
             Self::Terrace(job) => job.species(),
             Self::Survey(find) => find.species(),
             _ => "001",
@@ -44,6 +45,7 @@ impl Care {
 
     pub fn target(self) -> Vec3<f32> {
         match self {
+            Self::Wing(task) => super::wing::root(task.station()),
             Self::Wild(call) => call.target(),
             Self::Terrace(job) => job.spot().feet(),
             Self::Flower(task) => task.flower().root(),
@@ -56,6 +58,14 @@ impl Care {
 
     pub fn result(self) -> Decision {
         match self {
+            Self::Wing(task) => {
+                use super::wing::Task::*;
+                match task {
+                    Reach(_) => Decision::Startled,
+                    Bond(_) => Decision::Captured,
+                    _ => Decision::Pollination,
+                }
+            },
             Self::Wild(call) => {
                 use super::wild::Gesture::*;
                 match call.gesture {
@@ -81,6 +91,7 @@ impl Care {
 
     pub fn event(self) -> &'static str {
         match self {
+            Self::Wing(task) => task.event(),
             Self::Wild(call) => call.event(),
             Self::Terrace(job) => job.event(),
             Self::Flower(task) => task.event(),
@@ -174,6 +185,8 @@ pub struct Family {
     pub survey: super::spring::Survey,
     #[serde(default)]
     pub shoal: super::wild::Shoal,
+    #[serde(default)]
+    pub grove: super::wing::Grove,
     pub night: bool,
     pub egg: Option<Egg>,
     pub seconds: u16,
@@ -197,6 +210,7 @@ impl Family {
             && self.plot.valid()
             && self.survey.valid()
             && self.shoal.valid()
+            && self.grove.valid()
             && self
                 .keeper
                 .is_none_or(|id| !id.is_nil() && self.shaded)

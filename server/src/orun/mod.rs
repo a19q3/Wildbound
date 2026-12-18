@@ -673,6 +673,8 @@ impl Room {
         let (near, target) = if request.at_tap() {
             use common_net::msg::orun::dew::{by_tap, tap};
             (r.host == actor && by_tap(pos), tap())
+        } else if let Some(care @ Care::Wing(task)) = request.care {
+            (r.flower_watch.wing(entity, pos, task, Instant::now()), care.target() + Vec3::unit_z() * 0.8)
         } else if let Some(Care::Wild(call)) = request.care {
             use common_net::msg::orun::wild::Gesture;
             let present = call.gesture == Gesture::Send || r.pump.wild(call.slot).is_some();

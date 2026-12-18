@@ -1,13 +1,18 @@
 //! A landing changes the pollen. Wing phase is local and never advances a
 //! visit.
 use super::*;
-use common_net::msg::orun::pollen::{Bloom, FLIGHT, Plot, STATIONS};
+use common_net::msg::orun::{
+    pollen::{Bloom, FLIGHT, Plot, STATIONS},
+    wing::{self, Grove, Phase, TRUST, UNFOLD},
+};
 use std::f32::consts::PI;
 
 #[derive(Default)]
 pub struct Pollinator {
     models: Option<[Carrier; 4]>,
     visible: bool,
+    south: Option<[Carrier; 4]>,
+    grove: Option<Grove>,
     garden: terrace::Garden,
 }
 
@@ -21,12 +26,12 @@ pub(super) fn build(r: &mut Renderer, name: &str, count: usize) -> Carrier {
     Carrier::from_segments(r, parts, 48, format!("wildbound:{name}").parse().unwrap())
 }
 
-fn path(plot: Plot) -> (Vec3<f32>, f32) {
-    let from = plot.last.unwrap_or(Bloom::Wild).root() + Vec3::unit_z() * 0.737;
+fn path(plot: Plot, root: fn(Bloom) -> Vec3<f32>) -> (Vec3<f32>, f32) {
+    let from = root(plot.last.unwrap_or(Bloom::Wild)) + Vec3::unit_z() * 0.737;
     let Some((to, ticks)) = plot.flight else {
         return (from, PI - 0.20);
     };
-    let delta = to.root() + Vec3::unit_z() * 0.737 - from;
+    let delta = root(to) + Vec3::unit_z() * 0.737 - from;
     let t = 1. - f32::from(ticks) / f32::from(FLIGHT);
     let travel = t * t * (3. - 2. * t);
     let arc = (PI * t).sin();
@@ -110,12 +115,45 @@ impl Pollinator {
             .flatten()
             .chain(self.garden.visible())
             .filter(|_| self.visible)
+            .chain(
+                self.south
+                    .iter()
+                    .flatten()
+                    .enumerate()
+                    .filter_map(|(i, c)| (self.grove?.visible() || i != 0).then_some(c)),
+            )
     }
 
     pub fn shadows(plot: Plot) -> impl Iterator<Item = (Vec3<f32>, f32)> {
-        std::iter::once((path(plot).0, 0.78))
+        std::iter::once((path(plot, Bloom::root).0, 0.78))
             .chain(STATIONS.map(|b| (b.root(), 0.56)))
             .chain(terrace::shadows(plot.terrace))
+    }
+
+    pub fn grove_shadows(g: Grove) -> impl Iterator<Item = (Vec3<f32>, f32)> {
+        let plot = south_pose(g).0;
+        STATIONS
+            .into_iter()
+            .map(|b| (wing::root(b), 0.56))
+            .chain(g.visible().then(|| (path(plot, wing::root).0, 0.78)))
+    }
+
+    pub fn south(&mut self, r: &mut Renderer, grove: Option<Grove>, time: f32) {
+        self.grove = grove;
+        let Some(g) = grove else { return };
+        if self.south.is_none() {
+            let base = self.figures(r);
+            self.south = Some(std::array::from_fn(|i| base[i].instance(r)));
+        }
+        let figures = self.south.as_mut().unwrap();
+        let (plot, opening) = south_pose(g);
+        if g.visible() {
+            let (p, yaw) = path(plot, wing::root);
+            wings(r, &mut figures[0], plot, time, p, yaw, opening);
+        }
+        for (model, station) in figures[1..].iter_mut().zip(STATIONS) {
+            flower(r, model, station, wing::root(station), plot, time);
+        }
     }
 
     pub fn update(&mut self, r: &mut Renderer, observation: Option<Plot>, time: f32, opening: f32) {
@@ -123,32 +161,71 @@ impl Pollinator {
         let Some(plot) = observation else { return };
         self.garden.update(r, plot, time);
         let figures = self.figures(r);
-        let (pos, yaw) = path(plot);
+        let (pos, yaw) = path(plot, Bloom::root);
         wings(r, &mut figures[0], plot, time, pos, yaw, opening);
         for (model, station) in figures[1..].iter_mut().zip(STATIONS) {
-            let mut bones = [hidden(); 16];
-            let plant = Mat4::rotation_y(0.039 * (time * 1.92 + station as usize as f32).sin());
-            bones[0] = plant;
-            bones[1 + station as usize] = plant;
-            if plot.last == Some(station)
-                && let Some(dye) = plot.donor
-            {
-                bones[4 + dye as usize] = plant;
-            }
-            bones[7] = Mat4::translation_3d(station.downwind() - station.root());
-            if station == Bloom::Wild {
-                if plot.seed.is_some() {
-                    bones[8] = Mat4::identity();
-                }
-                if let Some((_, picks)) = plot.crop {
-                    bones[9..9 + usize::from(picks.min(2))].fill(plant);
-                }
-            }
-            model.upload(r, station.root(), Mat4::identity(), bones);
+            flower(r, model, station, station.root(), plot, time);
         }
     }
+}
 
-    #[cfg(test)]
+fn south_pose(g: Grove) -> (Plot, f32) {
+    let mut p = Plot::default();
+    let mut opening = 0.;
+    match g.phase {
+        Phase::Perched => {
+            p.last = Some(Bloom::Bell);
+            p.rest = u8::from(g.courier.is_none());
+            p.donor = g.courier.and_then(|c| c.pollen).map(wing::donor);
+        },
+        Phase::Out(k, t) => {
+            p.last = Some(Bloom::Bell);
+            p.flight = Some((wing::donor(k), t));
+        },
+        Phase::Visit(k, t) => {
+            p.last = Some(wing::donor(k));
+            p.rest = 1;
+            opening = 1. - f32::from(t.saturating_sub(TRUST)) / f32::from(UNFOLD);
+        },
+        Phase::Return(k, t) => {
+            p.last = Some(wing::donor(k));
+            p.flight = Some((Bloom::Bell, t));
+        },
+    }
+    (p, opening)
+}
+
+fn flower(
+    r: &mut Renderer,
+    model: &mut Carrier,
+    station: Bloom,
+    pos: Vec3<f32>,
+    plot: Plot,
+    time: f32,
+) {
+    let mut bones = [hidden(); 16];
+    let plant = Mat4::rotation_y(0.039 * (time * 1.92 + station as usize as f32).sin());
+    bones[0] = plant;
+    bones[1 + station as usize] = plant;
+    if plot.last == Some(station)
+        && let Some(dye) = plot.donor
+    {
+        bones[4 + dye as usize] = plant;
+    }
+    bones[7] = Mat4::translation_3d(station.downwind() - station.root());
+    if station == Bloom::Wild {
+        if plot.seed.is_some() {
+            bones[8] = Mat4::identity();
+        }
+        if let Some((_, picks)) = plot.crop {
+            bones[9..9 + usize::from(picks.min(2))].fill(plant);
+        }
+    }
+    model.upload(r, pos, Mat4::identity(), bones);
+}
+
+#[cfg(test)]
+impl Pollinator {
     pub(crate) fn pose_for_guide(
         &mut self,
         r: &mut Renderer,

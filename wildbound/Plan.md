@@ -17,7 +17,7 @@ Develop and push on `main`. Spend at least 60% of development effort on gameplay
 
 ## Wild encounters
 
-[Pump House runners](Orun.md#call-a-ledge-runner) support a shared call, a defensive recoil, a timed approach, guest ownership and a one-drop relay. A captured slot stays out of the wild population after a transfer. The next field work is to record individual observations in the journal and give a second species its own approach and defence. Preserve the different reasons to keep a runner, train a night worker or build storage.
+[Pump House runners](Orun.md#call-a-ledge-runner) support a shared call, a defensive recoil, a timed approach, guest ownership and a one-drop relay. A captured slot stays out of the wild population after a transfer. [Wild Pleatwing](Orun.md#the-south-bell) responds to a still hand downwind. An early touch scatters it. The keeper chooses a donor and the gardener trades a wet row for a high-yield or drought crop. Its first flower, deliveries and unspent pollen travel with it. The next field work is a personal record of these encounters.
 
 ## Pelagos return study
 
