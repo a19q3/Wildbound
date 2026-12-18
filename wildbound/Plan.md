@@ -4,7 +4,7 @@ Develop and push on `main`. Spend at least 60% of development effort on gameplay
 
 ## Current baseline
 
-**Environmental memory is retired.** This supersedes the shared habits in architecture v0.37 §12.7. An Ancient responds to present contact, water, loads and damage. Do not infer routines from individual keepers or aggregate them across the population. Steps cannot anticipate arrivals, past use cannot prime an intake, and previous landings cannot score a migration route. Keep physical consequences, explicit orders and creature training. The [save upgrade](Orun.md#the-step-that-waits) also covers dormant worlds.
+**Environmental memory is retired.** This supersedes the shared habits in architecture v0.37 §12.7. An Ancient responds to present contact, water, loads and damage. Do not infer routines from individual keepers or aggregate them across the population. Steps cannot anticipate arrivals, past use cannot prime an intake, and previous landings cannot score a migration route. Keep physical consequences, explicit orders and creature training. Past journal entries cannot restore tracks or raise the brass strip at the pump door. The [save upgrade](Orun.md#the-step-that-waits) also covers dormant worlds.
 
 | Area | Working path | Boundary |
 | --- | --- | --- |

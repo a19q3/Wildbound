@@ -313,9 +313,10 @@ impl Session {
 
     fn project_pump(&mut self, pump: Pulse, state: &State) {
         self.project_ridge(pump.joint.bank.ridge, state);
-        if self.pump.plate != pump.plate || self.pump.colony.event != pump.colony.event
+        if self.pump.plate != pump.plate
+            || self.pump.colony.moving != pump.colony.moving
+            || self.pump.colony.southbound != pump.colony.southbound
             || self.pump.door_flow().wet() != pump.door_flow().wet()
-            || self.pump.joint.step.last != pump.joint.step.last
         {
             self.crew_chunks.remove(&world::orun_plate::key());
             if state.terrain().contains_key_real(world::orun_plate::key()) {

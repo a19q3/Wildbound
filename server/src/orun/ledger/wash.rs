@@ -153,8 +153,19 @@ mod tests {
                 &[&id, &value.to_string()],
             )?;
         }
-        let colony = serde_json::to_value(rtsim::rule::orun::Colony::new(0))?;
+        let mut migrating = rtsim::rule::orun::Colony::new(0);
+        migrating.advance(9, super::super::ecology::supply(
+            common_net::msg::orun::pump::Plate { full: true, braced: false },
+        )?);
+        assert!(migrating.flight.is_some());
+        let colony = serde_json::to_value(migrating)?;
+        assert!(colony.get("last_arrival").is_none());
         let mut old_colony = colony.clone();
+        old_colony["last_arrival"] = json!(1);
+        tx.execute(
+            "INSERT INTO orun_rooms(campaign,habitat) VALUES ('upgraded',$1)",
+            &[&old_colony.to_string()],
+        )?;
         old_colony["routes"] = json!([{"cue":0,"strength":3},null]);
         tx.execute(
             "INSERT INTO orun_rooms(campaign,habitat) VALUES ('away',$1)",
@@ -182,8 +193,10 @@ mod tests {
         live["bank"]["siphon"] = json!("Running");
         live["step"]["last"] = json!({"crest":38,"direction":"East","crossed":false});
         assert_eq!(load(&mut tx, "live")?, live);
-        let row = tx.query_one("SELECT habitat FROM orun_rooms WHERE campaign='away'", &[])?;
-        assert_eq!(serde_json::from_str::<Value>(row.get(0))?, colony);
+        for id in ["away", "upgraded"] {
+            let row = tx.query_one("SELECT habitat FROM orun_rooms WHERE campaign=$1", &[&id])?;
+            assert_eq!(serde_json::from_str::<Value>(row.get(0))?, colony);
+        }
         for result in tx.simple_query(migration)? {
             if let postgres::SimpleQueryMessage::CommandComplete(changed) = result {
                 assert_eq!(changed, 0);

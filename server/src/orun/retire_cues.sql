@@ -26,8 +26,9 @@ SET spring_sill = ((contact.state - 'memory' - 'knows_intake')
 FROM contact
 WHERE rooms.campaign = contact.campaign;
 
--- The habitat used to score previous landings. Current migrants, flight,
--- habitat pressure, and independent creature work paths are physical state.
+-- Earlier upgrades removed route scores but kept the last landing.
+-- Retain current residents, flights, pressure and journal discoveries.
 UPDATE orun_rooms
-SET habitat = (habitat::jsonb - 'routes')::text
-WHERE habitat ~ '"routes"[[:space:]]*:' AND habitat::jsonb ? 'routes';
+SET habitat = (habitat::jsonb - 'routes' - 'last_arrival')::text
+WHERE habitat ~ '"(routes|last_arrival)"[[:space:]]*:'
+  AND habitat::jsonb ?| ARRAY['routes', 'last_arrival'];

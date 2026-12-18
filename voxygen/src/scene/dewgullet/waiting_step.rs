@@ -1,5 +1,5 @@
 //! The copper strip lies outside the flooded cell. The three bright
-//! holes and the stain are readable without animation.
+//! holes and the current splash are readable without animation.
 use super::{Carrier, Mat4, Renderer, Vec3, pollen};
 use common::orun::step::{
     Flow,
@@ -80,7 +80,7 @@ impl Outlet {
             0.42
         };
         bones[0] = Mat4::identity();
-        if p.joint.step.last.is_some() || flow.wet() {
+        if flow == Flow::Waiting || flow.wet() {
             bones[1] = up(0.055);
         }
         if p.stage == Stage::Running {

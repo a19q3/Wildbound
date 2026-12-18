@@ -52,7 +52,6 @@ pub struct Colony {
     pub flight: Option<Transit>,
     pub pressure: [u8; 2],
     pub overflow: [u8; 3],
-    pub last_arrival: Option<usize>,
     pub notes: u8,
 }
 
@@ -79,7 +78,6 @@ impl Colony {
             flight: None,
             pressure: [0; 2],
             overflow: [0; 3],
-            last_arrival: None,
             notes: 0,
         }
     }
@@ -139,7 +137,6 @@ impl Colony {
                     return;
                 };
                 self.residents[next] |= t.slots;
-                self.last_arrival = Some(next);
                 self.notes |= 1 << next;
                 self.flight = None;
                 self.cursor += 1;

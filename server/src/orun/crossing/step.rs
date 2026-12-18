@@ -123,6 +123,13 @@ fn the_stair_waits_on_two_streams_and_reopens_during_the_release() -> Result<()>
     assert_eq!(restored.joint.step, prior);
     assert_eq!(restored.door_flow(), Flow::Release);
     verify_streams(&mut t, restored);
+    // The outstanding discharge survives restart. The journal entry must
+    // not recreate old footsteps on either peer.
+    let bank = pump::doorway().map(|v| v.floor() as i32) - Vec3::unit_x();
+    assert_eq!(restored.colony.moving, 0);
+    for peer in [&t.a, &t.b] {
+        assert_eq!(*peer.view.get(bank).unwrap(), common::terrain::Block::empty());
+    }
     t.stop();
     Ok(())
 }

@@ -57,13 +57,14 @@ pub fn surface(
         orun::world(Vec2::new(105, 392)).with_z(SEA + 23)
     };
     let wet = pulse.door_flow().wet();
-    let south = pulse.colony.notes & 2 != 0 || pulse.colony.southbound;
-    let home =
-        pulse.colony.notes & 1 != 0 || (pulse.colony.moving != 0 && !pulse.colony.southbound);
-    let print = pulse.joint.step.last.is_some_and(|w| w.crossed);
+    // Journal discoveries and past crossings must never paint a newly
+    // streamed chunk. Only a group in transit leaves visible tracks.
+    let moving = pulse.colony.moving != 0;
+    let south = moving && pulse.colony.southbound;
+    let home = moving && !pulse.colony.southbound;
     let tracks = [
-        (106, 395, home || print),
-        (107, 395, home || print),
+        (106, 395, home),
+        (107, 395, home),
         (108, 394, south),
         (109, 394, south),
     ]
@@ -91,4 +92,34 @@ pub fn surface(
             )
         })
         .chain(tracks)
+}
+
+#[test]
+fn old_crossings_and_migration_notes_cannot_paint_the_doorway() {
+    use common::{orun::step::{Direction, Wait}, terrain::SpriteKind};
+    use common_net::msg::orun::pump::{BEAT_MS, Pulse, Stage};
+
+    let mut p = Pulse {
+        ms: 60 * BEAT_MS,
+        stage: Stage::Running,
+        ..Default::default()
+    };
+    let idle = surface(p).collect::<Vec<_>>();
+    p.joint.step.last = Some(Wait { crest: 5, direction: Direction::East, crossed: true });
+    p.colony.notes = 3;
+    assert_eq!(surface(p).collect::<Vec<_>>(), idle);
+
+    let tracks = |pulse| {
+        surface(pulse)
+            .filter(|(_, block)| *block == Block::air(SpriteKind::OrunTrack))
+            .map(|(pos, _)| pos)
+            .collect::<Vec<_>>()
+    };
+    let at = |x, y| orun::world(Vec2::new(x, y)).with_z(SEA + 24);
+    p.colony.moving = 1;
+    assert_eq!(tracks(p), [at(106, 395), at(107, 395)]);
+    p.colony.southbound = true;
+    assert_eq!(tracks(p), [at(108, 394), at(109, 394)]);
+    p.colony.moving = 0;
+    assert_eq!(surface(p).collect::<Vec<_>>(), idle);
 }
