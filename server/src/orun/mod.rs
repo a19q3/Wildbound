@@ -6,6 +6,7 @@ mod checks;
 mod crew;
 #[cfg(test)] mod crossing;
 mod home;
+mod footing;
 mod irrigation;
 mod ledger;
 mod pollen;
@@ -118,6 +119,7 @@ struct Session {
     dew_dt: Duration,
     jet_lane: common_net::msg::orun::spray::Lane,
     flower_watch: pollen::Watch,
+    step_watch: footing::Watch,
     ranges: range::Projection,
     sun: Option<ledger::dew::away::Sun>,
     ground_sent: Option<(i64, i64)>,
@@ -179,6 +181,7 @@ impl Session {
             jet_lane: Default::default(),
             ranges: Default::default(),
             flower_watch: Default::default(),
+            step_watch: Default::default(),
             sun: None,
             ground_sent: None,
             crew_time: Duration::ZERO,
@@ -241,7 +244,7 @@ impl Session {
         if key == world::orun_plate::key() {
             world::orun_plate::restore(chunk, self.pump.plate);
             use common::vol::WriteVol;
-            for (p,b) in Self::tracks(self.pump) {
+            for (p,b) in world::orun_plate::surface(self.pump) {
                 chunk.set(p-key.cpos_to_wpos().with_z(0),b).expect("pump path");
             }
         }
@@ -270,32 +273,6 @@ impl Session {
             },
             _ => OrunStatus::Recovering,
         }
-    }
-
-    fn tracks(pump: Pulse) -> impl Iterator<Item = (Vec3<i32>, Block)> {
-        // Keep two distinct pairs of prints. Each pair is revealed by
-        // a recorded departure, including when the chunk loads later.
-        let south = pump.colony.notes & 2 != 0 || pump.colony.southbound;
-        let home =
-            pump.colony.notes & 1 != 0 || (pump.colony.moving != 0 && !pump.colony.southbound);
-        [
-            (106, 395, home),
-            (107, 395, home),
-            (108, 394, south),
-            (109, 394, south),
-        ]
-        .into_iter()
-        .map(|(x, y, seen)| {
-            let p = orun::world(vek::Vec2::new(x, y)).with_z(orun::SEA + 24);
-            (
-                p,
-                if seen {
-                    Block::air(common::terrain::SpriteKind::OrunTrack)
-                } else {
-                    Block::empty()
-                },
-            )
-        })
     }
 
     fn project_dew(&mut self, dew: Dew, state: &State) {
@@ -335,22 +312,17 @@ impl Session {
 
     fn project_pump(&mut self, pump: Pulse, state: &State) {
         self.project_ridge(pump.joint.bank.ridge, state);
-        if self.pump.plate != pump.plate || self.pump.colony.event != pump.colony.event {
-            self.crew_chunks.remove(&world::orun_plate::key());
-        }
-        if self.pump.colony.event != pump.colony.event
-            && state.terrain().contains_key_real(world::orun_plate::key())
+        if self.pump.plate != pump.plate || self.pump.colony.event != pump.colony.event
+            || self.pump.door_flow().wet() != pump.door_flow().wet()
+            || self.pump.joint.step.last != pump.joint.step.last
         {
-            for (p, b) in Self::tracks(pump) {
-                state.set_block(p, b);
+            self.crew_chunks.remove(&world::orun_plate::key());
+            if state.terrain().contains_key_real(world::orun_plate::key()) {
+                for (p, block) in world::orun_plate::surface(pump) {
+                    state.set_block(p, block);
+                }
+                self.plate_dirty = true;
             }
-            self.plate_dirty = true;
-        }
-        if self.pump.plate != pump.plate && state.terrain().contains_key_real(world::orun_plate::key()) {
-            for (p, block) in world::orun_plate::updates(pump.plate) {
-                state.set_block(p, block);
-            }
-            self.plate_dirty = true;
         }
         if self.chart.flowing(self.pump.ms) != self.chart.flowing(pump.ms) {
             self.project_channel(&self.chart, pump.ms, state);
@@ -964,12 +936,27 @@ impl Room {
             r.phase = None;
             r.presence_changed = now;
         }
+        if r.live() && r.chart.port == common_net::msg::orun::voyage::Port::Orun {
+            let ground = ecs.read_storage::<comp::PhysicsState>();
+            let hp = ecs.read_storage::<comp::Health>();
+            r.step_watch.sample(now, r.pump, r.sun.and_then(|s| s.morning()),
+                r.dew.and_then(|dew| dew.family.map(|f| f.shoal)),
+                (&ecs.entities(), &players, &clients, &ecs.read_storage::<Presence>(), &ecs.read_storage::<Pos>())
+                    .join().filter(|(e, _, _, presence, _)| {
+                        matches!(presence.kind, comp::PresenceKind::Character(_))
+                            && ground.get(*e).is_some_and(|g| g.on_ground.is_some())
+                            && !hp.get(*e).is_some_and(|h| h.is_dead)
+                    }).map(|(e, _, _, _, pos)| (e, pos.0)));
+        } else {
+            r.step_watch = Default::default();
+        }
         let due = r.pulse.elapsed() >= Duration::from_secs(1);
         #[cfg(test)]
         let due = due && !r.scripted_pulse;
         if r.pulse < r.presence_changed || due {
             if r.jobs
                 .try_send(Job::Heartbeat {
+                    feet: r.step_watch.take(),
                     connection,
                     present: r.present.clone(),
                     crew: (&players, &clients, &ecs.read_storage::<Presence>()).join()
@@ -1244,7 +1231,7 @@ impl Room {
                 .all(|(pos, b)| terrain.get(pos).ok() == Some(&b));
         if r.plate_dirty {
             r.plate_dirty = terrain.contains_key_real(world::orun_plate::key())
-                && !world::orun_plate::updates(r.pump.plate).chain(Session::tracks(r.pump)).all(|(p,b)| terrain.get(p).ok() == Some(&b));
+                && !world::orun_plate::surface(r.pump).all(|(p,b)| terrain.get(p).ok() == Some(&b));
         }
         let work_ready = r.works.values().all(|patch|
             terrain.get_key_real(patch.key).is_none_or(|chunk| patch.under(chunk, r.state.tank)));

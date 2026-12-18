@@ -30,6 +30,7 @@ type Works = Vec<(common::orun::work::Edit, i64)>;
 pub(super) enum Job {
     Range(i64, super::range::Batch),
     Heartbeat {
+        feet: common::orun::step::Feet,
         connection: Option<Entity>,
         present: Vec<Uuid>,
         crew: Vec<Uuid>,
@@ -141,6 +142,7 @@ impl Worker {
         }
         match job {
             Job::Heartbeat {
+                feet,
                 connection,
                 present,
                 crew,
@@ -175,7 +177,9 @@ impl Worker {
                 }
                 let staying = connection.is_some() || store.home.as_ref()
                     .is_some_and(|h| present.iter().any(|p| h.residents.contains(p)));
-                let (epoch, phase) = store.heartbeat_at(staying, tick, sent)?;
+                let (epoch, phase) = store.heartbeat_with_feet(
+                    staying, tick, sent, if reconnecting { Default::default() } else { feet },
+                )?;
                 if store.reconcile_crew(self.host, &crew, sent)? {
                     restored = Some(store.resumed_garden()?.0);
                 }
@@ -494,6 +498,7 @@ mod tests {
         assert_eq!(route(false), Some(31796));
         let (mut worker, baseline) = Worker::open(dsn, profile.clone(), host)?;
         let pulse = |online: bool, tick| Job::Heartbeat {
+            feet: Default::default(),
             crew: vec![],
             connection: online.then_some(entity),
             present: Vec::new(),

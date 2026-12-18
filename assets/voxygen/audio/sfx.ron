@@ -77,6 +77,11 @@
         files: ["voxygen.audio.sfx.ambient.orun_tap"],
         threshold: 0.3,
     ),
+    StepKnock: (
+        files: ["voxygen.audio.sfx.ambient.step_knock"],
+        threshold: 0.8,
+        subtitle: "subtitle-orun-step",
+    ),
     FerryBell: (
         files: ["voxygen.audio.sfx.ambient.ferry_bell"],
         threshold: 3.0,

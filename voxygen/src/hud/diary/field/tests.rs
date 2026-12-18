@@ -36,7 +36,7 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
         use common_net::msg::orun::voyage::{
             self, Branch, Chart, Passage, Port, Site, Sounding, Walk, Yield,
         };
-        for (i, current) in PAGES.into_iter().chain([Page::Pleatwing; 32]).enumerate() {
+        for (i, current) in PAGES.into_iter().chain([Page::Pleatwing; 34]).enumerate() {
             let mode = i.saturating_sub(PAGES.len() - 1);
             let encounter = [1, 1, 3, 4, 4, 5][mode.min(5)];
             let mut chart = Chart::default();
@@ -139,7 +139,7 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
                 compass: (mode >= 25).then(|| {
                     use client::orun::{nell::vane::Trace, pump::{Pulse, survey::{Survey, Wake, WATCH}}};
                     let trace=match mode {
-                        28 => Trace::Ring, 29 => Trace::Wake, 30 => Trace::LastWatch, _ => Trace::Nell,
+                        28 => Trace::Ring, 29 => Trace::Wake, 30 => Trace::LastWatch, 33 | 34 => Trace::Stair, _ => Trace::Nell,
                     };
                     let mut p=Pulse {
                         ms: if mode==31 { 1_215_000 } else { WATCH + 61_000 },
@@ -155,8 +155,18 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
                         ..Default::default()
                     };
                     if mode==26 { p.notes=1; }
+                    if mode == 34 {
+                        p = Pulse { ms: 124_000, ..Default::default() };
+                    }
+                    if matches!(mode, 33 | 34) {
+                        use common::orun::step::{Direction, Feet};
+                        let dir = if mode == 33 { Direction::West } else { Direction::East };
+                        p.joint.step.observe(121, 2, true, Feet {
+                            paused: Some(dir), crossed: Some(dir), load: 2, ..Default::default()
+                        });
+                    }
                     compass::Page {
-                        pinned:mode==30,fitted:mode>=28,trace,chart:&chart,pulse:(mode!=32).then_some(p),
+                        pinned:mode==30,fitted:(28..=33).contains(&mode),trace,chart:&chart,pulse:(mode!=32).then_some(p),
                         position: Some(if mode == 31 {
                             Port::Mordane.berth()
                         } else {
@@ -410,13 +420,13 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
                         26|27 => assert!(matches!(press,Some(Event::Mark(Pencil::FitVane)))),
                         28 => assert!(matches!(press,Some(Event::View(FieldView::Compass(Trace::Wake))))),
                         29 => assert!(matches!(press,Some(Event::View(FieldView::Compass(Trace::LastWatch))))),
-                        30 => assert!(matches!(press,Some(Event::View(FieldView::Compass(Trace::Nell))))),
+                        30 | 33 => assert!(matches!(press,Some(Event::View(FieldView::Compass(Trace::Nell))))),
                         31 => assert!(matches!(press,Some(Event::View(FieldView::Compass(Trace::Ring))))),
                         _ => assert!(press.is_none()),
                     }
                     if mode!=32 {
                         assert!(matches!(click(997.,762.),Some(Event::View(FieldView::Expedition))));
-                        if mode >= 28 {
+                        if (28..=33).contains(&mode) {
                             assert!(matches!(click(643.,762.),Some(Event::TrackVane(on)) if on==(mode!=30)));
                         } else {
                             assert!(matches!(click(643.,762.),Some(Event::View(FieldView::Catchment))));

@@ -385,11 +385,18 @@ impl Ledger {
         self.heartbeat_at(host_online, tick, std::time::Instant::now())
     }
 
+    #[cfg(test)]
     pub(super) fn heartbeat_at(
         &mut self,
         host_online: bool,
         tick: i64,
         sent: std::time::Instant,
+    ) -> Result<(i64, Phase)> {
+        self.heartbeat_with_feet(host_online, tick, sent, Default::default())
+    }
+
+    pub(super) fn heartbeat_with_feet(
+        &mut self, host_online: bool, tick: i64, sent: std::time::Instant, feet: orun::step::Feet,
     ) -> Result<(i64, Phase)> {
         let ms = self.pump_time(sent);
         let colony = self.colony_at(ms)?;
@@ -417,6 +424,11 @@ impl Ledger {
         if host_online && self.chart.port == common_net::msg::orun::voyage::Port::Orun {
             let s = snapshot(&mut tx, &self.id)?;
             let carrier = away.as_ref().unwrap_or(&self.dew);
+            if self.active_at.is_some() {
+                let free = self.pump.stage == common_net::msg::orun::pump::Stage::Running
+                    && !sill.flex && sill.irritation < 3 && !self.pump.plate.tilted();
+                sill.step.observe(ms / orun::BEAT_MS, self.pump.plate.load() as u8, free, feet);
+            }
             if let Some(d) = carrier.view(s) {
                 watch::observe(&mut director, ms, s, d, wash::view(sill), colony, ecology::supply(self.pump.plate)?);
             }

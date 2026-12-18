@@ -288,6 +288,22 @@ Run `./wildbound/play ecology` to open the same experiment offline in `target/or
 
 The server test `interrupted_transfer_resumes_once_and_returns_after_bracing` uses a disposable database, drops the publisher during the first transfer and verifies the distribution and unchanged jug after recovery. The automated rule timings cover the catchment alone. They do not measure four-player server frame time.
 
+### The step that waits
+
+Stand just south of the pump door at east 107, south 395. Watch the brass crescent. The small pipe fills on the second beat and the bottom step floods on the third. The smallest wild ledge runner may come out, put a foot on the crescent and shake an ear. Listen for two close knocks where the splash used to be. Watch the water come through a beat late.
+
+Try walking across from either bank. On beat two stop briefly on the crescent, then finish crossing. There is no button. The room looks for an approach and at least 160 ms of still contact with the lip. Let the step and its approach clear and give it a complete cycle to recover. Stopping the wheel stops new spills. With a full unbraced tank, the step stays wet for two beats. Brace it or drain the tank. A contracted seam or irritation of three or more at Spring Cut also prevents a new hold.
+
+A keeper weighs two units and a small runner weighs one in this experiment. They share the plate's five units of bearing capacity. A stationary load counts against it. One of the three circulating parcels moves from the active ledge to the tread and back. The other six stay in place. The roof, solid footing and escape route never move. No water goes into a jug or a crop. The ferry and the rest of the room keep their own time.
+
+Pass in the same direction during the same hour on three different mornings (04:00–12:00 by the server sun). A completed passage after the pause counts once each morning. The stair can then wait once in that hour before anyone steps on it. After two missed mornings it forgets. The first local visit can draw out the little runner at any hour. Later outings need a new morning, an observer and the original wild resident at the inside bank. A captured animal stays with its keeper.
+
+Open **P** by the lip after a pause to see the mark in the journal. With the sighting vane, **Compare next trace** also reconstructs the shoreline at the last pause. The runner cannot teach the instrument a survey or change a sailing time. The room saves the last wait and morning pattern alongside the seam. Partial foot movements expire on disconnect.
+
+If an idle companion sees the stair wait, stand clear for one more cycle. It watches the bead, flinches when the water breaks and hops under the next ordinary splash with its bill open. The first nearby resident in roost order gets the spot, whether on a strap or a perch. A trip, wheel call, change of keeper or occupied landing cancels the hop. This gesture never fills a pouch. Turning off flashing lights keeps the marks and captions and skips the hop.
+
+Frames 15–20 in `./wildbound/play nell` stage the ordinary crest, pause, delayed release, return and the next splash. The two-peer server exercise uses the same foot sampler and checks the conserved water and the restored tread across a room restart.
+
 ### The wet boot
 
 Look one pace south of the starting point for a copper ring between reeds and a ceramic wheel. This encounter is open to guests. You can still whistle at the ledge or go straight to the bridge.

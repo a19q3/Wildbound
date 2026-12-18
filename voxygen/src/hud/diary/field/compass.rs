@@ -26,7 +26,15 @@ pub(super) struct Page<'a> {
 type Point = [f64; 2];
 type Path = Vec<Triangle<Point>>;
 
-fn drawing(ui: &mut UiCell<'_>, root: Id, ids: &[Id], now: Option<i32>, then: i32, awake: bool) {
+fn drawing(
+    ui: &mut UiCell<'_>,
+    root: Id,
+    ids: &[Id],
+    now: Option<i32>,
+    then: i32,
+    awake: bool,
+    passage: Option<common::orun::step::Direction>,
+) {
     let paper = ids[0];
     Rectangle::fill_with([622., 218.], Color::Rgba(0.89, 0.86, 0.73, 1.))
         .top_left_with_margins_on(root, 112., 510.)
@@ -138,6 +146,32 @@ fn drawing(ui: &mut UiCell<'_>, root: Id, ids: &[Id], now: Option<i32>, then: i3
         block(gilt, x - 1., 12., 3., 18.);
         block(gilt, x - 10., 145., 31., 2.);
     }
+    // The leading toes of Nell's rubbing show the actual crossing
+    // direction. A missed prediction leaves this margin blank.
+    if let Some(direction) = passage {
+        let east = direction == common::orun::step::Direction::East;
+        for (x, y, size) in [(44., 187., 1.), (90., 176., 0.88), (132., 190., 0.67)] {
+            let point = |u: f64, v: f64| {
+                let px = x + size * (u + v * 0.18);
+                at(if east { px } else { 180. - px }, y + size * (v - u * 0.18))
+            };
+            for (u, v, a, b) in [
+                (-4., 0., 8., 9.),
+                (4., -10., 4., 3.),
+                (10., -2., 5., 3.5),
+                (7., 7., 4., 3.),
+                (-13., 6., 1.5, 1.),
+            ] {
+                let edge = |i| {
+                    let t = std::f64::consts::TAU * f64::from(i) / 10.;
+                    point(u + a * t.cos(), v + b * t.sin())
+                };
+                for i in 0..10 {
+                    clay.push(Triangle([point(u, v), edge(i), edge(i + 1)]));
+                }
+            }
+        }
+    }
     // A dashed outline remains distinguishable without colour.
     let x = tooth(then);
     for edge in ridge.windows(2) {
@@ -243,19 +277,25 @@ impl Page<'_> {
         );
         line(ui, 510., 46., 420., 27, INK, &msg("orun-vane-title"));
         let Some(p) = self.pulse else {
-            drawing(ui, root, &ids[..8], None, 0, false);
+            drawing(ui, root, &ids[..8], None, 0, false, None);
             line(ui, 510., 83., 620., 16, JADE, &msg("orun-vane-key"));
             line(ui, 510., 347., 620., 18, RUST, &msg("orun-vane-nell"));
             line(ui, 510., 396., 620., 19, JADE, &msg("orun-vane-wait"));
             return None;
         };
-        let trace = if self.fitted && self.trace.time(p).is_some() {
+        let trace = if (self.fitted || self.trace == Trace::Stair) && self.trace.time(p).is_some() {
             self.trace
         } else {
             Trace::Nell
         };
         let t = trace.time(p);
-        let historic = t.map_or(0, marks);
+        let print = p
+            .joint
+            .step
+            .last
+            .filter(|w| trace == Trace::Stair && w.crossed);
+        // A footprint gives a date. Only a fitted vane can reconstruct the shore.
+        let historic = if self.fitted { t.map_or(0, marks) } else { 0 };
         let current = marks(p.ms);
         let known = p.sight.is_some() || p.survey.wake.is_some();
         drawing(
@@ -265,12 +305,27 @@ impl Page<'_> {
             known.then_some(current),
             historic,
             p.answered(),
+            print.map(|w| w.direction),
         );
         line(ui, 945., 50., 192., 19, JADE, &stamp(p.ms));
-        line(ui, 510., 83., 622., 16, JADE, &msg("orun-vane-key"));
+        let caption = if trace == Trace::Stair {
+            match p.joint.step.habit.map(|h| (h.mornings, h.misses)) {
+                Some((3, 1)) => "orun-step-miss",
+                Some((3, _)) => "orun-step-early",
+                _ => "orun-step-nell",
+            }
+        } else {
+            "orun-vane-key"
+        };
+        line(ui, 510., 83., 622., 16, JADE, &msg(caption));
         let previous = match trace {
             Trace::Nell => msg("orun-vane-nell"),
             Trace::Ring => msg("orun-vane-roof"),
+            Trace::Stair => msg(if print.is_some() {
+                "orun-step-stamp"
+            } else {
+                "orun-step-dry"
+            }),
             Trace::LastWatch => msg("orun-vane-old"),
             Trace::Wake => msg(if p.survey.wake.is_some_and(|w| w.from == Port::Mordane) {
                 "orun-vane-ash"
@@ -280,7 +335,18 @@ impl Page<'_> {
         };
         let date = t.map_or_else(String::new, |ms| format!("    {}", stamp(ms)));
         line(ui, 510., 347., 410., 18, RUST, &format!("{previous}{date}"));
-        if known {
+        if trace == Trace::Stair && !self.fitted {
+            let n = p.joint.step.habit.map_or(0, |h| h.mornings);
+            line(
+                ui,
+                945.,
+                347.,
+                190.,
+                18,
+                JADE,
+                &format!("{}  {n}/3", msg("orun-step-days")),
+            );
+        } else if known {
             let d = (current - historic) as f32 * METRES_PER_TOOTH / 1000.;
             let direction = if d.abs() < 0.05 {
                 "orun-vane-still"
@@ -463,6 +529,41 @@ pub(in crate::hud) fn pin(
         .font_id(fonts.cyri.conrod_id)
         .font_size(fonts.cyri.scale(16))
         .color(if contact.warning { RUST } else { JADE })
+        .middle_of(ids.field_pin)
+        .graphics_for(ids.field_pin)
+        .set(ids.field_distance, ui);
+}
+
+pub(in crate::hud) fn step(
+    ui: &mut UiCell<'_>,
+    ids: &crate::hud::Ids,
+    fonts: &crate::hud::Fonts,
+    lang: &Localization,
+    p: Pulse,
+) {
+    use common::orun::step::Flow;
+    let flow = p.door_flow();
+    let key = match flow {
+        Flow::Waiting if p.joint.step.last.is_some_and(|w| w.early) => "orun-step-empty",
+        Flow::Waiting => "orun-step-pause",
+        Flow::Release => "orun-step-release",
+        Flow::Backwater => "orun-step-over",
+        _ if p.stage != pump::Stage::Running => "orun-step-stop",
+        _ if p.plate.tilted() => "orun-step-over",
+        _ if p.joint.flex || p.joint.irritation >= 3 => "orun-step-tense",
+        Flow::Crest => "orun-step-crest",
+        Flow::Low if p.joint.step.last.is_some_and(|w| w.crest > p.beat()) => "orun-step-ready",
+        Flow::Low if p.joint.step.last.is_some_and(|w| p.beat() < w.crest + 5) => "orun-step-rest",
+        Flow::Low => "orun-step-try",
+    };
+    let label = format!("{} / 3    {}", p.beat() % 3 + 1, lang.get_msg(key));
+    Rectangle::fill_with([386., 36.], PAPER)
+        .top_left_with_margins_on(ui.window, 102., 18.)
+        .set(ids.field_pin, ui);
+    Text::new(&label)
+        .font_id(fonts.cyri.conrod_id)
+        .font_size(fonts.cyri.scale(16))
+        .color(if flow.wet() { RUST } else { JADE })
         .middle_of(ids.field_pin)
         .graphics_for(ids.field_pin)
         .set(ids.field_distance, ui);

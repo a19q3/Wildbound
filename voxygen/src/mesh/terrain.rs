@@ -545,6 +545,26 @@ pub fn generate_mesh<'a>(
     )
 }
 
+// Runoff has the same water accounting as a full cell, but its surface is
+// the thin, animated sheet on the outlet figure. Never emit a second cube.
+pub(crate) fn full_liquid(block: Block) -> bool {
+    block.is_liquid() && block.get_sprite() != Some(common::terrain::SpriteKind::OrunRunoff)
+}
+
+#[test]
+fn runoff_has_no_cube_and_does_not_hide_neighbouring_water() {
+    use common::terrain::SpriteKind;
+    let sheet = Block::water(SpriteKind::OrunRunoff);
+    let water = Block::water(SpriteKind::Empty);
+    let interface = |a, b| {
+        should_draw_greedy(Vec3::unit_z(), Vec3::unit_z(), |p| if p.z == 0 { a } else { b })
+    };
+    assert!(sheet.is_liquid() && !sheet.is_solid());
+    assert!(interface(sheet, Block::empty()).is_none());
+    assert!(matches!(interface(sheet, water), Some((false, FaceKind::Fluid))));
+    assert!(matches!(interface(water, Block::empty()), Some((true, FaceKind::Fluid))));
+}
+
 /// NOTE: Make sure to reflect any changes to how meshing is performanced in
 /// [crate::scene::terrain::Terrain::skip_remesh].
 pub fn should_draw_greedy(
@@ -558,8 +578,11 @@ pub fn should_draw_greedy(
     let from_filled = from.is_filled();
     if from_filled == to.is_filled() {
         // Check the interface of liquid and non-tangible non-liquid (e.g. air).
-        let from_liquid = from.is_liquid();
-        if from_liquid == to.is_liquid() || from.is_filled() || to.is_filled() {
+        if from_filled || !(from.is_liquid() || to.is_liquid()) {
+            return None;
+        }
+        let from_liquid = full_liquid(from);
+        if from_liquid == full_liquid(to) {
             None
         } else {
             // While liquid is not culled, we still try to keep a consistent orientation as

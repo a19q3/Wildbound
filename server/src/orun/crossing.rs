@@ -5,6 +5,7 @@ mod crew;
 mod routes;
 mod tank;
 mod wash;
+mod step;
 mod home;
 use super::{Client, Room, district, ledger::Result};
 use common::{
@@ -394,6 +395,8 @@ fn enter(
     let mut a = wire.join(&mut state, &room, host, true)?;
     wait_for("host lease", || {
         room.drain(&state, 5);
+        // A reopened campaign can already have a wet stair or fresh tracks.
+        state.apply_terrain_changes(|_, _| {});
         room.publish(&state, 5);
         room.admitted(visitor).then_some(())
     });
@@ -589,6 +592,7 @@ fn copper_trough_requires_a_nearby_host_and_agrees_on_both_peers() -> Result<()>
             room.drain(&state, 9 + index as u64);
             (room.0.as_ref()?.state.revision == expected + 1).then_some(())
         });
+        state.apply_terrain_changes(|_, _| {});
         room.publish(&state, 9 + index as u64);
         for peer in [&mut a, &mut b] {
             peer.synced(&room);
@@ -636,15 +640,7 @@ fn copper_trough_requires_a_nearby_host_and_agrees_on_both_peers() -> Result<()>
             peer.transfer(&state, ServerGeneral::TerrainBlockUpdates(CompressedData::compress(
                 &state.terrain_changes().modified_blocks, 1,
             )));
-            assert!(world::orun_plate::updates(pulse.plate)
-                .all(|(p, block)| peer.view.get(p).ok() == Some(&block)));
-            let mut wet = 0;
-            for (pos, water) in pulse.plate.cells() {
-                let actual = peer.view.get(pos).unwrap().kind() == common::terrain::BlockKind::Water;
-                assert_eq!(actual, water);
-                wet += i32::from(actual);
-            }
-            assert_eq!(wet, 7);
+            step::check(peer, pulse);
             assert!(peer.consistent());
         }
     }

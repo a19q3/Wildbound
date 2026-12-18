@@ -53,6 +53,7 @@ pub(super) fn read(raw: Option<&str>, ms: i64, s: Snapshot) -> Result<Seam> {
 pub(super) fn view(c: Seam) -> Joint {
     Joint {
         bank: c.bank,
+        step: c.step,
         trial: c.trial,
         clutch: c.clutch,
         supplied: c.supplied,
@@ -99,11 +100,13 @@ mod tests {
         assert_eq!(serde_json::from_value::<Seam>(old.clone())?, seam);
         old.as_object_mut().unwrap().remove("trial");
         old.as_object_mut().unwrap().remove("clutch");
+        old.as_object_mut().unwrap().remove("step");
         // Upgrades retain all old readings without replaying old spills
         // into a wild nest which did not exist at the time.
         assert!(seam.clutch.fled);
         let upgraded = serde_json::from_value::<Seam>(old)?;
         assert_eq!(upgraded.clutch, Default::default());
+        assert_eq!(upgraded.step, Default::default());
         seam.clutch = Default::default();
         assert_eq!(upgraded, seam);
         Ok(())

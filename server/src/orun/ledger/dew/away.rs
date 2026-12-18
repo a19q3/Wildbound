@@ -40,6 +40,14 @@ impl Sun {
         next - phase
     }
 
+    pub(in crate::orun) fn morning(self) -> Option<common::orun::step::Morning> {
+        let hour = ((self.position.rem_euclid(self.period) as f64 / self.period as f64) * 24.) as u8;
+        (4..12).contains(&hour).then_some(common::orun::step::Morning {
+            day: self.position.div_euclid(self.period),
+            hour,
+        })
+    }
+
     fn time(self, elapsed_ms: i64) -> TimeOfDay {
         TimeOfDay(self.position.saturating_add(elapsed_ms) as f64 * DAY / self.period as f64)
     }

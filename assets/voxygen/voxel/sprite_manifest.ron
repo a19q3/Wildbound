@@ -75,6 +75,7 @@ OrunTrack: [(
     )],
 )],
 
+OrunRunoff: [()],
 OneWayWall: [()],
 
 DungeonWallDecor: [(

@@ -275,6 +275,7 @@ sprites! {
         OrunTrack = 0xD6,
         OrunWilt = 0xD7,
         OrunHerb = 0xD8,
+        OrunRunoff = 0xD9,
     },
     // Sprites representing plants that may grow over time (this does not include plant parts, like fruit).
     Plant = 3 has Growth, Owned, SnowCovered, Collectable {

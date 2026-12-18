@@ -1661,6 +1661,18 @@ impl Hud {
                     && let Some(direction) = client.field_bearing(page)
                 {
                     diary::field::pin(ui_widgets, &self.ids, &self.fonts, i18n, page, direction);
+                } else if !self.show.diary && !self.show.map && !self.show.bag
+                    && !self.show.esc_menu && self.chalk.is_none()
+                    && client.expedition_chart().port == common_net::msg::orun::voyage::Port::Orun
+                    && let Some(p) = client.orun_pulse()
+                    && p.watch.current.is_none()
+                    && client.position().is_some_and(|pos| pos.distance(client::orun::pump::doorway()) < 2.8)
+                {
+                    use client::orun::nell::vane::Trace;
+                    if Trace::Stair.time(p).is_some() {
+                        self.show.nell_hint = Some(diary::FieldView::Compass(Trace::Stair));
+                    }
+                    diary::field::compass::step(ui_widgets, &self.ids, &self.fonts, i18n, p);
                 } else if self.show.vane_pin && !self.show.diary && !self.show.map && !self.show.bag
                     && self.chalk.is_none() && client.sighting_vane()
                     && let Some(pulse) = client.orun_pulse()

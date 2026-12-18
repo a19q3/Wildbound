@@ -192,7 +192,7 @@ fn a_stopped_wheel_keeps_the_second_beat_and_a_confirmed_tide_mark() {
 // The valve states can come from a room recording. The keeper and runner
 // are staged, with the same seating rules and figure as the live scene.
 #[cfg(test)]
-fn companion() -> super::wild::Shoal {
+pub(super) fn companion() -> super::wild::Shoal {
     use common::uuid::Uuid;
     let mut shoal = super::wild::Shoal::default();
     shoal.roost[0] = Some(super::wild::Runner {

@@ -13,6 +13,7 @@ pub enum Trace {
     Ring,
     Wake,
     LastWatch,
+    Stair,
 }
 
 impl Trace {
@@ -20,6 +21,12 @@ impl Trace {
         match self {
             Self::Nell => None,
             Self::Ring => p.survey.sight_ms,
+            Self::Stair => p
+                .joint
+                .step
+                .last
+                .filter(|w| w.crest <= p.beat())
+                .map(|w| w.crest * super::pump::BEAT_MS),
             Self::Wake => p.survey.wake.map(|w| w.ms),
             Self::LastWatch => (p.ms >= WATCH).then(|| p.ms - WATCH),
         }
@@ -27,7 +34,7 @@ impl Trace {
 
     pub fn next(self, p: Pulse) -> Self {
         use Trace::*;
-        [Nell, Ring, Wake, LastWatch]
+        [Nell, Ring, Wake, LastWatch, Stair]
             .into_iter()
             .skip_while(|&tr| tr != self)
             .skip(1)
@@ -175,6 +182,19 @@ mod tests {
         assert_eq!(Wake.next(p), LastWatch);
         assert_eq!(LastWatch.time(p), Some(250));
         assert_eq!(LastWatch.next(p), Nell);
+        let crest = p.beat() / 3 * 3 + 5;
+        p.joint.step.last = Some(common::orun::step::Wait {
+            crest,
+            direction: common::orun::step::Direction::East,
+            early: true,
+            crossed: false,
+        });
+        // An expected wait has no footprint until the actual missing splash.
+        assert_eq!(LastWatch.next(p), Nell);
+        p.ms = crest * common::orun::BEAT_MS + 1500;
+        assert_eq!(LastWatch.next(p), Stair);
+        assert_eq!(Stair.time(p), Some(p.ms - 1500));
+        assert_eq!(Stair.next(p), Nell);
     }
 
     #[test]

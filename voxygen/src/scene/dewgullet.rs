@@ -24,6 +24,7 @@ use vek::*;
 
 pub(crate) mod coast;
 pub(crate) mod wash_bowl;
+pub(crate) mod waiting_step;
 pub(crate) mod quay;
 mod ride;
 pub(crate) use ride::Rides;
@@ -264,7 +265,9 @@ impl Carrier {
         let mut bones = [Mat4::scaling_3d(Vec3::broadcast(0.00001)); 16];
         bones[0] = torso;
         bones[1] = head;
-        let gape = if !sleepy && matches!(d.action, Drink | Pour | Sulk) {
+        let gape = if d.peek && lean < -0.85 {
+            lean + 0.85
+        } else if !sleepy && matches!(d.action, Drink | Pour | Sulk) {
             -0.13 - 0.11 * (time * 8.).sin()
         } else {
             0.
@@ -387,7 +390,7 @@ pub struct Colony {
 impl Colony {
     pub fn respond(
         &mut self, renderer: &mut Renderer, base: &Carrier,
-        pulse: common_net::msg::orun::pump::Pulse, time: f32, shoal: wild::Shoal,
+        pulse: common_net::msg::orun::pump::Pulse, time: f32, shoal: wild::Shoal, motion: bool,
     ) {
         self.mask = 0;
         for (index, member) in self.members.iter_mut().enumerate() {
@@ -400,6 +403,11 @@ impl Colony {
                 animal.pose(renderer, spray::runner(run, wild::SIZE[index]), time, true);
                 continue;
             }
+            let trip = pulse.outing(index as u8);
+            let listening = trip.is_some_and(|(_, _, stopped)| stopped);
+            let shake = if listening && motion {
+                (pulse.ms as f32 * 0.023).sin()
+            } else { 0. };
             let signal = if moving {Signal::Quiet} else {shoal.signals[index]};
             let south = pulse.colony.banks[1] & (1 << index) != 0;
             let open = signal.open(south);
@@ -419,7 +427,7 @@ impl Colony {
                 [0.06, -0.15, 0.13, -0.14, -0.02, 0.16][index],
                 0.,
             );
-            let settle = if moving {
+            let settle = if trip.is_some() { 0. } else if moving {
                 let remaining = (pulse.colony.due * 1000 - pulse.ms) as f32 / 3000.;
                 (2. * remaining.clamp(0., 1.) - 1.).abs().powi(4)
             } else {
@@ -432,21 +440,22 @@ impl Colony {
                     Signal::Hidden(_) => Sulk,
                     Signal::Listening{..} if !open => Drink,
                     Signal::Listening{..} => Home,
+                    Signal::Quiet if listening => Home,
                     Signal::Quiet if moving => Haul,
                     _ => Home,
                 },
                 pouch: if open { 2 } else { 0 },
                 sleeping: false,
                 size: wild::SIZE[index],
-                moving,
-                peek: false, tuck: 0.,
+                moving: moving && !listening,
+                peek: listening, tuck: 0.65 * shake,
             };
             let animal = member.get_or_insert_with(|| base.instance(renderer));
             animal.pose(
                 renderer,
                 pose,
                 time + index as f32 * 0.7,
-                open || (!moving && signal == Signal::Quiet && sway > 0.86),
+                (listening && shake > -0.2) || open || (!moving && signal == Signal::Quiet && sway > 0.86),
             );
         }
     }

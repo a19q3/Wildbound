@@ -6,6 +6,7 @@ pub mod gallery;
 pub mod jug;
 pub mod sounding;
 pub mod sill;
+pub mod step;
 pub mod warning;
 pub mod tank;
 pub mod work;

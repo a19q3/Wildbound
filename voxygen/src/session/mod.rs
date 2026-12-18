@@ -2009,6 +2009,19 @@ impl PlayState for SessionState {
                         client.spring_sill().map(|(pos, _)| (pos, event, 0.74))
                     } else if lifted {
                         Some((pump::trough(), SfxEvent::SplashSmall, 0.55))
+                    } else if next && chart.port == Port::Orun
+                        && client.position().is_some_and(|p| p.distance(pump::doorway()) < 5.5)
+                        && !bowl && !client.at_plate()
+                        && pulse.stage == pump::Stage::Running
+                    {
+                        use common::orun::step::Flow;
+                        let (event, level) = match pulse.door_flow() {
+                            Flow::Waiting => (SfxEvent::StepKnock, 0.78),
+                            Flow::Release => (SfxEvent::SplashSmall, 0.83),
+                            Flow::Crest | Flow::Backwater => (SfxEvent::SplashSmall, 0.43),
+                            Flow::Low => (SfxEvent::OrunTap, 0.28),
+                        };
+                        Some((pump::doorway(), event, level))
                     } else if next && client.at_plate() {
                         let event = if pulse.plate.tilted() && beat % 3 == 2 { SfxEvent::OrunHollow } else { SfxEvent::OrunTap };
                         Some((pump::plate(), event, 0.44))

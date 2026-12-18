@@ -8,7 +8,7 @@ use sprite::{FilteredSpriteData, SpriteData, SpriteModelData, SpriteSpec};
 use crate::{
     mesh::{
         segment::generate_atlas_base_vol_sprite,
-        terrain::{SUNLIGHT_INV, generate_mesh},
+        terrain::{SUNLIGHT_INV, full_liquid, generate_mesh},
     },
     render::{
         AltIndices, CullingMode, FigureSpriteAtlasData, FirstPassDrawer, FluidVertex, GlobalModel,
@@ -808,6 +808,7 @@ impl<V: RectRasterableVol> Terrain<V> {
             // Both blocks are of the same opacity and same liquidity (since these are what we use
             // to determine mesh boundaries).
             new_block.is_liquid() == old_block.is_liquid() &&
+            full_liquid(new_block) == full_liquid(old_block) &&
             new_block.is_opaque() == old_block.is_opaque();
         let skip_lights = same_mesh &&
             // Block glow and sunlight handling are the same (so we don't have to redo

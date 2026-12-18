@@ -130,6 +130,7 @@ pub struct Scene {
     dew_visible: bool,
     coast: dewgullet::coast::Coast,
     wash_bowl: dewgullet::wash_bowl::Bowl,
+    door_outlet: dewgullet::waiting_step::Outlet,
     colony: dewgullet::Colony,
     family: dewgullet::FamilyFigures,
     builder: dewgullet::Builder,
@@ -392,6 +393,7 @@ impl Scene {
             dew_visible: false,
             coast: Default::default(),
             wash_bowl: Default::default(),
+            door_outlet: Default::default(),
             colony: Default::default(),
             family: Default::default(),
             builder: Default::default(),
@@ -954,9 +956,16 @@ impl Scene {
                 });
             }
         }
-        self.wash_bowl.respond(family.map(|f| f.shoal).unwrap_or_default(), &mut rides,
-            client.orun_pulse().filter(|_| scene_data.flashing_lights_enabled
-                && client.expedition_chart().port == common_net::msg::orun::voyage::Port::Orun));
+        let gestures = client.orun_pulse().filter(|_| scene_data.flashing_lights_enabled
+            && client.expedition_chart().port == common_net::msg::orun::voyage::Port::Orun);
+        let shoal = family.map(|f| f.shoal).unwrap_or_default();
+        self.wash_bowl.respond(shoal, &mut rides, gestures);
+        self.door_outlet.respond(shoal, &mut rides, gestures, || {
+            let lip = common_net::msg::orun::pump::doorway();
+            (&positions, &ecs.read_storage::<comp::Body>()).join().any(|(pos, body)| {
+                matches!(body, comp::Body::Humanoid(_)) && pos.0.distance(lip) < 0.89
+            })
+        });
         if let Some(f) = family {
             lights.extend(dewgullet::family_lights(f, rides)
                 .chain(dewgullet::Guides::lights(f.survey, f.night))
@@ -1247,6 +1256,10 @@ impl Scene {
         }), scene_data.flashing_lights_enabled);
         let nearby = |p: Vec3<f32>| p.distance(self.camera.get_focus_pos()) <= 64.
             && scene_data.state.get_block(p.as_::<i32>() - Vec3::unit_z()).is_some();
+        self.door_outlet.update(renderer, client.orun_pulse().filter(|_| {
+            chart.port == common_net::msg::orun::voyage::Port::Orun
+                && nearby(common_net::msg::orun::pump::doorway())
+        }), scene_data.flashing_lights_enabled);
         self.wash_bowl.update(renderer, client.orun_pulse().filter(|_| {
             chart.port == common_net::msg::orun::voyage::Port::Orun
                 && nearby(dewgullet::wash_bowl::base())
@@ -1300,7 +1313,8 @@ impl Scene {
             });
             let shoal = scene_data.client.dewgullet().and_then(|d| d.family)
                 .map(|f| f.shoal).unwrap_or_default();
-            self.colony.respond(renderer, base, pulse, scene_data.state.get_time() as f32, shoal);
+            self.colony.respond(renderer, base, pulse, scene_data.state.get_time() as f32, shoal,
+                scene_data.flashing_lights_enabled);
         }
         let _figure_bounds = self.figure_mgr.maintain(
             renderer,
@@ -1770,7 +1784,7 @@ impl Scene {
                     if self.dew_visible && let Some(dew) = &self.dew {
                         dew.shadow(&mut shadow_pass.draw_figure_shadows());
                     }
-                    for animal in self.colony.visible().chain(self.family.visible()).chain(self.builder.visible()).chain(self.channel_figures.visible()).chain(self.drummer.visible()).chain(self.wash_bowl.visible()).chain(self.pollinator.visible()).chain(self.guides.visible()).chain(self.copperfin.visible()).chain(self.shellscript.visible()).chain(self.saltspoon.visible()).chain(self.tempertoe.visible()) {
+                    for animal in self.colony.visible().chain(self.family.visible()).chain(self.builder.visible()).chain(self.channel_figures.visible()).chain(self.drummer.visible()).chain(self.wash_bowl.visible()).chain(self.door_outlet.visible()).chain(self.pollinator.visible()).chain(self.guides.visible()).chain(self.copperfin.visible()).chain(self.shellscript.visible()).chain(self.saltspoon.visible()).chain(self.tempertoe.visible()) {
                         animal.shadow(&mut shadow_pass.draw_figure_shadows());
                     }
                     // Render figure directed shadows.
@@ -1826,7 +1840,7 @@ impl Scene {
             if self.dew_visible && let Some(dew) = &self.dew {
                 dew.draw(&mut first_pass.draw_figures());
             }
-            for animal in self.colony.visible().chain(self.family.visible()).chain(self.builder.visible()).chain(self.channel_figures.visible()).chain(self.drummer.visible()).chain(self.wash_bowl.visible()).chain(self.pollinator.visible()).chain(self.guides.visible()).chain(self.copperfin.visible()).chain(self.shellscript.visible()).chain(self.saltspoon.visible()).chain(self.tempertoe.visible()).chain(self.coast.visible()) {
+            for animal in self.colony.visible().chain(self.family.visible()).chain(self.builder.visible()).chain(self.channel_figures.visible()).chain(self.drummer.visible()).chain(self.wash_bowl.visible()).chain(self.door_outlet.visible()).chain(self.pollinator.visible()).chain(self.guides.visible()).chain(self.copperfin.visible()).chain(self.shellscript.visible()).chain(self.saltspoon.visible()).chain(self.tempertoe.visible()).chain(self.coast.visible()) {
                 animal.draw(&mut first_pass.draw_figures());
             }
             self.figure_mgr.render(

@@ -133,6 +133,8 @@ pub struct Joint {
     #[serde(default)]
     pub bank: orun::sill::Bank,
     #[serde(default)]
+    pub step: orun::step::Step,
+    #[serde(default)]
     pub trial: orun::warning::Trial,
     #[serde(default)]
     pub clutch: orun::clutch::Clutch,
@@ -207,10 +209,38 @@ pub fn bank(slot: u8, south: bool) -> Vec3<f32> {
 pub fn doorway() -> Vec3<f32> { orun::feet(Vec3::new(107, 395, 24)) }
 
 impl Pulse {
+    pub fn door_flow(self) -> orun::step::Flow {
+        self.joint.step.flow(self.beat(), self.stage == Stage::Running, self.plate.tilted())
+    }
+
+    /// The smallest resident crosses the lip, shakes one ear and doubles back.
+    /// Use this same path for support samples and the streamed figure.
+    pub fn outing(self, slot: u8) -> Option<(Vec3<f32>, f32, bool)> {
+        if slot != 1 || self.colony.banks[0] & 2 == 0 { return None; }
+        let t = self.ms - self.joint.step.walk_crest? * BEAT_MS;
+        let home = bank(slot, false);
+        let lip = doorway();
+        let far = bank(3, true);
+        let (a, b, k) = match t {
+            -2900..=-1201 => (home, lip, (t + 2900) as f32 / 1700.),
+            -1200..=249 => (lip, far, 0.),
+            250..=899 => (lip, far, (t - 250) as f32 / 650.),
+            900..=1799 => (far, lip, 0.),
+            1800..=2399 => (far, lip, (t - 1800) as f32 / 600.),
+            2400..=4099 => (lip, home, (t - 2400) as f32 / 1700.),
+            _ => return None,
+        };
+        let d = b - a;
+        Some((a + d * k, (-d.x).atan2(d.y), (-1200..250).contains(&t)))
+    }
+
     pub fn wild(self, slot: u8) -> Option<(Vec3<f32>, f32, bool)> {
         if slot >= 6 || self.colony.live & (1 << slot) == 0
             || (self.colony.banks[0] | self.colony.banks[1] | self.colony.moving) & (1 << slot) == 0 {
             return None;
+        }
+        if let Some((p, yaw, _)) = self.outing(slot) {
+            return Some((p, yaw, true));
         }
         let c = self.colony;
         let south = c.banks[1] & (1 << slot) != 0;

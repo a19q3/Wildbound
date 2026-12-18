@@ -28,6 +28,8 @@ pub struct Seam {
     #[serde(default)]
     pub bank: Bank,
     #[serde(default)]
+    pub step: common::orun::step::Step,
+    #[serde(default)]
     pub trial: common::orun::warning::Trial,
     #[serde(default)]
     pub clutch: common::orun::clutch::Clutch,
@@ -58,6 +60,7 @@ impl Seam {
             recovered: false,
             events: 0,
             bank: Bank::default(),
+            step: Default::default(),
             trial: Default::default(),
             clutch: Default::default(),
             knows_intake: false,
@@ -79,6 +82,7 @@ impl Seam {
             && self.dwell <= 2
             && self.events >= 0
             && self.clutch.valid()
+            && self.step.valid(cycle)
             && (self.trial.rack.head != common::orun::sounding::Head::Traced || self.clutch.taught())
             && self.trial.last_ms >= 0
             && self.trial.last_ms / sill::CYCLE_MS <= cycle

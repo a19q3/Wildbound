@@ -140,6 +140,41 @@ fn photograph_bowl() {
     capture(dir, focus.xy().as_::<i32>().wpos_to_cpos(), focus, &views);
 }
 
+#[test]
+#[ignore = "requires Vulkan and ORUN_NELL_DIR"]
+fn photograph_step() {
+    use common::orun::step::{Direction, Feet, Flow};
+    use common_net::msg::orun::pump;
+    let output = std::env::var_os("ORUN_NELL_DIR").unwrap();
+    let dir = Path::new(&output);
+    let mut p = Pulse::default();
+    // Founder zero is already on the keeper's roost, so it cannot also
+    // appear on the ledge when it comes back for the next splash.
+    p.colony.live = 62;
+    p.colony.banks[0] = 62;
+    p.joint.step.observe(1, 2, true, Feet {
+        visitors: true, runner: true, ..Default::default()
+    });
+    let samples = [2150, 4220, 5090, 6160, 7450, 8320].map(|ms| {
+        p.ms = ms;
+        p.joint.step.observe(p.beat(), 2, true, Feet {
+            paused: (ms == 4220).then_some(Direction::East),
+            crossed: (ms == 6160).then_some(Direction::East),
+            load: u8::from((4000..6000).contains(&ms)),
+            ..Default::default()
+        });
+        p
+    });
+    assert_eq!(samples.map(|p| p.door_flow()), [
+        Flow::Crest, Flow::Low, Flow::Waiting, Flow::Release, Flow::Low, Flow::Crest,
+    ]);
+    let views = ["15-step-crest", "16-step-paw", "17-step-wait", "18-step-jet", "19-step-return", "20-step-sip"]
+        .into_iter().zip(samples)
+        .map(|(name, p)| (name, 0, false, Vec3::new(1.92, -1.03, 1.32), Vec3::new(0., 0., 0.56), Some(p)))
+        .collect::<Vec<_>>();
+    study(dir, world::orun_plate::key(), pump::doorway(), &views, Subjects { colonies:&samples, ..Default::default() });
+}
+
 fn capture(dir: &Path, key: Vec2<i32>, focus: Vec3<f32>, views: &[View]) {
     study(dir, key, focus, views, Subjects::default());
 }
@@ -918,6 +953,7 @@ fn study(
     let mut loaded = None;
     let mut coast = crate::scene::dewgullet::coast::Coast::default();
     let mut bowl = crate::scene::dewgullet::wash_bowl::Bowl::default();
+    let mut outlet = crate::scene::dewgullet::waiting_step::Outlet::default();
     let mut family = crate::scene::dewgullet::FamilyFigures::default();
     let mut channel = crate::scene::dewgullet::ChannelFigures::default();
     let mut drummer = crate::scene::dewgullet::Drummer::default();
@@ -931,8 +967,10 @@ fn study(
     for (i, &(name, mask, diverted, eye, look, pulse)) in views.iter().enumerate() {
         coast.update(r, distant.get(i).copied(),true);
         let reading = pulse.filter(|_| name.contains("-bowl-"));
-        let rider = reading.map(|p| bowl.study(r, p));
+        let stair = pulse.filter(|_| name.contains("-step-"));
+        let rider = reading.map(|p| bowl.study(r, p)).or_else(|| stair.map(|p| outlet.study(r, p)));
         bowl.update(r, reading, true);
+        outlet.update(r, stair, true);
         let frame = animals.get(i);
         let basin = tanks.get(i);
         let (key, focus) = frame
@@ -995,7 +1033,7 @@ fn study(
             use common_net::msg::orun::species;
             let base=crate::scene::dewgullet::Carrier::new(r,species::registry().unwrap().get(species::DEWGULLET).unwrap());
             let shoal = relatives.map(|f|f.shoal).unwrap_or_default();
-            colony.respond(r,&base,pulse,pose_time,shoal);
+            colony.respond(r,&base,pulse,pose_time,shoal,true);
             let mut marks=(0..6).filter(|&slot| !shoal.at_wheel(slot, false)).filter_map(|slot|Some(Shadow::new(pulse.wild(slot)?.0,0.7))).collect::<Vec<_>>();
             if let Some(f)=relatives {
                 marks.extend(crate::scene::dewgullet::family_shadows(f, Default::default()).map(|(p, size)|Shadow::new(p,size)));
@@ -1161,6 +1199,12 @@ fn study(
                     && k == world::orun_plate::key()
                 {
                     world::orun_plate::restore(Arc::make_mut(&mut chunk), plate);
+                    if name.contains("-step-") {
+                        use common::vol::WriteVol;
+                        for (pos, b) in world::orun_plate::surface(pulse.unwrap()) {
+                            Arc::make_mut(&mut chunk).set(pos - k.cpos_to_wpos().with_z(0), b).unwrap();
+                        }
+                    }
                 }
                 grid.insert(k, chunk);
             }
@@ -1314,7 +1358,7 @@ fn study(
                 if let Some(animal) = animal.as_ref().or(portrait) {
                     animal.draw(&mut pass.draw_figures());
                 }
-                for member in colony.visible().chain(family.visible()).chain(builder.visible()).chain(channel.visible()).chain(drummer.visible()).chain(bowl.visible()).chain(rider.iter().map(|(c, _)| c)).chain(pollinator.visible()).chain(guides.visible()).chain(fish.visible()).chain(shell.visible()).chain(salt.visible()).chain(tempertoe.visible()).chain(coast.visible()) {
+                for member in colony.visible().chain(family.visible()).chain(builder.visible()).chain(channel.visible()).chain(drummer.visible()).chain(bowl.visible()).chain(outlet.visible()).chain(rider.iter().map(|(c, _)| c)).chain(pollinator.visible()).chain(guides.visible()).chain(fish.visible()).chain(shell.visible()).chain(salt.visible()).chain(tempertoe.visible()).chain(coast.visible()) {
                     member.draw(&mut pass.draw_figures());
                 }
                 pass.draw_skybox(&sky);
