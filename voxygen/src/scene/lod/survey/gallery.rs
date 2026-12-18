@@ -564,7 +564,7 @@ struct Subjects<'a> {
     work: &'a [WorkStep],
     crew: Option<&'a CrewTrace>,
     tanks: &'a [TankFrame],
-    plots: &'a [common_net::msg::orun::pollen::Plot],
+    plots: &'a [(common_net::msg::orun::pollen::Plot, f32)],
 }
 
 fn study(
@@ -659,8 +659,8 @@ fn study(
             shadows = marks.len();
             assert_eq!(channel.visible().count(), 3);
         }
-        if let Some(&plot) = plots.get(i).or_else(|| relatives.as_ref().map(|f| &f.plot)) {
-            pollinator.update(r, Some(plot), pose_time);
+        if let Some((plot, opening)) = plots.get(i).copied().or_else(|| relatives.map(|f| (f.plot, 0.))) {
+            pollinator.update(r, Some(plot), pose_time, opening);
             if relatives.is_none() {
                 let marks = crate::scene::dewgullet::Pollinator::shadows(plot)
                     .map(|(pos, size)| Shadow::new(pos, size)).collect::<Vec<_>>();
@@ -668,7 +668,7 @@ fn study(
                 r.update_consts(&mut data.shadows, &marks);
             }
         } else {
-            pollinator.update(r, None, pose_time);
+            pollinator.update(r, None, pose_time, 0.);
         }
         let portrait = name.strip_prefix("guide-").map(|pose| {
             let (actor, pos) = guide.pose(r, pose);

@@ -710,9 +710,13 @@ impl Client {
 
     pub(crate) fn tick_orun(&mut self) -> Result<(), crate::Error> {
         if self.orun.is_none() || !matches!(self.presence, Some(PresenceKind::Character(_))) {
+            self.flower_visit = None;
             return Ok(());
         }
         let now = Instant::now();
+        self.flower_visit = self.position()
+            .filter(|_| self.orun_status == OrunStatus::Active && self.orun_dew.is_some())
+            .and_then(|pos| pollen::Approach::sample(self.flower_visit, pos, now));
         self.orun_invitation.poll(now);
         if let Some(at) = self.orun_storage_error {
             if now.duration_since(at) < Duration::from_secs(4) {

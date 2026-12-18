@@ -265,7 +265,7 @@ Run `cargo test --locked -p wildbound-server --lib -- orun::ledger::dew` for the
 
 After bonding with Dewgullet, put away the chalk. Look north of the nursery tiles for the sun cup at (113, 391), the tidebell at (119, 391) and a wild violet at (116, 388). Coordinates give metres east and south. The keeper of the day carrier tends the garden. If that carrier has left, the young worker's keeper can tend it.
 
-Stand still for one second on the leaf south of a flower. Press **Interact** to call Pleatwing. It keeps one colour of pollen, visible along its wings. Call from another flower to cross them. **Sneak + Interact** on the destination leaf recalls a flight before landing. Landing replaces the pollen and leaves the previous colour on the receiving flower. After a cross, the wings fold for two seconds.
+Stand still on the leaf south of a flower. After a second the wings spread and the two flowers in the journal open. Press **Interact** to call Pleatwing. It keeps one colour of pollen, visible along its wings. Call from another flower to cross them. **Sneak + Interact** on the destination leaf recalls a flight before landing. Landing replaces the pollen and leaves the previous colour on the receiving flower. After a cross, the wings fold for two seconds.
 
 | Route | Wet rows to save | Seed | Yield per pick |
 | --- | --- | --- | --- |
@@ -277,7 +277,7 @@ Use **Sneak + Interact** at the receiving bed to save one seed. This consumes on
 
 Pick at the [nursery tiles](#night-nursery) with **Sneak + Interact**. Each pick costs one wet row. The pantry holds six pods. Leave at least three spaces for a full-water pick and five for the complete Honey yield. Spend pods on feeding or breeding to make room. The garden shares the room clock, wet rows and pantry. An empty room pauses flight.
 
-Run `./wildbound/play pollen` to view seven Voxygen frames in `target/orun-evidence/orun/pollen/index.html`. It simulates the route locally when no recorded flight exists. To replay the hosted run, set `ORUN_TEST_DATABASE` to a disposable `wildbound_test_*` database, run the following command, then reopen the preview with `./wildbound/play pollen`.
+Run `./wildbound/play pollen` to view seven room states and two local wing poses in `target/orun-evidence/orun/pollen/index.html`. It simulates the route locally when no recorded flight exists. To replay the hosted run, set `ORUN_TEST_DATABASE` to a disposable `wildbound_test_*` database, run the following command, then reopen the preview with `./wildbound/play pollen`.
 
 ```sh
 ORUN_POLLEN_DIR="$PWD/target/orun-evidence/orun/pollen" \

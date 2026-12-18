@@ -42,7 +42,15 @@ fn path(plot: Plot) -> (Vec3<f32>, f32) {
 
 fn hidden() -> Mat4<f32> { Mat4::scaling_3d(Vec3::broadcast(0.00001)) }
 
-fn wings(r: &mut Renderer, animal: &mut Carrier, plot: Plot, time: f32, pos: Vec3<f32>, yaw: f32) {
+fn wings(
+    r: &mut Renderer,
+    animal: &mut Carrier,
+    plot: Plot,
+    time: f32,
+    pos: Vec3<f32>,
+    yaw: f32,
+    opening: f32,
+) {
     let root = Mat4::<f32>::rotation_z(yaw);
     let tr = Mat4::<f32>::translation_3d;
     let mut bones = [hidden(); 16];
@@ -68,6 +76,8 @@ fn wings(r: &mut Renderer, animal: &mut Carrier, plot: Plot, time: f32, pos: Vec
     } else {
         0.56 + 0.17 * breath
     };
+    let ease = opening * opening * (3. - 2. * opening);
+    let fold = fold + (0.17 + 0.065 * breath - fold) * ease;
     for (side, sign) in [-1., 1.].into_iter().enumerate() {
         let pivot = Vec3::new(0.14 * sign, -0.015, 0.51);
         let blade = body * tr(pivot) * Mat4::rotation_y(-sign * fold) * tr(-pivot);
@@ -101,12 +111,12 @@ impl Pollinator {
         std::iter::once((path(plot).0, 0.78)).chain(STATIONS.map(|b| (b.root(), 0.56)))
     }
 
-    pub fn update(&mut self, r: &mut Renderer, observation: Option<Plot>, time: f32) {
+    pub fn update(&mut self, r: &mut Renderer, observation: Option<Plot>, time: f32, opening: f32) {
         self.visible = observation.is_some();
         let Some(plot) = observation else { return };
         let figures = self.figures(r);
         let (pos, yaw) = path(plot);
-        wings(r, &mut figures[0], plot, time, pos, yaw);
+        wings(r, &mut figures[0], plot, time, pos, yaw, opening);
         for (model, station) in figures[1..].iter_mut().zip(STATIONS) {
             let mut bones = [hidden(); 16];
             let plant = Mat4::rotation_y(0.039 * (time * 1.92 + station as usize as f32).sin());
@@ -151,6 +161,7 @@ impl Pollinator {
             0.17,
             pos + Vec3::unit_z() * if work { 0.26 } else { 0. },
             yaw,
+            0.,
         );
         model
     }

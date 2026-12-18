@@ -276,6 +276,7 @@ pub struct Client {
     pub orun_builder: Option<common::uuid::Uuid>,
     orun_chart: common_net::msg::orun::voyage::Chart,
     orun_dew: Option<orun::Carrier>,
+    flower_visit: Option<orun::pollen::Approach>,
     orun_pump: Option<(common_net::msg::orun::pump::Pulse, Instant)>,
     orun_sync: orun::TerrainSync,
     orun_journal: Option<orun::Journal>,
@@ -925,6 +926,7 @@ impl Client {
             orun_pump: None,
             orun_chart: Default::default(),
             orun_dew: None,
+            flower_visit: None,
             orun_sync: Default::default(),
             orun_journal: None,
             orun_invitation: orun::Invitation::Idle,
@@ -3283,6 +3285,7 @@ impl Client {
         self.orun_pump = None;
         self.orun_chart = Default::default();
         self.orun_dew = None;
+        self.flower_visit = None;
         self.orun_sync = Default::default();
         self.orun_journal = None;
         self.orun_invitation = orun::Invitation::Idle;

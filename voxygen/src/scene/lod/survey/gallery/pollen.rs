@@ -42,8 +42,16 @@ fn photograph_pollen() {
     let rise = Vec3::new(3., 0.58, 2.06);
     let sun = Vec3::new(0., 0., 1.);
     let bell = Bell.root() - focus + sun;
+    // The approach is a local animation. Both angles use the same room state.
+    let mut plots = plots.into_iter().map(|p| (p, 0.)).collect::<Vec<_>>();
+    let initial = plots[0].0;
+    plots.splice(1..1, [(initial, 0.), (initial, 1.)]);
+    let perch = violet + Vec3::unit_z() * 0.74;
+    let view = Vec3::new(0.6, -2.22, 0.64);
     let shots = [
         ("01-garden", centre, Vec3::new(2.45, -6.95, 6.3)),
+        ("01-folded", perch, view),
+        ("01-open", perch, view),
         ("02-cup", sun, Vec3::new(1.85, -2.5, 1.02)),
         ("03-carry", rise, Vec3::new(2.1, -2., 0.63)),
         ("04-donor", bell, Vec3::new(1.28, -2.18, 0.93)),

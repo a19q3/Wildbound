@@ -1,30 +1,10 @@
 //! Observe a still keeper at the downwind edge of a bloom. Never accept
 //! a duration from the client. A fresh entity must earn a fresh approach.
-use common_net::msg::orun::pollen::{Bloom, Task};
+use common_net::msg::orun::pollen::{Approach, Bloom, Task};
 use specs::Entity;
-use std::{
-    collections::HashMap,
-    time::{Duration, Instant},
-};
+#[cfg(test)] use std::time::Duration;
+use std::{collections::HashMap, time::Instant};
 use vek::Vec3;
-
-const STILL: Duration = Duration::from_secs(1);
-const GAP: Duration = Duration::from_millis(350);
-
-struct Approach {
-    station: Bloom,
-    origin: Vec3<f32>,
-    start: Instant,
-    seen: Instant,
-}
-
-impl Approach {
-    fn holds(&self, station: Bloom, pos: Vec3<f32>, now: Instant) -> bool {
-        self.station == station
-            && pos.distance(self.origin) <= 0.12
-            && now.duration_since(self.seen) <= GAP
-    }
-}
 
 #[derive(Default)]
 pub(super) struct Watch(HashMap<Entity, Approach>);
@@ -36,32 +16,17 @@ impl Watch {
         players: impl Iterator<Item = (Entity, Vec3<f32>)>,
     ) {
         for (entity, pos) in players {
-            let Some(station) = Bloom::at(pos) else {
-                continue;
-            };
-            if let Some(approach) = self.0.get_mut(&entity)
-                && approach.holds(station, pos, now)
-            {
-                approach.seen = now;
-            } else {
-                self.0.insert(entity, Approach {
-                    station,
-                    origin: pos,
-                    start: now,
-                    seen: now,
-                });
+            if let Some(next) = Approach::sample(self.0.get(&entity).copied(), pos, now) {
+                self.0.insert(entity, next);
             }
         }
-        self.0.retain(|_, a| a.seen == now);
+        self.0.retain(|_, a| a.observed_at(now));
     }
 
     pub(super) fn allows(&self, entity: Entity, pos: Vec3<f32>, task: Task, now: Instant) -> bool {
-        let station = task.flower();
-        Bloom::at(pos) == Some(station)
+        Bloom::at(pos) == Some(task.flower())
             && (!matches!(task, Task::Lead(_))
-                || self.0.get(&entity).is_some_and(|a| {
-                    a.holds(station, pos, now) && now.duration_since(a.start) >= STILL
-                }))
+                || self.0.get(&entity).is_some_and(|a| a.ready(pos, now)))
     }
 }
 

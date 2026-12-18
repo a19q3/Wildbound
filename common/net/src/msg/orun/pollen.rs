@@ -3,6 +3,7 @@
 use super::nursery::PANTRY;
 use common::orun::{feet, jug::ROWS};
 use serde::{Deserialize, Serialize};
+use std::time::{Duration, Instant};
 use vek::Vec3;
 
 pub const FLIGHT: u8 = 54;
@@ -38,6 +39,52 @@ impl Bloom {
             Self::Sun => "orun-pollen-sun",
             Self::Bell => "orun-pollen-bell",
             Self::Wild => "orun-pollen-wild",
+        }
+    }
+}
+
+/// Each peer measures its own samples. No timing claim travels on the wire.
+#[derive(Clone, Copy)]
+pub struct Approach {
+    station: Bloom,
+    origin: Vec3<f32>,
+    start: Instant,
+    seen: Instant,
+}
+
+impl Approach {
+    const STILL: Duration = Duration::from_secs(1);
+
+    pub fn sample(previous: Option<Self>, pos: Vec3<f32>, now: Instant) -> Option<Self> {
+        let station = Bloom::at(pos)?;
+        let mut current = previous.filter(|p| p.holds(pos, now)).unwrap_or(Self {
+            station,
+            origin: pos,
+            start: now,
+            seen: now,
+        });
+        current.seen = now;
+        Some(current)
+    }
+
+    fn holds(self, pos: Vec3<f32>, now: Instant) -> bool {
+        pos.distance(self.origin) <= 0.12
+            && now.duration_since(self.seen) <= Duration::from_millis(350)
+            && Bloom::at(pos) == Some(self.station)
+    }
+
+    pub fn observed_at(self, now: Instant) -> bool { self.seen == now }
+
+    pub fn ready(self, pos: Vec3<f32>, now: Instant) -> bool {
+        self.holds(pos, now) && now.duration_since(self.start) >= Self::STILL
+    }
+
+    /// Use only observed time so pausing never finishes the animation.
+    pub fn opening(self, pos: Vec3<f32>, now: Instant) -> f32 {
+        if self.holds(pos, now) {
+            (self.seen.duration_since(self.start).as_secs_f32() / Self::STILL.as_secs_f32()).min(1.)
+        } else {
+            0.
         }
     }
 }
@@ -206,6 +253,25 @@ mod tests {
         assert!(plot.tick());
         assert_eq!(plot.last, Some(to));
         assert!(plot.valid());
+    }
+
+    #[test]
+    fn wings_track_the_current_visit_without_advancing_during_a_pause() {
+        let pos = Bell.downwind();
+        let start = Instant::now();
+        let t = |ms| start + Duration::from_millis(ms);
+        let mut visit = None;
+        for i in 0..=4 {
+            let now = t(i * 250);
+            visit = Approach::sample(visit, pos, now);
+            let a = visit.unwrap();
+            assert_eq!(a.opening(pos, now), i as f32 * 0.25);
+            assert_eq!(a.ready(pos, now), i == 4);
+        }
+        let a = visit.unwrap();
+        assert_eq!(a.opening(Sun.downwind(), t(1010)), 0.);
+        assert_eq!(a.opening(pos, t(1500)), 0.);
+        assert!(Approach::sample(visit, Bell.root(), t(1010)).is_none());
     }
 
     #[test]

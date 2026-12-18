@@ -570,6 +570,7 @@ pub(super) fn flower_card(
     };
     let text = |id| i18n.get_msg_ctx(id, &args).to_string();
     let prompt = text(match feedback {
+        Some(Feedback::Declined) if card.opening >= 1. => card.hint,
         Some(Feedback::Declined) => "orun-pollen-retry",
         Some(f) if !matches!(f, Feedback::Result(_)) => label(f),
         _ => card.hint,
@@ -583,10 +584,14 @@ pub(super) fn flower_card(
     let Some(rect) = ui.rect_of(anchor) else { return };
     let [x, y] = rect.xy();
     let mut petals = Shapes::new();
+    let spread = 6. + 4. * f64::from(card.opening);
     for (dx, spin) in [(-172., 0.), (172., 0.5)] {
         for i in 0..5 {
             let angle = (i as f64 + spin) * TAU / 5.;
-            disc(&mut petals, [x + dx + 6. * angle.cos(), y + 57. + 6. * angle.sin()], 4.5);
+            disc(&mut petals, [x + dx + spread * angle.cos(), y + 57. + spread * angle.sin()], 4.5);
+        }
+        if card.opening >= 1. {
+            disc(&mut petals, [x + dx, y + 57.], 4.);
         }
     }
     let dye = match card.station {

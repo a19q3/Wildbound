@@ -80,6 +80,7 @@ pub struct FlowerCard {
     pub hint: &'static str,
     pub task: Option<Task>,
     pub rows: i16,
+    pub opening: f32,
     in_place: bool,
 }
 
@@ -110,7 +111,7 @@ impl FlowerCard {
         } else {
             "orun-pollen-lead"
         };
-        Self { family, station, hint, task, rows, in_place }
+        Self { family, station, hint, task, rows, opening: 0., in_place }
     }
 }
 
@@ -262,7 +263,16 @@ impl Client {
         let actor = self.uid().and_then(|u| self.player_list.get(&u)).map(|p| p.uuid);
         let keeper = actor.is_some() && actor == dew.owner.or_else(|| family.child.map(|y| y.keeper));
         let sneak = self.current::<CharacterState>().is_some_and(|s| s.is_stealthy());
-        Some(FlowerCard::preview(family, station, here.is_some(), keeper, self.orun?.jug.watered, sneak))
+        let mut card = FlowerCard::preview(family, station, here.is_some(), keeper, self.orun?.jug.watered, sneak);
+        if matches!(card.task, Some(Task::Lead(_)))
+            && !(station == Bloom::Wild && family.plot.seed.is_some() && family.plot.crop.is_none())
+        {
+            card.opening = self.flower_visit.map_or(0., |a| a.opening(pos, Instant::now()));
+            if card.opening >= 1. {
+                card.hint = "orun-pollen-ready";
+            }
+        }
+        Some(card)
     }
 
     pub fn tend_nursery(&mut self, trays: u8) -> bool {
