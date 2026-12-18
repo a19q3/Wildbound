@@ -906,7 +906,7 @@ pub struct Show {
     diary_fields: diary::DiaryShow,
     field_guide: bool,
     watch_hint: bool,
-    nell_hint: bool,
+    nell_hint: Option<diary::FieldView>,
     tracked: Option<client::orun::field::Page>,
     crafting_fields: crafting::CraftingShow,
     social_search_key: Option<String>,
@@ -947,7 +947,7 @@ impl Show {
             diary_fields: diary::DiaryShow::default(),
             field_guide: false,
             watch_hint: false,
-            nell_hint: false,
+            nell_hint: None,
             tracked: None,
             crafting_fields: crafting::CraftingShow::default(),
             social_search_key: None,
@@ -1069,8 +1069,8 @@ impl Show {
                 self.diary_fields.section = diary::DiarySection::Field;
                 if let Some(page) = self.tracked {
                     self.diary_fields.selected = page;
-                } else if self.nell_hint {
-                    self.diary_fields.view = diary::FieldView::Nell;
+                } else if let Some(view) = self.nell_hint {
+                    self.diary_fields.view = view;
                 } else if self.watch_hint {
                     self.diary_fields.view = diary::FieldView::Catchment;
                 }
@@ -1521,8 +1521,9 @@ impl Hud {
         }
         let scale = self.ui.scale();
         self.show.watch_hint = false;
-        self.show.nell_hint = false;
+        self.show.nell_hint = None;
         let nell = client.nell(0);
+        let bench = client.bench();
         if self.answer.active() && !nell.as_ref().is_some_and(|card|card.answered) {
             self.answer = Default::default();
         }
@@ -1651,11 +1652,13 @@ impl Hud {
                 } else if self.show.field_guide && !self.show.diary && !self.show.map && !self.show.bag
                     && self.show.tracked.is_none() && self.chalk.is_none()
                     && client.expedition_chart().port == common_net::msg::orun::voyage::Port::Orun
-                    && let Some(card) = nell.as_ref().filter(|c| !c.quiet && !c.heard)
+                    && let Some(card) = nell.as_ref().filter(|c| !c.quiet && (!c.heard || c.guide.is_some()))
                     && (card.answered || client.orun_pulse().is_none_or(|p| p.watch.current.is_none()))
                     && let Some(key) = global_state.settings.controls.get_binding(GameInput::Diary)
                 {
-                    self.show.nell_hint = true;
+                    self.show.nell_hint = Some(if card.guide.is_some() {
+                        diary::FieldView::Rubbing
+                    } else { diary::FieldView::Nell });
                     diary::field::nell::hint(ui_widgets, &self.ids, &self.fonts, i18n, card, &key.display_string());
                 } else if self.show.field_guide && !self.show.diary && !self.show.map && !self.show.bag
                     && self.show.tracked.is_none() && self.chalk.is_none()
@@ -1709,6 +1712,14 @@ impl Hud {
                     let binding = |input| global_state.settings.controls.get_binding(input)
                         .map(|key| key.display_string()).unwrap_or_default();
                     orun::voyage_card(ui_widgets, &self.ids, &self.fonts, i18n, card, binding);
+                } else if !self.show.map && !self.show.bag && !self.show.diary
+                    && (bench.at_socket || bench.jet.is_some())
+                {
+                    let key = |input| global_state.settings.controls.get_binding(input)
+                        .map(|key| key.display_string()).unwrap_or_default();
+                    self.show.nell_hint = Some(diary::FieldView::Rubbing);
+                    diary::field::nell::nozzle(ui_widgets, &self.ids, &self.fonts, i18n,
+                        bench.jet, bench.rattle.is_some(), key(GameInput::Interact), key(GameInput::Diary));
                 } else if !self.show.map && !self.show.bag
                     && let Some(card) = client.wild_card()
                 {
@@ -4352,13 +4363,16 @@ impl Hud {
                             self.show.open_skill_tree(tree_sel)
                         },
                         diary::Event::UnlockSkill(skill) => events.push(Event::UnlockSkill(skill)),
-                        diary::Event::Nell => self.show.diary_fields.view = diary::FieldView::Nell,
+                        diary::Event::View(view) => self.show.diary_fields.view = view,
                         diary::Event::Edit(id, name) => self.show.diary_fields.draft = Some((id,name)),
                         diary::Event::Paw(paw) => {
                             self.show.diary_fields.paw = paw;
                             self.show.diary_fields.draft = None;
                         },
                         diary::Event::Mark(mark) => {
+                            if matches!(mark, client::orun::nell::Pencil::Pin(Some(_))) {
+                                self.show.tracked = None;
+                            }
                             self.show.diary_fields.draft = None;
                             events.push(Event::Nell(mark));
                         },
@@ -4370,8 +4384,6 @@ impl Hud {
                                 self.force_ungrab = false;
                             }
                         },
-                        diary::Event::Expedition => self.show.diary_fields.view = diary::FieldView::Expedition,
-                        diary::Event::Catchment => self.show.diary_fields.view = diary::FieldView::Catchment,
                         diary::Event::Inspect(page, index) => {
                             self.show.diary_fields.view = diary::FieldView::Species;
                             self.show.diary_fields.selected = page;

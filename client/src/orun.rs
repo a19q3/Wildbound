@@ -782,6 +782,7 @@ impl Client {
     }
 
     pub(crate) fn tick_orun(&mut self) -> Result<(), crate::Error> {
+        self.tick_rinse(Instant::now());
         if self.orun.is_none() || !matches!(self.presence, Some(PresenceKind::Character(_))) {
             self.flower_visit = None;
             return Ok(());

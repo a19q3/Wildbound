@@ -1,5 +1,6 @@
 //! Kinematics of the apron wheel, both footholds and the short water arc.
 use super::*;
+use client::orun::nell::rinse::{self, Jet};
 use common_net::msg::orun::spray::{self, ARRIVE, CLEAR, FIRE, Impact, Run, Wheel};
 
 fn tuck(age: u16, impact: Option<Impact>) -> f32 {
@@ -59,16 +60,65 @@ pub(super) fn runner(run: Run, size: f32) -> Pose {
     }
 }
 
-pub(super) fn draw(model: &mut Option<Carrier>, renderer: &mut Renderer, wheel: Wheel) {
+fn bench_base() -> Vec3<f32> { rinse::socket() + Vec3::unit_y() * 0.75 }
+
+pub(super) fn bench(
+    model: &mut Option<Carrier>,
+    renderer: &mut Renderer,
+    jet: Option<Jet>,
+    wheel: Wheel,
+    rattle: Option<u16>,
+) {
+    let mut bones = [pollen::hidden(); 16];
+    let tr = Mat4::<f32>::translation_3d;
+    bones[0] = Mat4::identity();
+    let age = jet.map_or(0, |j| j.age);
+    let press = (age.min(12) as f32 / 12.).min((FIRE + 12).saturating_sub(age) as f32 / 12.);
+    bones[1] = tr(-Vec3::unit_z() * 0.15 * press);
+    if press > 0. {
+        let level = (age as f32 / FIRE as f32).min(1.) * press;
+        let bottom = Vec3::unit_z() * 0.68;
+        bones[2] = tr(bottom) * Mat4::scaling_3d(Vec3::new(1., 1., level)) * tr(-bottom);
+    }
+    let hit = jet
+        .map(|j| (j.age, j.impact))
+        .or_else(|| wheel.run.map(|r| (r.age, r.impact)));
+    if let Some((age, Some(Impact::Reverse))) = hit
+        && age >= FIRE + 10
+    {
+        let t = f32::from(age - FIRE - 10);
+        bones[3] =
+            tr(Vec3::unit_z() * (0.045 + 0.07 * (t * 0.22).sin().abs() * (1. - t / 48.).max(0.)));
+    }
+    let t = f32::from(rattle.unwrap_or(0));
+    for i in 0..5 {
+        let peg = Vec3::new(-0.42 + i as f32 * 0.17, 0.337, 1.87);
+        let theta = (t * (0.66 + 0.015 * i as f32)).sin() * (-t * 0.095).exp() * 0.34;
+        bones[4 + i] = tr(peg) * Mat4::rotation_y(theta) * tr(-Vec3::unit_z() * 0.50);
+    }
+    model
+        .get_or_insert_with(|| pollen::build(renderer, "rinse", 9))
+        .upload(renderer, bench_base(), Mat4::identity(), bones);
+}
+
+pub(super) fn draw(
+    model: &mut Option<Carrier>,
+    renderer: &mut Renderer,
+    wheel: Wheel,
+    jet: Option<Jet>,
+) {
     let mut bones = [pollen::hidden(); 16];
     let tr = Mat4::<f32>::translation_3d;
     let wheel_pos = spray::wheel() - spray::mark();
     let hub = Vec3::unit_z() * 0.75;
     let run = wheel.run;
-    let fired = run.and_then(|r| r.impact.map(|hit| (hit, f32::from(r.age - FIRE))));
+    let fired = run
+        .map(|r| (r.age, r.impact))
+        .or_else(|| jet.map(|j| (j.age, j.impact)))
+        .and_then(|(age, impact)| impact.map(|hit| (hit, f32::from(age.saturating_sub(FIRE)))));
     let spin = match fired {
         Some((Impact::Reverse | Impact::Bed, tick)) => {
-            let t = (tick / 66.).min(1.);
+            let t = (tick / f32::from(rinse::STOP - FIRE)).min(1.);
             -std::f32::consts::TAU * 2. * (1. - (1. - t).powi(3))
         },
         _ => 0.,
@@ -91,7 +141,11 @@ pub(super) fn draw(model: &mut Option<Carrier>, renderer: &mut Renderer, wheel: 
         && tick < 36.
         && hit != Impact::Reserved
     {
-        let mouth = Vec3::new(-1.66, 0., 0.38);
+        let mouth = if jet.is_some() {
+            bench_base() - spray::mark() + Vec3::new(0.93, 0., 0.75)
+        } else {
+            Vec3::new(-1.66, 0., 0.38)
+        };
         let end = match hit {
             Impact::Boots => Vec3::new(0., 0., 0.20),
             Impact::Bed => Vec3::new(1.30, 0., 0.62),

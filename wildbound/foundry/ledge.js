@@ -22,5 +22,11 @@ const pages=[
  'The wheel also uncovers a reed screen. Anyone who owns a runner can use it with a full pouch.'],
  ['Screen','One drop after dusk','13-screen','The screen turns the stream towards the herbs.','14-lesson','One wet row and an empty pouch.',
  'Sneak on the copper ring and call your own runner. Dodge again. The screen takes the same drop you could have sent from the roost.',
- 'The room restarted one tick before the jet and again after the pour. The second keeper could not spend the same drop.']
+ 'The room restarted one tick before the jet and again after the pour. The second keeper could not spend the same drop.'],
+ ['Rinse','A key for late arrivals','17-key','Watch the pressure rise behind the brass key.','18-rinse','Clear the apron and wet a personal rubbing.',
+ 'Start at the bench west of the ring. Step onto either blue tile before the sight glass fills. The longer wind-up is in Nell’s inventory.',
+ 'Local practice poses over the idle ledge recording. The public pump, wild runners and household stock stay untouched.'],
+ ['An extra beat','Five teaspoons','20-still','The little wheel has stopped.','19-spoons','What made the rack jump?',
+ 'On the third stop, wait for a sound after the rotor falls silent. The empty hook has a story.',
+ 'Two local poses at the same angle. The bowl experiment is available from arrival.']
 ];

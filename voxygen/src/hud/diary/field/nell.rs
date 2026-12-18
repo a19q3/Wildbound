@@ -1,12 +1,14 @@
 //! A loose maintenance slip. The keeper can ignore it or come back to it.
-use super::{Event, INK, JADE, LEAF, PAPER, RUST, bearing_within};
-use client::orun::nell::{Card, Pencil, STOPS};
+use super::{Event, FieldView, INK, JADE, LEAF, PAPER, RUST, bearing_within};
+use client::orun::nell::{Card, Pencil, STOPS, rinse::Print};
 use common::uuid::Uuid;
 use conrod_core::{
     Borderable, Color, Colorable, Labelable, Positionable, Sizeable, UiCell, Widget,
     widget::{Button, Id, Rectangle, Text, TextEdit},
 };
 use i18n::Localization;
+mod wax;
+pub(in crate::hud) use wax::nozzle;
 
 // A new keeper starts a metre from the wheel, outside its 0.78 m trigger.
 // Keep the last step on the slip even when a species pin would say "here".
@@ -17,6 +19,7 @@ pub(super) fn bearing(lang: &Localization, delta: vek::Vec3<f32>) -> String {
 pub(super) struct Page<'a> {
     pub card: Card<'a>,
     pub paw: usize,
+    pub view: FieldView,
     pub draft: Option<&'a (Uuid, String)>,
 }
 
@@ -65,7 +68,47 @@ impl Page<'_> {
             JADE,
             &format!("{}     {found} / 12", lang.get_msg("orun-field")),
         );
-        text(ui, 1, 504., 46., 600., 27, JADE, &label("list"));
+        if button(
+            ui,
+            68,
+            942.,
+            40.,
+            192.,
+            if self.view != FieldView::Nell {
+                "back"
+            } else if card.rubbing.print == Print::Dry {
+                "wax"
+            } else {
+                "beads"
+            },
+        ) {
+            out = Some(Event::View(if self.view == FieldView::Nell {
+                FieldView::Rubbing
+            } else {
+                FieldView::Nell
+            }));
+        }
+        if self.view != FieldView::Nell {
+            let original = self.view == FieldView::DryCopy;
+            if card.rubbing.print != Print::Dry
+                && button(
+                    ui,
+                    69,
+                    788.,
+                    40.,
+                    144.,
+                    if original { "copy-wet" } else { "copy-dry" },
+                )
+            {
+                out = Some(Event::View(if original {
+                    FieldView::Rubbing
+                } else {
+                    FieldView::DryCopy
+                }));
+            }
+            return wax::paint(ui, root, &ids[70..], lang, font, card, original).or(out);
+        }
+        text(ui, 1, 504., 46., 430., 25, JADE, &label("list"));
         text(ui, 2, 504., 89., 624., 18, INK, &label("note"));
         Rectangle::fill_with([634., 91.], LEAF)
             .top_left_with_margins_on(root, 145., 501.)
@@ -274,7 +317,18 @@ pub(in crate::hud) fn hint(
     card: &Card<'_>,
     key: &str,
 ) {
-    let (head, clue) = if let Some(s) = card.next {
+    let (head, clue) = if let Some(pin) = card.guide {
+        let row = card.trails[pin as usize];
+        (
+            format!(
+                "{}   /   {}",
+                lang.get_msg(&format!("orun-nell-wax-{}", pin as usize)),
+                bearing(lang, row.delta)
+            ),
+            lang.get_msg(&format!("orun-nell-{}", row.clue))
+                .into_owned(),
+        )
+    } else if let Some(s) = card.next {
         let i = s as usize;
         let line = card.lines[i];
         (

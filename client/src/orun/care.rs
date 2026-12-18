@@ -476,6 +476,7 @@ impl Client {
     }
 
     pub fn tend_nursery(&mut self, trays: u8) -> bool {
+        if self.prime_rinse() { return true; }
         let wild = self.wild_card();
         let wing = self.wing_card();
         let action = if let Some(card) = &wild {

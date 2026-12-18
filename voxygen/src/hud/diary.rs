@@ -228,6 +228,8 @@ pub enum FieldView {
     Expedition,
     Catchment,
     Nell,
+    Rubbing,
+    DryCopy,
 }
 
 pub struct DiaryShow {
@@ -332,9 +334,7 @@ pub enum Event {
     UnlockSkill(Skill),
     ChangeSection(DiarySection),
     Inspect(client::orun::field::Page, usize),
-    Expedition,
-    Catchment,
-    Nell,
+    View(FieldView),
     Edit(common::uuid::Uuid, String),
     Paw(usize),
     Mark(client::orun::nell::Pencil),

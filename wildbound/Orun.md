@@ -289,6 +289,19 @@ The wild spray spins the wheel without adding water to the farm. If no wild runn
 
 Run `./wildbound/play walk` for the two foot traces `boot-north.json` and `boot-south.json`. The route test also checks every ledge and roost path against the protected pump floor.
 
+### Three wax circles
+
+The old inventory is folded into **P → Nell → Three wax circles**. Wet a page by calling a runner and making it reverse the wheel. Another keeper's shot can reveal the shared screen while your copy stays dry. A keeper joining an established home can follow the brass key west of the ring or unpin the suggestion and go exploring.
+
+- Stand on the south side of the workbench near (109, 400). Press **Interact** to depress the key. Watch the sight glass fill, move east and wait on either blue tile. The nozzle fires after 4.5 seconds. Change the next wind-up to 8 seconds in the inventory. Moving across the line too late leaves wet socks.
+- A personal rinse samples the keeper's feet with the same lane rules as the public shot. It turns a local image of the wheel. No stock, trust, irrigation, rescue time, permanent ability or shared puzzle state changes. The live encounter takes priority. Leaving the apron, switching characters or changing rooms drops an unfinished rinse.
+- Open **Wet rubbing**. Compare **Dry copy** with **Wet copy**. Follow the hub to a runner, the violet petal to the garden bell or the tapping paw to the west post at Spring Cut. Unpin a mark to return to Nell's regular suggestions. A manual species pin takes precedence until you select a rubbing trail again.
+- Listen after the rotor comes to rest. On the third successful stop, five teaspoons jump on their hooks. The sixth seems to answer from the [wash bowl](#a-second-heartbeat). The rubbing gains a bearing to the bowl. You can investigate it from the start. Visitors share the reading and the host operates the valve.
+
+The device is visible to everyone. Each keeper sees their own practice shot. The settings, rubbing source, three-stop count and pin stay in local journal annotations for this campaign and keeper. Older characters use their player's journal key. These notes carry no server permissions.
+
+`./wildbound/play walk` records `rinse-north.json` and `rinse-south.json` from spawn with native walking input. The four bench frames in `./wildbound/play wild` pose the rig over the idle ledge recording. The recorded room has no practice action.
+
 ### Call a ledge runner
 
 Walk northwest from spawn to the east door at (107, 395). Put the chalk away. On a level plate, the inner ledge is wet. With an unbraced full tank, look outside at the south groove. A migrating animal finishes its crossing before it can answer. Closer to the plate or bowl, **Interact** still controls the instrument.
@@ -302,7 +315,7 @@ This is a manual reserve for one row. A trained night worker can cover repeated 
 
 Guests own their captures. Hosted keepers can [recall a runner or send it to a different home](../README.md#move-a-companion-between-hosted-homes) with a free roost. A runner carries its origin, deliveries and unspent drop. A transfer ends its current trip. Local worlds save runners with the family. These animals have no paid order or minting path.
 
-Run `./wildbound/play wild` with a disposable `ORUN_TEST_DATABASE`, X11 and Vulkan. Open `target/orun-evidence/orun/wild/index.html` for fourteen Voxygen views. The final three pairs use the `boot.ron` replay of a blocked shot, a reverse turn and a screened drop with restarts on both sides of impact. The replay uses two post-admission game streams and the hosted PostgreSQL ledger with a materialized ledge. It records the shared response, contention, receipt recovery, a restart mid-delivery and transfer. The final check restores stale population data in the test home. The permanent registry prevents that home from loading a second copy. Use `./wildbound/play ecology` for the separate migration experiment.
+Run `./wildbound/play wild` with a disposable `ORUN_TEST_DATABASE`, X11 and Vulkan. Open `target/orun-evidence/orun/wild/index.html` for twenty Voxygen views. Eight show the ledge, eight follow the wet boot and four study the brass key and spoon rack. The wet boot views use the `boot.ron` replay of a blocked shot, a reverse turn and a screened drop with restarts on both sides of impact. The replay uses two post-admission game streams and the hosted PostgreSQL ledger with a materialized ledge. It records the shared response, contention, receipt recovery, a restart mid-delivery and transfer. The final check restores stale population data in the test home. The permanent registry prevents that home from loading a second copy. Use `./wildbound/play ecology` for the separate migration experiment.
 
 ## Spring Cut gallery
 

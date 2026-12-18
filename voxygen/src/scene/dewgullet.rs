@@ -629,6 +629,7 @@ pub fn family_shadows(f: Family, rides: Rides) -> impl Iterator<Item = (Vec3<f32
 #[derive(Default)]
 pub struct FamilyFigures {
     apron: Option<Carrier>,
+    bench: Option<Carrier>,
     trace: Option<Carrier>,
     wet: bool,
     wheel_visible: bool,
@@ -646,12 +647,15 @@ impl FamilyFigures {
     }
 
     pub fn update(&mut self, renderer: &mut Renderer, family: Option<Family>, time: f32, rides: Rides,
-        observer: Option<(Vec3<f32>, Vec3<f32>)>, visible: impl Fn(Vec3<f32>) -> bool) {
+        observer: Option<(Vec3<f32>, Vec3<f32>)>, rinse: client::orun::nell::rinse::Bench,
+        visible: impl Fn(Vec3<f32>) -> bool) {
         self.mask = 0;
         self.wheel_visible = family.is_some() && visible(common_net::msg::orun::spray::mark());
         let Some(f) = family else { self.signs.clear(); return };
         if self.wheel_visible {
-            spray::draw(&mut self.apron, renderer, f.shoal.wheel);
+            let jet = rinse.jet.filter(|_| f.shoal.wheel.run.is_none());
+            spray::draw(&mut self.apron, renderer, f.shoal.wheel, jet);
+            spray::bench(&mut self.bench, renderer, jet, f.shoal.wheel, rinse.rattle);
             self.wet = spray::wet_line(f.shoal.wheel);
             if self.wet {
                 self.trace.get_or_insert_with(|| spray::trace(renderer));
@@ -717,6 +721,7 @@ impl FamilyFigures {
         self.slots.iter().enumerate().filter_map(|(i, slot)| {
             if self.mask & (1 << i) != 0 { slot.as_ref().map(|(_, c)| c) } else { None }
         }).chain(self.signs.visible()).chain(self.apron.iter().filter(|_| self.wheel_visible))
+            .chain(self.bench.iter().filter(|_| self.wheel_visible))
             .chain(self.trace.iter().filter(|_| self.wheel_visible && self.wet))
     }
 }

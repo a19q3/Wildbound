@@ -5,6 +5,29 @@ use common_net::msg::orun::{
     wild::{Signal, perch},
 };
 
+// These poses are personal fixture studies on the idle ledge replay.
+pub(super) fn rinse(name: &str) -> client::orun::nell::rinse::Bench {
+    use client::orun::nell::rinse::{Bench, Jet, RATTLE};
+    use common_net::msg::orun::spray::{FIRE, Impact};
+    let age = match name {
+        "17-key" => FIRE - 12,
+        "18-rinse" => FIRE + 17,
+        "19-spoons" => RATTLE + 2,
+        "20-still" => RATTLE - 2,
+        _ => return Bench::default(),
+    };
+    Bench {
+        at_socket:false,
+        jet: Some(Jet {
+            age,
+            impact: (age >= FIRE).then_some(Impact::Reverse),
+            aligned: true,
+            remaining: FIRE.saturating_sub(age),
+        }),
+        rattle: age.checked_sub(RATTLE),
+    }
+}
+
 #[test]
 #[ignore = "requires Vulkan and the hosted ledge replay"]
 fn photograph_ledge() {
@@ -124,6 +147,41 @@ fn photograph_ledge() {
             edits: vec![], animal, focus,
             ground: Overlay { jug, ..Default::default() },
             hour: if f.night { 21.0 } else { 11. } * 3600.,
+        });
+    }
+    assert!(animals[0].animal.family.unwrap().shoal.wheel.run.is_none());
+    for (name, focus, eye) in [
+        (
+            "17-key",
+            spray::mark() + Vec3::new(-3.35, 0., 0.93),
+            Vec3::new(1.4, -2.88, 1.62),
+        ),
+        (
+            "20-still",
+            spray::mark() + Vec3::new(-3.37, 0., 1.30),
+            Vec3::new(0.7, -2.28, 0.26),
+        ),
+        (
+            "19-spoons",
+            spray::mark() + Vec3::new(-3.37, 0., 1.30),
+            Vec3::new(0.7, -2.28, 0.26),
+        ),
+        (
+            "18-rinse",
+            spray::mark() + Vec3::new(-0.67, 0., 0.5),
+            Vec3::new(-0.36, -7.45, 3.72),
+        ),
+    ] {
+        let look = focus.map(f32::fract);
+        let pulse = pulses[0];
+        views.push((name, 0, false, look + eye, look, Some(pulse)));
+        pulses.push(pulse);
+        animals.push(StudyFrame {
+            edits: vec![],
+            animal: animals[0].animal,
+            focus,
+            ground: Overlay::default(),
+            hour: 11. * 3600.,
         });
     }
     study(dir, world::orun_plate::key(), p, &views, Subjects {

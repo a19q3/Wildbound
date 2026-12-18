@@ -146,7 +146,7 @@ REPORT
     echo "$ORUN_REGISTER_DIR" ;;
  art)
     if [[ "${2:-}" == bake ]]; then
-      for model in dewgullet wedgeknuckle pleatwing windbreak seed_terrace veilmist channel copperfin shellscript saltspoon tempertoe warning clutch spray mist answer register quay; do
+      for model in dewgullet wedgeknuckle pleatwing windbreak seed_terrace veilmist channel copperfin shellscript saltspoon tempertoe warning clutch spray rinse mist answer register quay; do
         python3 -B "wildbound/foundry/$model.py"
       done
     elif [[ -n "${2:-}" ]]; then
@@ -167,6 +167,7 @@ REPORT
       --lib scene::lod::survey::gallery::wing::photograph_bell -- --exact --ignored --nocapture
     echo "$ORUN_WING_DIR/index.html" ;;
  wild)
+    python3 -B wildbound/foundry/rinse.py --check
     export ORUN_WILD_DIR="${ORUN_WILD_DIR:-$PWD/target/orun-evidence/orun/wild}" WGPU_BACKEND=vulkan
     if [[ -n "${ORUN_TEST_DATABASE:-}" ]]; then
       cargo test --locked -p wildbound-server --lib orun::crossing::home::wild:: -- --ignored --nocapture

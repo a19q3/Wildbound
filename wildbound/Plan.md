@@ -20,7 +20,9 @@ Develop and push on `main`. Spend at least 60% of development effort on gameplay
 
 The [Freeport register](Orun.md#freeport-register) links a keeper to one of six starter outfits and a first lead. New keepers can go straight to the copper ring. The witness on the desk and the ink on Nell's slip connect the opening to the south bell. A failed shot now leaves a visible firing lane.
 
-Next, carry the brass key to a public practice bench on established homes. Let a keeper try a nozzle after the shared wheel has already been solved. Follow with the three waxed circles and a personal rubbing, then the repeated knock at the bowl. Keep every shortcut open. A separate art pass can extend the native face, voice and marking sets.
+The [public rinse bench](Orun.md#three-wax-circles) lets late arrivals practise the sidestep. A wet rubbing opens three personal bearings. The spoon rack hints at the wash bowl after the third stop. Keep the bowl accessible from the start.
+
+Next, connect the keeper's first tool to the living seam at Spring Cut. Preserve the early route for anyone who arrives before reading the slip. Give the two pump seals a shared return scene at the same doorway. A separate art pass can extend the native face, voice and marking sets.
 
 ## Catchment decisions
 

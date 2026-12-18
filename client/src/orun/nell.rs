@@ -1,5 +1,6 @@
 //! Nell's card is a reading of existing evidence. It never advances the room,
 //! grants a companion or makes an interaction depend on reading a page.
+pub mod rinse;
 use super::{
     Client, Uuid, Vec3,
     field::{Page, Sign},
@@ -7,12 +8,19 @@ use super::{
 };
 use common::character::register::{Keepsake, Stamp};
 use common_net::msg::orun::{spray, voyage::Port, wild};
+use rinse::{Rubbing, Trail};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, fs, io, path::Path};
 use tempfile::NamedTempFile;
 
 #[derive(Default, Serialize, Deserialize)]
 pub(super) struct Margin {
+    #[serde(default)]
+    wax: BTreeMap<Uuid, Rubbing>,
+    #[serde(skip)]
+    attempt: Option<rinse::Attempt>,
+    #[serde(skip)]
+    spinning: Option<(Uuid, rinse::Print)>,
     names: BTreeMap<Uuid, String>,
     #[serde(default)]
     leads: BTreeMap<Uuid, Option<Keepsake>>,
@@ -60,6 +68,8 @@ pub enum Pencil {
     Heard,
     Quiet(bool),
     TurnLead,
+    Pin(Option<Trail>),
+    LongRinse(bool),
 }
 
 pub fn fits(name: &str) -> bool {
@@ -86,6 +96,9 @@ pub struct Ink {
 }
 
 pub struct Card<'a> {
+    pub rubbing: Rubbing,
+    pub trails: [Ink; 5],
+    pub guide: Option<Trail>,
     pub lines: [Ink; 6],
     pub stamp: Option<Stamp>,
     pub lead: Option<Keepsake>,
@@ -347,7 +360,47 @@ impl Client {
                 }
             }
         };
+        let rubbing = margin.rubbing(stamp.map_or(actor, |s| s.request));
+        let hub = if let Some(bank) = invitation {
+            ink(false, "hand", bank)
+        } else if let Some(bank) = whistle(pulse, shoal, actor, pos) {
+            ink(false, "whistle", bank)
+        } else if let Some(i) = shoal
+            .roost
+            .iter()
+            .position(|seat| seat.is_some_and(|r| r.keeper == actor))
+        {
+            ink(false, "home", wild::perch(i as u8))
+        } else {
+            ink(false, "empty", spray::mark())
+        };
+        let trails = [
+            ink(false, "key", rinse::socket()),
+            hub,
+            ink(
+                false,
+                "petal",
+                common_net::msg::orun::wing::downwind(super::pollen::Bloom::Bell),
+            ),
+            ink(
+                false,
+                "knocks",
+                orun::warning::target() - Vec3::unit_x() * 1.5,
+            ),
+            ink(
+                pulse.notes > 0,
+                if self.orun_is_host { "pulse" } else { "guest" },
+                pump::trough(),
+            ),
+        ];
         Some(Card {
+            rubbing,
+            trails,
+            guide: rubbing.guide(
+                wheel.learned
+                    && !called
+                    && (pulse.answered() || pulse.stage == pump::Stage::Running),
+            ),
             lines,
             stamp,
             lead,
@@ -374,13 +427,28 @@ impl Client {
                     })
             },
             Pencil::Heard => self.nell(0).is_some_and(|c| c.answered),
+            Pencil::Pin(_) | Pencil::LongRinse(_) => self.nell(0).is_some(),
             Pencil::Quiet(_) => true,
         };
         if !allowed {
             return;
         }
+        let key = stamp.map(|s| s.request).or_else(|| self.crew_player());
         if let Some(j) = self.orun_journal.as_mut() {
             match pencil {
+                Pencil::Pin(pin) => {
+                    if let Some(key) = key {
+                        j.margin.wax.entry(key).or_default().select(pin);
+                        if pin.is_some() {
+                            j.margin.quiet = false;
+                        }
+                    }
+                },
+                Pencil::LongRinse(long) => {
+                    if let Some(key) = key {
+                        j.margin.wax.entry(key).or_default().long = long;
+                    }
+                },
                 Pencil::Name(id, name) if name.trim().is_empty() => {
                     j.margin.names.remove(&id);
                 },

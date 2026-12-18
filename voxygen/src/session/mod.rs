@@ -99,6 +99,8 @@ pub struct SessionState {
     scene: Scene,
     post_sound: Option<(i64, bool)>,
     jet_age: Option<u16>,
+    rinse_age: Option<u16>,
+    spoon_age: Option<u16>,
     orun_sound: Option<(i64, bool)>,
     dew_voice: Option<i64>,
     survey_voice: Option<common_net::msg::orun::spring::Survey>,
@@ -190,6 +192,8 @@ impl SessionState {
             walk_right_dir,
             post_sound: None,
             jet_age: None,
+            rinse_age: None,
+            spoon_age: None,
             orun_sound: None,
             dew_voice: None,
             survey_voice: None,
@@ -1874,6 +1878,31 @@ impl PlayState for SessionState {
                             }
                         }
                     } else { self.jet_age = None; }
+                    let bench = client.bench();
+                    if let Some(age) = bench.rattle {
+                        let old = self.spoon_age.replace(age);
+                        for (tick, sound) in [(0, SfxEvent::OrunTap), (4, SfxEvent::OrunHollow), (9, SfxEvent::OrunTap)] {
+                            if old.is_none_or(|last| last < tick) && (tick..tick + 4).contains(&age) {
+                                global_state.audio.emit_sfx(sfx_triggers.0.get_key_value(&sound),
+                                    client::orun::nell::rinse::socket(), Some(0.72), SfxTag::Interaction);
+                            }
+                        }
+                    } else { self.spoon_age = None; }
+                    if let Some(jet) = bench.jet {
+                        let socket = client::orun::nell::rinse::socket();
+                        let old = self.rinse_age.replace(jet.age).filter(|age| *age <= jet.age).unwrap_or(0);
+                        for (tick, sound, at) in [
+                            (4, SfxEvent::OrunHollow, socket),
+                            (FIRE, SfxEvent::SplashSmall, socket),
+                            (FIRE + 10, SfxEvent::OrunHollow, spray::wheel()),
+                        ] {
+                            if old < tick && tick <= jet.age && jet.age - tick < 10
+                                && (tick <= FIRE || jet.impact == Some(Impact::Reverse)) {
+                                global_state.audio.emit_sfx(sfx_triggers.0.get_key_value(&sound),
+                                    at, Some(0.55), SfxTag::Interaction);
+                            }
+                        }
+                    } else { self.rinse_age = None; }
                     let bowl = client.at_pump();
                     let warm = bowl && pulse.warm();
                     let beat = pulse.beat();

@@ -14,6 +14,10 @@ pub fn mark() -> Vec3<f32> { orun::feet(Vec3::new(112, 399, 24)) }
 pub fn nozzle() -> Vec3<f32> { mark() - Vec3::unit_x() * 2. }
 pub fn wheel() -> Vec3<f32> { mark() + Vec3::unit_x() * 2. }
 
+/// South lip of the service bench, clear of all six send stations.
+pub fn rinse_socket() -> Vec3<f32> { mark() + Vec3::new(-3.4, -0.75, 0.) }
+pub fn by_rinse(pos: Vec3<f32>) -> bool { pos.distance(rinse_socket()) <= 0.95 }
+
 /// Stay on the apron. Jumping straight up or leaving the district cannot
 /// turn the wheel. A second keeper standing in the stream still gets wet.
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]

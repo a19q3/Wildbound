@@ -905,7 +905,7 @@ fn study(
         if !name.starts_with("frame-") {
             family.reset_motion();
         }
-        family.update(r, relatives, pose_time, Default::default(), None, |p| p.distance(focus) < 65.);
+        family.update(r, relatives, pose_time, Default::default(), None, wild::rinse(name), |p| p.distance(focus) < 65.);
         if let Some(f) = relatives {
             let glow = crate::scene::dewgullet::family_lights(f, Default::default()).collect::<Vec<_>>();
             lights = glow.len();

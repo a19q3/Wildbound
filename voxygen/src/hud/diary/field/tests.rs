@@ -36,7 +36,7 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
         use common_net::msg::orun::voyage::{
             self, Branch, Chart, Passage, Port, Site, Sounding, Walk, Yield,
         };
-        for (i, current) in PAGES.into_iter().chain([Page::Pleatwing; 20]).enumerate() {
+        for (i, current) in PAGES.into_iter().chain([Page::Pleatwing; 24]).enumerate() {
             let mode = i.saturating_sub(PAGES.len() - 1);
             let encounter = [1, 1, 3, 4, 4, 5][mode.min(5)];
             let mut chart = Chart::default();
@@ -132,23 +132,67 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
                 current,
                 notes: &notes,
                 home: true,
-                nell: (mode>=17).then(|| {
-                    use client::orun::nell::{Card, Ink, Stop};
-                    nell::Page{
+                nell: (mode >= 17).then(|| {
+                    use client::orun::nell::{
+                        Card, Ink, Stop,
+                        rinse::{Print, Rubbing, Trail},
+                    };
+                    nell::Page {
+                        view: match mode {
+                            24 => FieldView::DryCopy,
+                            21..=23 => FieldView::Rubbing,
+                            _ => FieldView::Nell,
+                        },
                         card: Card {
-                            lines: ["hand","step","fill","flower","pulse","roof"].map(|clue| Ink {
-                                clue, delta: Vec3::new(-189.,134.,0.), done: mode>=19,
+                            rubbing: Rubbing {
+                                print: match mode {
+                                    22 => Print::Rinse,
+                                    23 | 24 => Print::Runner,
+                                    _ => Print::Dry,
+                                },
+                                long: mode == 23,
+                                stops: match mode {
+                                    22 => 1,
+                                    23 => 3,
+                                    _ => 0,
+                                },
+                                ..Default::default()
+                            },
+                            trails: ["key", "whistle", "petal", "knocks", "pulse"].map(|clue| {
+                                Ink {
+                                    clue,
+                                    delta: Vec3::new(-189., 134., 0.),
+                                    done: false,
+                                }
                             }),
-                            next: (mode<19).then_some(Stop::Wheel),
-                            stamp: (mode!=18).then_some(common::character::register::Stamp{
-                                entry:Default::default(),request:common::uuid::Uuid::nil(),starter:true,
+                            guide: match mode {
+                                21 => Some(Trail::Bench),
+                                23 => Some(Trail::Paw),
+                                _ => None,
+                            },
+                            lines: ["hand", "step", "fill", "flower", "pulse", "roof"].map(
+                                |clue| Ink {
+                                    clue,
+                                    delta: Vec3::new(-189., 134., 0.),
+                                    done: mode >= 19,
+                                },
+                            ),
+                            next: (mode < 19).then_some(Stop::Wheel),
+                            stamp: (mode != 18).then_some(common::character::register::Stamp {
+                                entry: Default::default(),
+                                request: common::uuid::Uuid::nil(),
+                                starter: true,
                             }),
                             lead: Some(common::character::register::Keepsake::Book),
-                            answered: mode>=19, heard:mode==20, quiet:false, guest:mode==18,
-                            runner: (mode!=17).then_some((common::uuid::Uuid::nil(),"Pepper")),
-                            count: if mode == 18 {3} else {1},
+                            answered: mode >= 19,
+                            heard: mode == 20,
+                            quiet: false,
+                            guest: mode == 18,
+                            runner: (mode != 17).then_some((common::uuid::Uuid::nil(), "Pepper")),
+                            count: if mode == 18 { 3 } else { 1 },
                         },
-                        paw:0, draft:None,
+                        paw: 0,
+                        draft: None,
                     }
                 }),
                 catchment: (6..=14).contains(&mode).then(|| {
@@ -240,6 +284,33 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
                             }
                         }
                     },
+                    PrimitiveKind::TrianglesSingleColor { color, triangles } => {
+                        // The wax circles are triangle fans. Sample their covered pixels
+                        // so the offline diary proof includes the same seals as the HUD.
+                        let c = Rgb([color.0, color.1, color.2].map(|v| (v * 255.) as u8));
+                        for t in triangles {
+                            let p = t.0.map(|[x, y]| [599. + x, 419. - y]);
+                            let edges = [(p[0], p[1]), (p[1], p[2]), (p[2], p[0])];
+                            let bounds = |dim: usize| {
+                                let v = p.map(|pt| pt[dim]);
+                                v.into_iter().fold(f64::INFINITY, f64::min) as u32
+                                    ..v.into_iter().fold(f64::NEG_INFINITY, f64::max).ceil() as u32
+                            };
+                            for y in bounds(1) {
+                                for x in bounds(0) {
+                                    let sides = edges.map(|([a, b], [c, d])| {
+                                        (c - a) * (y as f64 + 0.5 - b)
+                                            - (d - b) * (x as f64 + 0.5 - a)
+                                    });
+                                    if sides.iter().all(|s| *s >= 0.)
+                                        || sides.iter().all(|s| *s <= 0.)
+                                    {
+                                        image.put_pixel(x, y, c);
+                                    }
+                                }
+                            }
+                        }
+                    },
                     PrimitiveKind::Text { color, text, .. } => {
                         labels += 1;
                         let [r, g, b, _] = color.to_byte_fsa();
@@ -300,11 +371,57 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
                     draw(&mut ui)
                 };
                 use client::orun::nell::Pencil;
-                assert_eq!(matches!(click(590., 754.), Some(Event::Mark(Pencil::Quiet(true)))), mode < 20);
-                assert_eq!(matches!(click(880.,755.),Some(Event::Mark(Pencil::TurnLead))),mode==17);
+                assert!(
+                    matches!(click(1030., 53.),Some(Event::View(view)) if view == if mode<21 {FieldView::Rubbing} else {FieldView::Nell})
+                );
+                if mode >= 21 {
+                    use client::orun::nell::rinse::Trail;
+                    if mode >= 22 {
+                        assert!(
+                            matches!(click(854.,53.),Some(Event::View(view)) if view == if mode==24 { FieldView::Rubbing } else { FieldView::DryCopy })
+                        );
+                    }
+                    assert!(
+                        matches!(click(954.,747.),Some(Event::Mark(Pencil::LongRinse(long))) if long==(mode!=23))
+                    );
+                    assert!(
+                        matches!(click(595.,747.),Some(Event::Mark(Pencil::Pin(pin))) if pin==(mode!=21).then_some(Trail::Bench))
+                    );
+                    assert_eq!(
+                        matches!(
+                            click(1032., 588.),
+                            Some(Event::Mark(Pencil::Pin(Some(Trail::Bowl))))
+                        ),
+                        mode == 23
+                    );
+                    for (i, trail) in [Trail::Hub, Trail::Petal, Trail::Paw]
+                        .into_iter()
+                        .enumerate()
+                    {
+                        let result = click(1052., 178. + 134. * i as f64);
+                        if mode == 21 || mode == 24 {
+                            assert!(result.is_none());
+                        } else {
+                            assert!(
+                                matches!(result,Some(Event::Mark(Pencil::Pin(pin))) if pin==(mode!=23 || i!=2).then_some(trail))
+                            );
+                        }
+                    }
+                    continue;
+                }
+                assert_eq!(
+                    matches!(click(590., 754.), Some(Event::Mark(Pencil::Quiet(true)))),
+                    mode < 20
+                );
+                assert_eq!(
+                    matches!(click(880., 755.), Some(Event::Mark(Pencil::TurnLead))),
+                    mode == 17
+                );
                 if mode == 18 {
                     assert!(matches!(click(675., 170.), Some(Event::Paw(1))));
-                    assert!(matches!(click(1050., 205.), Some(Event::Mark(Pencil::Name(_, s))) if s == "Pepper"));
+                    assert!(
+                        matches!(click(1050., 205.), Some(Event::Mark(Pencil::Name(_, s))) if s == "Pepper")
+                    );
                 }
                 assert_eq!(matches!(click(880., 755.), Some(Event::Listen)), mode >= 19);
             }
@@ -332,9 +449,9 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
                     click(950., 734.),
                     Some(Event::Inspect(Page::Pleatwing, 1))
                 ));
-                assert!(matches!(click(106., 762.), Some(Event::Nell)));
-                assert!(matches!(click(224., 762.), Some(Event::Expedition)));
-                assert!(matches!(click(332., 762.), Some(Event::Catchment)));
+                assert!(matches!(click(106., 762.), Some(Event::View(FieldView::Nell))));
+                assert!(matches!(click(224., 762.), Some(Event::View(FieldView::Expedition))));
+                assert!(matches!(click(332., 762.), Some(Event::View(FieldView::Catchment))));
                 assert!(matches!(
                     click(224., 126.),
                     Some(Event::Inspect(Page::Dewgullet, 0))

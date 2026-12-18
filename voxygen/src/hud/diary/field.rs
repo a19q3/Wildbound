@@ -12,7 +12,9 @@ pub(in crate::hud) mod catchment;
 mod expedition;
 pub(in crate::hud) mod nell;
 
-pub(super) const WIDGETS: usize = 205;
+// Keep the two faces on distinct widget IDs. Conrod retains widget types
+// as the keeper moves between the repair slip and the original inventory.
+pub(super) const WIDGETS: usize = 137 + 70 + 61;
 const INK: Color = Color::Rgba(0.11, 0.19, 0.19, 1.);
 const JADE: Color = Color::Rgba(0.06, 0.34, 0.30, 1.);
 const RUST: Color = Color::Rgba(0.57, 0.23, 0.11, 1.);
@@ -75,9 +77,9 @@ pub(super) fn draw(ui: &mut UiCell<'_>, root: Id, ids: &[Id], diary: Diary<'_>) 
         portrait: diary.field_look,
         font: diary.fonts.cyri.conrod_id,
         notes: diary.client.field_notes(),
-        nell: (diary.show.diary_fields.view == FieldView::Nell).then(||
+        nell: matches!(diary.show.diary_fields.view, FieldView::Nell | FieldView::Rubbing | FieldView::DryCopy).then(||
             diary.client.nell(diary.show.diary_fields.paw).map(|card|nell::Page {
-                card, paw: diary.show.diary_fields.paw,
+                card, paw: diary.show.diary_fields.paw, view: diary.show.diary_fields.view,
                 draft: diary.show.diary_fields.draft.as_ref(),
             })).flatten(),
         home: diary.client.expedition_chart().port == common_net::msg::orun::voyage::Port::Orun,
@@ -193,15 +195,15 @@ impl Sheet<'_> {
             }
         }
         if home && button(ui, ids[136], 48., 744., 124., &lang.get_msg("orun-nell-tab"), nell.is_some(), true) {
-            out = Some(Event::Nell);
+            out = Some(Event::View(FieldView::Nell));
         }
         let title = lang.get_msg("orun-log-book");
         if button(ui, id(), if home {183.} else {48.}, 744., if home {124.} else {192.}, &title, expedition.is_some(), true) {
-            out = Some(Event::Expedition);
+            out = Some(Event::View(FieldView::Expedition));
         }
         let title = lang.get_msg("orun-watch-book");
         if button(ui, id(), if home {318.} else {250.}, 744., if home {124.} else {192.}, &title, catchment.is_some(), true) {
-            out = Some(Event::Catchment);
+            out = Some(Event::View(FieldView::Catchment));
         }
         if let Some(page) = nell {
             return page.paint(ui,root,&ids[137..],lang,font,found).or(out);

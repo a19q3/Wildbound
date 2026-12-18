@@ -511,6 +511,29 @@ fn veilmist_spring_on_foot() {
 }
 
 #[test]
+fn both_tiles_are_in_walking_range_of_the_brass_key() {
+    use common_net::msg::orun::spray::{FIRE, Lane, by_rinse, rinse_socket};
+    let caller = common::uuid::Uuid::from_u128(1);
+    assert!(orun::work::reserved(rinse_socket().floor().as_()));
+    for south in [false, true] {
+        let mut walk = Walk::new(Overlay::default());
+        assert!(!by_rinse(walk.pos()));
+        walk.approach(Vec3::new(109, 400, 24), true);
+        assert!(by_rinse(walk.pos()));
+        let start = walk.samples.len();
+        walk.approach(Vec3::new(112, if south { 401 } else { 397 }, 24), true);
+        let steps = walk.samples.len() - start;
+        assert!(steps < usize::from(FIRE));
+        for _ in steps..usize::from(FIRE) {
+            walk.step(Vec2::zero());
+        }
+        assert!(Lane::sample(caller, std::iter::once((caller, walk.pos()))).hit());
+        println!("Rinse south={south} reached tile in {steps} of {FIRE} ticks");
+        walk.save(if south { "rinse-south.json" } else { "rinse-north.json" });
+    }
+}
+
+#[test]
 fn wet_boot_sidestep_and_every_apron_run_have_support() {
     use common_net::msg::orun::{
         pump::Plate,
