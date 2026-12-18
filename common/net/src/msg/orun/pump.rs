@@ -148,6 +148,8 @@ pub struct Joint {
     pub trial: orun::warning::Trial,
     #[serde(default)]
     pub clutch: orun::clutch::Clutch,
+    #[serde(default)]
+    pub memory: common::ancient::Reading,
 }
 
 impl Joint {
@@ -202,6 +204,8 @@ pub struct Observation {
     pub overflow: [u8; 3],
     pub notes: u8,
     pub live: u8,
+    #[serde(default)]
+    pub routes: [u8; 2],
 }
 
 /// Feet positions from the buffer ledge, through the pump door, to the

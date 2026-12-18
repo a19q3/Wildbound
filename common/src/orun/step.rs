@@ -2,6 +2,7 @@
 //! Only completed support traces enter the room. No keeper IDs are saved.
 pub mod branch;
 use super::BEARING_LIMIT;
+use crate::ancient::Memory;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -48,6 +49,18 @@ pub struct Habit {
     pub tried: i64,
 }
 
+impl Habit {
+    // Preserve the original footprint data on disk and on the wire.
+    fn memory(self) -> Memory<(Direction, u8)> {
+        Memory::restore(
+            self.last.day,
+            (self.direction, self.last.hour),
+            self.mornings,
+            self.misses,
+        )
+    }
+}
+
 #[derive(Default, Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct Step {
     #[serde(default)]
@@ -84,10 +97,7 @@ impl Step {
                 .walk_crest
                 .is_none_or(|t| t >= 5 && t % 3 == 2 && t / 3 <= cycle + 2)
             && self.habit.is_none_or(|h| {
-                (4..12).contains(&h.last.hour)
-                    && (1..=3).contains(&h.mornings)
-                    && h.misses <= 1
-                    && h.last.day <= h.tried
+                (4..12).contains(&h.last.hour) && h.memory().valid(h.tried) && h.last.day <= h.tried
             })
     }
 
@@ -113,19 +123,14 @@ impl Step {
     }
 
     fn remember(&mut self, morning: Morning, direction: Direction) {
-        let mut count = 1;
-        if let Some(h) = self.habit {
-            if morning.day <= h.last.day {
-                return;
-            }
-            if direction == h.direction && morning.hour == h.last.hour {
-                count = (h.mornings + 1).min(3);
-            }
+        let mut memory = self.habit.map(Habit::memory).unwrap_or_default();
+        if !memory.resolve(morning.day, Some((direction, morning.hour))) {
+            return;
         }
         self.habit = Some(Habit {
             last: morning,
             direction,
-            mornings: count,
+            mornings: memory.strength(),
             misses: 0,
             tried: morning.day,
         });
@@ -168,10 +173,11 @@ impl Step {
             }
             if w.early && !w.crossed && beat > w.crest + 2 {
                 if let Some(h) = &mut self.habit {
-                    if h.misses == 1 {
+                    let mut memory = h.memory();
+                    memory.resolve(h.tried, None);
+                    h.misses = memory.misses();
+                    if memory.cue().is_none() {
                         self.habit = None;
-                    } else {
-                        h.misses += 1;
                     }
                 }
                 // Account for this empty crossing just once.
@@ -194,7 +200,7 @@ impl Step {
         }
         let expected = self.habit.as_mut().and_then(|h| {
             let m = feet.morning?;
-            if h.mornings < 3 || m.day <= h.tried || m.hour != h.last.hour {
+            if !h.memory().familiar() || m.day <= h.tried || m.hour != h.last.hour {
                 return None;
             }
             h.tried = m.day;

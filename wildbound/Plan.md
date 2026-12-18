@@ -54,6 +54,8 @@ The distant bell tower and its sleeping head use a nine-part Foundry figure. The
 
 [The step that waits](Orun.md#the-step-that-waits) puts the room's support samples and the smallest resident on the same tread. A light pause can leave the door dry for one extra beat. The seven cells, the seam's memory and the runner's route survive a restart. Later visits can reveal an early hold. The keeper can now fit a [return branch](Orun.md#the-return-branch). Each delayed measure can water the first row or charge a cistern. The wheel pauses under load while the second needle keeps time.
 
+[Ancient memory](Orun.md#what-the-island-remembers) now connects repeated passages, care, structural support, intake recovery and migration. Use the same ordered observations for other bodies. The first live application is the Orun catchment. Keep memories local to the body and separate from ownership, inherited traits and play permissions.
+
 ## A second heartbeat
 
 The [opening investigation](Orun.md#a-second-heartbeat) connects the ring at G with the pulse and herb beds at A. The old sight fixes the roof but misses the moving coast. Three independent observations reveal an eye that opens on the third beat. The quiet Water watch page points toward missing observations and then the Pelagos berth. Visitors can read the same result from camp.

@@ -1,6 +1,7 @@
 //! A single living joint on the sill of the Spring Cut wash pocket.
 //! A cycle is three room beats. Only a committed change of exposure
 //! counts as a strike. Neither a camera nor an unrelated dig can hurt it.
+use crate::rule::ancient::{Relations, Support};
 use common::orun::sill::{self, Bank, Seal, Siphon, Task};
 use serde::{Deserialize, Serialize};
 
@@ -33,7 +34,9 @@ pub struct Seam {
     pub trial: common::orun::warning::Trial,
     #[serde(default)]
     pub clutch: common::orun::clutch::Clutch,
-    // A learned response at this particular intake, not personal ownership.
+    #[serde(default)]
+    pub memory: Relations,
+    // Imported once on the next pulse in a pre-memory save.
     #[serde(default)]
     knows_intake: bool,
 }
@@ -63,6 +66,7 @@ impl Seam {
             step: Default::default(),
             trial: Default::default(),
             clutch: Default::default(),
+            memory: Relations::default(),
             knows_intake: false,
         }
     }
@@ -81,6 +85,7 @@ impl Seam {
             && self.irritation <= 9
             && self.dwell <= 2
             && self.events >= 0
+            && self.memory.valid(self.events)
             && self.clutch.valid()
             && self.step.valid(cycle)
             && (self.trial.rack.head != common::orun::sounding::Head::Traced || self.clutch.taught())
@@ -103,6 +108,9 @@ impl Seam {
         }
         if !self.exposed && exposed && !self.clutch.taught() {
             self.irritation = (self.irritation + shock.min(5)).min(9);
+            if shock >= 5 {
+                self.memory.care(self.events + 1, false);
+            }
         }
         self.revision = revision;
         self.exposed = exposed;
@@ -112,6 +120,9 @@ impl Seam {
         }
         if rinsed && self.bank.seal == Seal::Drying {
             self.bank.seal = Seal::Bare;
+        }
+        if !exposed {
+            self.memory.bearing(self.events + 1, false, false, false, Support::Stone);
         }
         self.load = load;
         self.last_warning = self.last_warning.max(self.irritation);
@@ -213,11 +224,14 @@ impl Seam {
 
     fn pulse(&mut self, present: bool, returned: u8, leaking: bool) {
         let before = self.bank;
+        if std::mem::take(&mut self.knows_intake) {
+            self.memory.primed(self.events);
+        }
         if self.bank.siphon == Siphon::Filling {
             self.bank.siphon = Siphon::Running;
-            self.knows_intake = true;
+            self.memory.primed(self.events + 1);
         } else if present
-            && self.knows_intake
+            && self.memory.recognises_intake()
             && self.exposed
             && self.rinsed
             && leaking
@@ -238,8 +252,18 @@ impl Seam {
         };
         if self.bank != before {
             self.events += 1;
+            match (before.seal, self.bank.seal) {
+                (Seal::Drying, Seal::Set) => self.memory.care(self.events, true),
+                (Seal::Wet(_), Seal::Bare) => self.memory.care(self.events, false),
+                _ => {},
+            }
         }
-        let strained = self.trial.load(self.load) > sill::LIMIT;
+        let effective = self.trial.load(self.load);
+        let strained = effective > sill::LIMIT;
+        let support = if effective < self.load { Support::Brace } else { Support::Stone };
+        if present {
+            self.memory.bearing(self.events, self.exposed, self.rinsed, strained, support);
+        }
         if self.rinsed {
             // Even a blocked vent gets surface wash. Internal circulation
             // resumes as the deposit thins. Load has to be relieved first.
@@ -261,7 +285,11 @@ impl Seam {
             present && self.irritation >= 6
         };
         self.dwell = if change { self.dwell + 1 } else { 0 };
-        if self.dwell >= if self.flex { 3 } else { 2 } {
+        let settle = if self.flex && !self.memory.settles_early(support) { 3 } else { 2 };
+        if self.dwell >= settle {
+            if self.flex && present && self.exposed {
+                self.memory.care(self.events + 1, true);
+            }
             self.recovered |= self.flex;
             self.flex = !self.flex;
             self.dwell = 0;
@@ -394,6 +422,42 @@ mod tests {
         seam.advance(4);
         assert_eq!(seam.clutch.nest, Nest::Family(Route::Groove));
         assert_eq!(seam.supplied, supply);
+    }
+
+    #[test]
+    fn the_joint_recalls_completed_repairs_but_never_ignores_load_or_a_dry_channel() {
+        let mut s = Seam::new(0, 0, true, true, 3);
+        for revision in 1..=3 {
+            s.edit(2 * revision - 1, true, true, 6);
+            s.advance(s.cycle + 9);
+            assert!(s.flex);
+            s.edit(2 * revision, true, true, 3);
+            s.advance(s.cycle + 10);
+            assert!(!s.flex);
+            let reading = s.memory.reading();
+            assert_eq!((reading.trust, reading.support), (revision as u8, revision as u8));
+        }
+        let mut s: Seam = rmp_serde::from_slice(&rmp_serde::to_vec_named(&s).unwrap()).unwrap();
+        s.edit(7, true, true, 6);
+        s.advance(s.cycle + 30);
+        assert!(s.flex);
+        s.edit(8, true, false, 3);
+        s.advance(s.cycle + 10);
+        assert!(s.flex);
+        s.edit(9, true, true, 3);
+        let mut naive = s;
+        naive.memory = Relations::default();
+        while s.irritation > 2 {
+            s.advance(s.cycle + 1);
+            naive.advance(naive.cycle + 1);
+        }
+        assert!(s.flex && naive.flex);
+        s.advance(s.cycle + 1);
+        naive.advance(naive.cycle + 1);
+        assert!(!s.flex && naive.flex);
+        assert_eq!(s.supplied, naive.supplied);
+        assert_eq!(s.vented + s.rinsed_units, s.supplied);
+        assert!(s.valid(s.cycle, 9, true, true, 3));
     }
 
     #[test]

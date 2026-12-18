@@ -307,6 +307,18 @@ impl Page<'_> {
             p.answered(),
             print.map(|w| w.direction),
         );
+        let memory = p.joint.memory;
+        let [inside, outside] = p.colony.routes;
+        if memory != Default::default() || inside != 0 || outside != 0 {
+            let note = lang.get_msg_ctx("orun-body-memory", &i18n::fluent_args! {
+                "trust" => memory.trust.to_string(),
+                "support" => memory.support.to_string(),
+                "water" => memory.intake.to_string(),
+                "inside" => inside.to_string(),
+                "outside" => outside.to_string(),
+            });
+            line(ui, 690., 294., 436., 15, INK, &note);
+        }
         line(ui, 945., 50., 192., 19, JADE, &stamp(p.ms));
         let caption = if trace == Trace::Stair {
             match p.joint.step.habit.map(|h| (h.mornings, h.misses)) {

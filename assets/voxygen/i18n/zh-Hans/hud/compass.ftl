@@ -78,3 +78,4 @@ orun-tee-flow = 水在管内
 orun-tee-nell = “岔口垫上一捧土，迟来的一股水就能浇草药。”    /    奈尔
 orun-tee-log = 送达 { $delivered } 份    /    流失 { $lost } 份    /    水轮出力 { $strokes } 拍
 orun-tee-warning = 现在转动或拆下阀门会洒掉这份水。
+orun-body-memory = 信任 { $trust }  ·  支撑 { $support }  ·  进水口 { $water }  ·  迁入 { $inside }  /  迁出 { $outside }

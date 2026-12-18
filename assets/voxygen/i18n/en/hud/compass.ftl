@@ -78,3 +78,4 @@ orun-tee-flow = In the pipe
 orun-tee-nell = “A little soil at the fork. A late splash for the herbs.”    /    Nell
 orun-tee-log = Delivered { $delivered }    /    Lost { $lost }    /    Wheel strokes { $strokes }
 orun-tee-warning = Turning or removing the valve will spill this water.
+orun-body-memory = Trust { $trust }  ·  Support { $support }  ·  Intake { $water }  ·  In { $inside }  /  Out { $outside }

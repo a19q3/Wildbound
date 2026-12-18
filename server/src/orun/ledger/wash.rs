@@ -54,6 +54,7 @@ pub(super) fn view(c: Seam) -> Joint {
     Joint {
         bank: c.bank,
         step: c.step,
+        memory: c.memory.reading(),
         trial: c.trial,
         clutch: c.clutch,
         supplied: c.supplied,

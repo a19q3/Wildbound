@@ -288,6 +288,18 @@ Run `./wildbound/play ecology` to open the same experiment offline in `target/or
 
 The server test `interrupted_transfer_resumes_once_and_returns_after_bracing` uses a disposable database, drops the publisher during the first transfer and verifies the distribution and unchanged jug after recovery. The automated rule timings cover the catchment alone. They do not measure four-player server frame time.
 
+### What the island remembers
+
+The compass adds a line beneath the moving coast as the island learns. Each mark counts confirmed outcomes up to three. The two route counts refer to the inside bank and the outside groove. A reading belongs to this body and place. Changing keepers leaves it intact.
+
+- **Habit.** The stair remembers a direction and hour from completed crossings. Two unanswered predictions clear the pattern.
+- **Trust.** Cured clay and a joint that relaxes under active care count as help. A hard first strike or a patch washed away breaks the early response. Two consecutive setbacks erase trust.
+- **Support.** The joint must feel an overload, then bear a safe load under running water. Natural stone and a fitted brace leave different impressions. After three matching repairs and three acts of care, the same support can shorten the final relaxation by one cycle. The rock still needs water, acceptable weight and low irritation.
+- **Migration.** Three successful arrivals at the same bank shorten the next departure decision by three beats. The route, water, food, shelter and travel time still matter. A diversion back to the starting bank removes the timing advantage.
+- **Intake.** The first completed prime lets Spoutail recognise a leaking intake. Subsequent primes leave marks. The wheel must be active to start an automatic response. A ridge or wet patch can still obstruct it.
+
+[Shared memory](../common/src/ancient.rs) accepts an ordered observation once. The [joint](../rtsim/src/rule/orun/seam.rs), [colony](../rtsim/src/rule/orun.rs) and [stair](../common/src/orun/step.rs) decide when the outcome physically occurred. An empty tick, a forecast or a repeated network message earns no credit.
+
 ### The step that waits
 
 Stand just south of the pump door at east 107, south 395. Watch the brass crescent. The small pipe fills on the second beat and the bottom step floods on the third. The smallest wild ledge runner may come out, put a foot on the crescent and shake an ear. Listen for two close knocks where the splash used to be. Watch the water come through a beat late.

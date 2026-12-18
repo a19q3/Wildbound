@@ -104,6 +104,7 @@ pub(super) fn view(c: Colony) -> Observation {
         due: c.flight.map_or(0, |t| t.due),
         overflow: c.overflow,
         notes: c.notes,
+        routes: c.routes.map(|r| r.strength()),
         live: 0,
     }
 }
