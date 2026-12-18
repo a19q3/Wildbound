@@ -561,6 +561,8 @@ fn photograph_voyage() {
         ("09-ebb", 4, true, arch, mouths, None),
         ("10-fish", 5, true, arch, mouths, None),
         ("11-draw", 6, true, arch, mouths, None),
+        ("12-mouth", 5, true, Vec3::new(6.44, -3.27, 0.79), Vec3::new(4.8, -4.44, -0.18), None),
+        ("13-run", 7, true, Vec3::new(6.75, 15.2, 1.67), Vec3::new(5.5, 13.55, 0.74), None),
     ]);
 }
 
@@ -604,6 +606,7 @@ fn study(
     let mut guide = foundry::Stage::default();
     let mut pollinator = crate::scene::dewgullet::Pollinator::default();
     let mut guides = crate::scene::dewgullet::Guides::default();
+    let mut fish = crate::scene::dewgullet::Copperfin::default();
     for (i, &(name, mask, diverted, eye, look, pulse)) in views.iter().enumerate() {
         let frame = animals.get(i);
         let basin = tanks.get(i);
@@ -695,6 +698,13 @@ fn study(
         }
         let reading = surveys.get(i).copied();
         guides.update(r, reading, pose_time);
+        use crate::scene::dewgullet::FishRun;
+        let school = match mask {
+            5 if world::pelagos::contains(key) => Some((FishRun::Mouth, 1.85)),
+            7 if world::pelagos::contains(key) => Some((FishRun::Canal, 5.7)),
+            _ => None,
+        };
+        fish.update(r, school.map(|f| f.0), school.map_or(0., |f| f.1));
         if let Some((s, night)) = reading {
             use crate::scene::dewgullet::Guides;
             let marks = Guides::shadows(s, night)
@@ -725,7 +735,7 @@ fn study(
                 let mut chunk = grid.remove(k).unwrap();
                 if world::pelagos::contains(k) {
                     use common_net::msg::orun::voyage::Walk;
-                    let walk = match mask { 2 => Walk::Flooded, 3 => Walk::Bridged, _ => Walk::Dry };
+                    let walk = match mask { 2 | 7 => Walk::Flooded, 3 => Walk::Bridged, _ => Walk::Dry };
                     world::pelagos::restore(k, Arc::make_mut(&mut chunk), diverted, mask == 1);
                     world::pelagos::restore_walk(k, Arc::make_mut(&mut chunk), walk);
                     use common_net::msg::orun::voyage::{Branch, Intake};
@@ -904,7 +914,7 @@ fn study(
                 if let Some(animal) = animal.as_ref().or(portrait) {
                     animal.draw(&mut pass.draw_figures());
                 }
-                for member in colony.visible().chain(family.visible()).chain(builder.visible()).chain(channel.visible()).chain(pollinator.visible()).chain(guides.visible()) {
+                for member in colony.visible().chain(family.visible()).chain(builder.visible()).chain(channel.visible()).chain(pollinator.visible()).chain(guides.visible()).chain(fish.visible()) {
                     member.draw(&mut pass.draw_figures());
                 }
                 pass.draw_skybox(&sky);

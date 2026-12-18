@@ -25,6 +25,8 @@ use vek::*;
 mod builder;
 mod channel;
 mod pollen;
+mod copperfin;
+pub use copperfin::{Copperfin, Run as FishRun};
 mod terrace;
 mod spring;
 pub use spring::Guides;

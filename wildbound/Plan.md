@@ -25,7 +25,7 @@ The first return now records the original cutting and stamps the chart and fixed
 
 The next contact floods one edge. The 42 m southern walk and the 24 m temporary crossing share the original posts and timer. The sailing ledger keeps the Broken Arch design, kit, fitting, salvage and return together across publisher changes. Automated solo and four-seat returns cover a missed boat, administrator loss, repeated delivery, interrupted settlement and restart during closure. The old landing remains available for a previously accepted manifest.
 
-The next travel work is to compare Pelagos returns in the field journal. The current stamp identifies the source on the chart and cistern. Only one portable design and one prepared worksite are available. Cross-home sales stay independent of travel.
+The field journal now pairs the original cutting with the latest shared intake observation. On a later ebb, keepers can send one measure home or open the fish run. Copperfin surface at the twin arches and move to the flowing reed channel on the next flood after a successful return. Only one portable design and one prepared worksite are available. Cross-home sales stay independent of travel.
 
 ## Rainstep Terraces and Veilmist Vale
 

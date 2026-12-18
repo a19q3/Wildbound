@@ -443,12 +443,20 @@ fn an_original_manifest_keeps_its_old_landing_until_return() -> Result<()> {
     db.close(2)
 }
 
+#[test]
+#[ignore = "needs disposable ORUN_TEST_DATABASE"]
+fn three_sockets_share_a_fish_run_across_the_chunk_seam() -> Result<()> { sockets(3) }
+
 fn sockets(count: usize) -> Result<()> {
     use common::comp::{ForceUpdate, Vel};
     let mut h = Home::new()?;
     let crew = &four_seats(&mut h)?[..count];
     let (mut db, mut s, _) = stable::founder(&mut h)?;
-    if count == 4 {
+    if count == 3 {
+        let at = second_contact(&mut db, &mut s, h.admin)?;
+        db.heartbeat_at(true, 4, at + Duration::from_millis(voyage::INTERVAL as u64))?;
+        db.close(5)?;
+    } else if count == 4 {
         second_contact(&mut db, &mut s, h.admin)?;
         db.close(4)?;
     } else {
@@ -507,7 +515,15 @@ fn sockets(count: usize) -> Result<()> {
     for idx in 0..count {
         steps.push((idx, Pack(Kit::Pot)));
     }
-    if count == 4 {
+    if count == 3 {
+        steps.extend([
+            (0, Depart),
+            (0, Latch),
+            (1, SetIntake(voyage::Branch::Fish)),
+            (2, Sample),
+            (0, Return),
+        ]);
+    } else if count == 4 {
         steps.extend([
             (0, LoadDeck(true)),
             (0, Depart),
@@ -590,8 +606,13 @@ fn sockets(count: usize) -> Result<()> {
             for k in seam().into_iter().chain([board]) {
                 state.remove_chunk(k);
             }
-            for place in [Station::Ferry, Station::Latch, Station::Nursery] {
-                let k = place.pos().xy().as_::<i32>().wpos_to_cpos();
+            for pos in [
+                Station::Ferry.pos(),
+                Station::Latch.pos(),
+                Station::Nursery.pos(),
+                voyage::delta(16, 8),
+            ] {
+                let k = pos.xy().as_::<i32>().wpos_to_cpos();
                 let mut chunk = world::pelagos::generate(k);
                 assert!(room.tracks(k));
                 room.restore_plate(k, &mut chunk);
@@ -614,8 +635,12 @@ fn sockets(count: usize) -> Result<()> {
             p.synced(&room);
             assert_eq!(p.chart, room.0.as_ref().unwrap().chart);
             if p.chart.port == Port::Pelagos {
-                for place in [Station::Latch, Station::Nursery] {
-                    let key = place.pos().xy().as_::<i32>().wpos_to_cpos();
+                let mut posts = vec![Station::Latch.pos(), Station::Nursery.pos()];
+                if count == 3 {
+                    posts.extend([Station::Intake.pos(), voyage::delta(16, 8)]);
+                }
+                for pos in posts {
+                    let key = pos.xy().as_::<i32>().wpos_to_cpos();
                     let chunk = SerializedTerrainChunk::via_heuristic(
                         state.terrain().get_key_real(key).unwrap(),
                         false,
@@ -629,6 +654,17 @@ fn sockets(count: usize) -> Result<()> {
                 for (cell, b) in world::pelagos::channel(flow, p.chart.sample.is_some()) {
                     assert_eq!(p.view.get(cell).unwrap().kind(), b.kind());
                 }
+                if count == 3 {
+                    let intake = if matches!(action, Depart | Latch) {
+                        voyage::Intake::Exposed
+                    } else {
+                        voyage::Intake::Set(voyage::Branch::Fish)
+                    };
+                    assert_eq!(p.chart.intake(), intake);
+                    for (cell, b) in world::pelagos::intake_cells(intake) {
+                        assert_eq!(p.view.get(cell).unwrap().kind(), b.kind(), "{cell:?}");
+                    }
+                }
                 if count == 4 {
                     let bridged = matches!(action, FitDeck(true) | Latch | Sample);
                     for cell in TreadPlan::cells().into_iter().chain([TreadPlan::pier()]) {
@@ -639,6 +675,13 @@ fn sockets(count: usize) -> Result<()> {
         }
     }
     assert!(peers.iter().all(|p| p.chart.filter));
+    if count == 3 {
+        for peer in &peers {
+            let mark = peer.chart.sounding.unwrap();
+            assert_eq!((mark.keeper, mark.result), (crew[1], voyage::Yield::Shoal));
+            assert!(peer.chart.fish_run(4));
+        }
+    }
     assert_eq!(cases(&mut h)?, (count as i64, 0, 0));
     room.stop(12);
     for p in peers {

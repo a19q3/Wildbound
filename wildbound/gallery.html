@@ -99,7 +99,9 @@ const views=voyage?[
   ['High water','06-tide','07-crossing','Flooded edge','Temporary deck','Fit a three-metre tread from the western blue post. The extra pier takes two soil. Clear the deck and lift it before contact closes to reclaim the kit.'],
   ['South loop',null,'08-loop','','Free detour','Follow the blue posts around the inlet. The dry route between the sluice and nursery is 42 m at high water or 24 m across a temporary tread.'],
   ['Twin arches','09-ebb','10-fish','Old intake','Fish run','On a later ebb, take the south loop after opening the sluice. The coral gate buys 45 more seconds. Bring a cutting back to double the next high tide window.'],
-  ['Clean draw','10-fish','11-draw','Fish run','Clean draw','Choose the blue gate instead to send one measure of water home with the cutting. Leave space in the fixed cistern. The valve turns once per tide.']
+  ['Clean draw','10-fish','11-draw','Fish run','Clean draw','Choose the blue gate instead to send one measure of water home with the cutting. Leave space in the fixed cistern. The valve turns once per tide.'],
+  ['Copperfin',null,'12-mouth','','At the arch','Copperfin return to the coral arch as soon as the crew opens the fish run. Take a cutting back on this voyage.'],
+  ['Upstream',null,'13-run','','Next high tide','Open the orange sluice on the next flood and look along the nursery channel. The fish come upstream for as long as the water flows.']
 ]:crew?[
   ['Call the crew',null,'01-pile','','A · Orchard site','Select Dig with the chalk, aim at a clear patch in the orchard and interact. Wedgeknuckle waits at the stockpile by the blue flag.'],
   ['Pickup','02-order','03-load','Two soil bags reserved','Haul begins','The visitor selects a footing and targets clear ground across the boundary. The order reserves two bags. Wedgeknuckle takes them at pickup.'],
@@ -143,7 +145,8 @@ const views=voyage?[
 const $=id=>document.getElementById(id)
 const buttons=views.map(([title],i)=>{
   const b=document.createElement('button')
-  b.textContent=title;b.onclick=()=>show(i)
+  b.textContent=title
+  b.onclick=()=>{show(i);if(voyage)location.hash=views[i][2]}
   document.querySelector('nav').append(b)
   return b
 })
@@ -163,6 +166,10 @@ function split(){
   $('right').style.visibility=n>82&&!$('cut').hidden?'hidden':'visible'
 }
 $('cut').oninput=split
-show(0)
+if(voyage){
+  const openView=()=>show(Math.max(0,views.findIndex(view=>view[2]===location.hash.slice(1))))
+  addEventListener('hashchange',openView)
+  openView()
+}else show(0)
 </script>
 </html>
