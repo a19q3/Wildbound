@@ -322,6 +322,40 @@ fn audit(req: &Value) -> Result<Value> {
     )
 }
 
+// Desktop demo adapter. The local operator picks a public fixture key.
+// A remote request cannot select a participant or sign a CKB transaction.
+pub fn order_wallet() -> Result<()> {
+    use k256::ecdsa::signature::Signer;
+    let index = match std::env::var("WILDBOUND_FREEPORT_PARTICIPANT").as_deref() {
+        Ok("0") => 0,
+        Ok("1") => 1,
+        _ => return Err("fixture participant"),
+    };
+    let key = &demo_keys()[index];
+    let input: Value = serde_json::from_reader(std::io::stdin()).map_err(|_| "input")?;
+    let wallet = hx(key.verifying_key().to_sec1_point(true).as_bytes());
+    let mut result = json!({"wallet": wallet});
+    if let Some(value) = input.get("message") {
+        let message = value.as_str().ok_or("order")?;
+        let body = message
+            .strip_prefix("wildbound.dev.spore.v1\n")
+            .ok_or("domain")?;
+        let a: Value = serde_json::from_str(body).map_err(|_| "terms")?;
+        if !matches!(a["op"].as_str(), Some("list" | "hold" | "cancel"))
+            || a["offer"]["profile"] != "MORPHMX2"
+            || a["offer"]["price"] != "100000000000"
+            || a["offer"]["currency"] != "CKB-shannons"
+            || (a["op"] == "hold" && a["wallet"] != wallet)
+        {
+            return Err("unsupported order");
+        }
+        let signature: Signature = key.sign(message.as_bytes());
+        result["signature"] = json!(hx(signature.to_bytes()));
+    }
+    println!("{result}");
+    Ok(())
+}
+
 pub fn command() -> Result<()> {
     let req: Value = serde_json::from_reader(std::io::stdin()).map_err(|_| "input")?;
     let response = match req["op"].as_str() {

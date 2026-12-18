@@ -1,8 +1,11 @@
-//! Read-only devnet orders. A journal entry is never authority to use a
-//! creature.
+//! Devnet offers and receipts. Neither the diary nor the game server
+//! receives the wallet request handle or signs a transaction.
 use super::{SESSION, Service, Uuid};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::json;
+
+mod approval;
+pub use approval::{Operation, enabled, review};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
@@ -10,11 +13,13 @@ pub enum View {
     #[default]
     Market,
     Mine,
+    Stable,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Status {
+    Ready,
     Open,
     Held,
     Settling,
@@ -33,13 +38,13 @@ pub enum Role {
     Buyer,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Clone)]
 #[serde(rename_all = "snake_case")]
 pub enum Skill {
     UphillIrrigation,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Clone)]
 enum Currency {
     #[serde(rename = "CKB-shannons")]
     Shannons,
@@ -60,9 +65,10 @@ fn amount<'de, D: Deserializer<'de>>(d: D) -> Result<u64, D::Error> {
     Ok(value)
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Clone)]
 pub struct Order {
-    pub id: Uuid,
+    pub id: Option<Uuid>,
+    pub generation: Option<String>,
     pub asset: Uuid,
     pub look: u8,
     pub status: Status,
@@ -95,6 +101,8 @@ pub struct Page {
     pub view: View,
     pub orders: Vec<Order>,
     pub next: Option<Uuid>,
+    #[serde(default)]
+    pub actions: bool,
 }
 
 impl Page {
@@ -103,14 +111,23 @@ impl Page {
             return None;
         }
         for o in &self.orders {
+            let stable = view == View::Stable;
+            let cursor = if stable { o.asset } else { o.id? };
             if !(1..=4).contains(&o.look)
                 || o.asset.is_nil()
-                || o.id.is_nil()
-                || after.is_some_and(|prev| prev >= o.id)
+                || cursor.is_nil()
+                || after.is_some_and(|prev| prev >= cursor)
                 || o.stamina > 80
-                || o.version == 0
+                || (o.status == Status::Ready) != stable
+                || (o.version == 0) != stable
+                || o.generation.is_some() != stable
+                || (stable
+                    && (o.id.is_some()
+                        || o.role != Role::Seller
+                        || o.expires != 0
+                        || o.generation.as_deref()?.parse::<u64>().is_err()))
                 || o.price == 0
-                || o.expires <= 0
+                || (!stable && o.expires <= 0)
                 || (o.status == Status::Held) != o.held_until.is_some()
                 || o.held_until.is_some_and(|t| t <= 0 || t > o.expires)
                 || (view == View::Mine && o.role == Role::Visitor)
@@ -124,7 +141,7 @@ impl Page {
             {
                 return None;
             }
-            after = Some(o.id);
+            after = Some(cursor);
         }
         if self.next.is_some() && (self.orders.len() != 6 || after != self.next) {
             return None;
@@ -136,19 +153,21 @@ impl Page {
 /// Keep the bearer in the desktop client. Check the active session again
 /// before publishing an asynchronous result to the diary.
 pub async fn fetch(player: Uuid, view: View, after: Option<Uuid>) -> Option<Page> {
+    load(player, view, after, None).await
+}
+
+pub async fn receipt(player: Uuid, id: Uuid) -> Option<Page> {
+    let page = load(player, View::Mine, None, Some(id)).await?;
+    (page.orders.len() == 1 && page.orders[0].id == Some(id)).then_some(page)
+}
+
+async fn load(player: Uuid, view: View, after: Option<Uuid>, id: Option<Uuid>) -> Option<Page> {
     let service = Service::configured()?;
-    let bearer = {
-        let session = SESSION.lock().await;
-        let active = session.as_ref()?;
-        if active.profile.player != player || active.issuer != service.origin {
-            return None;
-        }
-        active.bearer.clone()
-    };
+    let bearer = bearer_for(player, &service).await?;
     let response = service
         .call(
             "freeport",
-            &json!({"view":view,"after":after}),
+            &json!({"view":view,"after":after,"id":id}),
             Some(&bearer),
         )
         .await?;
@@ -158,6 +177,13 @@ pub async fn fetch(player: Uuid, view: View, after: Option<Uuid>) -> Option<Page
     serde_json::from_value::<Page>(response)
         .ok()?
         .checked(view, after)
+}
+
+async fn bearer_for(player: Uuid, service: &Service) -> Option<String> {
+    let session = SESSION.lock().await;
+    let active = session.as_ref()?;
+    (active.profile.player == player && active.issuer == service.origin)
+        .then(|| active.bearer.clone())
 }
 
 #[cfg(test)]

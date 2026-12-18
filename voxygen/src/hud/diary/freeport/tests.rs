@@ -16,16 +16,51 @@ fn test_ckb_uses_exact_shannons() {
 #[ignore = "requires the private registry's journal-1.json"]
 fn journal_sheet() {
     let source = std::path::PathBuf::from(std::env::var_os("WILDBOUND_JOURNAL_SAMPLE").unwrap());
+    sheet(&source, View::Mine, false);
+}
+
+#[test]
+#[ignore = "requires both private registry sale cycles with desktop actions"]
+fn order_sheets() {
+    let source = std::path::PathBuf::from(std::env::var_os("WILDBOUND_JOURNAL_SAMPLE").unwrap());
+    for cycle in 0..=1 {
+        for (name, view) in [
+            ("stable", View::Stable),
+            ("market", View::Market),
+            ("mine", View::Mine),
+        ] {
+            sheet(
+                &source.with_file_name(format!("{name}-{cycle}.json")),
+                view,
+                true,
+            );
+        }
+    }
+}
+
+fn sheet(source: &std::path::Path, view: View, actions: bool) {
     let page = serde_json::from_slice::<Page>(&std::fs::read(&source).unwrap())
         .unwrap()
-        .checked(View::Mine, None)
+        .checked(view, None)
         .unwrap();
+    assert_eq!(page.actions, actions);
     let selected = page
         .orders
         .iter()
-        .position(|o| o.status == Status::Sold && o.role == Role::Buyer)
+        .position(|o| {
+            if actions {
+                matches!(o.status, Status::Ready | Status::Open | Status::Held)
+            } else {
+                o.status == Status::Sold && o.role == Role::Buyer
+            }
+        })
         .unwrap();
-    assert_eq!(page.orders[selected].revision, 7);
+    if !actions {
+        assert_eq!(page.orders[selected].revision, 7);
+    }
+    let row = &page.orders[selected];
+    let time = row.held_until.unwrap_or(row.expires).saturating_sub(500);
+    assert_eq!(row.operation(time).is_some(), actions);
     let portrait = crate::scene::dewgullet_portrait(page.orders[selected].look);
     for (x, y, pixel) in portrait.enumerate_pixels() {
         if pixel[3] > 0 {
@@ -39,7 +74,8 @@ fn journal_sheet() {
     let portraits = [map.insert(()); 4];
     let journal = Journal {
         page: Some(page),
-        view: View::Mine,
+        view,
+        actions,
         selected,
         ..Default::default()
     };
@@ -54,6 +90,7 @@ fn journal_sheet() {
         let ids: Vec<_> = (0..WIDGETS)
             .map(|_| ui.widget_id_generator().next())
             .collect();
+        let frame_time = std::cell::Cell::new(time);
         let draw = |ui: &mut conrod_core::Ui| {
             let ui = &mut ui.set_widgets();
             let mut paper = Paper {
@@ -64,13 +101,13 @@ fn journal_sheet() {
                 portraits: &portraits,
                 ui,
             };
-            journal.paint(&mut paper)
+            journal.paint(&mut paper, frame_time.get())
         };
         assert!(draw(&mut ui).is_none());
         // Rasterise the same Conrod primitives at the native diary size.
         let mut image = RgbImage::new(1198, 838);
         let mut stream = ui.draw();
-        let mut strings = 0;
+        let mut strings = Vec::new();
         while let Some(p) = stream.next() {
             match p.kind {
                 PrimitiveKind::Image { .. } => {
@@ -93,9 +130,10 @@ fn journal_sheet() {
                     }
                 },
                 PrimitiveKind::Text { color, text, .. } => {
-                    strings += 1;
+                    let glyphs = text.positioned_glyphs(1.);
+                    strings.push(glyphs.iter().map(|g| g.id()).collect::<Vec<_>>());
                     let [r, g, b, _] = color.to_byte_fsa();
-                    for glyph in text.positioned_glyphs(1.) {
+                    for glyph in glyphs {
                         if let Some(bb) = glyph.pixel_bounding_box() {
                             assert!(
                                 bb.min.x >= 0
@@ -116,8 +154,26 @@ fn journal_sheet() {
                 _ => {},
             }
         }
-        assert!(strings >= 26);
         drop(stream);
+        let expected = match view {
+            View::Stable => "orun-fp-list",
+            View::Market => "orun-fp-hold",
+            View::Mine if actions => "orun-fp-cancel",
+            View::Mine => "orun-fp-receipt",
+        };
+        for key in [expected, "orun-fp-price", "orun-fp-fund", "orun-fp-close"] {
+            let label = lang.get_msg(key);
+            assert_ne!(label, key);
+            let face = ui.fonts.get(font).unwrap();
+            let ids = label
+                .chars()
+                .map(|ch| face.glyph(ch).id())
+                .collect::<Vec<_>>();
+            assert!(strings.contains(&ids), "missing {key} in {locale}");
+        }
+        if !actions {
+            assert!(strings.len() >= 26);
+        }
         // Click through the text covering a row, then the tab controls.
         use conrod_core::{
             event::Input,
@@ -138,6 +194,16 @@ fn journal_sheet() {
         assert!(matches!(click(662., 61.), Some(Action::Tab(View::Market))));
         assert!(matches!(click(866., 61.), Some(Action::Tab(View::Mine))));
         assert!(matches!(click(1050., 61.), Some(Action::Refresh)));
+        if actions {
+            assert!(matches!(click(462., 61.), Some(Action::Tab(View::Stable))));
+            assert!(matches!(click(841., 740.), Some(Action::Review)));
+            if view != View::Stable {
+                frame_time.set(time + 500);
+                assert!(click(841., 740.).is_none());
+            }
+        } else {
+            assert!(click(841., 740.).is_none());
+        }
         image
             .save(source.with_extension(format!("{locale}.png")))
             .unwrap();

@@ -13,7 +13,7 @@ import { registry } from './registry.js'
 import { passkey, signGroups } from './passkey-fixture.js'
 import { freeport } from './freeport.js'
 import { exerciseBook } from './freeport-fixture.js'
-import { checkJournal } from './journal-fixture.js'
+import { checkJournal, withJournal } from './journal-fixture.js'
 import { growthSteps } from './growth.js'
 import { identity, steps } from './pair.js'
 
@@ -99,8 +99,10 @@ async function run({op,network,step,tx,body,receipt,funding,buyer,match}) {
         await assert.rejects(market.request(sessions[0],resale,{...receipt,[field]:'0x'}))
       }
     }
-    return exerciseBook({pool,issuer,asset,buyer,receipt,sessions,keys,addresses,wallet,
-      signTerms,item,game,request})
+    const seller=(await binding()).wallets[cycle]
+    const run=post=>exerciseBook({pool,issuer,asset,seller,buyer,receipt,sessions,keys,addresses,wallet,
+      signTerms,item,game,request,post})
+    return native?withJournal({issuer,database,schema,actions:true},run):run()
   }
   if(op==='pin'){
     await assert.rejects(ledger.quote(asset,step,body,funding))

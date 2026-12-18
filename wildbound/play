@@ -235,7 +235,7 @@ REPORT
                 *) echo 'Usage: wildbound/play spore-growth-registry [--joyid] [--dispute] [--resale]' >&2; exit 2 ;;
             esac
         done
-        if [[ ${WILDBOUND_PAIR_RESALE:-} == 1 ]]; then npm --prefix signin run build; fi
+        if [[ ${WILDBOUND_PAIR_RESALE:-} == 1 || ${WILDBOUND_PAIR_JOYID:-} == 1 ]]; then npm --prefix signin run build; fi
     else
         unset WILDBOUND_PAIR_SALE
     fi

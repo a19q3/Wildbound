@@ -22,3 +22,7 @@ CREATE INDEX IF NOT EXISTS wb_pair_consent_expiry ON wb_pair_consent(expires) WH
 ALTER TABLE wb_pair_consent ADD COLUMN IF NOT EXISTS packet jsonb;
 ALTER TABLE wb_pair_consent ADD COLUMN IF NOT EXISTS witness text
     CHECK (witness IS NULL OR (packet IS NOT NULL AND approved_at IS NOT NULL));
+-- Recreate the order from server terms after the external approval. No
+-- bearer, browser request handle or client-supplied transaction is stored.
+ALTER TABLE wb_pair_consent ADD COLUMN IF NOT EXISTS order_message text
+    CHECK (order_message IS NULL OR packet IS NULL);

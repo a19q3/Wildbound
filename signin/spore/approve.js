@@ -20,7 +20,12 @@ async function post(op,fields){
   return response.json()
 }
 if(!/^[A-Za-z0-9_-]{43}$/.test(request))finish('Open a fresh approval request from the game.')
-skip.onclick=()=>{
+skip.onclick=async()=>{
+  if(challenge && /^(List|Reserve|Cancel listing for) Dewgullet /.test(challenge.split('\n')[2])){
+    go.disabled=skip.disabled=true
+    try {await post('portdecline',{})}
+    catch {finish('Check My orders in Wildbound for the latest status.');return}
+  }
   finish('No approval sent. You can close this tab.')
   window.close()
 }
@@ -36,7 +41,7 @@ go.onclick=async()=>{
       const lines=challenge.split('\n')
       const heading=lines[2]?.match(/^(.+ Dewgullet) ([0-9a-f-]{36})$/)
       node('title').textContent=heading?.[1]??'Review with JoyID'
-      const amounts=lines.filter(line=>/^(Price |Seller |Buyer receives|Pair capacity |Fee |Funding fee |Listing expires |Hold until |Stamina |Uphill )/.test(line))
+      const amounts=lines.filter(line=>/^(Freeport order |Price |Seller |Buyer |Pair capacity |Fee |Funding fee |Listing expires |Hold until |Stamina |Uphill )/.test(line))
       node('summary').textContent=[heading?'Individual '+heading[2]:lines[2],...amounts].join('\n')
       node('terms').textContent=challenge
       node('request').hidden=false
@@ -53,7 +58,7 @@ go.onclick=async()=>{
     }else{
       const proof=await signChallenge(challenge,address)
       await post('approve',{proof})
-      finish('Approval recorded. Return to Wildbound to check settlement.')
+      finish('Approval recorded. Return to Wildbound to check the result.')
     }
   } catch {
     node('error').textContent='Unable to confirm approval. Check your account and the request status in Wildbound.'

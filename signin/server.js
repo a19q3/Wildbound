@@ -23,7 +23,12 @@ if(process.env.WILDBOUND_FREEPORT_JOURNAL==='1'){
   check(network==='testnet')
   const {freeport}=await import('./spore/freeport.js')
   await pool.query('SELECT l.id,s.agreement FROM wb_listing l LEFT JOIN wb_pair_step s ON s.txid=l.settlement LIMIT 0')
-  api.freeport=freeport(pool,issuer).journal
+  const market=freeport(pool,issuer)
+  api.freeport=market.journal
+  if(approvals && process.env.WILDBOUND_FREEPORT_RPC){
+    const {desktop}=await import('./spore/desktop.js')
+    Object.assign(api,desktop(pool,issuer,market,process.env.WILDBOUND_FREEPORT_RPC))
+  }
 }
 let approvalPage,approvalScript
 if(approvals){

@@ -239,6 +239,8 @@ class Growth(Chain):
         minted = self.submit(kind + "_mint", [self.coin], pair(self.wallets[0]), self.deps)
         if registered:
             self.source = self.committed[-1]
+            if self.passkeys:
+                os.environ["WILDBOUND_FREEPORT_RPC"] = self.url
             self.match = registry("freeport", step="mint", receipt=self.observation(self.source),
                                   buyer=PUB[1])
         shell = output(2200 * CKB, state, market, start["state"])

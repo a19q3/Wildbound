@@ -2,7 +2,7 @@
 //! authority.
 use client::joyid::{
     self,
-    freeport::{self, Order, Page, Role, Status, View},
+    freeport::{self, Operation, Order, Page, Role, Status, View},
 };
 use common::uuid::Uuid;
 use conrod_core::{
@@ -25,6 +25,10 @@ pub(super) struct Journal {
     cursors: Vec<Uuid>,
     page: Option<Page>,
     pending: Option<oneshot::Receiver<Option<Page>>>,
+    reviewing: Option<oneshot::Receiver<Option<Uuid>>>,
+    actions: bool,
+    focus: Option<Uuid>,
+    uncertain: bool,
     selected: usize,
 }
 
@@ -33,13 +37,26 @@ impl Journal {
         let Some(player) = self.player else { return };
         let view = self.view;
         let after = self.cursors.last().copied();
+        let focus = self.focus;
         let (send, recv) = oneshot::channel();
         self.page = None;
         self.pending = Some(recv);
         self.selected = 0;
         runtime.spawn(async move {
-            let _ = send.send(freeport::fetch(player, view, after).await);
+            let _ = send.send(match focus {
+                Some(id) => freeport::receipt(player, id).await,
+                None => freeport::fetch(player, view, after).await,
+            });
         });
+    }
+
+    fn finish(&mut self, runtime: &Runtime, id: Option<Uuid>) {
+        self.reviewing = None;
+        self.focus = id;
+        self.uncertain = id.is_none();
+        self.view = View::Mine;
+        self.cursors.clear();
+        self.load(runtime);
     }
 
     pub(super) fn show(
@@ -63,10 +80,20 @@ impl Journal {
         if let Some(rx) = &mut self.pending {
             match rx.try_recv() {
                 Ok(reply) => {
+                    if let Some(page) = &reply {
+                        self.actions = page.actions && freeport::enabled();
+                    }
                     self.page = reply;
                     self.pending = None;
                 },
                 Err(oneshot::error::TryRecvError::Closed) => self.pending = None,
+                Err(oneshot::error::TryRecvError::Empty) => {},
+            }
+        }
+        if let Some(rx) = &mut self.reviewing {
+            match rx.try_recv() {
+                Ok(id) => self.finish(runtime, id),
+                Err(oneshot::error::TryRecvError::Closed) => self.finish(runtime, None),
                 Err(oneshot::error::TryRecvError::Empty) => {},
             }
         }
@@ -78,19 +105,51 @@ impl Journal {
             font,
             portraits,
         };
-        if let Some(action) = self.paint(&mut paper) {
+        if let Some(action) = self.paint(&mut paper, chrono::Utc::now().timestamp_millis()) {
+            if self.reviewing.is_some() {
+                if matches!(action, Action::Stop) {
+                    self.finish(runtime, None);
+                }
+                return;
+            }
+            if !matches!(action, Action::Select(_)) {
+                self.uncertain = false;
+            }
             match action {
+                Action::Stop => return,
+                Action::Review => {
+                    let Some(player) = self.player else { return };
+                    let Some(order) = self
+                        .page
+                        .as_ref()
+                        .and_then(|p| p.orders.get(self.selected))
+                        .cloned()
+                    else {
+                        return;
+                    };
+                    let (mut send, recv) = oneshot::channel();
+                    self.reviewing = Some(recv);
+                    runtime.spawn(async move {
+                        tokio::select! {
+                            _ = send.closed() => {},
+                            id = freeport::review(player,order) => { let _ = send.send(id); },
+                        }
+                    });
+                    return;
+                },
                 Action::Select(n) => {
                     self.selected = n;
                     return;
                 },
                 Action::Tab(view) => {
+                    self.focus = None;
                     self.view = view;
                     self.cursors.clear();
                 },
                 Action::Refresh => {},
                 Action::Next(after) => self.cursors.push(after),
                 Action::Back => {
+                    self.focus = None;
                     self.cursors.pop();
                 },
             }
@@ -100,6 +159,8 @@ impl Journal {
 }
 
 enum Action {
+    Review,
+    Stop,
     Tab(View),
     Refresh,
     Next(Uuid),
@@ -168,6 +229,7 @@ fn ckb(n: u64) -> String {
 }
 fn status(o: &Order) -> (&'static str, Color) {
     match o.status {
+        Status::Ready => ("orun-fp-ready", MINT),
         Status::Open => ("orun-fp-open", MINT),
         Status::Held => ("orun-fp-held", GOLD),
         Status::Settling => ("orun-fp-settling", GOLD),
@@ -180,11 +242,34 @@ fn status(o: &Order) -> (&'static str, Color) {
 }
 
 impl Journal {
-    fn paint(&self, p: &mut Paper<'_, '_>) -> Option<Action> {
+    fn paint(&self, p: &mut Paper<'_, '_>, time: i64) -> Option<Action> {
         let mut action = None;
         p.rect(0., 0., 1198., 838., INK);
         p.text(42., 30., 39, WHITE, &p.msg("orun-freeport"));
-        p.text(42., 84., 18, MUTED, &p.msg("orun-fp-notice"));
+        p.text(
+            42.,
+            84.,
+            18,
+            MUTED,
+            &p.msg(if self.actions {
+                "orun-fp-dev"
+            } else {
+                "orun-fp-notice"
+            }),
+        );
+        if self.actions {
+            if p.button(
+                397.,
+                39.,
+                176.,
+                &p.msg("orun-fp-stable"),
+                self.view == View::Stable,
+            ) {
+                action = Some(Action::Tab(View::Stable));
+            }
+        } else {
+            p.id();
+        }
         for (i, (tab, key)) in [
             (View::Market, "orun-fp-market"),
             (View::Mine, "orun-fp-mine"),
@@ -202,15 +287,35 @@ impl Journal {
                 action = Some(Action::Tab(tab));
             }
         }
-        if p.button(980., 39., 173., &p.msg("orun-fp-refresh"), false) {
+        if self.reviewing.is_some() {
+            if p.button(980., 39., 173., &p.msg("orun-fp-stop"), false) {
+                action = Some(Action::Stop);
+            }
+        } else if p.button(980., 39., 173., &p.msg("orun-fp-refresh"), false) {
             action = Some(Action::Refresh);
         }
         p.rect(42., 122., 1112., 2., SELECT);
         // Keep optional navigation, status and each row on fixed IDs.
         // Conrod retains pressed state across responses and tab switches.
         let slots = p.ids.as_slice();
-        if !self.cursors.is_empty() && p.button(42., 743., 159., &p.msg("orun-fp-back"), false) {
+        if (!self.cursors.is_empty() || self.focus.is_some())
+            && p.button(
+                42.,
+                743.,
+                180.,
+                &p.msg(if self.focus.is_some() {
+                    "orun-fp-all"
+                } else {
+                    "orun-fp-back"
+                }),
+                false,
+            )
+        {
             action = Some(Action::Back);
+        }
+        p.ids = slots[58..].iter();
+        if self.uncertain {
+            p.text(42., 801., 18, GOLD, &p.msg("orun-fp-uncertain"));
         }
         p.ids = slots[2..].iter();
         let Some(page) = &self.page else {
@@ -237,7 +342,9 @@ impl Journal {
                 187.,
                 24,
                 WHITE,
-                &p.msg(if self.view == View::Mine {
+                &p.msg(if self.view == View::Stable {
+                    "orun-fp-no-stable"
+                } else if self.view == View::Mine {
                     "orun-fp-no-orders"
                 } else {
                     "orun-fp-empty"
@@ -263,7 +370,10 @@ impl Journal {
             }
             let (key, tint) = status(o);
             let title = format!("{}   #{:08X}", species, o.asset.as_fields().0);
-            let subtitle = format!("{}   /   {:08X}", p.msg(key), o.id.as_fields().0);
+            let subtitle = match o.id {
+                Some(id) => format!("{}   /   {:08X}", p.msg(key), id.as_fields().0),
+                None => p.msg(key),
+            };
             let price = format!("{} CKB", ckb(o.price));
             for (x, dy, size, color, value) in [
                 (21., 12., 22, WHITE, &title),
@@ -281,6 +391,32 @@ impl Journal {
         }
         p.ids = slots[3 + 6 * 4..].iter();
         p.detail(order);
+        p.ids = slots[52..].iter();
+        if self.reviewing.is_some() {
+            p.text(574., 731., 18, GOLD, &p.msg("orun-fp-wait"));
+            return action.filter(|a| matches!(a, Action::Stop));
+        }
+        p.ids = slots[54..].iter();
+        if matches!(order.status, Status::Held | Status::Open)
+            && order.held_until.unwrap_or(order.expires) <= time
+        {
+            p.ids = slots[55..].iter();
+            p.text(574., 731., 18, GOLD, &p.msg("orun-fp-stale"));
+            return action;
+        }
+        if self.actions
+            && !self.uncertain
+            && let Some(op) = order.operation(time)
+        {
+            let label = match op {
+                Operation::List => "orun-fp-list",
+                Operation::Hold => "orun-fp-hold",
+                Operation::Cancel => "orun-fp-cancel",
+            };
+            if p.button(574., 717., 544., &p.msg(label), true) {
+                return Some(Action::Review);
+            }
+        }
         action
     }
 }
@@ -303,7 +439,11 @@ impl Paper<'_, '_> {
             178.,
             20,
             tint,
-            &format!("{}   /   {}   /   v{}", role, self.msg(key), o.version),
+            &if o.id.is_none() {
+                self.msg(key)
+            } else {
+                format!("{}   /   {}   /   v{}", role, self.msg(key), o.version)
+            },
         );
         self.text(
             574.,
@@ -370,14 +510,13 @@ impl Paper<'_, '_> {
             }),
         );
         self.rect(574., 604., 544., 2., SELECT);
-        self.text(
-            574.,
-            629.,
-            18,
-            MUTED,
-            &format!("{}   {}", self.msg("orun-fp-order"), o.id),
-        );
-        if let Some(tx) = &o.settlement {
+        self.text(574., 629., 18, MUTED, &match o.id {
+            Some(id) => format!("{}   {}", self.msg("orun-fp-order"), id),
+            None => format!("{}   {}", self.msg("orun-fp-asset"), o.asset),
+        });
+        if o.status == Status::Ready {
+            self.text(574., 672., 18, WHITE, &self.msg("orun-fp-term"));
+        } else if let Some(tx) = &o.settlement {
             self.text(574., 672., 18, MINT, &self.msg("orun-fp-receipt"));
             self.text(574., 706., 17, WHITE, &tx[..34]);
             self.text(574., 732., 17, WHITE, &tx[34..]);
@@ -392,7 +531,7 @@ impl Paper<'_, '_> {
                     679.,
                     19,
                     WHITE,
-                    &format!("{}   {}", self.msg(key), t.format("%Y-%m-%d %H:%M UTC")),
+                    &format!("{}   {}", self.msg(key), t.format("%Y-%m-%d %H:%M:%S UTC")),
                 );
             }
         } else if matches!(o.status, Status::Settling | Status::Quarantined) {

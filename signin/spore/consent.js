@@ -51,8 +51,8 @@ export async function solicit(db,issuer,bearer,proposal,index,packet=null){
   ],packet)
 }
 
-export async function solicitAction(db,issuer,bearer,p,player,terms,lines,packet=null){
-  const request=secret(),expires=new Date(Date.now()+180000)
+export async function solicitAction(db,issuer,bearer,p,player,terms,lines,packet=null,orderDeadline=null){
+  const request=secret(),expires=new Date(Math.min(Date.now()+180000,orderDeadline??Infinity))
   const digest=hash(terms)
   const text=[
     'Wildbound • development chain only',
@@ -65,8 +65,9 @@ export async function solicitAction(db,issuer,bearer,p,player,terms,lines,packet
       'Approve one game operation. This message alone cannot spend CKB.',
   ].join('\n')
   await db.query(`INSERT INTO wb_pair_consent(request,issuer,session_digest,player,asset,generation,
-    revision,terms_digest,challenge,expires,packet) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
-    [hash(request),issuer,hash(token(bearer)),player,p.asset,p.generation,p.revision,digest,text,expires,packet])
+    revision,terms_digest,challenge,expires,packet,order_message) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+    [hash(request),issuer,hash(token(bearer)),player,p.asset,p.generation,p.revision,digest,text,expires,packet,
+      orderDeadline===null?null:terms])
   return {request,url:issuer+'/approve#'+request}
 }
 

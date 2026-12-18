@@ -9,15 +9,15 @@ import { join } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 
-export async function checkJournal({issuer,database,schema,bearer,page}) {
+export async function withJournal({issuer,database,schema,actions=false},exercise) {
   const dir=mkdtempSync(join(tmpdir(),'wb-book-'))
   const socketPath=join(dir,'api.sock')
   const server=spawn(process.execPath,[fileURLToPath(new URL('../server.js',import.meta.url))],{
     stdio:['ignore','ignore','inherit'],env:{...process.env,PGDATABASE:database,PGOPTIONS:'-c search_path='+schema,
       WILDBOUND_SIGNIN_ORIGIN:issuer,JOYID_NETWORK:'testnet',WILDBOUND_SIGNIN_SOCKET:socketPath,
-      WILDBOUND_FREEPORT_JOURNAL:'1',WILDBOUND_SPORE_APPROVALS:'0'}})
+      WILDBOUND_FREEPORT_JOURNAL:'1',WILDBOUND_SPORE_APPROVALS:actions?'1':'0'}})
   const closed=once(server,'close')
-  const post=(path,token)=>new Promise((resolve,reject)=>{
+  const post=(path,token,input={view:"mine"})=>new Promise((resolve,reject)=>{
     const query=request({socketPath,path,method:'POST',headers:{host:new URL(issuer).host,
       'content-type':'application/json',...(token?{authorization:'Bearer '+token}:{})}},res=>{
       const chunks=[]
@@ -27,21 +27,29 @@ export async function checkJournal({issuer,database,schema,bearer,page}) {
     })
     query.on('error',reject)
     query.setTimeout(4000,()=>query.destroy(new Error('journal timed out')))
-    query.end('{"view":"mine"}')
+    query.end(JSON.stringify(input))
   })
   try {
     for(let i=0;i<100 && server.exitCode===null && !existsSync(socketPath);i++)await wait(50)
     assert(existsSync(socketPath))
-    for(const [path,token] of [['/v1/freeport',null],['/v1/settle',bearer],['/v1/pin',bearer]]){
-      assert.equal((await post(path,token))[0],400)
-    }
-    const [status,body]=await post('/v1/freeport',bearer)
-    assert.equal(status,200)
-    assert(body.length<=16384)
-    assert.deepEqual(JSON.parse(body),page)
+    return await exercise(async(op,token,input)=>{
+      const [status,body]=await post('/v1/'+op,token,input)
+      assert.equal(status,200,op+' rejected')
+      assert(body.length<=16384)
+      return JSON.parse(body)
+    })
   } finally {
     server.kill()
     await closed
     rmSync(dir,{recursive:true,force:true})
   }
+}
+
+export async function checkJournal({issuer,database,schema,bearer,page}) {
+  return withJournal({issuer,database,schema},async post=>{
+    for(const [path,token] of [['freeport',null],['settle',bearer],['pin',bearer],['portrequest',bearer]]){
+      await assert.rejects(post(path,token),/rejected/)
+    }
+    assert.deepEqual(await post('freeport',bearer),page)
+  })
 }

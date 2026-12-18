@@ -246,6 +246,9 @@ fn main() -> Result<()> {
         if path == "--chain" {
             return devnet::command();
         }
+        if path == "--order-wallet" {
+            return devnet::order_wallet();
+        }
         use std::io::Read;
         let input = std::fs::File::open(path).map_err(|_| "missing file")?;
         let mut bytes = vec![];
