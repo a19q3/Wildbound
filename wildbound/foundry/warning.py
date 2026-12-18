@@ -35,14 +35,22 @@ def paint(x, y, z):
             yield 1+i, "dust" if r < .064 else "straw"
         if d < .18 and .225 < a < .31 and abs(z-h) < .047:
             yield 0, "straw"
+    # A segmented basalt catch basin surrounds the reeds. Three courses
+    # of masonry repeat the three knocks and make the waterline legible.
+    ring = math.hypot(d-.49, y+.38)
+    if .417 < ring < .548 and z < .358:
+        arc = math.atan2(y+.38, d-.49)
+        course = int(8*z)
+        c = ("iron", "slate", "silver")[course]
+        if (arc*1.91 + .5*course) % 1 < .083:
+            c = "pitch"
+        if abs(y+.38) < .065 and d > .86:
+            c = "gold" if z % .125 < .042 else "copper"
+        yield 0, c
     # A reed cradle sits beneath the dark weep hole.
     r = math.hypot(d-.36, y+.382)
     if r < .33 and .06 < z < .27 and (z < .15 or r > .24):
         yield 0, ("copper", "heart", "gold", "wood")[int(25*z+3*y) % 4]
-    for cy, h in ((-.492, .31), (-.267, .343)):
-        if ((d-.37)/.122)**2 + ((y-cy)/.122)**2 + ((z-h)/.177)**2 < 1:
-            c = "egg" if z > .325 or (int(z*24)+int(39*y)) % 4 else "jade"
-            yield 0, c
     if d < .21 and abs(y+.33) < .096 and .736 < z < .872:
         yield 0, "pitch"
     # Splinters follow the grain. Round grit changes colour when the
@@ -50,8 +58,8 @@ def paint(x, y, z):
     for i in range(5):
         if .22+i*.12 < d < .32+i*.12 and abs(y-.4-.035*i+.16*d) < .037 and z < .062:
             yield 0, "gold" if i % 2 else "copper"
-        cy = -.24-.12*i
-        depth = .66+.08*math.sin(1.8*i)
+        cy = -.40-.13*i
+        depth = .91-.055*i
         if math.hypot(d-depth, y-cy) < .083 and z < .068:
             yield 0, "slate"
         if math.hypot(d-depth, y-cy) < .07 and .068 < z < .12:

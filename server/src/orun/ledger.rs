@@ -587,7 +587,7 @@ impl Ledger {
         let sent = std::time::Instant::now();
         let now = self.pump_time(sent);
         let shock = self.chart.tools.shock(now);
-        let timed = matches!(request.intent, Intent::TendSill { task, .. } if task.at_post());
+        let timed = matches!(request.intent, Intent::TendSill { task, .. } if task.at_post() || task.at_nest());
         let colony = timed.then(|| self.colony_at(now)).transpose()?;
         let id = &self.id;
         let mut tx = crate::orun::home::write(&mut self.db, &self.id, self.home.as_ref())?;
@@ -635,6 +635,7 @@ impl Ledger {
         } else if matches!(request.intent, Intent::Work(_)) && request.expected != current {
             ack.outcome = Outcome::Stale;
         } else if request.intent != Intent::FellOrchardTree && actor != owner && !assigned
+            && !matches!(request.intent, Intent::TendSill { task, .. } if task.carry())
             && !matches!(request.intent, Intent::Work(e)
                 if snapshot(&mut tx,id)?.yard.is_some_and(|y|y.permits(actor_id,e)))
         {
@@ -677,16 +678,29 @@ impl Ledger {
                     if seen == epoch && !request.id.is_nil() && request.expected == current =>
                 {
                     let rev = current.checked_add(1).ok_or("room revision overflow")?;
-                    if task.at_post() {
+                    if task.at_post() || task.at_nest() {
                         if self.chart.port != common_net::msg::orun::voyage::Port::Orun {
                             None
                         } else {
-                            tended = self.sill.knock(rev, event, now, task);
-                            tended.map(|_| (match task {
-                                orun::sill::Task::Strut => "orun.d.strut",
-                                orun::sill::Task::Groove => "orun.d.groove",
-                                _ => "orun.d.knock",
-                            }, Outcome::SillTended))
+                            use orun::sill::Task;
+                            tended = self.sill.west(rev, event, now, task, actor_id);
+                            if tended.is_some() && task == Task::FitFlume
+                                && previous.logs <= i64::from(self.builder.is_some())
+                            {
+                                ack.outcome = Outcome::NeedTimber;
+                                None
+                            } else {
+                                tended.map(|_| (match task {
+                                    Task::Strut => "orun.d.strut",
+                                    Task::Groove => "orun.d.groove",
+                                    Task::FitFlume => "orun.d.flume.fit",
+                                    Task::PackFlume => "orun.d.flume.pack",
+                                    Task::LiftEggs => "orun.d.eggs.lift",
+                                    Task::NestEggs => "orun.d.eggs.roof",
+                                    Task::ReturnEggs => "orun.d.eggs.return",
+                                    _ => "orun.d.knock",
+                                }, Outcome::SillTended))
+                            }
                         }
                     } else {
                         tended = self.sill.tended(rev, event, task, previous.jug);
@@ -754,6 +768,12 @@ impl Ledger {
                         save_jug(&mut tx, id, ack.revision, next)?;
                         renewed_chunks = [orun::gallery::key(), arch::key()];
                         &renewed_chunks[..]
+                    },
+                    Intent::TendSill { task, .. } if task.flume() => {
+                        let logs = if task == orun::sill::Task::FitFlume { -1 } else { 1 };
+                        works::stock(&mut tx, id, (0, logs))?;
+                        transfer_chunk = [orun::gallery::key()];
+                        &transfer_chunk[..]
                     },
                     Intent::ClearSill { .. } | Intent::TendSill { .. } => {
                         transfer_chunk = [orun::gallery::key()];

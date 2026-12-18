@@ -2,6 +2,8 @@
 use super::*;
 use common::orun::{
     BEAT_MS,
+    clutch::{self, FLOOD, Nest, Route},
+    gallery, sill,
     warning::{self, Cue, Cut, Knock, PATTERN, RETURN},
 };
 use common_net::msg::orun::pump::Pulse;
@@ -30,6 +32,7 @@ pub(crate) fn impact(p: Pulse) -> Option<(i64, bool)> {
 pub struct Drummer {
     animal: Option<Carrier>,
     panel: Option<Carrier>,
+    nursery: Option<Carrier>,
     active: bool,
 }
 
@@ -50,7 +53,8 @@ impl Drummer {
             + Vec3::new(-0.96 - 0.53 * back, 0.735, -1. + 0.66 * back * (1. - back))
     }
 
-    pub fn light(p: Pulse) -> crate::render::Light {
+    pub fn lights(p: Pulse) -> [crate::render::Light; 3] {
+        use crate::render::Light;
         let echo = p.joint.trial.cue(p.ms) == Cue::Answer;
         let colour = if echo {
             Rgb::new(0.37, 0.92, 1.)
@@ -58,21 +62,34 @@ impl Drummer {
             Rgb::new(1., 0.73, 0.49)
         };
         let flash = impact(p).map_or(0., |(at, _)| 1. - (p.ms - at) as f32 / 400.);
-        crate::render::Light::new(
-            warning::post().as_::<f32>() + Vec3::new(-1.73, -0.475, 0.88),
-            colour,
-            2.45 + 1.58 * flash,
-        )
+        [
+            Light::new(
+                warning::post().as_::<f32>() + Vec3::new(-1.73, -0.475, 0.88),
+                colour,
+                2.45 + 1.58 * flash,
+            ),
+            Light::new(
+                clutch::target(true) + Vec3::new(-0.24, -0.94, 1.38),
+                Rgb::new(1., 0.84, 0.63),
+                0.79,
+            ),
+            Light::new(
+                gallery::cell(sill::SILL).unwrap().as_::<f32>() + Vec3::new(0.6, -0.74, 1.27),
+                Rgb::new(1., 0.76, 0.53),
+                if p.joint.clutch.taught() { 1.20 } else { 0. },
+            ),
+        ]
     }
 
     pub fn visible(&self) -> impl Iterator<Item = &Carrier> {
         self.animal
             .iter()
             .chain(&self.panel)
+            .chain(&self.nursery)
             .filter(|_| self.active)
     }
 
-    pub fn update(&mut self, r: &mut Renderer, pulse: Option<Pulse>) {
+    pub fn update(&mut self, r: &mut Renderer, pulse: Option<Pulse>, basket: Option<Vec3<f32>>) {
         self.active = pulse.is_some();
         let Some(p) = pulse else { return };
         let trial = p.joint.trial;
@@ -141,7 +158,7 @@ impl Drummer {
             Cut::Strut => parts[6] = still,
             Cut::Groove => {
                 parts[7] = still;
-                if p.joint.before_groove().vent > 0 {
+                if p.joint.before_groove().vent > 0 || (p.joint.exposed && !p.joint.rinsed) {
                     parts[8] = tr(Vec3::new(0., 0.06 * breath, -0.024 * breath));
                 }
             },
@@ -151,6 +168,85 @@ impl Drummer {
         self.panel
             .get_or_insert_with(|| pollen::build(r, "warning", 10))
             .upload(r, pos, still, parts);
+
+        let c = p.joint.clutch;
+        let mut nest = [pollen::hidden(); 16];
+        let foot = clutch::shelf().as_::<f32>();
+        let shelf = Vec3::new(-0.35, 0.12, 0.);
+        let roof = clutch::target(true) - foot + Vec3::unit_z() * 0.02;
+        let turn = Mat4::rotation_z(-1.57);
+        nest[0] = tr(roof);
+        nest[2] = tr(roof) * Mat4::rotation_z(0.068 * breath);
+        if c.line > 0 {
+            let height = f32::from(c.line) / f32::from(FLOOD);
+            nest[3] = tr(shelf - Vec3::unit_x() * 0.12)
+                * Mat4::scaling_3d(Vec3::new(0.81, 0.76, height * (0.72 + 0.022 * breath)));
+        }
+        let spill = p.joint.shelf_spill();
+        if c.flume {
+            nest[4] = tr(shelf);
+            if spill {
+                nest[5] = tr(shelf + Vec3::unit_y() * 0.04 * breath);
+                nest[6] = tr(shelf - Vec3::unit_y() * 0.95)
+                    * Mat4::scaling_3d(Vec3::new(1., 1., 0.82 + 0.06 * breath));
+            }
+        } else if spill {
+            nest[6] = tr(shelf + Vec3::new(0.04, 0., 0.055));
+        }
+        match c.nest {
+            Nest::Low => nest[1] = tr(shelf + Vec3::unit_z() * 0.059) * turn,
+            Nest::Held { .. } => {
+                if let Some(back) = basket {
+                    nest[8] = tr(back - foot);
+                    nest[1] = nest[8];
+                }
+            },
+            Nest::High => nest[1] = tr(roof) * Mat4::rotation_z(0.078 * breath),
+            Nest::Empty => {},
+            Nest::Family(route) => {
+                let lip = gallery::cell(sill::SILL).unwrap().as_::<f32>() - foot;
+                nest[7] = if p.joint.exposed {
+                    tr(lip + Vec3::new(0.50, 0., 0.025)) * Mat4::rotation_x(-1.57)
+                } else {
+                    tr(lip + Vec3::new(0.50, -0.05, 0.))
+                };
+                let high = route == Route::Roof;
+                nest[15] = tr(if high { roof } else { shelf });
+                for i in 0..2 {
+                    let phase = (p.ms - i as i64 * BEAT_MS).rem_euclid(4 * BEAT_MS);
+                    let offset = phase.min(4 * BEAT_MS - phase);
+                    let strike = (1. - offset as f32 / 320.).max(0.).powi(2);
+                    let here = if high {
+                        roof + Vec3::new(0.08 + 0.74 * i as f32, -0.67, 0.)
+                    } else {
+                        shelf + Vec3::new(-0.37, -0.55 - i as f32 * 0.71, 0.)
+                    };
+                    let base = 9 + 3 * i;
+                    let side = 2. * i as f32 - 1.;
+                    let body = tr(here)
+                        * Mat4::rotation_z(if high {
+                            2.73 - side * 0.19
+                        } else {
+                            1.98 + 0.37 * side
+                        });
+                    nest[base] = body;
+                    nest[base + 1] = body
+                        * pivot(
+                            Vec3::new(0., 0., 0.31),
+                            Mat4::rotation_y(side * (0.1 + 0.15 * breath))
+                                * Mat4::rotation_x(-0.13 * strike),
+                        );
+                    nest[base + 2] = body
+                        * pivot(
+                            Vec3::new(side * 0.22, 0., 0.27),
+                            Mat4::rotation_x(1.65 * (1. - strike)),
+                        );
+                }
+            },
+        }
+        self.nursery
+            .get_or_insert_with(|| pollen::build(r, "clutch", 16))
+            .upload(r, foot, still, nest);
     }
 }
 

@@ -1862,13 +1862,27 @@ impl PlayState for SessionState {
                     let chart = client.expedition_chart();
                     let west = client.west_post();
                     if !west { self.post_sound = None; }
+                    // Answer in pairs, with two silent beats. Keep the adult's
+                    // three-tap puzzle audible until the keeper fits the post.
+                    use common::orun::clutch::{self, Nest, Route};
+                    let young = if let Nest::Family(route) = pulse.joint.clutch.nest
+                        && next && beat % 4 < 2
+                        && let Some(feet) = client.position()
+                        && (route == Route::Roof || pulse.joint.trial.cut != common::orun::warning::Cut::Uncut)
+                    {
+                        let pos = clutch::target(route == Route::Roof);
+                        let tap = if beat % 4 == 0 { SfxEvent::OrunTap } else { SfxEvent::OrunHollow };
+                        (feet.distance(pos) < 3.0).then_some((pos, tap, 0.42))
+                    } else { None };
                     let sound = if west {
                         crate::scene::post_impact(pulse)
                             .filter(|&hit| self.post_sound.replace(hit) != Some(hit))
                             .map(|(_, echo)| {
                                 let event = if echo { SfxEvent::OrunHollow } else { SfxEvent::OrunTap };
                                 (common::orun::warning::target(), event, 0.86)
-                            })
+                            }).or(young)
+                    } else if young.is_some() {
+                        young
                     } else if next && chart.port == Port::Mordane {
                         let vent = Station::Vent.pos();
                         let source = if client.position().is_some_and(|p| p.x < vent.x + 8.) {

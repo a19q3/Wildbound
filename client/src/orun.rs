@@ -559,6 +559,12 @@ impl Client {
         }
     }
 
+    pub fn clutch_trail(&self) -> Option<orun::clutch::Trail> {
+        let orun::clutch::Nest::Held { keeper, .. } = self.orun_pulse()?.joint.clutch.nest else { return None };
+        if self.player_list.get(&self.uid()?)?.uuid != keeper { return None; }
+        Some(orun::clutch::Trail::from_feet(self.position()?))
+    }
+
     pub fn west_post(&self) -> bool {
         let post = orun::warning::target();
         self.orun.is_some() && self.position().is_some_and(|p|
@@ -572,6 +578,18 @@ impl Client {
         let joint = pulse.joint;
         let epoch = room.epoch;
         let event = joint.events;
+        let high = hit == orun::clutch::roof();
+        if high || hit == orun::clutch::shelf() {
+            let pos = self.position()?;
+            let target = orun::clutch::target(high);
+            if !self.in_reach(target) || (if high { pos.z < target.z - 0.1 } else { !self.west_post() }) {
+                return None;
+            }
+            let keeper = self.player_list.get(&self.uid()?)?.uuid;
+            let sneak = self.current::<CharacterState>().is_some_and(|s| s.is_stealthy());
+            let task = joint.clutch.action(keeper, high, sneak && self.orun_is_host)?;
+            return Some(Intent::TendSill { epoch, event, task });
+        }
         if hit == orun::warning::post() && self.west_post() && self.in_reach(orun::warning::target()) {
             let sneak = self.current::<CharacterState>().is_some_and(|s| s.is_stealthy());
             return Some(Intent::TendSill { epoch, event, task: joint.trial.task(pulse.ms, sneak) });
@@ -631,10 +649,11 @@ impl Client {
             return true;
         }
         let intent = if let Some(hit) = sill_hit {
-            if !self.orun_is_host || !self.orun_sync.ready(Layer::Gallery(pump::SILL), &snapshot) {
+            let Some(action) = self.sill_action(hit) else { return true };
+            let rescue = matches!(action, Intent::TendSill { task, .. } if task.carry());
+            if !(self.orun_is_host || rescue) || !self.orun_sync.ready(Layer::Gallery(pump::SILL), &snapshot) {
                 return true;
             }
-            let Some(action) = self.sill_action(hit) else { return true };
             action
         } else if let Some(edit) = target {
             if !self.orun_is_host || !self.orun_sync.ready(Layer::Gallery(edit.index), &snapshot) {

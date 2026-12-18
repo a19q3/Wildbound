@@ -161,13 +161,18 @@ def board(directory):
         if not (directory / f"post-{view}.png").is_file():
             raise SystemExit(f"Missing west post view {view}")
 
+    for view in ("rising", "fled", "roof", "family", "flume", "marks"):
+        if not (directory / f"clutch-{view}.png").is_file():
+            raise SystemExit(f"Missing wild nursery view {view}")
+
     def source(name):
         return "Recorded room" if (directory / f"{name}.ron").is_file() else "Pose study"
 
     template = Path(__file__).with_suffix(".html").read_text()
     page = directory / "channel.html"
     page.write_text(template.replace("__SOURCE__", source("bank"))
-                    .replace("__POST_SOURCE__", source("post")))
+                    .replace("__POST_SOURCE__", source("post"))
+                    .replace("__CLUTCH_SOURCE__", source("clutch")))
     print(page)
 
 

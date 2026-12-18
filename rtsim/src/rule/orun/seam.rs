@@ -29,6 +29,8 @@ pub struct Seam {
     pub bank: Bank,
     #[serde(default)]
     pub trial: common::orun::warning::Trial,
+    #[serde(default)]
+    pub clutch: common::orun::clutch::Clutch,
     // A learned response at this particular intake, not personal ownership.
     #[serde(default)]
     knows_intake: bool,
@@ -57,6 +59,7 @@ impl Seam {
             events: 0,
             bank: Bank::default(),
             trial: Default::default(),
+            clutch: Default::default(),
             knows_intake: false,
         }
     }
@@ -75,6 +78,7 @@ impl Seam {
             && self.irritation <= 9
             && self.dwell <= 2
             && self.events >= 0
+            && self.clutch.valid()
             && self.trial.last_ms >= 0
             && self.trial.last_ms / sill::CYCLE_MS <= cycle
             && (!self.bank.ridge || self.bank.seal == Seal::Bare)
@@ -92,7 +96,7 @@ impl Seam {
         {
             return;
         }
-        if !self.exposed && exposed {
+        if !self.exposed && exposed && !self.clutch.taught() {
             self.irritation = (self.irritation + shock.min(5)).min(9);
         }
         self.revision = revision;
@@ -119,13 +123,25 @@ impl Seam {
         self.events += 1;
     }
 
-    pub fn knock(mut self, revision: i64, event: i64, ms: i64, task: Task) -> Option<Self> {
+    pub fn west(
+        mut self,
+        revision: i64,
+        event: i64,
+        ms: i64,
+        task: Task,
+        actor: common::uuid::Uuid,
+    ) -> Option<Self> {
         if revision <= self.revision || self.events != event || ms < self.trial.last_ms {
             return None;
         }
         // Finish any pending rinse with the old fitting before changing it.
         self.advance(ms / sill::CYCLE_MS);
-        if !self.trial.strike(ms, task) {
+        let done = if task.at_nest() {
+            self.clutch.tend(actor, task)
+        } else {
+            self.trial.strike(ms, task)
+        };
+        if !done {
             return None;
         }
         self.revision = revision;
@@ -160,7 +176,14 @@ impl Seam {
             return None;
         }
         match task {
-            Task::Knock | Task::Strut | Task::Groove => return None,
+            Task::Knock
+            | Task::Strut
+            | Task::Groove
+            | Task::LiftEggs
+            | Task::NestEggs
+            | Task::ReturnEggs
+            | Task::FitFlume
+            | Task::PackFlume => return None,
             Task::Scatter => self.bank.ridge = false,
             Task::Prime => self.bank.siphon = Siphon::Filling,
             Task::Rake => {
@@ -256,7 +279,16 @@ impl Seam {
             let old = *self;
             let raw =
                 sill::Wash::split(old.rinsed, old.mineral, old.flex, old.trial.load(old.load));
-            let flow = old.trial.wash(old.bank.wash(raw));
+            let bank = old.bank.wash(raw);
+            let flow = old.trial.wash(bank);
+            if present {
+                self.clutch.cycle(
+                    old.exposed,
+                    old.rinsed,
+                    bank.vent,
+                    old.trial.cut == common::orun::warning::Cut::Groove,
+                );
+            }
             self.pulse(present, raw.vent - flow.vent, flow.vent > 0);
             let n = if *self == old { count } else { 1 };
             if old.rinsed {
@@ -290,7 +322,13 @@ mod tests {
                 (4000, task),
             ] {
                 seam = seam
-                    .knock(seam.revision + 1, seam.events, ms, action)
+                    .west(
+                        seam.revision + 1,
+                        seam.events,
+                        ms,
+                        action,
+                        common::uuid::Uuid::from_u128(1),
+                    )
                     .unwrap();
             }
             seam
@@ -316,6 +354,35 @@ mod tests {
         let mut dry = fit(Seam::new(0, 0, true, false, 2), Task::Groove);
         dry.advance(6);
         assert_eq!((dry.supplied, dry.rinsed_units, dry.vented), (0, 0, 0));
+    }
+
+    #[test]
+    fn protect_the_wild_clutch_without_minting_flow_or_advancing_it_away() {
+        use common::orun::clutch::{Nest, Route};
+        let mut seam = Seam::new(0, 0, true, false, 2);
+        let keeper = common::uuid::Uuid::from_u128(3);
+        for (ms, task) in [
+            (0, Task::Knock),
+            (1000, Task::Knock),
+            (2000, Task::Knock),
+            (4000, Task::Groove),
+        ] {
+            seam = seam
+                .west(seam.revision + 1, seam.events, ms, task, keeper)
+                .unwrap();
+        }
+        seam.advance(2);
+        let saved = seam.clutch;
+        assert_eq!(saved.sheltered, 1);
+        seam.edit(5, true, true, 2);
+        seam.rinse_away(8 * 3600 * 1000);
+        assert_eq!(seam.clutch, saved);
+        assert_eq!(seam.supplied, seam.rinsed_units + seam.vented);
+        let supply = seam.supplied;
+        seam.edit(6, true, false, 2);
+        seam.advance(4);
+        assert_eq!(seam.clutch.nest, Nest::Family(Route::Groove));
+        assert_eq!(seam.supplied, supply);
     }
 
     #[test]

@@ -130,6 +130,8 @@ pub struct Joint {
     pub bank: orun::sill::Bank,
     #[serde(default)]
     pub trial: orun::warning::Trial,
+    #[serde(default)]
+    pub clutch: orun::clutch::Clutch,
 }
 
 impl Joint {
@@ -138,6 +140,15 @@ impl Joint {
     }
 
     pub fn wash(self) -> orun::sill::Wash { self.trial.wash(self.before_groove()) }
+
+    /// Spill reaching the timber before a removable flume intercepts it.
+    pub fn shelf_spill(self) -> bool {
+        self.exposed && if self.rinsed {
+            self.wash().vent > 0
+        } else {
+            self.trial.cut != orun::warning::Cut::Groove
+        }
+    }
 
     pub fn task(self, jug: orun::jug::Jug) -> Option<orun::sill::Task> {
         if !self.exposed { return None; }

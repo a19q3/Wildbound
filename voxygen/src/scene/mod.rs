@@ -937,7 +937,7 @@ impl Scene {
         if let Some(p) = scene_data.client.orun_pulse()
             && dewgullet::Drummer::feet(p).distance_squared(viewpoint_pos) < max_light_dist
         {
-            lights.push(dewgullet::Drummer::light(p));
+            lights.extend(dewgullet::Drummer::lights(p));
         }
         let tapping = scene_data.client.orun_pulse().and_then(|pulse|
             dewgullet::Tapping::resident(scene_data.client.expedition_chart(), pulse.ms,
@@ -1229,7 +1229,16 @@ impl Scene {
                 && scene_data.state.get_block(p.as_::<i32>() - Vec3::unit_z()).is_some()
         });
         self.guides.update(renderer, spring.map(|f| (f.survey, f.night)), scene_data.state.get_time() as f32);
-        self.drummer.update(renderer, bank);
+        let basket = bank.and_then(|p| {
+            use common_net::sync::WorldSyncExt;
+            let common::orun::clutch::Nest::Held { keeper, .. } = p.joint.clutch.nest else { return None };
+            let uid = scene_data.client.player_list().iter()
+                .find_map(|(uid, player)| (player.uuid == keeper).then_some(*uid))?;
+            let carrier = ecs.entity_from_uid(uid)?;
+            let facing = ecs.read_storage::<comp::Ori>().get(carrier)?.to_horizontal().look_vec();
+            Some(positions.get(carrier)?.0 - facing * 0.43 + Vec3::unit_z() * 1.17)
+        });
+        self.drummer.update(renderer, bank, basket);
         self.channel_figures.update(renderer, bank.map(|p|p.joint), scene_data.state.get_time() as f32);
         self.family.update(renderer, scene_data.client.dewgullet().and_then(|d| d.family),
             scene_data.state.get_time() as f32, Some((entity_pos, viewpoint_ori * Vec3::unit_y())), |p| {

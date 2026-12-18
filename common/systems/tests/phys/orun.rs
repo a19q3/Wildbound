@@ -421,6 +421,40 @@ fn spring_cut_gallery_and_dry_roof_share_plan_coordinates() {
 /// Drive a keeper to each survey station with native movement. Use the actual
 /// stopping position for Interact, including the smaller sighting ring.
 #[test]
+fn west_clutch_reaches_the_roof_on_foot() {
+    use orun::clutch;
+    let west = Vec3::new(340, 245, 42);
+    let roof = Vec3::new(343, 244, 46);
+    for diverted in [false, true] {
+        // A solo keeper can reach the basket from the stop board through
+        // the two-block passage, even with an exposed and spilling sill.
+        let gallery = [7, 19, 6, 18, 4, 16, 5, 17, orun::sill::SILL]
+            .into_iter().fold(0_u64, |mask, i| mask | (1 << i));
+        let mut w = Walk::at(Overlay { diverted, gallery, ..Overlay::default() }, orun::SITES[3].1);
+        assert!((w.pos() + Vec3::unit_z()).distance(orun::board()) <= orun::REACH);
+        w.approach(Vec3::new(340, 246, 42), true);
+        w.approach(west, true);
+        assert!((w.pos() + Vec3::unit_z()).distance(clutch::target(false)) <= orun::REACH);
+        let approach = w.samples.len();
+        assert!(approach < TPS * 3 * usize::from(clutch::FLOOD - 1));
+        for _ in 0..6 {
+            let way = clutch::Trail::from_feet(w.pos());
+            let done = way == clutch::Trail::Cradle;
+            w.approach(way.point(), done);
+            if done { break; }
+        }
+        assert!(w.pos().distance(orun::feet(roof)) < 0.25);
+        assert!(w.pos().z > clutch::target(true).z - 0.1);
+        assert!((w.pos() + Vec3::unit_z()).distance(clutch::target(true)) <= orun::REACH);
+        let carry = w.samples.len() - approach;
+        assert!(carry < TPS * 3 * usize::from(clutch::CARRY - 1));
+        println!("Spring Cut clutch diverted={diverted} approach={:.2}s carry={:.2}s",
+            approach as f64 / TPS as f64, carry as f64 / TPS as f64);
+        w.save(if diverted { "clutch-diverted.json" } else { "clutch.json" });
+    }
+}
+
+#[test]
 fn veilmist_spring_on_foot() {
     use common_net::msg::orun::spring::{
         Find::{self, *},

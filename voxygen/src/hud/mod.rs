@@ -248,6 +248,7 @@ widget_ids! {
         dew_back,
         dew_line,
         dew_guide,
+        clutch_line,
         pump_dials,
         pump_face,
         pump_hand,
@@ -1869,7 +1870,7 @@ impl Hud {
                     let mut handling = false;
                     if client.spring_sill().is_some() && let Some(pulse) = client.orun_pulse() {
                         orun::spring_card(ui_widgets, &self.ids, &self.fonts, i18n, pulse,
-                            client.expedition_chart().tools, client.kiln_hint(), client.west_post());
+                            client.expedition_chart().tools, client.kiln_hint(), client.west_post(), client.clutch_trail());
                     } else if let Some(d) = client.dewgullet() && let Some(pos) = client.position() {
                         let close = client.handle_dew(d);
                         handling = client.at_cistern() || (close && !d.working);
@@ -1942,7 +1943,7 @@ impl Hud {
                         client.sill_action(hit).map(|action| match action {
                             Intent::TendSill { task: Task::Scatter, .. } if client.can_fire() =>
                                 if client.orun_is_host { "orun-temper-fire" } else { "orun-temper-guest" },
-                            _ if !client.orun_is_host => "orun-gallery-host",
+                            _ if !client.orun_is_host && !matches!(action, Intent::TendSill { task, .. } if task.carry()) => "orun-gallery-host",
                             Intent::TendSill { task, .. } => match task {
                                 Task::Prime => "orun-bank-prime",
                                 Task::Rake => "orun-bank-rake",
@@ -1955,6 +1956,13 @@ impl Hud {
                                     _ => "orun-post-hit",
                                 },
                                 Task::Strut | Task::Groove => "orun-post-choose",
+                                Task::LiftEggs if !client.orun_is_host => "orun-clutch-help",
+                                Task::LiftEggs if client.orun_pulse().is_some_and(|p|p.joint.clutch.flume) => "orun-clutch-lift-pack",
+                                Task::LiftEggs => "orun-clutch-lift",
+                                Task::NestEggs => "orun-clutch-seat",
+                                Task::ReturnEggs => "orun-clutch-back",
+                                Task::FitFlume => "orun-clutch-fit",
+                                Task::PackFlume => "orun-clutch-pack",
                             },
                             _ => "orun-sill-brush",
                         })
@@ -1962,7 +1970,9 @@ impl Hud {
                         Some(if !client.orun_is_host {
                             "orun-gallery-host"
                         } else if edit.dig && edit.index == common::orun::sill::SILL {
-                            "orun-sill-strike"
+                            if client.orun_pulse().is_some_and(|p|p.joint.clutch.taught()) {
+                                "orun-clutch-cut"
+                            } else { "orun-sill-strike" }
                         } else if edit.dig {
                             "orun-gallery-dig"
                         } else {

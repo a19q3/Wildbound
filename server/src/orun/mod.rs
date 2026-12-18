@@ -841,11 +841,16 @@ impl Room {
                 orun::crew::Order::Pack => r.state.yard.map_or(eye, |y| orun::crew::centre(y.source)),
                 _ => eye,
             },
+            // Any admitted keeper can rescue the wild clutch. Only the host
+            // can install the diversion or reclaim its timber.
+            Intent::TendSill { task, .. } if task.carry() =>
+                orun::clutch::target(task == orun::sill::Task::NestEggs),
             _ if actor != r.host => {
                 return reject(Outcome::HostOnly);
             },
             Intent::WaterHerbs | Intent::TendSill { task: orun::sill::Task::Haul, .. }
                 if r.crossing.pending() => return reject(Outcome::Busy),
+            Intent::TendSill { task, .. } if task.flume() => orun::clutch::target(false),
             Intent::TendSill { task, .. } if task.at_post() => orun::warning::target(),
             Intent::TendSill { task: orun::sill::Task::Scatter, .. } => orun::sill::ridge_target(),
             Intent::ClearSill { .. } | Intent::TendSill { .. } => orun::sill::brush_target(),
@@ -882,8 +887,11 @@ impl Room {
                 {
                     Some(Outcome::Obstructed)
                 },
+                Intent::TendSill { task: orun::sill::Task::NestEggs, .. }
+                    if position.z < target.z - 0.1 => Some(Outcome::Obstructed),
                 Intent::TendSill { task, .. }
-                    if task.at_post() && eye.x >= target.x - 0.5 => Some(Outcome::Obstructed),
+                    if (task.at_post() || task.at_nest() && task != orun::sill::Task::NestEggs)
+                        && eye.x >= target.x - 0.5 => Some(Outcome::Obstructed),
                 Intent::TendSill { task: orun::sill::Task::Rake, .. }
                     if keepers.iter().any(|&feet| orun::work::occupied(orun::sill::ridge(), feet)) =>
                     Some(Outcome::WorkOccupied),

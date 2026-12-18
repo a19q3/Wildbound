@@ -128,7 +128,7 @@ The first two runs keep the crossing loaded. The first resolves every carrier ti
 
 The Spring Cut silt ridge loads from the room joint. Builds `2d40154dbd` through `29fc6958cf` included the ridge overlay code in the terrain digest. Protocol 25 clients and servers on current main read both version 6 save identifiers, including pending actions. A restored room keeps its recorded identifier for existing voyages. Peers still compare the exact advertised package and protocol on login.
 
-Room protocol 39 retains the verification plan introduced in version 13. The server sends it on entry and after ledger recovery. For the version 6 map it covers 59 sets of cells in 19 chunks and takes 9,082 bytes before transport compression. Each settlement snapshot selects the expected SHA-256 digest for each set. These chunks use lossless terrain encoding so the client can check paint as well as collision. All changes still arrive through native block or chunk messages.
+Room protocol 40 retains the verification plan introduced in version 13. The server sends it on entry and after ledger recovery. For the version 6 map it covers 59 sets of cells in 19 chunks and takes 9,082 bytes before transport compression. Each settlement snapshot selects the expected SHA-256 digest for each set. These chunks use lossless terrain encoding so the client can check paint as well as collision. All changes still arrive through native block or chunk messages.
 
 A free edit adds a separate record for a four-cell-high band of its chunk. The latest material at each changed coordinate, including empty air, is checked against the native terrain. The room restores these cells after generation and terrain persistence, and advances visible revisions after loaded collision agrees. The campaign ledger stores signed soil and timber changes with each operation. Opening an older version 6 save starts with zero soil and no free edits.
 
@@ -266,11 +266,27 @@ As host, aim at the cups and tap **Interact** three times, one second apart. Sta
 | **Interact** along the grain | Ore strut | Use the ore in place. The rib carries one less unit. A load of six drops to five and the joint can relax with clean water. |
 | **Sneak + Interact** across the grain | Glazed groove | The rib bears the full load. Each rinse returns up to one unit of spill left after the clay seal and siphon. No leak means no extra water. |
 
-The post has one socket. Repeat the rhythm to replace its fitting. A rushed tap, a missed beat or a fourth tap costs no material. The current fitting stays in service. A cut changes the next wash and leaves the excavation, jug and crops alone. The shelf is a visual warning. No nursery eggs are consumed. The drummer stays at the post while the construction worker continues its orders.
+The post has one socket. Repeat the rhythm to replace its fitting. A rushed tap, a missed beat or a fourth tap costs no material. The current fitting stays in service. A cut changes the next wash and leaves the excavation, jug and crops alone. Watch the waterline below the cups. A real spill threatens the wild clutch. The drummer stays at the post while the construction worker continues its orders.
 
-The active room clock allows 575–1,425 ms between knocks. A delayed fourth knock can never select a cut. The room saves the last knock and fitting with the seam, including through a restart. Only a confirmed cut adds a personal observation to page 002. Earlier terrain version 6 saves start with an empty socket.
+The active room clock allows 575–1,425 ms between knocks. A delayed fourth knock can never select a cut. The room saves the last knock and fitting with the seam, including through a restart. Fitting a cut, placing the wild eggs on the roof or installing the timber flume adds a personal observation to page 002. Earlier terrain version 6 saves without a clutch record start with both eggs on a dry shelf.
 
 Run `./wildbound/play wash` then `./wildbound/play channel` to inspect the four west views in `target/orun-evidence/orun/wash/channel.html`. The four-client run overloads the rib, rescues it with the strut, swaps to the groove and reloads the same excavation. The recorder saves the tap, reply and both cuts in `post.ron`. Without that trace the page labels these views as pose studies.
+
+## Rescue the wild clutch
+
+Two speckled eggs sit under the brass cups at east 342, south 244. Open the east sill and follow the spill. With the stop board open, the farm takes two units and one reaches the shelf. With the board closed, only the residual vent flow can reach it. Neither path creates water for a jug or another crop.
+
+Read the rising line on the spring card. A wet shelf gains one mark every three seconds of active play. A dry shelf loses two. The parents take their eggs away at twelve marks, roughly 36 seconds from dry. Stop the spill and they return when the line reaches zero. The wild eggs are separate from the camp nursery. Time away does not run down the rescue clock.
+
+* **Carry both eggs.** From the west landing, aim at the wood below the cups and press **Interact**. Visitors can help. Step west to east 339, south 245. Walk north to south 237, turn east to east 343, then climb south to south 244. Aim down at the gold pennant and press **Interact**. Pin Wedgeknuckle to follow the turns. Only the carrier can put the eggs down. You can return them to the low shelf before it floods. The room remembers the carrier across restarts. After forty active cycles the basket returns to the shelf or the parents take it if it flooded.
+* **Build a flume.** As host, use **Sneak + Interact** on the lower timber to fit or recover one common log. Timber reserved for the broken tread stays reserved. The flume routes all spill past the eggs. You can build it before digging and leave the load-bearing strut in place.
+* **Use the groove.** Cut across the grain at the upper post. This takes care of one unit of spill. If the vent sends more, treat the leak or move the clutch.
+
+The high nest needs three cycles to hatch. On the low shelf the family waits for three consecutive cycles with a real spill safely diverted and the waterline at zero. Two young Wedgeknuckles then demonstrate a shallow cut. Look for three marks on the east sill at east 344, south 245. The whole room now knows how to open it without the initial shock. Existing irritation, excess load and mineral crust still need attention. Removing the flume keeps the lesson.
+
+For a solo rescue, dig a two-block-high passage along south 246 first. You can run west from the stop board to the basket before heading up the north stair. If you leave the wall intact, move the eggs before you divert the spring.
+
+Run `./wildbound/play walk` for the two native foot traces `clutch.json` and `clutch-diverted.json` under `target/orun-evidence/orun/walk`. Run `./wildbound/play wash` with a disposable database, then `./wildbound/play channel` for six views from `clutch.ron` including the repaired sill. The four clients share one basket, survive a restart and reopen the sill after both a carry and a timber rescue. Without the recording the gallery uses labelled poses.
 
 ## Channel companions at Spring Cut
 
@@ -505,7 +521,7 @@ A successful run writes `target/orun-evidence/orun/terrain.html`. Open it locall
 
 ## Controller replay
 
-Run `./wildbound/play walk` for four physics tests followed by the terrain probe. Open `target/orun-evidence/orun/walk.html` offline. All four tests use the same seed. The report replays the first three fixtures. The fourth prints the three watering trials. Choose **Arch step** or append `#arch` to the URL for the six pool-to-arch passes. Each row seeks to the step. The dashed line shows the original foot heights in the same direction. The solid line shows the selected pass. Select a run and click a leg to seek. The elevation chart follows the character's feet. Pale yellow shows the recording across all gate states. Orange marks the current leg. The other two tabs return to independent clearance and sightline inspection.
+Run `./wildbound/play walk` for the Orun physics tests followed by the terrain probe. Open `target/orun-evidence/orun/walk.html` offline. All four tests use the same seed. The report replays the first three fixtures. The fourth prints the three watering trials. Choose **Arch step** or append `#arch` to the URL for the six pool-to-arch passes. Each row seeks to the step. The dashed line shows the original foot heights in the same direction. The solid line shows the selected pass. Select a run and click a leg to seek. The elevation chart follows the character's feet. Pale yellow shows the recording across all gate states. Orange marks the current leg. The other two tabs return to independent clearance and sightline inspection.
 
 The fixture uses the server's 30 Hz cadence, a human with height scale 128 and Voxygen's default 0.35 walking input. A steering controller follows the computed waypoints through the native character and terrain collision systems. Only the initial spawn sets position. There is no jumping, forced movement, login or connection. Intermediate sites must be reached within half a metre without braking. Timing uses simulation ticks and excludes the initial attempt to walk into the tree, the return to the start and the pause between circuits.
 
@@ -573,7 +589,7 @@ The voyage log records the tide, time and observer. A clean jaw means a crew has
 
 At A, fit the fixed cistern at (117, 402) and divert Spring Cut. When the screen catches the second measure at night, a white crust builds on the copper inlet. It stays there even if both rows drink the water. During the day, leave the spring diverted and check that the pump is working. When the cistern is empty, the host can press **Interact** to scrape the screen. The fresh flow supplies one measure. Leave it for dusk or use **Interact** to water a row now. **Sneak + Interact** still packs an empty liner. Crust does not stack. Another night catch can restore it. The jug stays untouched.
 
-Room protocol 39 keeps the landing of an expedition already at sea. The skimmer appears on newly accepted voyages. Existing home terrain and reed screens remain usable.
+Room protocol 40 keeps the landing of an expedition already at sea. The skimmer appears on newly accepted voyages. Existing home terrain and reed screens remain usable.
 
 ## Return at high water
 

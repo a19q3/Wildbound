@@ -637,6 +637,43 @@ fn photograph_channel() {
         };
         views.push((name, mask, diverted, aim + Vec3::new(-1.96, -2.38, 0.62), aim, Some(p)));
     }
+    use common::orun::clutch::{self, Nest, Route};
+    let record = dir.join("clutch.ron");
+    let rescue = if record.exists() {
+        let samples: Vec<(common::orun::Snapshot, Pulse)> =
+            ron::from_str(&fs::read_to_string(record).unwrap()).unwrap();
+        assert_eq!(samples.len(), 6);
+        Some(samples)
+    } else { None };
+    let low = clutch::shelf().as_::<f32>() - focus + Vec3::new(-0.57,0.04,0.61);
+    let high = clutch::target(true) - focus + Vec3::new(0.28,-0.22,0.41);
+    for (i, name) in ["clutch-rising", "clutch-fled", "clutch-roof", "clutch-family", "clutch-flume", "clutch-marks"].into_iter().enumerate() {
+        let (mask, diverted, p) = if let Some(samples) = &rescue {
+            let (s, p) = samples[i];
+            (s.gallery, s.diverted, p)
+        } else {
+            let mut p = Pulse::default();
+            p.ms = 6410;
+            p.joint.exposed = i != 5;
+            p.joint.clutch.nest = [Nest::Low, Nest::Empty, Nest::High, Nest::Family(Route::Roof), Nest::Low, Nest::Family(Route::Timber)][i];
+            p.joint.clutch.flume = i == 4;
+            p.joint.clutch.fled = (1..=3).contains(&i);
+            p.joint.clutch.line = [8,12,4,7,0,0][i];
+            let passage = [19, 7, 31, 18, 6, 30, 17, 5, 29, 14, 26]
+                .into_iter().fold(0_u64, |mask, k| mask | (1 << k));
+            let face = if i == 5 { 3 } else { common::orun::sill::SILL };
+            (passage | (1 << face), i != 5, p)
+        };
+        let (look, offset) = if i == 5 {
+            let lip = gallery::cell(common::orun::sill::SILL).unwrap().as_::<f32>() - focus;
+            (lip + Vec3::new(0.50, -0.08, 0.56), Vec3::new(0.72, -0.81, 0.38))
+        } else if matches!(i, 2 | 3) {
+            (high, Vec3::new(-1.22,-2.06,1.05))
+        } else {
+            (low, Vec3::new(-1.41,-1.91,0.65))
+        };
+        views.push((name, mask, diverted, look + offset, look, Some(p)));
+    }
     capture(dir, gallery::key(), focus, &views);
 }
 
@@ -867,14 +904,16 @@ fn study(
         } else {
             channel.update(r, None, pose_time);
         }
-        drummer.update(r, pulse.filter(|_| name.starts_with("post-")));
-        if name.starts_with("post-") {
+        let west = name.starts_with("post-") || name.starts_with("clutch-");
+        drummer.update(r, pulse.filter(|_| west), None);
+        if west {
             let feet = crate::scene::dewgullet::Drummer::feet(pulse.unwrap());
             r.update_consts(&mut data.shadows, &[Shadow::new(feet, 0.84)]);
             shadows = 1;
-            r.update_consts(&mut data.lights, &[crate::scene::dewgullet::Drummer::light(pulse.unwrap())]);
-            lights = 1;
-            assert_eq!(drummer.visible().count(), 2);
+            let glow = crate::scene::dewgullet::Drummer::lights(pulse.unwrap());
+            r.update_consts(&mut data.lights, &glow);
+            lights = glow.len();
+            assert_eq!(drummer.visible().count(), 3);
         }
         if let Some((plot, opening)) = plots.get(i).copied().or_else(|| relatives.map(|f| (crate::scene::dewgullet::visible_plot(f), 0.))) {
             pollinator.update(r, Some(plot), pose_time, opening);

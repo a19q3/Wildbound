@@ -2,6 +2,7 @@
 //! A, B and C hear the same event while the host tends the joint at D.
 use super::*;
 mod warning;
+mod clutch;
 use crate::orun::worker::Job;
 use Outcome::*;
 use common::orun::{gallery, sill::SILL};

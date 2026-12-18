@@ -60,9 +60,17 @@ pub enum Task {
     Knock = 5,
     Strut = 6,
     Groove = 7,
+    LiftEggs = 8,
+    NestEggs = 9,
+    ReturnEggs = 10,
+    FitFlume = 11,
+    PackFlume = 12,
 }
 
 impl Task {
+    pub fn carry(self) -> bool { matches!(self, Self::LiftEggs | Self::NestEggs | Self::ReturnEggs) }
+    pub fn flume(self) -> bool { matches!(self, Self::FitFlume | Self::PackFlume) }
+    pub fn at_nest(self) -> bool { self.carry() || self.flume() }
     pub fn at_post(self) -> bool { matches!(self, Self::Knock | Self::Strut | Self::Groove) }
 }
 

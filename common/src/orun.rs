@@ -1,5 +1,6 @@
 //! Wildbound district coordinates. x grows east, y grows south in the design.
 //! Each design metre is one block. A point names the block under the feet.
+pub mod clutch;
 pub mod crew;
 pub mod gallery;
 pub mod jug;

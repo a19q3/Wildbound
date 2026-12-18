@@ -305,11 +305,40 @@ pub(super) fn spring_card(
     tools: common_net::msg::orun::voyage::furnace::Tools,
     kiln: Option<&'static str>,
     west: bool,
+    trail: Option<common::orun::clutch::Trail>,
 ) {
-    use common::orun::sill::Seal;
+    use common::orun::{clutch::{FLOOD, Nest, Route, Trail}, sill::Seal};
     let (joint, ms) = (pulse.joint, pulse.ms);
     let wash = joint.wash();
-    let hint = if west { post_hint(pulse) }
+    let nest = joint.clutch;
+    let danger = !nest.flume && joint.shelf_spill();
+    let rescue = match nest.nest {
+        Nest::Held { .. } if trail.is_some() => "orun-clutch-carry",
+        Nest::Held { .. } => "orun-clutch-other",
+        Nest::High => "orun-clutch-hatch",
+        Nest::Empty if danger => "orun-clutch-fled",
+        Nest::Empty => "orun-clutch-drain",
+        Nest::Family(Route::Roof) => "orun-clutch-roof",
+        Nest::Family(Route::Timber) => "orun-clutch-timber",
+        Nest::Family(Route::Groove) => "orun-clutch-groove",
+        Nest::Low if danger => "orun-clutch-danger",
+        Nest::Low if nest.sheltered > 0 => "orun-clutch-hatch",
+        Nest::Low if nest.flume => "orun-clutch-screen",
+        Nest::Low if nest.line > 0 => "orun-clutch-drain",
+        Nest::Low if nest.fled => "orun-clutch-retry",
+        Nest::Low => "orun-clutch-find",
+    };
+    let hint = if let Some(next) = trail {
+        match next {
+            Trail::Shoulder => "orun-clutch-west",
+            Trail::North => "orun-clutch-north",
+            Trail::Turn => "orun-clutch-turn",
+            Trail::Stair => "orun-clutch-climb",
+            Trail::Cradle => "orun-clutch-target",
+        }
+    }
+    else if west { post_hint(pulse) }
+    else if !joint.exposed && nest.taught() { "orun-clutch-lesson" }
     else if let Some(key) = kiln { key }
     else if joint.exposed || tools == Default::default() {
         spring_hint(joint)
@@ -323,6 +352,9 @@ pub(super) fn spring_card(
         _ => 0,
     };
     let args = i18n::fluent_args! {
+        "line" => i32::from(nest.line),
+        "limit" => i32::from(FLOOD),
+        "time" => match nest.nest { Nest::Held { left, .. } => i32::from(left)*3, _ => 0 },
         "knocks" => match joint.trial.knock {
             _ if joint.trial.cue(ms) == common::orun::warning::Cue::Slow => 0,
             common::orun::warning::Knock::One => 1,
@@ -342,12 +374,15 @@ pub(super) fn spring_card(
     } else {
         Color::Rgba(0.49, 0.93, 0.87, 1.)
     };
-    Rectangle::fill([428., 94.]).rgba(0.06, 0.17, 0.18, 0.94)
+    Rectangle::fill([428., 120.]).rgba(0.06, 0.17, 0.18, 0.94)
         .top_left_with_margins_on(ui.window, 30., 18.).set(ids.dew_back, ui);
     for (id, key, color, y) in [
         (ids.dew_line, if west { "orun-post-title" } else { "orun-sill-title" }, signal, 9.),
         (ids.dew_guide, "orun-sill-meter", ink, 35.),
         (ids.pump_action, hint, signal, 61.),
+        (ids.clutch_line, rescue, if danger && matches!(nest.nest, Nest::Low | Nest::Empty) {
+            Color::Rgba(1.,0.67,0.37,1.)
+        } else { ink }, 87.),
     ] {
         let line = i18n.get_msg_ctx(key, &args);
         Text::new(&line).font_id(fonts.cyri.conrod_id).font_size(fonts.cyri.scale(14))

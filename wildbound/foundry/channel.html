@@ -18,16 +18,17 @@ button[aria-pressed=true]::after{content:"●";margin-left:auto;color:#ebbe76}bu
 </style>
 <header><strong>Wildbound &nbsp; / &nbsp; Orun &nbsp; / &nbsp; D</strong><span>Spring Cut · Both landings</span></header>
 <main>
-<figure><a href="bank-flow.png"><img width="1440" height="1080" src="bank-flow.png" alt="Three companions on the east landing"></a></figure>
+<figure><a href="clutch-rising.png"><img width="1440" height="1080" src="clutch-rising.png" alt="Water rising under the two wild eggs at the west post"></a></figure>
 <aside>
 <div aria-live="polite"><h1>Spring Cut</h1><p></p></div>
+<h2>Wild nursery</h2><nav aria-label="Wild nursery"></nav>
 <h2>West post</h2><nav aria-label="The warning"></nav>
 <h2>Repair sequence</h2><nav aria-label="Repair sequence"></nav>
 <h2>At the lip</h2><nav aria-label="Clay detail"></nav>
 <h2>Field guide</h2><nav aria-label="Field guide"></nav>
 <h2>From Mordane</h2><nav aria-label="From Mordane"></nav>
 </aside></main>
-<footer><span>Voxygen · Vulkan · 1440 × 1080</span><span>__SOURCE__ · Fixed views</span></footer>
+<footer><span>Voxygen · Vulkan · 1440 × 1080</span><span>__CLUTCH_SOURCE__ · Fixed views</span></footer>
 <script>
 const views = [
  ['01','blocked','A choked sill','Divert the spring. The exposed stone contracts as chalk builds up. Leave the two supporting columns intact.'],
@@ -44,7 +45,13 @@ const views = [
  ['I','post-tap','Three taps','The wild Wedgeknuckle strikes the upper post. Tap once a second and count the lit cups.'],
  ['II','post-echo','One breath','Leave the fourth beat to Orun. Listen for the lower echo and look for grit above the clutch.'],
  ['III','post-ore','Along the grain','An ore strut takes one unit off the roof. Even with both adjacent columns open the joint can now relax.'],
- ['IV','post-groove','Across the grain','A glazed bypass recovers one unit of escaping water. The roof carries its full load again.']
+ ['IV','post-groove','Across the grain','A glazed bypass recovers one unit of escaping water. The roof carries its full load again.'],
+ ['01','clutch-rising','The spill line','Water from the exposed spring is reaching the low basket. Lift the two eggs before the water reaches the rim. Another keeper can keep the gate open.'],
+ ['02','clutch-fled','An empty nest','The parents have taken the clutch away. Drain the shelf for six cycles to bring them back. The shared nursery at camp is untouched.'],
+ ['03','clutch-roof','The high cradle','Climb the dry north shoulder to the gold pennant. Set the eggs on the capstone above the west post.'],
+ ['04','clutch-family','Two little hammers','The young answer one another. Follow their shallow marks on the east sill to make future openings without a painful strike.'],
+ ['05','clutch-flume','The timber route','One timber carries spill past the low nest. After three sheltered cycles the family teaches the same cut. Reclaim the timber at the post.'],
+ ['06','clutch-marks','The shallow cut','Find the three marks on the east face after backfilling. Follow them to reopen the sill without a fresh shock. The load on the gallery still matters.']
 ];
 const nav = document.querySelectorAll('nav');
 const buttons = views.map(([id,key,title,caption],i) => {
@@ -52,19 +59,22 @@ const buttons = views.map(([id,key,title,caption],i) => {
  const tag = document.createElement('small');
  tag.textContent = id;
  button.append(tag,title);
- nav[i < 4 ? 1 : i < 6 ? 2 : i < 9 ? 3 : i < 11 ? 4 : 0].append(button);
+ const nursery = key.startsWith('clutch-');
+ const post = key.startsWith('post-');
+ const group = nursery ? 0 : post ? 1 : i < 4 ? 2 : i < 6 ? 3 : i < 9 ? 4 : 5;
+ nav[group].append(button);
  button.onclick = () => {
   buttons.forEach(b => b.setAttribute('aria-pressed',String(b===button)));
   document.querySelector('h1').textContent = title;
   document.querySelector('p').textContent = caption;
   const image = document.querySelector('img');
-  const west = key.startsWith('post-');
+  const west = nursery || post;
   image.src = image.parentElement.href = (west ? key : 'bank-'+key)+'.png';
-  document.querySelector("footer span:last-child").textContent = (west ? "__POST_SOURCE__" : i >= 9 ? "Pose study" : "__SOURCE__")+" · Fixed views";
-  image.alt = title+' at Spring Cut, '+(west ? 'west post' : 'east landing');
+  document.querySelector("footer span:last-child").textContent = (nursery ? "__CLUTCH_SOURCE__" : post ? "__POST_SOURCE__" : i >= 9 ? "Pose study" : "__SOURCE__")+" · Fixed views";
+  image.alt = title+' at Spring Cut, '+(west && key !== 'clutch-marks' ? 'west post' : 'east landing');
  };
  return button;
 });
-buttons[3].click();
+nav[0].firstElementChild.click();
 </script>
 </html>

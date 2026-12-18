@@ -105,6 +105,8 @@ pub enum Sign {
     Store,
     Strut,
     Groove,
+    Rescue,
+    Flume,
 }
 
 impl Sign {
@@ -112,7 +114,7 @@ impl Sign {
         use Sign::*;
         match self {
             Whistle | Recoil | Friend | Relay | Webbing | Condensation | Shutter | Nightpod | FirstLight => Dewgullet,
-            Order | Strut | Groove => Wedgeknuckle,
+            Order | Strut | Groove | Rescue | Flume => Wedgeknuckle,
             Call | Fold | Open | Honey | Marsh | Cross => Pleatwing,
             Hole | Plant => Thimbleroot,
             Prime => Spoutail,
@@ -141,7 +143,10 @@ impl Sign {
                 sill::Task::Press | sill::Task::Haul => Self::Press,
                 sill::Task::Strut => Self::Strut,
                 sill::Task::Groove => Self::Groove,
-                sill::Task::Knock | sill::Task::Scatter => return None,
+                sill::Task::NestEggs => Self::Rescue,
+                sill::Task::FitFlume => Self::Flume,
+                sill::Task::Knock | sill::Task::Scatter | sill::Task::LiftEggs |
+                sill::Task::ReturnEggs | sill::Task::PackFlume => return None,
             },
             _ => return None,
         })
@@ -334,6 +339,10 @@ impl Client {
                 common_net::msg::orun::mist::Site::Lamp.feet()
             },
             Dewgullet => pump::doorway(),
+            Wedgeknuckle if self.clutch_trail().is_some() => {
+                let way = self.clutch_trail()?;
+                if way == orun::clutch::Trail::Cradle { orun::clutch::target(true) } else { orun::feet(way.point()) }
+            },
             Wedgeknuckle if self.west_post() || (self.orun?.yard.is_none()
                 && self.orun_pulse().is_some_and(|p| p.sight.is_some())) => orun::warning::target(),
             Wedgeknuckle => self.orun?.yard.map_or_else(
@@ -449,10 +458,17 @@ mod tests {
     }
 
     #[test]
-    fn only_a_finished_cut_adds_a_west_post_note() {
+    fn only_finished_work_adds_a_west_post_note() {
         let work = |task, outcome| Sign::work(Intent::TendSill { epoch: 1, event: 4, task }, outcome);
         assert_eq!(work(sill::Task::Knock, Outcome::SillTended), None);
-        for (task, sign) in [(sill::Task::Strut, Sign::Strut), (sill::Task::Groove, Sign::Groove)] {
+        assert_eq!(work(sill::Task::LiftEggs, Outcome::SillTended), None);
+        assert_eq!(work(sill::Task::PackFlume, Outcome::SillTended), None);
+        for (task, sign) in [
+            (sill::Task::Strut, Sign::Strut),
+            (sill::Task::Groove, Sign::Groove),
+            (sill::Task::NestEggs, Sign::Rescue),
+            (sill::Task::FitFlume, Sign::Flume),
+        ] {
             assert_eq!(work(task, Outcome::Stale), None);
             assert_eq!(work(task, Outcome::SillTended), Some(sign));
             assert_eq!(sign.page(), Wedgeknuckle);
