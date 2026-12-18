@@ -11,7 +11,7 @@ from pathlib import Path
 
 from chain import (
     CKB, FEE, IMMUTABLE, PUB, SINCE, WALLET, Chain, ckb, check, helper, hx, output,
-    packed, raw, ready, running, script, script_hash, type_id,
+    packed, raw, ready, registry, running, script, script_hash, type_id,
 )
 
 KINDS = ("dewgullet", "keeper")
@@ -73,6 +73,51 @@ def archive(directory, anchor):
 
 
 class Growth(Chain):
+    def registered_step(self, label):
+        if self.registered and not os.environ.get("WILDBOUND_PAIR_OFFLINE"):
+            return {"dewgullet_mint": "mint", "dewgullet_fund": "fund",
+                    "dewgullet_cooperate": "sale", "dewgullet_final": "sale",
+                    "dewgullet_rest": "rest"}.get(label)
+
+    def change_lock(self, label, coins):
+        if os.environ.get("WILDBOUND_PAIR_OFFLINE"):
+            check(coins[-1]["lock"] == WALLET[1] and all(c["lock"] != WALLET[0] for c in coins),
+                  "seller required to sign during dispute")
+        return coins[-1]["lock"]
+
+    def prepare_step(self, step, txid, tx):
+        funding = []
+        for item in tx["inputs"]:
+            row = self.rpc("get_transaction", item["previous_output"]["tx_hash"])
+            status = row["tx_status"]
+            check(status["status"] == "committed" and self.rpc("get_block_hash", status["block_number"])
+                  == status["block_hash"], "funding is not canonical")
+            funding.append(row["transaction"])
+        op = "settle" if step == "sale" else "prepare"
+        check(registry(op, step=step, tx=txid, body=tx, funding=funding) == txid,
+              "missing signed growth reservation")
+
+    def observation(self, row):
+        step = self.registered_step(row["step"])
+        if step not in ("sale", "rest"):
+            return super().observation(row)
+        # Rest consumes only the RNA. Confirm the two live outpoints even
+        # when the Spore and its companion now come from distinct blocks.
+        sale = next(r for r in self.committed if self.registered_step(r["step"]) == "sale")
+        index = 3 if step == "sale" else 0
+        check(self.rpc("get_block_hash", "0x0") == self.genesis, "wrong network")
+        for receipt, slot in [(sale, 2), (row, index)]:
+            info = self.rpc("get_transaction", receipt["tx"])
+            status = info["tx_status"]
+            body = json.loads((self.root / (receipt["tx"] + ".json")).read_text())
+            check(status["status"] == "committed" and status["block_hash"] == receipt["block"]
+                  and self.rpc("get_block_hash", hex(receipt["height"])) == receipt["block"]
+                  and all(info["transaction"][k] == v for k, v in body.items())
+                  and self.cell(dict(tx_hash=receipt["tx"], index=hex(slot))) ==
+                  (body["outputs"][slot], body["outputs_data"][slot]), "stale delivery")
+        return dict(tx=row["tx"], block=row["block"], height=row["height"], genesis=self.genesis,
+                    body=body, spore=sale["tx"], rna=row["tx"], checkpoint=body["outputs_data"][index])
+
     def deploy(self):
         native, code = self.deploy_native()
         directory = Path(os.environ["PAIR_CONTRACTS"])
@@ -91,15 +136,27 @@ class Growth(Chain):
         outputs = [output(400 * CKB, IMMUTABLE, data=m) for m in self.manifests.values()]
         for _ in KINDS:
             outputs.extend([output(600 * CKB, WALLET[0]), output(1600 * CKB, WALLET[1])])
+        if os.environ.get("WILDBOUND_PAIR_SCHEMA"):
+            outputs.append(output(200 * CKB, WALLET[1]))
         minted = self.submit("growth_terms", [self.coin], outputs)
         self.deps += minted[:2]
-        self.contributions = dict(zip(KINDS, [minted[2:4], minted[4:]]))
+        self.contributions = dict(zip(KINDS, [minted[2:4], minted[4:6]]))
+        if len(minted) == 7:
+            self.buyer_fee = minted[6]
 
     def fund(self, kind):
-        record = registered_birth(kind)
+        registered = kind == "dewgullet" and bool(os.environ.get("WILDBOUND_PAIR_SCHEMA"))
+        record = None if registered else registered_birth(kind)
         manifest = self.manifests[kind]
         policy = ckb(raw(manifest))
         birth = record["birth"] if record else None
+        disputed = registered and os.environ["WILDBOUND_PAIR_SALE"] == "final"
+        if registered:
+            contracts = dict(profile="MORPHMX2", program=self.programs[kind], rule=hx(self.rule_id),
+                             manifest=manifest, policy=hx(policy), spore=self.spore, rna=self.rna,
+                             dependencies=self.deps, secp=self.secp, market=self.market, disputed=disputed)
+            self.registered = birth = registry("reserve", network=dict(
+                genesis=self.genesis, contracts=contracts, wallets=PUB))
         issue = helper("prepare", kind=kind, registered=birth, rule_id=hx(self.rule_id), policy=hx(policy))
         if record:
             check(issue["identity"] == record["identity"], "birth digest mismatch")
@@ -110,7 +167,7 @@ class Growth(Chain):
         mid = script_hash(market)
         vault = script(self.market, b"RNAVLT01" + raw(mid), "data2")
         state = script(self.market, b"RNAMKT01" + raw(mid), "data2")
-        anchor = dict(kind=kind, keys=PUB, birth=issue["birth"], manifest=manifest, program=self.programs[kind],
+        anchor = dict(kind=kind, keys=PUB, disputed=disputed, birth=issue["birth"], manifest=manifest, program=self.programs[kind],
                       spore=script_hash(spore), rna=script_hash(rna), native=issue["native"], market=mid)
         start = helper("growth", phase="open", **anchor)
         check(start["identity"] == issue["identity"], "wrong individual")
@@ -139,7 +196,19 @@ class Growth(Chain):
         state, *pair = funded
         shell = self.cell(state)[0]
         frozen = [self.cell(p) for p in pair]
-        force = kind == "keeper"
+        registered = self.registered_step(kind + "_fund")
+        if registered:
+            check(registry("prepare", step="sale", body=load(directory / "bob.json")).startswith("0x"),
+                  "unapproved signed trade")
+            # The dispute and subsequent updates require only buyer fee cells.
+            self.coin, self.buyer_fee = self.buyer_fee, self.coin
+        force = kind == "keeper" or anchor["disputed"]
+        if registered and force:
+            # Use only the buyer's retained signatures and fee wallet from
+            # this point. No operator RPC or issuer approval until inclusion.
+            os.environ["WILDBOUND_PAIR_OFFLINE"] = "1"
+            anchor, versions = recover(directory, "bob")
+            first, learned, sold, latest = versions
         if force:
             def publish(label, version, witness=None, reject=None):
                 return self.submit(kind + "_" + label, [state, self.coin], [(shell, version["state"])],
@@ -175,10 +244,22 @@ class Growth(Chain):
             self.mine(24)
         step = "final" if force else "cooperate"
         paid = attempt(step, outputs, reject=None)
+        if registered and force:
+            del os.environ["WILDBOUND_PAIR_OFFLINE"]
+            row = self.committed[-1]
+            receipt = self.observation(row)
+            self.prepare_step("sale", row["tx"], receipt["body"])
+            check(registry("confirm", step="sale", receipt=receipt) == "confirmed",
+                  "operator did not reconcile the buyer's independent exit")
         self.recover([kind + "_" + step])
         check([self.cell(p) for p in paid] == outputs, "changed settlement on replay")
-        return dict(kind=kind, birth=anchor["birth"], source="registry_replay" if from_registry else "fixture",
+        if registered:
+            self.deliver(self.committed[-1])
+            self.coin, self.buyer_fee = self.buyer_fee, self.coin
+        source = "stable" if registered else "registry_replay" if from_registry else "fixture"
+        return dict(kind=kind, birth=anchor["birth"], source=source,
                     identity=anchor["identity"], funded=funded, paid=paid, path=step,
+                    offline_settlement=bool(registered and force),
                     anchor_hash=hx(ckb((directory / "anchor.json").read_bytes())),
                     progress=latest["progress"], checkpoint=latest["checkpoint"])
 
@@ -245,6 +326,11 @@ def audit(net, report, directory):
         if forced:
             for label, version in [("stale", versions[0]), ("challenge", latest)]:
                 proof = bodies[kind + "_" + label]
+                if asset["offline_settlement"]:
+                    coin = proof["inputs"][-1]["previous_output"]
+                    funding_tx = net.rpc("get_transaction", coin["tx_hash"])["transaction"]
+                    check(funding_tx["outputs"][int(coin["index"], 16)]["lock"] == WALLET[1],
+                          "seller funded buyer challenge")
                 check(proof["outputs_data"][0] == version["state"]
                       and proof["witnesses"][0] == version["publish"]
                       and proof["witnesses"][2] == version["witness"], "bad publication")
@@ -281,6 +367,9 @@ def rest(net, asset, folder):
         return net.submit(kind + "_" + label, [rna, net.coin], [(current, update["checkpoint"])],
                           deps, update["witness"], reject=reject)
 
+    registered = net.registered_step(kind + "_rest")
+    if registered:
+        net.coin, net.buyer_fee = net.buyer_fee, net.coin
     bad = helper("growth", phase="rest", proof=proof, point=point, excess=True, **anchor)
     spend("excess_rest", bad, reject="ValidationFailure: see error code 76 ")
     valid = helper("growth", phase="rest", proof=proof, point=point, **anchor)
@@ -288,6 +377,8 @@ def rest(net, asset, folder):
     successor, = spend("rest", valid)
     check(net.cell(spore) == original and net.cell(successor) == (current, valid["checkpoint"]),
           "standalone update changed asset identity or ownership")
+    if registered:
+        net.coin, net.buyer_fee = net.buyer_fee, net.coin
     return successor
 
 
@@ -360,6 +451,16 @@ def main():
             check(net.rpc("get_tip_header")["hash"] == restored["tip"], "rest changed after restart")
             for asset in restored["assets"]:
                 asset["after_rest"] = audit_rest(net, asset, directory / asset["kind"])
+            if net.registered:
+                row = next(r for r in net.committed if r["step"] == "dewgullet_rest")
+                check(registry("confirm", step="rest", receipt=net.observation(row)) == "duplicate",
+                      "rest applied twice")
+                net.deliver(row)
+                result = registry("summary", step="rest")
+                check(result["identity"] == restored["assets"][0]["identity"] and result["orphaned"] == 1
+                      and result["progress"] == restored["assets"][0]["after_rest"]
+                      and result["purpose"] == "stable", "incorrect growth assignment")
+                restored.update(schema="wildbound.growth.registry.v1", registry=result)
     for asset in restored["assets"]:
         folder = directory / asset["kind"]
         proof = load(folder / "settlement.json")

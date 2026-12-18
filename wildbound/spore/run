@@ -63,15 +63,19 @@ if [[ ${1:-} == --growth || ${1:-} == --growth-recover ]]; then
     export SPORE_SOURCE="$work/native" SPORE_TARGET="$base/$SPORE_REV"
     mkdir "$SPORE_SOURCE"
     git -C "$upstream" archive "$SPORE_REV" | tar -x -C "$SPORE_SOURCE"
-    export PAIR_REPORT="$work/growth.json"
+    name=growth
+    if [[ -n ${WILDBOUND_PAIR_SCHEMA:-} ]]; then
+        name="growth-${WILDBOUND_PAIR_SALE:?Expected a settlement route}"
+    fi
+    export PAIR_REPORT="$work/$name.json"
     cd "$game"
     python3 -B wildbound/spore/growth.py
     mkdir -p "$output/recovery"
-    archive=$(mktemp -d "$output/recovery/growth.XXXXXXXX")
-    mv "$work/growth"/* "$archive/"
-    mv "$PAIR_REPORT" "$output/growth.json"
+    archive=$(mktemp -d "$output/recovery/$name.XXXXXXXX")
+    mv "$work/$name"/* "$archive/"
+    mv "$PAIR_REPORT" "$output/$name.json"
     echo "$archive"
-    echo "$output/growth.json"
+    echo "$output/$name.json"
     exit
 fi
 printf '\n[features]\nwildbound-growth = []\n' >> crates/morph-core/Cargo.toml

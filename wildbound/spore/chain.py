@@ -32,6 +32,7 @@ def helper(op, **fields):
 
 
 def registry(op, **fields):
+    check(not os.environ.get("WILDBOUND_PAIR_OFFLINE"), "registry contacted during unilateral settlement")
     bridge = Path(__file__).resolve().parents[2] / "signin" / "spore" / "observer.js"
     return json.loads(subprocess.check_output(
         ["node", bridge], input=json.dumps(dict(op=op, **fields)), text=True, timeout=45,
@@ -209,13 +210,23 @@ class Chain(Network):
         check(data["status"] == "live", "spent or missing input")
         return data["cell"]["output"], data["cell"]["data"]["content"]
 
+    def prepare_step(self, step, txid, tx):
+        inputs = tx["inputs"]
+        i = -1 if step in ("retire", "purchase") else 0
+        funding = self.rpc("get_transaction", inputs[i]["previous_output"]["tx_hash"])["transaction"]
+        check(registry("prepare", step=step, tx=txid, body=tx, funding=funding) == txid,
+              "reservation missing before submission")
+
+    def change_lock(self, label, coins):
+        return coins[-1]["lock"] if label.endswith("_purchase") else WALLET[0]
+
     def submit(self, label, inputs, outputs, deps=(), witness="0x", since=0, reject=None,
                *, extra=None, prefix=()):
         coins = [self.cell(p)[0] for p in inputs]
         groups = [[i for i, c in enumerate(coins) if c["lock"] == w] for w in WALLET]
         change = sum(map(capacity, coins)) - sum(capacity(o) for o, _ in outputs) - FEE
         check(change >= 61 * CKB, "fee input exhausted")
-        result = outputs + [output(change, coins[-1]["lock"] if label.endswith("_purchase") else WALLET[0])]
+        result = outputs + [output(change, self.change_lock(label, coins))]
         tx = {
             "version": "0x0", "header_deps": [],
             "inputs": [{"previous_output": p, "since": hex(since if i == 0 else 0)}
@@ -246,9 +257,7 @@ class Chain(Network):
         (self.root / (signed["id"] + ".json")).write_text(json.dumps(tx))
         step = self.registered_step(label)
         if step:
-            funding = self.rpc("get_transaction", inputs[-1 if step in ("retire", "purchase") else 0]["tx_hash"])["transaction"]
-            check(registry("prepare", step=step, tx=signed["id"], body=tx, funding=funding) == signed["id"],
-                  "reservation missing before submission")
+            self.prepare_step(step, signed["id"], tx)
         self.broadcast(label, tx, signed["id"], cycles)
         self.coin = point(signed["id"], len(outputs))
         return [point(signed["id"], i) for i in range(len(outputs))]

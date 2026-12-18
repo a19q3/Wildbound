@@ -9,7 +9,9 @@ CREATE TABLE wb_pair (
     players uuid[] NOT NULL CHECK (cardinality(players)=2 AND players[1]<>players[2]),
     wallets text[] NOT NULL CHECK (cardinality(wallets)=2 AND wallets[1]<>wallets[2]),
     head integer NOT NULL DEFAULT -1 CHECK (head BETWEEN -1 AND 3),
-    quarantined boolean NOT NULL DEFAULT false
+    quarantined boolean NOT NULL DEFAULT false,
+    agreement jsonb,
+    progress jsonb
 );
 
 -- Write the signed body before the first broadcast. A timeout never
@@ -21,6 +23,7 @@ CREATE TABLE wb_pair_step (
     body jsonb NOT NULL,
     terms text NOT NULL,
     signatures jsonb NOT NULL,
+    resolved jsonb,
     block_hash text,
     height bigint,
     PRIMARY KEY(asset,seq),

@@ -91,6 +91,30 @@ Each option needs the trusted `anchor.json` from funding, the pinned source arch
 
 The runner checks canonical inclusion, recipient, capacity and fees against the node after restart. `target/orun-evidence/spore/growth.json` records 14 canonical transactions, 21 refused candidates, two replacement inclusions, build identities and post-shutdown recovery checks. Keep the original funding and observation files from a trusted source. Offline replay verifies commitments and signatures. It cannot establish current chain ownership or finality. This exercise leaves production listings disabled.
 
+## Paid handover between two homes
+
+Use the prerequisites for the two-home exercise below. Both variants start from a fresh native birth with no training. The second command takes the disputed path. Keep its matching report and frames together for the optional English Voxygen replay.
+
+```sh
+export PGHOST=/var/run/postgresql PGPORT=5432 WILDBOUND_TEST_DB=wildbound_test_orun
+export CKB_BIN=/path/to/ckb
+./wildbound/play spore-growth-registry
+./wildbound/play spore-growth-registry --dispute
+./wildbound/play spore-growth-film
+```
+
+Alice recalls the untaught nocturnal hatchling from Orun. The stable reserves its assignment and checks the birth against the official nursery, parents and egg. The registry reconstructs the Type scripts and opening state from the resolved cells. It verifies both contributions, the 1000 test CKB price and the 24-block dispute delay. Six separate test JoyID approvals cover minting, funding by both parties, the two sides of the signed sale and the buyer's later rest. Consent to the sale commits to the four signed turns, frozen outpoint, identity, policy, payout, checkpoint and exit route. The approval transaction stores the agreement without handing over the animal.
+
+For a dispute the runner disables registry calls from the first publication through confirmation of the final transaction. Only Bob's saved package and fee wallet are needed. The operator subsequently resolves the winning State, final outputs and witnesses against the stored agreement. Alice receives 1600 test CKB including her deposit. Bob receives 600 test CKB and the intact pair. A successful canonical receipt advances the assignment exactly once. The test also removes that inclusion while the animal is deposited, checks that dispatch is suspended and reconciles the original signed transaction in another block.
+
+The buyer's first dispatch checks the live Spore and RNA. The server rejects Alice's earlier save even with a matching room checksum. After a room restart Bob's trained hatchling completes one night delivery and waters two rows. Bob recalls it, signs a standalone RNA update and can summon it again. The second dispatch checks the Spore from the sale and the RNA from the later transaction. Superseded evidence, old generations and unauthorised transfers cannot start a new dispatch. The second visit preserves the original delivery count.
+
+Use `target/orun-evidence/spore/growth-cooperate.json` and `growth-final.json` to inspect the two runs. The dispute report contains 16 canonical transactions and 26 refused candidates across the registered Dewgullet and a synthetic Keeper. The cooperative report contains 14 and 21 respectively. Both include two reorg exercises. Use `spore-growth-recover` with the corresponding archive from each run.
+
+`spore-growth-film` uses X11, Vulkan and FFmpeg with libass. It reads `growth-final-frames`, verifies the birth UUID and registry receipts against `growth-final.json`, and writes `growth-film/night-delivery.mp4`. The replay uses recorded nursery states and a survey camera. Captions describe the agreement and settlement while the animal is deposited. The field work plays at 4.8 times simulation speed. No wallet UI or player input is recorded.
+
+The observer trusts its isolated CKB node for script execution, canonical inclusion and current unspent cells. A single inclusion is sufficient in this disposable network. Reconciliation covers the deposited assignment and dispatch boundaries. There is no continuous production watcher while the animal works. The test uses generated credentials, public development keys and private database schemas. It enables no public exchange.
+
 ## Two-home registry exercise
 
 Use the chain prerequisites above, the Wildbound server toolchain, Node 22+, the locked dependencies from `npm ci --prefix signin` and a local PostgreSQL database named `wildbound_test_*`. Its role needs permission to create temporary schemas. For example, with an existing database and a local socket, run

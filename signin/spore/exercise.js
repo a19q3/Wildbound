@@ -13,7 +13,9 @@ const schema='pair_'+randomUUID().replaceAll('-','')
 const pool=new pg.Pool({database,options:'-c search_path='+schema})
 const user=process.env.PGUSER||process.env.USER
 assert.match(user,/^[a-zA-Z0-9_-]+$/)
-const frames=process.cwd()+'/target/orun-evidence/spore/frames'
+const sale=process.env.WILDBOUND_PAIR_SALE
+assert([undefined,'cooperate','final'].includes(sale))
+const frames=process.cwd()+'/target/orun-evidence/spore/'+(sale?'growth-'+sale+'-frames':'frames')
 mkdirSync(frames,{recursive:true})
 const env={...process.env,WILDBOUND_PAIR_SCHEMA:schema,WILDBOUND_PAIR_FRAMES:frames,
   ORUN_TEST_DATABASE:`host=${host} port=${port} user=${user} dbname=${database} options=-csearch_path=${schema}`}
@@ -22,7 +24,7 @@ try {
   execFileSync(PAIR_SERVER,['--ignored','--exact','orun::crossing::home::stable::spore::registry_round_trip',
     '--nocapture'],{stdio:'inherit',env:{...env,WILDBOUND_PAIR_PHASE:'hatch'}})
   for(const file of ['schema.sql','consent.sql'])await pool.query(readFileSync(new URL(file,import.meta.url),'utf8'))
-  execFileSync('./wildbound/spore/run',['--devnet'],{stdio:'inherit',env})
+  execFileSync('./wildbound/spore/run',[sale?'--growth':'--devnet'],{stdio:'inherit',env})
 } finally {
   try {await pool.query('DROP SCHEMA IF EXISTS '+schema+' CASCADE')}
   finally {await pool.end()}

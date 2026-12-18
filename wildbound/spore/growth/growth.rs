@@ -342,7 +342,7 @@ fn asset<const K: u8>(req: &Value, kind: Kind) -> Result<Value> {
         market: fixed(&req["market"])?,
         state: fixed(&req["state_point"])?,
         frozen: fixed(&req["frozen"])?,
-        cooperative: kind == Kind::Dewgullet,
+        cooperative: kind == Kind::Dewgullet && req["disputed"] != true,
     };
     match req["phase"].as_str() {
         Some("rest") => plan.rest::<K>(req, false),

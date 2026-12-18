@@ -1,0 +1,139 @@
+// Operator-side settlement of one MORPHMX2 Dewgullet. Resolve inputs from
+// the private node, bind the approval to the signed history, and accept
+// either the agreed close or the same allocation after its challenge.
+import { execFileSync } from 'node:child_process'
+import { isDeepStrictEqual as same } from 'node:util'
+import { check } from '../identity.js'
+import { bytes, digest, identity, lock, script, transactionId } from './pair.js'
+
+export const growth=p=>p.contracts.profile==='MORPHMX2'
+export const growthSteps=['mint','fund','sale','rest']
+const unit=100_000_000n
+const point=(tx_hash,i)=>({tx_hash,index:'0x'+i.toString(16)})
+const packed=(tx,i)=>tx+Buffer.from([i,0,0,0]).toString('hex')
+const role=(c,tag,id)=>({code_hash:c.market,hash_type:'data2',args:'0x'+Buffer.from(tag).toString('hex')+id.slice(2)})
+const plain=(o,data,owner,amount)=>check(o.type===null && data==='0x' && script(o.lock)===owner &&
+  (amount===undefined||BigInt(o.capacity)===BigInt(amount)*unit))
+
+function replay(phase,anchor,extra={}) {
+  // The binary and its mode are selected locally. Never forward a client op.
+  check(['open','review','verify_rest'].includes(phase))
+  const input=JSON.stringify({...anchor,...extra,op:'growth',phase})
+  check(input.length<131072)
+  return JSON.parse(execFileSync(process.env.REPLAY,['--chain'],{input,encoding:'utf8',
+    timeout:10000,stdio:['pipe','pipe','pipe']}))
+}
+
+function anchor(p,tx,i) {
+  const c=p.contracts
+  const [native,rna]=tx.outputs.slice(i,i+2)
+  const spore=script(native.type)
+  check(native.type.code_hash===c.spore && native.type.hash_type==='type' &&
+    /^0x[0-9a-f]{64}$/.test(native.type.args) && digest(bytes(c.manifest))===c.policy &&
+    rna.type.code_hash===c.rna && rna.type.hash_type==='data1' && rna.type.args===spore+c.policy.slice(2))
+  // MORPHRN2 wraps a 200-byte native descriptor after its eight-byte tag.
+  const descriptor=bytes(c.manifest).subarray(8,208)
+  check(descriptor.subarray(136,168).equals(bytes(c.rule)) && descriptor.subarray(8,40).equals(bytes(c.spore)))
+  return {kind:'dewgullet',keys:p.wallets,birth:p.birth,manifest:c.manifest,program:c.program,
+    spore,rna:script(rna.type),native:tx.outputs_data[i],disputed:c.disputed}
+}
+
+function funded(p,fund) {
+  return {...anchor(p,fund.body,1),opening:fund.body.outputs_data[0],identity:identity(p.birth),
+    state_point:packed(fund.txid,0),frozen:packed(fund.txid,2),market:script(fund.body.outputs[0].type)}
+}
+
+// The seller and buyer approve this commitment before either starts a
+// dispute. The final fee input and the winning State outpoint may change.
+export function agree(p,fund,records) {
+  const a=funded(p,fund)
+  const versions=replay('review',a,{records})
+  const latest=versions.at(-1)
+  const {progress}=latest
+  check(progress.owner===1 && progress.sequence===4 && progress.revision===3 &&
+    same(progress.balances,[160000000000,60000000000]) && progress.skill==='uphill_irrigation' &&
+    progress.stamina===63 && progress.jobs===1)
+  return {anchor:a,latest,records,spore:a.spore,rna:a.rna,checkpoint:latest.checkpoint,
+    holder:lock(p.wallets[1]),market:a.market}
+}
+
+function resolve(p,seq,tx,sources,extra) {
+  const c=p.contracts
+  const inputs=[1,5,4,2][seq]
+  check(tx.inputs.length===inputs && tx.witnesses.length===inputs && sources.length===inputs &&
+    tx.outputs.length===[3,4,5,2][seq] && tx.outputs.length===tx.outputs_data.length)
+  check(tx.version==='0x0' && tx.header_deps.length===0 &&
+    same(tx.cell_deps,[c.secp,...[...c.dependencies,...extra].map(out_point=>({out_point,dep_type:'code'}))]))
+  let sum=0n
+  const payer=lock(p.wallets[seq>=2?1:0])
+  for(const [i,input] of tx.inputs.entries()){
+    const {tx_hash,index}=input.previous_output
+    const source=sources[i]
+    check(transactionId(source)===tx_hash)
+    const cell=source.outputs[Number(index)]
+    if(i===inputs-1)plain(cell,source.outputs_data[Number(index)],payer)
+    if(seq===1 && i<2)plain(cell,source.outputs_data[Number(index)],lock(p.wallets[i]),i===0?600:1600)
+    check(input.since===(seq===2 && c.disputed && i===0?'0x8000000000000018':'0x0'))
+    sum+=BigInt(cell.capacity)
+  }
+  plain(tx.outputs.at(-1),tx.outputs_data.at(-1),payer)
+  check(sum-tx.outputs.reduce((n,o)=>n+BigInt(o.capacity),0n)===1_000_000n)
+}
+
+export function inspectGrowth(p,seq,tx,prev,sources) {
+  const c=p.contracts
+  const [seller,buyer]=p.wallets.map(lock)
+  const spends=(i,j)=>check(same(tx.inputs[i].previous_output,point(prev.txid,j)))
+  resolve(p,seq,tx,sources,seq===3?[point(prev.txid,2)]:[])
+  if(seq===3){
+    spends(0,3)
+    const {anchor:a,proof}=p.agreement
+    check(same(tx.outputs[0],prev.body.outputs[3]))
+    const checkpoint=tx.outputs_data[0]
+    const progress=replay('verify_rest',a,{point:packed(prev.txid,3),witness:tx.witnesses[0],checkpoint,proof})
+    check(progress.revision===4 && progress.stamina===73 && progress.skill==='uphill_irrigation')
+    return {spore:a.spore,rna:a.rna,holder:buyer,checkpoint,progress}
+  }
+  const i=[0,1,2][seq]
+  const a=anchor(p,tx,i)
+  const [native,rna]=tx.outputs.slice(i,i+2)
+  const checkpoint=tx.outputs_data[i+1]
+  const holder=script(native.lock)
+  check(holder===script(rna.lock) && BigInt(native.capacity)===407n*unit && BigInt(rna.capacity)===350n*unit)
+  const pair={spore:a.spore,rna:a.rna,holder,checkpoint}
+  if(seq<2){
+    const open=replay('open',a)
+    check(open.genesis===checkpoint && open.identity===identity(p.birth))
+    if(!seq)check(holder===seller)
+    else {
+      spends(2,0)
+      spends(3,1)
+      const state=tx.outputs[0],market=script(state.type)
+      check(state.type.code_hash===c.market && state.type.hash_type==='data2' &&
+        same(state.lock,role(c,'RNAMKT01',market)) && same(native.lock,role(c,'RNAVLT01',market)) &&
+        BigInt(state.capacity)===2200n*unit && tx.outputs_data[0]===open.state)
+      check(same(anchor(p,prev.body,0),a))
+    }
+    return pair
+  }
+
+  const {latest,anchor:opened}=p.agreement
+  spends(1,1)
+  spends(2,2)
+  check(same(opened,funded(p,prev)) && same(a,anchor(p,prev.body,1)))
+  check(holder===buyer && latest.checkpoint===checkpoint && latest.witness===tx.witnesses[2])
+  plain(tx.outputs[0],tx.outputs_data[0],seller,1600)
+  plain(tx.outputs[1],tx.outputs_data[1],buyer,600)
+  const proof={checkpoint,witness:tx.witnesses[2],authorization:latest.close}
+  if(c.disputed){
+    const challenge=sources[0]
+    check(tx.inputs[0].previous_output.index==='0x0' && same(challenge.outputs[0],prev.body.outputs[0])
+      && challenge.outputs_data[0]===latest.state && challenge.witnesses[0]===latest.publish
+      && challenge.witnesses[2]===latest.witness && tx.witnesses[0]===latest.finalize)
+    Object.assign(proof,{publication:latest.state,authorization:latest.publish,finalize:latest.finalize})
+  }else {
+    spends(0,0)
+    check(tx.witnesses[0]===latest.close)
+  }
+  return {...pair,progress:latest.progress,proof}
+}

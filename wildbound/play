@@ -203,13 +203,30 @@ REPORT
  spore-recover)
     shift
     exec ./wildbound/spore/run --recover "$@" ;;
- spore-film)
-    export ORUN_PAIR_FILM="$PWD/target/orun-evidence/spore" WGPU_BACKEND=vulkan
-    test -s "$ORUN_PAIR_FILM/registry.json" || { echo 'Run wildbound/play spore-registry first' >&2; exit 2; }
+ spore-film|spore-growth-film)
+    base="$PWD/target/orun-evidence/spore"
+    export ORUN_PAIR_FILM="$base" WGPU_BACKEND=vulkan
+    unset ORUN_GROWTH_FRAMES ORUN_GROWTH_REPORT
+    if [[ $1 == spore-growth-film ]]; then
+        export ORUN_PAIR_FILM="$base/growth-film"
+        export ORUN_GROWTH_FRAMES="$base/growth-final-frames" ORUN_GROWTH_REPORT="$base/growth-final.json"
+        test -s "$ORUN_GROWTH_REPORT" || { echo 'Run wildbound/play spore-growth-registry --dispute first' >&2; exit 2; }
+    else
+        test -s "$ORUN_PAIR_FILM/registry.json" || { echo 'Run wildbound/play spore-registry first' >&2; exit 2; }
+    fi
     cargo test --locked -p wildbound-voxygen --no-default-features --features simd,singleplayer,shaderc-from-source \
       --lib scene::lod::survey::gallery::exchange::night_delivery -- --exact --ignored --nocapture
     exec python3 -B wildbound/spore/film.py ;;
- spore-registry)
+ spore-registry|spore-growth-registry)
+    if [[ $1 == spore-growth-registry ]]; then
+        case "${2:-}" in
+            "") export WILDBOUND_PAIR_SALE=cooperate ;;
+            --dispute) export WILDBOUND_PAIR_SALE=final ;;
+            *) echo 'Usage: wildbound/play spore-growth-registry [--dispute]' >&2; exit 2 ;;
+        esac
+    else
+        unset WILDBOUND_PAIR_SALE
+    fi
     [[ "${WILDBOUND_TEST_DB:-}" =~ ^wildbound_test_[a-z0-9_]+$ ]] || { echo 'Use a disposable wildbound_test_* database' >&2; exit 2; }
     export PGHOST="${PGHOST:?Set PGHOST for the local test database}"
     export PGPORT="${PGPORT:-5432}"
@@ -330,5 +347,5 @@ RON
       printf '(graphics: (terrain_view_distance: 5, entity_view_distance: 5))\n' >"$cfg"
     fi
     exec "$bin/wildbound" --server 127.0.0.1:24114 ;;
- *) echo 'Usage: wildbound/play {build|probe|walk|relief|inlet|family|gallery|plate|dew|nursery|ecology|colony|spore|spore-chain|spore-growth|spore-growth-recover|spore-registry|spore-film|spore-recover|station|orders|station-orders|habitat [seed]|watershed [seed]|startup|crossing|work|chalk|recovery|jobs|voyage|delta|away|replay|routes|tank|wash|crew|account|home|solo|server|serve-home|settle-home|host|visitor}' >&2; exit 2 ;;
+ *) echo 'Usage: wildbound/play {build|probe|walk|relief|inlet|family|gallery|plate|dew|nursery|ecology|colony|spore|spore-chain|spore-growth|spore-growth-recover|spore-growth-registry|spore-registry|spore-film|spore-growth-film|spore-recover|station|orders|station-orders|habitat [seed]|watershed [seed]|startup|crossing|work|chalk|recovery|jobs|voyage|delta|away|replay|routes|tank|wash|crew|account|home|solo|server|serve-home|settle-home|host|visitor}' >&2; exit 2 ;;
 esac

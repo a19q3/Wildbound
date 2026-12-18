@@ -37,17 +37,18 @@ fn registry_round_trip() -> Result<()> {
         let (s, d) = room.resumed_garden()?;
         let young = d.family.unwrap().child.unwrap();
         assert!(!young.taught && young.keeper == seller && young.birth.nocturnal());
+        if std::env::var_os("WILDBOUND_PAIR_SALE").is_some() {
+            // A paid channel must supply the skill. The original save and
+            // the recalled assignment both start without the taught flag.
+            save_frames("hatch", &[parents, d])?;
+            return deposit(&mut a, room, young.birth.id);
+        }
         let born = d;
         let (s, d) = issue(&mut room, s, d, seller, young.birth.id, Some(Care::Teach))?;
         let (_, taught) = issue(&mut room, s, d, seller, young.birth.id, Some(Care::Rest))?;
         assert!(taught.family.unwrap().child.unwrap().taught);
         save_frames("hatch", &[parents, born, d, taught])?;
-        a.db.batch_execute(
-            "CREATE TABLE pre_sale AS SELECT campaign,dew FROM orun_rooms
-            WHERE dew::jsonb#>>'{nest,young,birth,id}' IS NOT NULL",
-        )?;
-        recall(&mut a, &mut room, young.birth.id)?;
-        return room.close(2);
+        return deposit(&mut a, room, young.birth.id);
     }
     let row = db.query_one(
         "SELECT h.campaign,h.administrator::text,m.player::text,b.birth,a.principal::text,
@@ -74,7 +75,7 @@ fn registry_round_trip() -> Result<()> {
     let buyer: Uuid = row.get::<_, &str>(5).parse()?;
     let (keeper, former) = match phase.as_str() {
         "retire" => (birth.owner, buyer),
-        "purchase" => (buyer, birth.owner),
+        "purchase" | "rest" => (buyer, birth.owner),
         _ => return Err("unknown delivery".into()),
     };
     assert_eq!(row.get::<_, bool>(6), phase == "retire");
@@ -88,6 +89,11 @@ fn registry_round_trip() -> Result<()> {
     let young = d.family.unwrap().child.unwrap();
     assert_eq!((young.birth, young.keeper), (birth, keeper));
     assert!(young.taught && !young.assigned);
+    if phase == "rest" {
+        assert_eq!((young.deliveries, s.jug.watered), (1, 2));
+        recall(&mut a, &mut room, birth.id)?;
+        return room.close(2);
+    }
     assert!(issue(&mut room, s, d, former, birth.id, Some(Care::Teach)).is_err());
     let (_, assigned) = issue(&mut room, s, d, keeper, birth.id, Some(Care::Teach))
         .map_err(|e| format!("assign after {phase}: {e}"))?;
@@ -128,6 +134,15 @@ fn registry_round_trip() -> Result<()> {
     issue(&mut room, s, d, keeper, birth.id, Some(Care::Rest))
         .map_err(|e| format!("rest after {phase}: {e}"))?;
     recall(&mut a, &mut room, birth.id)?;
+    room.close(2)
+}
+
+fn deposit(source: &mut Home, mut room: Ledger, id: Uuid) -> Result<()> {
+    source.db.batch_execute(
+        "CREATE TABLE pre_sale AS SELECT campaign,dew FROM orun_rooms
+        WHERE dew::jsonb#>>'{nest,young,birth,id}' IS NOT NULL",
+    )?;
+    recall(source, &mut room, id)?;
     room.close(2)
 }
 

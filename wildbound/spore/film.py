@@ -1,12 +1,14 @@
 """Caption an actual Voxygen replay with its matching CKB development receipts."""
 import json
+import os
 import subprocess
 from itertools import groupby
 from pathlib import Path
 from uuid import UUID
 
 
-ROOT = Path(__file__).resolve().parents[2] / "target/orun-evidence/spore"
+ROOT = Path(os.environ.get("ORUN_PAIR_FILM", Path(__file__).resolve().parents[2] / "target/orun-evidence/spore"))
+GROWTH = os.environ.get("ORUN_GROWTH_REPORT")
 FPS = 24
 
 
@@ -24,12 +26,20 @@ def captions(data, labels):
             and record["old_assignment"] == "revoked" and record["asleep_at_sale"] == 2
             and record["night_deliveries"] == 1 and record["watered"] == 2):
         raise ValueError("the frames and the transaction evidence must come from the same successful run")
+    if GROWTH:
+        chapters = growth_chapters(data)
+    else:
+        chapters = wallet_chapters(record, animal)
+    render(labels, chapters, ident, data)
+
+
+def wallet_chapters(record, animal):
     sale = animal["sale"]
     price, fee = sale["shannons"] // 100_000_000, sale["fee"] / 100_000_000
     mint, _, settle, purchase = record["receipts"]
     if purchase["txid"] != sale["pair"][0]["tx_hash"]:
         raise ValueError("wrong sale")
-    chapters = {
+    return {
         "parents": ("01   /   ALICE      ORUN", "Alice pairs two Dewgullets. The egg grows while her home sleeps.", "90 s"),
         "hatch": ("02   /   DEWGULLET", "The hatchling is active at night, just like one of its parents.", "RHYTHM   0 / 1"),
         "teach": ("03   /   ALICE      ORUN", "Alice teaches it to water the herb beds.", "SKILL   01"),
@@ -43,6 +53,51 @@ def captions(data, labels):
         "pour": ("09   /   BOB      NIGHT SHIFT", "It carries two units of water uphill along the repaired path.", "4.8x"),
         "done": ("10   /   BOB      ORUN", "Both rows are watered. Same hatchling, same traits, same skills.", "WATER   2 / 2"),
     }
+
+
+
+def growth_chapters(data):
+    record, animal = data["registry"], data["assets"][0]
+    steps = {row["step"]: row for row in data["transactions"]}
+    mint, fund, sale, rest = record["receipts"]
+    stale, challenge = steps["dewgullet_stale"], steps["dewgullet_challenge"]
+    state = animal["progress"]
+    balances = state["balances"]
+    price = (balances[0] - 600 * 100_000_000) // 100_000_000
+    if not (data["schema"] == "wildbound.growth.registry.v1" and record["profile"] == "MORPHMX2"
+            and animal["source"] == "stable" and animal["offline_settlement"] and record["disputed"]
+            and record["previously_taught"] is False and record["delivered_after_rest"]
+            and record["distinct_caretakers"] == 2 and record["joyid"]["approvals"] == 6
+            and animal["paid"][2]["tx_hash"] == animal["paid"][3]["tx_hash"] == sale["txid"]
+            and animal["rested"]["tx_hash"] == rest["txid"] and animal["after_rest"] == record["progress"]
+            and state["owner"] == 1 and state["skill"] == "uphill_irrigation"
+            and state["revision"] == 3 and state["sequence"] == 4
+            and balances == [1600 * 100_000_000, 600 * 100_000_000]
+            and stale["height"] < challenge["height"] <= int(sale["height"]) - 24
+            and any(row["tx"] == sale["txid"] and row["witnesses_reused"] for row in data["reorgs"])):
+        raise ValueError("expected a challenged, reconciled paid handover")
+    for receipt, tag in zip((mint, fund, sale, rest), ("mint", "fund", "final", "rest")):
+        row = steps["dewgullet_" + tag]
+        if (row["tx"], row["block"]) != (receipt["txid"], receipt["block_hash"]):
+            raise ValueError("registry and canonical chain disagree")
+    trail = ("08   /   NIGHT SHIFT", "The hatchling heads for the spring.", "4.8x")
+    haul = ("09   /   NIGHT SHIFT", "It carries two units of water back up the steps.", "4.8x")
+    return {
+        "parents": ("01   /   ALICE      ORUN", "A Dewgullet egg grows while Alice’s home sleeps.", "INCUBATION   90 s"),
+        "hatch": ("02   /   HATCHING", "The hatchling is nocturnal and still untrained.", "STAMINA   80"),
+        "mint": ("03   /   SPORE V3", "Its birth record binds this individual to a single Spore.", mint["txid"][:16]),
+        "channel": ("04   /   MORPH      SIGNED HISTORY", "Alice teaches uphill irrigation. Bob agrees to buy.", f"{price:,} TEST CKB"),
+        "dispute": ("05   /   CHALLENGE      OPERATOR OFFLINE", "Bob replaces a stale claim with the latest signed record.", challenge["tx"][:16]),
+        "sale": ("06   /   SETTLED      CKB DEVNET", "After 24 blocks, payment and ownership settle together.", sale["txid"][:16]),
+        "arrival": ("07   /   BOB      ORUN", "Bob calls it home. Alice’s old save has lost control.", "RNA   03"),
+        "trail": trail, "spring": trail, "haul": haul, "pour": haul,
+        "done": ("10   /   HERB GARDEN", "One trip waters both rows. The learned skill survived the sale.", "WATER   2 / 2"),
+        "rest": ("11   /   REST      RNA UPDATE", "After a rest, the same hatchling returns with its skill.",
+                 f"STAMINA   {state['stamina']}  →  {animal['after_rest']['stamina']}"),
+    }
+
+
+def render(labels, chapters, ident, data):
     lines = ["""[Script Info]
 ScriptType: v4.00+
 PlayResX: 1440
@@ -61,9 +116,32 @@ Format: Layer,Start,End,Style,Name,MarginL,MarginR,MarginV,Effect,Text"""]
 
     line(0, len(labels), "Small", r"\pos(48,32)\fsp4", "WILDBOUND")
     line(0, len(labels), "Small", r"\an9\pos(1392,32)", "AUTOMATED DEVNET REPLAY    /    "+str(ident)[:8].upper())
+    badges = {}
+    if GROWTH:
+        receipt = {r["step"]: r for r in data["transactions"]}
+        state = data["assets"][0]["progress"]
+        seller, buyer = (v // 100_000_000 for v in state["balances"])
+        stale = receipt["dewgullet_stale"]["height"]
+        corrected = receipt["dewgullet_challenge"]["height"]
+        badges = {
+            "mint": ("NATIVE SPORE V3", "RNA revision 0", "One paired identity"),
+            "channel": ("BOTH PARTIES SIGNED", "Uphill irrigation", f"RNA revision {state['revision']}"),
+            "dispute": ("SIGNED TURN   01  →  04", f"Stale claim     #{stale}", f"Challenge       #{corrected}"),
+            "sale": ("PAYOUT  /  TEST CKB", f"Alice    {seller:>5,}  (+1,000)", f"Bob      {buyer:>5,}  (−1,000)"),
+            "arrival": ("GLOBAL STABLE", "Caretaker   Bob", "Old save    Rejected"),
+        }
+        line(0, len(labels), "Label", r"\move(-1440,749,0,749)\an7\p1", "m 0 0 l 1440 0 1440 3 0 3")
     start = 0
     for name, items in groupby(labels):
         end = start + len(list(items))
+        if name in badges:
+            tag, first, second = badges[name]
+            line(start, end, "Label", r"\pos(48,92)\an7\p1\c&H241A0D&\alpha&H25&\fad(140,120)",
+                 "m 0 0 l 388 0 388 139 0 139")
+            line(start, end, "Label", r"\pos(48,92)\an7\p1\fad(140,120)", "m 0 0 l 4 0 4 139 0 139")
+            line(start, end, "Label", r"\pos(70,109)\fs21\fad(140,120)", tag)
+            for i, text in enumerate((first, second)):
+                line(start, end, "Label", rf"\pos(70,{145 + i*36})\fs26\c&HF7F8F7&\fad(140,120)", text)
         section, caption, detail = chapters[name]
         line(start, end, "Label", r"\pos(48,777)", section)
         line(start, end, "Title", r"\pos(46,812)", caption)
@@ -74,12 +152,14 @@ Format: Layer,Start,End,Style,Name,MarginL,MarginR,MarginV,Effect,Text"""]
 
 def main():
     labels = (ROOT / "shots/cuts.txt").read_text().splitlines()
-    captions(json.loads((ROOT / "registry.json").read_text()), labels)
+    source = Path(GROWTH) if GROWTH else ROOT / "registry.json"
+    captions(json.loads(source.read_text()), labels)
+    divider = "0x354844" if GROWTH else "0x8ee7c9"
     subprocess.run([
         "ffmpeg", "-nostdin", "-v", "error", "-y", "-framerate", str(FPS), "-i", "shots/frame-%04d.png",
         "-frames:v", str(len(labels)), "-vf",
         "crop=1440:750:0:162,eq=gamma=1.23,pad=1440:900:0:0:color=0x102224,"
-        "drawbox=x=0:y=749:w=iw:h=2:color=0x8ee7c9:t=fill,ass=cuts.ass",
+        f"drawbox=x=0:y=749:w=iw:h=2:color={divider}:t=fill,ass=cuts.ass",
         "-an", "-c:v", "libx264", "-preset", "fast", "-crf", "17", "-pix_fmt", "yuv420p",
         "-movflags", "+faststart", "night-delivery.tmp.mp4",
     ], check=True, cwd=ROOT)

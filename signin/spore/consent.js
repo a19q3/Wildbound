@@ -18,7 +18,8 @@ async function one(db,sql,args){
 export async function solicit(db,issuer,bearer,proposal,index){
   const {p,seq,terms,details:d}=proposal
   const request=secret(),expires=new Date(Date.now()+180000)
-  const role=roles[seq][index]
+  const paid=d.profile==='MORPHMX2'
+  const role=(paid?[['Mint'],['Fund','Fund'],['Sell','Buy'],[null,'Rest']]:roles)[seq][index]
   check(role)
   const digest=hash(terms)
   const text=[
@@ -29,12 +30,20 @@ export async function solicit(db,issuer,bearer,proposal,index){
     'Generation '+p.generation+' / revision '+p.revision,
     'Destination lock '+d.holder,
     'Pair capacity '+ckb(d.capacity)+' test CKB',
-    ...(seq===3?['Price including capacity '+ckb(d.price)+' test CKB',
+    ...((paid?seq===2:seq===3)?['Price including capacity '+ckb(d.price)+' test CKB',
       'Seller receives '+ckb(d.price)+' test CKB at lock '+d.payout]:[]),
     ...(seq===1 || seq===2?['State capacity '+ckb(d.carrier)+' test CKB '+(seq===1?'reserved':'refunded')]:[]),
-    'Fee '+ckb(d.fee)+' test CKB paid by '+(seq===3?'buyer':'breeder'),
+    ...(paid && seq===1?['Seller deposits 600 test CKB. Buyer deposits 1600 test CKB.',
+      'Price 1000 test CKB. Challenge period 24 blocks.']:[]),
+    ...(paid && seq===2?['Seller payout 1600 test CKB including returned deposit.',
+      'Buyer receives 600 test CKB and the trained pair.',
+      'Uphill irrigation, 63 stamina, 1 job. RNA revision 3.',
+      'Market '+d.market,'Checkpoint '+d.checkpoint,
+      d.disputed?'Disputed exit after 24 blocks. Publication fees are separate.':'Cooperative exit.']:[]),
+    ...(paid && seq===3?['Stamina 63 to 73. RNA revision 4.']:[]),
+    'Fee '+ckb(d.fee)+' test CKB paid by '+((paid?seq>=2:seq===3)?'buyer':'breeder'),
     'Genesis '+d.genesis,
-    'Transaction '+d.txid,
+    (paid && seq===2?'Agreement ':'Transaction ')+d.txid,
     'Terms '+digest.toString('hex'),
     'Nonce '+secret(),
     'Expires '+expires.toISOString(),
