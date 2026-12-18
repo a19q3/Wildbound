@@ -7,7 +7,7 @@ use crate::{
     uuid::Uuid,
     vol::ReadVol,
 };
-pub use line::Line;
+pub use line::{Line, Route};
 use serde::{Deserialize, Serialize};
 use vek::{Rgb, Vec2, Vec3};
 

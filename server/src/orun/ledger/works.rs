@@ -479,7 +479,7 @@ fn refit_bills_match_the_database_in_both_directions() -> Result<()> {
     // Exercise the production insert and CHECK with no fake room or inventory.
     tx.batch_execute("CREATE TEMP TABLE orun_work (LIKE orun_work INCLUDING CONSTRAINTS) ON COMMIT DROP")?;
     let mut n = 0;
-    for source in [Fill, Footing, Post, Beam, Lintel, Pier, Roof, Panel, Deck, Stair, Floor] {
+    for source in [Fill, Footing, Post, Beam, Lintel, Pier, Roof, Panel, Deck, Stair, Floor, Gutter, Sleeve, Valve, ShutValve] {
         let first = work::Refit::first(Vec3::zero(), source).unwrap();
         let mut op = first;
         loop {
@@ -489,8 +489,8 @@ fn refit_bills_match_the_database_in_both_directions() -> Result<()> {
             if op == first { break; }
         }
     }
-    assert_eq!(n, 22);
-    for tile in [Stair, Pier, Post, Footing, Beam, Lintel, Roof, Bench] {
+    assert_eq!(n, 32);
+    for tile in [Stair, Pier, Post, Footing, Beam, Lintel, Roof, Bench, Gutter, Sleeve, Valve, ShutValve] {
         let mut savepoint = tx.transaction()?;
         let bill = Bill { boards: 3, ..Bill::default() };
         let invalid = Edit { pos: Vec3::zero(), tile };

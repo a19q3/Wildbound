@@ -12,7 +12,7 @@ pub struct Refit {
 
 impl Tile {
     /// Only single-cell solids with the same function and collision envelope.
-    /// Live machinery, service lines and ground cuts have their own tools.
+    /// Live machinery and ground cuts have their own tools.
     fn family(self) -> &'static [Tile] {
         use Tile::*;
         match self {
@@ -20,6 +20,10 @@ impl Tile {
             Post | Pier | Beam | Lintel => &[Post, Pier, Beam, Lintel],
             Deck | Stair | Floor => &[Deck, Stair, Floor],
             Roof | Panel => &[Roof, Panel],
+            // A valve can go in closed so a repair never opens a live branch.
+            // Turn an installed valve with the copper tool.
+            Sleeve | Gutter => &[Sleeve, Gutter, Valve, ShutValve],
+            Valve | ShutValve => &[Sleeve, Gutter],
             _ => &[],
         }
     }
@@ -84,6 +88,9 @@ impl Refit {
             shingles: a.shingles - b.shingles,
             boards: a.boards - b.boards,
             cord: a.cord - b.cord,
+            gutters: a.gutters - b.gutters,
+            sleeves: a.sleeves - b.sleeves,
+            blanks: a.blanks - b.blanks,
             ..Bill::default()
         }
     }
@@ -122,13 +129,9 @@ impl Refit {
         {
             return Err(Outcome::Stale);
         }
-        // Quote placement against an empty socket. Its cost is covered here
-        // only to isolate the structural test from the final net stock test.
-        self.edit.quote(
-            tile.cost(),
-            None,
-            |q| if q == p { None } else { installed(q) },
-        )?;
+        // Check the new component's contacts without running a station
+        // recipe or turning a valve. Only the net exchange needs stock.
+        self.edit.placement(&installed)?;
         self.bearings(&installed).map_err(|_| Outcome::Bearing)?;
         let bill = self.delta();
         stock.covers(bill)?;
@@ -161,6 +164,42 @@ mod tests {
     }
 
     #[test]
+    fn reuse_the_sealed_section_and_never_exchange_an_open_top_under_cover() {
+        let valve = at(Sleeve, ShutValve);
+        let stock = Bill {
+            blanks: 1,
+            ..Bill::default()
+        };
+        let p = valve.edit.pos;
+        let pipe = |q| (q == p).then_some(Sleeve);
+        assert_eq!(valve.quote(stock, None, pipe), Ok(-stock));
+        assert_eq!(
+            valve.quote(Bill::default(), None, pipe),
+            Err(Outcome::NeedBlank)
+        );
+        assert_eq!(
+            at(ShutValve, Sleeve).quote(Bill::default(), None, |q| (q == p).then_some(ShutValve)),
+            Ok(stock)
+        );
+        assert_eq!(
+            at(ShutValve, Valve).quote(stock, None, |q| (q == p).then_some(ShutValve)),
+            Err(Outcome::Stale)
+        );
+        let covered = |q| {
+            if q == p + Vec3::unit_z() {
+                Some(Fill)
+            } else {
+                pipe(q)
+            }
+        };
+        assert_eq!(
+            at(Sleeve, Gutter).quote(Gutter.cost(), None, covered),
+            Err(Outcome::OpenTop)
+        );
+        assert_eq!(valve.quote(stock, None, covered), Ok(-stock));
+    }
+
+    #[test]
     fn every_offered_exchange_is_reversible_and_respects_both_permissions() {
         let public = Workshop {
             east: 124,
@@ -170,7 +209,8 @@ mod tests {
         };
         let mut count = 0;
         for from in [
-            Fill, Footing, Post, Pier, Beam, Lintel, Deck, Stair, Floor, Roof, Panel,
+            Fill, Footing, Post, Pier, Beam, Lintel, Deck, Stair, Floor, Roof, Panel, Gutter,
+            Sleeve, Valve, ShutValve,
         ] {
             let mut op = Refit::first(at(from, from).edit.pos, from).unwrap();
             let first = op;
@@ -189,12 +229,13 @@ mod tests {
                     break;
                 }
             }
-            assert_eq!(options.len() + 1, from.family().len());
+            assert_eq!(
+                options.len(),
+                from.family().iter().filter(|&&t| t != from).count()
+            );
         }
-        assert_eq!(count, 22);
-        for denied in [
-            Cut, Valve, ShutValve, Gutter, Sleeve, Press, Kiln, Coppice, Bench,
-        ] {
+        assert_eq!(count, 32);
+        for denied in [Cut, Press, Kiln, Coppice, Bench] {
             let op = at(denied, Footing);
             assert!(Refit::first(op.edit.pos, denied).is_none());
             assert_eq!(

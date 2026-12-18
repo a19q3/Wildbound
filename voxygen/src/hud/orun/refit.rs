@@ -31,7 +31,8 @@ pub(super) fn name(tile: Tile) -> &'static str {
         Kiln => "orun-salvage-kiln",
         Gutter => "orun-salvage-gutter",
         Sleeve => "orun-salvage-sleeve",
-        Valve | ShutValve => "orun-salvage-valve",
+        Valve => "orun-flow-open-valve",
+        ShutValve => "orun-flow-closed-valve",
         Cut => "orun-chalk-cut",
     }
 }

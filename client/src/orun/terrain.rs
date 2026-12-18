@@ -150,6 +150,15 @@ impl TerrainSync {
         })
     }
 
+    // Work patches precede the matching room update. A branch can cross
+    // the edge of the rendered terrain, so include distant paid fittings.
+    pub(super) fn installations(&self) -> impl Iterator<Item = orun::work::Edit> + '_ {
+        self.watches.iter().filter_map(|w| match &w.check {
+            Probe::Work(p) => Some(p),
+            _ => None,
+        }).flat_map(Patch::edits)
+    }
+
     pub(super) fn patch(&self, pos: Vec3<i32>) -> Option<&Patch> {
         self.watches.iter().find_map(|w| match &w.check {
             Probe::Work(p) if p.key == pos.xy().wpos_to_cpos()

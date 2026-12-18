@@ -794,6 +794,57 @@ fn photograph_routes() {
     study(dir, district::arch::key(), frames[0].focus, &views, Subjects { animals: &frames, ..Default::default() });
 }
 
+#[test]
+#[ignore = "requires Vulkan and the two-peer irrigation trace"]
+fn photograph_service() {
+    use client::orun::{drawing::Ink, service::Forecast};
+    use common::orun::{self, work::{Edit, Tile::*}};
+    let dir = std::path::PathBuf::from(std::env::var_os("ORUN_SERVICE_DIR").unwrap());
+    let trace: WorkshopTrace = ron::from_str(&fs::read_to_string(dir.join("service.ron")).unwrap()).unwrap();
+    assert_eq!(trace.len(), 8);
+    let mid = orun::world(Vec2::new(121, 386)).with_z(orun::SEA + 24);
+    let west = mid - Vec3::unit_x();
+    let check = |from: usize, edit: Edit, to: usize| {
+        let (room, parts) = &trace[from];
+        let preview = Forecast::compare(*room, edit, parts.iter().copied()).unwrap();
+        assert_eq!(Some(preview.after), trace[to].0.tank);
+        preview
+    };
+    let shut = Edit { pos: mid, tile: ShutValve };
+    let stop = check(0, shut, 1);
+    let bypass = check(2, shut, 3);
+    assert!(bypass.bypass && !stop.bypass);
+    assert_eq!(bypass.marks.iter().filter(|(_, ink)| *ink == Ink::Source).count(), 5);
+    let gap = check(3, Edit { pos: west, tile: Cut }, 4);
+    check(4, Edit { pos: west, tile: Gutter }, 3);
+
+    // Predict both pours and the return to sealed pipe in between.
+    let mut first_pour = trace[3].0;
+    assert_eq!(first_pour.tank.as_mut().unwrap().release(&mut first_pour.jug), 1);
+    assert_eq!(first_pour.tank.as_mut().unwrap().release(&mut first_pour.jug), 0);
+    assert_eq!(first_pour.tank, trace[5].0.tank);
+    assert_eq!(first_pour.jug.watered, trace[5].0.jug.watered);
+    let repair = check(5, Edit { pos: mid, tile: Sleeve }, 6);
+    let mut live = repair.after;
+    let mut jug = first_pour.jug;
+    assert_eq!(live.release(&mut jug), 1);
+    assert_eq!(Some(live), trace[7].0.tank);
+    assert_eq!(jug.watered, trace[7].0.jug.watered);
+
+    let mark = |mut f: Forecast, p| {
+        f.marks.push((p, Ink::Next));
+        f.marks
+    };
+    let chalk = [mark(stop, mid), vec![], mark(bypass, mid), vec![], mark(gap, west), vec![],
+                 mark(repair, mid), vec![]];
+    let tanks = [0, 1, 2, 3, 3, 4, 5, 7].map(|i| (trace[i].0, trace[i].1.clone(), None));
+    let views = ["pipe-01","pipe-02","pipe-03","pipe-04","pipe-05","pipe-06","pipe-07","pipe-08"]
+        .map(|name| (name, 0, false, Vec3::new(-2.15, -3.45, 7.4), Vec3::new(0.3, 0.95, 0.8), None));
+    study(&dir, mid.xy().wpos_to_cpos(), mid.as_(), &views, Subjects {
+        tanks: &tanks, service: &chalk, ..Default::default()
+    });
+}
+
 type TankFrame = (
     common::orun::Snapshot,
     Vec<common::orun::work::Edit>,
@@ -1160,6 +1211,7 @@ struct Subjects<'a> {
     drawing: Option<&'a WorkshopTrace>,
     refits: Option<&'a WorkshopTrace>,
     tanks: &'a [TankFrame],
+    service: &'a [Vec<(Vec3<i32>, client::orun::drawing::Ink)>],
     groves: &'a [common_net::msg::orun::wing::Grove],
     plots: &'a [(common_net::msg::orun::pollen::Plot, f32)],
     surveys: &'a [(common_net::msg::orun::spring::Survey, bool)],
@@ -1170,7 +1222,7 @@ fn study(
     key: Vec2<i32>,
     focus: Vec3<f32>,
     views: &[View],
-    Subjects { animals, colonies, work, crew, freight, drawing, refits, tanks, plots, groves, surveys, distant, crossings }: Subjects<'_>,
+    Subjects { animals, colonies, work, crew, freight, drawing, refits, tanks, service, plots, groves, surveys, distant, crossings }: Subjects<'_>,
 ) {
     fs::create_dir_all(dir).unwrap();
     let (_events, _runtime, mut renderer, mut data) = studio();
@@ -1505,6 +1557,11 @@ fn study(
         }
         let mut builder = crate::scene::dewgullet::Builder::default();
         let mut marks = crate::scene::Debug::new();
+        if let Some(lines) = service.get(i).filter(|lines| !lines.is_empty()) {
+            let id = marks.add_shape(crate::scene::DebugShape::Drawing(lines.clone()));
+            marks.set_context(id, [0.; 4], [1.; 4], [0., 0., 0., 1.]);
+            marks.maintain(r);
+        }
         if let Some(samples) = refits && matches!(name,"06-load" | "07-prop" | "10-floor" | "11-beam") {
             use common::orun::work::salvage::Review;
             let root = focus.as_::<i32>();
@@ -1766,7 +1823,7 @@ fn study(
                     member.draw(&mut pass.draw_figures());
                 }
                 pass.draw_skybox(&sky);
-                if freight.is_some() || drawing.is_some() || refits.is_some() || !crossings.is_empty() { marks.render(&mut pass.draw_debug()); }
+                if freight.is_some() || drawing.is_some() || refits.is_some() || !service.is_empty() || !crossings.is_empty() { marks.render(&mut pass.draw_debug()); }
                 let mut fluid = pass.draw_fluid();
                 for (_, model, _, locals, _) in &models {
                     if let Some(model) = model {

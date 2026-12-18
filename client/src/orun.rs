@@ -11,6 +11,7 @@ mod crew;
 pub mod drawing;
 pub mod refit;
 pub mod salvage;
+pub mod service;
 mod tank;
 mod voyage;
 mod spring;

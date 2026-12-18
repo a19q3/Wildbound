@@ -90,6 +90,13 @@ if(nursery){
   document.querySelector('header small').textContent='ORUN  /  A · F  ·  NURSERY'
   document.querySelector('footer').textContent='PostgreSQL records supply the hatching and delivery poses. Voxygen replays them under fixed lighting without players, HUD or plant sprites.'
 }
+const service=document.documentElement.dataset.field==='service'
+if(service){
+  document.title='Wildbound · Keep one row watered'
+  document.querySelector('h1').textContent='Keep one row watered'
+  document.querySelector('header small').textContent='ORUN  /  GRAVITY  ·  REPAIRS'
+  document.querySelector('footer').textContent='Voxygen replays the two-client trial. Move the slider to compare the chalk forecast and the finished work. The green arrow marks the proposed edit.'
+}
 const refit=document.documentElement.dataset.field==='refit'
 if(refit){
   document.title='Wildbound · Refit in place'
@@ -162,6 +169,11 @@ const views=voyage?[
   ['Shellscript',null,'14-shell','','West blue post','On the first flood, put the chalk away and interact beside the violet marks. Shellscript dips its brush feet and sets off.'],
   ['Ink trail',null,'15-ink','','High-water line','Three strokes cross the open water in eight seconds. The banks carry quarter-metre marks. Go round the south loop or have a friend wait on the other bank.'],
   ['East pull',null,'16-reading','','East blue post','Read the line together or alone. Use the eastern pull to open the nursery sluice on this and later floods. The temporary tread leaves the ink lane clear.']
+]:service?[
+  ['No way round','pipe-01','pipe-02','Seal the middle section','No flow','The three ceramic sections serve two rows. Fitting a closed valve leaves the amber sections without flow. Both measures stay in the tank.'],
+  ['Leave a way round','pipe-03','pipe-04','Turn the valve','One row in service','Three open gutters run beside the sealed line. Cyan traces the five sections that will carry water. Close the valve and gravity still reaches the first row. The pump cannot refill through an open gutter.'],
+  ['Mind the gap','pipe-05','pipe-06','Lift the middle gutter','No flow','With the main shut, the middle gutter is the only way round. Lift it to recover the part and both rows go dry. The red mark shows the closed valve.'],
+  ['Finish the second row','pipe-07','pipe-08','Recover the copper','Both rows watered','Replace the gutter and release one measure. Another release has too little head. Exchange the closed valve for plain fired pipe. The sealed line takes the last measure to the second row and reconnects the pump.']
 ]:refit?[
   ['Carry the beam','01-timber','02-brick','Wooden post','Brick pier','The beam reaches across the chunk boundary. Pulling out the post would leave the beam unsupported. Exchange it for a brick pier in one operation and recover one board.'],
   ['Find the load','02-brick','05-bearing','Brick on a footing','Refit refused','The red footing cannot change to packed earth while the amber pier rests on it. The failed attempt changes neither the structure nor the shared stock.'],

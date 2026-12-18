@@ -239,6 +239,9 @@ pub(super) fn after_work(
     }
     if bill.gutters != 0
         || bill.sleeves != 0
+        // A sleeve-to-valve exchange reuses the sleeve. A closed valve
+        // changes the line even though only a copper blank moves.
+        || (outcome == Outcome::Refitted && bill.blanks != 0)
         || matches!(
             outcome,
             Outcome::OpenedValve | Outcome::ClosedValve | Outcome::FittedValve

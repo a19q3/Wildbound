@@ -4,7 +4,7 @@ use super::{joinery::advance, *};
 use Outcome::*;
 use orun::{
     tank::{Line, Op, Plan},
-    work::{Cycle, Tile::*},
+    work::{Cycle, Edit, Refit, Tile, Tile::*},
 };
 
 fn cell(x: i32, y: i32, z: i32) -> Vec3<i32> { orun::world(Vec2::new(x, y)).with_z(orun::SEA + z) }
@@ -15,21 +15,8 @@ fn clock(t: &Trial, kiln: Vec3<i32>) -> Cycle {
     read(&t.a).unwrap()
 }
 
-#[test]
-#[ignore = "requires a disposable ORUN_TEST_DATABASE"]
-fn open_and_sealed_runs_survive_blocked_firing_and_replacement() -> Result<()> {
-    let dsn = std::env::var("ORUN_TEST_DATABASE")?;
-    assert!(
-        dsn.parse::<postgres::Config>()?
-            .get_dbname()
-            .is_some_and(|s| s.starts_with("wildbound_test"))
-    );
-    let crew = [Uuid::new_v4(), Uuid::new_v4()];
-    let profile = common_net::msg::orun_profile(format!("pot-{}", crew[0]));
-    let mut wire = Wire::listen()?;
-    let start = |wire: &mut Wire| Trial::start(wire, &profile, &dsn, crew[0], crew[1]);
-    let mut t = start(&mut wire)?;
-    t.material(27);
+fn workshop(mut t: Trial, crew: [Uuid; 2], bypass: bool) -> Result<Trial> {
+    t.material(if bypass { 28 } else { 27 });
     let tools = [
         (384, Coppice),
         (385, ReedBed),
@@ -40,7 +27,7 @@ fn open_and_sealed_runs_survive_blocked_firing_and_replacement() -> Result<()> {
         t.stand(true, cell(122, y, 24));
         t.submit(true, work(cell(124, y, 24), tile), Built);
     }
-    for _ in 0..2 {
+    for _ in 0..if bypass { 3 } else { 2 } {
         advance(&mut t, crew, 46)?;
         t.stand(true, cell(122, 384, 24));
         t.submit(true, work(cell(124, 384, 24), Coppice), HarvestLogs);
@@ -65,6 +52,9 @@ fn open_and_sealed_runs_survive_blocked_firing_and_replacement() -> Result<()> {
     t.stand(true, cell(122, 385, 24));
     t.submit(true, work(bench, Bench), Built);
     t.submit(true, work(bench, Gutter), MadeGutters);
+    if bypass {
+        t.submit(true, work(bench, Gutter), MadeGutters);
+    }
     t.submit(true, work(bench, Cut), Reclaimed);
     let kiln = cell(124, 385, 25);
     t.submit(true, work(bench, Footing), Founded);
@@ -82,9 +72,13 @@ fn open_and_sealed_runs_survive_blocked_firing_and_replacement() -> Result<()> {
     t.submit(true, work(kiln, Kiln), Charred);
     t.submit(true, work(kiln, Sleeve), NeedCan);
     assert_eq!(t.snapshot().joinery.coal, Some(2));
-    let plan = Plan::new(cell(121, 385, 25), 0);
+    Ok(t)
+}
+
+fn mount(t: &mut Trial, south: i32) -> Uuid {
+    let plan = Plan::new(cell(121, south, 25), 0);
     let face = plan.approach().with_z(orun::SEA + 24);
-    for y in 382..=385 {
+    for y in south - 3..=south {
         for x in 120..=123 {
             let p = cell(x, y, 24);
             let brace = p == plan.inlet() - Vec3::unit_z();
@@ -97,7 +91,34 @@ fn open_and_sealed_runs_survive_blocked_firing_and_replacement() -> Result<()> {
         }
     }
     t.stand(true, face);
-    let id = t.tank_op(Op::Place(plan), TankBuilt).id;
+    t.tank_op(Op::Place(plan), TankBuilt).id
+}
+
+fn swap(pos: Vec3<i32>, from: Tile, tile: Tile) -> Intent {
+    Intent::Refit(Refit {
+        from,
+        edit: Edit { pos, tile },
+    })
+}
+
+#[test]
+#[ignore = "requires a disposable ORUN_TEST_DATABASE"]
+fn open_and_sealed_runs_survive_blocked_firing_and_replacement() -> Result<()> {
+    let dsn = std::env::var("ORUN_TEST_DATABASE")?;
+    assert!(
+        dsn.parse::<postgres::Config>()?
+            .get_dbname()
+            .is_some_and(|s| s.starts_with("wildbound_test"))
+    );
+    let crew = [Uuid::new_v4(), Uuid::new_v4()];
+    let profile = common_net::msg::orun_profile(format!("pot-{}", crew[0]));
+    let mut wire = Wire::listen()?;
+    let start = |wire: &mut Wire| Trial::start(wire, &profile, &dsn, crew[0], crew[1]);
+    let mut t = start(&mut wire)?;
+    t = workshop(t, crew, false)?;
+    let kiln = cell(124, 385, 25);
+    let id = mount(&mut t, 385);
+    let face = cell(122, 386, 24);
     assert_eq!(t.snapshot().fill, 0);
     let near = cell(121, 386, 24);
     let far = cell(121, 387, 24);
@@ -187,6 +208,21 @@ fn open_and_sealed_runs_survive_blocked_firing_and_replacement() -> Result<()> {
     t.tank_op(Op::Water(id), NoHead);
     assert_eq!(t.snapshot().jug.watered, 1);
     t.stand(true, cell(122, 387, 24));
+    // Keep the first bed fed through the exchange. The last open section
+    // limits the head until both paid sleeves are in place.
+    let water = t.inspect_tank();
+    t.submit(true, swap(far, Gutter, Sleeve), Refitted);
+    assert_eq!(t.inspect_tank().rows(), 1);
+    assert!(!t.inspect_tank().pump_link());
+    t.stand(true, face);
+    t.submit(true, swap(near, Gutter, Sleeve), Refitted);
+    assert_eq!(t.inspect_tank().rows(), 2);
+    assert!(t.inspect_tank().pump_link());
+    assert_eq!(t.snapshot().jug.watered, 1);
+    t.submit(true, swap(near, Sleeve, Gutter), Refitted);
+    t.stand(true, cell(122, 387, 24));
+    t.submit(true, swap(far, Sleeve, Gutter), Refitted);
+    assert_eq!(t.inspect_tank(), water);
     t.submit(true, work(far, Cut), Reclaimed);
     t.stand(true, face);
     t.tank_op(Op::Water(id), TankOffline);
@@ -387,5 +423,187 @@ fn open_and_sealed_runs_survive_blocked_firing_and_replacement() -> Result<()> {
     fitting(&mut t, false);
     assert_eq!(t.snapshot().joinery.elbows, Some(1));
     t.stop();
+    Ok(())
+}
+
+// Three sealed sections fit between the service approach and the header.
+// Keep the protected landing untouched and run an open detour to the west.
+#[test]
+#[ignore = "requires a disposable ORUN_TEST_DATABASE"]
+fn keep_one_row_alive_while_replacing_the_middle_valve() -> Result<()> {
+    let dsn = std::env::var("ORUN_TEST_DATABASE")?;
+    assert!(
+        dsn.parse::<postgres::Config>()?
+            .get_dbname()
+            .is_some_and(|s| s.starts_with("wildbound_test"))
+    );
+    let crew = [Uuid::new_v4(), Uuid::new_v4()];
+    let profile = common_net::msg::orun_profile(format!("bypass-{}", crew[0]));
+    let mut wire = Wire::listen()?;
+    let start = |wire: &mut Wire| Trial::start(wire, &profile, &dsn, crew[0], crew[1]);
+    let mut t = workshop(start(&mut wire)?, crew, true)?;
+    let id = mount(&mut t, 384);
+    let tap = cell(122, 385, 24);
+    let face = cell(122, 386, 24);
+    let kiln = cell(124, 385, 25);
+    let near = cell(121, 385, 24);
+    let mid = cell(121, 386, 24);
+    let far = cell(121, 387, 24);
+    let west = cell(120, 386, 24);
+    let fetch = |t: &mut Trial| {
+        t.load(district::terrace::pool_key());
+        t.stand(true, cell(258, 329, 21));
+        t.tank_op(Op::Fetch(id), TankLifted);
+    };
+    fetch(&mut t);
+    t.stand(true, cell(126, 385, 24));
+    for _ in 0..2 {
+        t.submit(true, work(kiln, Sleeve), Firing);
+        advance(&mut t, crew, 31)?;
+        t.submit(true, work(kiln, Sleeve), Fired);
+    }
+    assert_eq!(t.snapshot().joinery.sleeves, Some(4));
+    t.submit(true, work(kiln, Kiln), Charring);
+    advance(&mut t, crew, 26)?;
+    t.submit(true, work(kiln, Kiln), Charred);
+    t.load(orun::gallery::key());
+    t.stand(true, cell(340, 246, 42));
+    for index in [16, 4] {
+        t.submit(
+            true,
+            Intent::Gallery(orun::gallery::Edit { index, dig: true }),
+            Dug,
+        );
+    }
+    t.stand(true, cell(126, 385, 24));
+    t.submit(true, work(kiln, Valve), Smelting);
+    advance(&mut t, crew, 36)?;
+    t.submit(true, work(kiln, Valve), Smelted);
+    fetch(&mut t);
+    t.stand(true, tap);
+    t.tank_op(Op::Fill(id), TankFilled);
+    for y in 385..=387 {
+        t.stand(true, cell(122, y, 24));
+        t.submit(true, work(cell(121, y, 24), Sleeve), Built);
+    }
+    let full = t.inspect_tank();
+    assert_eq!(
+        (full.water, full.fired, full.rows(), full.pump_link()),
+        (2, 2, 2, true)
+    );
+    // Removing a closed valve refunds only the blank when its pipe stays.
+    let frame = |t: &Trial| {
+        (
+            t.snapshot(),
+            t.a.works.iter().flat_map(|p| p.edits()).collect::<Vec<_>>(),
+        )
+    };
+    let mut frames = vec![frame(&t)];
+    t.stand(true, face);
+    t.submit(false, swap(mid, Sleeve, ShutValve), HostOnly);
+    t.submit(true, swap(mid, Gutter, ShutValve), Stale);
+    let fit = t.submit(true, swap(mid, Sleeve, ShutValve), Refitted);
+    let cut = t.inspect_tank();
+    assert_eq!(cut.line, Line::Shut);
+    assert_eq!(
+        (t.snapshot().joinery.blanks, t.snapshot().joinery.sleeves),
+        (Some(1), Some(1))
+    );
+    t.tank_op(Op::Water(id), TankOffline);
+    frames.push(frame(&t));
+    t.stop();
+    let mut t = start(&mut wire)?;
+    t.stand(true, face);
+    t.send(true, fit);
+    replies(&mut t.room, &t.state, 10, fit.id);
+    t.sync();
+    t.ack(true, fit, Refitted, true);
+    assert_eq!(t.inspect_tank(), cut);
+    t.submit(true, swap(mid, ShutValve, Sleeve), Refitted);
+    assert_eq!(t.snapshot().joinery.blanks, Some(2));
+    assert_eq!(t.inspect_tank(), full);
+    t.submit(true, swap(mid, Sleeve, Valve), Refitted);
+    let cover = mid + Vec3::unit_z();
+    t.submit(true, work(cover, Fill), Packed);
+    t.submit(true, swap(mid, Valve, Gutter), OpenTop);
+    t.submit(
+        true,
+        Intent::Reclaim(Edit {
+            pos: cover,
+            tile: Fill,
+        }),
+        Reclaimed,
+    );
+    for y in 385..=387 {
+        t.stand(true, cell(119, y, 24));
+        t.submit(true, work(cell(120, y, 24), Gutter), Built);
+    }
+    assert_eq!(t.inspect_tank(), full);
+    frames.push(frame(&t));
+    t.stand(true, face);
+    t.submit(true, work(mid, Valve), ClosedValve);
+    let detour = t.inspect_tank();
+    assert_eq!(detour.line, Line::Joined {
+        sections: 5,
+        open: 3,
+        rows: 1
+    });
+    assert!(!detour.pump_link());
+    frames.push(frame(&t));
+    t.stand(true, cell(119, 386, 24));
+    t.submit(
+        true,
+        Intent::Reclaim(Edit {
+            pos: west,
+            tile: Gutter,
+        }),
+        Reclaimed,
+    );
+    assert_eq!(t.inspect_tank(), cut);
+    frames.push(frame(&t));
+    t.submit(true, work(west, Gutter), Built);
+    assert_eq!(t.inspect_tank(), detour);
+    t.stand(true, tap);
+    t.tank_op(Op::Water(id), TankWatered);
+    t.tank_op(Op::Water(id), NoHead);
+    assert_eq!((t.snapshot().jug.watered, t.inspect_tank().water), (1, 1));
+    frames.push(frame(&t));
+    t.stand(true, face);
+    t.submit(true, swap(mid, ShutValve, Sleeve), Refitted);
+    let restored = t.inspect_tank();
+    assert_eq!(
+        (restored.rows(), restored.pump_link(), restored.water),
+        (2, true, 1)
+    );
+    frames.push(frame(&t));
+    t.stand(true, tap);
+    t.tank_op(Op::Water(id), TankWatered);
+    let done = t.inspect_tank();
+    assert_eq!(
+        (
+            done.lifted,
+            done.fired,
+            done.used,
+            done.water,
+            t.snapshot().jug.watered
+        ),
+        (4, 2, 2, 0, 2)
+    );
+    assert_eq!(t.snapshot().joinery.blanks, Some(2));
+    for peer in [&mut t.a, &mut t.b] {
+        peer.refresh(&t.state);
+        for (p, tile) in [(near, Sleeve), (mid, Sleeve), (far, Sleeve), (west, Gutter)] {
+            assert_eq!(peer.view.get(p).ok().copied(), Some(tile.block()));
+        }
+    }
+    frames.push(frame(&t));
+    t.stop();
+    if let Some(dir) = std::env::var_os("ORUN_SERVICE_DIR") {
+        std::fs::create_dir_all(&dir)?;
+        std::fs::write(
+            std::path::Path::new(&dir).join("service.ron"),
+            ron::to_string(&frames)?,
+        )?;
+    }
     Ok(())
 }

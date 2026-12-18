@@ -702,20 +702,6 @@ impl PlayState for SessionState {
             if self.hud.salvage.as_mut().is_some_and(|tool| tool.update(&client)) {
                 self.hud.salvage = None;
             }
-            if let Some(tool) = &self.hud.salvage {
-                self.scene.set_drawing(Some(&tool.marks()));
-            } else if let Some(draft) = self.hud.refit {
-                let lines = client::orun::refit::marks(draft.op, client.refit_preview(draft),
-                    |p| client.installed_work(p));
-                self.scene.set_drawing(Some(&lines));
-            } else if let Some(tool) = self.hud.drawing.as_mut() {
-                tool.update(&client, terrain_target.map(|t| (t.position_int(), t.kind.0)));
-                self.scene.set_drawing(Some(&tool.view.marks));
-            } else if self.hud.chalk.is_some() && let Some(card) = client.voyage_chalk() {
-                self.scene.set_drawing((!card.span.marks.is_empty()).then_some(&card.span.marks));
-            } else {
-                self.scene.set_drawing(None);
-            }
             if self.hud.chalk.is_some() || !client.nursery_card(0).is_some_and(|c| c.trays) {
                 self.hud.trays = 0;
             }
@@ -729,6 +715,35 @@ impl PlayState for SessionState {
                 } else { target.chalk_face(tile, hit_tile) },
             });
             self.hud.chalk_target = self.hud.chalk.and_then(chalk_edit);
+            let hand = self.hud.chalk_target.filter(|_| self.hud.drawing.is_none()
+                && self.hud.refit.is_none() && self.hud.salvage.is_none()
+                && self.hud.tank_turn.is_none() && client.voyage_chalk().is_none());
+            let refit = self.hud.refit.map(|draft| (draft, client.refit_preview(draft)));
+            let change = refit.and_then(|(draft, status)| status.ok().map(|_| draft.op.edit))
+                .or_else(|| {
+                    let tool = self.hud.salvage.as_ref()?;
+                    tool.status.ok()?;
+                    tool.proposal().map(|(e, _)| e)
+                });
+            client.forecast(&mut self.hud.service, hand, change);
+            let flow = self.hud.service.as_ref().map(|s| s.marks.as_slice()).unwrap_or_default();
+            if let Some(tool) = &self.hud.salvage {
+                let mut lines = tool.marks();
+                lines.extend_from_slice(flow);
+                self.scene.set_drawing(Some(&lines));
+            } else if let Some((draft, status)) = refit {
+                let mut lines = client::orun::refit::marks(draft.op, status,
+                    |p| client.installed_work(p));
+                lines.extend_from_slice(flow);
+                self.scene.set_drawing(Some(&lines));
+            } else if let Some(tool) = self.hud.drawing.as_mut() {
+                tool.update(&client, terrain_target.map(|t| (t.position_int(), t.kind.0)));
+                self.scene.set_drawing(Some(&tool.view.marks));
+            } else if self.hud.chalk.is_some() && let Some(card) = client.voyage_chalk() {
+                self.scene.set_drawing((!card.span.marks.is_empty()).then_some(&card.span.marks));
+            } else {
+                self.scene.set_drawing((!flow.is_empty()).then_some(flow));
+            }
             self.hud.sill_hit = terrain_target.map(|hit| hit.position_int())
                 .filter(|&p| client.sill_action(p).is_some());
             self.hud.gallery_target = terrain_target.and_then(|target| {
@@ -898,7 +913,11 @@ impl PlayState for SessionState {
                                             },
                                             GameInput::Secondary => self.hud.refit = None,
                                             GameInput::Primary if self.client.borrow_mut().confirm_refit(draft) => {
-                                                self.hud.chalk = Some(draft.op.edit.tile);
+                                                use common::orun::work::Tile;
+                                                self.hud.chalk = Some(match draft.op.edit.tile {
+                                                    Tile::ShutValve => Tile::Valve,
+                                                    tile => tile,
+                                                });
                                                 self.hud.refit = None;
                                             },
                                             _ => {},

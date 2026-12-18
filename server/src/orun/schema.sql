@@ -285,6 +285,11 @@ ALTER TABLE orun_work ADD CONSTRAINT orun_work_bill CHECK (
         OR (tile=23 AND bill IN ('{"board":-1}'::jsonb,'{"brick":1,"board":-2}'::jsonb))
         OR (tile IN (5,6) AND bill IN ('{}'::jsonb,'{"board":1,"brick":-1}'::jsonb,'{"board":2,"brick":-1}'::jsonb))
         OR (tile=8 AND bill='{"board":1,"cord":1,"shingle":-1}'::jsonb)
+        OR (tile=19 AND bill IN ('{"sleeve":1,"gutter":-1}'::jsonb,
+                                  '{"sleeve":1,"blank":1,"gutter":-1}'::jsonb))
+        OR (tile=20 AND bill IN ('{"gutter":1,"sleeve":-1}'::jsonb,'{"blank":1}'::jsonb))
+        OR (tile IN (21,22) AND bill IN ('{"blank":-1}'::jsonb,
+                                         '{"gutter":1,"blank":-1,"sleeve":-1}'::jsonb))
         OR (tile=14 AND bill='{"board":-1,"cord":-1,"shingle":1}'::jsonb)
     ELSE (bill <> '{}'::jsonb
         OR (tile IN (15,18) AND recipe IS NOT DISTINCT FROM 'order.v1')

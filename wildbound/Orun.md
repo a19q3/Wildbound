@@ -104,7 +104,7 @@ Start at the pump and walk northeast to the orchard. The host can work on open g
 | Z or right shoulder + north face button | Take out or put away the chalk |
 | Hold Sneak and press Chalk (Shift + Z) | Open the [shared workshop drawing](#shared-workshop-drawing) |
 | Right mouse or left trigger | Cycle through dig, fill, footing, deck, cistern and clay press, then coppice, reed bed and chopping block. Bricks open masonry, reeds open rope making, boards open framing and cord plus boards open sheltered joinery and gutters. Kiln follows the woodworking tools. Making charcoal adds sealed pipes. Mining a green seam at Spring Cut adds the copper tool. |
-| Middle mouse or the roll binding | Sample a material, rotate the cistern or [rush the next pair](#workshop-orders). Sneak at a station to set a hand reserve. Hold Sneak and use Roll on an installed structural part to [refit it](#replace-a-part-in-place). |
+| Middle mouse or the roll binding | Sample a material, rotate the cistern or [rush the next pair](#workshop-orders). Sneak at a station to set a hand reserve. Hold Sneak and use Roll on a structural part or water line to [refit it](#replace-a-part-in-place). |
 | Left mouse or right trigger | Work by hand. With the digging tool on an installed part, [inspect its load and salvage](#shore-a-beam-or-take-it-down) before confirming. |
 | Interact (E) | Operate the work site or issue a crew order |
 
@@ -155,11 +155,12 @@ With chalk open, point at the installed part and hold **Sneak** while pressing *
 | Ground | Packed earth, footing | Strengthen a packed block for one extra soil. A press still needs a full footing. |
 | Frame | Timber post, brick pier, timber beam, brick lintel | Replace a post on a footing with a brick pier. Spend one brick and recover a board while the adjacent beam continues to carry the floor. |
 | Walking surface | Log deck, board floor, stair tread | Put a footing below the far end of a supported floor. Turn that floor into a tread using its own board, even with no boards left in store. |
+| Irrigation | Open gutter, fired pipe, open or closed valve | [Isolate a branch](#keep-one-row-watered-during-repairs) for one copper blank. Replace the valve with plain pipe to recover the blank. Use Copper to turn an installed valve. |
 | Cover | Reed panel, tile roof | At a brick pier exchange a board and cord for a roof tile or reverse the change. Replace projecting eaves first if the change would leave one unsupported. |
 
 **Primary** confirms the displayed exchange. **Secondary** goes back without changing anything. If another edit commits while you are comparing options, select the part again. A red outline means the proposed exchange cannot go through. Amber marks the first neighbouring part that would lose support. Check the supports, available materials and reserved work. Keep people and companions clear of the part.
 
-Each exchange occupies the original solid cell for the entire operation. The room checks the working face, connected parts, exits, active jobs, stock and both material permissions. A one-use crew placement grant does not permit refitting. Machines, open channels, pipes and valves keep their separate controls. An installed part on a pinned plan can be changed without rewriting the saved drawing. A part committed to a live assembly remains reserved.
+Each exchange occupies the original solid cell for the entire operation. The room checks the working face, connected parts, exits, active jobs, stock and both material permissions. A one-use crew placement grant does not permit refitting. Machines keep their separate controls. A gutter needs open space above it, including when it replaces a buried pipe. An installed part on a pinned plan can be changed without rewriting the saved drawing. A part committed to a live assembly remains reserved.
 
 Run `./wildbound/play refit` with a disposable `ORUN_TEST_DATABASE` and a Vulkan display. Open `target/orun-evidence/orun/refit/index.html` to compare the two-client crossing before and after both exchanges. The test restarts the server between the two changes and resends the original command. A duplicate returns the original receipt. The work ledger stores the new part and signed difference under `refit.v1`, including an empty bill for a reused board.
 
@@ -333,6 +334,20 @@ Check the connected rows on the cistern tool. Pour water at the inlet and irriga
 4. Aim Copper at a sealed section and fit the blank. The valve starts open. You can also place a new valve with one blank and one pipe. Turn a green valve to stop flow or a red one to resume. The tank checks for a working bypass. A closed valve costs no water and uses no fuel. Digging it out returns the pipe and blank once. Sample either colour to select Copper again.
 
 A carrier first waters available rows, then lifts surplus into the connected tank, then puts any remainder in the trough. The service can reserves its share of tank capacity. At night gravity covers the rows it can reach and the trough can finish the rest. Both respect the hand jug. Try a low run with one unit in each store, then close the valve and compare the night forecast at the trough.
+
+### Keep one row watered during repairs
+
+With **Z** out, aim Copper at a valve, try a new section or point the digging tool at an installed line. For an exchange, hold **Sneak** and press **Roll**, then use **Roll** to cycle through fittings. Compare the reachable rows and pump link before pressing **Primary**. Use **Secondary** to leave the exchange. The chalk shows one proposed edit on the current line. Wait for shared edits to arrive if the route is missing.
+
+Cyan traces the proposed working route. Amber marks disconnected sections and red marks a closed valve blocking the route. A branch can lose its pump connection and still supply water by gravity. The row count shows reach. The next pour also accounts for tank level, rows already watered and water set aside in the jug. Editing a pipe never releases the water.
+
+1. Face the raised cistern south with the outlet at east 121, south 384, height 25. Brace below the inlet at east 122, south 384 and keep east 122, south 385 clear. Fire two pairs of pipes and smelt two blanks. Four lifted measures cover the two firings and both rows.
+2. Lay three sealed sections at east 121, south 385–387, height 24. Preview a closed valve in the middle. Both rows would lose service. Fit an open valve instead. It uses the pipe in place and one blank.
+3. Lay three uncovered gutters alongside at east 120, south 385–387, height 24. Aim Copper at the open valve. Closing it takes the water around the shut section through five sections in all. The drop in the first gutter costs one row of reach.
+4. Close the valve. Check the middle gutter with the digging tool. Removing it stops all flow until you return it. Release one measure at the inlet with the bypass intact. The second row stays dry.
+5. Exchange the closed valve for fired pipe to recover a blank. The pump reconnects. The last measure now reaches the second row. You can recover the three gutters or leave the bypass ready.
+
+Run `./wildbound/play service` with a disposable `ORUN_TEST_DATABASE` and a Vulkan display. Open `target/orun-evidence/orun/service/index.html` to compare the four steps. Two clients check the same terrain after repair. The trial also checks a lost acknowledgement across restart, a covered pipe, stale work and a refused exchange. Voxygen compares forecasts against committed tank states before rendering the views.
 
 ## Building together
 

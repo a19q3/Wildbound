@@ -248,6 +248,9 @@ widget_ids! {
         sound_tip,
         nell_shadow,
         nell_word,
+        service_card,
+        service_flow,
+        service_detail,
         orchard_tab,
         orchard_stock,
         orchard_route,
@@ -1341,6 +1344,7 @@ pub struct Hud {
     pub(crate) drawing: Option<client::orun::drawing::Tool>,
     pub(crate) refit: Option<client::orun::refit::Draft>,
     pub(crate) salvage: Option<client::orun::salvage::Tool>,
+    pub(crate) service: Option<client::orun::service::Forecast>,
     pub(crate) chalk_target: Option<common::orun::work::Edit>,
     pub(crate) hammer: sounding::Hammer,
     pub(crate) sill_hit: Option<vek::Vec3<i32>>,
@@ -1465,6 +1469,7 @@ impl Hud {
             drawing: None,
             refit: None,
             salvage: None,
+            service: None,
             chalk_target: None,
             hammer: Default::default(),
             sill_hit: None,
@@ -1760,6 +1765,9 @@ impl Hud {
                             client.orun_is_host.then(|| common::orun::work::Bill::available(stock, client.orun_builder.is_some())),
                             client.crew_control(tile, self.chalk_target).0,
                             client.orun_feedback(), binding);
+                    }
+                    if let Some(view) = &self.service {
+                        orun::service::card(ui_widgets, &self.ids, &self.fonts, i18n, view, stock);
                     }
                 } else if !self.show.map && !self.show.bag && !self.show.diary
                     && let Some(offset) = client.ring_offset()

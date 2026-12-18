@@ -4,6 +4,7 @@ pub(super) mod sight;
 pub(super) mod drawing;
 pub(super) mod refit;
 pub(super) mod salvage;
+pub(super) mod service;
 use client::orun::Feedback;
 use common::orun::Outcome;
 

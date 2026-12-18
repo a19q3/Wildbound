@@ -579,7 +579,7 @@ impl Edit {
             && (!(soil(read()?)
                 && matches!(
                     support,
-                    None | Some(Tile::Fill | Tile::Footing | Tile::Sleeve)
+                    None | Some(Tile::Fill | Tile::Footing | Tile::Sleeve | Tile::Valve | Tile::ShutValve)
                 ))
                 || protected)
         {
@@ -679,6 +679,9 @@ impl Edit {
             }
             if let Action::Refit(from, stock) = action {
                 Refit { from, edit: self }.quote(stock, cycle, &installed)?;
+                if self.tile == Tile::Gutter && read(p + up)? != Block::empty() {
+                    return Err(Outcome::OpenTop);
+                }
                 let base = p - up;
                 return self.check_ground(terrain, installed(base), protected(base));
             }
