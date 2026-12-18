@@ -129,6 +129,7 @@ pub struct Scene {
     dew: Option<dewgullet::Carrier>,
     dew_visible: bool,
     coast: dewgullet::coast::Coast,
+    wash_bowl: dewgullet::wash_bowl::Bowl,
     colony: dewgullet::Colony,
     family: dewgullet::FamilyFigures,
     builder: dewgullet::Builder,
@@ -390,6 +391,7 @@ impl Scene {
             dew: None,
             dew_visible: false,
             coast: Default::default(),
+            wash_bowl: Default::default(),
             colony: Default::default(),
             family: Default::default(),
             builder: Default::default(),
@@ -1239,6 +1241,10 @@ impl Scene {
         }), scene_data.flashing_lights_enabled);
         let nearby = |p: Vec3<f32>| p.distance(self.camera.get_focus_pos()) <= 64.
             && scene_data.state.get_block(p.as_::<i32>() - Vec3::unit_z()).is_some();
+        self.wash_bowl.update(renderer, client.orun_pulse().filter(|_| {
+            chart.port == common_net::msg::orun::voyage::Port::Orun
+                && nearby(dewgullet::wash_bowl::base())
+        }), scene_data.flashing_lights_enabled);
         let jaw = scene_data.client.orun_pulse().and_then(|pulse| chart.jaw(pulse.ms))
             .filter(|_| nearby(dewgullet::Saltspoon::perch()));
         let inlet = scene_data.client.dewgullet().filter(|d| chart.filter
@@ -1758,7 +1764,7 @@ impl Scene {
                     if self.dew_visible && let Some(dew) = &self.dew {
                         dew.shadow(&mut shadow_pass.draw_figure_shadows());
                     }
-                    for animal in self.colony.visible().chain(self.family.visible()).chain(self.builder.visible()).chain(self.channel_figures.visible()).chain(self.drummer.visible()).chain(self.pollinator.visible()).chain(self.guides.visible()).chain(self.copperfin.visible()).chain(self.shellscript.visible()).chain(self.saltspoon.visible()).chain(self.tempertoe.visible()) {
+                    for animal in self.colony.visible().chain(self.family.visible()).chain(self.builder.visible()).chain(self.channel_figures.visible()).chain(self.drummer.visible()).chain(self.wash_bowl.visible()).chain(self.pollinator.visible()).chain(self.guides.visible()).chain(self.copperfin.visible()).chain(self.shellscript.visible()).chain(self.saltspoon.visible()).chain(self.tempertoe.visible()) {
                         animal.shadow(&mut shadow_pass.draw_figure_shadows());
                     }
                     // Render figure directed shadows.
@@ -1814,7 +1820,7 @@ impl Scene {
             if self.dew_visible && let Some(dew) = &self.dew {
                 dew.draw(&mut first_pass.draw_figures());
             }
-            for animal in self.colony.visible().chain(self.family.visible()).chain(self.builder.visible()).chain(self.channel_figures.visible()).chain(self.drummer.visible()).chain(self.pollinator.visible()).chain(self.guides.visible()).chain(self.copperfin.visible()).chain(self.shellscript.visible()).chain(self.saltspoon.visible()).chain(self.tempertoe.visible()).chain(self.coast.visible()) {
+            for animal in self.colony.visible().chain(self.family.visible()).chain(self.builder.visible()).chain(self.channel_figures.visible()).chain(self.drummer.visible()).chain(self.wash_bowl.visible()).chain(self.pollinator.visible()).chain(self.guides.visible()).chain(self.copperfin.visible()).chain(self.shellscript.visible()).chain(self.saltspoon.visible()).chain(self.tempertoe.visible()).chain(self.coast.visible()) {
                 animal.draw(&mut first_pass.draw_figures());
             }
             self.figure_mgr.render(

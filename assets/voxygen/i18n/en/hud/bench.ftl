@@ -44,3 +44,5 @@ orun-nell-spoons = The wheel stopped first. Then all five spoons jumped. I heard
 orun-nell-to-bowl = Find the bowl
 orun-nell-copy-dry = Dry copy
 orun-nell-copy-wet = Wet copy
+orun-pump-ferry = Warm returns { $notes }   ·   Ferry to the south
+subtitle-orun-ferry = Two ferry bells to the south

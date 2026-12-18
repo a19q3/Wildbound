@@ -146,7 +146,7 @@ REPORT
     echo "$ORUN_REGISTER_DIR" ;;
  art)
     if [[ "${2:-}" == bake ]]; then
-      for model in dewgullet wedgeknuckle pleatwing windbreak seed_terrace veilmist channel copperfin shellscript saltspoon tempertoe warning clutch sounding spray rinse mist answer register quay; do
+      for model in dewgullet wedgeknuckle pleatwing windbreak seed_terrace veilmist channel copperfin shellscript saltspoon tempertoe warning clutch sounding spray rinse wash_bowl mist answer register quay; do
         python3 -B "wildbound/foundry/$model.py"
       done
     elif [[ -n "${2:-}" ]]; then
@@ -210,8 +210,16 @@ REPORT
     echo "$ORUN_TERRACE_DIR/index.html" ;;
  nell)
     export ORUN_NELL_DIR="${ORUN_NELL_DIR:-$PWD/target/orun-evidence/orun/nell}" WGPU_BACKEND=vulkan
-    cargo test --locked -p wildbound-voxygen --no-default-features --features simd,singleplayer,shaderc-from-source \
-      --lib scene::lod::survey::gallery::photograph_answer -- --exact --ignored --nocapture
+    python3 -B wildbound/foundry/wash_bowl.py --check
+    if [[ -n "${ORUN_TEST_DATABASE:-}" ]]; then
+      cargo test --locked -p wildbound-server --lib \
+        orun::crossing::copper_trough_requires_a_nearby_host_and_agrees_on_both_peers -- --exact --ignored --nocapture
+    fi
+    # Each Vulkan studio owns the process's one window event loop.
+    for subject in bowl answer; do
+      cargo test --locked -p wildbound-voxygen --no-default-features --features simd,singleplayer,shaderc-from-source \
+        --lib "scene::lod::survey::gallery::photograph_$subject" -- --exact --ignored --nocapture
+    done
     echo "$ORUN_NELL_DIR" ;;
  pollen)
     export ORUN_POLLEN_DIR="${ORUN_POLLEN_DIR:-$PWD/target/orun-evidence/orun/pollen}" WGPU_BACKEND=vulkan

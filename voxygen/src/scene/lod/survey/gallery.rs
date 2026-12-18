@@ -99,6 +99,42 @@ fn photograph_answer() {
         Subjects {distant:&[heard,Pulse {ms:1400,..heard},Pulse {ms:3300,..heard}],..Default::default()});
 }
 
+#[test]
+#[ignore = "requires Vulkan and ORUN_NELL_DIR"]
+fn photograph_bowl() {
+    use crate::scene::dewgullet::wash_bowl;
+    use common_net::msg::orun::pump::{Stage::*, RESPONSE_MS};
+    let dir = std::env::var_os("ORUN_NELL_DIR").unwrap();
+    let dir = Path::new(&dir);
+    let record = dir.join("bowl.ron");
+    let stages = [Running, Still, Dipped, Open, Echo, Running];
+    let states: Vec<Pulse> = if record.exists() {
+        ron::from_str(&fs::read_to_string(record).unwrap()).unwrap()
+    } else {
+        stages.into_iter().zip([0, 150, 250, 750, 1750, 4000])
+            .enumerate().map(|(i, (stage, ms))| Pulse {
+                stage, ms, since: ms, notes: i32::from(i == 5), ..Default::default()
+            }).collect()
+    };
+    assert!(states.iter().map(|p| p.stage).eq(stages));
+    assert_eq!(states[5].notes, states[0].notes + 1);
+    let focus = wash_bowl::base();
+    let eye = Vec3::new(2.52, -0.57, 1.91);
+    let look = Vec3::new(-0.08, 0., 0.61);
+    // Between samples the local instrument advances on the same active
+    // clock. Hold the valve shut to show the crest before taking a note.
+    let rise = states[4].since + RESPONSE_MS;
+    let views = [
+        ("04-bowl-stop", states[1]),
+        ("05-bowl-dip", states[2]),
+        ("06-bowl-open", states[3]),
+        ("07-bowl-return", Pulse { ms: rise - 1, ..states[4] }),
+        ("08-bowl-crest", Pulse { ms: rise + 510, ..states[4] }),
+        ("09-bowl-mark", states[5]),
+    ].map(|(name, p)| (name, 0, false, eye, look, Some(p)));
+    capture(dir, focus.xy().as_::<i32>().wpos_to_cpos(), focus, &views);
+}
+
 fn capture(dir: &Path, key: Vec2<i32>, focus: Vec3<f32>, views: &[View]) {
     study(dir, key, focus, views, Subjects::default());
 }
@@ -876,6 +912,7 @@ fn study(
         (!animals.is_empty()).then(|| common_net::msg::orun::species::comparison().unwrap());
     let mut loaded = None;
     let mut coast = crate::scene::dewgullet::coast::Coast::default();
+    let mut bowl = crate::scene::dewgullet::wash_bowl::Bowl::default();
     let mut family = crate::scene::dewgullet::FamilyFigures::default();
     let mut channel = crate::scene::dewgullet::ChannelFigures::default();
     let mut drummer = crate::scene::dewgullet::Drummer::default();
@@ -888,6 +925,7 @@ fn study(
     let mut tempertoe = crate::scene::dewgullet::Tempertoe::default();
     for (i, &(name, mask, diverted, eye, look, pulse)) in views.iter().enumerate() {
         coast.update(r, distant.get(i).copied(),true);
+        bowl.update(r, pulse.filter(|_| name.contains("-bowl-")), true);
         let frame = animals.get(i);
         let basin = tanks.get(i);
         let (key, focus) = frame
@@ -1265,7 +1303,7 @@ fn study(
                 if let Some(animal) = animal.as_ref().or(portrait) {
                     animal.draw(&mut pass.draw_figures());
                 }
-                for member in colony.visible().chain(family.visible()).chain(builder.visible()).chain(channel.visible()).chain(drummer.visible()).chain(pollinator.visible()).chain(guides.visible()).chain(fish.visible()).chain(shell.visible()).chain(salt.visible()).chain(tempertoe.visible()).chain(coast.visible()) {
+                for member in colony.visible().chain(family.visible()).chain(builder.visible()).chain(channel.visible()).chain(drummer.visible()).chain(bowl.visible()).chain(pollinator.visible()).chain(guides.visible()).chain(fish.visible()).chain(shell.visible()).chain(salt.visible()).chain(tempertoe.visible()).chain(coast.visible()) {
                     member.draw(&mut pass.draw_figures());
                 }
                 pass.draw_skybox(&sky);

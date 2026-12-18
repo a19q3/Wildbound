@@ -238,7 +238,7 @@ pub(super) fn instrument(
             "orun-plate-unbrace"
         } else { "orun-plate-brace" })
     } else { i18n.get_msg_ctx(
-        "orun-pump-notes",
+        if pulse.notes > 0 && running { "orun-pump-ferry" } else { "orun-pump-notes" },
         &i18n::fluent_args! {"notes" => pulse.notes},
     ) };
     let prompt = i18n.get_msg_ctx(

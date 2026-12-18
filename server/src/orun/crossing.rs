@@ -550,6 +550,7 @@ fn copper_trough_requires_a_nearby_host_and_agrees_on_both_peers() -> Result<()>
     b.expect_receipt(marker, Outcome::Felled, false);
     a.synced(&room);
     assert_eq!(a.pump.unwrap().stage, Stage::Running);
+    let mut observations = vec![a.pump.unwrap()];
     state
         .ecs()
         .write_storage::<Pos>()
@@ -593,8 +594,17 @@ fn copper_trough_requires_a_nearby_host_and_agrees_on_both_peers() -> Result<()>
             peer.synced(&room);
             assert_eq!(peer.pump.unwrap().stage, stage);
         }
+        assert_eq!(a.pump, b.pump);
+        observations.push(a.pump.unwrap());
     }
     assert_eq!(a.pump.unwrap().notes, 1);
+    if let Some(dir) = std::env::var_os("ORUN_NELL_DIR") {
+        std::fs::create_dir_all(&dir)?;
+        std::fs::write(
+            std::path::Path::new(&dir).join("bowl.ron"),
+            ron::to_string(&observations)?,
+        )?;
+    }
     assert_eq!(a.pump, b.pump);
     assert_eq!(b.snapshot.unwrap().logs, 1);
     use pump::Control::{Brace, Transfer};

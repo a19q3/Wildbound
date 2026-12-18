@@ -44,3 +44,5 @@ orun-nell-spoons = 陶轮先停了。过了一会儿，五把茶匙一齐跳了�
 orun-nell-to-bowl = 寻找水碗
 orun-nell-copy-dry = 对照原件
 orun-nell-copy-wet = 看拓印
+orun-pump-ferry = 温水回涌 { $notes } 次　·　渡口在南边
+subtitle-orun-ferry = 南边的渡口响了两声铃

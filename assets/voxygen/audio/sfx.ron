@@ -77,6 +77,11 @@
         files: ["voxygen.audio.sfx.ambient.orun_tap"],
         threshold: 0.3,
     ),
+    FerryBell: (
+        files: ["voxygen.audio.sfx.ambient.ferry_bell"],
+        threshold: 3.0,
+        subtitle: "subtitle-orun-ferry",
+    ),
     OrunHollow: (
         files: ["voxygen.audio.sfx.ambient.orun_hollow"],
         threshold: 0.6,

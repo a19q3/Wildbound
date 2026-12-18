@@ -782,11 +782,11 @@ impl ParticleMgr {
                 self.last_orun_lift = Some(pulse.since);
                 let age = pulse.elapsed() - client::orun::pump::RESPONSE_MS;
                 if age < 250 && scene_data.client.at_pump() && scene_data.flashing_lights_enabled {
-                    let pos = client::orun::pump::trough() - Vec3::unit_z() * 0.9;
+                    let pos = super::dewgullet::wash_bowl::base() + Vec3::new(0.10, 0., 0.29);
                     let now = scene_data.state.get_time();
                     for i in 0..24 {
                         let a = TAU * i as f32 / 24.;
-                        let dir = Vec3::new(a.cos() * 0.52, a.sin() * 0.52, 2.4);
+                        let dir = Vec3::new(a.cos() * 0.38, a.sin() * 0.38, 0.82);
                         self.push_particle(scene_data.particles_chance, Particle::new_directed(
                             Duration::from_millis(480), now, ParticleMode::WaterFoam,
                             pos, pos + dir, scene_data,

@@ -23,6 +23,7 @@ use common_net::msg::orun::{
 use vek::*;
 
 pub(crate) mod coast;
+pub(crate) mod wash_bowl;
 pub(crate) mod quay;
 mod ride;
 pub(crate) use ride::Rides;

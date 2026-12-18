@@ -95,13 +95,46 @@ pub struct PlayerDebugLines {
     pub vel: Option<DebugShapeId>,
 }
 
+#[derive(Debug, PartialEq)]
+enum FerryCue {
+    Ring,
+    Decay,
+    Idle,
+}
+
+// Keep the mechanical taps quiet during the reply. A keeper joining after
+// the note was taken hears no replay.
+fn ferry_reply(previous: Option<i32>, pulse: &client::orun::pump::Pulse) -> FerryCue {
+    if pulse.stage != client::orun::pump::Stage::Running || pulse.notes == 0
+        || !(0..3000).contains(&pulse.elapsed())
+    {
+        FerryCue::Idle
+    } else if pulse.elapsed() < 1000 && previous.is_some_and(|notes| pulse.notes > notes) {
+        FerryCue::Ring
+    } else {
+        FerryCue::Decay
+    }
+}
+
+#[test]
+fn the_ferry_answers_a_live_note_once() {
+    use client::orun::pump::{Pulse, Stage};
+    let p = Pulse { notes: 1, ..Default::default() };
+    assert_eq!(ferry_reply(None, &p), FerryCue::Decay);
+    assert_eq!(ferry_reply(Some(0), &p), FerryCue::Ring);
+    assert_eq!(ferry_reply(Some(1), &p), FerryCue::Decay);
+    assert_eq!(ferry_reply(Some(0), &Pulse { ms: 1500, ..p }), FerryCue::Decay);
+    assert_eq!(ferry_reply(Some(1), &Pulse { ms: 3000, ..p }), FerryCue::Idle);
+    assert_eq!(ferry_reply(Some(0), &Pulse { stage: Stage::Echo, ..p }), FerryCue::Idle);
+}
+
 pub struct SessionState {
     scene: Scene,
     post_sound: Option<(i64, bool)>,
     jet_age: Option<u16>,
     rinse_age: Option<u16>,
     spoon_age: Option<u16>,
-    orun_sound: Option<(i64, bool)>,
+    orun_sound: Option<(i64, bool, i32)>,
     dew_voice: Option<i64>,
     survey_voice: Option<common_net::msg::orun::spring::Survey>,
     ledge_voice: Option<common_net::msg::orun::wild::Shoal>,
@@ -1886,10 +1919,17 @@ impl PlayState for SessionState {
                     let bench = client.bench();
                     if let Some(age) = bench.rattle {
                         let old = self.spoon_age.replace(age);
-                        for (tick, sound) in [(0, SfxEvent::OrunTap), (4, SfxEvent::OrunHollow), (9, SfxEvent::OrunTap)] {
+                        let hooks = client::orun::nell::rinse::socket();
+                        // Five on the hook, then the missing spoon eight metres north.
+                        for (tick, sound, source) in [
+                            (0, SfxEvent::OrunTap, hooks),
+                            (4, SfxEvent::OrunHollow, hooks),
+                            (9, SfxEvent::OrunTap, hooks),
+                            (24, SfxEvent::OrunHollow, pump::trough()),
+                        ] {
                             if old.is_none_or(|last| last < tick) && (tick..tick + 4).contains(&age) {
                                 global_state.audio.emit_sfx(sfx_triggers.0.get_key_value(&sound),
-                                    client::orun::nell::rinse::socket(), Some(0.72), SfxTag::Interaction);
+                                    source, Some(0.72), SfxTag::Interaction);
                             }
                         }
                     } else { self.spoon_age = None; }
@@ -1911,8 +1951,9 @@ impl PlayState for SessionState {
                     let bowl = client.at_pump();
                     let warm = bowl && pulse.warm();
                     let beat = pulse.beat();
-                    let next = self.orun_sound.is_none_or(|(last, _)| beat > last);
-                    let lifted = warm && self.orun_sound.is_some_and(|(_, old)| !old);
+                    let next = self.orun_sound.is_none_or(|(last, ..)| beat > last);
+                    let lifted = warm && self.orun_sound.is_some_and(|(_, old, _)| !old);
+                    let ferry = ferry_reply(self.orun_sound.map(|(_, _, notes)| notes), &pulse);
                     use common_net::msg::orun::voyage::{Port, Station};
                     let chart = client.expedition_chart();
                     let west = client.west_post();
@@ -1937,6 +1978,10 @@ impl PlayState for SessionState {
                                 (feet - Vec3::unit_z(), SfxEvent::OrunTap, 0.62)
                             }
                         })
+                    } else if bowl && ferry != FerryCue::Idle {
+                        (ferry == FerryCue::Ring).then_some((
+                            Port::Orun.berth() + Vec3::unit_z(), SfxEvent::FerryBell, 0.94,
+                        ))
                     } else if self.hud.hammer.listening() {
                         // A background knock must not add a beat to a deliberate reading.
                         self.post_sound = crate::scene::post_impact(pulse);
@@ -1990,8 +2035,8 @@ impl PlayState for SessionState {
                             pos, Some(volume), SfxTag::Interaction,
                         );
                     }
-                    let last = self.orun_sound.map_or(beat, |(last, _)| last.max(beat));
-                    self.orun_sound = Some((last, pulse.warm()));
+                    let last = self.orun_sound.map_or(beat, |(last, ..)| last.max(beat));
+                    self.orun_sound = Some((last, pulse.warm(), pulse.notes));
                 } else {
                     self.orun_sound = None;
                     self.post_sound = None;

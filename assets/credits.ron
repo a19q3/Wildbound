@@ -59,7 +59,7 @@
         (
             authors: ["Wildbound contributors"],
             files: [
-                "ambient/orun_tap.ogg", "ambient/orun_hollow.ogg",
+                "ambient/orun_tap.ogg", "ambient/orun_hollow.ogg", "ambient/ferry_bell.ogg",
                 "ambient/dew_call.ogg", "ambient/dew_huff.ogg",
             ],
         ),
