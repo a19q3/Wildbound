@@ -936,7 +936,8 @@ impl Scene {
                 .flatten(),
         );
         let mut rides = dewgullet::Rides::default();
-        if let Some(f) = scene_data.client.dewgullet().and_then(|d| d.family) {
+        let family = scene_data.client.dewgullet().and_then(|d| d.family);
+        if let Some(f) = family {
             use common_net::sync::WorldSyncExt;
             if client.expedition_chart().port == common_net::msg::orun::voyage::Port::Orun {
                 rides = dewgullet::Rides::gather(f.shoal, |keeper| {
@@ -952,6 +953,11 @@ impl Scene {
                     Some((p.pos, p.ori.to_horizontal().look_vec(),body.height()*size))
                 });
             }
+        }
+        self.wash_bowl.respond(family.map(|f| f.shoal).unwrap_or_default(), &mut rides,
+            client.orun_pulse().filter(|_| scene_data.flashing_lights_enabled
+                && client.expedition_chart().port == common_net::msg::orun::voyage::Port::Orun));
+        if let Some(f) = family {
             lights.extend(dewgullet::family_lights(f, rides)
                 .chain(dewgullet::Guides::lights(f.survey, f.night))
                 .filter(|l| l.get_pos().distance_squared(viewpoint_pos) < max_light_dist));
@@ -1269,7 +1275,7 @@ impl Scene {
         });
         self.drummer.update(renderer, bank, basket);
         self.channel_figures.update(renderer, bank.map(|p|p.joint), scene_data.state.get_time() as f32);
-        self.family.update(renderer, scene_data.client.dewgullet().and_then(|d| d.family),
+        self.family.update(renderer, family,
             scene_data.state.get_time() as f32, rides, Some((entity_pos, viewpoint_ori * Vec3::unit_y())), scene_data.client.bench(), |p| {
                 p.distance(self.camera.get_focus_pos()) <= 125.
                     && scene_data.state.get_block((p - Vec3::unit_z() * 0.2)

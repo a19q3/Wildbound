@@ -131,6 +131,9 @@ fn photograph_bowl() {
         ("07-bowl-return", Pulse { ms: rise - 1, ..states[4] }),
         ("08-bowl-crest", Pulse { ms: rise + 510, ..states[4] }),
         ("09-bowl-mark", states[5]),
+        ("10-bowl-land", Pulse { ms: states[5].since + 950, ..states[5] }),
+        ("11-bowl-push", Pulse { ms: states[5].since + 1490, ..states[5] }),
+        ("12-bowl-home", Pulse { ms: states[5].since + 2800, ..states[5] }),
     ].map(|(name, p)| (name, 0, false, eye, look, Some(p)));
     capture(dir, focus.xy().as_::<i32>().wpos_to_cpos(), focus, &views);
 }
@@ -925,7 +928,9 @@ fn study(
     let mut tempertoe = crate::scene::dewgullet::Tempertoe::default();
     for (i, &(name, mask, diverted, eye, look, pulse)) in views.iter().enumerate() {
         coast.update(r, distant.get(i).copied(),true);
-        bowl.update(r, pulse.filter(|_| name.contains("-bowl-")), true);
+        let reading = pulse.filter(|_| name.contains("-bowl-"));
+        let rider = reading.map(|p| bowl.study(r, p));
+        bowl.update(r, reading, true);
         let frame = animals.get(i);
         let basin = tanks.get(i);
         let (key, focus) = frame
@@ -961,6 +966,10 @@ fn study(
         });
         let mut colony=crate::scene::dewgullet::Colony::default();
         let mut shadows=usize::from(animal.is_some());
+        if let Some((_, pos)) = &rider {
+            r.update_consts(&mut data.shadows, &[Shadow::new(*pos, 0.7)]);
+            shadows = 1;
+        }
         let mut lights = 0;
         let relatives = frame.and_then(|f| f.animal.family);
         // A contact sheet reuses the same timestamp for unrelated poses.
@@ -1303,7 +1312,7 @@ fn study(
                 if let Some(animal) = animal.as_ref().or(portrait) {
                     animal.draw(&mut pass.draw_figures());
                 }
-                for member in colony.visible().chain(family.visible()).chain(builder.visible()).chain(channel.visible()).chain(drummer.visible()).chain(bowl.visible()).chain(pollinator.visible()).chain(guides.visible()).chain(fish.visible()).chain(shell.visible()).chain(salt.visible()).chain(tempertoe.visible()).chain(coast.visible()) {
+                for member in colony.visible().chain(family.visible()).chain(builder.visible()).chain(channel.visible()).chain(drummer.visible()).chain(bowl.visible()).chain(rider.iter().map(|(c, _)| c)).chain(pollinator.visible()).chain(guides.visible()).chain(fish.visible()).chain(shell.visible()).chain(salt.visible()).chain(tempertoe.visible()).chain(coast.visible()) {
                     member.draw(&mut pass.draw_figures());
                 }
                 pass.draw_skybox(&sky);

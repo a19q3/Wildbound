@@ -34,11 +34,18 @@ def paint(x, y, z):
                 dye = "copper"
             yield 0, dye
 
+    # Shallow runners and a landing shelf on the north edge. The
+    # carriage moves independently of the housing and valve.
+    if -.30 < x < .47 and .44 < y < .988 and .02 < z < .21:
+        dye = "cedar" if x < -.21 or x > .38 or z < .12 else "wood"
+        yield 0, "bronze" if y > .90 or (.126 < z < .155) else dye
+    if .16 < abs(x-.10) < .23 and -.46 < y < .29 and .104 < z < .144:
+        yield 0, "bronze"
     # Thick flared porcelain. The inside keeps one turquoise tide line
     # after the bowl empties. The loose ring sits above either water plane.
     r = hypot(x-.10, y)
     if r < .25 and .096 < z < .20:
-        yield 0, "bronze" if z < .14 else "brass"
+        yield 11, "bronze" if z < .14 else "brass"
     if .173 < z < .52 and r < .445:
         if z < .22 or r > .35:
             if z > .45:
@@ -51,7 +58,7 @@ def paint(x, y, z):
                 dye = "blue" if cos(12*atan2(y, x-.10)) < .4 else "jade"
             else:
                 dye = "porcelain"
-            yield 0, dye
+            yield 11, dye
     # A brass ferry arrow appears under the returned water when drained.
     if .199 < z < .244 and -.189 < y < .18:
         if abs(x+.021) < .024 or (-.189 < y < -.077 and abs(x+.021) < y+.194):
@@ -107,7 +114,7 @@ def paint(x, y, z):
 
 if __name__ == "__main__":
     path = Path(__file__).resolve().parents[2]/"assets/voxygen/voxel/orun/wash_bowl.vox"
-    data = encode(48, paint, DYES, 11)
+    data = encode(48, paint, DYES, 12)
     if "--check" in sys.argv:
         if data != path.read_bytes():
             sys.exit("Rebake the wash bowl")

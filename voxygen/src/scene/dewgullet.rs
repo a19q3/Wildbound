@@ -205,6 +205,10 @@ impl Carrier {
     }
 
     fn pose(&mut self, renderer: &mut Renderer, d: Pose, time: f32, ear_cue: bool) {
+        self.animate(renderer, d, time, ear_cue, 0.);
+    }
+
+    fn animate(&mut self, renderer: &mut Renderer, d: Pose, time: f32, ear_cue: bool, lean: f32) {
         let walking = matches!(d.action, Haul | Return) && !d.sleeping && d.moving;
         if let Some((pos, then)) = self.last
             && time >= then
@@ -249,7 +253,7 @@ impl Carrier {
         } else if angry {
             0.05
         } else {
-            0.024 * breathing
+            0.024 * breathing - 0.31 * lean
         };
         let head = torso
             * pivot(
@@ -275,7 +279,7 @@ impl Carrier {
             } else if ear_cue {
                 0.67
             } else {
-                0.09 * breathing + 0.12 * swing * side
+                0.09 * breathing + 0.12 * swing * side + 0.62 * lean
             };
             bones[3 + i] = head
                 * pivot(
@@ -688,17 +692,7 @@ impl FamilyFigures {
             if let Some(run) = f.shoal.wheel.run.filter(|run| run.owned() && usize::from(run.call.slot) == i) {
                 return Some((Look::resolve(0), spray::runner(run, wild::SIZE[r.origin as usize])));
             }
-            let (pos,yaw) = rides.pose(i,r);
-            let action = match r.trip {
-                0 if r.settling == 0 => Home,
-                t if t > wild::POUR => Return,
-                t if t >= wild::OUT && r.full => Pour,
-                _ => Haul,
-            };
-            Some((Look::resolve(0),Pose {
-                pos, yaw, action, pouch:if r.full {2} else {0}, sleeping:false,
-                size:wild::SIZE[r.origin as usize], moving:matches!(action,Haul|Return), peek:false, tuck:0.,
-            }))
+            Some((Look::resolve(0), rides.runner(i, r)))
         });
         for (i, entry) in [Some((Look::resolve(1), adult)), young].into_iter().chain(runners).enumerate() {
             let Some((look, pose)) = entry else { continue };
@@ -713,7 +707,8 @@ impl FamilyFigures {
                 };
                 *slot = Some((look, Carrier::painted(renderer, definition, paint)));
             }
-            slot.as_mut().unwrap().1.pose(renderer, pose, time + 1.27, false);
+            let lean = i.checked_sub(2).map_or(0., |slot| rides.lean(slot));
+            slot.as_mut().unwrap().1.animate(renderer, pose, time + 1.27, false, lean);
             self.mask |= 1 << i;
         }
     }
