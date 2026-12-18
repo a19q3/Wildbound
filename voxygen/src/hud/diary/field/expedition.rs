@@ -1,6 +1,6 @@
 //! The brass rail, inlet and diary all read the same campaign chart.
 use super::*;
-use common_net::msg::orun::voyage::{Branch, Chart, Intake, Port, Shore, Station, TRAIL_MS, Walk, Yield};
+use common_net::msg::orun::voyage::{Branch, Chart, Intake, Port, SaltUse, Shore, Station, TRAIL_MS, Walk, Yield};
 
 pub(super) struct Log<'a> {
     pub chart: &'a Chart,
@@ -49,6 +49,7 @@ impl Log<'_> {
             _ => "orun-log-dry",
         };
         let shore = chart.shore(self.now);
+        let jaw = chart.jaw(self.now);
         let next = if !away {
             "orun-log-home"
         } else if chart.sample.is_some() || !open {
@@ -131,6 +132,11 @@ impl Log<'_> {
             let (x, y) = on_sheet(station.pos());
             rect(x - 12., y - 12., 24., 24., PAPER);
             rect(x - 8., y - 8., 16., 16., colour);
+        }
+        if jaw.is_some() {
+            let (x, y) = on_sheet(Station::Salt.pos());
+            rect(x - 12., y - 10., 24., 14., INK);
+            rect(x - 9., y - 7., 18., 8., if chart.salt.is_some_and(|m| m.encounter == contact) { JADE } else { PAPER });
         }
         let plum = Color::Rgba(0.33, 0.14, 0.44, 1.);
         if let Some(phase) = shore {
@@ -220,6 +226,9 @@ impl Log<'_> {
             line(779., 351., 340., 16, plum, &lang.get_msg_ctx("orun-log-line", &dimensions));
             line(779., 377., 340., 15, INK, &record);
         }
+        if jaw.is_some() {
+            line(663., 135., 171., 16, INK, &lang.get_msg("orun-salt-log"));
+        }
         line(510., 429., 608., 19, INK, &lang.get_msg(next));
         line(510., 521., 610., 18, RUST, &lang.get_msg("orun-log-screen"));
         if let Some(s) = &self.source {
@@ -227,6 +236,21 @@ impl Log<'_> {
             line(510., 583., 610., 17, INK, &lang.get_msg("orun-log-effect"));
         } else {
             line(510., 558., 610., 19, INK, &lang.get_msg("orun-log-missing"));
+        }
+        if let Some(mark) = chart.salt {
+            let name = if mark.choice == SaltUse::Rinse { "orun-salt-log-rinse" } else { "orun-salt-log-study" };
+            let stamp = format!("061   /   P{} · {}s    /    {}    /    #{:08x}", mark.encounter,
+                mark.active_ms / 1000, lang.get_msg(name), mark.keeper.as_fields().0);
+            line(510., 764., 610., 17, RUST, &stamp);
+            let active = chart.passage.as_ref().is_some_and(|p| p.id == mark.voyage);
+            let effect = if chart.lesson.is_some() { "orun-salt-log-home" }
+                else if mark.choice == SaltUse::Rinse { "orun-salt-rinsed" }
+                else if !active { "orun-salt-log-missed" }
+                else if chart.sample.is_some() { "orun-salt-ready" }
+                else { "orun-salt-cut" };
+            line(510., 790., 610., 16, INK, &lang.get_msg(effect));
+        } else if jaw.is_some() {
+            line(510., 775., 610., 17, INK, &lang.get_msg("orun-salt-discover"));
         }
         line(510., 658., 610., 18, RUST, &lang.get_msg("orun-log-last"));
         if let Some(s) = survey {

@@ -3,7 +3,7 @@
 use super::{Ledger, Result, Snapshot, Uuid, dew::Carrier, home, record_edit, snapshot, works};
 use common_net::msg::orun::voyage::{
     self, Action, Branch, Chart, Kit, Passage, Port, Request, Screen, Seat, Site, Sounding,
-    Ink, Reading, Shore, TreadPlan, Yield,
+    Ink, Reading, SaltMark, SaltUse, Shore, TreadPlan, Yield,
 };
 use postgres::Transaction;
 use std::time::Instant;
@@ -108,6 +108,48 @@ fn shore(tx: &mut Transaction<'_>, id: &str, chart: &Chart) -> Result<Option<Ink
     Ok(Some(Ink { voyage: trip.id, encounter: trip.encounter, west, start_ms, reading }))
 }
 
+// An older lesson survives later rinses. Rebuild both marks from the log,
+// including the observer's seat and the voyage that landed the cutting.
+fn salt_marks(tx: &mut Transaction<'_>, id: &str) -> Result<(Option<SaltMark>, Option<SaltMark>)> {
+    let mut latest = None;
+    let mut lesson = None;
+    for row in tx.query(
+        "SELECT i.encounter,i.voyage,i.revision,i.active_ms,e.actor,e.resource,
+                p.manifest,p.active_ms,r.sample_case IS NOT NULL
+         FROM orun_salt i JOIN orun_edits e USING(campaign,revision)
+         JOIN orun_passages p ON p.campaign=i.campaign AND p.voyage=i.voyage AND p.origin='orun'
+         LEFT JOIN orun_passages r ON r.campaign=i.campaign AND r.voyage=i.voyage AND r.origin='pelagos'
+         WHERE i.campaign=$1 AND (i.encounter=(SELECT max(encounter) FROM orun_salt WHERE campaign=$1)
+            OR (e.resource='orun.voyage.study' AND r.sample_case IS NOT NULL))
+         ORDER BY i.encounter DESC",
+        &[&id],
+    )? {
+        let mark = SaltMark {
+            encounter: row.get(0),
+            voyage: row.get::<_, &str>(1).parse()?,
+            revision: row.get(2),
+            active_ms: row.get(3),
+            keeper: row.get::<_, &str>(4).parse()?,
+            choice: match row.get::<_, &str>(5) {
+                "orun.voyage.study" => SaltUse::Study,
+                "orun.voyage.rinse" => SaltUse::Rinse,
+                _ => return Err("invalid salt observation".into()),
+            },
+        };
+        let t: Passage = serde_json::from_str(row.get(6))?;
+        if t.id != mark.voyage || t.encounter != mark.encounter
+            || t.seat(mark.keeper).is_none_or(|s| s.cargo.is_none())
+            || !(row.get::<_, i64>(7)..t.closes()).contains(&mark.active_ms) {
+            return Err("salt observation outside the manifest".into());
+        }
+        latest.get_or_insert(mark);
+        if mark.choice == SaltUse::Study && row.get::<_, bool>(8) {
+            lesson = Some(mark);
+        }
+    }
+    Ok((latest, lesson))
+}
+
 pub(super) fn restore(
     tx: &mut Transaction<'_>,
     id: &str,
@@ -172,6 +214,7 @@ pub(super) fn restore(
         || chart.filter != screen.is_some()
         || chart.sounding != sounding
         || chart.ink != shore(tx, id, &chart)?
+        || (chart.salt, chart.lesson) != salt_marks(tx, id)?
         || chart.plan.is_some() && chart.plan != plan(tx, id)?
     {
         return Err("voyage journal mismatch".into());
@@ -220,10 +263,7 @@ pub(super) fn restore(
         },
         Port::Pelagos => {
             let legacy = trip.packages == [package, voyage::ORIGINAL];
-            if (!legacy
-                && trip.packages != [package, voyage::TREAD]
-                && trip.packages != [package, voyage::ARCHES]
-                && trip.packages != [package, voyage::package()])
+            if trip.packages[0] != package || !voyage::supported(trip.packages[1])
                 || trip.flooded != (!legacy && chart.high_tide(trip.encounter))
                 || (loaded && (!trip.flooded || trip.deck != chart.plan))
                 || !trip.ready()
@@ -622,6 +662,24 @@ impl Ledger {
                 chart.latch_until = Some(now + if long { 2 * voyage::FLOW } else { voyage::FLOW });
                 if action == Action::EastLatch { "east" } else { "latch" }
             },
+            Action::Scrape(choice) if chart.can_scrape(now, choice) => {
+                let t = chart.passage.as_ref().unwrap();
+                chart.salt = Some(SaltMark {
+                    voyage: t.id,
+                    encounter: t.encounter,
+                    keeper: actor,
+                    active_ms: now,
+                    revision: s.revision.checked_add(1).ok_or("room revision overflow")?,
+                    choice,
+                });
+                match choice {
+                    SaltUse::Study => "study",
+                    SaltUse::Rinse => {
+                        chart.latch_until = chart.latch_until.map(|end| (end + voyage::RINSE_MS).min(t.closes()));
+                        "rinse"
+                    },
+                }
+            },
             Action::SetIntake(branch) if chart.can_set(now) => {
                 let t = chart.passage.as_ref().unwrap();
                 if branch == Branch::Draw
@@ -685,6 +743,10 @@ impl Ledger {
                         &[id, &reading.encounter, &serde_json::to_string(reading)?],
                     )?;
                 }
+                if chart.sample.is_some() && let Some(mark) = chart.salt
+                    && mark.voyage == t.id && mark.choice == SaltUse::Study {
+                    chart.lesson = Some(mark);
+                }
                 chart.filter |= chart.sample.is_some();
                 dew.reed_filter = chart.filter;
                 if t.pet().is_some() {
@@ -727,6 +789,13 @@ impl Ledger {
                     &[id, &voyage, &revision, &now],
                 )?;
             }
+        }
+        if let Action::Scrape(_) = action {
+            let mark = chart.salt.unwrap();
+            tx.execute(
+                "INSERT INTO orun_salt(campaign,encounter,voyage,revision,active_ms) VALUES($1,$2,$3,$4,$5)",
+                &[id, &mark.encounter, &mark.voyage.to_string(), &revision, &now],
+            )?;
         }
         if let Action::SetIntake(_) = action {
             let reading = chart.sounding.unwrap();
@@ -779,7 +848,7 @@ impl Ledger {
         if matches!(
             action,
             Action::Depart | Action::Return | Action::FitDeck(_) | Action::SetIntake(_)
-                | Action::FollowInk | Action::ReadInk | Action::EastLatch
+                | Action::FollowInk | Action::ReadInk | Action::EastLatch | Action::Scrape(_)
         ) && std::mem::take(&mut self.interrupt_settlement)
         {
             return Err("test interrupted voyage before commit".into());

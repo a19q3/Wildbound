@@ -134,6 +134,7 @@ pub struct Scene {
     pollinator: dewgullet::Pollinator,
     copperfin: dewgullet::Copperfin,
     shellscript: dewgullet::Shellscript,
+    saltspoon: dewgullet::Saltspoon,
     guides: dewgullet::Guides,
     channel_figures: dewgullet::ChannelFigures,
     tether_mgr: TetherMgr,
@@ -391,6 +392,7 @@ impl Scene {
             pollinator: Default::default(),
             copperfin: Default::default(),
             shellscript: Default::default(),
+            saltspoon: Default::default(),
             guides: Default::default(),
             channel_figures: Default::default(),
             tether_mgr: TetherMgr::new(renderer),
@@ -1192,6 +1194,15 @@ impl Scene {
             })
         });
         self.shellscript.update(renderer, shore, scene_data.state.get_time() as f32);
+        let chart = scene_data.client.expedition_chart();
+        let nearby = |p: Vec3<f32>| p.distance(self.camera.get_focus_pos()) <= 64.
+            && scene_data.state.get_block(p.as_::<i32>() - Vec3::unit_z()).is_some();
+        let jaw = scene_data.client.orun_pulse().and_then(|pulse| chart.jaw(pulse.ms))
+            .filter(|_| nearby(dewgullet::Saltspoon::perch()));
+        let inlet = scene_data.client.dewgullet().filter(|d| chart.filter
+            && chart.port == common_net::msg::orun::voyage::Port::Orun && d.cistern.is_some()
+            && nearby(common_net::msg::orun::dew::tap())).map(|d| d.crust);
+        self.saltspoon.update(renderer, jaw, inlet, scene_data.state.get_time() as f32);
         let spring = scene_data.client.dewgullet().and_then(|d| d.family).filter(|_| {
             let p = common_net::msg::orun::spring::bank();
             p.distance(self.camera.get_focus_pos()) <= 72.
@@ -1694,7 +1705,7 @@ impl Scene {
                     if self.dew_visible && let Some(dew) = &self.dew {
                         dew.shadow(&mut shadow_pass.draw_figure_shadows());
                     }
-                    for animal in self.colony.visible().chain(self.family.visible()).chain(self.builder.visible()).chain(self.channel_figures.visible()).chain(self.pollinator.visible()).chain(self.guides.visible()).chain(self.copperfin.visible()).chain(self.shellscript.visible()) {
+                    for animal in self.colony.visible().chain(self.family.visible()).chain(self.builder.visible()).chain(self.channel_figures.visible()).chain(self.pollinator.visible()).chain(self.guides.visible()).chain(self.copperfin.visible()).chain(self.shellscript.visible()).chain(self.saltspoon.visible()) {
                         animal.shadow(&mut shadow_pass.draw_figure_shadows());
                     }
                     // Render figure directed shadows.
@@ -1750,7 +1761,7 @@ impl Scene {
             if self.dew_visible && let Some(dew) = &self.dew {
                 dew.draw(&mut first_pass.draw_figures());
             }
-            for animal in self.colony.visible().chain(self.family.visible()).chain(self.builder.visible()).chain(self.channel_figures.visible()).chain(self.pollinator.visible()).chain(self.guides.visible()).chain(self.copperfin.visible()).chain(self.shellscript.visible()) {
+            for animal in self.colony.visible().chain(self.family.visible()).chain(self.builder.visible()).chain(self.channel_figures.visible()).chain(self.pollinator.visible()).chain(self.guides.visible()).chain(self.copperfin.visible()).chain(self.shellscript.visible()).chain(self.saltspoon.visible()) {
                 animal.draw(&mut first_pass.draw_figures());
             }
             self.figure_mgr.render(

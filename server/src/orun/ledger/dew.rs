@@ -61,6 +61,8 @@ pub(in crate::orun) struct Carrier {
     #[serde(default)]
     pub(super) reed_filter: bool,
     #[serde(default)]
+    crust: bool,
+    #[serde(default)]
     sun: Option<away::Sun>,
     #[serde(default)]
     away_fraction: u16,
@@ -100,6 +102,7 @@ impl Default for Carrier {
             pump: Default::default(),
             passage: None,
             reed_filter: false,
+            crust: false,
             sun: None,
             away_fraction: 0,
             clock: Default::default(),
@@ -279,6 +282,7 @@ impl Carrier {
             sequence: self.sequence,
             dry_in: (self.wet / self.dry_rate(self.night)).ceil() as u16,
             cistern: self.cistern,
+            crust: self.crust,
             family: self.family(s),
             route_blocked: self.clock.blocked,
             service: self.service(&s),
@@ -334,6 +338,7 @@ impl Carrier {
 
     fn night_water(&mut self, s: &mut Snapshot) -> Option<&'static str> {
         use common_net::msg::orun::dew::{Irrigation, night_water};
+        self.crust |= common_net::msg::orun::dew::catches_reeds(s, self.cistern, self.reed_filter);
         let source = night_water(s, &mut self.cistern, self.owner.is_some(), self.reed_filter)?;
         self.wet = MOISTURE;
         Some(match source {
@@ -696,6 +701,9 @@ impl Ledger {
             } else if let Some(common_net::msg::orun::nursery::Care::Wing(task)) = request.care {
                 next.visit(&self.id, actor, request, &mut state, task)
             } else if let Some(care) = request.care {
+                if care == common_net::msg::orun::nursery::Care::Skim
+                    && (self.chart.lesson.is_none() || self.chart.port != common_net::msg::orun::voyage::Port::Orun)
+                { return Ok(None); }
                 next.care(actor, request, &mut state, care)
             } else {
                 next.talk(actor, request, state)

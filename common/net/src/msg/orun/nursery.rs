@@ -34,9 +34,14 @@ pub enum Care {
     Release { stored: u8, watered: i16 },
     Trail(super::mist::Task),
     FirstLight(super::firstlight::Order),
+    Skim,
 }
 
 impl Care {
+    pub fn can_skim(cistern: Option<u8>, crust: bool, night: bool, s: &orun::Snapshot) -> bool {
+        !night && crust && cistern == Some(0) && s.tank.is_none() && s.diverted && s.crop_flow >= 2
+    }
+
     /// Pin both ends of a manual transfer. An automatic pour or a new
     /// reservation invalidates the preview before it can empty the tank.
     pub fn release(stored: Option<u8>, night: bool, s: &orun::Snapshot) -> Option<Self> {
@@ -50,6 +55,7 @@ impl Care {
     pub fn species(self) -> &'static str {
         match self {
             Self::Flower(_) | Self::Wing(_) => "003",
+            Self::Skim => "061",
             Self::Terrace(job) => job.species(),
             Self::Survey(find) => find.species(),
             _ => "001",
@@ -65,7 +71,7 @@ impl Care {
             Self::Survey(find) => find.point(),
             Self::Trail(t) => t.site().feet(),
             Self::Shade | Self::Lash | Self::Bond => garden(),
-            Self::Repair(_) | Self::Ration(_) | Self::Release { .. } => super::dew::tap(),
+            Self::Repair(_) | Self::Ration(_) | Self::Release { .. } | Self::Skim => super::dew::tap(),
             _ => bench(),
         }
     }
@@ -104,6 +110,7 @@ impl Care {
             Self::Repair(_) => Decision::RepairQueued,
             Self::Ration(_) => Decision::RationUsed,
             Self::Release { .. } => Decision::Watered,
+            Self::Skim => Decision::Tended,
         }
     }
 
@@ -126,6 +133,7 @@ impl Care {
             Self::Repair(_) => "dispatch",
             Self::Ration(_) => "ration",
             Self::Release { .. } => "tap",
+            Self::Skim => "skim",
         }
     }
 }

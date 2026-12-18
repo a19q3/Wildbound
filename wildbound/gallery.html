@@ -96,6 +96,8 @@ const views=voyage?[
   ['Return',null,'02-ferry','','Blue ferry light','The blue light marks the return dock. If the direct crossing closes, wait 30 seconds for the ferry. Your outbound soil fare covers the return.'],
   ['Open gate','03-dry','04-flow','Dry channel','Gate open','Latch the gate at the orange light for 45 seconds of flow. Walk 24 m east to the nursery bed. You can reopen the gate if time runs out.'],
   ['Rescue','04-flow','05-rescue','Nursery awaiting water','Reeds return','Release water at the yellow light and collect a sample. Both posts turn green and reeds grow along the bank. The screen lets the fixed Orun cistern collect a second unit of spring water.'],
+  ['Saltspoon','17-salt','18-sieve','Salt on the jaw','Filtering','Seven metres east of the sluice, look for the white crust on the broad jaw. While water flows, use Interact to give the nursery up to 30 more seconds.'],
+  ['The salt study','18-sieve','19-clean','Before scraping','Clean jaw','Use Sneak + Interact to study the filter instead. Take a cutting back on this boat. After a night catch, scrape the empty cistern inlet by day with Spring Cut diverted.'],
   ['High water','06-tide','07-crossing','Flooded edge','Temporary deck','Fit a three-metre tread from the western blue post. The extra pier takes two soil. Clear the deck and lift it before contact closes to reclaim the kit.'],
   ['South loop',null,'08-loop','','Free detour','Follow the blue posts around the inlet. The dry route between the sluice and nursery is 42 m at high water or 24 m across a temporary tread.'],
   ['Twin arches','09-ebb','10-fish','Old intake','Fish run','On a later ebb, take the south loop after opening the sluice. The coral gate buys 45 more seconds. Bring a cutting back to double the next high tide window.'],
@@ -145,6 +147,9 @@ const views=voyage?[
   ['Waterline','04-wash','05-drained','Flooded trail','After diversion','Dig one row north of the passage to expose the shallow trough. Adjust D to drain it with the old trail. Rising water stays below the passage.'],
   ['Backfill','02-passage','06-backfill','Passage clear','Stone restored','Leave the lower tunnel. Sneak, aim at a solid face beside the opening and interact to replace the stone. The server refuses while anyone remains below.']
 ]
+if(voyage && document.documentElement.dataset.inlet==='yes'){
+  views.splice(5,0,['Cold inlet','20-crust','21-clear','Night catch','After scraping','On Orun, an empty inlet retains salt from the night catch. With the spring still diverted, the host scrapes the crust to store one fresh measure. These views use a reopened room.'])
+}
 const $=id=>document.getElementById(id)
 const buttons=views.map(([title],i)=>{
   const b=document.createElement('button')

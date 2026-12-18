@@ -166,6 +166,7 @@ fn photograph_dewgullet() {
                 sequence: 0,
                 dry_in: 0,
                 cistern: None,
+                crust: false,
                 family: None,
                 route_blocked: false,
                 service: None,
@@ -627,6 +628,34 @@ fn photograph_wash() {
 }
 
 #[test]
+#[ignore = "requires X11, Vulkan and the hosted Saltspoon return"]
+fn photograph_inlet() {
+    let output = std::env::var_os("ORUN_VOYAGE_DIR").unwrap();
+    let dir = Path::new(&output);
+    let states: [(common::orun::Snapshot, Dew); 2] =
+        ron::from_str(&fs::read_to_string(dir.join("inlet.ron")).unwrap()).unwrap();
+    assert!(states[0].1.crust && !states[1].1.crust);
+    assert_eq!(states.map(|(_, d)| d.cistern), [Some(0), Some(1)]);
+    let focus = common_net::msg::orun::dew::tap().floor();
+    let frames = states.map(|(s, animal)| StudyFrame {
+        animal,
+        edits: vec![],
+        focus,
+        ground: Overlay {
+            jug: s.jug, diverted: s.diverted, felled: s.felled, planked: s.planked, ..Default::default()
+        },
+        hour: 9.75 * 3600.,
+    });
+    let eye = Vec3::new(-1.78, -2.55, 2.82);
+    let inlet = Vec3::new(0.68, -0.08, 0.);
+    let views = ["20-crust", "21-clear"].map(|name| (name, 0, true, eye, inlet, None));
+    study(dir, world::orun_cistern::key(), focus, &views, Subjects {
+        animals: &frames,
+        ..Default::default()
+    });
+}
+
+#[test]
 #[ignore = "requires an X11 Vulkan display and ORUN_VOYAGE_DIR"]
 fn photograph_voyage() {
     use common_net::msg::orun::voyage::CENTRE;
@@ -649,6 +678,9 @@ fn photograph_voyage() {
         ("10-fish", 5, true, arch, mouths, None),
         ("11-draw", 6, true, arch, mouths, None),
         ("12-mouth", 5, true, Vec3::new(6.44, -3.27, 0.79), Vec3::new(4.8, -4.44, -0.18), None),
+        ("17-salt", 11, false, Vec3::new(-1.35, 9.68, 1.14), Vec3::new(-0.5, 11.58, 0.5), None),
+        ("18-sieve", 12, true, Vec3::new(-1.35, 9.68, 1.14), Vec3::new(-0.5, 11.58, 0.5), None),
+        ("19-clean", 13, true, Vec3::new(-1.35, 9.68, 1.14), Vec3::new(-0.5, 11.58, 0.5), None),
         ("14-shell", 8, false, Vec3::new(3.85, 8.73, 1.03), Vec3::new(5.5, 7.5, 0.45), None),
         ("15-ink", 9, false, Vec3::new(6.65, 5.18, 1.36), Vec3::new(7.5, 7.5, -0.45), None),
         ("16-reading", 10, true, Vec3::new(6.25, 3.48, 2.61), Vec3::new(8.0, 7.5, 0.18), None),
@@ -698,6 +730,7 @@ fn study(
     let mut guides = crate::scene::dewgullet::Guides::default();
     let mut fish = crate::scene::dewgullet::Copperfin::default();
     let mut shell = crate::scene::dewgullet::Shellscript::default();
+    let mut salt = crate::scene::dewgullet::Saltspoon::default();
     for (i, &(name, mask, diverted, eye, look, pulse)) in views.iter().enumerate() {
         let frame = animals.get(i);
         let basin = tanks.get(i);
@@ -809,6 +842,20 @@ fn study(
             _ => None,
         };
         shell.update(r, shore, pose_time);
+        use common_net::msg::orun::voyage::{Jaw, SaltUse};
+        let jaw = match (world::pelagos::contains(key), mask) {
+            (true, 11) => Some(Jaw::Caked),
+            (true, 12) => Some(Jaw::Filtering),
+            (true, 13) => Some(Jaw::Clean(SaltUse::Study)),
+            _ => None,
+        };
+        let inlet = frame.filter(|f| matches!(name, "20-crust" | "21-clear")
+            && f.animal.cistern.is_some()).map(|f| f.animal.crust);
+        salt.update(r, jaw, inlet, pose_time);
+        if jaw.is_some() {
+            shadows = 1;
+            r.update_consts(&mut data.shadows, &[Shadow::new(crate::scene::dewgullet::Saltspoon::perch(), 0.93)]);
+        }
         if let Some((s, night)) = reading {
             use crate::scene::dewgullet::Guides;
             let marks = Guides::shadows(s, night)
@@ -1018,7 +1065,7 @@ fn study(
                 if let Some(animal) = animal.as_ref().or(portrait) {
                     animal.draw(&mut pass.draw_figures());
                 }
-                for member in colony.visible().chain(family.visible()).chain(builder.visible()).chain(channel.visible()).chain(pollinator.visible()).chain(guides.visible()).chain(fish.visible()).chain(shell.visible()) {
+                for member in colony.visible().chain(family.visible()).chain(builder.visible()).chain(channel.visible()).chain(pollinator.visible()).chain(guides.visible()).chain(fish.visible()).chain(shell.visible()).chain(salt.visible()) {
                     member.draw(&mut pass.draw_figures());
                 }
                 pass.draw_skybox(&sky);

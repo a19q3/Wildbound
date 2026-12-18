@@ -33,6 +33,9 @@ pub struct Dew {
     /// One kit at the herb beds. None means it is still packed.
     #[serde(default)]
     pub cistern: Option<u8>,
+    /// A physical crust on the reed screen, independent of the crew's knowledge.
+    #[serde(default)]
+    pub crust: bool,
     #[serde(default)]
     pub family: Option<super::nursery::Family>,
     /// No dry, supported path for the current shift. Cargo stays on the animal.
@@ -114,7 +117,7 @@ pub struct Talk {
 impl Talk {
     pub fn at_tap(self) -> bool {
         use super::nursery::Care;
-        self.install.is_some() || matches!(self.care, Some(Care::Repair(_) | Care::Ration(_) | Care::Release { .. }))
+        self.install.is_some() || matches!(self.care, Some(Care::Repair(_) | Care::Ration(_) | Care::Release { .. } | Care::Skim))
     }
 }
 
@@ -142,6 +145,12 @@ pub enum Irrigation {
     Cistern,
 }
 
+pub fn catches_reeds(s: &common::orun::Snapshot, cistern: Option<u8>, reed_filter: bool) -> bool {
+    reed_filter && cistern.is_some_and(|level| level < CAPACITY)
+        && s.jug.watered == 0 && s.jug.carried < common::orun::jug::ROWS
+        && s.diverted && s.crop_flow >= 2
+}
+
 pub fn night_water(
     s: &mut common::orun::Snapshot, cistern: &mut Option<u8>, bonded: bool, reed_filter: bool,
 ) -> Option<Irrigation> {
@@ -150,11 +159,12 @@ pub fn night_water(
         return None;
     }
     let limit = ROWS - s.jug.carried;
+    let caught = catches_reeds(s, *cistern, reed_filter);
     let lower = s.jug.watered == 0 && limit > 0 && s.diverted && s.crop_flow >= 2;
     s.jug.watered += i16::from(lower);
     // The reed screen catches the second measure of the same pulse.
-    if lower && reed_filter && let Some(n) = cistern {
-        *n = (*n + 1).min(CAPACITY);
+    if caught && let Some(n) = cistern {
+        *n += 1;
     }
     if let Some(tank) = s.tank.as_mut()
         && tank.release(&mut s.jug) > 0

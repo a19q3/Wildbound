@@ -3,7 +3,7 @@
 use super::{CharacterState, Client, ClientGeneral, DewAction, Uuid};
 use common::orun::work::{Edit, Tile};
 use common_net::msg::orun::voyage::{
-    self, Action, Branch, Chart, Intake, Kit, Port, Request, Shore, Site, Station, TreadPlan, Walk, Yield,
+    self, Action, Branch, Chart, Intake, Jaw, Kit, Port, Request, SaltUse, Shore, Site, Station, TreadPlan, Walk, Yield,
 };
 use vek::Vec3;
 
@@ -272,6 +272,41 @@ impl VoyageCard {
                     _ => {},
                 }
             }
+            if let Some(jaw) = chart.jaw(now) {
+                if station == Some(Station::Salt) {
+                    match jaw {
+                        Jaw::Caked => {
+                            card.hint = "orun-salt-open";
+                            card.notes = "orun-salt-where";
+                        },
+                        Jaw::Filtering => {
+                            let rinse = chart.can_scrape(now, SaltUse::Rinse);
+                            let learn = chart.can_scrape(now, SaltUse::Study);
+                            let pick = if sneak { SaltUse::Study } else { SaltUse::Rinse };
+                            card.action = chart.can_scrape(now, pick).then_some(Action::Scrape(pick));
+                            card.hint = if rinse { "orun-salt-rinse" } else { "orun-salt-late" };
+                            card.notes = if learn { "orun-salt-study" } else { "orun-salt-known" };
+                        },
+                        Jaw::Clean(choice) => {
+                            card.hint = "orun-salt-done";
+                            card.notes = if choice == SaltUse::Rinse { "orun-salt-rinsed" }
+                                else if chart.salt.is_some_and(|m| trip.is_some_and(|t| m.voyage == t.id)) {
+                                    if rescued { "orun-salt-ready" } else { "orun-salt-cut" }
+                                } else { "orun-salt-past" };
+                        },
+                    }
+                    return Some(card);
+                }
+                if jaw == Jaw::Filtering && station == Some(Station::Latch) {
+                    card.notes = "orun-salt-where";
+                }
+                if jaw == Jaw::Clean(SaltUse::Study)
+                    && chart.salt.is_some_and(|m| trip.is_some_and(|t| m.voyage == t.id))
+                    && matches!(station, Some(Station::Nursery | Station::Ferry))
+                    && chart.site != Site::Installed {
+                    card.notes = if rescued { "orun-salt-ready" } else { "orun-salt-cut" };
+                }
+            }
             (card.hint, card.action) = match station {
                 Some(Station::Intake) if chart.can_set(now) => {
                     let draw = cistern.is_some_and(|n| n < common::orun::tank::CAPACITY);
@@ -480,6 +515,35 @@ impl Client {
 mod tests {
     use super::*;
     use voyage::{Passage, Seat};
+    #[test]
+    fn salt_choice_uses_the_live_contact_and_the_current_manifest() {
+        let who = Uuid::new_v4();
+        let mut c = Chart {
+            port: Port::Pelagos,
+            passage: Some(Passage {
+                id: who, encounter: 1, opens: 0, packages: [[0; 32], voyage::package()],
+                crew: Vec::new(), flooded: false, deck: None,
+            }),
+            ..Default::default()
+        };
+        let card = |c: &Chart, now, sneak| VoyageCard::preview(
+            c, now, who, false, false, Station::Salt.pos(), 0, 0, false, None, sneak, None,
+        ).unwrap();
+        assert_eq!(card(&c, 0, false).hint, "orun-salt-open");
+        c.latch_until = Some(1000);
+        assert_eq!(card(&c, 999, true).action, Some(Action::Scrape(SaltUse::Study)));
+        assert_eq!(card(&c, 999, false).action, Some(Action::Scrape(SaltUse::Rinse)));
+        assert_eq!(card(&c, 1000, false).action, None);
+        c.sample = Some(who);
+        assert_eq!(card(&c, 1, true).action, None);
+        c.sample = None;
+        c.passage.as_mut().unwrap().packages[1] = voyage::INK;
+        assert_eq!(card(&c, 1, true).station, None);
+        assert_eq!(card(&c, 1, true).action, None);
+        c.passage.as_mut().unwrap().flooded = true;
+        assert_eq!(c.shore(2), Some(Shore::West));
+    }
+
     #[test]
     fn chalk_loads_and_recovers_only_the_pinned_kit() {
         let who = Uuid::new_v4();

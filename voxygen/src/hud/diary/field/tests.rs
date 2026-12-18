@@ -83,6 +83,12 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
                         }),
                     });
                 }
+                if mode >= 3 {
+                    chart.salt = Some(voyage::SaltMark {
+                        keeper: chart.sounding.unwrap().keeper, voyage: case, encounter,
+                        active_ms: 3800, revision: 42, choice: voyage::SaltUse::Study,
+                    });
+                }
                 if mode == 4 {
                     chart.site = Site::Installed;
                     assert_eq!(chart.walk(), Walk::Bridged);

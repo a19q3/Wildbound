@@ -19,7 +19,18 @@ pub struct PumpCard {
 }
 
 impl PumpCard {
-    pub(super) fn preview(d: Dew, s: Snapshot, host: bool, tap: bool, sneak: bool) -> Option<Self> {
+    pub(super) fn preview(d: Dew, s: Snapshot, host: bool, tap: bool, sneak: bool, learned: bool) -> Option<Self> {
+        if tap && host && !sneak && d.service.is_none()
+            && d.cistern == Some(0) && d.crust && !d.sleeping {
+            let skim = learned && Care::can_skim(d.cistern, d.crust, d.sleeping, &s);
+            return Some(Self {
+                title: "orun-salt-crust",
+                hint: if !learned { "orun-salt-seek" } else if skim { "orun-salt-skim" }
+                    else { "orun-salt-divert" },
+                seconds: 0,
+                action: skim.then_some(Care::Skim),
+            });
+        }
         if host && tap && !sneak
             && !d.service.is_some_and(|job| matches!(job.wait, Wait::Dispatch | Wait::Released))
             && let Some(action) = Care::release(d.cistern, d.sleeping, &s)
@@ -374,6 +385,7 @@ impl Client {
             self.orun_is_host,
             self.at_cistern(),
             sneak,
+            self.expedition_chart().lesson.is_some(),
         )
     }
 
@@ -586,6 +598,7 @@ mod tests {
             sequence: 14,
             dry_in: 100,
             cistern: None,
+            crust: false,
             family: Some(f),
             route_blocked: false,
             service: None,
@@ -676,10 +689,28 @@ mod tests {
     }
 
     #[test]
+    fn salt_at_the_inlet_points_to_the_study_then_the_spring_and_leaves_packing_alone() {
+        let (mut d, mut s) = garden_fixture();
+        d.cistern = Some(0);
+        d.crust = true;
+        let card = |d, s, learned| PumpCard::preview(d, s, true, true, false, learned).unwrap();
+        assert_eq!(card(d, s, false).hint, "orun-salt-seek");
+        assert_eq!(card(d, s, true).hint, "orun-salt-divert");
+        s.diverted = true;
+        s.crop_flow = 2;
+        assert_eq!(card(d, s, false).action, None);
+        assert_eq!(card(d, s, true).action, Some(Care::Skim));
+        assert!(PumpCard::preview(d, s, true, true, true, true).is_none());
+        assert!(PumpCard::preview(d, s, false, true, false, true).is_none());
+        d.sleeping = true;
+        assert!(PumpCard::preview(d, s, true, true, false, true).is_none());
+    }
+
+    #[test]
     fn emergency_tap_respects_the_jug_and_dusk() {
         let (mut d, mut s) = garden_fixture();
         d.cistern = Some(2);
-        let offer = |d, s, host, tap| PumpCard::preview(d, s, host, tap, false).and_then(|v| v.action);
+        let offer = |d, s, host, tap| PumpCard::preview(d, s, host, tap, false, false).and_then(|v| v.action);
         assert_eq!(offer(d, s, true, true), None);
         s.jug.watered = 1;
         assert_eq!(offer(d, s, true, true), Some(Care::Release { stored: 2, watered: 1 }));
@@ -710,7 +741,7 @@ mod tests {
             ration: true,
         });
         let action =
-            |d, host, tap, sneak| PumpCard::preview(d, s, host, tap, sneak).unwrap().action;
+            |d, host, tap, sneak| PumpCard::preview(d, s, host, tap, sneak, false).unwrap().action;
         assert_eq!(action(d, false, true, true), None);
         assert_eq!(action(d, true, false, true), None);
         assert_eq!(action(d, true, true, false), Some(Care::Repair(worker)));
@@ -718,7 +749,7 @@ mod tests {
         d.service.as_mut().unwrap().wait = Wait::Cycle(9);
         assert_eq!(action(d, true, true, false), None);
         assert_eq!(
-            PumpCard::preview(d, s, true, false, false).unwrap().seconds,
+            PumpCard::preview(d, s, true, false, false, false).unwrap().seconds,
             9
         );
         d.service.as_mut().unwrap().ration = false;

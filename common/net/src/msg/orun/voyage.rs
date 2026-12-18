@@ -38,6 +38,41 @@ pub const ARCHES: [u8; 32] = [
     0xdb, 0xc4, 0xd2, 0xfb, 0xf8, 0x24, 0x5d, 0x91, 0x70, 0x58, 0xc8, 0xf1, 0xbe, 0xf9, 0x8d, 0x00,
 ];
 
+/// The previous landing included the ink crossing but no salt study.
+pub const INK: [u8; 32] = [
+    0x15, 0x7a, 0x1c, 0xab, 0x08, 0x01, 0x6e, 0x35, 0x15, 0x5c, 0xd6, 0xb0, 0xb8, 0x98, 0x8a, 0xce,
+    0x47, 0xf8, 0xce, 0x63, 0xe7, 0x32, 0xff, 0xf9, 0xb5, 0x7b, 0x80, 0xe6, 0x4d, 0x72, 0xbd, 0x6a,
+];
+
+pub fn supported(package_id: [u8; 32]) -> bool {
+    matches!(package_id, ORIGINAL | TREAD | ARCHES | INK) || package_id == package()
+}
+
+pub const RINSE_MS: i64 = 30_000;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SaltUse {
+    Rinse,
+    Study,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SaltMark {
+    pub voyage: Uuid,
+    pub encounter: i64,
+    pub keeper: Uuid,
+    pub active_ms: i64,
+    pub revision: i64,
+    pub choice: SaltUse,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Jaw {
+    Caked,
+    Filtering,
+    Clean(SaltUse),
+}
+
 pub const TRAIL_MS: i64 = 8_000;
 pub const SHORE_SPAN: u8 = 3;
 pub const SHORE_DROP: u8 = 1;
@@ -301,6 +336,11 @@ pub struct Chart {
     pub sounding: Option<Sounding>,
     #[serde(default)]
     pub ink: Option<Ink>,
+    /// The last tide mark and the first study delivered with a live cutting.
+    #[serde(default)]
+    pub salt: Option<SaltMark>,
+    #[serde(default)]
+    pub lesson: Option<SaltMark>,
 }
 
 impl Chart {
@@ -318,7 +358,7 @@ impl Chart {
         let Some(t) = self.passage.as_ref() else {
             return Intake::Hidden;
         };
-        if self.port != Port::Pelagos || (t.packages[1] != package() && t.packages[1] != ARCHES) || !self.ebb(t.encounter) {
+        if self.port != Port::Pelagos || (!matches!(t.packages[1], ARCHES | INK) && t.packages[1] != package()) || !self.ebb(t.encounter) {
             return Intake::Hidden;
         }
         match self.sounding.filter(|s| s.encounter == t.encounter) {
@@ -329,7 +369,7 @@ impl Chart {
 
     pub fn shore(&self, now: i64) -> Option<Shore> {
         let t = self.passage.as_ref()?;
-        if self.port != Port::Pelagos || !t.flooded || t.packages[1] != package()
+        if self.port != Port::Pelagos || !t.flooded || (t.packages[1] != INK && t.packages[1] != package())
             || !(t.opens..t.closes()).contains(&now) {
             return None;
         }
@@ -342,6 +382,28 @@ impl Chart {
             },
             _ => None,
         }
+    }
+
+    pub fn jaw(&self, now: i64) -> Option<Jaw> {
+        let t = self.passage.as_ref()?;
+        if self.port != Port::Pelagos || t.packages[1] != package()
+            || !(t.opens..t.closes()).contains(&now) {
+            return None;
+        }
+        if let Some(mark) = self.salt.filter(|m| m.encounter == t.encounter) {
+            return Some(Jaw::Clean(mark.choice));
+        }
+        if self.sample.is_some() { return None; }
+        Some(if self.flowing(now) { Jaw::Filtering } else { Jaw::Caked })
+    }
+
+    pub fn can_scrape(&self, now: i64, choice: SaltUse) -> bool {
+        self.jaw(now) == Some(Jaw::Filtering)
+            && match choice {
+                SaltUse::Study => self.lesson.is_none(),
+                SaltUse::Rinse => self.passage.as_ref().is_some_and(|t|
+                    self.latch_until.is_some_and(|end| end < t.closes())),
+            }
     }
 
     pub fn fish_run(&self, encounter: i64) -> bool {
@@ -412,6 +474,11 @@ impl Chart {
     }
 
     pub fn at(&self, p: Vec3<f32>) -> Option<Station> {
+        if self.port == Port::Pelagos
+            && self.passage.as_ref().is_some_and(|p| p.packages[1] == package())
+            && Station::Salt.pos().distance(p) <= 2.55 {
+            return Some(Station::Salt);
+        }
         let stations = match self.port {
             Port::Orun => &[Station::Board, Station::Locker][..],
             Port::Pelagos if matches!(self.walk(), Walk::Flooded | Walk::Bridged) => &[
@@ -446,6 +513,7 @@ pub enum Station {
     Pier,
     East,
     Intake,
+    Salt,
 }
 
 impl Station {
@@ -459,6 +527,7 @@ impl Station {
             Self::Pier => delta(12, 18),
             Self::East => delta(18, 18),
             Self::Intake => delta(14, 8),
+            Self::Salt => delta(7, 20),
         }
     }
 }
@@ -478,6 +547,7 @@ pub enum Action {
     FollowInk,
     ReadInk,
     EastLatch,
+    Scrape(SaltUse),
 }
 impl Action {
     pub fn station(self) -> Station {
@@ -489,6 +559,7 @@ impl Action {
             Self::FitDeck(_) | Self::FollowInk => Station::Pier,
             Self::ReadInk | Self::EastLatch => Station::East,
             Self::SetIntake(_) => Station::Intake,
+            Self::Scrape(_) => Station::Salt,
             _ => Station::Board,
         }
     }

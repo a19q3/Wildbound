@@ -420,7 +420,7 @@ fn an_original_manifest_keeps_its_old_landing_until_return() -> Result<()> {
     drop(db);
     old.passage.as_mut().unwrap().packages[1] = voyage::ORIGINAL;
     let mut data = serde_json::to_value(old)?;
-    for key in ["plan", "first_landing", "site", "screen"] {
+    for key in ["plan", "first_landing", "site", "screen", "salt", "lesson"] {
         data.as_object_mut().unwrap().remove(key);
     }
     for key in ["deck", "flooded"] {
@@ -536,7 +536,7 @@ fn sockets(count: usize) -> Result<()> {
             (0, Return),
         ]);
     } else {
-        steps.extend([(0, Depart), (0, Latch), (count - 1, Sample), (0, Return)]);
+        steps.extend([(0, Depart), (0, Latch), (1, Scrape(voyage::SaltUse::Study)), (0, Sample), (0, Return)]);
     }
     for (idx, action) in steps {
         if action == ReadInk {
@@ -604,6 +604,16 @@ fn sockets(count: usize) -> Result<()> {
             assert!(state.remove_chunk(key));
             assert!(!room.voyage(actor, pos, &state.terrain(), crew, &[], req));
             state.insert_chunk(key, far);
+        }
+        if let Scrape(_) = action {
+            assert!(!room.voyage(actor, Station::Latch.pos(), &state.terrain(), crew, &[], req));
+            let q = voyage::delta(7, 22).as_::<i32>() - Vec3::unit_z();
+            let water = *state.terrain().get(q).unwrap();
+            state.set_block(q, common::terrain::Block::empty());
+            state.apply_terrain_changes(|_, _| {});
+            assert!(!room.voyage(actor, pos, &state.terrain(), crew, &[], req));
+            state.set_block(q, water);
+            state.apply_terrain_changes(|_, _| {});
         }
         if matches!(action, FitDeck(_)) {
             assert!(!room.voyage(
@@ -701,6 +711,13 @@ fn sockets(count: usize) -> Result<()> {
         }
     }
     assert!(peers.iter().all(|p| p.chart.filter));
+    if count == 2 {
+        for p in &peers {
+            let lesson = p.chart.lesson.unwrap();
+            assert_eq!((lesson.keeper, lesson.choice), (crew[1], voyage::SaltUse::Study));
+            assert_eq!(lesson.voyage, p.chart.screen.unwrap().voyage);
+        }
+    }
     if count == 4 {
         for p in &peers {
             let ink = p.chart.ink.unwrap();
@@ -1048,3 +1065,5 @@ fn ink_left_midway_never_teaches_the_eastern_pull() -> Result<()> {
     assert_eq!(db.chart.ink, None);
     db.close(5)
 }
+
+mod salt;

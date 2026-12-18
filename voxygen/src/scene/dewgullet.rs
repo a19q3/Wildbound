@@ -28,6 +28,8 @@ mod pollen;
 mod mist;
 mod copperfin;
 mod shellscript;
+mod saltspoon;
+pub use saltspoon::Saltspoon;
 pub use shellscript::Shellscript;
 pub use copperfin::{Copperfin, Run as FishRun};
 mod terrace;

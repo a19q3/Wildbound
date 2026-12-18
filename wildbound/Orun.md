@@ -128,7 +128,7 @@ The first two runs keep the crossing loaded. The first resolves every carrier ti
 
 The Spring Cut silt ridge loads from the room joint. Builds `2d40154dbd` through `29fc6958cf` included the ridge overlay code in the terrain digest. Protocol 25 clients and servers on current main read both version 6 save identifiers, including pending actions. A restored room keeps its recorded identifier for existing voyages. Peers still compare the exact advertised package and protocol on login.
 
-Room protocol 35 retains the verification plan introduced in version 13. The server sends it on entry and after ledger recovery. For the version 6 map it covers 59 sets of cells in 19 chunks and takes 9,082 bytes before transport compression. Each settlement snapshot selects the expected SHA-256 digest for each set. These chunks use lossless terrain encoding so the client can check paint as well as collision. All changes still arrive through native block or chunk messages.
+Room protocol 36 retains the verification plan introduced in version 13. The server sends it on entry and after ledger recovery. For the version 6 map it covers 59 sets of cells in 19 chunks and takes 9,082 bytes before transport compression. Each settlement snapshot selects the expected SHA-256 digest for each set. These chunks use lossless terrain encoding so the client can check paint as well as collision. All changes still arrive through native block or chunk messages.
 
 A free edit adds a separate record for a four-cell-high band of its chunk. The latest material at each changed coordinate, including empty air, is checked against the native terrain. The room restores these cells after generation and terrain persistence, and advances visible revisions after loaded collision agrees. The campaign ledger stores signed soil and timber changes with each operation. Opening an older version 6 save starts with zero soil and no free edits.
 
@@ -516,6 +516,23 @@ Four controlled changes must fail in every configuration. A wall cuts the B–C 
 
 The room has one active shore. An unconfirmed departure is released on crew loss, expiry or writer replacement. An accepted voyage survives loss of the connection, including a restart after direct contact ends. The home clock keeps running while the party is away. Existing jobs use the unloaded schedule. Grace pauses the contact clock and never grants a second absence allowance. A travelling Dewgullet retains its identity and cannot be recalled through the stable until return.
 
+## Saltspoon and the cold inlet
+
+Look for **061 Saltspoon** on the timber rim seven metres east of the orange sluice, just north of the walkway. The tide skimmer has a wide red sieve under its bill. White salt cakes sit between the teeth. You can still rescue the nursery without stopping here.
+
+Open the sluice. While the channel runs, approach the jaw before anyone takes the cutting. The first keeper to scrape it makes one choice for the crew this tide.
+
+| Control | What changes |
+| --- | --- |
+| **Interact** | Rinse the nursery. The current latch gains up to 30 seconds, capped by the end of contact. This can buy time on the southern detour. Reopening the sluice uses its usual duration. |
+| **Sneak + Interact** | Study the layers. Take a cutting from the yellow post on this voyage and return by either boat. The whole home learns to clear the screen. A different keeper may collect the cutting. |
+
+The voyage log records the tide, time and observer. A clean jaw means a crew has already scraped it on this tide. Returning empty leaves the observation in the log. A second sailing cannot supply a missing cutting. Try on a later tide. Once the lesson is home, subsequent tides still offer a rinse.
+
+At A, fit the fixed cistern at (117, 402) and divert Spring Cut. When the screen catches the second measure at night, a white crust builds on the copper inlet. It stays there even if both rows drink the water. During the day, leave the spring diverted and check that the pump is working. When the cistern is empty, the host can press **Interact** to scrape the screen. The fresh flow supplies one measure. Leave it for dusk or use **Interact** to water a row now. **Sneak + Interact** still packs an empty liner. Crust does not stack. Another night catch can restore it. The jug stays untouched.
+
+Room protocol 36 keeps the landing of an expedition already at sea. The skimmer appears on newly accepted voyages. Existing home terrain and reed screens remain usable.
+
 ## Return at high water
 
 The first crossing is dry even if you miss the first forecast. The next contact floods the three-metre span between the latch and nursery. Contacts alternate from that first landing. The orange and yellow posts stay put. Follow the southern blue posts for a 42 m dry route, split up before opening the gate or restore the 24 m crossing with a temporary deck.
@@ -544,4 +561,4 @@ Two contacts after the first actual landing, the receding tide exposes a salt-ba
 3. Alternatively **Sneak + Interact** opens the blue intake if the fixed cistern has space. Bring a cutting home with the water. The cistern receives one unit on arrival if it still has space. A failed rescue or a full cistern wastes the draw.
 4. Follow the loop east and north to the nursery. If time runs out, open the sluice again. Once someone turns the valve the whole room shares that choice for this contact, even after the packet, a restart or a second sailing. Only the voyage that set the valve can bring back the benefit.
 
-Run `./wildbound/play voyage` with a disposable `ORUN_TEST_DATABASE` for solo runs and two, three and four concurrent connections. The three-seat crew divides the sluice, intake and nursery between keepers and compares the projected gate across both chunks. These tests include interrupted writes, repeated requests, a missed boat, a competing stable transfer, unloaded home chunks and night water accounting. On X11 with Vulkan, `./wildbound/play delta` writes sixteen fixed-camera terrain studies under `target/orun-evidence/orun/voyage/`. Open `index.html` there to compare the channel, rescued bed, flooded gap, temporary deck, southern loop, both sides of the intake the Copperfin run and the three stages of the ink crossing. Check the figures with `python3 -B wildbound/foundry/copperfin.py --check` and `python3 -B wildbound/foundry/shellscript.py --check`. The studies use the Voxygen mesher and water pass without a live client or HUD.
+Run `./wildbound/play voyage` with a disposable `ORUN_TEST_DATABASE` for solo runs and two, three and four concurrent connections. The three-seat crew divides the sluice, intake and nursery between keepers and compares the projected gate across both chunks. These tests include interrupted writes, repeated requests, a missed boat, a competing stable transfer, unloaded home chunks and night water accounting. On X11 with Vulkan, `./wildbound/play delta` writes nineteen fixed-camera terrain studies under `target/orun-evidence/orun/voyage/`. Open `index.html` there to compare the channel, rescued bed, flooded gap, temporary deck, southern loop, both sides of the intake, the Copperfin run, the ink crossing and Saltspoon’s jaw. When the voyage test has written `inlet.ron`, the gallery also renders the same fixed inlet before and after scraping from two reopened room states. Check Saltspoon and the salt crust with `python3 -B wildbound/foundry/saltspoon.py --check`. Check the other figures with `python3 -B wildbound/foundry/copperfin.py --check` and `python3 -B wildbound/foundry/shellscript.py --check`. The studies use the Voxygen mesher and water pass without a live client or HUD.

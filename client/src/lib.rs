@@ -2931,7 +2931,7 @@ impl Client {
             },
             ServerGeneral::OrunChart(chart) => {
                 use common_net::msg::orun::voyage;
-                if chart.passage.as_ref().is_some_and(|t| t.packages[1] != voyage::package())
+                if chart.passage.as_ref().is_some_and(|t| !voyage::supported(t.packages[1]))
                     || (chart.port == voyage::Port::Pelagos && chart.passage.is_none())
                 {
                     return Err(Error::OrunMismatch);

@@ -65,6 +65,18 @@ impl Room {
                 return false;
             }
         }
+        if let Action::Scrape(choice) = req.action {
+            use common_net::msg::orun::voyage::CENTRE;
+            let cell = |y| (CENTRE + Vec2::new(7, y)).with_z(orun::SEA + 1);
+            if !r.chart.can_scrape(r.pump.ms, choice) || (pos.z - station.pos().z).abs() > 0.8
+                || !grid.contains_key_real(cell(22).xy().wpos_to_cpos())
+                || !grid.get(cell(20)).is_ok_and(|b| b.is_solid())
+                || !grid.get(cell(22)).is_ok_and(|b| b.kind() == common::terrain::BlockKind::Water)
+                || !grid.get(cell(22) + Vec3::unit_z()).is_ok_and(|b| b.kind().is_air())
+            {
+                return false;
+            }
+        }
         if let Action::FitDeck(install) = req.action {
             let pier = TreadPlan::pier();
             let walk = r.chart.walk();

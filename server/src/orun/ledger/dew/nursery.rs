@@ -336,7 +336,7 @@ impl Carrier {
                 Care::Trail(task) => task.site() == Site::Lamp
                     && self.nest?.keeper.is_some_and(|owner| owner != actor),
                 // The room host is checked under the writer lock.
-                Care::Repair(_) | Care::Ration(_) | Care::Release { .. } => false,
+                Care::Repair(_) | Care::Ration(_) | Care::Release { .. } | Care::Skim => false,
                 Care::Flower(_) | Care::Terrace(_) | Care::Survey(_) => self.gardener() != Some(actor),
                 Care::Harvest => self.gardener() != Some(actor)
                     && !(self.pump.stalled() && !self.has_feed()),
@@ -344,6 +344,14 @@ impl Carrier {
             }
         {
             return None;
+        }
+        if care == Care::Skim {
+            if request.individual != self.individual || !self.reed_filter || self.pump.stalled()
+                || !Care::can_skim(self.cistern, self.crust, self.night, s) { return None; }
+            self.crust = false;
+            self.cistern = Some(1);
+            self.sequence += 1;
+            return Some(care.event());
         }
         if let Care::Release { stored, .. } = care {
             if request.individual != self.individual || Care::release(self.cistern, self.night, s) != Some(care) {

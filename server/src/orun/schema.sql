@@ -334,3 +334,14 @@ CREATE TABLE IF NOT EXISTS orun_shore (
     CHECK (east > west AND finished > started)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS orun_east_pull ON orun_shore(campaign) WHERE east IS NOT NULL;
+
+-- One jawful per contact. The cutting has to come back on the same boat.
+CREATE TABLE IF NOT EXISTS orun_salt (
+    campaign text NOT NULL,
+    encounter bigint NOT NULL,
+    voyage text NOT NULL,
+    revision bigint NOT NULL,
+    active_ms bigint NOT NULL,
+    PRIMARY KEY(campaign, encounter),
+    FOREIGN KEY(campaign, revision) REFERENCES orun_edits ON DELETE CASCADE
+);
