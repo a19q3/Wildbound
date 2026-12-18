@@ -1,6 +1,6 @@
 //! One paid batch per workstation. Growth and cutting use active world time.
 //! The owner of the batch is the stockroom, so another resident can collect.
-use super::{Bill, Tile};
+use super::{Bill, Outcome, Tile};
 use serde::{Deserialize, Serialize};
 use std::sync::LazyLock;
 use vek::Vec3;
@@ -10,6 +10,10 @@ pub struct Joinery {
     pub reeds: Option<i64>,
     pub boards: Option<i64>,
     pub cord: Option<i64>,
+    pub clay: Option<i64>,
+    pub coal: Option<i64>,
+    pub gutters: Option<i64>,
+    pub sleeves: Option<i64>,
 }
 
 #[derive(Deserialize)]
@@ -27,6 +31,12 @@ struct Recipes {
     reeds: Recipe,
     split: Recipe,
     twist: Recipe,
+    gutter: Recipe,
+    clay: Recipe,
+    charcoal: Recipe,
+    sleeves: Recipe,
+    warmup_ms: i64,
+    residual_ms: i64,
 }
 
 static RECIPES: LazyLock<Recipes> =
@@ -43,9 +53,74 @@ impl Tile {
         })
     }
 
+    pub fn processes(self, installed: Option<Self>) -> bool {
+        use Tile::*;
+        (self.station() && installed == Some(self))
+            || matches!(
+                (self, installed),
+                (Kiln, Some(Press)) | (Gutter, Some(Bench)) | (Sleeve, Some(Kiln))
+            )
+    }
+
+    pub(super) fn process(
+        self,
+        site: Self,
+        cycle: Option<Cycle>,
+    ) -> Result<(Outcome, Bill), Outcome> {
+        use Tile::*;
+        if cycle.is_some_and(|c| c.blocked) {
+            return Err(Outcome::NeedVent);
+        }
+        let recipes = &*RECIPES;
+        Ok(match (self, site) {
+            (Gutter, Bench) if cycle.is_some() => return Err(Outcome::CollectFirst),
+            (Gutter, Bench) => (Outcome::MadeGutters, Bill {
+                gutters: recipes.gutter.output.gutters,
+                ..-recipes.gutter.input
+            }),
+            (Kiln, Press) => (Outcome::PressedClay, Bill {
+                clay: recipes.clay.output.clay,
+                ..-recipes.clay.input
+            }),
+            (Kiln | Sleeve, Kiln) => match cycle.and_then(|c| c.fire) {
+                Some(Fire::Coal) => (Outcome::Charred, recipes.charcoal.output),
+                Some(Fire::Ceramic) => (Outcome::Fired, recipes.sleeves.output),
+                _ if self == Sleeve => (Outcome::Firing, -recipes.sleeves.input),
+                _ => (Outcome::Charring, -recipes.charcoal.input),
+            },
+            _ => return Err(Outcome::Stale),
+        })
+    }
+
     pub fn growing(self) -> bool { matches!(self, Self::Coppice | Self::ReedBed) }
 
     pub fn saw(self) -> bool { matches!(self, Self::SplitBlock | Self::Bench) }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[repr(u8)]
+pub enum Fire {
+    Coal = 1,
+    Ceramic = 2,
+    Warm = 3,
+}
+
+impl Fire {
+    pub fn recipe(self) -> &'static str {
+        match self {
+            Self::Coal => "charcoal.v1",
+            Self::Ceramic => "sleeves.v1",
+            Self::Warm => "kiln-warm.v1",
+        }
+    }
+
+    fn duration(self) -> i64 {
+        match self {
+            Self::Coal => RECIPES.charcoal.duration_ms,
+            Self::Ceramic => RECIPES.sleeves.duration_ms,
+            Self::Warm => RECIPES.residual_ms,
+        }
+    }
 }
 
 // A dry bench advances three units per millisecond. All other jobs
@@ -55,6 +130,8 @@ pub struct Cycle {
     pub at: i64,
     pub units: i64,
     pub sheltered: bool,
+    pub fire: Option<Fire>,
+    pub blocked: bool,
 }
 
 impl Cycle {
@@ -63,18 +140,76 @@ impl Cycle {
             at,
             units: tile.recipe().unwrap().1.duration_ms * 2,
             sheltered,
+            fire: None,
+            blocked: false,
         }
+    }
+
+    pub fn warm(self) -> bool { self.fire == Some(Fire::Warm) }
+
+    pub fn burning(self) -> bool { matches!(self.fire, Some(Fire::Coal | Fire::Ceramic)) }
+
+    pub fn kiln(fire: Fire, now: i64, prior: Option<Self>) -> Self {
+        let hot = prior.is_some_and(|c| c.warm() && c.left_ms(now) > 0);
+        let delay = if hot || fire == Fire::Warm {
+            0
+        } else {
+            RECIPES.warmup_ms
+        };
+        // Heat expires from the end of firing, even if collection is late.
+        let at = if fire == Fire::Warm {
+            prior.map_or(now, |c| c.at.saturating_add(c.left_ms(c.at)).min(now))
+        } else {
+            now
+        };
+        Self {
+            at,
+            units: (fire.duration() + delay) * 2,
+            fire: Some(fire),
+            blocked: false,
+            sheltered: false,
+        }
+    }
+
+    pub fn valid(self, tile: Tile) -> bool {
+        self.units >= 0
+            && self.at >= 0
+            && match self.fire {
+                None => {
+                    (tile.growing() || tile.saw())
+                        && !self.blocked
+                        && (!self.sheltered || tile == Tile::Bench)
+                        && self.units <= Self::start(tile, 0, false).units
+                },
+                Some(f) => {
+                    tile == Tile::Kiln
+                        && !self.sheltered
+                        && (!self.blocked || (self.burning() && self.units > 0))
+                        && self.units <= Self::kiln(f, 0, None).units
+                },
+            }
+    }
+
+    pub fn vent(self, now: i64, blocked: bool) -> Self {
+        let mut c = self.advance(now, false);
+        c.blocked = blocked && c.units > 0;
+        c
     }
 
     fn rate(self) -> i64 { if self.sheltered { 3 } else { 2 } }
 
     pub fn advance(self, now: i64, sheltered: bool) -> Self {
         let at = now.max(self.at);
-        let elapsed = at.saturating_sub(self.at).saturating_mul(self.rate());
+        let elapsed = if self.blocked {
+            0
+        } else {
+            at.saturating_sub(self.at).saturating_mul(self.rate())
+        };
         Self {
             at,
             units: self.units.saturating_sub(elapsed).max(0),
             sheltered,
+            ..self
         }
     }
 
@@ -152,6 +287,31 @@ mod tests {
             }
             .quote(stock, None, |p| built.get(&p).copied()),
             Err(Outcome::NeedPost)
+        );
+    }
+}
+
+#[cfg(test)]
+mod fire_tests {
+    use super::*;
+
+    #[test]
+    fn heat_expires_from_completion_and_a_blocked_flue_preserves_paid_work() {
+        let c = Cycle::kiln(Fire::Coal, 10_000, None);
+        assert_eq!(c.left_ms(c.at), 25_000);
+        let blocked = c.vent(20_000, true);
+        assert_eq!(blocked.left_ms(80_000), 15_000);
+        let open = blocked.vent(90_000, false);
+        assert_eq!(open.left_ms(105_000), 0);
+        let idle = Cycle::kiln(Fire::Warm, 158_000, Some(open));
+        assert_eq!(idle.left_ms(158_000), 7_000);
+        assert_eq!(
+            Cycle::kiln(Fire::Ceramic, 164_999, Some(idle)).units,
+            40_000
+        );
+        assert_eq!(
+            Cycle::kiln(Fire::Ceramic, 165_000, Some(idle)).units,
+            60_000
         );
     }
 }

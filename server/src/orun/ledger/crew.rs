@@ -375,7 +375,7 @@ impl Ledger {
                         &format!("brace:{}", j.id),
                     )?;
                     settle(&mut tx, id, y, j, rev, true)?;
-                    works::record(&mut tx, id, edit, rev, bill, now, survey)?;
+                    works::record(&mut tx, id, edit, rev, bill, now, survey, Outcome::Founded)?;
                     let k = edit.pos.xy().wpos_to_cpos();
                     tx.execute(
                         "INSERT INTO orun_chunks(campaign,x,y,revision) VALUES($1,$2,$3,$4)

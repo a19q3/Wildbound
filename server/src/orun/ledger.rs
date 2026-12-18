@@ -70,6 +70,19 @@ const RECEIPTS: &[(&str, Outcome)] = &[
     ("need_stair", Outcome::NeedStair),
     ("working", Outcome::Working),
     ("collect_first", Outcome::CollectFirst),
+    ("made_gutters", Outcome::MadeGutters),
+    ("pressed_clay", Outcome::PressedClay),
+    ("charring", Outcome::Charring),
+    ("firing", Outcome::Firing),
+    ("charred", Outcome::Charred),
+    ("fired", Outcome::Fired),
+    ("need_gutter", Outcome::NeedGutter),
+    ("need_sleeve", Outcome::NeedSleeve),
+    ("need_coal", Outcome::NeedCoal),
+    ("need_clay", Outcome::NeedClay),
+    ("need_can", Outcome::NeedCan),
+    ("need_vent", Outcome::NeedVent),
+    ("open_top", Outcome::OpenTop),
     ("reclaimed", Outcome::Reclaimed),
     ("need_fill", Outcome::NeedFill),
     ("dug", Outcome::Dug),
@@ -124,7 +137,11 @@ fn snapshot(db: &mut impl GenericClient, id: &str) -> Result<Snapshot> {
       (SELECT quantity FROM orun_stock WHERE campaign=$1 AND item='shingle'),
       (SELECT quantity FROM orun_stock WHERE campaign=$1 AND item='reed'),
       (SELECT quantity FROM orun_stock WHERE campaign=$1 AND item='board'),
-      (SELECT quantity FROM orun_stock WHERE campaign=$1 AND item='cord')
+      (SELECT quantity FROM orun_stock WHERE campaign=$1 AND item='cord'),
+      (SELECT quantity FROM orun_stock WHERE campaign=$1 AND item='clay'),
+      (SELECT quantity FROM orun_stock WHERE campaign=$1 AND item='charcoal'),
+      (SELECT quantity FROM orun_stock WHERE campaign=$1 AND item='gutter'),
+      (SELECT quantity FROM orun_stock WHERE campaign=$1 AND item='sleeve')
       FROM orun_rooms r LEFT JOIN orun_jug j USING (campaign) WHERE campaign=$1",
         &[&id, &TREE_ID],
     )?;
@@ -136,7 +153,10 @@ fn snapshot(db: &mut impl GenericClient, id: &str) -> Result<Snapshot> {
         fill: row.get(11),
         bricks: row.get(14),
         shingles: row.get(15),
-        joinery: orun::work::Joinery { reeds: row.get(16), boards: row.get(17), cord: row.get(18) },
+        joinery: orun::work::Joinery {
+            reeds: row.get(16), boards: row.get(17), cord: row.get(18),
+            clay: row.get(19), coal: row.get(20), gutters: row.get(21), sleeves: row.get(22),
+        },
         yard: crew::read(row.get(12))?,
         tank: tank::read(row.get(13))?,
         diverted: row.get(4),
@@ -357,6 +377,9 @@ impl Ledger {
             &[&id],
         )?;
         let mut state = snapshot(&mut tx, &id)?;
+        if let Some(t) = state.tank && tank::trace(&mut tx, &id, t.plan)? != t.line {
+            return Err("cistern route disagrees with installed sections".into());
+        }
         let mut pump = pump::load(&mut tx, &id)?;
         let director: rtsim::rule::orun::director::Director = saved.get::<_, Option<&str>>(4)
             .map(serde_json::from_str).transpose()?.unwrap_or_default();
@@ -670,7 +693,8 @@ impl Ledger {
             (Some(h), Intent::Work(edit)) => {
                 h.can_build(&mut tx, id, actor, edit)?
                     && !(edit.tile == orun::work::Tile::Cut && !h.workshop(actor).is_some_and(|s| s.timber)
-                        && works::installed(&mut tx, id, edit.pos)? == Some(orun::work::Tile::Deck))
+                        && matches!(works::installed(&mut tx, id, edit.pos)?, Some(orun::work::Tile::Deck | orun::work::Tile::Kiln)))
+                    && !(edit.tile == orun::work::Tile::Sleeve && works::installed(&mut tx, id, edit.pos)? == Some(orun::work::Tile::Kiln))
             },
             _ => false,
         };
@@ -868,7 +892,8 @@ impl Ledger {
                         &transfer_chunk[..]
                     },
                     Intent::Work(edit) => {
-                        works::commit(&mut tx, id, edit, ack.revision, bill, now, survey)?;
+                        works::commit(&mut tx, id, edit, ack.revision, bill, now, survey, outcome)?;
+                        tank::after_work(&mut tx, id, previous.tank, ack.revision, bill)?;
                         if actor != owner && !shared_work {
                             crew::spend(&mut tx, id, previous, actor_id, edit)?;
                         }

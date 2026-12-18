@@ -102,7 +102,7 @@ Start at the pump and walk northeast to the orchard. The host can work on open g
 | Default input | Chalk action |
 | --- | --- |
 | Z or right shoulder + north face button | Take out or put away the chalk |
-| Right mouse or left trigger | Cycle through dig, fill, footing, deck, cistern and clay press, then coppice, reed bed and chopping block. Bricks open masonry, reeds open rope making, boards open framing and cord plus boards open sheltered joinery. |
+| Right mouse or left trigger | Cycle through dig, fill, footing, deck, cistern and clay press, then coppice, reed bed and chopping block. Bricks open masonry, reeds open rope making, boards open framing and cord plus boards open sheltered joinery and gutters. Kiln follows the woodworking tools. Making charcoal adds sealed pipes. |
 | Middle mouse or the roll binding | Sample a material or rotate the cistern |
 | Left mouse or right trigger | Attempt the displayed operation by hand |
 | Interact (E) | Operate the work site or issue a crew order |
@@ -164,9 +164,29 @@ For the raised version, pack a layer of soil across all 16 cells from north to s
 | 25 m with footing | 2 m | 3 | 4 | 2 | 2 | 0 |
 | 24 m facing north | Disconnected | 5 | 3 | 0 | 3 | 1 |
 
-The buried line currently has one socket at east 121, south 388. Other supported sites can hold water. Automatic pumping and gravity irrigation require a matching socket. To test the same footprint facing north, rotate twice and aim at east 122, south 384.
+The buried line has one socket at east 121, south 388. Place the outlet beside it or [build a run](#gravity-and-fired-pipe) from another site. An unconnected tank still stores water. To test the same footprint facing north, rotate twice and aim at east 122, south 384.
 
 Run `./wildbound/play tank` with a disposable `ORUN_TEST_DATABASE` named `wildbound_test...` and an X11 Vulkan display. Open `target/orun-evidence/orun/tank/index.html` for four comparisons. Two automated peers use real room commands after admission. Their positions are scripted. The trial checks native blocks, unloading, restart, command replay and a second installation. The braced rebuild also releases water at dusk and reopens with the same balance. The report renders saved states with the Voxygen terrain pipeline, without the HUD.
+
+## Gravity and fired pipe
+
+For a two-section run, move the raised footprint two cells north to east 120–123, south 382–385. Face south at east 121, south 385, height 25. Brace under the inlet at east 122, south 385. Keep the service side at east 122, south 386 free. Lay sections at east 121, south 386 and 387, both at height 24. The same tank can now supply one row or two depending on how you cross that drop.
+
+| Chalk tool | Aim at | Batch |
+| --- | --- | --- |
+| Gutter | Idle bench | 2 boards and 1 cord make 2 open sections |
+| Kiln | Press | 2 soil make 2 clay |
+| Kiln | Top of a footing | 2 clay and 1 log install a kiln |
+| Kiln | Idle kiln | 1 log yields 2 charcoal in 15 seconds |
+| Pipe | Idle kiln | 2 clay, 1 charcoal and 1 water from the cistern can yield 2 sealed sections in 20 seconds |
+
+Use the primary action for each recipe. A cold kiln needs 10 extra seconds. Leave two clear cells above the fire. Building over that opening pauses the paid batch. Clear it to resume. Use either kiln tool to collect the result before dismantling. Heat lasts for 60 seconds after the batch finishes, including time spent waiting for collection. The kiln only advances with the workshop clock. Keep the spare charcoal for the next firing.
+
+Start directly in front of the outlet. Sections can turn at right angles and change height by one cell per step. End beside the copper socket. Keep an open gutter uncovered and level or descending. Every drop in an open section costs head. A sealed pipe can dip and climb back to the remaining head. A fully sealed run also carries pumped water back to the cistern. Where runs branch, the tank prefers more reachable rows, then a pump connection, then fewer sections.
+
+Check the connected rows on the cistern tool. Pour water at the inlet and irrigate. With gutters on the lower ground, only the first row gets wet. Dig out a section to cut service and recover that section intact. Replace both gutters with fired pipe and use the inlet again to reach the second row. Packing the cistern leaves the run in place.
+
+`./wildbound/play work` includes a two-peer trial of this route. Four lifted units pay for one firing and two irrigated rows with one unit left in storage. The trial obstructs the vent, restarts, retries the payment, resumes the job and reopens the finished pipe.
 
 ## Building together
 

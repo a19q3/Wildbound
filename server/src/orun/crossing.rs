@@ -8,6 +8,7 @@ mod wash;
 mod step;
 mod home;
 mod joinery;
+mod pottery;
 use super::{Client, Room, district, ledger::Result};
 use common::{
     ViewDistances,

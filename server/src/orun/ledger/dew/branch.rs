@@ -19,7 +19,7 @@ impl Carrier {
             Setting::Lift if self.pump.stalled() => Err(State::Stalled),
             Setting::Lift => {
                 if let Some(tank) = s.tank {
-                    if !tank.plan.connected() {
+                    if !tank.pump_link() {
                         return Err(State::NeedSocket);
                     }
                     if !tank.needs_pump() {

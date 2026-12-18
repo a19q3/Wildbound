@@ -282,6 +282,19 @@ pub enum Outcome {
     NeedStair,
     Working,
     CollectFirst,
+    MadeGutters,
+    PressedClay,
+    Charring,
+    Firing,
+    Charred,
+    Fired,
+    NeedGutter,
+    NeedSleeve,
+    NeedCoal,
+    NeedClay,
+    NeedCan,
+    NeedVent,
+    OpenTop,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]

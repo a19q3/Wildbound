@@ -341,8 +341,9 @@ impl Worker {
                     common::orun::Intent::Work(edit) if !ack.replay && matches!(ack.outcome,
                         Outcome::Excavated | Outcome::Packed | Outcome::Founded |
                         Outcome::Decked | Outcome::Built | Outcome::Reclaimed |
-                        Outcome::Sawing | Outcome::BoardsReady | Outcome::HarvestLogs | Outcome::HarvestReeds
-                    ) => Some((edit, self.store.as_mut().unwrap().cycles(Some(state.revision))?)),
+                        Outcome::Sawing | Outcome::BoardsReady | Outcome::HarvestLogs | Outcome::HarvestReeds |
+                        Outcome::Charring | Outcome::Firing | Outcome::Charred | Outcome::Fired
+                    ) => Some((edit.site(ack.outcome), self.store.as_mut().unwrap().cycles(Some(state.revision))?)),
                     _ => None,
                 };
                 let pump = self.store.as_ref().unwrap().pump;

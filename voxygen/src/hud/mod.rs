@@ -1737,8 +1737,8 @@ impl Hud {
                         orun::work_card(ui_widgets, &self.ids, &self.fonts, i18n, stock, tile,
                             self.chalk_target.map(|edit| (edit, client.work_preview(edit))),
                             client.orun_workshop,
-                            self.chalk_target.and_then(|e| client.work_time(e)),
-                            tile.station() && self.chalk_target.is_some_and(|e| client.sample_work(e.pos) == tile),
+                            self.chalk_target.and_then(|e| client.work_cycle(e)),
+                            self.chalk_target.map(|e| client.sample_work(e.pos)),
                             client.crew_control(tile, self.chalk_target).0,
                             client.orun_feedback(), binding);
                     }

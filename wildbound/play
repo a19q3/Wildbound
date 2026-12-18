@@ -428,6 +428,7 @@ for row in map(json.loads,sys.stdin):
       cargo test --locked -p wildbound-server --lib -- \
         orun::crossing::workshop_batches_reopen_without_duplication_and_support_a_roof \
         orun::crossing::joinery::joinery_from_four_soil_six_logs_and_six_reeds_survives_a_wet_restart \
+        orun::crossing::pottery::open_and_sealed_runs_survive_blocked_firing_and_replacement \
         orun::crossing::home::two_official_residents_share_a_press_without_host_powers \
         --exact --ignored --nocapture --test-threads=1
     fi

@@ -1,4 +1,10 @@
 (
+    gutter: (input: (boards: 2, cord: 1), output: (gutters: 2)),
+    clay: (input: (fill: 2), output: (clay: 2)),
+    charcoal: (duration_ms: 15000, input: (logs: 1), output: (coal: 2)),
+    sleeves: (duration_ms: 20000, input: (clay: 2, can: 1, coal: 1), output: (sleeves: 2)),
+    warmup_ms: 10000,
+    residual_ms: 60000,
     coppice: (duration_ms: 45000, output: (logs: 2)),
     reeds: (duration_ms: 30000, output: (reeds: 3)),
     split: (duration_ms: 30000, input: (logs: 1), output: (boards: 2)),

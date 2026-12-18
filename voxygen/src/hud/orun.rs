@@ -46,7 +46,9 @@ fn outcome(result: Outcome, replay: bool) -> &'static str {
         Outcome::NoExit => "orun-chalk-exit",
         Outcome::Excavated | Outcome::Packed | Outcome::Founded | Outcome::Decked
             | Outcome::Built | Outcome::Pressed | Outcome::SplitTiles | Outcome::HarvestLogs | Outcome::HarvestReeds
-            | Outcome::Twisted | Outcome::Sawing | Outcome::BoardsReady | Outcome::Reclaimed if replay => "orun-chalk-confirmed",
+            | Outcome::Twisted | Outcome::Sawing | Outcome::BoardsReady | Outcome::Reclaimed
+            | Outcome::MadeGutters | Outcome::PressedClay | Outcome::Charring
+            | Outcome::Firing | Outcome::Charred | Outcome::Fired if replay => "orun-chalk-confirmed",
         Outcome::Excavated => "orun-chalk-dug",
         Outcome::Packed => "orun-chalk-packed",
         Outcome::Founded => "orun-chalk-founded",
@@ -59,6 +61,19 @@ fn outcome(result: Outcome, replay: bool) -> &'static str {
         Outcome::Twisted => "orun-join-twisted",
         Outcome::Sawing => "orun-join-sawing",
         Outcome::BoardsReady => "orun-join-boards-ready",
+        Outcome::MadeGutters => "orun-fire-made-gutters",
+        Outcome::PressedClay => "orun-fire-pressed-clay",
+        Outcome::Charring => "orun-fire-charring",
+        Outcome::Firing => "orun-fire-firing",
+        Outcome::Charred => "orun-fire-charred",
+        Outcome::Fired => "orun-fire-fired",
+        Outcome::NeedGutter => "orun-fire-need-gutter",
+        Outcome::NeedSleeve => "orun-fire-need-sleeve",
+        Outcome::NeedCoal => "orun-fire-need-coal",
+        Outcome::NeedClay => "orun-fire-need-clay",
+        Outcome::NeedCan => "orun-fire-need-can",
+        Outcome::NeedVent => "orun-fire-need-vent",
+        Outcome::OpenTop => "orun-fire-open-top",
         Outcome::NeedBoards => "orun-join-need-boards",
         Outcome::NeedCord => "orun-join-need-cord",
         Outcome::NeedReeds => "orun-join-need-reeds",
@@ -526,8 +541,8 @@ pub(super) fn work_card(
     room: common::orun::Snapshot, tile: common::orun::work::Tile,
     preview: Option<(common::orun::work::Edit, Result<(), Outcome>)>,
     workshop: Option<common::orun::work::Workshop>,
-    time: Option<(i64, bool)>,
-    processing: bool,
+    time: Option<(i64, common::orun::work::Cycle)>,
+    site: Option<common::orun::work::Tile>,
     crew_hint: &'static str,
     feedback: Option<Feedback>, key: impl Fn(super::GameInput) -> String,
 ) {
@@ -539,7 +554,20 @@ pub(super) fn work_card(
     } else {
         Color::Rgba(0.62, 0.21, 0.12, 1.)
     };
+    use common::orun::work::Fire;
+    let processing = tile.processes(site);
     let tool = i18n.get_msg(match tile {
+        Tile::Kiln if site == Some(Tile::Press) => "orun-fire-mix",
+        Tile::Gutter if processing => "orun-fire-bind",
+        Tile::Kiln | Tile::Sleeve if processing => match time.and_then(|(_, c)| c.fire) {
+            Some(Fire::Ceramic) => "orun-fire-take-pipe",
+            Some(Fire::Coal) => "orun-fire-take-coal",
+            _ if tile == Tile::Sleeve => "orun-fire-bake",
+            _ => "orun-fire-char",
+        },
+        Tile::Kiln => "orun-fire-kiln",
+        Tile::Gutter => "orun-fire-gutter",
+        Tile::Sleeve => "orun-fire-sleeve",
         Tile::Cut => "orun-chalk-cut",
         Tile::Fill => "orun-chalk-fill",
         Tile::Footing => "orun-chalk-foot",
@@ -567,6 +595,8 @@ pub(super) fn work_card(
         Tile::Floor => "orun-join-floor",
     });
     let stock_key = match (room.bricks, room.shingles) {
+        _ if tile == Tile::Gutter => "orun-fire-wood",
+        _ if matches!(tile, Tile::Kiln | Tile::Sleeve) => "orun-fire-pottery",
         _ if tile.recipe().is_some() || matches!(tile, Tile::Post | Tile::Floor | Tile::Stair | Tile::Panel) => "orun-join-stock",
         (None, None) => "orun-mason-raw",
         (_, None) => "orun-mason-stock",
@@ -576,6 +606,9 @@ pub(super) fn work_card(
         "earth" => room.fill, "logs" => room.logs,
         "reeds" => room.joinery.reeds.unwrap_or_default(), "boards" => room.joinery.boards.unwrap_or_default(),
         "cord" => room.joinery.cord.unwrap_or_default(),
+        "clay" => room.joinery.clay.unwrap_or_default(), "coal" => room.joinery.coal.unwrap_or_default(),
+        "gutters" => room.joinery.gutters.unwrap_or_default(), "sleeves" => room.joinery.sleeves.unwrap_or_default(),
+        "can" => i32::from(room.tank.map_or(0, |t| t.can)),
         "bricks" => room.bricks.unwrap_or_default(), "tiles" => room.shingles.unwrap_or_default(),
     });
     let target = match preview {
@@ -588,11 +621,18 @@ pub(super) fn work_card(
             }).to_string()
         },
         Some((_, Err(Outcome::Working))) => {
-            let (ms,dry) = time.unwrap_or_default();
-            let k = if tile.growing() { "orun-join-growing" } else if dry { "orun-join-dry" } else { "orun-join-hand" };
+            let ms = time.map_or(0, |(ms, _)| ms);
+            let k = if tile.growing() { "orun-join-growing" }
+                else if time.is_some_and(|(_, c)| c.burning()) { "orun-fire-burning" }
+                else if time.is_some_and(|(_, c)| c.sheltered) { "orun-join-dry" }
+                else { "orun-join-hand" };
             i18n.get_msg_ctx(k, &i18n::fluent_args! { "secs" => (ms + 999)/1000 }).to_string()
         },
         Some((_, Err(reason))) => i18n.get_msg(outcome(reason, false)).to_string(),
+        Some((_, Ok(()))) if processing && time.is_some_and(|(ms,c)| c.warm() && ms > 0) => {
+            let secs = time.map_or(0, |(ms,_)| (ms + 999) / 1000);
+            i18n.get_msg_ctx("orun-fire-warm", &i18n::fluent_args! { "secs" => secs }).to_string()
+        },
         Some((e, Ok(()))) => {
             let p = local(e.pos.xy());
             format!("{}   {} / {} / {:+}", i18n.get_msg("orun-chalk-site"),
@@ -613,6 +653,9 @@ pub(super) fn work_card(
     };
     let hint = i18n.get_msg_ctx(match tile {
         Tile::Cut | Tile::Fill | Tile::Footing | Tile::Deck if workshop.is_some() => "orun-mason-public-hint",
+        Tile::Kiln => "orun-fire-vent",
+        Tile::Gutter => "orun-fire-grade",
+        Tile::Sleeve => "orun-fire-pressure",
         Tile::Bench => "orun-join-feed",
         Tile::Coppice | Tile::ReedBed => "orun-join-regrow",
         Tile::SplitBlock | Tile::Twister => "orun-mason-use",
@@ -1251,7 +1294,7 @@ pub(super) fn tank_card(
     use super::GameInput;
     use common::orun::{
         local,
-        tank::{Tank, BEARING},
+        tank::{Line, Tank, BEARING},
     };
     let t = room.tank;
     let plan = t.map(|t| t.plan).or(aim);
@@ -1261,12 +1304,18 @@ pub(super) fn tank_card(
         aim.map(|p| client.tank_preview(p))
     };
     let pos = plan.map(|p| local(p.outlet.xy())).unwrap_or_default();
+    let line = t.map_or(Line::Detached, |t| t.line);
+    let (sections, open) = match line {
+        Line::Joined { sections, open, .. } => (sections, open),
+        _ => (0, 0),
+    };
     let braced = t.map_or_else(|| plan.is_some_and(|p| client.tank_braced(p)), |t| t.braced);
     let args = i18n::fluent_args! {
         "apply" => key(GameInput::Primary), "cycle" => key(GameInput::Secondary),
         "turn" => key(GameInput::Roll), "use" => key(GameInput::Interact), "sneak" => key(GameInput::Sneak),
         "soil" => room.fill, "logs" => room.logs, "east" => pos.x, "south" => pos.y,
-        "head" => plan.map_or(0, |p|p.head()), "rows" => i32::from(plan.map_or(0,|p|p.rows())),
+        "head" => plan.map_or(0, |p|p.head()), "rows" => i32::from(t.map_or_else(|| plan.map_or(0, |p| p.rows()), Tank::rows)),
+        "sections" => sections, "open" => open, "fired" => t.map_or(0, |t| t.fired) as i64,
         "load" => i32::from(t.map_or(if braced { 1 } else { 2 }, Tank::load)),
         "limit" => if braced { 4 } else { 3 },
         "water" => i32::from(t.map_or(0, |t|t.water)), "can" => i32::from(t.map_or(0, |t|t.can)),
@@ -1283,7 +1332,13 @@ pub(super) fn tank_card(
     let port = msg(match plan {
         None => "orun-chalk-aim",
         Some(p) if p.connected() => "orun-tank-connected",
-        _ => "orun-tank-socket",
+        _ => match line {
+            Line::Joined { open: 0, .. } => "orun-tank-sealed",
+            Line::Joined { .. } => "orun-tank-open",
+            Line::Gap => "orun-tank-gap",
+            Line::Uphill => "orun-tank-uphill",
+            Line::Detached => "orun-tank-socket",
+        },
     });
     let support = msg(if t.is_some_and(|t| t.load() >= BEARING) {
         "orun-tank-creak"

@@ -2,8 +2,8 @@
 //! salvage revision even when the same footprint is used again.
 use super::{Command, Intent, Outcome, Receipt, Result, Uuid, record_edit, snapshot, works};
 use common::orun::{
-    tank::{Op, SOIL, TIMBER, Tank},
-    work::Tile,
+    tank::{Line, Op, Plan, SOIL, TIMBER, Tank},
+    work::{Bill, Tile},
 };
 use postgres::Transaction;
 use world::orun::terrace;
@@ -94,7 +94,9 @@ pub(super) fn act(
             }
             let brace = works::installed(tx, id, plan.inlet() - vek::Vec3::unit_z())?
                 == Some(Tile::Footing);
-            Tank::new(request.id, plan, brace)
+            let mut tank = Tank::new(request.id, plan, brace);
+            tank.line = trace(tx, id, plan)?;
+            tank
         },
         _ => match s.tank {
             Some(t) if Some(t.id) == op.unit() => t,
@@ -120,7 +122,7 @@ pub(super) fn act(
             ("fill", TankFilled)
         },
         Op::Water(_) => {
-            if !t.plan.connected() {
+            if t.rows() == 0 {
                 return Ok(TankOffline);
             }
             if t.water == 0 {
@@ -181,4 +183,60 @@ pub(super) fn act(
     }
     ack.revision = rev;
     Ok(result)
+}
+
+// Reconstruct the installed graph under the campaign lock. A cut supersedes
+// the last section even after other components reuse its coordinates.
+pub(super) fn trace(tx: &mut Transaction<'_>, id: &str, plan: Plan) -> Result<Line> {
+    if plan.connected() || !(1..=2).contains(&plan.head()) {
+        return Ok(Line::Detached);
+    }
+    let mut parts = std::collections::HashMap::new();
+    for r in tx.query(
+        "SELECT x,y,z,tile FROM (
+            SELECT DISTINCT ON (x,y,z) x,y,z,tile FROM orun_work
+            WHERE campaign=$1 ORDER BY x,y,z,revision DESC
+        ) AS latest WHERE tile IN ($2,$3)",
+        &[&id, &(Tile::Gutter as i16), &(Tile::Sleeve as i16)],
+    )? {
+        let p = vek::Vec3::new(r.get(0), r.get(1), r.get(2));
+        let t = if r.get::<_, i16>(3) == Tile::Gutter as i16 {
+            Tile::Gutter
+        } else {
+            Tile::Sleeve
+        };
+        parts.insert(p, t);
+    }
+    Ok(Line::trace(plan, &parts))
+}
+
+pub(super) fn after_work(
+    tx: &mut Transaction<'_>,
+    id: &str,
+    prior: Option<Tank>,
+    rev: i64,
+    bill: Bill,
+) -> Result<()> {
+    let Some(mut tank) = prior else {
+        return if bill.can == 0 {
+            Ok(())
+        } else {
+            Err("missing water can".into())
+        };
+    };
+    if bill.can != 0 {
+        let cost = u8::try_from(-bill.can)?;
+        tank.can = tank.can.checked_sub(cost).ok_or("can already empty")?;
+        tank.fired = tank
+            .fired
+            .checked_add(u64::from(cost))
+            .ok_or("kiln water overflow")?;
+    }
+    if bill.gutters != 0 || bill.sleeves != 0 {
+        tank.line = trace(tx, id, tank.plan)?;
+    }
+    if Some(tank) != prior {
+        write(tx, id, tank, rev, false)?;
+    }
+    Ok(())
 }

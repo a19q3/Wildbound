@@ -701,7 +701,7 @@ impl PlayState for SessionState {
             let chalk_edit = |tile| terrain_target.map(|target| common::orun::work::Edit {
                 tile,
                 pos: if tile == common::orun::work::Tile::Cut
-                    || (tile.station() && hit_tile == Some(tile))
+                    || tile.processes(hit_tile)
                 {
                     target.position_int()
                 } else { target.chalk_face(tile, hit_tile) },

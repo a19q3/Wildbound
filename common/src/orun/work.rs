@@ -6,7 +6,7 @@ use crate::{
     terrain::{Block, BlockKind as K, CoordinateConversions, TerrainGrid, exploration},
     vol::ReadVol,
 };
-pub use joinery::{Cycle, Joinery, sheltered};
+pub use joinery::{Cycle, Fire, Joinery, sheltered};
 use serde::{Deserialize, Serialize};
 use vek::{Rgb, Vec3};
 
@@ -31,6 +31,9 @@ pub enum Tile {
     Bench = 15,
     Stair = 16,
     Floor = 17,
+    Kiln = 18,
+    Gutter = 19,
+    Sleeve = 20,
 }
 
 impl Tile {
@@ -57,13 +60,19 @@ impl Tile {
             Self::Stair => Self::Floor,
             Self::Floor if stores.joinery.cord.is_some() => Self::Panel,
             Self::Panel => Self::Bench,
-            Self::Bench | Self::Floor | Self::SplitBlock | Self::Twister => Self::Cut,
+            Self::Bench => Self::Gutter,
+            Self::Gutter | Self::Floor | Self::SplitBlock | Self::Twister => Self::Kiln,
+            Self::Kiln if stores.joinery.coal.is_some() => Self::Sleeve,
+            Self::Kiln | Self::Sleeve => Self::Cut,
         }
     }
 
     pub fn block(self) -> Block {
         match self {
             Self::Cut => Block::empty(),
+            Self::Kiln => Block::new(K::Rock, Rgb::new(123, 58, 39)),
+            Self::Gutter => Block::new(K::Wood, Rgb::new(53, 148, 146)),
+            Self::Sleeve => Block::new(K::Rock, Rgb::new(233, 146, 85)),
             Self::Coppice => Block::new(K::Wood, Rgb::new(81, 119, 59)),
             Self::ReedBed => Block::new(K::Wood, Rgb::new(159, 170, 70)),
             Self::SplitBlock => Block::new(K::Wood, Rgb::new(112, 69, 39)),
@@ -85,13 +94,26 @@ impl Tile {
     }
 
     pub fn station(self) -> bool {
-        matches!(self, Self::Press | Self::Splitter) || self.recipe().is_some()
+        matches!(self, Self::Press | Self::Splitter | Self::Kiln) || self.recipe().is_some()
     }
 
     // Salvage returns the installed component. Processing inputs are spent.
     pub fn cost(self) -> Bill {
         match self {
             Self::Cut => Bill::default(),
+            Self::Kiln => Bill {
+                logs: 1,
+                clay: 2,
+                ..Bill::default()
+            },
+            Self::Gutter => Bill {
+                gutters: 1,
+                ..Bill::default()
+            },
+            Self::Sleeve => Bill {
+                sleeves: 1,
+                ..Bill::default()
+            },
             Self::Coppice | Self::ReedBed | Self::SplitBlock | Self::Twister | Self::Fill => {
                 Bill::new(1, 0, 0, 0)
             },
@@ -121,6 +143,11 @@ impl Tile {
 #[derive(Clone, Copy, Default, Debug, Eq, PartialEq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Bill {
+    pub clay: i64,
+    pub coal: i64,
+    pub gutters: i64,
+    pub sleeves: i64,
+    pub can: i64,
     pub boards: i64,
     pub cord: i64,
     pub reeds: i64,
@@ -143,6 +170,11 @@ impl Bill {
 
     pub fn available(s: super::Snapshot, held: bool) -> Self {
         Self {
+            clay: s.joinery.clay.unwrap_or_default(),
+            coal: s.joinery.coal.unwrap_or_default(),
+            gutters: s.joinery.gutters.unwrap_or_default(),
+            sleeves: s.joinery.sleeves.unwrap_or_default(),
+            can: s.tank.map_or(0, |t| i64::from(t.can)),
             boards: s.joinery.boards.unwrap_or_default(),
             reeds: s.joinery.reeds.unwrap_or_default(),
             cord: s.joinery.cord.unwrap_or_default(),
@@ -164,6 +196,11 @@ impl Bill {
             ("board", self.boards),
             ("reed", self.reeds),
             ("cord", self.cord),
+            ("clay", self.clay),
+            ("charcoal", self.coal),
+            ("gutter", self.gutters),
+            ("sleeve", self.sleeves),
+            ("can_water", self.can),
         ]
         .into_iter()
         .filter(|(_, qty)| *qty != 0)
@@ -175,6 +212,11 @@ impl std::ops::Neg for Bill {
 
     fn neg(self) -> Self {
         Self {
+            clay: -self.clay,
+            coal: -self.coal,
+            gutters: -self.gutters,
+            sleeves: -self.sleeves,
+            can: -self.can,
             boards: -self.boards,
             cord: -self.cord,
             reeds: -self.reeds,
@@ -201,7 +243,9 @@ pub struct Workshop {
 
 impl Workshop {
     pub fn permits(self, edit: Edit) -> bool {
-        if (!self.timber && (edit.tile == Tile::Deck || edit.tile.saw())) || reserved(edit.pos) {
+        if (!self.timber && (matches!(edit.tile, Tile::Deck | Tile::Kiln) || edit.tile.saw()))
+            || reserved(edit.pos)
+        {
             return false;
         }
         let p = local(edit.pos.xy());
@@ -250,6 +294,22 @@ fn soil(b: Block) -> bool {
 impl Edit {
     pub fn target(self) -> Vec3<f32> { self.pos.as_::<f32>() + Vec3::broadcast(0.5) }
 
+    /// Recipe selection can target an existing machine. Store the actual
+    /// physical tile in the terrain journal for every process revision.
+    pub fn site(self, result: Outcome) -> Self {
+        Self {
+            tile: match result {
+                Outcome::PressedClay => Tile::Press,
+                Outcome::MadeGutters => Tile::Bench,
+                Outcome::Firing | Outcome::Fired | Outcome::Charring | Outcome::Charred => {
+                    Tile::Kiln
+                },
+                _ => self.tile,
+            },
+            ..self
+        }
+    }
+
     /// The preview and the locked ledger quote the same operation. Only a
     /// repeated use of the matching station tool processes a batch.
     pub fn quote(
@@ -288,7 +348,7 @@ impl Edit {
             }
         };
         if self.tile == Cut {
-            if cycle.is_some() && old.is_some_and(Tile::saw) {
+            if cycle.is_some_and(|c| !c.warm()) && old.is_some_and(|t| t.saw() || t == Kiln) {
                 return Err(Outcome::CollectFirst);
             }
             if installed(p + up).is_some_and(|t| t != Cut)
@@ -311,7 +371,7 @@ impl Edit {
                 Some(t) => Ok((Outcome::Reclaimed, t.cost())),
             };
         }
-        let (outcome, delta) = if self.tile.station() && old == Some(self.tile) {
+        let (outcome, delta) = if self.tile.processes(old) {
             match self.tile {
                 Press => (Outcome::Pressed, Bill::new(-2, 0, 4, 0)),
                 Splitter => (Outcome::SplitTiles, Bill::new(0, 0, -1, 3)),
@@ -332,6 +392,7 @@ impl Edit {
                         ..r.output
                     })
                 },
+                Kiln | Sleeve | Gutter => self.tile.process(old.unwrap(), cycle)?,
                 _ => unreachable!(),
             }
         } else {
@@ -339,14 +400,18 @@ impl Edit {
                 return Err(Outcome::Stale);
             }
             let outcome = match self.tile {
-                Fill | Footing if below.is_some_and(|t| !matches!(t, Fill | Footing)) => {
+                Fill | Footing if below.is_some_and(|t| !matches!(t, Fill | Footing | Sleeve)) => {
                     return Err(Outcome::Bearing);
                 },
                 Fill => Outcome::Packed,
                 Footing => Outcome::Founded,
                 Deck if below != Some(Footing) => return Err(Outcome::Bearing),
                 Deck => Outcome::Decked,
-                Press | Splitter if below != Some(Footing) => return Err(Outcome::NeedBase),
+                _ if below == Some(Gutter) => return Err(Outcome::OpenTop),
+                Gutter if installed(p + up).is_some_and(|t| t != Cut) => {
+                    return Err(Outcome::OpenTop);
+                },
+                Press | Splitter | Kiln if below != Some(Footing) => return Err(Outcome::NeedBase),
                 Pier if !matches!(below, Some(Footing | Pier)) => return Err(Outcome::NeedPier),
                 Lintel if !spans(p, None) => return Err(Outcome::NeedSpan),
                 Roof if !seat(p)
@@ -378,6 +443,21 @@ impl Edit {
         }
         if stock.shingles < -delta.shingles {
             return Err(Outcome::NeedShingle);
+        }
+        if stock.clay < -delta.clay {
+            return Err(Outcome::NeedClay);
+        }
+        if stock.coal < -delta.coal {
+            return Err(Outcome::NeedCoal);
+        }
+        if stock.gutters < -delta.gutters {
+            return Err(Outcome::NeedGutter);
+        }
+        if stock.sleeves < -delta.sleeves {
+            return Err(Outcome::NeedSleeve);
+        }
+        if stock.can < -delta.can {
+            return Err(Outcome::NeedCan);
         }
         if stock.boards < -delta.boards {
             return Err(Outcome::NeedBoards);
@@ -426,7 +506,7 @@ impl Edit {
         let up = Vec3::unit_z();
         // Centre rays can hit the bank in front of a visible floor.
         // Test the centres of the faces that actually face the keeper.
-        let processing = self.tile.station() && previous == Some(self.tile);
+        let processing = self.tile.processes(previous);
         let visible = |point| {
             let mut first = None;
             let mut loaded = true;
@@ -459,6 +539,14 @@ impl Edit {
                 return Err(Outcome::Obstructed);
             }
             if processing {
+                if previous == Some(Tile::Kiln) && !cycle.is_some_and(Cycle::burning) {
+                    for dz in [1, 2] {
+                        let b = read(p + up * dz)?;
+                        if b.is_solid() || b.kind().is_liquid() {
+                            return Err(Outcome::NeedVent);
+                        }
+                    }
+                }
                 return self.quote(stock, cycle, installed).map(|_| ());
             }
             self.quote(stock, cycle, &installed)?;
@@ -473,10 +561,15 @@ impl Edit {
                 return Err(Outcome::Obstructed);
             }
             let base = p - up;
+            if self.tile == Tile::Gutter && read(p + up)? != Block::empty() {
+                return Err(Outcome::OpenTop);
+            }
             self.quote(stock, cycle, &installed)?;
             if matches!(
                 self.tile,
                 Tile::Coppice
+                    | Tile::Gutter
+                    | Tile::Sleeve
                     | Tile::ReedBed
                     | Tile::Twister
                     | Tile::SplitBlock
@@ -496,7 +589,12 @@ impl Edit {
                 }
             }
             if matches!(self.tile, Tile::Fill | Tile::Footing)
-                && (!soil(read(base)?) || protected(base))
+                && (!(soil(read(base)?)
+                    && matches!(
+                        installed(base),
+                        None | Some(Tile::Fill | Tile::Footing | Tile::Sleeve)
+                    ))
+                    || protected(base))
             {
                 return Err(Outcome::Bearing);
             }

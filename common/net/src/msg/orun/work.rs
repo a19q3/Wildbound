@@ -81,7 +81,11 @@ impl Patch {
             }
             h.update(cycle.at.to_le_bytes());
             h.update(cycle.units.to_le_bytes());
-            h.update([cycle.sheltered as u8]);
+            h.update([
+                cycle.sheltered as u8,
+                cycle.fire.map_or(0, |f| f as u8),
+                cycle.blocked as u8,
+            ]);
         }
         Some(h.finalize().into())
     }
@@ -100,15 +104,10 @@ impl Patch {
                     && e.pos.xy().wpos_to_cpos() == self.key
                     && e.pos.z.div_euclid(4) == self.band
             })
-            && self.cycles.iter().all(|(pos, c)| {
-                c.at >= 0
-                    && c.units >= 0
-                    && self.tile((*pos).into()).is_some_and(|t| {
-                        (t.growing() || t.saw())
-                            && (!c.sheltered || t == Tile::Bench)
-                            && c.units <= Cycle::start(t, 0, false).units
-                    })
-            })
+            && self
+                .cycles
+                .iter()
+                .all(|(pos, c)| self.tile((*pos).into()).is_some_and(|t| c.valid(t)))
             && self.expected() == self.digest
     }
 

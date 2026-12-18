@@ -1,0 +1,194 @@
+//! Place both runs on the same ground using only room commands. The
+//! additional row must come from pressure, never a second water credit.
+use super::{joinery::advance, *};
+use Outcome::*;
+use orun::{
+    tank::{Line, Op, Plan},
+    work::{Cycle, Tile::*},
+};
+
+fn cell(x: i32, y: i32, z: i32) -> Vec3<i32> { orun::world(Vec2::new(x, y)).with_z(orun::SEA + z) }
+
+fn clock(t: &Trial, kiln: Vec3<i32>) -> Cycle {
+    let read = |peer: &Peer| peer.works.iter().find_map(|p| p.cycle(kiln));
+    assert_eq!(read(&t.a), read(&t.b));
+    read(&t.a).unwrap()
+}
+
+#[test]
+#[ignore = "requires a disposable ORUN_TEST_DATABASE"]
+fn open_and_sealed_runs_survive_blocked_firing_and_replacement() -> Result<()> {
+    let dsn = std::env::var("ORUN_TEST_DATABASE")?;
+    assert!(
+        dsn.parse::<postgres::Config>()?
+            .get_dbname()
+            .is_some_and(|s| s.starts_with("wildbound_test"))
+    );
+    let crew = [Uuid::new_v4(), Uuid::new_v4()];
+    let profile = common_net::msg::orun_profile(format!("pot-{}", crew[0]));
+    let mut wire = Wire::listen()?;
+    let start = |wire: &mut Wire| Trial::start(wire, &profile, &dsn, crew[0], crew[1]);
+    let mut t = start(&mut wire)?;
+    t.material(25);
+    let tools = [
+        (384, Coppice),
+        (385, ReedBed),
+        (386, SplitBlock),
+        (387, Twister),
+    ];
+    for (y, tile) in tools {
+        t.stand(true, cell(122, y, 24));
+        t.submit(true, work(cell(124, y, 24), tile), Built);
+    }
+    for _ in 0..2 {
+        advance(&mut t, crew, 46)?;
+        t.stand(true, cell(122, 384, 24));
+        t.submit(true, work(cell(124, 384, 24), Coppice), HarvestLogs);
+        t.stand(true, cell(122, 385, 24));
+        t.submit(true, work(cell(124, 385, 24), ReedBed), HarvestReeds);
+    }
+    for _ in 0..3 {
+        t.stand(true, cell(122, 387, 24));
+        t.submit(true, work(cell(124, 387, 24), Twister), Twisted);
+        t.stand(true, cell(122, 386, 24));
+        t.submit(true, work(cell(124, 386, 24), SplitBlock), Sawing);
+        advance(&mut t, crew, 31)?;
+        t.submit(true, work(cell(124, 386, 24), SplitBlock), BoardsReady);
+    }
+    t.stand(true, cell(122, 384, 24));
+    t.submit(true, work(cell(124, 384, 24), Coppice), HarvestLogs);
+    for (y, _) in tools {
+        t.stand(true, cell(122, y, 24));
+        t.submit(true, work(cell(124, y, 24), Cut), Reclaimed);
+    }
+    let bench = cell(124, 385, 24);
+    t.stand(true, cell(122, 385, 24));
+    t.submit(true, work(bench, Bench), Built);
+    t.submit(true, work(bench, Gutter), MadeGutters);
+    t.submit(true, work(bench, Cut), Reclaimed);
+    let kiln = cell(124, 385, 25);
+    t.submit(true, work(bench, Footing), Founded);
+    t.submit(true, work(kiln, Press), Built);
+    for _ in 0..2 {
+        t.submit(true, work(kiln, Kiln), PressedClay);
+    }
+    t.submit(true, work(kiln, Cut), Reclaimed);
+    t.submit(true, work(kiln, Kiln), Built);
+    t.submit(true, work(kiln, Kiln), Charring);
+    advance(&mut t, crew, 24)?;
+    t.submit(true, work(kiln, Kiln), Working);
+    advance(&mut t, crew, 1)?;
+    t.submit(true, work(kiln, Kiln), Charred);
+    t.submit(true, work(kiln, Sleeve), NeedCan);
+    assert_eq!(t.snapshot().joinery.coal, Some(2));
+    let plan = Plan::new(cell(121, 385, 25), 0);
+    let face = plan.approach().with_z(orun::SEA + 24);
+    for y in 382..=385 {
+        for x in 120..=123 {
+            let p = cell(x, y, 24);
+            let brace = p == plan.inlet() - Vec3::unit_z();
+            t.stand(true, cell(x, y + 1, 24));
+            t.submit(
+                true,
+                work(p, if brace { Footing } else { Fill }),
+                if brace { Founded } else { Packed },
+            );
+        }
+    }
+    t.stand(true, face);
+    let id = t.tank_op(Op::Place(plan), TankBuilt).id;
+    assert_eq!(t.snapshot().fill, 0);
+    let near = cell(121, 386, 24);
+    let far = cell(121, 387, 24);
+    t.submit(true, work(near, Gutter), Built);
+    assert_eq!(t.inspect_tank().line, Line::Gap);
+    t.stand(true, cell(122, 387, 24));
+    t.submit(true, work(far, Gutter), Built);
+    let open = t.inspect_tank();
+    assert_eq!(open.line, Line::Joined {
+        sections: 2,
+        open: 2,
+        rows: 1
+    });
+    assert!(!open.pump_link());
+
+    // A roof installed after payment stops the work clock until removed.
+    t.load(district::terrace::pool_key());
+    t.stand(true, cell(258, 329, 21));
+    t.tank_op(Op::Fetch(id), TankLifted);
+    let side = cell(126, 385, 24);
+    t.stand(true, side);
+    let paid = t.submit(true, work(kiln, Sleeve), Firing);
+    let tank = t.inspect_tank();
+    assert_eq!((tank.fired, tank.can, tank.lifted), (1, 1, 2));
+    assert_eq!(t.snapshot().joinery.coal, Some(1));
+    advance(&mut t, crew, 6)?;
+    t.stand(true, cell(126, 386, 24));
+    for z in [24, 25] {
+        t.submit(true, work(cell(124, 386, z), Post), Built);
+    }
+    let cap = cell(124, 385, 26);
+    t.stand(true, side);
+    t.submit(true, work(cap, Panel), Built);
+    let paused = clock(&t, kiln);
+    assert!(paused.blocked);
+    assert_eq!(paused.left_ms(i64::MAX), 14_000);
+    t.submit(true, work(kiln, Kiln), NeedVent);
+    advance(&mut t, crew, 90)?;
+    t.stop();
+    let mut t = start(&mut wire)?;
+    t.stand(true, side);
+    assert_eq!(clock(&t, kiln), paused);
+    t.send(true, paid);
+    replies(&mut t.room, &t.state, 10, paid.id);
+    t.sync();
+    t.ack(true, paid, Firing, true);
+    assert_eq!(t.inspect_tank(), tank);
+    assert_eq!(t.snapshot().joinery.coal, Some(1));
+    t.submit(true, work(cap, Cut), Reclaimed);
+    advance(&mut t, crew, 13)?;
+    t.submit(true, work(kiln, Sleeve), Working);
+    advance(&mut t, crew, 1)?;
+    t.submit(true, work(kiln, Sleeve), Fired);
+    assert_eq!(t.snapshot().joinery.sleeves, Some(2));
+
+    t.stand(true, face);
+    t.tank_op(Op::Fill(id), TankFilled);
+    t.load(district::terrace::pool_key());
+    t.stand(true, cell(258, 329, 21));
+    t.tank_op(Op::Fetch(id), TankLifted);
+    t.stand(true, face);
+    t.tank_op(Op::Fill(id), TankFilled);
+    t.tank_op(Op::Water(id), TankWatered);
+    t.tank_op(Op::Water(id), NoHead);
+    assert_eq!(t.snapshot().jug.watered, 1);
+    t.stand(true, cell(122, 387, 24));
+    t.submit(true, work(far, Cut), Reclaimed);
+    t.stand(true, face);
+    t.tank_op(Op::Water(id), TankOffline);
+    t.submit(true, work(near, Cut), Reclaimed);
+    assert_eq!(t.snapshot().joinery.gutters, Some(2));
+    t.submit(true, work(near, Sleeve), Built);
+    t.stand(true, cell(122, 387, 24));
+    t.submit(true, work(far, Sleeve), Built);
+    let sealed = t.inspect_tank();
+    assert!(sealed.pump_link());
+    assert_eq!(sealed.line, Line::Joined {
+        sections: 2,
+        open: 0,
+        rows: 2
+    });
+    t.stand(true, face);
+    t.tank_op(Op::Water(id), TankWatered);
+    assert_eq!(t.snapshot().jug.watered, 2);
+    let done = t.inspect_tank();
+    assert_eq!(
+        (done.used, done.fired, done.water, done.lifted),
+        (2, 1, 1, 4)
+    );
+    t.stop();
+    let mut t = start(&mut wire)?;
+    assert_eq!(t.inspect_tank(), done);
+    t.stop();
+    Ok(())
+}

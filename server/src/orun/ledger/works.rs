@@ -1,7 +1,7 @@
 //! The campaign row is locked before reading a bill. No user-supplied
 //! block, price or credit crosses the room boundary.
 use super::{Ledger, Outcome, Result, Snapshot};
-use common::orun::work::{self, Bill, Cycle, Edit, Tile};
+use common::orun::work::{self, Bill, Cycle, Edit, Fire, Tile};
 use postgres::Transaction;
 use vek::Vec3;
 
@@ -25,6 +25,9 @@ fn tile(code: i16) -> Result<Tile> {
         15 => Tile::Bench,
         16 => Tile::Stair,
         17 => Tile::Floor,
+        18 => Tile::Kiln,
+        19 => Tile::Gutter,
+        20 => Tile::Sleeve,
         _ => return Err("unknown Orun work material".into()),
     })
 }
@@ -93,7 +96,15 @@ pub(super) fn price(
     }
     let local = nearby(tx, id, e.pos, 2)?;
     let cycle = orders(tx, id, e.pos, 0)?.pop().map(|(_, c)| c);
-    if e.tile != Tile::Cut && cycle.is_some_and(|c| c.left_ms(now) > 0) {
+    if let Some(c) = cycle {
+        if !local.get(&e.pos).is_some_and(|t| c.valid(*t)) {
+            return Err("invalid workshop cycle".into());
+        }
+        if e.tile != Tile::Cut && c.blocked {
+            return Ok((Outcome::NeedVent, Bill::default()));
+        }
+    }
+    if e.tile != Tile::Cut && cycle.is_some_and(|c| !c.warm() && c.left_ms(now) > 0) {
         return Ok((Outcome::Working, Bill::default()));
     }
     if e.tile.growing() && local.get(&e.pos) == Some(&e.tile) && cycle.is_none() {
@@ -118,9 +129,19 @@ pub(super) fn commit(
     delta: Bill,
     now: i64,
     survey: &crate::orun::works::BenchSurvey,
+    outcome: Outcome,
 ) -> Result<()> {
     apply(tx, id, delta)?;
-    record(tx, id, edit, revision, delta, now, survey)
+    record(
+        tx,
+        id,
+        edit.site(outcome),
+        revision,
+        delta,
+        now,
+        survey,
+        outcome,
+    )
 }
 
 pub(super) fn stock(tx: &mut Transaction<'_>, id: &str, delta: (i64, i64)) -> Result<()> {
@@ -129,6 +150,10 @@ pub(super) fn stock(tx: &mut Transaction<'_>, id: &str, delta: (i64, i64)) -> Re
 
 fn apply(tx: &mut Transaction<'_>, id: &str, delta: Bill) -> Result<()> {
     for (item, quantity) in delta.lines() {
+        // The measured can is debited in the same transaction by tank::after_work.
+        if item == "can_water" {
+            continue;
+        }
         if quantity < 0 {
             tx.query_one(
                 "UPDATE orun_stock SET quantity=quantity+$3
@@ -155,9 +180,16 @@ pub(super) fn record(
     delta: Bill,
     now: i64,
     survey: &crate::orun::works::BenchSurvey,
+    outcome: Outcome,
 ) -> Result<()> {
     let p = edit.pos;
-    let recipe = edit.tile.recipe().map(|(id, _)| id);
+    let recipe = match outcome {
+        Outcome::MadeGutters => Some("gutter.v1"),
+        Outcome::PressedClay => Some("clay.v1"),
+        Outcome::Charring | Outcome::Charred => Some(Fire::Coal.recipe()),
+        Outcome::Firing | Outcome::Fired => Some(Fire::Ceramic.recipe()),
+        _ => edit.tile.recipe().map(|(id, _)| id),
+    };
     let bill = serde_json::to_string(&delta.lines().collect::<std::collections::BTreeMap<_, _>>())?;
     tx.execute(
         "INSERT INTO \
@@ -179,7 +211,7 @@ pub(super) fn record(
             &recipe,
         ],
     )?;
-    update_orders(tx, id, edit, revision, delta, now, survey)
+    update_orders(tx, id, edit, revision, now, survey, outcome)
 }
 
 type Site = std::collections::HashMap<Vec3<i32>, Tile>;
@@ -202,12 +234,21 @@ fn nearby(tx: &mut Transaction<'_>, id: &str, p: Vec3<i32>, radius: i32) -> Resu
     Ok(local)
 }
 
-fn read_order(row: &postgres::Row) -> (Vec3<i32>, Cycle) {
-    (Vec3::new(row.get(0), row.get(1), row.get(2)), Cycle {
+fn read_order(row: &postgres::Row) -> Result<(Vec3<i32>, Cycle)> {
+    let fire = match row.get::<_, &str>(6) {
+        "charcoal.v1" => Some(Fire::Coal),
+        "sleeves.v1" => Some(Fire::Ceramic),
+        "kiln-warm.v1" => Some(Fire::Warm),
+        "coppice.v1" | "reed.v1" | "split.v1" => None,
+        _ => return Err("unknown workshop recipe".into()),
+    };
+    Ok((Vec3::new(row.get(0), row.get(1), row.get(2)), Cycle {
         at: row.get(3),
         units: row.get(4),
         sheltered: row.get(5),
-    })
+        fire,
+        blocked: row.get(7),
+    }))
 }
 
 fn orders(
@@ -216,17 +257,16 @@ fn orders(
     p: Vec3<i32>,
     radius: i32,
 ) -> Result<Vec<(Vec3<i32>, Cycle)>> {
-    Ok(tx
-        .query(
-            "SELECT x,y,z,at_ms,units,sheltered FROM orun_cycle WHERE campaign=$1
+    tx.query(
+        "SELECT x,y,z,at_ms,units,sheltered,recipe,blocked FROM orun_cycle WHERE campaign=$1
            AND x BETWEEN $2::integer-$5::integer AND $2::integer+$5
            AND y BETWEEN $3::integer-$5 AND $3::integer+$5
            AND z BETWEEN $4::integer-$5 AND $4::integer+$5",
-            &[&id, &p.x, &p.y, &p.z, &radius],
-        )?
-        .iter()
-        .map(read_order)
-        .collect())
+        &[&id, &p.x, &p.y, &p.z, &radius],
+    )?
+    .iter()
+    .map(read_order)
+    .collect()
 }
 
 impl Ledger {
@@ -234,19 +274,18 @@ impl Ledger {
         &mut self,
         revision: Option<i64>,
     ) -> Result<Vec<(Vec3<i32>, Cycle, i64)>> {
-        Ok(self
-            .db
+        self.db
             .query(
-                "SELECT x,y,z,at_ms,units,sheltered,revision FROM orun_cycle
+                "SELECT x,y,z,at_ms,units,sheltered,recipe,blocked,revision FROM orun_cycle
              WHERE campaign=$1 AND ($2::bigint IS NULL OR revision=$2)",
                 &[&self.id, &revision],
             )?
             .iter()
             .map(|row| {
-                let (p, c) = read_order(row);
-                (p, c, row.get(6))
+                let (p, c) = read_order(row)?;
+                Ok((p, c, row.get(8)))
             })
-            .collect())
+            .collect()
     }
 }
 
@@ -258,22 +297,34 @@ fn update_orders(
     id: &str,
     edit: Edit,
     revision: i64,
-    delta: Bill,
     now: i64,
     survey: &crate::orun::works::BenchSurvey,
+    outcome: Outcome,
 ) -> Result<()> {
     let p = edit.pos;
-    let start = edit.tile.growing() || (edit.tile.saw() && delta.logs < 0);
     let mut active = orders(tx, id, p, 2)?;
-    if active.iter().any(|(q, _)| *q == p) {
+    let prior = active.iter().find(|v| v.0 == p).map(|v| v.1);
+    if prior.is_some() {
         tx.execute(
             "DELETE FROM orun_cycle WHERE campaign=$1 AND x=$2 AND y=$3 AND z=$4",
             &[&id, &p.x, &p.y, &p.z],
         )?;
         active.retain(|(q, _)| *q != p);
     }
-    if start {
-        active.push((p, Cycle::start(edit.tile, now, false)));
+    let start = match outcome {
+        Outcome::Charring => Some(Cycle::kiln(Fire::Coal, now, prior)),
+        Outcome::Firing => Some(Cycle::kiln(Fire::Ceramic, now, prior)),
+        Outcome::Charred | Outcome::Fired => Some(Cycle::kiln(Fire::Warm, now, prior)),
+        Outcome::Sawing => Some(Cycle::start(
+            edit.tile,
+            now,
+            survey.get(&p).copied().unwrap_or(false),
+        )),
+        _ if edit.tile.growing() => Some(Cycle::start(edit.tile, now, false)),
+        _ => None,
+    };
+    if let Some(c) = start {
+        active.push((p, c));
     }
     if active.is_empty() {
         return Ok(());
@@ -281,25 +332,40 @@ fn update_orders(
     let local = nearby(tx, id, p, 2)?;
     for (q, old) in active {
         let t = *local.get(&q).ok_or("missing work surface")?;
-        // The SQL window also includes diagonals and lower storeys.
-        // An unrelated edit must never slow down an unmeasured bench.
-        let dry = survey.get(&q).copied();
-        if p != q && dry.is_none() {
+        let c = if p == q {
+            old
+        } else if old.burning() && p.xy() == q.xy() && (1..=2).contains(&(p.z - q.z)) {
+            let blocked = (1..=2).any(|dz| {
+                local
+                    .get(&(q + Vec3::unit_z() * dz))
+                    .is_some_and(|&v| v != Tile::Cut)
+            });
+            if blocked == old.blocked || old.left_ms(now) == 0 {
+                continue;
+            }
+            old.vent(now, blocked)
+        } else if let Some(&dry) = survey.get(&q)
+            && t == Tile::Bench
+            && dry != old.sheltered
+        {
+            old.advance(now, dry)
+        } else {
             continue;
+        };
+        if !c.valid(t) {
+            return Err("invalid clock for workshop station".into());
         }
-        let dry = t == Tile::Bench && dry.unwrap_or(false);
-        if p != q && dry == old.sheltered {
-            continue;
-        }
-        let c = old.advance(now, dry);
-        let recipe = t.recipe().ok_or("invalid production site")?.0;
+        let recipe = match c.fire {
+            Some(f) => f.recipe(),
+            None => t.recipe().ok_or("invalid production site")?.0,
+        };
         tx.execute(
-            "INSERT INTO orun_cycle(campaign,x,y,z,revision,recipe,at_ms,units,sheltered)
-             VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)
+            "INSERT INTO orun_cycle(campaign,x,y,z,revision,recipe,at_ms,units,sheltered,blocked)
+             VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
              ON CONFLICT(campaign,x,y,z) DO UPDATE SET
              \
              revision=excluded.revision,at_ms=excluded.at_ms,units=excluded.units,\
-             sheltered=excluded.sheltered",
+             sheltered=excluded.sheltered,blocked=excluded.blocked,recipe=excluded.recipe",
             &[
                 &id,
                 &q.x,
@@ -310,6 +376,7 @@ fn update_orders(
                 &c.at,
                 &c.units,
                 &c.sheltered,
+                &c.blocked,
             ],
         )?;
     }

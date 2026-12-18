@@ -140,7 +140,7 @@ fn line(
         run.sink
     } else if !lift {
         Sink::Bed
-    } else if let Some(t) = tank.filter(|t| t.plan.connected()) {
+    } else if let Some(t) = tank.filter(|t| t.pump_link()) {
         Sink::Header {
             unit: t.id,
             head: t.plan.head() as u8,

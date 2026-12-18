@@ -1,11 +1,13 @@
 //! One reusable copper fitting. Volumes count whole herb rows.
 //! Coordinates are world cells. The outlet is the chalk origin.
+mod line;
 use super::{Outcome, SEA, crew, jug, work, world};
 use crate::{
     terrain::{Block, BlockKind, CoordinateConversions, TerrainGrid},
     uuid::Uuid,
     vol::ReadVol,
 };
+pub use line::Line;
 use serde::{Deserialize, Serialize};
 use vek::{Rgb, Vec2, Vec3};
 
@@ -230,7 +232,7 @@ impl Plan {
             if work::occupied(p, feet) || occupied(p) {
                 return Err(WorkOccupied);
             }
-            if !solid(p - up) {
+            if !solid(p - up) || read(p - up).is_some_and(|b| b.kind() == BlockKind::Wood) {
                 return Err(Bearing);
             }
             if !free(p + up) {
@@ -258,6 +260,10 @@ pub struct Tank {
     pub used: u64,
     pub drained: u64,
     pub spill: u64,
+    #[serde(default)]
+    pub fired: u64,
+    #[serde(default)]
+    pub line: Line,
 }
 
 impl Tank {
@@ -273,17 +279,21 @@ impl Tank {
             used: 0,
             drained: 0,
             spill: 0,
+            fired: 0,
+            line: Line::Detached,
         }
     }
 
     pub fn valid(self) -> bool {
         !self.id.is_nil()
             && self.plan.valid()
+            && self.line.valid(self.plan)
             && self.can <= 2
             && self.water <= self.limit()
             && self.water + self.can <= CAPACITY
             && u128::from(self.lifted) + u128::from(self.pumped)
                 == u128::from(self.used)
+                    + u128::from(self.fired)
                     + u128::from(self.spill)
                     + u128::from(self.drained)
                     + u128::from(self.water)
@@ -294,8 +304,19 @@ impl Tank {
 
     pub fn load(self) -> u8 { (self.water + 2).div_ceil(if self.braced { 2 } else { 1 }) }
 
+    pub fn rows(self) -> i16 {
+        match self.line {
+            Line::Joined { rows, .. } => i16::from(rows),
+            _ => self.plan.rows(),
+        }
+    }
+
+    pub fn pump_link(self) -> bool {
+        self.plan.connected() || matches!(self.line, Line::Joined { open: 0, .. })
+    }
+
     pub fn pump_space(self) -> u8 {
-        if self.plan.connected() {
+        if self.pump_link() {
             self.limit().saturating_sub(self.water + self.can)
         } else {
             0
@@ -311,7 +332,7 @@ impl Tank {
     }
 
     pub fn release(&mut self, jug: &mut jug::Jug) -> u8 {
-        let target = self.plan.rows().min(jug::ROWS - jug.carried);
+        let target = self.rows().min(jug::ROWS - jug.carried);
         let n = self.water.min((target - jug.watered).max(0) as u8);
         self.water -= n;
         self.used += u64::from(n);
@@ -331,7 +352,7 @@ impl Tank {
             } else if d == 0 && x == 0 {
                 paint(
                     BlockKind::Misc,
-                    if self.plan.connected() {
+                    if self.rows() > 0 {
                         [41, 152, 147]
                     } else {
                         [191, 104, 56]
