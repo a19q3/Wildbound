@@ -37,13 +37,26 @@ pub enum DetailedInitializationStage {
     SoloSignIn,
     #[cfg(feature = "singleplayer")]
     SingleplayerServer(ServerInitStage),
+    Directory,
     StartingMultiplayer,
     Client(ClientInitStage),
     CreatingRenderPipeline(usize, usize),
 }
 
+// Only the local harness builds the embedded server. The published
+// desktop always uses the issuer directory, even with old saved addresses.
+fn development_rooms() -> bool {
+    cfg!(feature = "singleplayer") && std::env::var_os("WILDBOUND_DEV_ROOMS").as_deref() == Some(std::ffi::OsStr::new("1"))
+}
+
+enum Selection {
+    Directory(Vec<client::joyid::World>),
+    Endpoint(String),
+}
+
 enum InitState {
     None,
+    Official(tokio::sync::oneshot::Receiver<Option<Selection>>, tokio::task::JoinHandle<()>),
     // Waiting on the client initialization
     Client(ClientInit),
     // Client initialized but still waiting on Renderer pipeline creation
@@ -105,6 +118,37 @@ impl PlayState for MainMenuState {
 
         // Pull in localizations
         let localized_strings = &global_state.i18n.read();
+
+        if let InitState::Official(rx, _) = &mut self.init {
+            use tokio::sync::oneshot::error::TryRecvError;
+            let result = match rx.try_recv() {
+                Ok(v) => Some(v),
+                Err(TryRecvError::Empty) => None,
+                Err(TryRecvError::Closed) => Some(None),
+            };
+            if let Some(done) = result {
+                self.init = InitState::None;
+                match done {
+                    Some(Selection::Directory(list)) if !list.is_empty() => {
+                        self.main_menu_ui.directory(list);
+                    },
+                    Some(Selection::Endpoint(hostname)) => {
+                        let lang = &global_state.settings.language;
+                        attempt_login(
+                            ConnectionArgs::Tcp { hostname, prefer_ipv6: false },
+                            None, &mut self.init, &global_state.tokio_runtime,
+                            lang.send_to_server.then_some(lang.selected_language.clone()),
+                            global_state.args.client_type.0,
+                        );
+                    },
+                    other => {
+                        self.main_menu_ui.cancel_connection();
+                        let message = if other.is_some() { "orun-official-empty" } else { "orun-official-retry" };
+                        global_state.info_message = Some(localized_strings.get_msg(message).into_owned());
+                    },
+                }
+            }
+        }
 
         // Poll server creation
         #[cfg(feature = "singleplayer")]
@@ -372,7 +416,19 @@ impl PlayState for MainMenuState {
             .maintain(global_state, global_state.clock.real_dt())
         {
             match event {
+                MainMenuEvent::Official(campaign) => {
+                    let (tx, rx) = tokio::sync::oneshot::channel();
+                    let task = global_state.tokio_runtime.spawn(async move {
+                        let result = match campaign {
+                            Some(id) => client::joyid::enter_world(id).await.map(Selection::Endpoint),
+                            None => client::joyid::directory().await.map(Selection::Directory),
+                        };
+                        let _ = tx.send(result);
+                    });
+                    self.init = InitState::Official(rx, task);
+                },
                 MainMenuEvent::LoginAttempt { server_address } => {
+                    if !development_rooms() { continue; }
                     common_base::startup::mark("private_join");
                     let net_settings = &mut global_state.settings.networking;
                     let use_srv = net_settings.use_srv;
@@ -420,6 +476,7 @@ impl PlayState for MainMenuState {
                     );
                 },
                 MainMenuEvent::CancelLoginAttempt => {
+                    if let InitState::Official(_, task) = &self.init { task.abort(); }
                     // init contains InitState::Client(ClientInit), which spawns a thread which
                     // contains a TcpStream::connect() call This call is
                     // blocking TODO fix when the network rework happens
@@ -444,6 +501,7 @@ impl PlayState for MainMenuState {
                 },
                 #[cfg(feature = "singleplayer")]
                 MainMenuEvent::StartOrun => {
+                    if !development_rooms() { continue; }
                     common_base::startup::mark("orun_solo");
                     if std::env::var("ORUN_DATABASE").is_ok_and(|s| !s.trim().is_empty())
                         && common_net::joyid::Service::configured().is_some()

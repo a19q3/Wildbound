@@ -1,14 +1,14 @@
 # Wildbound implementation plan
 
-Develop and push on `main`. Spend at least 60% of development effort on gameplay, content and art. Keep the room playable as the district grows. Use focused tests and captures when useful. Further work can proceed independently of reviews, recordings, live sessions and full regression runs. The [Orun guide](Orun.md) describes what is playable today and how to repeat a run.
+Develop and push on `main`. Spend at least 60% of development effort on gameplay, content and art. Keep the world playable as the district grows. Use focused tests and captures when useful. Further work can proceed independently of reviews, recordings, live sessions and full regression runs. The [Orun guide](Orun.md) describes what is playable today and how to repeat a run.
 
 ## Current baseline
 
 | Area | Working path | Boundary |
 | --- | --- | --- |
-| Admission | JoyID and persistent player IDs, embedded and dedicated entry points | Names are optional. Login and payment have separate lifecycles. |
+| Admission | JoyID, permanent player IDs and an [operator directory](../signin/README.md#official-worlds) with automatic residency and scoped instance tickets | Publication needs a provisioned worker. Private launches remain in the development harness. Login and payment are separate. |
 | Terrain | Seven authored sites and a seeded 2,048 m square district in WorldSim | Offspring relief, runoff, reservoir and migration studies run offline. |
-| Room | Operator-managed homes, resident wake and stay rights, PostgreSQL lease fencing, edit receipts, reconnect, limited construction delegation | The host can excavate, fill, set footings and lay timber decks on ordinary terrain. Visitors can fit a reserved tread or use a scoped footing and deck allowance. Automated peers enter after admission. |
+| World storage | Operator-managed homes, resident wake and stay rights, PostgreSQL lease fencing, edit receipts, reconnect, limited construction delegation | The host can excavate, fill, set footings and lay timber decks on ordinary terrain. Visitors can fit a reserved tread or use a scoped footing and deck allowance. Automated peers enter after admission. |
 | Companion | On-foot delivery, failed climb, repair, bonding, irrigation, sleep and surplus storage | One Wedgeknuckle carries prepaid soil to a chosen footing. Its construction claim stays with the worksite. |
 | Nursery | One day parent, one night parent, a timed cross, a short daytime run, a teachable night worker and two seed varieties | One child slot per home. Hosted parents and offspring can move independently through the global stable. Local campaigns stay isolated. |
 | Ecology | RTSim catchment, six capturable ledge founders and one wild Pleatwing, overflow migration, delayed return and a living seam at Spring Cut | The seam reacts to local digging, wash and support. Food and shelter use a controlled fixture. The wild group is separate from the companion. |

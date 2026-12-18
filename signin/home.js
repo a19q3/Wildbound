@@ -9,6 +9,12 @@ export async function lock(db,campaign) {
   return home
 }
 export async function role(db,home,player) {
+  if((await db.query('SELECT FROM wb_world WHERE campaign=$1',[home.campaign])).rowCount){
+    check(player!==home.administrator)
+    check((await db.query('SELECT FROM wb_world_resident WHERE campaign=$1 AND player=$2',
+      [home.campaign,player])).rowCount===1)
+    return 'resident'
+  }
   if(home.administrator===player)return 'administrator'
   const {rows:[member]}=await db.query(
     'SELECT role FROM wb_member WHERE campaign=$1 AND player=$2',[home.campaign,player])
@@ -27,6 +33,7 @@ export async function provision(db,actor) {
 
 export async function setMember(db,actor,network,{campaign,player,role}) {
   const home=await lock(db,campaign)
+  check(!(await db.query('SELECT FROM wb_world WHERE campaign=$1',[campaign])).rowCount)
   check(home.administrator===actor && ['resident','visitor','remove'].includes(role))
   const {rows:[target]}=await db.query(
     'SELECT id FROM wb_player WHERE id=$1 AND network=$2 AND id<>$3',[player,network,actor])
@@ -54,6 +61,11 @@ export async function setMember(db,actor,network,{campaign,player,role}) {
 export async function wake(db,actor,{campaign}) {
   const home=await lock(db,campaign)
   check(await role(db,home,actor)!=='visitor')
+  return activate(db,home)
+}
+
+async function activate(db,home) {
+  const {campaign}=home
   // A second caller observes the same reservation and cannot prolong it.
   if(!home.live||home.settling){
     const {rows:[next]}=await db.query(`UPDATE wb_home SET generation=generation+1,
@@ -71,4 +83,34 @@ export async function admission(db,actor,server,campaign) {
   const access=await role(db,home,actor)
   check(access!=='visitor'||home.phase==='active')
   return home.generation
+}
+
+// The issuer chooses the server population. Keep disabled entries so
+// maintenance cannot silently reopen private ticket issuance.
+export async function directory(db,issuer,network) {
+  const {rows}=await db.query(`SELECT w.campaign,w.title FROM wb_world w
+    JOIN wb_home h USING(campaign) JOIN wb_player p ON h.administrator=p.id
+    WHERE w.issuer=$1 AND p.network=$2 AND w.listed ORDER BY w.title,w.campaign`,[issuer,network])
+  return {worlds:rows}
+}
+
+export async function scopeWorld(db,issuer,network,campaign=null) {
+  const {rows}=await db.query(`SELECT w.campaign,w.issuer,w.listed,p.network FROM wb_world w
+    JOIN wb_home h USING(campaign) JOIN wb_player p ON h.administrator=p.id
+    WHERE (w.issuer=$1 AND p.network=$2) OR w.campaign=$3 FOR SHARE OF w`,[issuer,network,campaign])
+  if(rows.length){
+    check(rows.some(w=>w.campaign===campaign && w.issuer===issuer && w.network===network && w.listed))
+  }
+}
+
+export async function enter(db,issuer,network,actor,{campaign}) {
+  const home=await lock(db,campaign)
+  const {rows:[world]}=await db.query(`SELECT w.endpoint FROM wb_world w
+    JOIN wb_player p ON p.id=$3 WHERE w.campaign=$1 AND w.issuer=$2 AND w.listed
+    AND p.network=$4 FOR SHARE OF w`,[campaign,issuer,home.administrator,network])
+  check(world && actor!==home.administrator)
+  const result=await db.query(`INSERT INTO wb_world_resident(campaign,player)
+    VALUES($1,$2) ON CONFLICT DO NOTHING`,[campaign,actor])
+  if(result.rowCount)await db.query('UPDATE wb_home SET roster=roster+1 WHERE campaign=$1',[campaign])
+  return {...await activate(db,home),endpoint:world.endpoint}
 }

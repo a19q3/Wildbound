@@ -1,5 +1,5 @@
 //! Native desktop handoff. Session material only lives in this process.
-//! A connection to a player-hosted server carries one scoped ticket.
+//! A connection carries one ticket scoped to the selected world and instance.
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
 use common::uuid::Uuid;
 use common_net::joyid::{Scope, Service, Ticket};
@@ -22,6 +22,7 @@ struct Session {
     issuer: String,
     bearer: String,
     profile: Profile,
+    selected: Option<Scope>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -179,6 +180,7 @@ async fn browser(service: &Service) -> Option<Session> {
     drop(exchange);
     Some(Session {
         issuer: service.origin.clone(),
+        selected: None,
         bearer: result["session"].as_str()?.to_owned(),
         profile: Profile {
             player: result["player"].as_str()?.parse().ok()?,
@@ -276,6 +278,50 @@ pub async fn account() -> Option<(Uuid, String)> {
     Some((session.profile.player, session.profile.name))
 }
 
+#[derive(Clone, Debug, serde::Deserialize)]
+pub struct World {
+    pub campaign: String,
+    pub title: String,
+}
+
+pub async fn directory() -> Option<Vec<World>> {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let service = Service::configured()?;
+    let mut session = SESSION.lock().await;
+    if session.as_ref().is_none_or(|s| s.issuer != service.origin) {
+        *session = Some(timeout(Duration::from_secs(220), browser(&service)).await.ok()??);
+    }
+    let active = session.as_mut()?;
+    active.selected = None;
+    let Some(reply) = service.call("worlds", &json!({}), Some(&active.bearer)).await else {
+        *session = None;
+        return None;
+    };
+    serde_json::from_value(reply["worlds"].clone()).ok()
+}
+
+/// A cold world may still be starting. The issuer serialises calls against
+/// the same lease. Never connect to an endpoint from a pending generation.
+pub async fn enter_world(campaign: String) -> Option<String> {
+    let service = Service::configured()?;
+    let mut session = SESSION.lock().await;
+    let active = session.as_mut().filter(|s| s.issuer == service.origin)?;
+    for _ in 0..90 {
+        let v = service.call("enter", &json!({"campaign":campaign}), Some(&active.bearer)).await?;
+        if v["campaign"] != campaign { return None; }
+        match v["phase"].as_str()? {
+            "ready" | "active" | "grace" => {
+                let endpoint = v["endpoint"].as_str()?.to_owned();
+                active.selected = Some(serde_json::from_value(v).ok()?);
+                return Some(endpoint);
+            },
+            "pending" | "starting" | "draining" => tokio::time::sleep(Duration::from_secs(1)).await,
+            _ => return None,
+        }
+    }
+    None
+}
+
 /// Sign in before selecting a save. Only the game server consumes this
 /// startup ticket. A second ticket is minted for its actual MPSC endpoint.
 pub async fn prepare_solo(server: Uuid) -> Option<(String, Ticket)> {
@@ -320,6 +366,8 @@ async fn issue(destination: Destination<'_>) -> Option<(String, Ticket)> {
             server,
             campaign: solo_campaign(owner),
         },
+        Destination::Join(s) if active.selected.as_ref().is_some_and(|selected|
+            s.server != selected.server || s.campaign != selected.campaign) => return None,
         Destination::Join(s) if is_solo(&s.campaign) && s.campaign != solo_campaign(owner) => {
             return None;
         },

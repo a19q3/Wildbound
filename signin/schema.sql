@@ -77,6 +77,23 @@ ALTER TABLE wb_ticket ADD COLUMN IF NOT EXISTS home_generation bigint;
 -- Only hosted workers issue these records. Provenance survives every move.
 ALTER TABLE wb_home ADD COLUMN IF NOT EXISTS settling boolean NOT NULL DEFAULT false;
 ALTER TABLE wb_home ADD COLUMN IF NOT EXISTS family_digest bytea;
+
+-- Operators register dedicated backing worlds. A player session cannot
+-- publish a directory entry or select the world administrator.
+CREATE TABLE IF NOT EXISTS wb_world (
+    campaign text PRIMARY KEY REFERENCES wb_home,
+    issuer text NOT NULL,
+    title text NOT NULL CHECK (length(btrim(title)) BETWEEN 1 AND 48),
+    endpoint text NOT NULL CHECK (length(endpoint) BETWEEN 1 AND 255),
+    listed boolean NOT NULL DEFAULT true,
+    UNIQUE(issuer,title)
+);
+CREATE TABLE IF NOT EXISTS wb_world_resident (
+    campaign text REFERENCES wb_world,
+    player uuid REFERENCES wb_player,
+    arrived_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY(campaign,player)
+);
 CREATE TABLE IF NOT EXISTS wb_origin (
     asset uuid PRIMARY KEY,
     kind text NOT NULL CHECK(kind IN ('day','mist','egg','young','builder','ledge','wing','temper')),

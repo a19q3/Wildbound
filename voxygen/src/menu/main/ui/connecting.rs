@@ -220,6 +220,7 @@ impl Screen {
                             },
                         }
                     },
+                    DetailedInitializationStage::Directory => i18n.get_msg("orun-official-wait"),
                     DetailedInitializationStage::StartingMultiplayer => {
                         i18n.get_msg("hud-init-stage-multiplayer")
                     },

@@ -5,6 +5,7 @@ import { readFile } from 'node:fs/promises'
 import pg from 'pg'
 import { device, makeAccount } from './device-fixture.js'
 import { secret, hash, nameKey, lockIdentity, checkProof } from './identity.js'
+import { admission } from './home.js'
 import { discardExpired, service } from './service.js'
 
 const issuer='https://signin.example.test'
@@ -127,6 +128,52 @@ test('PostgreSQL sign-in, identity races, PKCE and ticket lifecycle',async t=>{
       const {nativeHome}=await import('./native-home.js')
       await nativeHome(pool,api,campaign,resident,spare,asset)
     }
+  })
+  await t.test('official entrants share a generation without an invitation or a player host',async t=>{
+    const {rows:[operator]}=await pool.query("INSERT INTO wb_player(network,account_lock) VALUES ('testnet',$1) RETURNING id",[randomBytes(32)])
+    const {rows:[{campaign}]}=await pool.query('INSERT INTO wb_home(administrator) VALUES ($1) RETURNING campaign',[operator.id])
+    t.after(async()=>{
+      await pool.query('DELETE FROM wb_world_resident WHERE campaign=$1',[campaign])
+      await pool.query('DELETE FROM wb_world WHERE campaign=$1',[campaign])
+    })
+    const title='Orun '+randomUUID()
+    await pool.query("INSERT INTO wb_world VALUES ($1,$2,$3,'world.example.test:14004',true)",[campaign,issuer,title])
+    await assert.rejects(api.worlds({}))
+    assert.deepEqual(await api.worlds({},one.session),{worlds:[{campaign,title}]})
+    await assert.rejects(api.home({},one.session))
+    await assert.rejects(api.wake({campaign},three.session))
+    await assert.rejects(api.member({campaign,player:three.player,role:'resident'},one.session))
+    await assert.rejects(api.ticket({campaign:'private',server:randomUUID()},one.session))
+    const enter=p=>api.enter({campaign},p.session)
+    const [first,second,again]=await Promise.all([enter(one),enter(three),enter(two)])
+    assert.deepEqual(first,again)
+    assert.deepEqual(first,second)
+    assert.equal(first.phase,'pending')
+    assert.equal(first.endpoint,'world.example.test:14004')
+    assert.equal((await pool.query('SELECT FROM wb_world_resident WHERE campaign=$1',[campaign])).rowCount,2)
+    assert.equal((await pool.query('SELECT roster FROM wb_home WHERE campaign=$1',[campaign])).rows[0].roster,'2')
+    await assert.rejects(api.ticket(first,one.session))
+    await pool.query("UPDATE wb_home SET phase='ready' WHERE campaign=$1",[campaign])
+    await assert.rejects(admission(pool,operator.id,first.server,campaign))
+    // Enroll more distinct residents than a private home has seats.
+    const arrivals=await Promise.all(Array.from({length:3},async()=>{
+      const address=makeAccount(),key=device()
+      membership.set(address,new Set([key.pubkey]))
+      const player=await login(await begin(address,key))
+      await assert.rejects(api.ticket(first,player.session))
+      return enter(player)
+    }))
+    for(const arrival of arrivals)assert.deepEqual(arrival,{...first,phase:'ready'})
+    assert.equal((await pool.query('SELECT FROM wb_world_resident WHERE campaign=$1',[campaign])).rowCount,5)
+    assert.equal((await pool.query('SELECT FROM wb_member WHERE campaign=$1',[campaign])).rowCount,0)
+    const {ticket}=await api.ticket(first,one.session)
+    assert.equal((await api.admit(first,ticket)).player,one.player)
+    const delayed=await api.ticket(first,three.session)
+    await pool.query('UPDATE wb_world SET listed=false WHERE campaign=$1',[campaign])
+    await assert.rejects(api.admit(first,delayed.ticket))
+    await assert.rejects(api.ticket({campaign:'private',server:randomUUID()},one.session))
+    await assert.rejects(enter(one))
+    assert.deepEqual(await api.worlds({},one.session),{worlds:[]})
   })
   const name='Yarrow'+randomBytes(5).toString('hex')
   const names=await Promise.allSettled([api.name({name},one.session),api.name({name:name.toUpperCase()},three.session)])

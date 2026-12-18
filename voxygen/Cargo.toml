@@ -35,7 +35,6 @@ bin_img_export = []
 
 # Release and desktop defaults keep instrumentation and integrations opt-in.
 default-publish = [
-    "singleplayer",
     "native-dialog",
     "simd",
 ]

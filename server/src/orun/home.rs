@@ -47,7 +47,10 @@ fn read(tx: &mut Transaction<'_>, id: &str, instance: Uuid) -> Result<Lease> {
         draining: false,
     };
     for member in tx.query(
-        "SELECT player::text,role FROM wb_member WHERE campaign=$1",
+        "SELECT player::text,role FROM wb_member WHERE campaign=$1
+           AND NOT EXISTS (SELECT FROM wb_world WHERE campaign=$1)
+         UNION ALL
+         SELECT player::text,'resident' FROM wb_world_resident WHERE campaign=$1",
         &[&id],
     )? {
         let actor = member.get::<_, &str>(0).parse()?;

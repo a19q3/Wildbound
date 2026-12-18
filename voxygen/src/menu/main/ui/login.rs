@@ -55,7 +55,7 @@ impl Screen {
         let mut buttons = Vec::new();
         // If the server field is locked, we don't want to show the server selection
         // list!
-        if !server_field_locked {
+        if super::super::development_rooms() && !server_field_locked {
             buttons.push(neat_button(
                 &mut self.servers_button,
                 i18n.get_msg("orun-rooms"),
@@ -330,6 +330,8 @@ impl LanguageSelectBanner {
 #[derive(Default)]
 pub struct LoginBanner {
     pub server: text_input::State,
+    pub(super) worlds: Vec<(button::State, client::joyid::World)>,
+    directory_scroll: scrollable::State,
 
     multiplayer_button: button::State,
     #[cfg(feature = "singleplayer")]
@@ -348,6 +350,28 @@ impl LoginBanner {
         i18n: &Localization,
         button_style: style::button::Style,
     ) -> Element<'_, Message> {
+        if !super::super::development_rooms() {
+            let menu = if self.worlds.is_empty() {
+                Container::new(neat_button(
+                    &mut self.multiplayer_button, i18n.get_msg("orun-official-login"),
+                    FILL_FRAC_TWO, button_style, Some(Message::Official(None)),
+                )).width(Length::Units(230)).height(Length::Units(48))
+            } else {
+                let mut list = Scrollable::new(&mut self.directory_scroll)
+                    .height(Length::Units(180)).spacing(8);
+                for (state, world) in &mut self.worlds {
+                    list = list.push(Container::new(neat_button(
+                        state, world.title.clone(), FILL_FRAC_TWO, button_style,
+                        Some(Message::Official(Some(world.campaign.clone()))),
+                    )).width(Length::Units(230)).height(Length::Units(42)));
+                }
+                Container::new(Column::new().spacing(10)
+                    .push(Text::new(i18n.get_msg("orun-official-worlds").into_owned()).size(fonts.cyri.scale(19)))
+                    .push(list)).width(Length::Units(246))
+            };
+            return Container::new(menu).width(Length::Fill).height(Length::Fill)
+                .center_x().center_y().into();
+        }
         let input_text_size = fonts.cyri.scale(INPUT_TEXT_SIZE);
 
         let server_field: Element<Message> = if server_field_locked {

@@ -112,6 +112,7 @@ const BG_IMGS: [&str; 41] = [
 ];
 
 pub enum Event {
+    Official(Option<String>),
     LoginAttempt {
         server_address: String,
     },
@@ -211,6 +212,7 @@ enum Message {
     #[cfg(feature = "singleplayer")]
     OrunSolo,
     Multiplayer,
+    Official(Option<String>),
     UnlockServerField,
     LanguageChanged(usize),
     OpenLanguageMenu,
@@ -414,7 +416,16 @@ impl Controls {
                     init_stage: DetailedInitializationStage::SoloSignIn,
                 };
             },
+            Message::Official(campaign) => {
+                self.screen = Screen::Connecting {
+                    screen: connecting::Screen::new(ui),
+                    connection_state: ConnectionState::InProgress,
+                    init_stage: DetailedInitializationStage::Directory,
+                };
+                events.push(Event::Official(campaign));
+            },
             Message::Multiplayer => {
+                if !super::development_rooms() { return; }
                 self.screen = Screen::Connecting {
                     screen: connecting::Screen::new(ui),
                     connection_state: ConnectionState::InProgress,
@@ -555,6 +566,12 @@ pub struct MainMenuUi {
 }
 
 impl MainMenuUi {
+    pub fn directory(&mut self, worlds: Vec<client::joyid::World>) {
+        let mut screen = Box::<login::Screen>::default();
+        screen.banner.worlds = worlds.into_iter().map(|w| (Default::default(), w)).collect();
+        self.controls.screen = Screen::Login { screen, error: None };
+    }
+
     pub fn new(global_state: &mut GlobalState) -> Self {
         // Load language
         let i18n = &global_state.i18n.read();

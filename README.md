@@ -216,6 +216,8 @@ Use the arrow keys or D-pad to select, Enter, Space or the south button to activ
 
 ## Sign in and play
 
+Build the desktop with `cargo build --locked -p wildbound-voxygen --bin wildbound` and run `./wildbound/play official`. Select **Sign in with JoyID**, complete the browser prompt and choose an official server. The issuer returns only the worlds it publishes. Joining registers the player as a resident and waits for the shared worker to become ready. An empty list means the operator has yet to [publish a server](signin/README.md#official-worlds) or has taken it out of service.
+
 The development launcher `./wildbound/play` uses [Wildbound on JoyID testnet](https://wildbound.utxoplay.io/) by default. Start sign-in from the desktop so the browser can return to your game. Every player, including a solo player and every visitor, signs in with JoyID. Ordinary play requires no deposit, balance, channel or payment. UTXOPlay can launch the game but cannot identify a player. No Morph service is contacted during admission.
 
 For direct binary launches, export `WILDBOUND_SIGNIN_ORIGIN=https://wildbound.utxoplay.io`. For a [self-hosted issuer](signin/README.md), set this variable to the same trusted HTTPS origin on the service, the game server and every client. You can skip naming at sign-in and set your public name once in Settings → Networking. The optional name never grants access. The desktop keeps a session in memory. Use a separate PostgreSQL database for Orun, with local socket access. Keep any database credentials outside the checkout.
@@ -232,6 +234,8 @@ New players arrive at the [Freeport register](wildbound/Orun.md#freeport-registe
 
 ### Orun solo
 
+This and the local host and visitor commands below are development harnesses. Build them with `./wildbound/play build`. Use a separate test issuer and database with no official worlds. The launchers opt into the development UI explicitly.
+
 Create the gameplay database once and point the desktop at it. The example uses the local PostgreSQL socket.
 
 ```sh
@@ -240,13 +244,15 @@ export ORUN_DATABASE='host=/var/run/postgresql dbname=wildbound_orun'
 ./wildbound/play solo
 ```
 
-Choose **Orun · Solo** and **Continue with JoyID**. Complete sign-in in the browser. The embedded server starts at the pump with one private campaign per permanent player ID. Only the in-process client can join. The solo launcher ignores dedicated host, guest and campaign settings. Opening the normal desktop binary with the same environment and user directory finds the same save.
+Choose **Orun · Solo** and **Continue with JoyID**. Complete sign-in in the browser. The embedded server starts at the pump with one private campaign per permanent player ID. Only the in-process client can join. The solo launcher ignores dedicated host, guest and campaign settings. Run the solo launcher with the same database and user directory to resume.
 
 Keep both the local user directory and the Orun database when resuming. The local `orun/<campaign>/` directory contains the characters and simulation data. PostgreSQL holds shared terrain edits, stock, water and command receipts. A second device can recover the account through JoyID. Local character files do not sync between machines.
 
 Wildbound opens Orun saves only. Earlier custom worlds stay in their original directories. Use a compatible earlier build with a copy of the save to revisit one.
 
 ### Wake a hosted home
+
+The private membership exercises below use an isolated development issuer. Publishing an official world on an issuer and network disables its private home controls.
 
 An operator can run a [home worker](signin/README.md#home-worker) alongside the JoyID service. Use the same HTTPS issuer on the desktop. The account command uses browser sign-in and prints the permanent player ID. The home command creates or retrieves your home and shows its roster. Supply permanent IDs when assigning the other three seats.
 

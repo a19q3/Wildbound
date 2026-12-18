@@ -93,6 +93,29 @@ impl Home {
 
 #[test]
 #[ignore = "needs a disposable ORUN_TEST_DATABASE"]
+fn official_rosters_replace_private_seats_on_the_worker() -> Result<()> {
+    let mut f = Home::new()?;
+    let instance = f.reserve()?;
+    let mut tx = f.db.transaction()?;
+    let id = &f.profile.campaign;
+    tx.execute(
+        "INSERT INTO wb_world(campaign,issuer,title,endpoint)
+         VALUES($1,'https://issuer.example.test',$1,'test.invalid:24114')",
+        &[id],
+    )?;
+    tx.execute(
+        "INSERT INTO wb_world_resident(campaign,player) VALUES($1,$2::text::uuid)",
+        &[id, &f.guest.to_string()],
+    )?;
+    let lease = crate::orun::home::claim(&mut tx, id, &f.admin.to_string(), instance, false)?;
+    assert_eq!(lease.members, [f.guest].into());
+    assert_eq!(lease.residents, lease.members);
+    tx.rollback()?;
+    Ok(())
+}
+
+#[test]
+#[ignore = "needs a disposable ORUN_TEST_DATABASE"]
 fn a_new_instance_fences_the_connected_writer() -> Result<()> {
     let mut f = Home::new()?;
     let old = f.reserve()?;

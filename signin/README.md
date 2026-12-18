@@ -27,6 +27,26 @@ The desktop holds the verifier and listens on an ephemeral IPv4 loopback port. T
 
 The game server advertises a per-process UUID and a campaign identifier. Both are checked on ticket consumption. The issuer hashes codes, naming grants, sessions and tickets before storage. Session expiry is eight hours. Tickets expire after twenty seconds. A session can be revoked through POST /v1/revoke with its bearer token. The issuer checks revocation again when consuming a ticket. Admission never forwards a desktop session to the game server. Do not log request bodies, authorization headers, or callback URLs.
 
+## Official worlds
+
+Start the issuer to apply `schema.sql`. On a dedicated issuer and network, provision one service-owned backing record per world. Its administrator ID stays with the worker and cannot enter the world as a player. Use a dedicated service identity with no player credential. For example, in the issuer database, create a new world with an opaque internal account marker and a reachable game TCP endpoint. Replace the example HTTPS origin and endpoint with the configured values.
+
+```sql
+WITH operator_id AS (
+    INSERT INTO wb_player(network,account_lock)
+    VALUES ('testnet',uuid_send(gen_random_uuid())) RETURNING id
+), backing AS (
+    INSERT INTO wb_home(administrator) SELECT id FROM operator_id RETURNING campaign
+)
+INSERT INTO wb_world(campaign,issuer,title,endpoint)
+SELECT campaign,'https://signin.example.org','Orun','orun.example.org:24114' FROM backing
+RETURNING campaign;
+```
+
+Pin the [worker](#home-worker) to the returned campaign using `WILDBOUND_HOME_SLOT`. Route its game port to the advertised endpoint. Keep the storage volume attached across restarts. The development worker listens on loopback with four concurrent player slots by default. Resident registration is independent of this connection limit. There is no client-supplied address in this path.
+
+After JoyID authentication, `POST /v1/worlds` lists published titles and IDs. `POST /v1/enter` takes a campaign, enrolls a resident once, and returns the shared lease and endpoint. The client waits for a joinable instance before requesting a single-use ticket. Existing private seats do not grant entry. Set `listed=false` during maintenance to stop new admissions. Keep the directory row in place. An issuer and network with no directory rows still supports the private development harness.
+
 ## Home worker
 
 Run the control service first to install the home and membership tables. The operator worker connects to the same PostgreSQL database as the issuer. Keep that database separate from local Orun saves and keep its connection details on the operator machine. The operator needs the built game checkout, Node dependencies and a persistent home directory. The example uses a local PostgreSQL socket with peer authentication.
