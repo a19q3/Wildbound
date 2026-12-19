@@ -38,11 +38,13 @@ export async function stableTest(pool,api,campaign,owner,admin,removed){
   assert.equal((await list()).generation,'3')
   assert.equal((await list()).purpose,'stable')
   // A ledge runner uses the same owner controls as a nursery companion.
+  // Keep synthetic capture identities in the API-only source world.
+  // The native destination verifies every local founder against its terrain.
   const runner=randomUUID()
   const lineage=JSON.stringify({slot:5,south:false})
   await pool.query(`INSERT INTO wb_origin(asset,kind,species,issuer,event,rules,lineage,commitment)
     VALUES($1,'ledge','wildbound:dewgullet',$2,$3,1,$4::text::jsonb,sha256(convert_to($4,'UTF8')))`,
-    [runner,campaign,'capture:'+runner,lineage])
+    [runner,inaccessible,'capture:'+runner,lineage])
   await pool.query(`INSERT INTO wb_assignment(asset,principal,purpose,generation,revision,receipt,state)
     VALUES($1,$2,'stable',1,1,'deposit',$3)`,[runner,owner.player,
     {Ledge:{origin:5,south:false,drops:2,full:false}}])
@@ -54,7 +56,7 @@ export async function stableTest(pool,api,campaign,owner,admin,removed){
   const first=JSON.stringify({first:'Honey'})
   await pool.query(`INSERT INTO wb_origin(asset,kind,species,issuer,event,rules,lineage,commitment)
     VALUES($1,'wing','wildbound:pleatwing',$2,$3,1,$4::text::jsonb,sha256(convert_to($4,'UTF8')))`,
-    [wing,campaign,'capture:'+wing,first])
+    [wing,inaccessible,'capture:'+wing,first])
   const cargo={Wing:{first:'Honey',trips:2,pollen:'Marsh'}}
   await pool.query(`INSERT INTO wb_assignment(asset,principal,purpose,generation,revision,receipt,state)
     VALUES($1,$2,'stable',1,1,'deposit',$3)`,[wing,owner.player,cargo])
@@ -67,7 +69,7 @@ export async function stableTest(pool,api,campaign,owner,admin,removed){
   const tools={Temper:{forged:4}}
   await pool.query(`INSERT INTO wb_origin(asset,kind,species,issuer,event,rules,lineage,commitment)
     VALUES($1,'temper','wildbound:tempertoe',$2,$3,1,'{}',sha256(convert_to('{}','UTF8')))`,
-    [smith,campaign,'capture:'+smith])
+    [smith,inaccessible,'capture:'+smith])
   await pool.query(`INSERT INTO wb_assignment(asset,principal,purpose,generation,revision,receipt,state)
     VALUES($1,$2,'stable',1,1,'deposit',$3)`,[smith,owner.player,tools])
   const trip={ticket:randomUUID(),asset:smith,expected:'1',destination:campaign}

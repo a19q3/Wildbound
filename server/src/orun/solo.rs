@@ -179,6 +179,14 @@ mod tests {
         unavailable(&settings);
         settings.map_file = None;
         assert!(settings.check_orun().is_ok());
+        assert_eq!(Room::default().player_limit(&settings), 1);
+        for cap in [0, 1, 32, 64, 128, 129] {
+            settings.world_max_players = cap;
+            assert_eq!(settings.check_orun().is_ok(), (1..=128).contains(&cap));
+        }
+        settings.world_max_players = 128;
+        settings.max_players = 5;
+        assert!(settings.check_orun().is_err());
     }
 
     fn database() -> String {

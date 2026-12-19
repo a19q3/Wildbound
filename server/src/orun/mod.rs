@@ -251,12 +251,14 @@ impl Session {
         }
     }
 
-    fn occupied(&self) -> bool {
+    fn always_on(&self) -> bool { self.home.as_ref().is_some_and(|h| h.always_on) }
+
+    fn runs_world(&self) -> bool {
         self.connection.is_some()
             || self
                 .home
                 .as_ref()
-                .is_some_and(|h| self.present.iter().any(|p| h.residents.contains(p)))
+                .is_some_and(|h| h.runs(&self.present))
     }
 
     fn status(&self, now: Instant) -> OrunStatus {
@@ -264,8 +266,8 @@ impl Session {
             return OrunStatus::Recovering;
         }
         match self.phase {
-            Some(Phase::Active) if self.occupied() => OrunStatus::Active,
-            Some(Phase::Grace(remaining)) if !self.occupied() => {
+            Some(Phase::Active) if self.runs_world() => OrunStatus::Active,
+            Some(Phase::Grace(remaining)) if !self.runs_world() => {
                 // Start at the observed pulse, never the time it left the queue.
                 let deadline = self.valid_until - LEASE + remaining;
                 let left = deadline.saturating_duration_since(now);
@@ -577,6 +579,14 @@ impl Room {
                 || key == orun::tank::header().xy().wpos_to_cpos()
                 || r.state.tank.is_some_and(|t| t.plan.keys().contains(&key))
                 || r.works.keys().any(|(k, _)| *k == key))
+    }
+
+    pub(crate) fn player_limit(&self, settings: &Settings) -> usize {
+        usize::from(if self.0.as_ref().is_some_and(Session::always_on) {
+            settings.world_max_players
+        } else {
+            settings.max_players
+        })
     }
 
     pub fn admitted(&self, actor: Uuid) -> bool {
@@ -966,10 +976,14 @@ impl Room {
             if connection != r.connection {
                 r.builder = None;
             }
+            // A listed world's lease does not depend on its observers.
+            // Joining or leaving must not suspend unrelated residents.
+            if !r.always_on() || connection != r.connection || r.phase.is_none() {
+                r.phase = None;
+                r.presence_changed = now;
+            }
             r.connection = connection;
             r.present = present;
-            r.phase = None;
-            r.presence_changed = now;
         }
         if r.live() && r.chart.port == common_net::msg::orun::voyage::Port::Orun {
             let ground = ecs.read_storage::<comp::PhysicsState>();
@@ -1004,7 +1018,9 @@ impl Room {
                 .is_ok()
             {
                 r.pulse = now;
-            } else {
+            } else if !r.always_on() {
+                // Listed worlds retry next tick under the existing lease.
+                // Only a completed heartbeat may extend its deadline.
                 r.phase = None;
             }
         }

@@ -492,7 +492,9 @@ Enable `ORUN_TRACE=1` with `RUST_LOG=warn,wildbound_client=info` on each Voxygen
 
 ## While the room is empty
 
-The last eligible member leaving starts 90 seconds of grace. If the process dies without saving that deadline, the last committed heartbeat starts it. A clean shutdown can end grace early. The first eight hours after suspension count toward assigned irrigation, bed drying, cistern releases and reversible wash at Spring Cut. A visitor, a failed join or a background transfer cannot restart the allowance. New damage, wild departures, player movement and construction stay paused while the room is empty. Work with everyone elsewhere in a live room continues as usual.
+A listed [official world](../signin/README.md#official-worlds) with a pinned worker starts before its first resident. Its live simulation continues through an empty night. The saw can finish a prepaid order and Wedgeknuckle can carry the boards to the flag. The workshop test advances the clock past nine hours, checks that the same instance is still active and reconnects to collect the new stock count. The eight-hour catch-up limit still applies to suspended work after actual downtime.
+
+In private rooms the last eligible member leaving starts 90 seconds of grace. If the process dies without saving that deadline, the last committed heartbeat starts it. A clean shutdown can end grace early. The first eight hours after suspension count toward assigned irrigation, bed drying, cistern releases and reversible wash at Spring Cut. A visitor, a failed join or a background transfer cannot restart the allowance. New damage, wild departures, player movement and construction stay paused while the room is empty. Work with everyone elsewhere in a live room continues as usual.
 
 The server records its time of day and day length. It advances the sky through the full absence, including time beyond the work limit. Day and night carriers keep their own cargo. They follow the saved terrain and respect blocked routes, unspent water in the hand jug, feeding costs, lifted head and tank capacity. A change of shift, drying bed or completed delivery can wake an idle task. The first tick of an old save without a solar sample uses its saved light phase until the server supplies a time.
 
@@ -500,9 +502,17 @@ Each absence has a persistent ID, cutoff and cursor. PostgreSQL commits the wate
 
 Run `./wildbound/play away` with the disposable `ORUN_TEST_DATABASE` described below. Inspect `target/orun-evidence/orun/away/shift.json` for every event in a twelve-hour absence and `gardens.json` for the comparison across 1,000 seeded gardens. The reference steps through each minute at 30 Hz. The suite also checks recovery at 89 and 91 seconds, a failed ownership checkpoint, a resident crossing dusk and a day-long incubation. Long absences use dated test records. The playable clutch still lasts 90 seconds. The 60-unit pump with finite fuel is a rate calculation in the tests. The playable portable tank holds four units.
 
+## Concurrent workshop edits
+
+Run `./wildbound/play crowd` with a disposable local PostgreSQL database named `wildbound_test...` in `ORUN_TEST_DATABASE`. Keep enough file descriptors available for both ends of 128 loopback TCP connections.
+
+Each wave sends every request before handling the first one. Groups of 32, 64 and 128 residents dig the same cell within their survey at one revision. Each wave uses a fresh cell. The ledger must grant one unit of soil, reject stale edits and replay the winning receipt without a second credit. A busy sender retries with its original ID. Every client must see the same revision, stock and changed terrain. The test counts 224 durable results across 128 distinct actors. It prints retries and time from the first send to convergence, excluding the duplicate submission and shutdown.
+
+This fixture opens native game streams and runs the room, terrain publication and PostgreSQL writer after admission. It supplies resident identities and drives the server loop in the test. It excludes JoyID, character loading, full world simulation, rendering and WAN delay. These timings measure one contested edit, not a sustainable population.
+
 ## Hosted home recovery
 
-The hosted room reserves `wb-home-` for issuer-managed campaigns. The administrator can invite a resident or visitor through the [home commands](../README.md#wake-a-hosted-home). Residence carries wake and stay rights. The existing area and material grants still govern construction. The administrator leaving ends temporary construction grants even if a resident stays. A visitor alone cannot keep the room active. A member returning during grace keeps the current generation.
+The hosted room reserves `wb-home-` for issuer-managed campaigns. In the private harness the administrator can invite a resident or visitor through the [home commands](../README.md#wake-a-hosted-home). Residence carries wake and stay rights. The existing area and material grants still govern construction. The administrator leaving ends temporary construction grants even if a resident stays. A visitor alone cannot keep the room active. A member returning during grace keeps the current generation.
 
 Build the game, install the sign-in dependencies, and use disposable databases on a local PostgreSQL socket. Leave the sample listener and metrics ports available. From the checkout root run
 
@@ -517,7 +527,7 @@ The first command exercises real PostgreSQL writers and post-admission loopback 
 
 The hosted family tests take a guest from an orchard repair through bonding, a 90-second incubation, relocation and a night delivery away from the parents. A separate run recalls the working day animal after the guest loses their seat. Two units travel back to the renewable source. The hand jug, crops and installed cistern stay with the room. A saved image from before departure fails the home checkpoint check.
 
-The second command uses generated account proofs and a test credential registry. It races two residents, changes membership between issuance and consumption, starts the actual server through the dispatcher and checks admission against its reserved instance. It advances the empty listener deadline in the test database and waits for process exit. It also starts short-lived native workers to check a transfer across sleeping homes, an occupied slot, cancellation after delivery, recall and preservation of the original production cutoff. The service fixture seeds a deposited animal. The Rust tests start with native captures. This run calls the service directly. It does not contact a public sign-in endpoint or connect a graphical client.
+The second command uses generated account proofs and a test credential registry. It races two residents, changes membership between issuance and consumption, starts the actual server through the dispatcher and checks admission against its reserved instance. It starts an empty listed world and checks two successive ticks without registering a resident. For a private home it advances the empty listener deadline in the test database and waits for process exit. It also starts short-lived native workers to check a transfer across sleeping homes, an occupied slot, cancellation after delivery, recall and preservation of the original production cutoff. The service fixture seeds a deposited animal. The Rust tests start with native captures. This run calls the service directly. It does not contact a public sign-in endpoint or connect a graphical client.
 
 ## Two players at the orchard
 

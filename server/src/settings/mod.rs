@@ -164,7 +164,9 @@ pub struct Settings {
     /// Dedicated Orun playtests require a separate save directory.
     pub orun: bool,
     pub gameserver_protocols: Vec<Protocol>,
+    /// Solo and private sessions. Listed worlds use their own capacity.
     pub max_players: u16,
+    pub world_max_players: u16,
     pub world_seed: u32,
     pub server_name: String,
     /// Length of a day in minutes.
@@ -207,6 +209,7 @@ impl Default for Settings {
             world_seed: DEFAULT_WORLD_SEED,
             server_name: "Wildbound Server".into(),
             max_players: 4,
+            world_max_players: 32,
             day_length: DAY_LENGTH_DEFAULT,
             map_file: None,
             max_view_distance: Some(65),
@@ -283,12 +286,13 @@ impl Settings {
         }
         if !cfg!(feature = "worldgen")
             || !(1..=4).contains(&self.max_players)
+            || !(1..=128).contains(&self.world_max_players)
             || self.gameserver_protocols.iter().any(
                 |p| !matches!(p, Protocol::Tcp { address } if address.ip().is_loopback()),
             )
         {
             return Err(Other(
-                "Orun requires worldgen, loopback TCP and 1–4 JoyID accounts.".into(),
+                "Orun requires worldgen, loopback TCP, max_players 1–4 and world_max_players 1–128.".into(),
             ));
         }
         Ok(())

@@ -193,6 +193,8 @@ The resource pass checks the nearest site at each end of a row and subdivides on
 
 With a disposable `ORUN_TEST_DATABASE`, run `./wildbound/play replay` to compare full and distance-based simulation through a flood and a cold restart. The [four-keeper trial](wildbound/Orun.md#four-keeper-replay) checks the ledger and records timings.
 
+Run [`./wildbound/play crowd`](wildbound/Orun.md#concurrent-workshop-edits) with the same database to race 32, 64 and 128 native TCP clients after admission. The test reports retries and time to convergence. A [pinned official worker](signin/README.md#home-worker) now starts and keeps simulating a listed world at zero residents. The default connection limit for a listed world is 32.
+
 Use [`./wildbound/play away`](wildbound/Orun.md#while-the-room-is-empty) with the same database to check production through grace, an eight-hour allowance, absolute incubation deadlines and interrupted wakes.
 
 Run [`./wildbound/play jobs`](wildbound/Orun.md#repair-the-return-pump) to exercise a tipped tank, an idle or busy builder, emergency feeding, hand watering and a stalled order across suspension.

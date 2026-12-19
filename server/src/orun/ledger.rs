@@ -501,7 +501,9 @@ impl Ledger {
         let mut tx = home::write(&mut self.db, &self.id, self.home.as_ref())?;
         // A member arriving after grace has expired needs a fresh
         // instance. Never clear the cutoff on the last retiring heartbeat.
-        let host_online = if host_online && self.home.is_some() && self.active_at.is_none() {
+        let host_online = if self.home.as_ref().is_some_and(|h| h.always_on) {
+            true
+        } else if host_online && self.home.is_some() && self.active_at.is_none() {
             tx.query_one(
                 "SELECT state<>'grace' OR grace_end>now()
                 FROM orun_rooms WHERE campaign=$1",

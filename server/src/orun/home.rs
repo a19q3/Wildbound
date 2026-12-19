@@ -15,6 +15,8 @@ pub(super) struct Lease {
     pub roster: i64,
     pub members: HashSet<Uuid>,
     pub residents: HashSet<Uuid>,
+    /// Public simulation has an operator lease even with no observers.
+    pub always_on: bool,
     workshop: Option<Workshop>,
     pub draining: bool,
 }
@@ -34,7 +36,9 @@ pub(super) fn administrator(dsn: &str, id: &str, instance: Uuid) -> Result<Uuid>
 
 fn read(tx: &mut Transaction<'_>, id: &str, instance: Uuid) -> Result<Lease> {
     let row = tx.query_one(
-        "SELECT generation,roster,phase FROM wb_home WHERE campaign=$1
+        "SELECT generation,roster,phase,
+                NOT settling AND EXISTS (SELECT 1 FROM wb_world WHERE campaign=$1 AND listed)
+         FROM wb_home WHERE campaign=$1
          AND instance=$2::text::uuid AND lease_until>clock_timestamp()
          AND phase IN ('starting','ready','active','grace') FOR UPDATE",
         &[&id, &instance.to_string()],
@@ -46,6 +50,7 @@ fn read(tx: &mut Transaction<'_>, id: &str, instance: Uuid) -> Result<Lease> {
     )?.map(|r| Workshop { east: r.get(0), south: r.get(1), level: r.get(2), timber: r.get(3) });
     let mut home = Lease {
         workshop,
+        always_on: row.get(3),
         instance,
         generation: row.get(0),
         roster: row.get(1),
@@ -124,6 +129,10 @@ impl super::ledger::Ledger {
 }
 
 impl Lease {
+    pub(super) fn runs(&self, present: &[Uuid]) -> bool {
+        self.always_on || present.iter().any(|p| self.residents.contains(p))
+    }
+
     pub(super) fn workshop(&self, actor: Uuid) -> Option<Workshop> {
         self.workshop.filter(|_| self.residents.contains(&actor))
     }

@@ -3,6 +3,7 @@
 mod stable;
 mod jobs;
 mod workshop;
+mod crowd;
 mod pollen;
 mod range;
 mod spring;

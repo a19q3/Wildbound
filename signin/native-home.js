@@ -10,18 +10,55 @@ import { join, isAbsolute } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as wait } from 'node:timers/promises'
 
-export async function nativeHome(pool,api,campaign,resident,observer,asset) {
+async function nativeSlot() {
   const {PGHOST:host,PGPORT:port,WILDBOUND_TEST_DB:db}=process.env
   assert.match(db,/^wildbound_test[_a-z0-9]*$/)
   assert(isAbsolute(host))
   const root=await mkdtemp(join(tmpdir(),'wildbound-home-'))
   const database='postgresql:///'+db+'?host='+encodeURIComponent(host)+'&port='+(port||5432)
-  const job=await api.wake({campaign},resident.session)
   const run=world=>spawn(process.execPath,[fileURLToPath(new URL('worker.js',import.meta.url)),'--once'],{
     env:{...process.env,WILDBOUND_HOME_SLOT:world,WILDBOUND_HOME_ROOT:root,
       WILDBOUND_HOME_DATABASE:database,WILDBOUND_SIGNIN_ORIGIN:'https://signin.example.test'},
     stdio:['ignore','inherit','inherit']
   })
+  return {run,root}
+}
+
+// Exercise the real listener without any wake or resident registration.
+export async function nativeWorld(pool,campaign) {
+  const {run,root}=await nativeSlot()
+  const proc=run(campaign)
+  const exited=new Promise(resolve=>proc.once('exit',resolve))
+  const clock=async()=>(await pool.query(`SELECT h.instance,h.generation,r.last_tick
+    FROM wb_home h JOIN orun_rooms r USING(campaign)
+    WHERE h.campaign=$1 AND h.phase='active' AND r.state='active'
+      AND h.instance::text=r.publisher AND h.generation=r.epoch AND h.join_until IS NULL
+      AND NOT EXISTS(SELECT FROM wb_world_resident WHERE campaign=$1)`,[campaign])).rows[0]
+  try {
+    let first
+    for(let n=0;n<600&&proc.exitCode===null;n++){
+      const current=await clock()
+      if(current){
+        first??=current
+        assert.equal(current.instance,first.instance)
+        if(BigInt(current.last_tick)>BigInt(first.last_tick)){
+          console.log('Listed native world advanced before its first resident')
+          return
+        }
+      }
+      await wait(150)
+    }
+    assert.fail('Empty world did not advance')
+  } finally {
+    if(proc.exitCode===null)proc.kill('SIGTERM')
+    await exited
+    await rm(root,{recursive:true,force:true})
+  }
+}
+
+export async function nativeHome(pool,api,campaign,resident,observer,asset) {
+  const job=await api.wake({campaign},resident.session)
+  const {run,root}=await nativeSlot()
   const proc=run(campaign)
   const exited=new Promise(resolve=>proc.once('exit',resolve))
   const phase=async()=>(await pool.query('SELECT phase FROM wb_home WHERE campaign=$1',[campaign])).rows[0].phase

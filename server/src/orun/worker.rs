@@ -181,8 +181,7 @@ impl Worker {
                     store.builder = None;
                     self.connection = connection;
                 }
-                let staying = connection.is_some() || store.home.as_ref()
-                    .is_some_and(|h| present.iter().any(|p| h.residents.contains(p)));
+                let staying = connection.is_some() || store.home.as_ref().is_some_and(|h| h.runs(&present));
                 let (epoch, phase, delivered, progress) = store.heartbeat_with_feet(
                     staying, tick, sent, if reconnecting { Default::default() } else { feet },
                 )?;

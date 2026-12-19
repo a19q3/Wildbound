@@ -107,7 +107,7 @@ impl<'a> System<'a> for Sys {
                 )
             })
             .unzip();
-        let max_players = usize::from(read_data.settings.max_players);
+        let max_players = read_data.orun.player_limit(&read_data.settings);
         // NOTE: max_players starts as a u16, so this will not use unlimited memory even
         // if people set absurdly high values (though we should also cap the value
         // elsewhere).

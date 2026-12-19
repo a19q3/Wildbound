@@ -3,12 +3,18 @@ use crate::orun::worker::Job;
 use orun::work::{Cycle, Tile::*};
 
 pub(super) fn advance(t: &mut Trial, crew: [Uuid; 2], seconds: u64) -> Result<()> {
-    let r = t.room.0.as_mut().unwrap();
+    pulse(&mut t.room, &t.state, &crew, seconds)?;
+    t.sync();
+    Ok(())
+}
+
+pub(super) fn pulse(room: &mut Room, state: &State, crew: &[Uuid], seconds: u64) -> Result<()> {
+    let r = room.0.as_mut().unwrap();
     r.scripted_pulse = true;
     r.pulse = r.pulse.max(Instant::now()) + Duration::from_secs(seconds);
     let (tx, rx) = std::sync::mpsc::sync_channel(1);
     r.jobs.send(Job::Heartbeat {
-        weather: Some((*t.state.ecs().read_resource::<common::weather::WeatherGrid>()).clone()),
+        weather: Some((*state.ecs().read_resource::<common::weather::WeatherGrid>()).clone()),
         feet: Default::default(),
         crew: crew.to_vec(),
         connection: r.connection,
@@ -18,8 +24,7 @@ pub(super) fn advance(t: &mut Trial, crew: [Uuid; 2], seconds: u64) -> Result<()
     })?;
     r.jobs.send(Job::Flush(tx))?;
     rx.recv_timeout(Duration::from_secs(5))?;
-    t.room.drain(&t.state, 14);
-    t.sync();
+    room.drain(state, 14);
     Ok(())
 }
 

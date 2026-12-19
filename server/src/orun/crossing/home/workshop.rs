@@ -186,3 +186,82 @@ fn a_resident_assigns_a_drawing_and_another_cannot_recall_it() -> Result<()> {
     t.stop();
     Ok(())
 }
+
+#[test]
+#[ignore = "needs a disposable ORUN_TEST_DATABASE"]
+fn listed_world_runs_a_workshop_across_an_empty_night() -> Result<()> {
+    use crate::orun::crossing::joinery::pulse;
+    let (mut f, mut wire, mut t) = public_workshop()?;
+    let crew = [f.resident, f.guest];
+    prepare(&mut t, crew, 0)?;
+    let bench = point(124, 384);
+    t.stand(true, point(122, 385));
+    t.stand(false, point(126, 384));
+    t.submit(true, work(bench, Bench), Built);
+    t.submit(true, saw(bench, Action::KeepFour), Stocking);
+    t.order(true, Order::Pitch(point(123, 385)));
+    t.order(false, Order::Supply {
+        rack: bench,
+        product: Product::Boards,
+    });
+    let before = t.snapshot();
+    let start = t.room.0.as_ref().unwrap().pump.ms;
+    let Trial {
+        mut state,
+        mut room,
+        a,
+        b,
+    } = t;
+    a.disconnect(&mut state);
+    b.disconnect(&mut state);
+    room.drain(&state, 12);
+    assert!(room.0.as_ref().unwrap().present.is_empty());
+    assert!(room.0.as_ref().unwrap().live());
+    for seconds in [91, 31, 9 * 3600] {
+        pulse(&mut room, &state, &[], seconds)?;
+        sync(&mut room, &state, "active");
+        assert_eq!(f.phase(), "active");
+    }
+    let session = room.0.as_ref().unwrap();
+    assert!(session.pump.ms - start >= 9 * 3600 * 1000);
+    assert_eq!(session.state.epoch, before.epoch);
+    assert_eq!(session.state.logs, 0);
+    assert_eq!(session.work_clock(bench).unwrap().order.unwrap().ready, 4);
+    assert_eq!(session.state.joinery.boards, Some(6));
+    assert!(session.connection.is_none() && session.present.is_empty());
+    for _ in 0..40 {
+        room.advance_dew(Duration::from_millis(180), false);
+        room.advance_dew(Duration::from_millis(180), false);
+        room.publish(&state, 22);
+        wait_for("unobserved crew", || {
+            room.drain(&state, 22);
+            (!room.0.as_ref()?.crew_pending).then_some(())
+        });
+        state.apply_terrain_changes(|_, _| {});
+        room.publish(&state, 22);
+        if room.0.as_ref().unwrap().state.yard.unwrap().job.is_none() {
+            break;
+        }
+    }
+    let finished = room.0.as_ref().unwrap().state;
+    assert!(finished.yard.unwrap().job.is_none(), "{:?}", finished.yard);
+    assert_eq!(finished.joinery.boards, Some(10));
+    let row = f.db.query_one(
+        "SELECT r.state,r.grace_end IS NULL,h.generation, h.lease_until>clock_timestamp()
+        FROM wb_home h JOIN orun_rooms r USING(campaign) WHERE campaign=$1",
+        &[&f.profile.campaign],
+    )?;
+    assert_eq!(row.get::<_, &str>(0), "active");
+    assert!(row.get::<_, bool>(1) && row.get::<_, bool>(3));
+    assert_eq!(row.get::<_, i64>(2), before.epoch);
+    let mut back = wire.join(&mut state, &room, f.resident, false)?;
+    room.drain(&state, 25);
+    pulse(&mut room, &state, &[f.resident], 1)?;
+    sync(&mut room, &state, "active");
+    back.synced(&room);
+    assert_eq!(back.snapshot.unwrap().joinery.boards, Some(10));
+    assert_eq!(back.snapshot.unwrap().epoch, before.epoch);
+    room.stop(26);
+    back.disconnect(&mut state);
+    Ok(())
+}

@@ -6,6 +6,7 @@ import pg from 'pg'
 import { device, makeAccount } from './device-fixture.js'
 import { secret, hash, nameKey, lockIdentity, checkProof } from './identity.js'
 import { admission } from './home.js'
+import { claimForeground } from './dispatch.js'
 import { discardExpired, service } from './service.js'
 
 const issuer='https://signin.example.test'
@@ -128,6 +129,32 @@ test('PostgreSQL sign-in, identity races, PKCE and ticket lifecycle',async t=>{
       const {nativeHome}=await import('./native-home.js')
       await nativeHome(pool,api,campaign,resident,spare,asset)
     }
+  })
+  await t.test('a pinned official slot starts empty and replaces only an expired generation',async t=>{
+    const {rows:[operator]}=await pool.query("INSERT INTO wb_player(network,account_lock) VALUES ('testnet',$1) RETURNING id",[randomBytes(32)])
+    const {rows:[{campaign}]}=await pool.query('INSERT INTO wb_home(administrator) VALUES($1) RETURNING campaign',[operator.id])
+    assert.equal(await claimForeground(pool,campaign),undefined)
+    await pool.query("INSERT INTO wb_world VALUES ($1,$2,$3,'world.example.test:14004',true)",[campaign,issuer,'Survey '+randomUUID()])
+    t.after(()=>pool.query('DELETE FROM wb_world WHERE campaign=$1',[campaign]))
+    if(process.env.WILDBOUND_TEST_NATIVE==='1'){
+      const {nativeWorld}=await import('./native-home.js')
+      await nativeWorld(pool,campaign)
+      await pool.query("UPDATE wb_home SET lease_until=now()-interval '1 second' WHERE campaign=$1 AND phase<>'idle'",[campaign])
+    }
+    const race=async()=> {
+      const jobs=(await Promise.all(Array.from({length:8},()=>claimForeground(pool,campaign)))).filter(Boolean)
+      assert.equal(jobs.length,1)
+      return jobs[0]
+    }
+    const first=await race()
+    assert.equal(await claimForeground(pool,campaign),undefined)
+    await pool.query("UPDATE wb_home SET phase='active',lease_until=now()-interval '1 second' WHERE campaign=$1",[campaign])
+    const next=await race()
+    assert.notEqual(next.instance,first.instance)
+    assert.equal(BigInt(next.generation),BigInt(first.generation)+1n)
+    await pool.query('UPDATE wb_world SET listed=false WHERE campaign=$1',[campaign])
+    await pool.query("UPDATE wb_home SET lease_until=now()-interval '1 second' WHERE campaign=$1",[campaign])
+    assert.equal(await claimForeground(pool,campaign),undefined)
   })
   await t.test('official entrants share a generation without an invitation or a player host',async t=>{
     const {rows:[operator]}=await pool.query("INSERT INTO wb_player(network,account_lock) VALUES ('testnet',$1) RETURNING id",[randomBytes(32)])
