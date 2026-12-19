@@ -249,8 +249,8 @@ fn harvest(
         &[&id, &site.town, &site.keeper],
     )?;
     let lots = tx.execute(
-        "INSERT INTO orun_mill_lot(campaign,town,keeper,lot,boards,origin,piece)
-         SELECT $1,$2,$3::text::uuid,gen_random_uuid(),false,$4::text::uuid,n
+        "INSERT INTO orun_mill_lot(campaign,town,keeper,lot,boards,origin,piece,entered)
+         SELECT $1,$2,$3::text::uuid,gen_random_uuid(),false,$4::text::uuid,n,$2
          FROM generate_series(0,$5::smallint-1) n",
         &[&id, &site.town, &site.keeper, &op, &grove.logs],
     )?;

@@ -25,7 +25,7 @@ fn request(t: &mut Trial, bin: Request) -> Request {
     )
 }
 
-fn walk(t: &mut Trial, until: impl Fn(Snapshot) -> bool) {
+pub(super) fn walk(t: &mut Trial, until: impl Fn(Snapshot) -> bool) {
     for _ in 0..180 {
         if until(t.snapshot()) {
             return;
@@ -85,7 +85,10 @@ fn saw_to_arch_survives_handover_and_returns_the_same_pair() -> Result<()> {
     walk(&mut t, |s| s.planked);
     let built = t.snapshot();
     let credit = built.arch.unwrap();
-    assert_eq!((credit.keeper, credit.mill), (f.resident, Some(1)));
+    let stamp = credit.mill.unwrap();
+    assert_eq!((credit.keeper, stamp.from), (f.resident, 1));
+    assert_eq!(stamp.lot.to_string(), pair);
+    assert_eq!((stamp.origin, stamp.saw, stamp.deliveries), (1, Some(1), 0));
     assert_eq!(built.logs, before.logs);
     let material = f.db.query_one(
         "SELECT timber,shipment::text FROM orun_plank WHERE campaign=$1",

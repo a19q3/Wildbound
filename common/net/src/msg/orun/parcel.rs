@@ -215,6 +215,17 @@ pub enum Timber {
 }
 
 impl Timber {
+    pub fn asset(self) -> &'static str {
+        match self {
+            Self::Log => "common.items.log.wood",
+            Self::Pair => "common.items.wood.board_pair",
+        }
+    }
+
+    pub fn matches(self, item: &common::comp::Item) -> bool {
+        item.item_definition_id().itemdef_id() == Some(self.asset())
+    }
+
     pub fn bill(self) -> Bill {
         match self {
             Self::Log => Bill {

@@ -198,6 +198,35 @@ impl Client {
         reach.offer.map(Action::Charter)
     }
 
+    /// Cycle through actual shipments in bag order. Loose timber has a
+    /// separate choice, even when it shares the same ingredient definition.
+    fn stow_choices(&self, id: i64, timber: Timber) -> Vec<Action> {
+        let bags = self.inventories();
+        let mut choices = Vec::new();
+        let mut loose = false;
+        if let Some(bag) = bags.get(self.entity()) {
+            for item in bag.slots().flatten().filter(|i| timber.matches(i)) {
+                if let Some(seal) = item.waybill() {
+                    choices.push(Action::Stow(id, timber, Some(seal.dispatch)));
+                } else {
+                    loose = true;
+                }
+            }
+        }
+        if loose || choices.is_empty() {
+            choices.push(Action::Stow(id, timber, None));
+        }
+        choices
+    }
+
+    pub fn selected_waybill(&self, action: Action) -> Option<orun::crew::caravan::Waybill> {
+        let Action::Stow(_, timber, Some(issue)) = action else { return None };
+        self.inventories().get(self.entity())?.slots().flatten()
+            .filter(|item| timber.matches(item))
+            .filter_map(|item| item.waybill())
+            .find(|seal| seal.dispatch == issue)
+    }
+
     pub fn use_mill(&mut self, e: Edit, private: bool, button: Button) -> bool {
         let Some((quote, locker, selected, _)) = self.mill_card(e) else {
             return false;
@@ -205,6 +234,19 @@ impl Client {
         let character = self.presence().and_then(|p| p.character_id()).map(|id| id.0);
         let caravan = if private { None } else { self.caravan_order(e.pos, quote) };
         let arch = if private { None } else { self.arch_order(e.pos, quote) };
+        let next_cargo = if matches!(button, Button::Change) {
+            match selected {
+                Action::Contribute => character.map(|id| self.stow_choices(id, Timber::Log)[0]),
+                Action::Stow(id, kind, _) => {
+                    let options = self.stow_choices(id, kind);
+                    options.windows(2).find(|w| w[0] == selected).map(|w| w[1])
+                        .or_else(|| private.then_some(Action::Pack(id, kind)))
+                        .or_else(|| (kind == Timber::Log).then(|| self.stow_choices(id, Timber::Pair)[0]))
+                },
+                Action::Pack(id, Timber::Log) => Some(self.stow_choices(id, Timber::Pair)[0]),
+                _ => None,
+            }
+        } else { None };
         let j = self.orun_journal.as_mut().unwrap();
         if j.mill.pending.is_some() || private != locker || self.orun_status != OrunStatus::Active {
             return true;
@@ -243,10 +285,8 @@ impl Client {
                     Action::Fulfil(_) => Action::Power,
                     Action::Power if quote.reach.is_some_and(|r| r.wheel) => Action::RiverCut,
                     Action::Power | Action::RiverCut => Action::Contribute,
-                    Action::Contribute => character.map(|id| Action::Stow(id, Timber::Log)).or(arch).unwrap_or(Action::Stock),
-                    Action::Stow(id, kind) if private => Action::Pack(id, kind),
-                    Action::Pack(id, Timber::Log) | Action::Stow(id, Timber::Log) => Action::Stow(id, Timber::Pair),
-                    Action::Stow(_, Timber::Pair) => arch.unwrap_or(Action::Stock),
+                    Action::Contribute | Action::Stow(..) | Action::Pack(_, Timber::Log) =>
+                        next_cargo.or(arch).unwrap_or(Action::Stock),
                     _ => Action::Stock,
                 });
                 return true;

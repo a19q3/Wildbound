@@ -37,6 +37,18 @@ pub fn formatted_float_signed<F: num_traits::Float + Display>(f: F, dec: usize) 
         .to_string()
 }
 
+pub fn lot_mark(seal: common::orun::crew::caravan::Waybill) -> String {
+    format!("#{:08X}", seal.lot.as_u128() >> 96)
+}
+
+pub fn waybill_text(seal: common::orun::crew::caravan::Waybill, i18n: &Localization) -> String {
+    let label = if seal.saw.is_some() { "orun-waybill-sawn" } else { "orun-waybill-stock" };
+    i18n.get_msg_ctx(label, &i18n::fluent_args! {
+        "origin" => seal.origin, "from" => seal.from, "saw" => seal.saw.unwrap_or_default(),
+        "count" => seal.deliveries,
+    }).into_owned()
+}
+
 pub fn item_text<'a, I: ItemDesc + ?Sized>(
     item: &I,
     i18n: &'a Localization,
@@ -44,7 +56,13 @@ pub fn item_text<'a, I: ItemDesc + ?Sized>(
 ) -> (String, String) {
     let (title, desc) = item.i18n(i18n_spec);
 
-    (i18n.get_content(&title), i18n.get_content(&desc))
+    let mut title = i18n.get_content(&title);
+    let mut desc = i18n.get_content(&desc);
+    if let Some(seal) = item.waybill() {
+        title.push_str(&format!("  {}", lot_mark(seal)));
+        desc.push_str(&format!("\n{}", waybill_text(seal, i18n)));
+    }
+    (title, desc)
 }
 
 pub fn describe<'a, I: ItemDesc + ?Sized>(

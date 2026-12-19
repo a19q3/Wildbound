@@ -8,6 +8,7 @@ mod market;
 pub(in crate::orun::ledger) mod caravan;
 pub(in crate::orun::ledger) mod river;
 mod grove;
+mod cargo;
 mod land;
 use super::{Ledger, Result, record_edit, snapshot, tank, works};
 use common::{
@@ -257,7 +258,7 @@ impl Site {
         op: &str,
         held: bool,
         cost: &mut Change,
-        bag: Option<&mut dyn FnMut() -> Result<Status>>,
+        bag: Option<&mut cargo::Stage<'_>>,
     ) -> Result<Status> {
         use Action::*;
         let req = v.request;
@@ -275,29 +276,11 @@ impl Site {
             Repair(permit) => self.dispatch(tx, id, v, q, permit, op, cost)?,
             RecallArch(order) => return self.recall(tx, id, v, order),
             Register | Harvest | ToggleShare | Land(_) => return Ok(Status::Changed),
-            Stow(_, timber) | Pack(_, timber) => {
-                let pack = matches!(req.action, Pack(..));
-                let boards = timber == common_net::msg::orun::parcel::Timber::Pair;
-                if pack && (!req.private || !q.collect) || !pack && (!q.open || !req.private && !q.contribute) {
-                    return Ok(Status::Closed);
+            Stow(..) | Pack(..) => {
+                let status = self.cargo(tx, id, req, q, op, cost, bag.ok_or("missing bag writer")?)?;
+                if !matches!(status, Status::Packed(_) | Status::Stowed(_)) {
+                    return Ok(status);
                 }
-                if pack && boards && q.boards < 2 {return Ok(Status::NeedBoards);}
-                if pack && !boards && q.logs == 0 {return Ok(Status::NeedLog);}
-                if !req.private && q.stamp.bin < 0 {return Ok(Status::Closed);}
-                let status = bag.ok_or("bag request outside character transaction")?()?;
-                let expected = if pack { Status::Packed(timber) } else { Status::Stowed(timber) };
-                if status != expected {return Ok(status);}
-                if pack {
-                    cost.lot = Some(self.spend(tx,id,op,boards)?);
-                } else {
-                    if q.stamp.bin < 0 {
-                        tx.execute("INSERT INTO orun_mill_bin(campaign,town,keeper)
-                            VALUES ($1,$2,$3::text::uuid) ON CONFLICT DO NOTHING", &[&id,&self.town,&self.keeper])?;
-                    }
-                    cost.lot = Some(op.to_owned());
-                }
-                let sign = if pack { -1 } else { 1 };
-                if boards { cost.board = 2 * sign; } else { cost.log = sign; }
                 status
             },
             Stock => {
@@ -419,11 +402,21 @@ impl Site {
                 Status::Contributed
             },
         };
-        if (cost.log > 0 || cost.board > 0) && !matches!(result, Status::Supplied(_)) {
+        if matches!(req.action, Stock | Collect | Stow(_, _, None)) {
+            let parent = if req.action == Collect {
+                let cut = cost.lot.as_deref().ok_or("missing paid cut")?;
+                Some(tx.query_one(
+                    "SELECT lot::text FROM orun_mill_receipt WHERE campaign=$1
+                     AND operation=$2::text::uuid AND log_delta=-1",
+                    &[&id, &cut],
+                )?.get::<_,String>(0))
+            } else {
+                None
+            };
             tx.execute(
-                "INSERT INTO orun_mill_lot(campaign,town,keeper,lot,boards,origin)
-                VALUES($1,$2,$3::text::uuid,$4::text::uuid,$5,$4::text::uuid)",
-                &[&id, &self.town, &self.keeper, &op, &(cost.board > 0)],
+                "INSERT INTO orun_mill_lot(campaign,town,keeper,lot,boards,origin,entered,cut_from)
+                VALUES($1,$2,$3::text::uuid,$4::text::uuid,$5,$4::text::uuid,$2,$6::text::uuid)",
+                &[&id, &self.town, &self.keeper, &op, &(cost.board > 0), &parent],
             )?;
         }
         tx.query_one(
@@ -511,7 +504,7 @@ pub(in crate::orun) fn in_transaction(
     v: Visit,
     held: bool,
     survey: &crate::orun::works::StationSurvey,
-    bag: Option<&mut dyn FnMut() -> Result<Status>>,
+    bag: Option<&mut cargo::Stage<'_>>,
 ) -> Result<Response> {
     let req = v.request;
     let actor = v.actor.to_string();

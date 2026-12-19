@@ -730,7 +730,9 @@ pub(super) fn work_card(
         });
         let charter = preview.and_then(|(e, _)| client.caravan_order(e.pos, q)).filter(|_| !private);
         let arch = preview.and_then(|(e, _)| client.arch_order(e.pos, q));
+        let shipment = client.selected_waybill(selected);
         let binding = match selected {
+            Plan::Stow(_, _, Some(_)) if shipment.is_none() => "orun-waybill-gone",
             plan if plan.caravan() && Some(plan) != charter => "orun-depot-requote",
             Plan::Charter(_) => "orun-caravan-charter",
             Plan::TurnBack(_) => "orun-caravan-cancel",
@@ -746,8 +748,8 @@ pub(super) fn work_card(
             Plan::Power if q.water == 0 || !q.stamp.sheltered || q.stamp.outlet.is_none() => "orun-depot-head",
             Plan::Power => "orun-depot-power",
             Plan::Stow(..) if !q.open || !private && !q.contribute => "orun-depot-closed",
-            Plan::Stow(_, Timber::Pair) if private => "orun-depot-store-pair",
-            Plan::Stow(_, Timber::Pair) => "orun-depot-donate-pair",
+            Plan::Stow(_, Timber::Pair, _) if private => "orun-depot-store-pair",
+            Plan::Stow(_, Timber::Pair, _) => "orun-depot-donate-pair",
             Plan::Stow(..) if private => "orun-depot-stow",
             Plan::Stow(..) => "orun-depot-donate",
             Plan::Pack(..) if !q.collect => "orun-depot-closed",
@@ -925,7 +927,12 @@ pub(super) fn work_card(
             (ids.pump_action,controls,125.,13,ink),
             (ids.orchard_feedback,feedback,148.,13,accent),
         ] {
-            let text = i18n.get_msg_ctx(label,&args);
+            let text = match (id == ids.work_service, selected) {
+                (true, Plan::Stow(_, _, Some(_))) if let Some(seal) = shipment =>
+                    format!("{}   {}", super::util::lot_mark(seal), super::util::waybill_text(seal, i18n)).into(),
+                (true, Plan::Stow(_, _, None)) => i18n.get_msg("orun-waybill-loose"),
+                _ => i18n.get_msg_ctx(label,&args),
+            };
             Text::new(text.as_ref()).font_id(fonts.cyri.conrod_id).font_size(fonts.cyri.scale(size))
                 .color(color).top_left_with_margins_on(ids.orchard_paper,y,16.)
                 .graphics_for(ids.orchard_paper).set(id,ui);

@@ -109,9 +109,11 @@ impl Site {
             axis: crew::LoadAxis::Free,
         };
         let lot = self.spend(tx, id, op, true)?;
+        // Keep the original provenance even after the plank is salvaged.
+        let manifest = super::cargo::waybill(tx, id, &lot, trip.order)?;
         tx.execute(
-            "INSERT INTO orun_arch_freight(campaign,operation,site,town,lot,permit,trip)
-             VALUES($1,$2::text::uuid,$3::text::uuid,$4,$5::text::uuid,$6,$7)",
+            "INSERT INTO orun_arch_freight(campaign,operation,site,town,lot,permit,trip,manifest)
+             VALUES($1,$2::text::uuid,$3::text::uuid,$4,$5::text::uuid,$6,$7,$8)",
             &[
                 &id,
                 &op,
@@ -120,6 +122,7 @@ impl Site {
                 &lot,
                 &serde_json::to_string(&permit)?,
                 &serde_json::to_string(&trip)?,
+                &serde_json::to_string(&manifest)?,
             ],
         )?;
         cost.lot = Some(lot);

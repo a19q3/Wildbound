@@ -390,6 +390,7 @@ pub(crate) fn stage_timber(
     character: CharacterId,
     pack: bool,
     timber: common_net::msg::orun::parcel::Timber,
+    seal: Option<common::orun::crew::caravan::Waybill>,
 ) -> Result<(Inventory, CharacterUpdateData), common_net::msg::orun::mill::Result> {
     use common_net::msg::orun::mill::Result as Status;
     let resident = Resident::at(ecs, entity)
@@ -400,11 +401,12 @@ pub(crate) fn stage_timber(
         .get(entity)
         .cloned()
         .ok_or(Status::Changed)?;
-    use common_net::msg::orun::parcel::Timber;
-    let item = comp::Item::new_from_asset_expect(match timber {
-        Timber::Log => "common.items.log.wood",
-        Timber::Pair => "common.items.wood.board_pair",
-    });
+    let mut item = comp::Item::new_from_asset_expect(timber.asset());
+    if let Some(seal) = seal {
+        item.seal_freight(seal);
+    } else if pack {
+        return Err(Status::Changed);
+    }
     if pack {
         bag.push(item).map_err(|_| Status::FullBag)?;
     } else {

@@ -41,7 +41,7 @@ This uses ordinary inventory ingredients, consumables and equipment. Unequip a t
 
 The server rechecks identity, coast, range, line of sight, item kind, components, quantity and wear. Leaving, disconnecting, changing an offered stack or running out of space ends the attempt without exchanging goods. Nothing sits in escrow. The server stages both bags and queues both character snapshots in one PostgreSQL transaction on official worlds or one SQLite transaction on local worlds before publishing the live swap. Only a successful database commit releases the completion notice. A crash before commit can roll the pair back. Pending invitations and offers end on restart.
 
-Room protocol 85 requires matching builds, a fresh database and a new campaign. Use a separate local data directory. No previous save or pending command is imported. Run `./wildbound/play barter` with a disposable `ORUN_TEST_DATABASE` for the post-admission TCP and save tests.
+Room protocol 86 requires matching builds, a fresh database and a new campaign. Use a separate local data directory. No previous save or pending command is imported. Run `./wildbound/play barter` with a disposable `ORUN_TEST_DATABASE` for the post-admission TCP and save tests.
 
 ## Nell's repairs
 
@@ -254,6 +254,10 @@ On a listed world, find a [registered joiner's bench](../signin/README.md#settle
 4. Leave the bench if you like. Dry and cistern cuts keep their paid deadlines after roof changes or a restart. River work keeps its meter target through a restart. Return to the same bench with the same store selected and press **E** to put both boards there. Another resident can finish a shared job. A private pair stays reserved for its owner. At a site accepting contributions, select the board transfer and confirm to make a pair available for common construction.
 
 **Carry timber to another town.** Hold **Sneak** at the saw. Use **Roll** to choose **Pack 2 locker boards** or **Carry 1 locker log**, then press **Primary**. Two boards travel together as one Sawn Board Bundle. You can offer bundles or logs in [face-to-face barter](#barter-face-to-face). A bundle cannot substitute for raw wood in a recipe.
+
+Each packed lot occupies one slot. Check the short lot number beside the item name when offering or accepting a trade. Its bag description shows the first town to stock it, the town that sawed it when known, the last shipping town and completed bag deliveries. Each time a sealed lot reaches a locker or a public bin, the count increases by one, even in the same town. A board pair includes the deliveries of its source log. Trading the item directly to a neighbour leaves the count unchanged.
+
+At a saw, use **Roll** to choose an individual lot or loose stock. Confirm the number and destination before pressing **Primary**. A new journey keeps the lot number but replaces the previous waybill. Loose timber stacks separately. A native recipe can consume a carried log. Its product does not inherit the shipping record.
 
 At another saw, hold **Sneak** to unload into your own locker. You can sell those boards against a shortage or pack them again. For a donation, release **Sneak**, check that the destination is town stock and confirm the donation. You can contribute the pair to common construction from that bin. Public stock cannot be packed into a bag. Neither private delivery nor donation uses the log allowance. A missing item, full bag or changed quote leaves both balances intact.
 
@@ -1043,6 +1047,8 @@ A single missing public tread can get a paid repair. The journal points to the g
 A resident other than the one who dug the hole can use normal chalk tools to fill it or place a footing, deck, floor or stair. The first change at that cell must restore a complete route. The log goes directly into the repairer's private locker at the middle mill, even if someone still stands in the way. Only one repair earns pay per interrupted cut. Self-repair, a bypass or recall releases the reservation. Unpaid work can still get the animal moving.
 
 ## Broken Arch
+
+A pair sawn at a settlement receives its own lot number and keeps a link to the source log. Once the pair is fitted, Nell's repair slip shows the lot, the town of first entry and the town that supplied the job. Taking down the step returns that exact pair to its public bin. The first repair keeps its original credit.
 
 For a public delivery, check Nell's repair slip if the worker stops. A low turn points to the ceiling block. Leave enough space to swing the boards toward the sockets. A resident standing on a socket only needs to step aside. The same pair stays on the order while you work.
 

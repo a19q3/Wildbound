@@ -184,7 +184,7 @@ fn snapshot(db: &mut impl GenericClient, id: &str) -> Result<Snapshot> {
       (SELECT quantity FROM orun_stock WHERE campaign=$1 AND item='blank'),
       (SELECT quantity FROM orun_stock WHERE campaign=$1 AND item='elbow'),
       COALESCE((SELECT mined FROM orun_gallery WHERE campaign=$1),0),r.hand_reserves,r.drawing,
-      p.revision,e.actor,f.trip,paid.town,first_fit.revision,first_fit.actor,source.town
+      p.revision,e.actor,f.trip,paid.manifest,first_fit.revision,first_fit.actor,source.manifest
       FROM orun_rooms r LEFT JOIN orun_jug j USING (campaign)
       LEFT JOIN orun_plank p USING (campaign)
       LEFT JOIN orun_edits e ON e.campaign=p.campaign AND e.revision=p.revision
@@ -213,7 +213,7 @@ fn snapshot(db: &mut impl GenericClient, id: &str) -> Result<Snapshot> {
             None
         };
         let mut credit = orun::ArchCredit::new(keeper, revision, player.as_ref().and_then(|p| p.get(0)));
-        credit.mill = row.get(source);
+        credit.mill = row.get::<_, Option<&str>>(source).map(serde_json::from_str).transpose()?;
         Ok(Some(credit))
     };
     let arch = byline(29, 32)?;

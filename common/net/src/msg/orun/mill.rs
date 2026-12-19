@@ -24,7 +24,7 @@ pub enum Action {
     Charter(Offer),
     TurnBack(Uuid),
     /// One log or one indivisible pair of boards from this character, or back into its bag.
-    Stow(i64, Timber),
+    Stow(i64, Timber, Option<Uuid>),
     Pack(i64, Timber),
 }
 
@@ -95,7 +95,7 @@ impl Action {
 
     pub fn character(self) -> Option<i64> {
         match self {
-            Self::Stow(id, _) | Self::Pack(id, _) => Some(id),
+            Self::Stow(id, _, _) | Self::Pack(id, _) => Some(id),
             _ => None,
         }
     }

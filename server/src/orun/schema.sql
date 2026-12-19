@@ -543,6 +543,11 @@ CREATE TABLE IF NOT EXISTS orun_mill_lot (
     campaign text NOT NULL, town integer NOT NULL, keeper uuid NOT NULL,
     lot uuid NOT NULL, boards boolean NOT NULL, spent_by uuid,
     origin uuid NOT NULL, piece smallint NOT NULL DEFAULT 0 CHECK(piece >= 0),
+    entered integer NOT NULL,
+    cut_from uuid,
+    CHECK (cut_from IS NULL OR (boards AND cut_from <> lot)),
+    FOREIGN KEY (campaign,cut_from) REFERENCES orun_mill_lot(campaign,lot),
+    UNIQUE (campaign,cut_from),
     PRIMARY KEY(campaign,lot),
     UNIQUE(campaign,origin,piece),
     FOREIGN KEY(campaign,town,keeper) REFERENCES orun_mill_bin,
@@ -551,6 +556,28 @@ CREATE TABLE IF NOT EXISTS orun_mill_lot (
 );
 CREATE INDEX IF NOT EXISTS orun_mill_available ON orun_mill_lot(campaign,town,keeper,boards,lot)
     WHERE spent_by IS NULL;
+-- Packing takes one lot out of circulation until that exact dispatch
+-- returns. Repacking the same lot always issues another receipt.
+CREATE TABLE IF NOT EXISTS orun_mill_shipment (
+    campaign text NOT NULL,
+    dispatch uuid NOT NULL,
+    lot uuid NOT NULL,
+    departure integer NOT NULL,
+    arrival uuid,
+    destination integer,
+    PRIMARY KEY(campaign,dispatch),
+    UNIQUE(campaign,arrival),
+    CHECK ((arrival IS NULL) = (destination IS NULL)),
+    FOREIGN KEY(campaign,lot) REFERENCES orun_mill_lot,
+    FOREIGN KEY(campaign,dispatch) REFERENCES orun_mill_receipt(campaign,operation)
+        DEFERRABLE INITIALLY DEFERRED,
+    FOREIGN KEY(campaign,arrival) REFERENCES orun_mill_receipt(campaign,operation)
+        DEFERRABLE INITIALLY DEFERRED
+);
+CREATE UNIQUE INDEX IF NOT EXISTS orun_mill_away ON orun_mill_shipment(campaign,lot)
+    WHERE arrival IS NULL;
+CREATE INDEX IF NOT EXISTS orun_mill_delivered ON orun_mill_shipment(campaign,lot)
+    WHERE arrival IS NOT NULL;
 -- A paid cut reserves the rack and destination through restart. Its
 -- deadline is absolute. No per-observer simulation or second debit.
 -- A timber plot grants use of two existing installations only. The saw
@@ -708,7 +735,7 @@ CREATE TABLE IF NOT EXISTS orun_publication (
 CREATE TABLE IF NOT EXISTS orun_arch_freight (
     campaign text NOT NULL, operation uuid NOT NULL,
     site uuid NOT NULL, town integer NOT NULL, lot uuid NOT NULL,
-    permit text NOT NULL, trip text NOT NULL,
+    permit text NOT NULL, trip text NOT NULL, manifest text NOT NULL,
     installed bigint, refunded text CHECK(refunded IN ('recall','permit','assignment','salvage')),
     finished boolean NOT NULL DEFAULT false,
     PRIMARY KEY (campaign,operation),

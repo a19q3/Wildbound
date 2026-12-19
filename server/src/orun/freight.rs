@@ -12,7 +12,13 @@ use crate::{
     client::Client,
     persistence::character_updater::{CharacterUpdateData, CharacterUpdater},
 };
-use common::{character::CharacterId, comp, orun::work::orders, terrain::TerrainGrid, uuid::Uuid};
+use common::{
+    character::CharacterId,
+    comp,
+    orun::{crew::caravan::Waybill, work::orders},
+    terrain::TerrainGrid,
+    uuid::Uuid,
+};
 use common_net::msg::{
     ServerGeneral,
     orun::mill::{Action, Reply, Result as Status},
@@ -33,7 +39,7 @@ struct Request {
 }
 
 enum Notice {
-    Ready(Request, Sender<Staged>),
+    Ready(Request, Option<Waybill>, Sender<Staged>),
     Done(Request, Reply),
 }
 
@@ -91,7 +97,7 @@ impl Request {
         }
     }
 
-    fn stage(self, ecs: &World, room: &Room, tx: Sender<Staged>, current: bool) {
+    fn stage(self, ecs: &World, room: &Room, seal: Option<Waybill>, tx: Sender<Staged>, current: bool) {
         let refuse = |why| {
             let _ = tx.try_send(Err(why));
         };
@@ -124,11 +130,11 @@ impl Request {
         }
         let (pack, timber) = match vi.request.action {
             Action::Pack(_, t) => (true, t),
-            Action::Stow(_, t) => (false, t),
+            Action::Stow(_, t, _) => (false, t),
             _ => return refuse(Status::Changed),
         };
         let (bag, data) =
-            match crate::events::trade::stage_timber(ecs, e, vi.actor, self.character, pack, timber) {
+            match crate::events::trade::stage_timber(ecs, e, vi.actor, self.character, pack, timber, seal) {
                 Ok(pair) => pair,
                 Err(reason) => return refuse(reason),
             };
@@ -154,8 +160,8 @@ impl Room {
         let desk = &pool.freight;
         for notice in desk.receiver.try_iter() {
             match notice {
-                Notice::Ready(ticket, tx) => {
-                    ticket.stage(ecs, self, tx, writer.freight_current(ticket.character))
+                Notice::Ready(ticket, seal, tx) => {
+                    ticket.stage(ecs, self, seal, tx, writer.freight_current(ticket.character))
                 },
                 Notice::Done(ticket, reply) => {
                     writer.finish_freight(ticket.character);
@@ -190,10 +196,10 @@ impl Transfer {
     ) -> Result<(Reply, Option<Box<CharacterUpdateData>>)> {
         let ticket = self.ticket;
         let mut update = None;
-        let mut stage = || -> Result<Status> {
+        let mut stage = |seal| -> Result<Status> {
             let (send, recv) = bounded(0);
             self.notify
-                .send(Notice::Ready(ticket, send))
+                .send(Notice::Ready(ticket, seal, send))
                 .map_err(|_| "desk closed")?;
             match recv.recv_timeout(Duration::from_millis(750))? {
                 Ok(data) => {
@@ -201,7 +207,7 @@ impl Transfer {
                     update = Some(data);
                     match ticket.visit.request.action {
                         Action::Pack(_, t) => Ok(Status::Packed(t)),
-                        Action::Stow(_, t) => Ok(Status::Stowed(t)),
+                        Action::Stow(_, t, _) => Ok(Status::Stowed(t)),
                         _ => Err("unexpected freight action".into()),
                     }
                 },

@@ -12,6 +12,7 @@ use crate::{
     comp::inventory::InvSlot,
     effect::Effect,
     lottery::LootSpec,
+    orun::crew::caravan::Waybill,
     recipe::RecipeInput,
     resources::ProgramTime,
     terrain::{Block, sprite::SpriteCfg},
@@ -490,6 +491,7 @@ pub struct Item {
     /// converted into the items durability. Only tracked for tools and armor
     /// currently.
     durability_lost: Option<u32>,
+    waybill: Option<Box<Waybill>>,
 }
 
 /// Newtype around [`Item`] used for frontend events to prevent it accidentally
@@ -533,6 +535,9 @@ use std::hash::{Hash, Hasher};
 impl Hash for Item {
     fn hash<H: Hasher>(&self, state: &mut H) {
         self.item_definition_id().hash(state);
+        if let Some(seal) = &self.waybill {
+            seal.hash(state);
+        }
         self.components.iter().for_each(|comp| comp.hash(state));
     }
 }
@@ -938,7 +943,7 @@ impl PartialEq for Item {
             },
             (ItemBase::Modular(our_base), ItemBase::Modular(other_base)) => our_base == other_base,
             _ => false,
-        }) && self.components() == other.components()
+        }) && self.waybill == other.waybill && self.components() == other.components()
     }
 }
 
@@ -1021,6 +1026,7 @@ impl Item {
             item_config: None,
             hash: 0,
             durability_lost: None,
+            waybill: None,
         };
         item.durability_lost = item.has_durability().then_some(0);
         item.update_item_state(ability_map, msm);
@@ -1127,6 +1133,9 @@ impl Item {
             ability_map,
             msm,
         );
+        if let Some(seal) = self.waybill() {
+            new_item.seal_freight(seal);
+        }
         new_item.set_amount(self.amount()).expect(
             "`new_item` has the same `item_def` and as an invariant, \
              self.set_amount(self.amount()) should always succeed.",
@@ -1250,7 +1259,20 @@ impl Item {
         if let Ok(item_config) = ItemConfig::try_from((&*self, ability_map, msm)) {
             self.item_config = Some(Box::new(item_config));
         }
-        // Updates hash of an item
+        self.refresh_hash();
+    }
+
+    pub fn waybill(&self) -> Option<Waybill> { self.waybill.as_deref().copied() }
+
+    /// A dispatch identifies exactly one log or one strapped board pair.
+    /// Include it in the same cached identity checked by barter offers.
+    pub fn seal_freight(&mut self, bill: Waybill) {
+        assert!(self.waybill.is_none() && self.amount() == 1);
+        self.waybill = Some(Box::new(bill));
+        self.refresh_hash();
+    }
+
+    fn refresh_hash(&mut self) {
         self.hash = {
             let mut s = DefaultHasher::new();
             self.hash(&mut s);
@@ -1360,6 +1382,7 @@ impl Item {
     pub fn amount(&self) -> u32 { u32::from(self.amount) }
 
     pub fn is_stackable(&self) -> bool {
+        if self.waybill.is_some() { return false; }
         match &self.item_base {
             ItemBase::Simple(item_def) => item_def.is_stackable(),
             // TODO: Let whoever implements stackable modular items deal with this
@@ -1370,6 +1393,7 @@ impl Item {
     /// NOTE: invariant that amount() ≤ max_amount(), 1 ≤ max_amount(),
     /// and if !self.is_stackable(), self.max_amount() = 1.
     pub fn max_amount(&self) -> u32 {
+        if self.waybill.is_some() { return 1; }
         match &self.item_base {
             ItemBase::Simple(item_def) => item_def.max_amount(),
             ItemBase::Modular(_) => {
@@ -1770,6 +1794,8 @@ pub fn flatten_counted_items<'a>(
 /// Provides common methods providing details about an item definition
 /// for either an `Item` containing the definition, or the actual `ItemDef`
 pub trait ItemDesc {
+    fn waybill(&self) -> Option<Waybill> { None }
+
     #[deprecated = "since item i18n"]
     fn legacy_name(&self) -> Cow<'_, str>;
     fn kind(&self) -> Cow<'_, ItemKind>;
@@ -1859,6 +1885,8 @@ pub trait ItemDesc {
 }
 
 impl ItemDesc for Item {
+    fn waybill(&self) -> Option<Waybill> { self.waybill() }
+
     fn legacy_name(&self) -> Cow<'_, str> {
         #[expect(deprecated)]
         self.legacy_name()
@@ -1890,6 +1918,8 @@ impl ItemDesc for Item {
 }
 
 impl ItemDesc for FrontendItem {
+    fn waybill(&self) -> Option<Waybill> { self.0.waybill() }
+
     fn legacy_name(&self) -> Cow<'_, str> {
         #[expect(deprecated)]
         self.0.legacy_name()
@@ -1954,6 +1984,8 @@ impl ItemDesc for ItemDef {
 }
 
 impl ItemDesc for PickupItem {
+    fn waybill(&self) -> Option<Waybill> { self.item().waybill() }
+
     fn legacy_name(&self) -> Cow<'_, str> {
         #[expect(deprecated)]
         self.item().legacy_name()
@@ -2005,6 +2037,8 @@ impl Component for ThrownItem {
 pub struct DurabilityMultiplier(pub f32);
 
 impl<T: ItemDesc + ?Sized> ItemDesc for &T {
+    fn waybill(&self) -> Option<Waybill> { (*self).waybill() }
+
     fn legacy_name(&self) -> Cow<'_, str> {
         #[expect(deprecated)]
         (*self).legacy_name()

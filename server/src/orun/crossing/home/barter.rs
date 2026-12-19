@@ -133,8 +133,8 @@ fn both(t: &mut Trial) -> Box<Trade> {
     assert_eq!(a.key, b.key);
     assert_eq!(a.confirmed, b.confirmed);
     assert_eq!(
-        a.offers.each_ref().map(|o| o.as_ref().map(|o| o.terms)),
-        b.offers.each_ref().map(|o| o.as_ref().map(|o| o.terms))
+        a.offers.each_ref().map(|o| o.as_ref().map(|o| (o.terms, o.item.waybill()))),
+        b.offers.each_ref().map(|o| o.as_ref().map(|o| (o.terms, o.item.waybill())))
     );
     a
 }
@@ -151,7 +151,7 @@ fn amounts(bag: &Inventory) -> [u32; 2] {
         let item = Item::new_from_asset_expect(name);
         bag.slots()
             .flatten()
-            .filter(|i| i.can_merge(&item))
+            .filter(|i| i.item_definition_id() == item.item_definition_id())
             .map(Item::amount)
             .sum()
     })
@@ -592,6 +592,7 @@ impl Driver {
         self.send(t, true, Request::Invite(self.other));
         let key = both(t).key;
         self.send(t, false, Request::Act(key, Action::Join));
+        let mut sold = None;
         for (a, e, asset) in [(true, t.a.entity, goods), (false, t.b.entity, FOOD)] {
             let key = both(t).key;
             let bags = t.state.ecs().read_storage::<Inventory>();
@@ -599,11 +600,18 @@ impl Driver {
             let slot = bag
                 .get_slot_of_item(&Item::new_from_asset_expect(asset))
                 .unwrap();
-            let terms = Terms::new(slot, bag.get(slot).unwrap(), 1).unwrap();
+            let item = bag.get(slot).unwrap();
+            if a {
+                sold = item.waybill();
+            }
+            let terms = Terms::new(slot, item, 1).unwrap();
             drop(bags);
             self.send(t, a, Request::Act(key, Action::Offer(terms)));
         }
-        let key = both(t).key;
+        let open = both(t);
+        let waybills = open.offers.iter().flatten().filter_map(|o| o.item.waybill());
+        assert!(waybills.eq([sold.expect("sealed timber in the seller's bag")]));
+        let key = open.key;
         self.send(t, true, Request::Act(key, Action::Confirm));
         both(t);
         self.send(t, false, Request::Act(key, Action::Confirm));

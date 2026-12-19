@@ -215,9 +215,17 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
                             founder: (mode == 17).then(|| common::orun::ArchCredit::new(
                                 common::uuid::Uuid::nil(), 22, Some("Mariner"),
                             )),
-                            carpenter: (mode == 21).then(|| common::orun::ArchCredit::new(
-                                common::uuid::Uuid::nil(), 437, Some("Mariner"),
-                            )),
+                            carpenter: matches!(mode, 17 | 21).then(|| {
+                                let mut credit = common::orun::ArchCredit::new(
+                                    common::uuid::Uuid::nil(), 437, Some("Mariner"),
+                                );
+                                credit.mill = (mode == 17).then(|| common::orun::crew::caravan::Waybill {
+                                    dispatch: common::uuid::Uuid::from_u128(32),
+                                    lot: common::uuid::Uuid::from_u128(0xc08efa21 << 96),
+                                    origin: 1, saw: Some(2), from: 2, deliveries: 2,
+                                });
+                                credit
+                            }),
                             rubbing: Rubbing {
                                 print: match mode {
                                     22 => Print::Rinse,

@@ -189,7 +189,7 @@ impl Command {
 pub struct ArchCredit {
     pub keeper: Uuid,
     pub revision: i64,
-    pub mill: Option<i32>,
+    pub mill: Option<crew::caravan::Waybill>,
     // Match the issuer's 32-byte UTF-8 limit. Keep snapshots bounded and Copy.
     name: [u8; 32],
 }

@@ -39,6 +39,10 @@ pub(in crate::hud) fn notice(client: &Client, open: bool) -> Option<&'static str
     })
 }
 
+fn offered_goods(quantity: u32, name: &str) -> String {
+    format!("{quantity} x {name}")
+}
+
 pub(super) fn draw(
     panel: &Social<'_>,
     state: &State,
@@ -55,7 +59,7 @@ pub(super) fn draw(
         .player_list()
         .get(&t.parties[1 - me])
         .map(|p| p.player_alias.as_str())
-        .unwrap_or("…");
+        .unwrap_or("...");
     let mut choice = if state.choice.meeting == Some(t.key.id) {
         state.choice
     } else {
@@ -145,8 +149,8 @@ pub(super) fn draw(
     ] {
         let goods = t.offers[i]
             .as_ref()
-            .map(|o| format!("{} × {}", o.terms.quantity, name(&o.item)))
-            .unwrap_or_else(|| "—".into());
+            .map(|o| offered_goods(o.terms.quantity.get(), &name(&o.item)))
+            .unwrap_or_else(|| "-".into());
         label(
             ui,
             id,
@@ -191,7 +195,7 @@ pub(super) fn draw(
             ),
             true,
         );
-        if button(ui, ids.less, 258., 71., 32., "−") {
+        if button(ui, ids.less, 258., 71., 32., "-") {
             choice.quantity = choice.quantity.saturating_sub(1).max(1);
         }
         if button(ui, ids.more, 258., 207., 32., "+") {
@@ -250,6 +254,54 @@ pub(super) fn draw(
         send(Action::Confirm);
     }
     choice
+}
+
+#[test]
+fn barter_identifies_each_sealed_shipment_in_the_offer_and_bag() {
+    use crate::ui::ice::RawFont;
+    use common::{assets::AssetExt, comp::item::ItemI18n, orun::crew::caravan::Waybill, uuid::Uuid};
+    use common_net::msg::orun::parcel::Timber;
+    use conrod_core::text;
+
+    let names = ItemI18n::new_expect();
+    for locale in ["en", "zh-Hans"] {
+        let handle = i18n::LocalizationHandle::load_expect(locale);
+        let lang = handle.read();
+        let face = &lang.fonts()["cyri"];
+        let raw = RawFont::load(&face.asset_key).unwrap().cloned();
+        let font = text::Font::from_bytes(raw.0).unwrap();
+        let scale = text::f32_pt_to_scale(face.scale(15) as f32);
+        for (kind, saw) in [(Timber::Log, None), (Timber::Pair, Some(24))] {
+            let mut item = Item::new_from_asset_expect(kind.asset());
+            let (plain, _) = util::item_text(&item, &lang, &names);
+            item.seal_freight(Waybill {
+                lot: Uuid::from_u128(0xc08efa21 << 96),
+                dispatch: Uuid::from_u128(1),
+                origin: 13,
+                saw,
+                from: 35,
+                deliveries: 46,
+            });
+            let (title, desc) = util::item_text(&item, &lang, &names);
+            assert_eq!(title, format!("{plain}  #C08EFA21"));
+            let route = desc.lines().last().unwrap();
+            for field in ["13", "35", "46"] {
+                assert!(route.contains(field), "{locale} {route}");
+            }
+            assert_eq!(route.contains("24"), saw.is_some(), "{locale} {route}");
+            let offer = offered_goods(1, &title);
+            let meter = format!("#C08EFA21   {route}");
+            let small = text::f32_pt_to_scale(face.scale(13) as f32);
+            for (label, size, width) in [(offer, scale, 268), (meter, small, 430)] {
+                for glyph in font.layout(&label, size, text::rt::point(0., 0.)) {
+                    assert_ne!(glyph.id().0, 0, "{locale} {label}");
+                    if let Some(bounds) = glyph.pixel_bounding_box() {
+                        assert!(bounds.max.x <= width, "{locale} {label} {bounds:?}");
+                    }
+                }
+            }
+        }
+    }
 }
 
 #[test]

@@ -4,6 +4,18 @@ use crate::uuid::Uuid;
 use serde::{Deserialize, Serialize};
 use vek::Vec3;
 
+/// The public part of a sealed mill shipment. The dispatch changes at
+/// each packing. No account or character identifier travels with the item.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Serialize, Deserialize)]
+pub struct Waybill {
+    pub dispatch: Uuid,
+    pub lot: Uuid,
+    pub origin: i32,
+    pub saw: Option<i32>,
+    pub from: i32,
+    pub deliveries: i64,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(u8)]
 pub enum Price {

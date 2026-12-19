@@ -236,11 +236,13 @@ impl Page<'_> {
                 &bearing(lang, row.delta),
             );
             let clue = match (stop, &card.carpenter) {
-                (Stop::Arch, Some(credit)) if let Some(town) = credit.mill => lang.get_msg_ctx(
+                (Stop::Arch, Some(credit)) if let Some(seal) = credit.mill => lang.get_msg_ctx(
                     "orun-nell-mill-credit",
                     &i18n::fluent_args! {
                         "keeper" => credit.byline(),
-                        "town" => town.to_string(),
+                        "town" => seal.from.to_string(),
+                        "lot" => crate::hud::util::lot_mark(seal),
+                        "origin" => seal.origin.to_string(),
                         "revision" => credit.revision.to_string(),
                     },
                 ).into_owned(),

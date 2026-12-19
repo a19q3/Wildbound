@@ -327,17 +327,23 @@ pub fn active_abilities_from_db_model(
 #[derive(Serialize, Deserialize)]
 pub struct DatabaseItemProperties {
     #[serde(skip_serializing_if = "Option::is_none")]
+    waybill: Option<common::orun::crew::caravan::Waybill>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     durability: Option<NonZeroU32>,
 }
 
 pub fn item_properties_to_db_model(item: &comp::Item) -> DatabaseItemProperties {
     DatabaseItemProperties {
         durability: item.persistence_durability(),
+        waybill: item.waybill(),
     }
 }
 
 pub fn apply_db_item_properties(item: &mut comp::Item, properties: &DatabaseItemProperties) {
-    let DatabaseItemProperties { durability } = properties;
+    let DatabaseItemProperties { durability, waybill } = properties;
+    if let Some(seal) = waybill {
+        item.seal_freight(*seal);
+    }
     item.persistence_set_durability(*durability);
 }
 
