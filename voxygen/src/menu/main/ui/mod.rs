@@ -183,8 +183,6 @@ pub struct Controls {
     imgs: Imgs,
     bg_img: widget::image::Handle,
     i18n: LocalizationHandle,
-    // Voxygen version
-    version: String,
     credits: Credits,
 
     // If a server address was provided via cli argument we hide the server list button and replace
@@ -235,7 +233,6 @@ impl Controls {
         settings: &Settings,
         server: Option<String>,
     ) -> Self {
-        let version = format!("Wildbound {}", *common::util::DISPLAY_VERSION);
 
         let credits = Ron::<Credits>::load_expect_cloned("credits").into_inner();
 
@@ -271,7 +268,6 @@ impl Controls {
             imgs,
             bg_img,
             i18n,
-            version,
             credits,
 
             server_field_locked,
@@ -297,7 +293,7 @@ impl Controls {
             .text_color(TEXT_COLOR)
             .disabled_text_color(DISABLED_TEXT_COLOR);
 
-        let version = iced::Text::new(&self.version)
+        let version = iced::Text::new(format!("{} {}", self.i18n.read().game_title(), *common::util::DISPLAY_VERSION))
             .size(self.fonts.cyri.scale(12))
             .width(Length::Fill)
             .horizontal_alignment(HorizontalAlignment::Center);

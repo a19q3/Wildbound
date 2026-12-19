@@ -192,7 +192,7 @@ impl Screen {
             .center_x()
             .center_y();
 
-        let wordmark = Container::new(Text::new("WILDBOUND").size(fonts.cyri.scale(30)))
+        let wordmark = Container::new(Text::new(i18n.game_title().to_uppercase()).size(fonts.cyri.scale(30)))
             .padding(3)
             .width(Length::Units(230));
 

@@ -24,6 +24,22 @@ pub enum Leg {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Gap {
+    pub pos: Vec3<i32>,
+    pub damage: i64,
+    /// Sealed at the wheel. No promise of payment without a specific lot.
+    pub log: Option<Uuid>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Trail {
+    Clear,
+    Occupied,
+    Broken,
+    Gap(Gap),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Run {
     pub order: Uuid,
     pub carrier: Uuid,
@@ -34,7 +50,9 @@ pub struct Run {
     pub leg: Leg,
     pub price: Price,
     pub cursor: u32,
-    pub stalled: bool,
+    /// World revision at which a route was last known to exist.
+    pub surveyed: i64,
+    pub trail: Trail,
 }
 
 impl Run {

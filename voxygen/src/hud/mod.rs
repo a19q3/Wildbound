@@ -1576,8 +1576,8 @@ impl Hud {
         self.pulse += dt.as_secs_f32();
         // FPS
         let fps = global_state.clock.stats().average_tps;
-        let version = format!("Wildbound {}", *common::util::DISPLAY_VERSION);
         let i18n = &global_state.i18n.read();
+        let version = format!("{} {}", i18n.game_title(), *common::util::DISPLAY_VERSION);
 
         if self.show.ingame {
             prof_span!("ingame elements");

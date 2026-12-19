@@ -53,12 +53,34 @@ impl Ledger {
             },
             _ => None,
         };
+        // One tailrace below the registered wheel. The joint keeps all
+        // accounting for water. A stopped saw does not stop a flowing river.
+        let bank = (batch.port == Port::Orun)
+            .then(|| {
+                self.pump
+                    .river_saw
+                    .map(|s| (s.outfall, super::wash::view(self.sill).wash().through))
+            })
+            .flatten();
         let mut updates = vec![];
         for (key, cursor, mut frame) in batch.frames {
             if let Some((at, water)) = edge {
                 for bed in &mut frame.patches {
                     if bed.at.distance_squared(at) <= 32. * 32. {
                         bed.moisture += water;
+                    }
+                }
+            }
+            if let Some((outfall, through)) = bank {
+                let lip = common::orun::crew::centre(outfall);
+                for bed in &mut frame.patches {
+                    let drop = lip.z - bed.at.z;
+                    if bed.food > 0
+                        && bed.shelter > 0
+                        && (0.0..=4.0).contains(&drop)
+                        && bed.at.xy().distance_squared(lip.xy()) <= 24.0 * 24.0
+                    {
+                        bed.moisture = bed.moisture.saturating_add(through);
                     }
                 }
             }

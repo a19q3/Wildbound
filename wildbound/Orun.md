@@ -41,7 +41,7 @@ This uses ordinary inventory ingredients, consumables and equipment. Unequip a t
 
 The server rechecks identity, coast, range, line of sight, item kind, components, quantity and wear. Leaving, disconnecting, changing an offered stack or running out of space ends the attempt without exchanging goods. Nothing sits in escrow. The server stages both bags and queues both character snapshots in one PostgreSQL transaction on official worlds or one SQLite transaction on local worlds before publishing the live swap. Only a successful database commit releases the completion notice. A crash before commit can roll the pair back. Pending invitations and offers end on restart.
 
-Room protocol 77 requires matching builds, a fresh database and a new campaign. Use a separate local data directory. No previous save or pending command is imported. Run `./wildbound/play barter` with a disposable `ORUN_TEST_DATABASE` for the post-admission TCP and save tests.
+Room protocol 78 requires matching builds, a fresh database and a new campaign. Use a separate local data directory. No previous save or pending command is imported. Run `./wildbound/play barter` with a disposable `ORUN_TEST_DATABASE` for the post-admission TCP and save tests.
 
 ## Nell's repairs
 
@@ -914,6 +914,12 @@ When scale restricts the opening during an unfinished cut, check the farm offer 
 
 At a timber workshop, two logs normally stay in reserve. With an idle repair crew in range and no boards for Broken Arch, the town can offer those last two logs for one pair. Packing the flag or fitting the step removes that need.
 
+### Follow the farm bank
+
+Open **P → Water watch** between trips to find the receiving farm bench. The reading is measured flow through Spring Cut, from zero to three. The bank stays wet when the saw finishes its batch. Diverting the sluice can send water to crops while leaving this terrace dry. Check the exposed joint for mineral and load if restoring the sluice alone does little.
+
+Look for damp ground on the low side of the bench. Within 24 m and up to four metres below the outlet, the flow adds moisture to existing feeding grounds. With enough moisture, forage replenishes every eight observed wildlife beats instead of sixteen. Rain shortens that interval to five. Animals can move on when food runs out. Higher ground and distant patches still depend on their own conditions. The flow reading adds no water to a jug, tank or work order.
+
 ### Send a pack animal upstream
 
 When the middle wheel stops with an unfinished **public river cut** and the farm has no boards, inspect any of the three [settlement saws](#settlement-saws). The bottom line shows available upstream boards, unreserved farm logs, the last price paid and the current bid. Each price is the number of logs the farm will pay for **two boards**. The farm must have those logs before it can buy. Donate missing logs at the farm saw or restore flow to get the mill moving again.
@@ -935,6 +941,14 @@ The higher bid applies for ten minutes after a farm purchase goes into common co
 4. At the intake, the agreed logs enter public stock and the animal turns back with the boards. Payment is final. On arrival at the farm, use **Roll** and **Primary** to contribute the pair to common construction.
 
 Only one trip can run on this reach at a time. Each stopped cut can fund one completed purchase. The wheel's own log and unfinished work remain in place. The last price changes only when the farm receives the boards.
+
+### Restore a pack trail
+
+When a carrier stops, open **P → Water watch**. Step aside if the animal needs room. If the trail is broken, check headroom and support all the way to the receiving bench. The animal keeps its cargo and tries other routes.
+
+A single missing public tread can get a paid repair. The journal points to the gap and the saw card shows its east, south and height coordinates. The middle mill sets aside **one real log** if available. A donation can fund an unpaid gap while the trip is waiting. Check the offer before working.
+
+A resident other than the one who dug the hole can use normal chalk tools to fill it or place a footing, deck, floor or stair. The first change at that cell must restore a complete route. The log goes directly into the repairer's private locker at the middle mill, even if someone still stands in the way. Only one repair earns pay per interrupted cut. Self-repair, a bypass or recall releases the reservation. Unpaid work can still get the animal moving.
 
 ## Broken Arch
 

@@ -31,7 +31,7 @@ impl Prompt {
         .style(button_style)
         .on_press(Message::CredentialsSubmit);
         let body = Column::with_children(vec![
-            Text::new("WILDBOUND").size(fonts.cyri.scale(26)).into(),
+            Text::new(i18n.game_title().to_uppercase()).size(fonts.cyri.scale(26)).into(),
             Text::new(i18n.get_msg("orun-signin-info"))
                 .size(fonts.cyri.scale(15))
                 .into(),

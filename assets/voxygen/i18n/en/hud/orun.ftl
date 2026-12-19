@@ -1814,10 +1814,20 @@ orun-caravan-out = Carrying { $bid ->
    *[other] { $bid } logs
     } uphill · E { $cart_east } S { $cart_south }
 orun-caravan-boards = Paid · Two boards on the way to farm { $farms }
-orun-caravan-blocked = Clear the pack trail near E { $cart_east } S { $cart_south }.
+orun-caravan-blocked = Step aside near E { $cart_east } S { $cart_south }.
+orun-caravan-broken = No way through. Check the pack trail.
+orun-caravan-gap = Fill E { $cart_east } S { $cart_south } Z { $level } · No pay
+orun-caravan-repair = Fill E { $cart_east } S { $cart_south } Z { $level } · 1 log
 orun-caravan-offer = Cycle for freight or hold { $locker } to sell your own boards.
+orun-watch-outfall = Farm bank · Flow
+orun-watch-outfall-dry = Dry bank. Check the sluice and the scale at Spring Cut.
+orun-watch-outfall-wet = Follow the water. Damp grass grows back faster.
 orun-watch-pack-animal = Farm Wedgeknuckle
-orun-watch-pack-blocked = Trail blocked · Find Wedgeknuckle
+orun-watch-pack-blocked = Give Wedgeknuckle room
+orun-watch-pack-broken = Restore the pack trail
+orun-watch-pack-gap = Fill the gap · Unpaid
+orun-watch-pack-repair = Fill the gap · 1 log
+orun-watch-pack-terms = Didn't dig it? Mend it and collect at the mill locker.
 orun-watch-pack-loading = Loading { $bid ->
     [1] 1 log
    *[other] { $bid } logs

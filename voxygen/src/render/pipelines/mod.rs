@@ -81,6 +81,7 @@ pub struct Globals {
     sill_flow: [f32; 4],
     sill_state: [f32; 4],
     tide_bell: [f32; 4],
+    farm_bank: [f32; 4],
 }
 /// Make sure Globals is 16-byte-aligned.
 const _: () = assert!(core::mem::size_of::<Globals>().is_multiple_of(16));
@@ -123,6 +124,13 @@ impl Globals {
             ];
             let s = p.joint;
             let wash = s.wash();
+            if let Some(saw) = p.river_saw {
+                let bank = common::orun::crew::centre(saw.outfall);
+                self.farm_bank = [
+                    bank.x - self.focus_off[0], bank.y - self.focus_off[1],
+                    bank.z - self.focus_off[2], wash.through as f32 / common::orun::sill::FEED as f32,
+                ];
+            }
             let origin = common::orun::gallery::cell(common::orun::sill::SILL)
                 .unwrap().as_::<f32>() + Vec3::new(0.5, 0.5, 0.);
             let cycle = 3 * common_net::msg::orun::pump::BEAT_MS;
@@ -256,6 +264,7 @@ impl Globals {
             sill_flow: [0.; 4],
             sill_state: [0.; 4],
             tide_bell: [0.; 4],
+            farm_bank: [0.; 4],
         }
     }
 }

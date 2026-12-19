@@ -188,7 +188,7 @@ fn main() {
 
     // Create window
     use wildbound_voxygen::{error::Error, render::RenderError};
-    let (mut window, event_loop) = match Window::new(&settings, &tokio_runtime) {
+    let (mut window, event_loop) = match Window::new(&settings, &tokio_runtime, &i18n.read().game_title()) {
         Ok(ok) => ok,
         // Custom panic message when a graphics backend could not be found
         Err(Error::RenderError(RenderError::CouldNotFindAdapter)) => {

@@ -260,6 +260,10 @@ REPORT
     cargo test --locked -p wildbound-voxygen --no-default-features --features simd,singleplayer,shaderc-from-source \
       --lib scene::lod::survey::gallery::pollen::photograph_pollen -- --exact --ignored --nocapture
     echo "$ORUN_POLLEN_DIR/index.html" ;;
+ bank)
+    export ORUN_BANK_DIR="$PWD/target/orun-evidence/orun/bank" WGPU_BACKEND=vulkan
+    exec cargo test --locked -p wildbound-voxygen --no-default-features --features simd,singleplayer,shaderc-from-source \
+      --lib scene::lod::survey::gallery::photograph_farm_bank -- --exact --ignored --nocapture ;;
  channel)
     python3 -B wildbound/foundry/sounding.py --check
     export ORUN_WASH_DIR="$PWD/target/orun-evidence/orun/wash" WGPU_BACKEND=vulkan
@@ -664,5 +668,5 @@ RON
       printf '(graphics: (terrain_view_distance: 5, entity_view_distance: 5))\n' >"$cfg"
     fi
     exec "$bin/wildbound" --server 127.0.0.1:24114 ;;
- *) echo 'Usage: wildbound/play {build|official|probe|walk|relief|inlet|frontier|family|gallery|plate|dew|nursery|ecology|range|colony|spore|spore-chain|spore-growth|spore-growth-recover|spore-growth-registry [--joyid] [--dispute] [--resale[=1..4]]|spore-registry|spore-film|spore-growth-film [--joyid]|spore-recover|station|orders|station-orders|habitat [seed]|watershed [seed]|startup|crossing|work|chalk|recovery|jobs|voyage|delta|away|replay|routes|tank|register|art [bake]|nell|pollen|terrace|spring|mist|firstlight|wing|wild|channel|wash|crew|freight|frame|drawing|assembly|landing|supply|barter|land|saw|crowd|span|refit|service|loft|mill|account|home|solo|server|serve-home|settle-home|host|visitor}' >&2; exit 2 ;;
+ *) echo 'Usage: wildbound/play {build|official|probe|walk|relief|inlet|frontier|family|gallery|plate|dew|nursery|ecology|range|colony|spore|spore-chain|spore-growth|spore-growth-recover|spore-growth-registry [--joyid] [--dispute] [--resale[=1..4]]|spore-registry|spore-film|spore-growth-film [--joyid]|spore-recover|station|orders|station-orders|habitat [seed]|watershed [seed]|startup|crossing|work|chalk|recovery|jobs|voyage|delta|away|replay|routes|tank|register|art [bake]|nell|pollen|terrace|spring|mist|firstlight|wing|wild|bank|channel|wash|crew|freight|frame|drawing|assembly|landing|supply|barter|land|saw|crowd|span|refit|service|loft|mill|account|home|solo|server|serve-home|settle-home|host|visitor}' >&2; exit 2 ;;
 esac

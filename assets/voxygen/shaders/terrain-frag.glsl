@@ -108,6 +108,27 @@ void main() {
     vec3 k_d = vec3(1.0);
     vec3 k_s = vec3(R_s);
 
+    // Follow the same low terrace as the feeding survey. Stable shallow
+    // streaks soften the edge without painting standing water or timber.
+    if (farm_bank.w > 0.0 && f_norm.z > 0.5 && !faces_fluid &&
+        (f_kind == BLOCK_GRASS || f_kind == BLOCK_EARTH || f_kind == BLOCK_SAND)) {
+        vec3 delta = f_pos - farm_bank.xyz;
+        float radius2 = dot(delta.xy, delta.xy);
+        if (delta.z <= 0.01 && delta.z >= -4.01 && radius2 < 576.0) {
+            vec2 uv = delta.xy * vec2(0.003, 0.009);
+            float warp = noise_2d(uv.yx * 0.83 + 0.63);
+            float pools = noise_2d(uv + vec2(0.026, 0.043) * warp);
+            float grass = noise_2d(uv.yx * vec2(4.6, 12.0));
+            float edge = smoothstep(0.12, 0.73, pools + 0.23 * grass);
+            float seep = 1.0 - smoothstep(64.0, 576.0, radius2);
+            float damp = farm_bank.w * seep * (0.37 + 0.63 * edge)
+                       * smoothstep(0.2, 0.86, f_sky_exposure);
+            vec3 tint = f_kind == BLOCK_GRASS ? vec3(0.28, 0.63, 0.69) : vec3(0.43, 0.48, 0.51);
+            f_col *= mix(vec3(1.0), tint * (0.88 + 0.22 * grass), damp);
+            k_s += vec3(0.021 * damp * edge);
+        }
+    }
+
     float f_alpha = 1.0;
     #ifdef RAIN_ENABLED
         #if (REFLECTION_MODE >= REFLECTION_MODE_MEDIUM)

@@ -1,9 +1,10 @@
+main-game-title = Wildbound
 main-server = Server
 main-connecting = Connecting
 main-creating_world = Creating world
 main-tip = Tip:
 main-unbound_key_tip = unbound
-main-notice = Welcome to Wildbound. The pump above the orchard has fallen quiet. Follow the clay channel to the crossing.
+main-notice = Welcome to { main-game-title }. The pump above the orchard has fallen quiet. Follow the clay channel to the crossing.
 main-login_process = Sign in with JoyID for solo or shared play. No payment required.
 main-login-server_not_found = Server not found.
 main-login-authentication_error = Authentication error on server.

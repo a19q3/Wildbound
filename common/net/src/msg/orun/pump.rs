@@ -121,6 +121,8 @@ pub struct Pulse {
 /// One installed water wheel is visible to every observer of this district.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RiverSaw {
+    /// One receiving bank, independent of the number of saws in town.
+    pub outfall: Vec3<i32>,
     pub caravan: Option<orun::crew::caravan::Run>,
     pub pos: Vec3<i32>,
     pub end: Option<u64>,

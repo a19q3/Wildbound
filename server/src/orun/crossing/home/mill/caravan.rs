@@ -3,11 +3,12 @@
 use super::*;
 use crate::orun::crossing::joinery::advance;
 use common::orun::{
-    crew::caravan::{Leg, Run},
+    crew::caravan::{Leg, Run, Trail},
     work::Tile,
 };
 
 mod prices;
+mod road;
 
 fn stalled() -> Result<(Home, Wire, Trial)> { harvest(0) }
 
@@ -29,8 +30,9 @@ fn harvest(extra: u8) -> Result<(Home, Wire, Trial)> {
         &[id],
     )?;
     f.db.execute(
-        "INSERT INTO orun_spring_route(campaign,intake,mill,farms,wheel)
-        SELECT campaign,1,town,3,site FROM orun_mill_site WHERE campaign=$1 AND town=2",
+        "INSERT INTO orun_spring_route(campaign,intake,mill,farms,wheel,outfall)
+        SELECT m.campaign,1,m.town,b.town,m.site,b.site FROM orun_mill_site m
+        JOIN orun_mill_site b USING(campaign) WHERE m.campaign=$1 AND m.town=2 AND b.town=3",
         &[id],
     )?;
     let [top, mid, low] = [384, 385, 386].map(|n| inspect(n, false));
@@ -128,7 +130,7 @@ fn two_bidders_only_one_animal_and_the_same_goods_on_both_banks() -> Result<()> 
     t.stand(false, outbound.feet.unwrap());
     advance(&mut t, [f.resident, f.guest], 1)?;
     let paused = animal(&mut t).unwrap();
-    assert!(paused.stalled && paused.feet == outbound.feet && paused.cursor == outbound.cursor);
+    assert!(paused.trail == Trail::Occupied && paused.feet == outbound.feet && paused.cursor == outbound.cursor);
     t.stop();
     let mut t = open_workshop(&mut f, &mut wire)?;
     let restored = quote(&mut t, true, low).reach.unwrap().caravan.unwrap();

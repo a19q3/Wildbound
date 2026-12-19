@@ -4,10 +4,12 @@
 use super::{Change, Quote, Result, Site, Status, Tile, Transaction, Uuid, Vec3, Visit, works};
 use common::orun::crew::{
     at_rack,
-    caravan::{Leg, Price, Run},
+    caravan::{Leg, Price, Run, Trail},
 };
 use common_net::msg::orun::mill::Offer;
 use rtsim::rule::orun::caravan::{Proposal, Step, served};
+
+mod road;
 
 const LOADING_MS: i64 = 60_000;
 
@@ -88,7 +90,7 @@ impl Site {
         }
         let public = Uuid::nil().to_string();
         let Some(r) = tx.query_opt(
-            "SELECT s.x,s.y,s.z,d.pack_animal::text,r.wheel::text,w.pulse_ms
+            "SELECT s.x,s.y,s.z,d.pack_animal::text,r.wheel::text,w.pulse_ms,w.revision
              FROM orun_spring_route r JOIN orun_rooms w USING(campaign)
              JOIN orun_settlement d ON d.campaign=r.campaign AND d.town=r.farms
              JOIN orun_mill_site s ON s.campaign=r.campaign AND s.town=r.intake
@@ -118,7 +120,8 @@ impl Site {
             leg: Leg::Payment,
             price: accepted.price,
             cursor: 0,
-            stalled: false,
+            surveyed: r.get(6),
+            trail: Trail::Clear,
         };
         let a = self.spend(tx, id, op, false)?;
         let b = (logs >= 2)
@@ -183,8 +186,8 @@ pub(super) fn recall(
     if v.request.private || run.order != order || !run.may_recall(v.actor, v.request.pos) {
         return Ok(Status::Changed);
     }
+    road::cancel(tx, id, &mut run)?;
     run.leg = Leg::Recall;
-    run.stalled = false;
     tx.query_one(
         "UPDATE orun_spring_freight SET journey=$3::text::jsonb WHERE campaign=$1
          AND operation=$2::text::uuid AND closed_ms IS NULL AND traded_ms IS NULL RETURNING 1",
@@ -252,14 +255,14 @@ pub(in crate::orun::ledger) fn advance(
     let mut close = false;
     if run.leg == Leg::Payment && (!row.get::<_, bool>(4) || run.feet.is_none() && due) {
         // An issued cargo has to walk back. An unclaimed load is still at the rack.
+        road::cancel(tx, id, &mut run)?;
         run.leg = Leg::Recall;
-        run.stalled = false;
     } else if run.leg == Leg::Recall && run.feet.is_none() {
         close = true;
     } else {
-        run.stalled = false;
+        road::observe(tx, id, &mut run, &proposal, row.get(5))?;
         match proposal.step {
-            Step::Hold => run.stalled = true,
+            Step::Hold | Step::Broken => {},
             Step::Walk(p) => {
                 let valid = run.feet.map_or_else(
                     || at_rack(p, run.farm),

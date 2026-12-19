@@ -1,8 +1,16 @@
 //! Advance one laden animal from its committed position. Use the same
 //! clearance, steps and collision rules on both sides of a streaming seam.
-use common::orun::{
-    self,
-    crew::{Ground, at_rack, caravan::Run},
+use common::{
+    orun::{
+        self,
+        crew::{
+            Ground, at_rack,
+            caravan::{Leg, Run, Trail},
+        },
+        work::Tile,
+    },
+    terrain::TerrainGrid,
+    vol::{ReadVol, WriteVol},
 };
 use vek::Vec3;
 
@@ -28,18 +36,83 @@ pub fn limits(run: Run) -> (Cell, Cell) {
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub enum Step {
     Hold,
+    Broken,
     Walk(Cell),
     Handoff,
 }
 
-#[derive(Debug, Copy, Clone)]
 pub struct Proposal {
     pub run: Run,
     pub revision: i64,
     pub step: Step,
+    // Only produced on a new interruption, or to verify an advertised repair.
+    // Chunks are shared until the counterfactual write.
+    surface: Option<Box<TerrainGrid>>,
+}
+
+impl Proposal {
+    pub fn survey(run: Run, revision: i64, ground: &Ground<'_>) -> Self {
+        let step = next(run, ground);
+        let inspect = run.feet.is_some()
+            && run.leg != Leg::Recall
+            && match run.trail {
+                Trail::Clear | Trail::Occupied => step == Step::Broken && revision > run.surveyed,
+                Trail::Gap(_) => step != Step::Broken,
+                Trail::Broken => false,
+            };
+        Self {
+            run,
+            revision,
+            step,
+            surface: inspect.then(|| Box::new(ground.grid.clone())),
+        }
+    }
+
+    pub fn inspecting(&self) -> bool { self.surface.is_some() }
+
+    /// The missing support must change reachability in both directions.
+    /// Test the actual replacement, independently of residents on the path.
+    pub fn decisive(&self, pos: Cell, tile: Tile) -> bool {
+        let Some(grid) = self.surface.as_deref() else {
+            return false;
+        };
+        let opening = self.step == Step::Broken;
+        let (present, swap) = if opening {
+            (Tile::Cut, Tile::Fill)
+        } else {
+            (tile, Tile::Cut)
+        };
+        if grid.get(pos).ok() != Some(&present.block()) {
+            return false;
+        }
+        let mut copy = grid.clone();
+        if copy.set(pos, swap.block()).is_err() {
+            return false;
+        }
+        let without_traffic = Ground {
+            grid: &copy,
+            actors: &[],
+        };
+        (path(self.run, &without_traffic) != Step::Hold) == opening
+    }
 }
 
 pub fn next(run: Run, ground: &Ground<'_>) -> Step {
+    let step = path(run, ground);
+    if step == Step::Hold
+        && (ground.actors.is_empty()
+            || path(run, &Ground {
+                grid: ground.grid,
+                actors: &[],
+            }) == Step::Hold)
+    {
+        Step::Broken
+    } else {
+        step
+    }
+}
+
+fn path(run: Run, ground: &Ground<'_>) -> Step {
     let (lo, hi) = limits(run);
     let within = |p: Cell| {
         p != run.farm
@@ -124,7 +197,8 @@ mod tests {
             leg: Leg::Payment,
             price: orun::crew::caravan::Price::Two,
             cursor: 0,
-            stalled: false,
+            surveyed: 3,
+            trail: Trail::Clear,
         };
         let step = |run, grid: &TerrainGrid| next(run, &Ground { grid, actors: &[] });
         for (leg, start, end, dx) in [(Leg::Payment, 1, 95, 1), (Leg::Boards, 95, 1, -1)] {
@@ -137,10 +211,58 @@ mod tests {
             let mut x = start;
             while x != end {
                 if x + dx == 48 {
-                    grid.set(floor(48), Block::air(common::terrain::SpriteKind::Empty))
+                    let gap = floor(48);
+                    let bystander = [orun::crew::centre(gap + Cell::unit_z())];
+                    let survey = |run, revision, grid: &TerrainGrid| {
+                        Proposal::survey(run, revision, &Ground {
+                            grid,
+                            actors: &bystander,
+                        })
+                    };
+                    let traffic = survey(trip, 4, &grid);
+                    assert_eq!(traffic.step, Step::Hold);
+                    assert!(!traffic.inspecting());
+                    grid.set(gap, Tile::Cut.block()).unwrap();
+                    let blocked = survey(trip, 5, &grid);
+                    assert_eq!(blocked.step, Step::Broken);
+                    assert!(blocked.decisive(gap, Tile::Fill));
+                    assert!(!blocked.decisive(gap + Cell::unit_y(), Tile::Fill));
+                    assert!(
+                        !survey(
+                            Run {
+                                leg: Leg::Recall,
+                                ..trip
+                            },
+                            5,
+                            &grid
+                        )
+                        .inspecting()
+                    );
+                    grid.set(gap, plank).unwrap();
+                    trip.trail = Trail::Gap(orun::crew::caravan::Gap {
+                        pos: gap,
+                        damage: 5,
+                        log: Some(Uuid::new_v4()),
+                    });
+                    let reopened = survey(trip, 6, &grid);
+                    assert_eq!(reopened.step, Step::Hold);
+                    assert!(reopened.decisive(gap, Tile::Footing));
+                    assert!(!reopened.decisive(gap, Tile::Fill));
+                    // A new parallel span already works without this tile.
+                    for n in 47..=49 {
+                        grid.set(floor(n) - Cell::unit_y(), plank).unwrap();
+                    }
+                    let detour = survey(trip, 7, &grid);
+                    assert!(matches!(detour.step, Step::Walk(_)));
+                    assert!(!detour.decisive(gap, Tile::Footing));
+                    for n in 47..=49 {
+                        grid.set(
+                            floor(n) - Cell::unit_y(),
+                            Block::air(common::terrain::SpriteKind::Empty),
+                        )
                         .unwrap();
-                    assert_eq!(step(trip, &grid), Step::Hold);
-                    grid.set(floor(48), plank).unwrap();
+                    }
+                    trip.trail = Trail::Clear;
                 }
                 x += dx;
                 let at = farm + east * x;

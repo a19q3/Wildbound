@@ -239,8 +239,6 @@ enum InfoContent {
 struct Controls {
     fonts: Fonts,
     imgs: Imgs,
-    // Voxygen version
-    version: String,
     server_mismatched_version: Option<String>,
     tooltip_manager: TooltipManager,
     // Zone for rotating the character with the mouse
@@ -301,7 +299,6 @@ impl Controls {
 
         has_rules: bool,
     ) -> Self {
-        let version = format!("Wildbound {}", *common::util::DISPLAY_VERSION);
         let server_mismatched_version = (*common::util::GIT_HASH != server_info.git_hash
             || *common::util::GIT_TIMESTAMP != server_info.git_timestamp)
             .then(|| {
@@ -311,7 +308,6 @@ impl Controls {
         Self {
             fonts,
             imgs,
-            version,
             server_mismatched_version,
             tooltip_manager: TooltipManager::new(TOOLTIP_HOVER_DUR, TOOLTIP_FADE_DUR),
             mouse_detector: Default::default(),
@@ -357,7 +353,7 @@ impl Controls {
             padding: 10,
         };
 
-        let version = Text::new(&self.version)
+        let version = Text::new(format!("{} {}", i18n.game_title(), *common::util::DISPLAY_VERSION))
             .size(self.fonts.cyri.scale(12))
             .width(Length::Fill)
             .horizontal_alignment(HorizontalAlignment::Center);

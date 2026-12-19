@@ -207,7 +207,7 @@ mod tests {
     fn stopped_wheel_keeps_the_paid_log_and_freezes_the_crank() {
         use common_net::msg::orun::pump::{Pulse, RiverSaw};
         let mut p = Pulse {
-            river_saw: Some(RiverSaw { pos: Cell::zero(), end: Some(12), caravan: None }),
+            river_saw: Some(RiverSaw { outfall: Cell::unit_x(), pos: Cell::zero(), end: Some(12), caravan: None }),
             ..Pulse::default()
         };
         let drive = |pulse| Mill::on_river(pulse).unwrap().river.unwrap();

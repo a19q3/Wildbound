@@ -260,6 +260,7 @@ impl Window {
     pub fn new(
         settings: &Settings,
         runtime: &tokio::runtime::Runtime,
+        title: &str,
     ) -> Result<(Window, EventLoop), Error> {
         let event_loop = EventLoop::new().unwrap();
 
@@ -267,7 +268,7 @@ impl Window {
 
         #[allow(unused_mut)] //ensure no weird issues on different platforms
         let mut attributes = winit::window::Window::default_attributes()
-            .with_title("Wildbound")
+            .with_title(title)
             .with_inner_size(winit::dpi::LogicalSize::new(
                 window.size[0] as f64,
                 window.size[1] as f64,

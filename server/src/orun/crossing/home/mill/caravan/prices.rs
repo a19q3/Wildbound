@@ -13,7 +13,7 @@ fn market(t: &mut Trial) -> Market {
     m
 }
 
-fn permit(f: &mut Home) -> Result<()> {
+pub(super) fn permit(f: &mut Home) -> Result<()> {
     f.db.execute("UPDATE orun_mill_bin SET allowance=6 WHERE campaign=$1", &[
         &f.profile.campaign,
     ])?;
@@ -25,7 +25,7 @@ fn permit(f: &mut Home) -> Result<()> {
     Ok(())
 }
 
-fn stock(t: &mut Trial, bin: Request) {
+pub(super) fn stock(t: &mut Trial, bin: Request) {
     let move_log = accept(bin, quote(t, true, bin), Stock);
     run(t, true, move_log, Status::Stocked);
 }

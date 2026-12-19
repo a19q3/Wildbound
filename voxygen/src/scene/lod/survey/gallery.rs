@@ -77,6 +77,43 @@ fn photograph_plate() {
     ]);
 }
 
+#[test]
+#[ignore = "requires Vulkan and ORUN_BANK_DIR"]
+fn photograph_farm_bank() {
+    use common::orun;
+    use common_net::msg::orun::pump::{Joint, RiverSaw};
+    let dir = std::path::PathBuf::from(std::env::var_os("ORUN_BANK_DIR").unwrap());
+    let farm = orun::world(Vec2::new(124, 386)).with_z(orun::SEA + 24);
+    let focus = farm.as_::<f32>();
+    let eye = Vec3::new(5.5, -8., 6.8);
+    let view = |name, outfall, rinsed| {
+        let saw = RiverSaw { pos: farm + Vec3::unit_y(), outfall, end: None, caravan: None };
+        let pulse = Pulse {
+            river_saw: Some(saw),
+            joint: Joint { rinsed, ..Default::default() },
+            ..Default::default()
+        };
+        (name, 0, false, eye, Vec3::zero(), Some(pulse))
+    };
+    let views = [
+        view("dry", farm, false),
+        view("wet", farm, true),
+        view("outside", farm + Vec3::unit_x() * 128, true),
+    ];
+    capture(&dir, farm.xy().wpos_to_cpos(), focus, &views);
+    let read = |name| image::open(dir.join(format!("{name}.png"))).unwrap().into_rgb8();
+    let dry = read("dry");
+    let changed = |name| {
+        let other = read(name);
+        assert_eq!(dry.dimensions(), other.dimensions());
+        dry.pixels().zip(other.pixels()).filter(|(a,b)| a != b).count()
+    };
+    let bank = changed("wet");
+    let control = changed("outside");
+    println!("Farm terrace changed {bank} pixels, distant control changed {control}");
+    assert!(bank > dry.len()/300 && control < bank/10);
+}
+
 type View<'a> = (
     &'a str,
     u64,
@@ -2037,7 +2074,7 @@ fn study(
             target.map(|(edit, result)| (edit.tile != Tile::Cut, *result != Outcome::Bearing))
                 .or(preview.map(|_| (true, true))),
             preview.map(|p| p.turn),
-        ).with_sill(pulse.filter(|_| key == gallery::key()).or_else(|| distant.get(i).copied()))]);
+        ).with_sill(pulse.filter(|p| key == gallery::key() || p.river_saw.is_some()).or_else(|| distant.get(i).copied()))]);
         photograph(r, &bindings, &dir.join(format!("{name}.png")), |r| {
             let mut frame = r.start_recording_frame(&bindings).unwrap().unwrap();
             frame.clear_shadows();

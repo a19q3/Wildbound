@@ -496,6 +496,7 @@ impl PlayState for MainMenuState {
                     global_state
                         .i18n
                         .set_english_fallback(global_state.settings.language.use_english_fallback);
+                    global_state.window.window().set_title(&global_state.i18n.read().game_title());
                     self.main_menu_ui
                         .update_language(global_state.i18n, &global_state.settings);
                 },

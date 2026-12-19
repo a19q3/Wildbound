@@ -59,6 +59,9 @@
 #define MAT_LOD 4
 #define MAT_PUDDLE 5
 
+#define BLOCK_GRASS 0x20
+#define BLOCK_EARTH 0x30
+#define BLOCK_SAND 0x31
 #define BLOCK_SNOW 0x21
 #define BLOCK_ART_SNOW 0x22
 #define BLOCK_ICE 0x43

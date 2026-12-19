@@ -120,7 +120,18 @@ impl Session {
                 .or_else(|| self.state.yard.map(|y| centre(y.feet))))
             .collect();
         let ground = Ground { grid: surface.as_ref().unwrap_or(&grid), actors: &actors };
-        Some(Proposal { run, revision: self.state.revision, step: caravan::next(run, &ground) })
+        // A missing streamed chunk cannot open a road commission.
+        let first = lo.xy().wpos_to_cpos();
+        let last = hi.xy().wpos_to_cpos();
+        for x in first.x..=last.x {
+            for y in first.y..=last.y {
+                let key = Vec2::new(x, y);
+                if orun::inside(orun::local(key.cpos_to_wpos())) && !ground.grid.contains_key_real(key) {
+                    return None;
+                }
+            }
+        }
+        Some(Proposal::survey(run, self.state.revision, &ground))
     }
 
     pub(super) fn order_denial(

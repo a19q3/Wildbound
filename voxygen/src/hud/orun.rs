@@ -686,7 +686,7 @@ pub(super) fn work_card(
     }
     if let Some((q,private,selected,result)) = preview.and_then(|(e,_)| client.mill_card(e)) {
         use client::orun::mill::{Action as Plan, Need, Rack, Reward, Status};
-        use common::orun::crew::caravan::Leg;
+        use common::orun::crew::caravan::{Leg, Trail};
         let trip = q.reach.and_then(|r| r.caravan);
         let market = q.reach.filter(|_| q.grove.is_none()).map(|r| r.market);
         let price = trip.map(|r| r.price).or_else(|| market?.bid);
@@ -765,7 +765,11 @@ pub(super) fn work_card(
             Some(Status::Closed) => "orun-depot-closed",
             Some(Status::Reserved) => "orun-depot-reserved",
             Some(Status::Conflict) => "orun-depot-conflict",
-            _ if trip.is_some_and(|r| r.stalled) => "orun-caravan-blocked",
+            _ if trip.is_some_and(|r| r.trail == Trail::Occupied) => "orun-caravan-blocked",
+            _ if trip.is_some_and(|r| r.trail == Trail::Broken) => "orun-caravan-broken",
+            _ if let Some(Trail::Gap(gap)) = trip.map(|r| r.trail) => {
+                if gap.log.is_some() { "orun-caravan-repair" } else { "orun-caravan-gap" }
+            },
             _ if trip.is_some_and(|r| r.leg == Leg::Recall) => "orun-caravan-home",
             _ if trip.is_some_and(|r| r.leg == Leg::Boards) => "orun-caravan-boards",
             _ if trip.is_some_and(|r| r.feet.is_none()) => "orun-caravan-sealed",
@@ -797,7 +801,11 @@ pub(super) fn work_card(
             Some(Status::Supplied(reward)) => i32::from(reward.logs()),
             _ => 0,
         };
-        let animal = trip.map(|r| local(r.feet.unwrap_or(r.farm).xy())).unwrap_or_default();
+        let trail = trip.map(|r| match r.trail {
+            Trail::Gap(gap) => gap.pos,
+            _ => r.feet.unwrap_or(r.farm),
+        }).unwrap_or_default();
+        let animal = local(trail.xy());
         let bench = q.grove.map(|g| local(g.bench.xy())).unwrap_or_default();
         let args = i18n::fluent_args! {
             "east" => bench.x, "south" => bench.y,
@@ -805,7 +813,7 @@ pub(super) fn work_card(
             "grow" => q.grove.map_or(0, |g| (g.left_ms+999)/1000),
             "dry" => dry.left_ms(0) / 1000, "wheel" => powered.left_ms(0) / 1000,
             "town" => q.town, "logs" => q.logs, "boards" => q.boards,
-            "cart_east" => animal.x, "cart_south" => animal.y,
+            "level" => trail.z - common::orun::SEA, "cart_east" => animal.x, "cart_south" => animal.y,
             "bid" => i32::from(price.map_or(0, |p| p.logs())),
             "ask" => q.commission.map_or(0, |c| i32::from(c.need.price().logs())),
             "paid" => paid, "missing" => missing, "last" => last.as_str(),
@@ -2033,6 +2041,36 @@ pub(super) fn wing_card(
 }
 
 #[test]
+fn orun_titles_match_the_selected_fonts_and_sign_in_without_fallback() {
+    use crate::ui::ice::RawFont;
+    use common::assets::AssetExt;
+    use conrod_core::text;
+    let mut translated = None;
+    for locale in ["en", "zh-Hans", "zh-Hant", "zh-Hant-TW"] {
+        let mut handle = i18n::LocalizationHandle::load_expect(locale);
+        handle.set_english_fallback(false);
+        let lang = handle.read();
+        let title = lang.game_title();
+        assert_eq!(lang.try_msg("main-game-title").unwrap(), title);
+        if locale == "en" {
+            assert_eq!(title, "Wildbound");
+        } else {
+            assert_eq!(title.chars().count(), 3);
+            assert_eq!(translated.get_or_insert_with(|| title.to_string()), title.as_ref());
+        }
+        for key in ["main-notice", "orun-official-wait"] {
+            let label = lang.get_msg(key);
+            assert!(label.contains(title.as_ref()) && !label.contains('{'), "{locale} {key} {label}");
+        }
+        let face = &lang.fonts()["cyri"];
+        let font = text::Font::from_bytes(RawFont::load(&face.asset_key).unwrap().cloned().0).unwrap();
+        for ch in title.to_uppercase().chars() {
+            assert_ne!(font.glyph(ch).id().0, 0, "{locale} {ch}");
+        }
+    }
+}
+
+#[test]
 fn town_orders_fit_the_chalk_card() {
     use crate::ui::ice::RawFont;
     use common::assets::AssetExt;
@@ -2048,7 +2086,7 @@ fn town_orders_fit_the_chalk_card() {
                 "apply" => "Mouse 1", "locker" => "Left Ctrl", "ask" => logs,
                 "paid" => logs, "bid" => logs, "last" => "-", "available" => 254,
                 "timber" => 112, "stored" => 314, "missing" => 2, "intake" => 123,
-                "cart_east" => 512, "cart_south" => 512, "farms" => 123,
+                "level" => 128, "cart_east" => 512, "cart_south" => 512, "farms" => 123,
             };
             for suffix in [
                 "depot-public-boards", "depot-public-log", "depot-first-harvest", "depot-short-boards",
@@ -2056,7 +2094,7 @@ fn town_orders_fit_the_chalk_card() {
                 "depot-paid-logs", "depot-paid-boards", "market-locked", "market-repeat",
                 "market-bid", "market-stock", "market-unfunded", "caravan-charter", "caravan-cancel",
                 "caravan-sealed", "caravan-home", "caravan-out", "caravan-boards",
-                "caravan-blocked", "caravan-offer",
+                "caravan-blocked", "caravan-offer", "caravan-gap", "caravan-broken", "caravan-repair",
             ] {
                 let key = format!("orun-{suffix}");
                 let label = lang.get_msg_ctx(&key, &args);

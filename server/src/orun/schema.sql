@@ -729,12 +729,13 @@ CREATE UNIQUE INDEX IF NOT EXISTS orun_mill_address ON orun_mill_site(campaign,s
 CREATE TABLE IF NOT EXISTS orun_spring_route (
     campaign text PRIMARY KEY,
     intake integer NOT NULL, mill integer NOT NULL, farms integer NOT NULL,
-    wheel uuid NOT NULL,
+    wheel uuid NOT NULL, outfall uuid NOT NULL,
     CHECK(intake<>mill AND intake<>farms AND farms<>mill),
     UNIQUE(campaign,wheel,intake,farms),
     FOREIGN KEY(campaign,intake) REFERENCES orun_settlement,
     FOREIGN KEY(campaign,farms) REFERENCES orun_settlement,
-    FOREIGN KEY(campaign,wheel,mill) REFERENCES orun_mill_site(campaign,site,town)
+    FOREIGN KEY(campaign,wheel,mill) REFERENCES orun_mill_site(campaign,site,town),
+    FOREIGN KEY(campaign,outfall,farms) REFERENCES orun_mill_site(campaign,site,town)
 );
 -- Collect the active batch before changing the right.
 CREATE UNIQUE INDEX IF NOT EXISTS orun_spring_site ON orun_spring_route(campaign,wheel);
@@ -795,6 +796,23 @@ CREATE UNIQUE INDEX IF NOT EXISTS orun_spring_away ON orun_spring_freight(campai
     WHERE closed_ms IS NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS orun_spring_purchase ON orun_spring_freight(campaign,cut)
     WHERE traded_ms IS NOT NULL;
+
+-- One repair payment per stopped cut, even if a recalled charter is reissued.
+-- Keep the two public edits and the actual log, independent of later salvage.
+CREATE TABLE IF NOT EXISTS orun_spring_repair (
+    campaign text NOT NULL, operation uuid NOT NULL, cut uuid NOT NULL,
+    damage bigint NOT NULL, revision bigint NOT NULL CHECK(revision>damage),
+    keeper uuid NOT NULL, town integer NOT NULL, lot uuid NOT NULL,
+    PRIMARY KEY(campaign,cut),
+    UNIQUE(campaign,operation),
+    UNIQUE(campaign,revision),
+    FOREIGN KEY(campaign,operation) REFERENCES orun_spring_freight,
+    FOREIGN KEY(campaign,cut) REFERENCES orun_mill_receipt(campaign,operation),
+    FOREIGN KEY(campaign,damage) REFERENCES orun_work,
+    FOREIGN KEY(campaign,revision) REFERENCES orun_work,
+    FOREIGN KEY(campaign,town,keeper) REFERENCES orun_mill_bin,
+    FOREIGN KEY(campaign,lot) REFERENCES orun_mill_lot
+);
 
 -- One completed emergency purchase per interrupted cut, whether a resident
 -- brought the boards or the settlement sent its carrier. Keep the actual

@@ -38,7 +38,7 @@ A [three-town route](Orun.md#spring-cut-and-three-settlements) now binds an exis
 
 ### Everyday freight
 
-Protocol 77 connects the native bag to the settlement saw. One real coppice log can leave a private locker, change hands for food and enter another town's saw. A resident can give the resulting boards to the common works. The official character writer commits bag contents, lot changes and the command receipt together in PostgreSQL. It rechecks the active keeper, physical reach and quote before accepting a transfer. Public stock cannot be withdrawn into a bag.
+Protocol 78 connects the native bag to the settlement saw. One real coppice log can leave a private locker, change hands for food and enter another town's saw. A resident can give the resulting boards to the common works. The official character writer commits bag contents, lot changes and the command receipt together in PostgreSQL. It rechecks the active keeper, physical reach and quote before accepting a transfer. Public stock cannot be withdrawn into a bag.
 
 The [loopback exercise](../server/src/orun/crossing/home/mill/cargo.rs) uses two residents and nearby saws in distinct towns. It covers harvest, packing, barter, stowing, public donation, cutting, contribution, duplicate messages and failure of the character write. It places the actors at each station. Long-distance travel times remain unmeasured.
 
@@ -48,7 +48,15 @@ The [Spring Cut caravan](Orun.md#send-a-pack-animal-upstream) joins the farm's s
 
 The [market](../server/src/orun/ledger/mill/market.rs) prices one pair from available upstream supply and use of confirmed deliveries. The first price schedule discounts surplus by one log and adds one for ten minutes after an identified farm purchase is committed to common construction. The same bid appears at the three stations. Incoming stock suppresses competing orders. A shipment carries the agreed number of logs in the world, in its receipt and in Water watch. A local supplier gets the actual payment lots in their private locker. One settled purchase per stopped cut survives a writer restart. The [pricing tests](../server/src/orun/crossing/home/mill/caravan/prices.rs) use two native peers and real harvests. They accelerate saw deadlines and age receipts to exercise price expiry.
 
-Next distinguish a broken surface from a resident briefly standing on the trail. Tie road work to the affected shipment and the repair edit. Publish the changing water supply to downstream habitats. Keep Freeport and creature ownership outside this ordinary inventory path.
+### Repair the trail and restore the bank
+
+[Road work](Orun.md#restore-a-pack-trail) starts with a loaded animal that cannot get through even on an empty trail. The server looks for a public cut since the last passable survey. It tries a single support on a copy of the terrain. After a repair it removes the new block from a second copy to check that the repair was necessary. The middle mill escrows an actual log. The payment receipt links the halted batch, trip, excavation, repair, worker and lot. [Two-peer tests](../server/src/orun/crossing/home/mill/caravan/road.rs) exercise recovery, traffic, recall, self-repair, delayed funding and repeat damage.
+
+The [downstream terrace](Orun.md#follow-the-farm-bank) uses one registered farm outfall. Joint flow affects measured moisture and forage recovery even with the saw idle. A [controlled range survey](../server/src/orun/crossing/home/mill/river.rs) compares the same grazers with and without restored water after a restart. It checks their next destination. The survey supplies fixed sightings and forage measurements, so it does not measure how long the herd takes to arrive.
+
+Next let effective relief at the joint trigger a public recovery event. Extend ordinary material transport to another processed good with an identifiable source and consumer. Keep Freeport and creature ownership outside this inventory path.
+
+Run `./wildbound/play bank` with X11 and Vulkan to compare the same terrain and light with no through-flow, a full rinse and a distant outlet. The [fixed-camera test](../voxygen/src/scene/lod/survey/gallery.rs) checks pixel changes in the affected view and limits changes in the control. It uses synthetic flow readings and the real terrain pass. It writes three local frames to `target/orun-evidence/orun/bank`.
 
 ### Visual baseline for the crossing
 

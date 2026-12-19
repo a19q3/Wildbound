@@ -867,6 +867,7 @@ impl SettingsChange {
                     global_state
                         .i18n
                         .set_english_fallback(settings.language.use_english_fallback);
+                    global_state.window.window().set_title(&global_state.i18n.read().game_title());
                     session_state.hud.update_fonts(&global_state.i18n.read());
                 },
                 Language::ToggleEnglishFallback(toggle_fallback) => {

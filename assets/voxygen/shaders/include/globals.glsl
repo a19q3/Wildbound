@@ -38,6 +38,7 @@ layout(std140, set = 0, binding = 0) uniform u_globals {
     vec4 sill_flow;
     vec4 sill_state;
     vec4 tide_bell;
+    vec4 farm_bank;
 };
 
 // Project the tidal bell in its model space. The sea, land and figures

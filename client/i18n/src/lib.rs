@@ -260,6 +260,12 @@ pub struct LocalizationGuard {
 }
 
 impl LocalizationGuard {
+    /// Keep the international title in locales without a dedicated name,
+    /// even when players turn off English fallback for translated messages.
+    pub fn game_title(&self) -> Cow<'_, str> {
+        self.try_msg("main-game-title").unwrap_or(Cow::Borrowed("Wildbound"))
+    }
+
     /// Get a localized text from the given key in the fallback language.
     pub fn try_fallback_msg(&self, key: &str) -> Option<Cow<'_, str>> {
         self.fallback.as_ref().and_then(|fb| fb.try_msg(key, None))

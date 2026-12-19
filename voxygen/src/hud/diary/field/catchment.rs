@@ -217,7 +217,7 @@ impl Reading {
         // Keep the live water alarm and both remedies visible. Use the
         // recovery footer for bearings only while a shipment is open.
         if let Some(run) = live.and_then(|p| p.river_saw?.caravan) {
-            use common::orun::crew::{caravan::Leg, centre};
+            use common::orun::crew::{caravan::{Leg, Trail}, centre};
             let direction = |cell| {
                 self.position
                     .map_or_else(String::new, |p| bearing(lang, centre(cell) - p))
@@ -228,8 +228,17 @@ impl Reading {
                 Leg::Boards => "boards",
                 Leg::Recall => "recall",
             };
-            let head = if run.stalled { "blocked" } else { "animal" };
-            let at = direction(run.feet.unwrap_or(run.farm));
+            let head = match run.trail {
+                Trail::Clear => "animal",
+                Trail::Occupied => "blocked",
+                Trail::Broken => "broken",
+                Trail::Gap(gap) if gap.log.is_some() => "repair",
+                Trail::Gap(_) => "gap",
+            };
+            let at = direction(match run.trail {
+                Trail::Gap(gap) => gap.pos,
+                _ => run.feet.unwrap_or(run.farm),
+            });
             let to = direction(run.destination());
             let heading = format!("{}    {}", msg(&format!("pack-{head}")), at);
             let target = if run.leg == Leg::Payment {
@@ -237,13 +246,16 @@ impl Reading {
             } else {
                 "pack-farm"
             };
-            let address = format!("{}    {}", msg(target), to);
+            let address = match run.trail {
+                Trail::Gap(gap) if gap.log.is_some() => msg("pack-terms"),
+                _ => format!("{}    {}", msg(target), to),
+            };
             line(
                 510.,
                 651.,
                 618.,
                 18,
-                if run.stalled { RUST } else { JADE },
+                if run.trail != Trail::Clear { RUST } else { JADE },
                 &heading,
             );
             let load = lang.get_msg_ctx(&format!("orun-watch-pack-{stage}"),
@@ -252,7 +264,16 @@ impl Reading {
             line(510., 737., 618., 18, JADE, &address);
             return;
         }
-        line(510., 651., 618., 18, JADE, &msg("last"));
+        let bank = live.and_then(|p| Some((p.river_saw?.outfall, p.joint.wash().through)));
+        let label = if let Some((outfall, rate)) = bank {
+            let to = self.position.map_or_else(String::new, |p| {
+                bearing(lang, common::orun::crew::centre(outfall) - p)
+            });
+            format!("{}  {rate}/3   {to}", msg("outfall"))
+        } else {
+            msg("last")
+        };
+        line(510., 651., 618., 18, JADE, &label);
         if let Some(r) = self.pulse.and_then(|p| p.watch.last) {
             let n = r.notice;
             let seconds = (r.observed_ms - n.opened_ms).max(0) / 1000;
@@ -283,6 +304,9 @@ impl Reading {
                     seconds % 60
                 ),
             );
+        } else if let Some((_, rate)) = bank {
+            let hint = if rate == 0 { "dry" } else { "wet" };
+            line(510., 700., 618., 19, INK, &msg(&format!("outfall-{hint}")));
         } else {
             line(510., 700., 618., 19, INK, &msg("none"));
         }

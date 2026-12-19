@@ -166,7 +166,8 @@ pub(in crate::orun::ledger) fn wheel(
     id: &str,
 ) -> Result<Option<common_net::msg::orun::pump::RiverSaw>> {
     tx.query_opt(
-        "SELECT s.x,s.y,s.z,c.river_end,f.journey::text FROM orun_spring_route r
+        "SELECT s.x,s.y,s.z,c.river_end,f.journey::text,b.x,b.y,b.z FROM orun_spring_route r
+        JOIN orun_mill_site b ON b.campaign=r.campaign AND b.site=r.outfall
         JOIN orun_mill_site s ON s.campaign=r.campaign AND s.site=r.wheel
         LEFT JOIN orun_mill_cut c ON c.campaign=s.campaign AND c.site=s.site
         LEFT JOIN orun_spring_freight f ON f.campaign=r.campaign AND f.closed_ms IS NULL
@@ -176,6 +177,7 @@ pub(in crate::orun::ledger) fn wheel(
     .map(|row| {
         Ok(common_net::msg::orun::pump::RiverSaw {
             pos: vek::Vec3::new(row.get(0), row.get(1), row.get(2)),
+            outfall: vek::Vec3::new(row.get(5), row.get(6), row.get(7)),
             caravan: row
                 .get::<_, Option<&str>>(4)
                 .map(serde_json::from_str)
