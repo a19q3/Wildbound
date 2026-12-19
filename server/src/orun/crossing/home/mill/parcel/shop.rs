@@ -121,7 +121,7 @@ fn two_private_workshops_restock_with_one_paid_pair_and_no_world_writer() -> Res
     assert_eq!((other.stock.logs, other.stock.boards), (1, 2));
     let hand = place(&mut t, false, b, other, Tile::SplitBlock, Outcome::Sawing);
     act(&mut t, false, b, hand, Task::Shop(KeepFour), S::Busy);
-    assert_eq!(t.snapshot().revision, before.revision + 1);
+    assert_eq!(t.snapshot().revision, before.revision);
     assert_eq!(t.snapshot().logs, before.logs);
     let n: i64 =
         f.db.query_one(

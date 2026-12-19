@@ -1,10 +1,10 @@
 //! The simulation thread checks reach and collision. Two bounded workers
-//! service independent bins and parcel grants. Shared stock, the tank
-//! and physical terrain changes enter the existing single-writer queue.
+//! service independent bins and parcel construction. Shared stock,
+//! the tank and public terrain still use the single-writer queue.
 use super::{
     Room,
     home::Lease,
-    ledger::mill::{Visit, apply, pulse},
+    ledger::mill::{Surface, Visit, execute, pulse},
     worker::Job,
 };
 use crate::client::Client;
@@ -28,13 +28,13 @@ use vek::Vec3;
 
 pub(super) type Delivery = (Entity, Uuid, Reply);
 enum Task {
-    Visit(Entity, Visit, Instant),
+    Visit(Entity, Visit, Instant, super::works::StationSurvey),
     Clock,
 }
 
 pub(super) struct Pool {
     jobs: Option<mpsc::SyncSender<Task>>,
-    results: Mutex<mpsc::Receiver<Delivery>>,
+    results: Mutex<mpsc::Receiver<(Delivery, Option<Surface>)>>,
     workers: Vec<thread::JoinHandle<()>>,
     next_clock: Instant,
 }
@@ -68,7 +68,7 @@ impl Pool {
                                         .ok()
                                 });
                             }
-                            let Task::Visit(entity, v, when) = task else {
+                            let Task::Visit(entity, v, when, survey) = task else {
                                 if let Some(client) = db.as_mut()
                                     && let Err(err) = pulse(client, &id, instance, epoch)
                                 {
@@ -80,11 +80,15 @@ impl Pool {
                                 continue;
                             };
                             let mut reply = v.request.reply(Status::Busy);
+                            let mut surface = None;
                             if when.elapsed() < Duration::from_secs(2) {
                                 if let Some(client) = db.as_mut() {
-                                    match apply(client, &id, instance, epoch, v, false) {
-                                        Ok((r, None)) => reply = r,
-                                        Ok((_, Some(_))) => {
+                                    match execute(client, &id, instance, epoch, v, false, &survey) {
+                                        Ok((r, None, patch)) => {
+                                            reply = r;
+                                            surface = patch;
+                                        },
+                                        Ok((_, Some(_), _)) => {
                                             unreachable!("common store on district queue")
                                         },
                                         Err(err) => {
@@ -96,7 +100,7 @@ impl Pool {
                                     }
                                 }
                             }
-                            if tx.send((entity, v.actor, reply)).is_err() {
+                            if tx.send(((entity, v.actor, reply), surface)).is_err() {
                                 break;
                             }
                         }
@@ -111,8 +115,8 @@ impl Pool {
         })
     }
 
-    pub(super) fn drain(&mut self, out: &mut Vec<Delivery>) {
-        out.extend(self.results.get_mut().try_iter());
+    pub(super) fn drain(&mut self) -> Vec<(Delivery, Option<Surface>)> {
+        self.results.get_mut().try_iter().collect()
     }
 
     pub(super) fn tick(&mut self) {
@@ -299,7 +303,7 @@ impl Room {
             pool.jobs
                 .as_ref()
                 .unwrap()
-                .try_send(Task::Visit(entity, visit, Instant::now()))
+                .try_send(Task::Visit(entity, visit, Instant::now(), stations))
                 .is_err()
         };
         if busy {

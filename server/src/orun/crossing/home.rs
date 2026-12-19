@@ -193,8 +193,13 @@ fn workshop_with(extra: &[Uuid]) -> Result<(Home, Wire, Trial)> {
         )?;
     }
     f.db.execute("INSERT INTO wb_workshop VALUES($1,128,385,24,true)", &[&id])?;
-    let instance = f.reserve()?;
     let mut wire = Wire::listen()?;
+    let trial = open_workshop(&mut f, &mut wire)?;
+    Ok((f, wire, trial))
+}
+
+fn open_workshop(f: &mut Home, wire: &mut Wire) -> Result<Trial> {
+    let instance = f.reserve()?;
     let mut state = State::server(
         State::pools(GameMode::Server),
         MapSizeLg::new(Vec2::new(7, 7)).unwrap(),
@@ -214,7 +219,7 @@ fn workshop_with(extra: &[Uuid]) -> Result<(Home, Wire, Trial)> {
         peer.synced(&room);
         assert!(peer.events.borrow().iter().any(|e| e["update"]["workshop"]["east"] == 128));
     }
-    Ok((f, wire, Trial {state, room, a, b}))
+    Ok(Trial {state, room, a, b})
 }
 
 #[test]

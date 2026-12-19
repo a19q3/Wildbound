@@ -26,7 +26,7 @@ pub(super) const LEASE: Duration = Duration::from_secs(6);
 pub(super) type Sample = (u64, u64, usize, u64, u64);
 
 pub(super) type Clocks = Vec<(vek::Vec3<i32>, common::orun::work::Cycle, i64)>;
-type Works = (Vec<(common::orun::work::Edit, i64)>, Clocks);
+type Works = (Vec<(common::orun::work::Edit, i64)>, Clocks, Vec<super::ledger::mill::Surface>);
 type Change = (common::orun::work::Edit, Clocks);
 
 pub(super) enum Job {
@@ -59,7 +59,7 @@ pub(super) enum Job {
     Stop(i64),
 }
 pub(super) enum Completion {
-    Mill(Entity, Uuid, common_net::msg::orun::mill::Reply, Option<Snapshot>, Option<Change>),
+    Mill(Entity, Uuid, common_net::msg::orun::mill::Reply, Option<Snapshot>),
     Range(i64, common_net::msg::orun::voyage::Port, Vec<super::range::Reading>),
     Lease {
         epoch: i64,
@@ -226,7 +226,7 @@ impl Worker {
                         if delivered { Some(store.resumed_garden()?) } else { latest }
                     },
                     progress,
-                    works: if restored.is_some() { Some((store.works()?,store.cycles(None)?)) } else { None },
+                    works: if restored.is_some() { Some((store.public_works()?,store.cycles(None)?,store.surfaces()?)) } else { None },
                     restored,
                     pump: store.pump,
                     chart: (store.chart.clone(), store.fleet.clone()),
@@ -270,21 +270,10 @@ impl Worker {
                 if self.active_epoch.is_none() || self.last_pulse.is_none_or(|t| t.elapsed() >= LEASE) {
                     return Ok(None);
                 }
-                use common_net::msg::orun::{mill, parcel};
                 let store = self.store.as_mut().unwrap();
-                let (reply, update) = store.mill_surveyed(visit, &survey)?;
-                let patch = match (visit.request.action, reply.result, update) {
-                    (
-                        mill::Action::Land(parcel::Action::Work(tile) | parcel::Action::Fit(tile, _)),
-                        mill::Result::Land(parcel::Status::Applied(_)),
-                        Some(s),
-                    ) => {
-                        let edit = common::orun::work::Edit { tile, pos: visit.request.pos };
-                        Some((edit, store.cycles(Some(s.revision))?))
-                    },
-                    _ => None,
-                };
-                Ok(Some(Completion::Mill(entity, visit.actor, reply, update, patch)))
+                let (reply, update, local) = store.mill_surveyed(visit, &survey)?;
+                debug_assert!(local.is_none());
+                Ok(Some(Completion::Mill(entity, visit.actor, reply, update)))
             },
             Job::ResidentsReady(seen) => {
                 if let Some(store) = self.store.as_mut() {
@@ -444,7 +433,7 @@ impl Worker {
                         self.committed = nursery.map(|(s, _)| s).or(*restored).unwrap_or(self.committed);
                         self.committed.epoch = *epoch;
                     },
-                    Some(Completion::Mill(_, _, _, Some(s), _) | Completion::Voyage(s, ..) | Completion::Step(Some((s, _))) | Completion::Dew(s, _) | Completion::Pump(s, _)
+                    Some(Completion::Mill(_, _, _, Some(s)) | Completion::Voyage(s, ..) | Completion::Step(Some((s, _))) | Completion::Dew(s, _) | Completion::Pump(s, _)
                         | Completion::Builder(s, _, _) | Completion::Action(_, _, s, _, _, _)
                         | Completion::Talk(_, _, _, Some((s, _)), _, _)) => self.committed = *s,
                     _ => {},
@@ -481,7 +470,7 @@ pub(super) fn run(
         },
     };
     let store = worker.store.as_mut().unwrap();
-    let works = match store.works().and_then(|edits| Ok((edits, store.cycles(None)?))) {
+    let works = match store.public_works().and_then(|edits| Ok((edits, store.cycles(None)?, store.surfaces()?))) {
         Ok(works) => works,
         Err(err) => {
             let _ = init.send(Err(err.to_string()));

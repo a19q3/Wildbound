@@ -239,8 +239,14 @@ fn a_missed_splash_reaches_one_bed_or_one_real_header_after_restart() -> Result<
         );
         let advance = |t: &mut Trial, feet| -> Result<pump::Pulse> {
             let r = t.room.0.as_mut().unwrap();
-            r.scripted_pulse = true;
-            r.pulse = r.pulse.max(Instant::now()) + Duration::from_secs(1);
+            // Anchor once after live pump commands. Test runner load and
+            // transfer time must not add beats between scripted samples.
+            let prior = r.scripted_pulse.then_some(r.pump.ms);
+            if !r.scripted_pulse {
+                r.pulse = r.pulse.max(Instant::now());
+                r.scripted_pulse = true;
+            }
+            r.pulse += Duration::from_millis(orun::BEAT_MS as u64);
             let (tx, rx) = std::sync::mpsc::sync_channel(1);
             r.jobs.send(Job::Heartbeat {
                 weather: None,
@@ -256,6 +262,9 @@ fn a_missed_splash_reaches_one_bed_or_one_real_header_after_restart() -> Result<
             t.room.drain(&t.state, 14);
             t.sync();
             let p = pulse(t);
+            if let Some(ms) = prior {
+                assert_eq!(p.ms, ms + orun::BEAT_MS);
+            }
             verify_streams(t, p);
             Ok(p)
         };
@@ -284,6 +293,8 @@ fn a_missed_splash_reaches_one_bed_or_one_real_header_after_restart() -> Result<
             assert_eq!(release.door_flow(), Flow::Release);
             Ok(release)
         };
+        // Synchronise with the last real input before choosing a crest.
+        advance(&mut t, clear)?;
         let start = cross(&mut t)?;
         let b = start.joint.step.branch;
         assert_eq!(b.state, FlowState::Moving);

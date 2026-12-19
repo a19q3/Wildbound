@@ -135,7 +135,6 @@ fn two_foremen_copy_one_bridge_and_revoke_only_one_carrier() -> Result<()> {
     job(&mut t, true, r, Offer, S::Volunteer);
     job(&mut t, false, r, Assign, S::Granted);
     let load = job(&mut t, true, r, Lift, S::Lifted);
-    lock.rollback()?;
     act(
         &mut t,
         true,
@@ -157,6 +156,26 @@ fn two_foremen_copy_one_bridge_and_revoke_only_one_carrier() -> Result<()> {
         let load = job(&mut t, true, r, Lift, S::Lifted);
         q = fit(&mut t, true, load);
     }
+    // The second crew has installed every post, footing and tread while
+    // a different connection still owns both global and first-lot locks.
+    assert_eq!(
+        lock.query_one(
+            "SELECT count(*) FROM orun_parcel_cell WHERE campaign=$1 AND parcel=$2::text::uuid",
+            &[id, &second.stamp.site.to_string()]
+        )?
+        .get::<_, i64>(0),
+        5
+    );
+    assert_eq!(
+        lock.query_one(
+            "SELECT count(*) FROM orun_mill_receipt WHERE campaign=$1 AND common_revision IS NOT \
+             NULL",
+            &[id]
+        )?
+        .get::<_, i64>(0),
+        0
+    );
+    lock.rollback()?;
     let done = job(&mut t, false, r, Clear, S::Cleared);
     assert_eq!(done.stock, Bill::default());
     job(&mut t, false, p, Return(token), S::Restowed);
@@ -166,7 +185,7 @@ fn two_foremen_copy_one_bridge_and_revoke_only_one_carrier() -> Result<()> {
     assert_eq!(resume.bridge.unwrap().remaining().len(), 4);
     assert_eq!(resume.stock, Bill::default());
     let end = t.snapshot();
-    assert_eq!(end.revision, start.revision + 6);
+    assert_eq!(end.revision, start.revision);
     assert_eq!(
         (end.joinery.boards, end.fill),
         (start.joinery.boards, start.fill)

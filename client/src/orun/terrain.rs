@@ -176,12 +176,18 @@ impl TerrainSync {
         {
             return Err(crate::Error::OrunMismatch);
         }
-        self.watches.retain(|w|!matches!(&w.check, Probe::Basin(b) if b.retired && b.key==patch.key && b.revision<patch.revision));
+        self.watches.retain_mut(|w| {
+            if let Probe::Basin(b) = &mut w.check && b.yield_to_work(&patch) {
+                w.chunk = Weak::new();
+                return !b.empty();
+            }
+            true
+        });
         for watch in &mut self.watches {
             if let Probe::Work(old) = &watch.check
                 && (old.key, old.band) == (patch.key, patch.band)
             {
-                if patch.revision > old.revision {
+                if (patch.revision, patch.sequence) > (old.revision, old.sequence) {
                     if old.edits().any(|e| patch.tile(e.pos).is_none()) {
                         return Err(crate::Error::OrunMismatch);
                     }
@@ -380,6 +386,21 @@ mod tests {
         grid.set(pos, Block::empty()).unwrap();
         poll(&mut sync, &grid, &room, now + GRACE);
         assert!(sync.settled(&room));
+
+        // Reusing a packed tank site does not advance the public cursor.
+        // The old tank must still verify the untouched part of this chunk.
+        use orun::work::{Edit, Tile};
+        let other = t.blocks().map(|(p, _)| p)
+            .find(|p| *p != pos && p.xy().wpos_to_cpos() == key).unwrap();
+        let fill = Tile::Fill;
+        sync.install_work(Patch::new(Edit { pos, tile: fill }, 1)).unwrap();
+        grid.set(pos, fill.block()).unwrap();
+        grid.set(other, fill.block()).unwrap();
+        poll(&mut sync, &grid, &room, now + GRACE);
+        assert!(!sync.settled(&room));
+        grid.set(other, Block::empty()).unwrap();
+        poll(&mut sync, &grid, &room, now + GRACE);
+        assert!(sync.settled(&room));
     }
 
     #[test]
@@ -413,8 +434,11 @@ mod tests {
         grid.set(pos, Block::empty()).unwrap();
         poll(&mut sync, &grid, &room, now);
         assert!(!sync.settled(&room));
-        room.revision = 2;
-        sync.install_work(Patch::new(Edit { pos, tile: Tile::Cut }, 2)).unwrap();
+        // Parcel edits do not bump the public world cursor. Two changes
+        // in the same band must still order a delayed duplicate correctly.
+        let mut dug = fill.clone();
+        dug.set(Edit { pos, tile: Tile::Cut }, 1);
+        sync.install_work(dug).unwrap();
         sync.install_work(fill).unwrap();
         poll(&mut sync, &grid, &room, now);
         assert_eq!(sync.tile(pos), Some(Tile::Cut));

@@ -409,7 +409,9 @@ fn burst(
     requests: &[Request],
     success: Status,
     winners: usize,
-) {
+) -> Vec<Option<common_net::msg::orun::parcel::View>> {
+    assert_eq!(peers.len(), requests.len());
+    let mut plots = vec![None; peers.len()];
     let start = Instant::now();
     let mut retries = 0;
     let mut completed = 0;
@@ -438,7 +440,10 @@ fn burst(
                     retries += 1;
                     return true;
                 },
-                s if s == success => completed += 1,
+                s if s == success => {
+                    plots[i] = r.land;
+                    completed += 1;
+                },
                 Status::Land(common_net::msg::orun::parcel::Status::Changed) => {
                     assert!(matches!(success, Status::Land(_)));
                     assert!(!r.land.unwrap().owner);
@@ -473,6 +478,7 @@ fn burst(
         peers.len() - completed - held - denied,
         start.elapsed().as_millis()
     );
+    plots
 }
 
 #[test]

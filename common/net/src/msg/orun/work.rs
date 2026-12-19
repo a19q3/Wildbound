@@ -14,6 +14,8 @@ pub struct Patch {
     pub key: Vec2<i32>,
     pub band: i32,
     pub revision: i64,
+    /// Monotone in this native chunk band between full check manifests.
+    pub sequence: u64,
     cells: Vec<Edit>,
     cycles: std::collections::BTreeMap<[i32; 3], Cycle>,
     digest: [u8; 32],
@@ -25,6 +27,7 @@ impl Patch {
             key: edit.pos.xy().wpos_to_cpos(),
             band: edit.pos.z.div_euclid(4),
             revision,
+            sequence: 1,
             cells: vec![edit],
             cycles: Default::default(),
             digest: [0; 32],
@@ -50,6 +53,7 @@ impl Patch {
 
     pub fn update_cycle(&mut self, pos: Vec3<i32>, cycle: Cycle, revision: i64) {
         self.cycles.insert(pos.into_array(), cycle);
+        self.sequence += 1;
         self.revision = self.revision.max(revision);
         self.digest = self.expected();
     }
@@ -62,6 +66,7 @@ impl Patch {
             Ok(i) => self.cells[i] = edit,
             Err(i) => self.cells.insert(i, edit),
         }
+        self.sequence += 1;
         self.revision = self.revision.max(revision);
         self.digest = self.expected();
     }
@@ -69,6 +74,7 @@ impl Patch {
     fn hash(&self, mut value: impl FnMut(Edit) -> Option<u32>) -> Option<[u8; 32]> {
         let mut h = Sha256::new();
         h.update(self.revision.to_le_bytes());
+        h.update(self.sequence.to_le_bytes());
         for edit in self.edits() {
             for v in edit.pos.into_array() {
                 h.update(v.to_le_bytes());
@@ -118,7 +124,7 @@ impl Patch {
     fn expected(&self) -> [u8; 32] { self.hash(|edit| Some(edit.tile.block().to_u32())).unwrap() }
 
     pub fn valid(&self) -> bool {
-        self.revision > 0
+        self.revision > 0 && self.sequence > 0
             && (1..=4096).contains(&self.cells.len())
             && self
                 .cells
@@ -247,13 +253,14 @@ mod tests {
         let mut other = Patch::new(b, 3);
         other.set(a, 5);
         assert_eq!(patch.digest, other.digest);
-        for field in 0..5 {
+        for field in 0..6 {
             let mut changed = patch.clone();
             match field {
                 0 => changed.revision += 1,
                 1 => changed.cells[0].pos.x -= 1,
                 2 => changed.cells[0].tile = Tile::Cut,
                 3 => changed.band = 0,
+                4 => changed.sequence += 1,
                 _ => changed.cells.swap(0, 1),
             }
             assert!(!changed.valid());

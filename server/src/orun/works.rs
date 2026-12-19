@@ -13,13 +13,39 @@ use common_net::msg::orun::work::Patch;
 use common_state::State;
 use vek::{Vec2, Vec3};
 
-fn address(pos: Vec3<i32>) -> (Vec2<i32>, i32) { (pos.xy().wpos_to_cpos(), pos.z.div_euclid(4)) }
+pub(super) type Band = (Vec2<i32>, i32);
+fn address(pos: Vec3<i32>) -> Band { (pos.xy().wpos_to_cpos(), pos.z.div_euclid(4)) }
 
 pub(super) use work::clearance::Survey as StationSurvey;
 
 impl Session {
+    pub(super) fn install_surface(&mut self, surface: super::ledger::mill::Surface, state: Option<&State>) {
+        if self.surfaces.get(&surface.site).is_some_and(|s| s.revision >= surface.revision) {
+            return;
+        }
+        for &(edit, cycle) in &surface.cells {
+            if self.work_tile(edit.pos) == Some(edit.tile) && self.work_clock(edit.pos) == cycle {
+                continue;
+            }
+            // The patch's common revision still orders tank retirement.
+            // Its own sequence orders consecutive changes within the band.
+            self.put_work(edit, 1, None);
+            if let Some(state) = state && state.terrain().contains_key_real(address(edit.pos).0) {
+                // The last delivery can restore the value still in the
+                // grid while a different block is queued for this tick.
+                state.set_block(edit.pos, edit.tile.block());
+            }
+            if let Some(clock) = cycle {
+                self.works.get_mut(&address(edit.pos)).unwrap().update_cycle(edit.pos, clock, 1);
+            }
+            self.ground_sent = None;
+        }
+        self.surfaces.insert(surface.site, surface);
+    }
+
     pub(super) fn put_work(&mut self, edit: Edit, revision: i64, state: Option<&State>) {
         let key = address(edit.pos);
+        self.changed_bands.insert(key);
         self.works
             .entry(key)
             .and_modify(|patch| patch.set(edit, revision))
@@ -36,6 +62,7 @@ impl Session {
         for (pos,cycle,rev) in clocks {
             if let Some(patch) = self.works.get_mut(&address(pos)) {
                 patch.update_cycle(pos,cycle,rev);
+                self.changed_bands.insert(address(pos));
             }
         }
     }
@@ -321,5 +348,52 @@ mod tests {
             Err(Outcome::OutOfReach)
         );
         assert!(work::reserved(Vec3::broadcast(i32::MIN)));
+    }
+}
+
+// Native movement may bring a previously hidden edit into view without
+// changing any world or parcel revision. Re-entering a window always gets
+// a complete band. A stationary observer only checks this tick's changes.
+impl super::Published {
+    pub(super) fn send_work(
+        &mut self,
+        patches: &super::HashMap<Band, Patch>,
+        changed: &super::HashSet<Band>,
+        window: (Vec2<i32>, u32),
+        mut send: impl FnMut(&Patch) -> bool,
+    ) -> bool {
+        let (center, range) = window;
+        let visible = |&(key, _): &Band| {
+            key.x.abs_diff(center.x) <= range && key.y.abs_diff(center.y) <= range
+        };
+        if self.state.is_none() {
+            // OrunChecks just reset the client's verification records.
+            self.bands.clear();
+            self.window = None;
+        }
+        let moved = self.window != Some(window);
+        if moved {
+            self.bands.retain(|key, _| visible(key));
+        }
+        let mut deliver = |key: &Band| {
+            if !visible(key) {
+                return true;
+            }
+            let patch = &patches[key];
+            if self.bands.get(key) != Some(&patch.sequence) {
+                if !send(patch) {
+                    return false;
+                }
+                self.bands.insert(*key, patch.sequence);
+            }
+            true
+        };
+        let ok = if moved {
+            patches.keys().all(&mut deliver)
+        } else {
+            changed.iter().all(&mut deliver)
+        };
+        self.window = ok.then_some(window);
+        ok
     }
 }

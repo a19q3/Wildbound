@@ -75,6 +75,8 @@ use world::orun as district;
 
 #[derive(Default)]
 struct Published {
+    bands: HashMap<works::Band, u64>,
+    window: Option<(vek::Vec2<i32>, u32)>,
     workshop: Option<orun::work::Workshop>,
     state: Option<Snapshot>,
     status: Option<OrunStatus>,
@@ -103,7 +105,8 @@ struct Session {
     fleet: fleet::Fleet,
     home_deadline: Option<Instant>,
     channel: irrigation::Channel,
-    works: HashMap<(vek::Vec2<i32>, i32), common_net::msg::orun::work::Patch>,
+    works: HashMap<works::Band, common_net::msg::orun::work::Patch>,
+    changed_bands: HashSet<works::Band>,
     checks: Vec<common_net::msg::orun::Check>,
     water_dirty: bool,
     terrace_dirty: bool,
@@ -118,6 +121,7 @@ struct Session {
     carrier_replies: Vec<(Entity, Uuid, Reply)>,
     mills: Option<mill::Pool>,
     mill_replies: Vec<mill::Delivery>,
+    surfaces: HashMap<Uuid, ledger::mill::Surface>,
     acknowledgements: Vec<(Entity, Uuid, Receipt)>,
     connection: Option<Entity>,
     builder: Option<Uuid>,
@@ -169,6 +173,7 @@ impl Session {
             profile,
             channel,
             works: HashMap::new(),
+            changed_bands: HashSet::new(),
             checks: checks::build(),
             water_dirty: true,
             terrace_dirty: true,
@@ -182,6 +187,7 @@ impl Session {
             carrier_replies: vec![],
             mills: None,
             mill_replies: vec![],
+            surfaces: HashMap::new(),
             acknowledgements: vec![],
             connection: None,
             builder: None,
@@ -552,6 +558,7 @@ impl Room {
         let mut session = Session::new(profile, host, guests, channel, state, jobs, done);
         for (edit, rev) in works.0 { session.put_work(edit, rev, None); }
         session.put_cycles(works.1);
+        for surface in works.2 { session.install_surface(surface, None); }
         (session.chart, session.fleet) = chart;
         session.worker = Some(worker);
         if let Some(h) = home {
@@ -976,6 +983,12 @@ impl Room {
         let Some(r) = &mut self.0 else { return };
         if let Some(pool) = &mut r.mills {
             pool.tick();
+            for (delivery, surface) in pool.drain() {
+                if let Some(s) = surface {
+                    r.install_surface(s, Some(state));
+                }
+                r.mill_replies.push(delivery);
+            }
         }
         let ecs = state.ecs();
         let players = ecs.read_storage::<Player>();
@@ -1046,12 +1059,8 @@ impl Room {
         }
         loop {
             match r.done.get_mut().try_recv() {
-                Ok(Completion::Mill(entity, actor, reply, update, patch)) => {
+                Ok(Completion::Mill(entity, actor, reply, update)) => {
                     if let Some(snapshot) = update && snapshot.epoch == r.state.epoch {
-                        if let Some((edit, clocks)) = patch {
-                            r.put_work(edit, snapshot.revision, Some(state));
-                            r.put_cycles(clocks);
-                        }
                         r.project(snapshot,state,tick);
                     }
                     r.mill_replies.push((entity,actor,reply));
@@ -1188,8 +1197,15 @@ impl Room {
                     if let Some(works) = works {
                         r.crew_chunks.clear();
                         r.works.clear();
+                        r.changed_bands.clear();
                         for (edit, rev) in works.0 { r.put_work(edit, rev, Some(state)); }
                         r.put_cycles(works.1);
+                        // A district worker can commit while the public writer
+                        // reloads. Preserve a newer local delivery in that race.
+                        let applied = std::mem::take(&mut r.surfaces);
+                        for s in works.2.into_iter().chain(applied.into_values()) {
+                            r.install_surface(s, Some(state));
+                        }
                     } else {
                         r.put_cycles(progress);
                     }
@@ -1399,7 +1415,7 @@ impl Room {
                 .state()
                 .observe_orun(nearest, active, c.banks[0] | c.banks[1] | c.moving);
         }
-        for (e, c, p, _, pos) in
+        for (e, c, p, presence, pos) in
             (&ecs.entities(), &clients, &players, &presences, &positions).join()
         {
             if r.drop_guest == VisitorDrop::Disconnected(e) {
@@ -1437,18 +1453,24 @@ impl Room {
                 last.pump = Some(r.pump);
             }
             let workshop = r.home.as_ref().and_then(|h| h.workshop(p.uuid()));
-            if status != OrunStatus::Recovering && (last.state != Some(r.state) || last.workshop != workshop) {
+            if status != OrunStatus::Recovering {
                 if last.state.is_none()
                     && c.send(ServerGeneral::OrunChecks(r.checks.clone())).is_err()
                 {
                     continue;
                 }
-                let revision = last.state.map_or(0, |s| s.revision);
-                if r.works.values().filter(|patch| patch.revision > revision)
-                    .any(|patch| c.send(ServerGeneral::OrunWork(patch.clone())).is_err())
-                {
+                let window = if land_registry {
+                    (pos.0.xy().map(|v| v.floor() as i32).wpos_to_cpos(),
+                     presence.terrain_view_distance.current().saturating_add(1))
+                } else {
+                    (vek::Vec2::zero(), u32::MAX)
+                };
+                if !last.send_work(&r.works, &r.changed_bands, window,
+                    |patch| c.send(ServerGeneral::OrunWork(patch.clone())).is_ok()) {
                     continue;
                 }
+            }
+            if status != OrunStatus::Recovering && (last.state != Some(r.state) || last.workshop != workshop) {
                 let update = Update {
                     state: r.state,
                     is_host: p.uuid() == r.host,
@@ -1470,6 +1492,7 @@ impl Room {
                 last.status = Some(status);
             }
         }
+        if status != OrunStatus::Recovering { r.changed_bands.clear(); }
         r.crossing.observe(keeper, r.state, &terrain);
         if status == OrunStatus::Active
             && let Some(job) = r.crossing.poll(r.host, r.state, Instant::now())
@@ -1479,9 +1502,6 @@ impl Room {
         }
         if status == OrunStatus::Recovering {
             return;
-        }
-        if let Some(pool) = &mut r.mills {
-            pool.drain(&mut r.mill_replies);
         }
         for (entity, actor, reply) in r.mill_replies.drain(..) {
             if let Some(client) = clients.get(entity)

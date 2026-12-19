@@ -10,7 +10,7 @@ Develop and push on `main`. Spend at least 60% of development effort on gameplay
 
 [Timber plots](Orun.md#survey-a-timber-plot) let a resident register a coppice and adjacent saw that they built on a surveyed public site. The two cells stay public. The registering resident can offer one harvest for private storage. Every log has its own lot and a link to the original harvest. The first personal deposit, subsequent saw cuts and collection take no room row lock. Changing or withdrawing the workshop survey invalidates old offers. Settlement IDs and their bins outlive a process restart.
 
-[Resident land](Orun.md#survey-a-home-parcel) gives each listed-world resident a free survey, one bounded plot and a separate local material balance. The district charges volume. The owner can spend local boards to widen or raise the boundary and open a revocable four-piece construction allowance. A lease change preserves addresses, balances and receipts. Registration and grant management leave the terrain cursor alone. Physical edits still serialize on that cursor.
+[Resident land](Orun.md#survey-a-home-parcel) gives each listed-world resident a free survey, one bounded plot and a separate local material balance. The district charges volume. The owner can spend local boards to widen or raise the boundary and open a revocable four-piece construction allowance. A lease change preserves addresses, balances and receipts. [Private construction](Orun.md#independent-parcel-terrain) commits terrain, manual clocks, stock and receipts together per holding. Two workers share one world lease. Neither private digging nor fitting a bridge part locks the room row. Public edits and the tank still use the common writer.
 
 [Parcel workshops](Orun.md#run-a-parcel-workshop) run independent timber orders. One paid pair occupies each active saw. Unfunded orders can wait for a harvest or delivery. The owner can protect the last log, grant one cut to a specific donor and revoke that shift during production. The parcel keeps its rack and the carrier retains a single in-transit log through disconnects. A bounded clock worker services due plots under the current lease, including when the population is zero.
 
@@ -18,7 +18,7 @@ Develop and push on `main`. Spend at least 60% of development effort on gameplay
 
 [Parcel bridges](Orun.md#build-a-neighbours-bridge) separate a public design from each plot's paid parts, builder and delivery receipts. The holder can dismiss a builder mid-trip. Returned or recalled parts stay prepaid. An identical span on a neighbouring plot can use different supports and proceed independently. One active drawing and one part in transit per plot are supported. The design clipboard lasts for the client session. Pinned drawings survive server replacement.
 
-Continue with settlement depots shared across plots, additional drawing types and independent construction crews. Separate district leases and support more crews at the same destination. The current lots do not provide tenancies, watershed allocation, public route guidance or independent terrain writers.
+Continue with settlement depots shared across plots, additional drawing types and independent construction crews. Separate district leases and support more crews at the same destination. Tenancies, watershed allocation, public route guidance and live handoff between district servers remain open.
 
 | Area | Working path | Boundary |
 | --- | --- | --- |
@@ -134,7 +134,7 @@ Follow the construction and working settlement sections of the architecture, §1
 
 ## Implementation order
 
-**Server work takes priority over additional facilities.** The public workshop scopes production and crew requests by survey, facility and requester. Listed worlds stay active at zero residents. [Concurrent edits](Orun.md#concurrent-workshop-edits) exercise the post-admission protocol at 32, 64 and 128 connections. Measure the full server under sustained load separately. Move the remaining facility orders and crew reservations to settlement ledgers. Give district writers durable handoff receipts for travelling crews. The simulation track covers wildlife populations, Ancient health, conflict and recovery without restoring environmental habits.
+**Server work takes priority over additional facilities.** The public workshop scopes production and crew requests by survey, facility and requester. Listed worlds stay active at zero residents. [Contested public edits](Orun.md#concurrent-workshop-edits) and [simultaneous digs on separate plots](Orun.md#independent-parcel-terrain) exercise the post-admission protocol at 32, 64 and 128 connections. Measure the full server under sustained load separately. Move the remaining facility orders and crew reservations to settlement ledgers. Give district writers durable handoff receipts for travelling crews. The simulation track covers wildlife populations, Ancient health, conflict and recovery without restoring environmental habits.
 
 ### Gameplay tracks
 

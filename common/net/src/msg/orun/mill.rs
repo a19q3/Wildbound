@@ -27,13 +27,7 @@ impl Action {
     }
 
     pub fn uses_common_store(self) -> bool {
-        matches!(
-            self,
-            Self::Stock
-                | Self::Power
-                | Self::Contribute
-                | Self::Land(super::parcel::Action::Work(_) | super::parcel::Action::Fit(..))
-        )
+        matches!(self, Self::Stock | Self::Power | Self::Contribute)
     }
 }
 

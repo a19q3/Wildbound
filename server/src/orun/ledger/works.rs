@@ -1,5 +1,5 @@
-//! The campaign row is locked before reading a bill. No user-supplied
-//! block, price or credit crosses the room boundary.
+//! Each writer locks its own stock before reading the bill. Work queries
+//! see both historical public edits and the current private terrain.
 use super::{Ledger, Outcome, Result, Snapshot};
 use common::orun::work::{self, Bill, Cycle, Edit, Fire, Tile};
 use postgres::Transaction;
@@ -40,13 +40,23 @@ impl Ledger {
     pub(in crate::orun) fn works(&mut self) -> Result<Vec<(Edit, i64)>> {
         latest(&mut self.db, &self.id)
     }
+
+    // Recovery installs private surfaces with their clocks in a second
+    // pass. Never load their local revisions as public tank revisions.
+    pub(in crate::orun) fn public_works(&mut self) -> Result<Vec<(Edit, i64)>> {
+        scan(&mut self.db, &self.id, false)
+    }
 }
 
 pub(super) fn latest(db: &mut impl postgres::GenericClient, id: &str) -> Result<Vec<(Edit, i64)>> {
+    scan(db, id, true)
+}
+
+fn scan(db: &mut impl postgres::GenericClient, id: &str, all: bool) -> Result<Vec<(Edit, i64)>> {
     let rows = db.query(
-        "SELECT DISTINCT ON (x,y,z) x,y,z,tile,revision FROM orun_work
-         WHERE campaign=$1 ORDER BY x,y,z,revision DESC",
-        &[&id],
+        "SELECT DISTINCT ON (x,y,z) x,y,z,tile,revision FROM orun_visible_work
+         WHERE campaign=$1 AND ($2 OR parcel IS NULL) ORDER BY x,y,z,revision DESC",
+        &[&id, &all],
     )?;
     rows.into_iter()
         .map(|row| {
@@ -67,7 +77,7 @@ pub(super) fn latest(db: &mut impl postgres::GenericClient, id: &str) -> Result<
 
 pub(super) fn installed(tx: &mut Transaction<'_>, id: &str, p: Vec3<i32>) -> Result<Option<Tile>> {
     tx.query_opt(
-        "SELECT tile FROM orun_work WHERE campaign=$1 AND x=$2 AND y=$3 AND z=$4
+        "SELECT tile FROM orun_visible_work WHERE campaign=$1 AND x=$2 AND y=$3 AND z=$4
          ORDER BY revision DESC LIMIT 1",
         &[&id, &p.x, &p.y, &p.z],
     )?
@@ -136,7 +146,11 @@ pub(super) fn quote_at(
         return Ok((Outcome::Stale, Bill::default()));
     }
     let local = nearby(tx, id, e.pos, 2)?;
-    let cycle = orders(tx, id, e.pos, 0)?.pop().map(|(_, c)| c);
+    let cycle = if common_store {
+        orders(tx, id, e.pos, 0)?.pop().map(|(_, c)| c)
+    } else {
+        super::mill::surface::cycle(tx, id, e.pos)?
+    };
     if let Some(c) = cycle {
         if !local.get(&e.pos).is_some_and(|t| c.valid(*t)) {
             return Err("invalid workshop cycle".into());
@@ -281,7 +295,7 @@ type Site = std::collections::HashMap<Vec3<i32>, Tile>;
 pub(super) fn nearby(tx: &mut Transaction<'_>, id: &str, p: Vec3<i32>, radius: i32) -> Result<Site> {
     let mut local = Site::new();
     for row in tx.query(
-        "SELECT DISTINCT ON (x,y,z) x,y,z,tile FROM orun_work WHERE campaign=$1
+        "SELECT DISTINCT ON (x,y,z) x,y,z,tile FROM orun_visible_work WHERE campaign=$1
            AND x BETWEEN $2::integer-$5::integer AND $2::integer+$5
            AND y BETWEEN $3::integer-$5 AND $3::integer+$5
            AND z BETWEEN $4::integer-$5 AND $4::integer+$5

@@ -1,5 +1,7 @@
 //! Settlement jobs use a shared writer guard, one site and one bin.
-//! Physical edits use the world cursor even when a parcel pays the entire bill.
+//! Parcel work publishes its own projection independently of the public stock.
+pub(super) mod surface;
+pub(in crate::orun) use surface::Surface;
 mod grove;
 mod land;
 use super::{Ledger, Result, record_edit, snapshot, tank, works};
@@ -25,7 +27,7 @@ pub(in crate::orun) struct Visit {
     pub denial: Option<Status>,
 }
 
-pub(in crate::orun) type Response = (Reply, Option<Snapshot>);
+pub(in crate::orun) type Response = (Reply, Option<Snapshot>, Option<Surface>);
 
 pub(super) fn registered(tx: &mut Transaction<'_>, id: &str, p: Vec3<i32>) -> Result<bool> {
     if tx
@@ -53,13 +55,17 @@ impl Ledger {
         self.mill_surveyed(visit, &Default::default())
     }
 
+    pub(in crate::orun) fn surfaces(&mut self) -> Result<Vec<Surface>> {
+        surface::load(&mut self.db, &self.id, None)
+    }
+
     pub(in crate::orun) fn mill_surveyed(
         &mut self,
         visit: Visit,
         survey: &crate::orun::works::StationSurvey,
     ) -> Result<Response> {
         let Some(h) = self.home.as_ref().filter(|h| h.always_on) else {
-            return Ok((visit.request.reply(Status::Unavailable), None));
+            return Ok((visit.request.reply(Status::Unavailable), None, None));
         };
         execute(
             &mut self.db,
@@ -369,6 +375,7 @@ impl Site {
     }
 }
 
+#[cfg(test)]
 pub(in crate::orun) fn apply(
     db: &mut Client,
     id: &str,
@@ -380,7 +387,15 @@ pub(in crate::orun) fn apply(
     execute(db, id, instance, epoch, v, held, &Default::default())
 }
 
-fn execute(
+fn projection(tx: &mut Transaction<'_>, id: &str, req: Request, reply: &Reply) -> Result<Option<Surface>> {
+    if matches!(reply.result, Status::Land(common_net::msg::orun::parcel::Status::Applied(_))) {
+        let site = req.accepted.ok_or("missing parcel stamp")?.site;
+        return Ok(surface::load(tx, id, Some(site))?.pop());
+    }
+    Ok(None)
+}
+
+pub(in crate::orun) fn execute(
     db: &mut Client,
     id: &str,
     instance: Uuid,
@@ -394,7 +409,7 @@ fn execute(
     let key = req.id.to_string();
     let mut reply = req.reply(Status::Unavailable);
     if req.id.is_nil() || v.actor.is_nil() {
-        return Ok((reply, None));
+        return Ok((reply, None, None));
     }
     let mut tx = db.transaction()?;
     tx.batch_execute("SET LOCAL lock_timeout = '650ms'")?;
@@ -413,7 +428,7 @@ fn execute(
         .query_opt(&guard, &[&id, &instance.to_string(), &epoch, &actor])?
         .is_none()
     {
-        return Ok((reply, None));
+        return Ok((reply, None, None));
     }
     let encoded = serde_json::to_string(&req)?;
     if !req.action.inspect() {
@@ -432,7 +447,8 @@ fn execute(
             } else {
                 reply.result = Status::Conflict;
             }
-            return Ok((reply, None));
+            let patch = projection(&mut tx, id, req, &reply)?;
+            return Ok((reply, None, patch));
         }
         if tx
             .query_opt(
@@ -441,13 +457,13 @@ fn execute(
             )?
             .is_some()
         {
-            return Ok((req.reply(Status::Conflict), None));
+            return Ok((req.reply(Status::Conflict), None, None));
         }
     }
     let mut cost = Change::default();
     let op = Uuid::new_v4().to_string();
     if let Action::Land(task) = req.action {
-        reply = land::visit(&mut tx, id, v, task, &op, &mut cost, survey)?;
+        reply = land::visit(&mut tx, id, v, task, &op, survey)?;
     } else if let Some(reason) = v.denial {
         reply.result = reason;
     } else if intersects(&mut tx, id, req.pos, 0)? {
@@ -517,6 +533,7 @@ fn execute(
     } else {
         None
     };
+    let patch = projection(&mut tx, id, req, &reply)?;
     tx.commit()?;
-    Ok((reply, updated))
+    Ok((reply, updated, patch))
 }

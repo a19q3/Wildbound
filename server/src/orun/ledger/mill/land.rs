@@ -1,17 +1,14 @@
-//! Spatial ownership and workshop stock on listed worlds. Only physical
-//! edits still advance the old overlay cursor for terrain subscribers.
+//! Spatial ownership, private terrain and workshop stock on listed worlds.
 mod bridge;
 mod shop;
 use super::{
-    super::super::works::StationSurvey, Change, Reply, Result, Stamp, Status as Code, Visit,
-    record_edit, snapshot, works,
+    super::super::works::StationSurvey, Reply, Result, Stamp, Status as Code, Visit, surface, works,
 };
 use common::{
     orun::{
         self, Outcome,
         work::{Bill, Edit},
     },
-    terrain::CoordinateConversions,
     uuid::Uuid,
 };
 use common_net::msg::orun::parcel::{self, Action, Area, Status as S, View};
@@ -140,8 +137,8 @@ fn read(
     Ok((q, shop, now))
 }
 
-// The home lease excludes concurrent terrain writes. Among surveys only
-// allocation and enlargement need the address lock. Existing lots do not.
+// The shared lease guard excludes public placement. Only allocation and
+// enlargement take the address lock. Existing lots reserve their borders.
 fn free(tx: &mut Transaction<'_>, id: &str, v: Visit, q: View, a: Area) -> Result<S> {
     if !a.valid() {
         return Ok(S::Protected);
@@ -241,7 +238,6 @@ fn act(
     v: Visit,
     task: Action,
     q: &mut View,
-    cost: &mut Change,
     survey: &StationSurvey,
     delta: &mut Bill,
     shop: &mut shop::Shop,
@@ -412,28 +408,19 @@ fn act(
             ) {
                 return Ok(S::Refused(outcome));
             }
-            let s = snapshot(tx, id)?;
-            if s.tank.is_some_and(|t| t.plan.holds(p)) || s.yard.is_some_and(|y| y.held(p)) {
+            // Public site placement and claim changes take the exclusive
+            // lease guard. A plain read also covers pre-registry footprints.
+            let row = tx.query_one(
+                "SELECT yard,(SELECT balance FROM orun_tanks WHERE campaign=$1 AND NOT packed)
+                FROM orun_rooms WHERE campaign=$1",
+                &[&id],
+            )?;
+            if super::super::crew::read(row.get(0))?.is_some_and(|y| y.held(p))
+                || super::super::tank::read(row.get(1))?.is_some_and(|t| t.plan.holds(p))
+            {
                 return Ok(S::Protected);
             }
-            let revision = record_edit(
-                tx,
-                id,
-                &v.actor.to_string(),
-                s.epoch,
-                s.revision,
-                "orun.parcel.v1",
-                &v.request.id.to_string(),
-            )?;
-            works::record(tx, id, edit, revision, bill, v.clock, survey, outcome)?;
-            let key = p.xy().wpos_to_cpos();
-            tx.execute(
-                "INSERT INTO orun_chunks(campaign,x,y,revision) VALUES($1,$2,$3,$4)
-                ON CONFLICT(campaign,x,y) DO UPDATE SET revision=excluded.revision",
-                &[&id, &key.x, &key.y, &revision],
-            )?;
             shop.edit(p, tile, survey, now);
-            cost.common = Some(revision);
             if prepaid {
                 if bill != -tile.cost() {
                     return Err("bridge bill mismatch".into());
@@ -469,6 +456,9 @@ fn act(
         )?;
     }
     q.stamp.revision = shop.save(tx, id, q.stamp.site, &mut q.stock, now)?;
+    if let (Action::Work(tile) | Action::Fit(tile, _), S::Applied(outcome)) = (task, result) {
+        surface::record(tx, id, q, Edit { pos: p, tile }, outcome, v.clock, survey)?;
+    }
     Ok(result)
 }
 
@@ -478,7 +468,6 @@ pub(super) fn visit(
     v: Visit,
     task: Action,
     op: &str,
-    cost: &mut Change,
     survey: &StationSurvey,
 ) -> Result<Reply> {
     if let Some(reason) = v.denial
@@ -495,7 +484,7 @@ pub(super) fn visit(
     let old = q.stamp;
     let mut delta = Bill::default();
     let status = act(
-        tx, id, v, task, &mut q, cost, survey, &mut delta, &mut shop, now, op,
+        tx, id, v, task, &mut q, survey, &mut delta, &mut shop, now, op,
     )?;
     if old != q.stamp {
         tx.execute(

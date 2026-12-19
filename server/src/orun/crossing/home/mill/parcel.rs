@@ -1,6 +1,8 @@
 //! Run surveys and paid edits over the same native stream as the saw.
 mod bridge;
+mod district;
 mod shop;
+mod surface;
 use super::*;
 use common::orun::work::Tile;
 use common_net::msg::orun::parcel::{Action as Task, Area, Status as S, View};

@@ -194,7 +194,7 @@ impl Shop {
         } else {
             false
         };
-        let manual = !works::orders(tx, id, p, 0)?.is_empty();
+        let manual = super::surface::cycle(tx, id, p)?.is_some();
         q.desk = Some(Desk {
             manual,
             donor: station.and_then(|s| s.donor).map(label),

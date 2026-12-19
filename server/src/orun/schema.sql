@@ -738,3 +738,25 @@ CREATE UNIQUE INDEX IF NOT EXISTS orun_parcel_kit ON orun_parcel_load(campaign,p
     WHERE delivery IS NULL AND project IS NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS orun_parcel_carrying ON orun_parcel_load(campaign,carrier)
     WHERE delivery IS NULL;
+
+-- Current private terrain. A parcel revision is meaningful only within
+-- its own holding. The corresponding event links to the immutable command,
+-- issuer, outcome and stock delta in the same transaction.
+CREATE TABLE IF NOT EXISTS orun_parcel_cell (
+    campaign text NOT NULL, parcel uuid NOT NULL, revision bigint NOT NULL,
+    x integer NOT NULL, y integer NOT NULL, z integer NOT NULL,
+    tile smallint NOT NULL, cycle jsonb,
+    PRIMARY KEY(campaign,x,y,z),
+    FOREIGN KEY(campaign,parcel,revision) REFERENCES orun_parcel_event
+        DEFERRABLE INITIALLY DEFERRED
+);
+CREATE INDEX IF NOT EXISTS orun_parcel_cells ON orun_parcel_cell(campaign,parcel);
+
+-- Old campaigns keep their original receipts and work records. Once a
+-- private cell has a local successor, even excavated air masks its history.
+CREATE OR REPLACE VIEW orun_visible_work AS
+    SELECT w.campaign,w.x,w.y,w.z,w.tile,w.revision,NULL::uuid AS parcel FROM orun_work w
+    WHERE NOT EXISTS (SELECT FROM orun_parcel_cell c WHERE c.campaign=w.campaign
+        AND c.x=w.x AND c.y=w.y AND c.z=w.z)
+    UNION ALL
+    SELECT campaign,x,y,z,tile,revision,parcel FROM orun_parcel_cell;
