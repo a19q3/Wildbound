@@ -754,6 +754,10 @@ impl PlayState for SessionState {
                     }
                 }
                 self.scene.set_drawing((!marks.is_empty()).then_some(&marks));
+            } else if client.surveying() {
+                let marks = hand.and_then(|edit| client.survey_card(edit))
+                    .map(|(q, plan)| client::orun::mill::land::marks(q, plan));
+                self.scene.set_drawing(marks.as_deref());
             } else if let Some(edit) = hand
                 && let Some((q, _, _, _)) = client.mill_card(edit)
                 && let Some(grove) = q.grove
@@ -833,6 +837,9 @@ impl PlayState for SessionState {
                 }
             }
 
+            if self.hud.chalk.is_none() || self.client.borrow().voyage_chalk().is_some() {
+                self.client.borrow_mut().survey_mode(false);
+            }
             self.client.borrow_mut().inspect_mill(hand, self.inputs_state.contains(&GameInput::Sneak));
 
             // Set break_block_pos based on currently selected block
@@ -852,8 +859,15 @@ impl PlayState for SessionState {
                         })
                     });
                 } else {
-                    self.scene.set_work_target(self.hud.chalk_target.map(|edit|
-                        (edit, self.client.borrow().work_preview(edit).is_ok())));
+                    let client = self.client.borrow();
+                    self.scene.set_work_target(self.hud.chalk_target.map(|edit| {
+                        let valid = if client.surveying() {
+                            client.survey_preview(edit).is_ok()
+                        } else {
+                            client.work_preview(edit).is_ok()
+                        };
+                        (edit, valid)
+                    }));
                 }
                 None
             } else if let Some(hit) = self.hud.sill_hit {
@@ -914,6 +928,7 @@ impl PlayState for SessionState {
                                 self.hud.tank_turn = None;
                                 self.hud.refit = None;
                                 self.hud.salvage = None;
+                                self.client.borrow_mut().survey_mode(false);
                                 let sketch = self.hud.drawing.is_none()
                                     && self.inputs_state.contains(&GameInput::Sneak)
                                     && self.client.borrow().voyage_chalk().is_none();
@@ -975,6 +990,29 @@ impl PlayState for SessionState {
                                             _ => Press::Lift,
                                         };
                                         tool.input(&mut self.client.borrow_mut(), press);
+                                    },
+                                    _ if self.client.borrow().surveying() => {
+                                        use client::orun::mill::{Button, land};
+                                        if input == GameInput::Secondary {
+                                            self.hud.chalk = Some(land::next(tile));
+                                        } else if let Some(edit) = chalk_edit(tile) {
+                                            let button = match input {
+                                                GameInput::Interact => Button::Order,
+                                                GameInput::Roll => Button::Change,
+                                                _ => Button::Apply,
+                                            };
+                                            self.client.borrow_mut().survey_input(edit, button);
+                                        }
+                                    },
+                                    GameInput::Roll if self.hud.tank_turn.is_none()
+                                        && self.inputs_state.contains(&GameInput::Sneak)
+                                        && self.client.borrow().orun_land_registry
+                                        && tile == common::orun::work::Tile::Cut
+                                        && terrain_target.is_some_and(|hit| matches!(
+                                            self.client.borrow().installed_work(hit.position_int()),
+                                            None | Some(common::orun::work::Tile::Cut))) =>
+                                    {
+                                        self.client.borrow_mut().survey_mode(true);
                                     },
                                     GameInput::Interact | GameInput::Roll | GameInput::Primary
                                         if self.hud.tank_turn.is_none() && chalk_edit(tile).is_some_and(|edit| {

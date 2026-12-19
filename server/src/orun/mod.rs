@@ -810,6 +810,7 @@ impl Room {
             client.send_fallible(ServerGeneral::Orun(Update {
                 state: r.state,
                 is_host: actor == r.host,
+                land_registry: r.always_on(),
                 workshop: r.home.as_ref().and_then(|h| h.workshop(actor)),
                 receipt: Some(Receipt {
                     id: request.id,
@@ -1036,8 +1037,12 @@ impl Room {
         }
         loop {
             match r.done.get_mut().try_recv() {
-                Ok(Completion::Mill(entity,actor,reply,update)) => {
+                Ok(Completion::Mill(entity, actor, reply, update, patch)) => {
                     if let Some(snapshot) = update && snapshot.epoch == r.state.epoch {
+                        if let Some((edit, clocks)) = patch {
+                            r.put_work(edit, snapshot.revision, Some(state));
+                            r.put_cycles(clocks);
+                        }
                         r.project(snapshot,state,tick);
                     }
                     r.mill_replies.push((entity,actor,reply));
@@ -1244,6 +1249,7 @@ impl Room {
 
     pub fn publish(&mut self, state: &State, tick: u64) {
         let Some(r) = &mut self.0 else { return };
+        let land_registry = r.always_on();
         let ecs = state.ecs();
         let terrain = state.terrain();
         if r.water_dirty {
@@ -1435,6 +1441,7 @@ impl Room {
                 let update = Update {
                     state: r.state,
                     is_host: p.uuid() == r.host,
+                    land_registry,
                     workshop,
                     receipt: None,
                 };
@@ -1491,6 +1498,7 @@ impl Room {
                     .send(ServerGeneral::Orun(Update {
                         state: r.state,
                         is_host: actor == r.host,
+                        land_registry,
                         workshop: r.home.as_ref().and_then(|h| h.workshop(actor)),
                         receipt: Some(ack),
                     }))

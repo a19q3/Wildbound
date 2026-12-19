@@ -273,6 +273,7 @@ pub struct Client {
     server_info: ServerInfo,
     pub orun: Option<common::orun::Snapshot>,
     pub orun_is_host: bool,
+    pub orun_land_registry: bool,
     pub orun_workshop: Option<common::orun::work::Workshop>,
     pub orun_builder: Option<common::uuid::Uuid>,
     orun_chart: common_net::msg::orun::voyage::Chart,
@@ -924,6 +925,7 @@ impl Client {
             server_info,
             orun: None,
             orun_is_host: false,
+            orun_land_registry: false,
             orun_workshop: None,
             orun_builder: None,
             orun_pump: None,
@@ -3268,6 +3270,7 @@ impl Client {
     fn clean_state(&mut self) {
         self.orun = None;
         self.orun_is_host = false;
+        self.orun_land_registry = false;
         self.orun_workshop = None;
         self.orun_builder = None;
         self.orun_pump = None;

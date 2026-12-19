@@ -1,5 +1,6 @@
 //! Native peers commission installed saws. No operator or test path mints
 //! timber.
+mod parcel;
 use super::*;
 use crate::orun::ledger::mill::Visit;
 use common::orun::work::Tile::Bench;
@@ -24,7 +25,14 @@ fn accept(req: Request, quote: Quote, action: common_net::msg::orun::mill::Actio
     }
 }
 fn send(t: &mut Trial, a: bool, req: Request) {
-    t.stand(a, req.pos + Vec3::unit_x());
+    let offset = if matches!(req.action, Land(_))
+        && t.state.terrain().get(req.pos).is_ok_and(|b| b.is_solid())
+    {
+        Vec3::unit_z()
+    } else {
+        Vec3::zero()
+    };
+    t.stand(a, req.pos + Vec3::unit_x() + offset);
     let peer = if a { &t.a } else { &t.b };
     peer.game.send(ClientGeneral::OrunMill(req)).unwrap();
     submit(&t.room, &t.state, peer);
@@ -42,7 +50,16 @@ fn submit(room: &Room, state: &State, peer: &Peer) {
         .unwrap()
         .uuid();
     let feet = ecs.read_storage::<Pos>().get(peer.entity).unwrap().0;
-    room.mill(peer.entity, actor, c, feet, true, &state.terrain(), input);
+    room.mill(
+        peer.entity,
+        actor,
+        c,
+        feet,
+        true,
+        &[feet],
+        &state.terrain(),
+        input,
+    );
 }
 fn read(t: &mut Trial, a: bool, req: Request) -> Reply {
     let peer = if a { &mut t.a } else { &mut t.b };
@@ -396,6 +413,7 @@ fn burst(
     let start = Instant::now();
     let mut retries = 0;
     let mut completed = 0;
+    let mut held = 0;
     let mut pending: Vec<_> = (0..peers.len()).collect();
     let mut rounds = 0;
     while !pending.is_empty() {
@@ -420,6 +438,14 @@ fn burst(
                     return true;
                 },
                 s if s == success => completed += 1,
+                Status::Land(common_net::msg::orun::parcel::Status::Changed) => {
+                    assert!(matches!(success, Status::Land(_)));
+                    assert!(!r.land.unwrap().owner);
+                },
+                Status::Land(common_net::msg::orun::parcel::Status::AlreadyHeld) => {
+                    assert!(matches!(success, Status::Land(_)));
+                    held += 1;
+                },
                 Status::Changed => {
                     let q = r.quote.unwrap();
                     assert_eq!(q.logs, 0);
@@ -434,10 +460,10 @@ fn burst(
     }
     assert_eq!(completed, winners);
     println!(
-        "Orun saw TCP peers={} action={success:?} committed={completed} changed={} \
+        "Orun TCP peers={} action={success:?} committed={completed} held={held} changed={} \
          retries={retries} rounds={rounds} elapsed_ms={}",
         peers.len(),
-        peers.len() - completed,
+        peers.len() - completed - held,
         start.elapsed().as_millis()
     );
 }

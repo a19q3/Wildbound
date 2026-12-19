@@ -183,7 +183,7 @@ impl Tile {
     }
 }
 
-#[derive(Clone, Copy, Default, Debug, Eq, PartialEq, Deserialize)]
+#[derive(Clone, Copy, Default, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Bill {
     pub ore: i64,

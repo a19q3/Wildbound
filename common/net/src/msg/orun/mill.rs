@@ -15,11 +15,25 @@ pub enum Action {
     Register,
     Harvest,
     ToggleShare,
+    Land(super::parcel::Action),
 }
 
 impl Action {
+    pub fn inspect(self) -> bool {
+        matches!(
+            self,
+            Self::Inspect | Self::Land(super::parcel::Action::Look)
+        )
+    }
+
     pub fn uses_common_store(self) -> bool {
-        matches!(self, Self::Stock | Self::Power | Self::Contribute)
+        matches!(
+            self,
+            Self::Stock
+                | Self::Power
+                | Self::Contribute
+                | Self::Land(super::parcel::Action::Work(_))
+        )
     }
 }
 
@@ -114,6 +128,7 @@ pub enum Result {
     ShareOpened,
     ShareClosed,
     SurveyChanged,
+    Land(super::parcel::Status),
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -122,6 +137,7 @@ pub struct Reply {
     pub pos: Vec3<i32>,
     pub private: bool,
     pub quote: Option<Quote>,
+    pub land: Option<super::parcel::View>,
     pub result: Result,
     pub replay: bool,
 }
@@ -133,6 +149,7 @@ impl Request {
             pos: self.pos,
             private: self.private,
             quote: None,
+            land: None,
             result,
             replay: false,
         }

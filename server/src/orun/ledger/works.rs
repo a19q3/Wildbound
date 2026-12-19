@@ -126,6 +126,12 @@ pub(super) fn price(
 pub(super) fn quote(
     tx: &mut Transaction<'_>, id: &str, e: Edit, stock: Bill, now: i64,
 ) -> Result<(Outcome, Bill)> {
+    quote_at(tx, id, e, stock, now, true)
+}
+
+pub(super) fn quote_at(
+    tx: &mut Transaction<'_>, id: &str, e: Edit, stock: Bill, now: i64, common_store: bool,
+) -> Result<(Outcome, Bill)> {
     if work::reserved(e.pos) {
         return Ok((Outcome::Stale, Bill::default()));
     }
@@ -152,7 +158,7 @@ pub(super) fn quote(
         local.get(&q).copied()
     }) {
         Err(reason) => Ok((reason, Bill::default())),
-        Ok((_, bill)) if bill.fill > 0 && !accepts_soil(tx, id, bill.fill)? => {
+        Ok((_, bill)) if common_store && bill.fill > 0 && !accepts_soil(tx, id, bill.fill)? => {
             Ok((Outcome::StoreFull, Bill::default()))
         },
         Ok(order) => Ok(order),

@@ -209,7 +209,7 @@ impl Sys {
                 {
                     let fit = healths.get(entity).is_some_and(|h| !h.is_dead)
                         && stamina.is_some_and(|e| e.current() >= 1.);
-                    orun.mill(entity,actor.uuid(),client,pos.0,fit,terrain,request);
+                    orun.mill(entity,actor.uuid(),client,pos.0,fit,keepers,terrain,request);
                 }
             },
             ClientGeneral::Orun(request) => {

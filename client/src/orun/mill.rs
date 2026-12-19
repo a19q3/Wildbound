@@ -1,10 +1,14 @@
 //! One durable, price-bound request at a time. Inspections never write a file.
+pub mod land;
 use super::{Client, ClientGeneral, Journal, OrunStatus, Uuid};
 use common::orun::{
     self,
     work::{Edit, Tile},
 };
-pub use common_net::msg::orun::mill::{Action, Quote, Rack, Reply, Request, Result as Status};
+pub use common_net::msg::orun::{
+    mill::{Action, Quote, Rack, Reply, Request, Result as Status},
+    parcel,
+};
 use std::{
     fs, io,
     time::{Duration, Instant},
@@ -23,6 +27,9 @@ pub(super) struct Counter {
     target: Option<(Vec3<i32>, bool)>,
     check: Option<(Uuid, Instant)>,
     visible: Option<Quote>,
+    surveying: bool,
+    plot: Option<parcel::View>,
+    plan: u8,
     selection: Option<Action>,
     pub(super) pending: Option<(Request, Instant)>,
     last: Option<(Status, Instant)>,
@@ -38,7 +45,7 @@ impl Journal {
         let (package, req): ([u8; 32], Request) = serde_json::from_slice(&bytes)?;
         if !orun::accepts_save(self.package, package)
             || req.id.is_nil()
-            || req.action == Action::Inspect
+            || req.action.inspect()
             || req.accepted.is_none()
             || !orun::work::in_bounds(req.pos)
         {
@@ -71,9 +78,20 @@ impl Journal {
             }
             fs::remove_file(self.path.with_extension("mill.pending"))?;
             m.pending = None;
+            if m.surveying && matches!(r.result, Status::Land(_)) {
+                m.last = Some((r.result, now));
+            }
         }
-        if m.target == Some((r.pos, r.private)) {
+        if m.target == Some((r.pos, r.private))
+            && (!paid
+                || m.surveying == matches!(r.result, Status::Land(_))
+                || r.quote.is_none() && r.land.is_none())
+        {
             m.visible = r.quote;
+            m.plot = r.land;
+            if m.surveying && !paid && r.land.is_none() {
+                m.last = Some((r.result, now));
+            }
             if paid {
                 m.last = Some((r.result, now));
                 m.check = None;
@@ -85,23 +103,28 @@ impl Journal {
 
 impl Client {
     pub fn inspect_mill(&mut self, edit: Option<Edit>, private: bool) {
+        let surveying = self.surveying();
         let target = edit
             .filter(|e| {
-                matches!(e.tile, Tile::Bench | Tile::Coppice)
-                    && self.installed_work(e.pos) == Some(e.tile)
-                    && self.in_reach(e.target())
+                self.in_reach(e.target())
+                    && (surveying
+                        || matches!(e.tile, Tile::Bench | Tile::Coppice)
+                            && self.installed_work(e.pos) == Some(e.tile))
             })
-            .map(|e| (e.pos, private));
+            .map(|e| (e.pos, !surveying && private));
         let Some(j) = &mut self.orun_journal else {
             return;
         };
         let m = &mut j.mill;
         if target != m.target {
             m.visible = None;
+            m.plot = None;
             m.target = target;
             m.check = None;
             m.selection = None;
-            m.last = None;
+            if !surveying {
+                m.last = None;
+            }
         }
         let Some((pos, private)) = target else { return };
         if m.pending.is_some()
@@ -117,7 +140,11 @@ impl Client {
             id,
             pos,
             private,
-            action: Action::Inspect,
+            action: if surveying {
+                Action::Land(parcel::Action::Look)
+            } else {
+                Action::Inspect
+            },
             accepted: None,
         }));
     }

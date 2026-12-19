@@ -1,5 +1,6 @@
 //! Command feedback is separate from the shared stock total. Displaying a
 //! recovered receipt must never appear to grant the yield a second time.
+mod land;
 pub(super) mod sight;
 pub(super) mod drawing;
 pub(super) mod refit;
@@ -676,6 +677,9 @@ pub(super) fn work_card(
     };
     use common::orun::work::Fire;
     use common::orun::work::orders::{Product, Mode, CAPACITY};
+    if client.surveying() {
+        return land::card(ui, ids, fonts, i18n, client, preview.map(|(edit, _)| edit), key);
+    }
     if let Some((q,private,selected,result)) = preview.and_then(|(e,_)| client.mill_card(e)) {
         use client::orun::mill::{Action as Plan, Rack, Status};
         let binding = match selected {
@@ -958,9 +962,11 @@ pub(super) fn work_card(
         _ => i18n.get_msg(label(f)).to_string(),
     }).unwrap_or_default();
     let args = i18n::fluent_args! {
-        "order" => key(GameInput::Interact), "sneak" => key(GameInput::Sneak)
+        "order" => key(GameInput::Interact), "sneak" => key(GameInput::Sneak),
+        "roll" => key(GameInput::Roll)
     };
     let hint = i18n.get_msg_ctx(match tile {
+        Tile::Cut if client.orun_land_registry && matches!(site, None | Some(Tile::Cut)) => "orun-land-enter",
         _ if assigned.is_some_and(|j| !client.can_dispatch(j.recall())) => "orun-crew-watch",
         _ if assigned.is_some_and(|j|j.carrying) => "orun-haul-receive",
         _ if assigned.is_some() => "orun-haul-recall",

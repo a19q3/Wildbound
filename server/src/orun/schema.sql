@@ -658,3 +658,35 @@ CREATE TABLE IF NOT EXISTS orun_timber_plot (
     FOREIGN KEY(campaign,registered) REFERENCES orun_mill_receipt(campaign,operation)
         DEFERRABLE INITIALLY DEFERRED
 );
+
+-- A district budgets occupied cells. The surrounding lane confers no
+-- construction rights. A whole column is reserved against stacked claims.
+CREATE TABLE IF NOT EXISTS orun_parcel (
+    campaign text NOT NULL, town integer NOT NULL, parcel uuid NOT NULL DEFAULT gen_random_uuid(),
+    keeper uuid NOT NULL, revision bigint NOT NULL DEFAULT 1,
+    x integer NOT NULL, y integer NOT NULL, z integer NOT NULL,
+    district_x integer NOT NULL, district_y integer NOT NULL,
+    radius integer NOT NULL CHECK(radius IN (2,3)),
+    height integer NOT NULL CHECK(height IN (6,9)),
+    helpers integer NOT NULL DEFAULT 0 CHECK (helpers BETWEEN 0 AND 4),
+    stock jsonb NOT NULL DEFAULT '{}',
+    PRIMARY KEY(campaign,parcel),
+    UNIQUE(campaign,keeper),
+    UNIQUE(campaign,town),
+    FOREIGN KEY(campaign,town) REFERENCES orun_settlement
+);
+CREATE INDEX IF NOT EXISTS orun_parcel_district ON orun_parcel(campaign,district_x,district_y);
+CREATE TABLE IF NOT EXISTS orun_parcel_column (
+    campaign text NOT NULL, x integer NOT NULL, y integer NOT NULL, parcel uuid NOT NULL,
+    PRIMARY KEY(campaign,x,y),
+    FOREIGN KEY(campaign,parcel) REFERENCES orun_parcel
+);
+-- Link local charges and public construction to one durable command.
+CREATE TABLE IF NOT EXISTS orun_parcel_event (
+    campaign text NOT NULL, parcel uuid NOT NULL, revision bigint NOT NULL,
+    operation uuid NOT NULL, delta jsonb NOT NULL,
+    PRIMARY KEY(campaign,parcel,revision),
+    FOREIGN KEY(campaign,parcel) REFERENCES orun_parcel,
+    FOREIGN KEY(campaign,operation) REFERENCES orun_mill_receipt(campaign,operation)
+        DEFERRABLE INITIALLY DEFERRED
+);

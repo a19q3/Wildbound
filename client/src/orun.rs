@@ -939,6 +939,7 @@ impl Client {
             }
             self.orun = Some(update.state);
             self.orun_is_host = update.is_host;
+            self.orun_land_registry = update.land_registry;
             self.orun_workshop = update.workshop;
         }
         if let Some(receipt) = update.receipt

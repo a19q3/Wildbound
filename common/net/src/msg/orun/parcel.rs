@@ -1,0 +1,127 @@
+//! A land offer is a survey, never a client-supplied debit or grant.
+use common::orun::{
+    Outcome,
+    work::{self, Bill, Tile},
+};
+use serde::{Deserialize, Serialize};
+use vek::Vec3;
+
+pub const DISTRICT: i32 = 64;
+pub const CAPACITY: i32 = 4000;
+pub const HELP: i32 = 4;
+pub const EXTEND_COST: i64 = 2;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Area {
+    pub ground: Vec3<i32>,
+    pub radius: i32,
+    /// Clear levels above the surface. The lower two layers include the
+    /// surface.
+    pub height: i32,
+}
+
+impl Area {
+    pub fn new(ground: Vec3<i32>) -> Self {
+        Self {
+            ground,
+            radius: 2,
+            height: 6,
+        }
+    }
+
+    pub fn valid(self) -> bool {
+        matches!(self.radius, 2 | 3)
+            && matches!(self.height, 6 | 9)
+            && work::in_bounds(self.ground)
+            && work::in_bounds(self.ground - Vec3::broadcast(4))
+            && work::in_bounds(self.ground + Vec3::broadcast(10))
+    }
+
+    pub fn covers(self, p: Vec3<i32>) -> bool {
+        self.ground.x.abs_diff(p.x) <= self.radius as u32
+            && self.ground.y.abs_diff(p.y) <= self.radius as u32
+            && (self.ground.z - 1..=self.ground.z + self.height).contains(&p.z)
+    }
+
+    pub fn volume(self) -> i32 { (2 * self.radius + 1).pow(2) * (self.height + 2) }
+
+    pub fn extended(self, up: bool) -> Option<Self> {
+        let mut next = self;
+        if up {
+            next.height = 9;
+        } else {
+            next.radius = 3;
+        }
+        (next != self && next.valid()).then_some(next)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Action {
+    Look,
+    Claim,
+    Helpers,
+    Extend(Area, bool),
+    Work(Tile),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Status {
+    Available,
+    Claimed,
+    Own,
+    Guest,
+    Shared,
+    Closed,
+    Protected,
+    Water,
+    Terrain,
+    Overlap,
+    AlreadyHeld,
+    Full,
+    Outside,
+    Changed,
+    Enlarged,
+    Limit,
+    NeedBoards,
+    Station,
+    Applied(Outcome),
+    Refused(Outcome),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct View {
+    pub stamp: super::mill::Stamp,
+    pub area: Area,
+    pub town: i32,
+    pub owner: bool,
+    pub helpers: i32,
+    pub stock: Bill,
+    pub capacity: i32,
+    pub common: Option<Vec3<i32>>,
+    pub status: Status,
+}
+
+pub fn allowed(tile: Tile) -> bool {
+    use Tile::*;
+    matches!(
+        tile,
+        Cut | Fill
+            | Footing
+            | Deck
+            | Coppice
+            | ReedBed
+            | SplitBlock
+            | Twister
+            | Post
+            | Beam
+            | Panel
+            | Stair
+            | Floor
+            | Bench
+    )
+}
+pub fn helper(tile: Tile) -> bool {
+    use Tile::*;
+    matches!(tile, Footing | Deck | Post | Beam | Panel | Stair | Floor)
+}

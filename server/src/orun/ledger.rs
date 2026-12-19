@@ -793,6 +793,18 @@ impl Ledger {
                 AND actor=$2::text::uuid AND command_id=$3::text::uuid", &[id,&actor,&key])?.is_some()
         {
             ack.outcome = Outcome::IdConflict;
+        } else if self.home.as_ref().is_some_and(|h| h.always_on) && match request.intent {
+            Intent::Work(e) => mill::intersects(&mut tx, id, e.pos, 0)?,
+            Intent::Production(req) => mill::intersects(&mut tx, id, req.pos, 0)?,
+            Intent::Crew { order: orun::crew::Order::Pitch(p), .. } if orun::work::in_bounds(p) =>
+                mill::intersects(&mut tx, id, p, orun::crew::RADIUS)?,
+            Intent::Tank { op: orun::tank::Op::Place(plan), .. } if plan.valid() =>
+                mill::intersects(&mut tx, id, plan.outlet, 4)?,
+            _ => false,
+        } {
+            // Legacy drawings, public workshops and crews cannot charge
+            // common stock to modify a protected parcel or its access lane.
+            ack.outcome = Outcome::Reserved;
         } else if let Intent::Drawing(req) = request.intent {
             ack.outcome = if request.expected != current || request.id.is_nil() { Outcome::Stale }
                 else if let Some(reason) = denial { reason }

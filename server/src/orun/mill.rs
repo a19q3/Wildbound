@@ -1,6 +1,6 @@
 //! The simulation thread checks reach and collision. Two bounded workers
-//! service independent bins. Only shared stock and the physical tank
-//! enter the existing single-writer queue.
+//! service independent bins and parcel grants. Shared stock, the tank
+//! and physical terrain changes enter the existing single-writer queue.
 use super::{
     Room,
     home::Lease,
@@ -118,6 +118,7 @@ impl Room {
         client: &Client,
         feet: Vec3<f32>,
         fit: bool,
+        keepers: &[Vec3<f32>],
         grid: &TerrainGrid,
         request: Request,
     ) {
@@ -157,7 +158,47 @@ impl Room {
                 .is_ok(),
             _ => false,
         };
-        let denial = if !fit || !accessible {
+        let mut stations = super::works::StationSurvey::new();
+        let denial = if let common_net::msg::orun::mill::Action::Land(task) = request.action {
+            use common_net::msg::orun::parcel::{Action::*, Area, Status as Land};
+            let range = (feet + Vec3::unit_z()).distance(pos.as_::<f32>() + Vec3::broadcast(0.5));
+            if !fit || !range.is_finite() || range > common::orun::REACH {
+                Some(Status::OutOfReach)
+            } else {
+                let reason = match task {
+                    Look | Claim => field(r, grid, Area::new(pos), None),
+                    Extend(old, up) if old.valid() && old.covers(pos) => old
+                        .extended(up)
+                        .map_or(Some(Land::Limit), |a| field(r, grid, a, Some(old))),
+                    Extend(..) => Some(Land::Outside),
+                    Helpers => None,
+                    Work(tile) => {
+                        let edit = Edit { pos, tile };
+                        let stock = Bill {
+                            fill: 100,
+                            logs: 100,
+                            boards: 100,
+                            cord: 100,
+                            reeds: 100,
+                            ..Default::default()
+                        };
+                        if !common_net::msg::orun::parcel::allowed(tile) {
+                            Some(Land::Station)
+                        } else if r.state.yard.is_some_and(|y| y.held(pos)) {
+                            Some(Land::Protected)
+                        } else if let Some(reason) =
+                            r.placement_denial(edit, grid, feet, keepers, stock)
+                        {
+                            Some(Land::Refused(reason))
+                        } else {
+                            stations = r.survey_stations(edit, grid);
+                            None
+                        }
+                    },
+                };
+                reason.map(Status::Land)
+            }
+        } else if !fit || !accessible {
             Some(Status::OutOfReach)
         } else if r.state.yard.is_some_and(|y| y.held(pos))
             || r.state.tank.is_some_and(|t| t.plan.holds(pos))
@@ -181,7 +222,7 @@ impl Room {
             sheltered,
         };
         let busy = if request.action.uses_common_store() {
-            r.jobs.try_send(Job::Mill(entity, visit)).is_err()
+            r.jobs.try_send(Job::Mill(entity, visit, stations)).is_err()
         } else {
             pool.jobs
                 .as_ref()
@@ -193,4 +234,67 @@ impl Room {
             reject(Status::Busy)
         }
     }
+}
+
+// Check the actual native columns, including the public perimeter. A claim
+// cannot rely on an unloaded chunk being empty or bridge a cave opening.
+pub(super) fn field(
+    r: &super::Session,
+    grid: &TerrainGrid,
+    a: common_net::msg::orun::parcel::Area,
+    prior: Option<common_net::msg::orun::parcel::Area>,
+) -> Option<common_net::msg::orun::parcel::Status> {
+    use common::{
+        orun::{self, work},
+        terrain::{BlockKind as K, CoordinateConversions},
+        vol::ReadVol,
+    };
+    use common_net::msg::orun::parcel::Status::*;
+    if !a.valid() {
+        return Some(Protected);
+    }
+    let edge = a.radius + 1;
+    for dx in -edge..=edge {
+        for dy in -edge..=edge {
+            let c = a.ground + Vec3::new(dx, dy, 0);
+            if !grid.contains_key_real(c.xy().wpos_to_cpos()) {
+                return Some(Terrain);
+            }
+            if world::orun::audit::public_way(orun::local(c.xy()))
+                || work::reserved(c)
+                || r.state.yard.is_some_and(|y| y.contains(c))
+            {
+                return Some(Protected);
+            }
+            for dz in -2..=a.height {
+                let p = c + Vec3::unit_z() * dz;
+                if r.checks.iter().any(|set| set.covers(p))
+                    || r.state.tank.is_some_and(|t| t.plan.holds(p))
+                {
+                    return Some(Protected);
+                }
+                if prior.is_some_and(|b| b.covers(p)) {
+                    continue;
+                }
+                let Ok(block) = grid.get(p) else {
+                    return Some(Terrain);
+                };
+                if block.kind().is_liquid() {
+                    return Some(Water);
+                }
+                let ground = matches!(
+                    block.kind(),
+                    K::Grass | K::Earth | K::Rock | K::WeakRock | K::Sand | K::Snow
+                );
+                if dz <= -1 && !ground
+                    || p == a.ground && !ground
+                    || dz >= 2 && block.is_solid()
+                    || (block.is_solid() && !ground)
+                {
+                    return Some(Terrain);
+                }
+            }
+        }
+    }
+    None
 }

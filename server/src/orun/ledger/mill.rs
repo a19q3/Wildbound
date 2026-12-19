@@ -1,6 +1,7 @@
 //! Settlement jobs use a shared writer guard, one site and one bin.
-//! Only imports, contributions and a metered draw touch the common ledger.
+//! Physical edits use the world cursor even when a parcel pays the entire bill.
 mod grove;
+mod land;
 use super::{Ledger, Result, record_edit, snapshot, tank, works};
 use common::{
     orun::{
@@ -10,6 +11,7 @@ use common::{
     uuid::Uuid,
 };
 use common_net::msg::orun::mill::{Action, Quote, Rack, Reply, Request, Result as Status, Stamp};
+pub(in crate::orun) use land::intersects;
 use postgres::{Client, Transaction};
 use vek::Vec3;
 
@@ -46,17 +48,27 @@ pub(super) fn registered(tx: &mut Transaction<'_>, id: &str, p: Vec3<i32>) -> Re
 }
 
 impl Ledger {
+    #[cfg(test)]
     pub(in crate::orun) fn mill(&mut self, visit: Visit) -> Result<Response> {
+        self.mill_surveyed(visit, &Default::default())
+    }
+
+    pub(in crate::orun) fn mill_surveyed(
+        &mut self,
+        visit: Visit,
+        survey: &crate::orun::works::StationSurvey,
+    ) -> Result<Response> {
         let Some(h) = self.home.as_ref().filter(|h| h.always_on) else {
             return Ok((visit.request.reply(Status::Unavailable), None));
         };
-        apply(
+        execute(
             &mut self.db,
             &self.id,
             h.instance,
             h.generation,
             visit,
             self.builder.is_some(),
+            survey,
         )
     }
 }
@@ -202,7 +214,7 @@ impl Site {
         let mut water = None;
         let result = match req.action {
             Inspect => return Ok(Status::Quoted),
-            Register | Harvest | ToggleShare => return Ok(Status::Changed),
+            Register | Harvest | ToggleShare | Land(_) => return Ok(Status::Changed),
             Stock => {
                 if !q.open {
                     return Ok(Status::Closed);
@@ -365,6 +377,18 @@ pub(in crate::orun) fn apply(
     v: Visit,
     held: bool,
 ) -> Result<Response> {
+    execute(db, id, instance, epoch, v, held, &Default::default())
+}
+
+fn execute(
+    db: &mut Client,
+    id: &str,
+    instance: Uuid,
+    epoch: i64,
+    v: Visit,
+    held: bool,
+    survey: &crate::orun::works::StationSurvey,
+) -> Result<Response> {
     let req = v.request;
     let actor = v.actor.to_string();
     let key = req.id.to_string();
@@ -392,7 +416,7 @@ pub(in crate::orun) fn apply(
         return Ok((reply, None));
     }
     let encoded = serde_json::to_string(&req)?;
-    if req.action != Action::Inspect {
+    if !req.action.inspect() {
         tx.query_one("SELECT pg_advisory_xact_lock(hashtextextended($1,2))", &[
             &format!("{id}/{actor}/{key}"),
         ])?;
@@ -422,8 +446,12 @@ pub(in crate::orun) fn apply(
     }
     let mut cost = Change::default();
     let op = Uuid::new_v4().to_string();
-    if let Some(reason) = v.denial {
+    if let Action::Land(task) = req.action {
+        reply = land::visit(&mut tx, id, v, task, &op, &mut cost, survey)?;
+    } else if let Some(reason) = v.denial {
         reply.result = reason;
+    } else if intersects(&mut tx, id, req.pos, 0)? {
+        reply.result = Status::Reserved;
     } else if v.tile == Tile::Coppice {
         reply = grove::visit(&mut tx, id, v, &op, &mut cost)?;
     } else if let Some(site) = Site::read(&mut tx, id, v)? {
@@ -455,7 +483,7 @@ pub(in crate::orun) fn apply(
     } else {
         reply.result = Status::Unlisted;
     }
-    if req.action != Action::Inspect {
+    if !req.action.inspect() {
         tx.execute(
             "INSERT INTO orun_mill_receipt
             \
