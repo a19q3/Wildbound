@@ -83,6 +83,7 @@ impl BehaviorTree {
                 react_if_on_fire,
                 target_if_attacked,
                 process_inbox_sound_and_hurt,
+                range_order,
                 process_inbox_interaction,
                 do_target_tree_if_target_else_do_idle_tree,
             ],
@@ -255,6 +256,9 @@ fn react_if_on_fire(bdata: &mut BehaviorData) -> bool {
 /// Target an entity that's attacking us if the attack was recent and we have
 /// a health component
 fn target_if_attacked(bdata: &mut BehaviorData) -> bool {
+    if bdata.agent.range_order.is_some() {
+        return false;
+    }
     match bdata.agent_data.health {
         Some(health)
             if bdata.read_data.time.0 - health.last_change.time.0 < DAMAGE_MEMORY_DURATION
@@ -496,6 +500,77 @@ fn do_save_allies(bdata: &mut BehaviorData) -> bool {
         }
     }
     false
+}
+
+/// Run before generic hostility. Only a current, unowned range hunter may
+/// be intercepted. Native attack states still handle stamina, dodge and hits.
+fn range_order(b: &mut BehaviorData) -> bool {
+    use common::comp::controller::PetOrder;
+    let Some(order) = b.agent.range_order else {
+        return false;
+    };
+    let d = b.read_data;
+    let owned = match b.agent_data.alignment {
+        Some(Alignment::Owned(uid)) => d.id_maps.uid_entity(*uid),
+        _ => None,
+    };
+    let Some((keeper, home)) = owned.and_then(|owner| Some((owner, d.positions.get(owner)?)))
+    else {
+        b.agent.target = None;
+        return true;
+    };
+    let here = b.agent_data.pos.0;
+    if order == PetOrder::Guard
+        && let Some(enemy) = b.agent.range_threat
+        && let Some(at) = d.positions.get(enemy)
+        && here.distance_squared(at.0) <= 16. * 16.
+        && home.0.distance_squared(at.0) <= 12. * 12.
+        && matches!(d.alignments.get(enemy), Some(Alignment::Wild))
+        && !d.players.contains(enemy)
+        && !d.presences.contains(enemy)
+        && !is_dead_or_invulnerable(enemy, d)
+        && !is_dead_or_invulnerable(keeper, d)
+        && !is_dead_or_invulnerable(*b.agent_data.entity, d)
+        && d.healths.get(enemy).is_some_and(|h| !h.should_die())
+        && !d
+            .groups
+            .get(keeper)
+            .is_some_and(|group| d.groups.get(enemy) == Some(group))
+        && common::combat::permit_pvp(
+            &d.alignments,
+            &d.players,
+            &d.entered_auras,
+            &d.id_maps,
+            Some(*b.agent_data.entity),
+            enemy,
+        )
+    {
+        if !b
+            .agent
+            .target
+            .is_some_and(|t| t.target == enemy && t.hostile)
+        {
+            b.agent.target = Some(Target::new(enemy, true, d.time.0, true, Some(at.0)));
+            b.agent.awareness.set_maximally_aware();
+        }
+        b.agent_data.attack(
+            b.agent,
+            b.controller,
+            &TargetData::new(at, enemy, d),
+            d,
+            b.rng,
+        );
+        return true;
+    }
+    b.agent.target = None;
+    let (goal, radius) = match (order, b.agent.stay_pos) {
+        (PetOrder::Hold, Some(at)) => (at, 1.5),
+        _ => (*home, 3.0),
+    };
+    if here.distance_squared(goal.0) > radius * radius {
+        b.agent_data.follow(b.agent, b.controller, d, &goal);
+    }
+    true
 }
 
 /// If too far away, then follow the target

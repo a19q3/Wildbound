@@ -142,6 +142,17 @@ pub enum UtteranceKind {
      * sounds */
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PetOrder {
+    #[default]
+    Follow,
+    Hold,
+    Guard,
+    Recall,
+}
+
+pub const ORDER_DISTANCE: f32 = 48.;
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ControlEvent {
     //ToggleLantern,
@@ -153,7 +164,7 @@ pub enum ControlEvent {
     Mount(Uid),
     MountVolume(VolumePos),
     Unmount,
-    SetPetStay(Uid, bool),
+    SetPetOrder(Uid, PetOrder),
     InventoryEvent(InventoryEvent),
     GroupManip(GroupManip),
     RemoveBuff(BuffKind),

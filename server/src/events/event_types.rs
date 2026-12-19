@@ -10,7 +10,7 @@ pub use common::event::{
     InviteResponseEvent, KillEvent, KnockbackEvent, LandOnGroundEvent, MakeAdminEvent,
     MineBlockEvent, MountEvent, NpcInteractEvent, ParryHookEvent, PoiseChangeEvent, PossessEvent,
     RegrowHeadEvent, RemoveLightEmitterEvent, RespawnEvent, SetBattleModeEvent, SetLanternEvent,
-    SetPetStayEvent, ShockwaveEvent, ShootEvent, SoundEvent, StartInteractionEvent,
+    SetPetOrderEvent, ShockwaveEvent, ShootEvent, SoundEvent, StartInteractionEvent,
     StartTeleportingEvent, SummonBeamPillarsEvent, TamePetEvent, TeleportToEvent,
     TeleportToPositionEvent, ThrowEvent, ToggleSpriteLightEvent, TransformEvent,
     UpdateCharacterDataEvent, UpdateMapMarkerEvent,
@@ -54,7 +54,7 @@ macro_rules! server_events {
             InviteResponseEvent
             InitiateInviteEvent
             MountEvent
-            SetPetStayEvent
+            SetPetOrderEvent
             PossessEvent
             InitializeCharacterEvent
             InitializeSpectatorEvent

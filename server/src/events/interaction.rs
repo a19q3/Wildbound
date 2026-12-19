@@ -18,7 +18,7 @@ use common::{
     consts::{MAX_INTERACT_RANGE, MAX_NPCINTERACT_RANGE, SOUND_TRAVEL_DIST_PER_VOLUME},
     event::{
         CreateItemDropEvent, CreateSpriteEvent, DialogueEvent, EventBus, MineBlockEvent,
-        NpcInteractEvent, SetLanternEvent, SetPetStayEvent, SoundEvent, TamePetEvent,
+        NpcInteractEvent, SetLanternEvent, SetPetOrderEvent, SoundEvent, TamePetEvent,
         ToggleSpriteLightEvent,
     },
     link::Is,
@@ -43,7 +43,7 @@ pub(super) fn register_event_systems(builder: &mut DispatcherBuilder) {
     event_dispatch::<SetLanternEvent>(builder, &[]);
     event_dispatch::<NpcInteractEvent>(builder, &[]);
     event_dispatch::<DialogueEvent>(builder, &[]);
-    event_dispatch::<SetPetStayEvent>(builder, &[]);
+    event_dispatch::<SetPetOrderEvent>(builder, &[]);
     event_dispatch::<MineBlockEvent>(builder, &[]);
     event_dispatch::<SoundEvent>(builder, &[]);
     event_dispatch::<CreateSpriteEvent>(builder, &[]);
@@ -177,7 +177,7 @@ impl ServerEvent for DialogueEvent {
     }
 }
 
-impl ServerEvent for SetPetStayEvent {
+impl ServerEvent for SetPetOrderEvent {
     type SystemData<'a> = (
         WriteStorage<'a, comp::Agent>,
         WriteStorage<'a, comp::CharacterActivity>,
@@ -185,33 +185,78 @@ impl ServerEvent for SetPetStayEvent {
         ReadStorage<'a, comp::Alignment>,
         ReadStorage<'a, Is<Mount>>,
         ReadStorage<'a, Uid>,
+        ReadStorage<'a, comp::Health>,
+        WriteStorage<'a, comp::Controller>,
+        WriteStorage<'a, comp::CharacterState>,
     );
 
     fn handle(
         events: impl ExactSizeIterator<Item = Self>,
-        (mut agents, mut character_activities, positions, alignments, is_mounts, uids): Self::SystemData<'_>,
+        (
+            mut agents,
+            mut activities,
+            positions,
+            alignments,
+            mounts,
+            uids,
+            health,
+            mut controls,
+            mut states,
+        ): Self::SystemData<'_>,
     ) {
-        for SetPetStayEvent(command_giver, pet, stay) in events {
-            let is_owner = uids.get(command_giver).is_some_and(|owner_uid| {
-                matches!(
-                    alignments.get(pet),
-                    Some(comp::Alignment::Owned(pet_owner)) if *pet_owner == *owner_uid,
-                )
-            });
-
-            let current_pet_position = positions.get(pet).copied();
-            let stay = stay && current_pet_position.is_some();
-            if is_owner
-                && within_mounting_range(positions.get(command_giver), positions.get(pet))
-                && is_mounts.get(pet).is_none()
-            {
-                character_activities
-                    .get_mut(pet)
-                    .map(|mut activity| activity.is_pet_staying = stay);
-                agents
-                    .get_mut(pet)
-                    .map(|s| s.stay_pos = current_pet_position.filter(|_| stay));
+        use comp::controller::{ORDER_DISTANCE, PetOrder};
+        for SetPetOrderEvent(giver, pet, order) in events {
+            let (Some(comp::Alignment::Owned(owner)), Some(here), Some(at)) = (
+                alignments.get(pet),
+                positions.get(giver),
+                positions.get(pet),
+            ) else {
+                continue;
+            };
+            if uids.get(giver) != Some(owner) || mounts.get(pet).is_some() {
+                continue;
             }
+            let (Some(agent), Some(mut activity)) = (agents.get_mut(pet), activities.get_mut(pet))
+            else {
+                continue;
+            };
+            if agent.range_order.is_some() {
+                if !(here.0.distance_squared(at.0) <= ORDER_DISTANCE.powi(2))
+                    || [pet, giver]
+                        .into_iter()
+                        .any(|e| health.get(e).is_none_or(|h| h.is_dead || h.should_die()))
+                {
+                    continue;
+                }
+                if agent.range_order == Some(order) {
+                    continue;
+                }
+                agent.target = None;
+                agent.chaser = Default::default();
+                agent.combat_state = Default::default();
+                agent.range_order = Some(order);
+                activity.range_order = Some(order);
+                if let Some(controller) = controls.get_mut(pet) {
+                    controller.reset();
+                    controller
+                        .actions
+                        .retain(|action| !matches!(action, comp::ControlAction::StartInput { .. }));
+                }
+                // Pull back before contact. A released attack still pays
+                // its recovery, and an order never clears a stun.
+                if let Some(mut state) = states.get_mut(pet)
+                    && state.is_attack()
+                    && state.stage_section() == Some(common::states::utils::StageSection::Buildup)
+                {
+                    *state = comp::CharacterState::default();
+                }
+            } else if !matches!(order, PetOrder::Follow | PetOrder::Hold)
+                || !within_mounting_range(Some(here), Some(at))
+            {
+                continue;
+            }
+            activity.is_pet_staying = order == PetOrder::Hold;
+            agent.stay_pos = (order == PetOrder::Hold).then_some(*at);
         }
     }
 }

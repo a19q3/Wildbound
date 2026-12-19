@@ -41,7 +41,7 @@ This uses ordinary inventory ingredients, consumables and equipment. Unequip a t
 
 The server rechecks identity, coast, range, line of sight, item kind, components, quantity and wear. Leaving, disconnecting, changing an offered stack or running out of space ends the attempt without exchanging goods. Nothing sits in escrow. The server stages both bags and queues both character snapshots in one PostgreSQL transaction on official worlds or one SQLite transaction on local worlds before publishing the live swap. Only a successful database commit releases the completion notice. A crash before commit can roll the pair back. Pending invitations and offers end on restart.
 
-Room protocol 95 requires matching builds, a fresh database and a new campaign. Use a separate local data directory. No previous save or pending command is imported. Run `./wildbound/play barter` with a disposable `ORUN_TEST_DATABASE` for the post-admission TCP and save tests.
+Room protocol 96 requires matching builds, a fresh database and a new campaign. Use a separate local data directory. No previous save or pending command is imported. Run `./wildbound/play barter` with a disposable `ORUN_TEST_DATABASE` for the post-admission TCP and save tests.
 
 ## Nell's repairs
 
@@ -817,6 +817,21 @@ Open **P**, select **055 Moltbag** and pin it. Look for the curled skins above a
 * **Protect the herd.** Stay within 12 metres of your bonded companion. When an animal within nine metres comes under pursuit, the Moltbag can cast for it at a connected fork. The hunter can return once the scent fades. The companion follows inside its home range. It cannot travel in Global Stable.
 
 The book keeps a count, the latest sign and all three discovery marks per individual on this device. Rescue and bond notes are private. A skin is a temporary visual cue and has no inventory value. Rebuild the six shared voxel assets with `python3 -B wildbound/foundry/moltbag.py` or check them with `--check`.
+
+## Companion orders
+
+Hold **V** near a bonded range animal and tap one of the first four hotbar bindings. The strip uses your current bindings. Hold the key while your intended companion is nearest. Crossing paths will not change the selected animal mid-command. Release **V** to go back to the hotbar.
+
+| Default input | Order | Effect |
+| --- | --- | --- |
+| V + 1 | Follow | Stay close and avoid starting a fight. |
+| V + 2 | Hold | Keep the current position. If pushed aside, walk back to that spot. |
+| V + 3 | Guard | Intercept a local predator hunting within 12 m of you and 16 m of your companion. A predator that just hit you takes priority for five seconds. |
+| V + 4 | Recall | Cancel pursuit and come back. On arrival within four metres the companion returns to Follow. |
+
+Try Hold at a fork and wait until a fox starts stalking. Give Guard before it reaches its prey. Watch for the attack, then Recall before your companion overextends. A switch during wind-up interrupts the incoming swing. It cannot undo a released strike or skip recovery. The native attack controller handles actual movement and hits. A Moltbag's cast can end the pursuit before a blow lands.
+
+Only the present keeper can give these orders, within 48 metres. Guard cannot nominate players, their pets or another range's herd as targets. The server rechecks alignment and pursuit distance while engaging. The bond persists. Orders belong to the current encounter and reset on reattachment.
 
 ## Free-roaming wildlife
 

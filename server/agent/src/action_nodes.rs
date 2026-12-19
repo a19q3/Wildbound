@@ -812,13 +812,19 @@ impl AgentData<'_> {
     ) {
         self.dismount_uncontrollable(controller, read_data);
 
+        // Return inside the order's arrival radius even after knockback.
+        let stop = match agent.range_order {
+            Some(common::comp::controller::PetOrder::Hold) => 1.0,
+            Some(_) => 2.5,
+            None => AVG_FOLLOW_DIST,
+        };
         if let Some((bearing, speed, stuck)) = agent.chaser.chase(
             &*read_data.terrain,
             self.pos.0,
             self.vel.0,
             tgt_pos.0,
             TraversalConfig {
-                min_tgt_dist: AVG_FOLLOW_DIST,
+                min_tgt_dist: stop,
                 ..self.traversal_config
             },
             &read_data.time,
@@ -828,7 +834,7 @@ impl AgentData<'_> {
             self.traverse(
                 controller,
                 bearing,
-                speed.min(0.2 + (dist_sqrd - AVG_FOLLOW_DIST.powi(2)) / 8.0),
+                speed.min(0.2 + (dist_sqrd - stop.powi(2)) / 8.0),
             );
         }
     }

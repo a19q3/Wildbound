@@ -912,6 +912,9 @@ impl PlayState for SessionState {
 
             // Handle window events.
             for event in events {
+                if controlling_char && self.hud.command_input(&event, &mut self.client.borrow_mut()) {
+                    continue;
+                }
                 // Pass all events to the ui first.
                 {
                     let client = self.client.borrow();
@@ -1381,7 +1384,8 @@ impl PlayState for SessionState {
                                         .read_storage::<CharacterActivity>()
                                         .get(pet_entity)
                                         .is_some_and(|activity| activity.is_pet_staying);
-                                    client.set_pet_stay(pet_entity, !is_staying);
+                                    use common::comp::controller::PetOrder;
+                                    client.set_pet_order(pet_entity, if is_staying { PetOrder::Follow } else { PetOrder::Hold });
                                 }
                             },
                             GameInput::Interact => {

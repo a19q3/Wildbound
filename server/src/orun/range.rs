@@ -551,6 +551,21 @@ impl Projection {
         let mut scales = ecs.write_storage::<comp::Scale>();
         let players = ecs.read_storage::<Player>();
         let clients = ecs.read_storage::<Client>();
+        let uids = ecs.read_storage::<common::uid::Uid>();
+        let mut alignments = ecs.write_storage::<Alignment>();
+        let mut activities = ecs.write_storage::<comp::CharacterActivity>();
+        let health = ecs.read_storage::<Health>();
+        let online = (&ecs.entities(), &players, &uids)
+            .join()
+            .filter_map(|(e, player, uid)| {
+                let v = visitors.iter().find(|v| v.id == player.uuid())?;
+                let danger = health
+                    .get(e)
+                    .filter(|h| (0.0..=5.0).contains(&(now - h.last_change.time.0)))
+                    .and_then(attacker);
+                Some((v.id, (*uid, v.at, danger)))
+            })
+            .collect::<HashMap<_, _>>();
         for (key, herd) in updates {
             for a in &herd.animals {
                 let Some(&entity) = self.actors.get(&(key, a.id)) else {
@@ -597,6 +612,59 @@ impl Projection {
                 }) && let Some(mut info) = stats.get_mut(entity)
                 {
                     info.name = label(a, &herd);
+                }
+                if let Some(keeper) = a.keeper {
+                    use comp::controller::PetOrder;
+                    let binding = online.get(&keeper).copied();
+                    let next =
+                        binding.map_or(Alignment::Passive, |(uid, _, _)| Alignment::Owned(uid));
+                    if alignments.get(entity) != Some(&next) {
+                        let _ = alignments.insert(entity, next);
+                        agent.range_order = binding.map(|_| PetOrder::Follow);
+                        agent.stay_pos = None;
+                        agent.target = None;
+                        agent.chaser = Default::default();
+                    }
+                    agent.rtsim_controller.activity = None;
+                    agent.range_threat = None;
+                    if let Some((_, at, danger)) = binding {
+                        if agent.range_order == Some(PetOrder::Recall) && a.at.distance(at) <= 4. {
+                            agent.range_order = Some(PetOrder::Follow);
+                        }
+                        // A client can name its own animal, never a victim.
+                        agent.range_threat = herd
+                            .animals
+                            .iter()
+                            .filter_map(|b| {
+                                if !b.guild.hunter
+                                    || b.keeper.is_some()
+                                    || b.chase.is_some()
+                                    || b.at.distance(at) > 12.
+                                    || b.at.distance(a.at) > 16.
+                                {
+                                    return None;
+                                }
+                                let e = *self.actors.get(&(key, b.id))?;
+                                let hurt_keeper =
+                                    danger.is_some_and(|uid| uids.get(e) == Some(&uid));
+                                (hurt_keeper || matches!(b.goal, Goal::Stalk(_))).then_some((
+                                    !hurt_keeper,
+                                    (b.at.distance_squared(at) * 100.) as u32,
+                                    e,
+                                ))
+                            })
+                            .min_by_key(|&(other, distance, _)| (other, distance))
+                            .map(|(_, _, e)| e);
+                    }
+                    if activities
+                        .get(entity)
+                        .is_some_and(|act| act.range_order != agent.range_order)
+                        && let Some(mut activity) = activities.get_mut(entity)
+                    {
+                        activity.range_order = agent.range_order;
+                        activity.is_pet_staying = agent.range_order == Some(PetOrder::Hold);
+                    }
+                    continue;
                 }
                 // Keep the native attack timer while following the same prey.
                 if let Some(t) = &agent.target
@@ -983,6 +1051,80 @@ mod tests {
                     c.actions.iter().any(|action| matches!(action,comp::ControlAction::StartInput{input,..} if damage(*input)))
             });
             assert!(attacked, "no native attack from {port:?}");
+            // A guard can interrupt a real pursuit, but cannot keep an
+            // acquired target after a bond change or a recall.
+            use comp::controller::PetOrder;
+            let guard = actors[&(
+                *key,
+                herd.animals
+                    .iter()
+                    .find(|a| a.id != id && !a.guild.hunter)
+                    .unwrap()
+                    .id,
+            )];
+            let keeper = state
+                .create_empty(Pos(at))
+                .with(Player::new(
+                    "Field".into(),
+                    common::resources::BattleMode::PvE,
+                    keepers[0].id,
+                    None,
+                ))
+                .build();
+            let owner_uid = state
+                .read_component_copied::<common::uid::Uid>(keeper)
+                .unwrap();
+            let own = Alignment::Owned(owner_uid);
+            state
+                .ecs()
+                .write_storage::<Alignment>()
+                .insert(guard, own)
+                .unwrap();
+            state
+                .ecs()
+                .write_storage::<comp::PhysicsState>()
+                .insert(guard, comp::PhysicsState {
+                    on_ground: Some(common::terrain::Block::empty()),
+                    ..Default::default()
+                })
+                .unwrap();
+            {
+                let mut agents = state.ecs().write_storage::<comp::Agent>();
+                let agent = agents.get_mut(guard).unwrap();
+                agent.range_order = Some(PetOrder::Guard);
+                agent.range_threat = Some(attacker);
+            }
+            let run_guard = || {
+                common_ecs::run_now::<crate::sys::agent::Sys>(state.ecs());
+                state
+                    .ecs()
+                    .read_storage::<comp::Agent>()
+                    .get(guard)
+                    .unwrap()
+                    .target
+                    .map(|t| t.target)
+            };
+            assert_eq!(run_guard(), Some(attacker));
+            state
+                .ecs()
+                .write_storage::<Alignment>()
+                .insert(attacker, own)
+                .unwrap();
+            assert_eq!(run_guard(), None);
+            state
+                .ecs()
+                .write_storage::<Alignment>()
+                .insert(attacker, Alignment::Wild)
+                .unwrap();
+            assert_eq!(run_guard(), Some(attacker));
+            state
+                .ecs()
+                .write_storage::<comp::Agent>()
+                .get_mut(guard)
+                .unwrap()
+                .range_order = Some(PetOrder::Recall);
+            assert_eq!(run_guard(), None);
+            state.delete_entity_recorded(keeper).unwrap();
             state
                 .ecs()
                 .write_storage::<Health>()

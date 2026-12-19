@@ -1432,6 +1432,8 @@ pub struct CharacterActivity {
     /// If true, the owner has set this pet to stay at a fixed location and
     /// to not engage in combat
     pub is_pet_staying: bool,
+    /// Present on a bonded range animal while its keeper is online.
+    pub range_order: Option<super::controller::PetOrder>,
 }
 
 impl Component for CharacterActivity {

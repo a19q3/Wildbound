@@ -1780,10 +1780,10 @@ impl Client {
 
     pub fn unmount(&mut self) { self.send_msg(ClientGeneral::ControlEvent(ControlEvent::Unmount)); }
 
-    pub fn set_pet_stay(&mut self, entity: EcsEntity, stay: bool) {
+    pub fn set_pet_order(&mut self, entity: EcsEntity, order: comp::controller::PetOrder) {
         if let Some(uid) = self.state.read_component_copied(entity) {
-            self.send_msg(ClientGeneral::ControlEvent(ControlEvent::SetPetStay(
-                uid, stay,
+            self.send_msg(ClientGeneral::ControlEvent(ControlEvent::SetPetOrder(
+                uid, order,
             )));
         }
     }

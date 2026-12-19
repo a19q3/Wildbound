@@ -26,7 +26,7 @@ Keep the current 67.11 km² open. Spend the next rounds on places worth visiting
 
 1. **Read a hunt.** [Moltbag 055](Orun.md#a-false-trail) now lives in the feeding ranges of Orun, Pelagos and Mordane. Protocol 95 carries private field notes. The same animal can evade a fox, accept a quiet approach or a rescuer, and cover other prey. Its cast, recovery and bond live in the committed herd. These range bonds stay local.
 2. **Explore a habitat.** Follow tracks from the open shore to a distinct shelter on each island. Let sight lines, cover and active prey determine which encounter is possible. Give players a reason to leave the landing even when no order is active.
-3. **Fight or evade.** Give predators a readable preparation, a dodge opportunity and a recovery window using the native attack controller. Let companion intervention and nonlethal escape resolve the same encounter.
+3. **Fight or evade.** [Follow, Hold, Guard and Recall](Orun.md#companion-orders) now use the native control event, current owner UID and agent attack controller in protocol 96. Keep orders scoped to the live encounter. Give predators a readable preparation, a dodge opportunity and a recovery window using the native attack controller. Let companion intervention and nonlethal escape resolve the same encounter.
 4. **Build a field career.** Let residents request sightings, rescues and escorts based on the current population. Settle rewards from confirmed events and track earned field skills separately from local journal entries.
 
 ### Deferred river and public works

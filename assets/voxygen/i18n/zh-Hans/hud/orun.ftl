@@ -1125,6 +1125,12 @@ orun-screen-dusted = 已沾上紫花粉！到{ $to }留泽穗
 orun-screen-other = 风屏上有了一枚花印。去另一端留不同的种子。
 orun-field-sign-windbreak = 只有一排湿田时，我能转动花圃间的风屏，改变褶翅的飞行路线。
 
+orun-order-intercept = 正在拦截
+orun-order-whistle = 按住下令
+orun-order-follow = 跟随
+orun-order-hold = 驻守
+orun-order-guard = 护卫
+orun-order-recall = 召回
 orun-roam-rabbit = 穴兔
 orun-roam-sheep = 绵羊
 orun-roam-fox = 狐狸

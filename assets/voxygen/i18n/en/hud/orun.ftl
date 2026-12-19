@@ -1125,6 +1125,12 @@ orun-screen-dusted = Violet dust! Expect Marsh seed at { $to }.
 orun-screen-other = One print on the screen. Save a different seed at the other bed.
 orun-field-sign-windbreak = With one wet row, I can steer Pleatwing by turning the slats between the flower beds.
 
+orun-order-intercept = Intercepting
+orun-order-whistle = Hold to order
+orun-order-follow = Follow
+orun-order-hold = Hold
+orun-order-guard = Guard
+orun-order-recall = Recall
 orun-roam-rabbit = Rabbit
 orun-roam-sheep = Sheep
 orun-roam-fox = Fox

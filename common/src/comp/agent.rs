@@ -566,6 +566,9 @@ pub struct Agent {
     pub flee_from_pos: Option<Pos>,
     pub awareness: Awareness,
     pub stay_pos: Option<Pos>,
+    pub range_order: Option<super::controller::PetOrder>,
+    /// Only the range projection may nominate a predator for interception.
+    pub range_threat: Option<EcsEntity>,
     /// Inputs sent up to rtsim
     pub rtsim_outbox: Option<VecDeque<NpcInput>>,
 }
@@ -680,6 +683,8 @@ impl Agent {
             mark: None,
             flee_from_pos: None,
             stay_pos: None,
+            range_order: None,
+            range_threat: None,
             awareness: Awareness::new(0.0),
             rtsim_outbox: None,
         }

@@ -19,7 +19,7 @@ use vek::*;
 event_emitters! {
     struct Events[EventEmitters] {
         mount: event::MountEvent,
-        set_pet_stay: event::SetPetStayEvent,
+        set_pet_order: event::SetPetOrderEvent,
         lantern: event::SetLanternEvent,
         npc_interact: event::NpcInteractEvent,
         dialogue: event::DialogueEvent,
@@ -92,9 +92,9 @@ impl<'a> System<'a> for Sys {
                                 emitters.emit(event::MountEvent::MountVolume(entity, volume));
                             }
                         },
-                        ControlEvent::SetPetStay(pet_uid, stay) => {
+                        ControlEvent::SetPetOrder(pet_uid, order) => {
                             if let Some(pet_entity) = read_data.id_maps.uid_entity(pet_uid) {
-                                emitters.emit(event::SetPetStayEvent(entity, pet_entity, stay));
+                                emitters.emit(event::SetPetOrderEvent(entity, pet_entity, order));
                             }
                         },
                         ControlEvent::RemoveBuff(buff_id) => {

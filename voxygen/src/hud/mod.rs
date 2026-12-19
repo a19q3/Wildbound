@@ -10,6 +10,7 @@ mod diary;
 mod esc_menu;
 mod group;
 mod hotbar;
+mod orders;
 mod loot_scroller;
 mod map;
 mod minimap;
@@ -235,6 +236,9 @@ widget_ids! {
     struct Ids {
         orchard_paper,
         field_pin,
+        order_paper,
+        order_line,
+        order_options,
         field_distance,
         branch_reading,
         branch_handle,
@@ -1334,6 +1338,7 @@ pub struct Hud {
     imgs: Imgs,
     port_looks: Option<[conrod_core::image::Id; 4]>,
     answer: diary::field::nell::Answer,
+    orders: orders::Whistle,
     field_looks: [Option<conrod_core::image::Id>; client::orun::field::PAGES.len()],
     item_imgs: ItemImgs,
     item_i18n: ItemI18n,
@@ -1458,6 +1463,7 @@ impl Hud {
             imgs,
             port_looks,
             answer: Default::default(),
+            orders: Default::default(),
             field_looks: Default::default(),
             world_map,
             rot_imgs,
@@ -1677,6 +1683,11 @@ impl Hud {
                     .mid_top_with_margin_on(ui_widgets.window, 2.0)
                     .set(self.ids.version, ui_widgets);
 
+                if !self.answer.active() && !self.show.diary && !self.show.esc_menu
+                    && !self.show.bag && !self.show.map && self.chalk.is_none()
+                {
+                    self.orders.draw(ui_widgets, &self.ids, &self.fonts, i18n, client, global_state);
+                }
                 if self.answer.active() {
                     if !self.show.map && !self.show.bag && !self.show.diary && !self.show.esc_menu {
                         if self.answer.advance(dt.as_secs_f32()) {

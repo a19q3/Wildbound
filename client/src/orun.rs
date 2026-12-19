@@ -1201,9 +1201,9 @@ mod tests {
         let profile = orun_profile("pool".into());
         let mut old = Profile::new("pool".into());
         // Pin the current protocol and reject an old build even with the right package.
-        let original = "21c96bd376fc9eb1ed0b02b75defaf774602fc4c65098810f04a03cb805a920f";
+        let original = "c48e43e126e32cd7f2af4486ab1d5fd49efd279acfe16b104f35bd6e00d7ff13";
         assert_eq!(profile.package.map(|b| format!("{b:02x}")).concat(), original);
-        old.protocol = 94;
+        old.protocol = 95;
         assert_eq!(old.package, profile.package);
         assert_ne!(old.protocol, profile.protocol);
         assert!(check_profile(Some(&old), "pool", None).is_err());

@@ -480,6 +480,8 @@ pub struct ReadData<'a> {
     pub poises: ReadStorage<'a, Poise>,
     pub stances: ReadStorage<'a, Stance>,
     pub presences: ReadStorage<'a, Presence>,
+    pub players: ReadStorage<'a, common::comp::Player>,
+    pub entered_auras: ReadStorage<'a, common::comp::aura::EnteredAuras>,
     pub ability_map: ReadExpect<'a, AbilityMap>,
 }
 

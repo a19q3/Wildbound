@@ -429,7 +429,7 @@ pub enum MountEvent {
     Unmount(EcsEntity),
 }
 
-pub struct SetPetStayEvent(pub EcsEntity, pub EcsEntity, pub bool);
+pub struct SetPetOrderEvent(pub EcsEntity, pub EcsEntity, pub crate::comp::controller::PetOrder);
 
 pub struct PossessEvent(pub Uid, pub Uid);
 

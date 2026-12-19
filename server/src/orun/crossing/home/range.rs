@@ -111,10 +111,14 @@ fn encounter(rescue: bool) -> Result<()> {
             t.load(berth + Vec2::new(dx, dy));
         }
     }
-    for (seat, e) in [t.a.entity, t.b.entity].into_iter().enumerate() {
+    // The first observer surveys the habitat. Keep the initial fork
+    // independent of the randomly allocated account sort order.
+    let mut observers = [(h.admin, t.a.entity), (h.guest, t.b.entity)];
+    observers.sort_by_key(|(id, _)| *id);
+    for (seat, (_, e)) in observers.into_iter().enumerate() {
         let ecs = t.state.ecs();
         ecs.write_storage::<Pos>()
-            .insert(e, Pos(Port::Orun.landing(seat)))?;
+            .insert(e, Pos(Port::Orun.landing(1 - seat)))?;
         ecs.write_storage::<Vel>().insert(e, Vel(Vec3::zero()))?;
         ecs.write_storage::<Health>().insert(
             e,
@@ -138,6 +142,17 @@ fn encounter(rescue: bool) -> Result<()> {
         run(t, Duration::ZERO);
         Ok(())
     };
+    for e in [t.a.entity, t.b.entity] {
+        let uid = t
+            .state
+            .ecs()
+            .write_resource::<common::uid::IdMaps>()
+            .allocate(e);
+        t.state
+            .ecs()
+            .write_storage::<common::uid::Uid>()
+            .insert(e, uid)?;
+    }
     advance(&mut t, 12)?;
     let actors = |t: &Trial| {
         let ecs = t.state.ecs();
@@ -180,9 +195,8 @@ fn encounter(rescue: bool) -> Result<()> {
         let guest = t.b.entity;
         let uid = t
             .state
-            .ecs()
-            .write_resource::<common::uid::IdMaps>()
-            .allocate(guest);
+            .read_component_copied::<common::uid::Uid>(guest)
+            .unwrap();
         t.state
             .ecs()
             .write_storage::<Pos>()
@@ -207,7 +221,7 @@ fn encounter(rescue: bool) -> Result<()> {
             .insert(guest, Pos(at + Vec3::unit_x() * 6.))?;
         beat += 1;
         advance(&mut t, beat)?;
-        assert_eq!(target(&t), None);
+        assert_eq!(target(&t), None, "fork at {at:?}");
         let husk = (
             &t.state.ecs().entities(),
             &t.state.ecs().read_storage::<Body>(),
@@ -294,6 +308,73 @@ fn encounter(rescue: bool) -> Result<()> {
             assert_eq!(note.sign, RangeSign::Shed);
         }
     }
+    use crate::events::ServerEvent;
+    use common::{
+        comp::{Alignment, CharacterActivity, controller::PetOrder},
+        event::SetPetOrderEvent,
+    };
+    let keeper = t.b.entity;
+    assert_eq!(
+        t.state.read_component_copied::<Alignment>(moltbag),
+        Some(Alignment::Owned(
+            t.state.read_component_copied(keeper).unwrap()
+        ))
+    );
+    let order = |t: &Trial, from, command| {
+        let ev = SetPetOrderEvent(from, moltbag, command);
+        SetPetOrderEvent::handle(std::iter::once(ev), specs::SystemData::fetch(t.state.ecs()));
+        t.state
+            .ecs()
+            .read_storage::<CharacterActivity>()
+            .get(moltbag)
+            .unwrap()
+            .range_order
+            .unwrap()
+    };
+    assert_eq!(order(&t, t.a.entity, PetOrder::Hold), PetOrder::Follow);
+    assert_eq!(order(&t, keeper, PetOrder::Hold), PetOrder::Hold);
+    t.state
+        .ecs()
+        .write_storage::<Pos>()
+        .insert(keeper, Pos(at + Vec3::unit_y() * 8.))?;
+    advance(&mut t, beat + 1)?;
+    assert_eq!(
+        t.state
+            .ecs()
+            .read_storage::<Agent>()
+            .get(moltbag)
+            .unwrap()
+            .stay_pos
+            .unwrap()
+            .0,
+        at
+    );
+    assert_eq!(order(&t, keeper, PetOrder::Guard), PetOrder::Guard);
+    t.state
+        .ecs()
+        .write_storage::<Pos>()
+        .insert(keeper, Pos(at + Vec3::unit_y() * 50.))?;
+    assert_eq!(order(&t, keeper, PetOrder::Recall), PetOrder::Guard);
+    t.state
+        .ecs()
+        .write_storage::<Pos>()
+        .insert(keeper, Pos(at + Vec3::unit_y() * 7.))?;
+    assert_eq!(order(&t, keeper, PetOrder::Recall), PetOrder::Recall);
+    advance(&mut t, beat + 2)?;
+    t.state
+        .ecs()
+        .write_storage::<Pos>()
+        .insert(keeper, Pos(at))?;
+    advance(&mut t, beat + 3)?;
+    assert_eq!(
+        t.state
+            .ecs()
+            .read_storage::<CharacterActivity>()
+            .get(moltbag)
+            .unwrap()
+            .range_order,
+        Some(PetOrder::Follow)
+    );
     t.stop();
     Ok(())
 }
