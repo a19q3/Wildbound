@@ -37,3 +37,5 @@ orun-nell-cast-bell = 找到老救援铃。一捧填土就能拓出它的形状�
 orun-nell-boots = 听听靴边。中间那排有空响。
 orun-nell-shoulders = 小心肩膀。试试下方凿口上面的石头。
 orun-nell-passage = “够我穿着靴子过。抱着两颗蛋，也刚刚够。”——奈尔
+orun-sound-clay = [{ $key }] 用救护黏土铸造听诊锤头
+orun-sound-rescue = 参与泉切口救护可获黏土 · [{ $hear }] 试敲

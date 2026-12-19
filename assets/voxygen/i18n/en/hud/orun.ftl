@@ -1880,3 +1880,16 @@ orun-watch-dredge = Desilting
 orun-watch-siphon = Siphon
 orun-watch-natural = The rinse cleared the seam without extra help.
 orun-watch-learned = New lesson
+
+orun-watch-reed = { $date }   ·   #{ $number }   { $work }   ·   Keeper { $keeper }   +{ $xp } XP
+orun-watch-reed-live = The key answers at Spring Cut
+orun-watch-reed-away = The key waits on Orun
+orun-watch-reed-quiet = Pressed reed. The key is quiet.
+orun-watch-reed-clay = Clay for rack or leak
+orun-bank-patch = [{ $key }] Use rescue clay on the leak, then divert the spring
+orun-watch-reed-spent = Clay used
+orun-key-surge = The side vent will surge next beat. Step clear.
+orun-key-return = The vent will ease next beat. Watch the lip.
+orun-key-ready = Next beat, strike the seam without shocking it.
+orun-key-third = Third beat next. Listen for the wash.
+orun-key-rest = The key hums with the spring.

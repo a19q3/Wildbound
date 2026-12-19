@@ -1307,11 +1307,20 @@ fn photograph_wash() {
     let names = ["face", "cut", "dry", "crust", "brush", "vent", "ease", "rest", "load", "patch"];
     assert_eq!(frames.len(), names.len());
     let focus = gallery::cell(common::orun::sill::SILL).unwrap().as_::<f32>();
-    let views = frames.iter().zip(names).map(|((s, pulse), name)| {
+    let mut views = frames.iter().zip(names).map(|((s, pulse), name)| {
         let eye = Vec3::new(0.86, -0.91, 1.19);
         let look = Vec3::new(0.34, 0.82, 0.22);
         (name, s.gallery, s.diverted, eye, look, Some(*pulse))
     }).collect::<Vec<_>>();
+    let clay: Vec<(common::orun::Snapshot, Pulse)> =
+        ron::from_str(&fs::read_to_string(dir.join("clay.ron")).unwrap()).unwrap();
+    let stages = ["clay-four", "clay-three", "clay-two", "clay-one", "clay-dry", "clay-set"];
+    assert_eq!(clay.len(), stages.len());
+    let lip = common::orun::sill::brush_target() - focus;
+    for ((s, pulse), name) in clay.into_iter().zip(stages) {
+        views.push((name, s.gallery, s.diverted, lip + Vec3::new(0.38, -1.23, 1.08),
+            lip + Vec3::new(0., 0., 0.07), Some(pulse)));
+    }
     capture(dir, gallery::key(), focus, &views);
 }
 

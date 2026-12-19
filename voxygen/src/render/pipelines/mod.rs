@@ -146,7 +146,8 @@ impl Globals {
             let surface = match s.bank.seal {
                 Seal::Bare if s.bank.ridge => -1.,
                 Seal::Bare => 0.,
-                Seal::Wet(_) => 1.,
+                // Four visible fingertips. A rinse takes one until diversion.
+                Seal::Wet(left) => 0.5 + f32::from(left) * 0.125,
                 Seal::Drying => 2.,
                 Seal::Set => 3.,
             };

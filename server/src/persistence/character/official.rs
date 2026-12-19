@@ -1,7 +1,9 @@
 //! One durable character writer per official world. Reuse the native
 //! conversion routines and keep item identities in the same transaction
 //! domain as work orders. Official worlds start with a fresh register.
+pub(crate) mod recognition;
 use super::*;
+use std::sync::{Arc, Mutex};
 use crate::persistence::character_updater::{CharacterUpdateData, DatabaseActionKind};
 use common::{
     character::register::{Application, Stamp},
@@ -23,7 +25,8 @@ pub(crate) struct Scope {
 
 pub(crate) struct Store {
     scope: Scope,
-    db: Client,
+    writer: Arc<Mutex<Client>>,
+    reader: Option<Client>,
 }
 
 impl Scope {
@@ -71,14 +74,17 @@ impl Scope {
                     &[&self.campaign],
                 )?;
                 tx.commit()?;
+                let writer = Arc::new(Mutex::new(writer));
                 Ok((
                     Store {
                         scope: self.clone(),
-                        db: writer,
+                        writer: writer.clone(),
+                        reader: None,
                     },
                     Store {
                         scope: self,
-                        db: reader,
+                        writer,
+                        reader: Some(reader),
                     },
                 ))
             })
@@ -244,7 +250,7 @@ fn items(c: CharacterContainers, inventory: &Inventory, next: &mut i64) -> Vec<I
 }
 
 fn save(tx: &mut Tx<'_>, scope: &Scope, next: &mut i64, update: CharacterUpdateData) -> Result<()> {
-    let (id, skills, bag, pets, waypoint, abilities, marker) = update;
+    let (id, mut skills, bag, pets, waypoint, abilities, marker) = update;
     let row = tx.query_one(
         "SELECT header::text FROM wb_keeper
         WHERE campaign=$1 AND character_id=$2 FOR UPDATE",
@@ -274,6 +280,7 @@ fn save(tx: &mut Tx<'_>, scope: &Scope, next: &mut i64, update: CharacterUpdateD
             body_data,
         });
     }
+    recognition::merge(tx, &scope.campaign, id.0, &mut skills)?;
     h.skills = convert_skill_groups_to_database(id, skills.skill_groups());
     h.character.waypoint = convert_waypoint_to_database_json(waypoint, marker);
     h.abilities = convert_active_abilities_to_database(id, &abilities);
@@ -305,10 +312,19 @@ impl Store {
         write: bool,
         f: impl FnOnce(&mut Tx<'_>, &Scope, &mut i64) -> Result<T>,
     ) -> Result<T> {
-        if self.db.is_closed() {
-            self.db = self.scope.connect()?;
+        // The loader can request reconciliation before admitting a keeper.
+        // Its read connection never writes. Both handles share one writer.
+        let mut writer;
+        let db = if !write && let Some(reader) = self.reader.as_mut() {
+            reader
+        } else {
+            writer = self.writer.lock().map_err(|_| Invalid)?;
+            &mut *writer
+        };
+        if db.is_closed() {
+            *db = self.scope.connect()?;
         }
-        let mut tx = self.db.transaction()?;
+        let mut tx = db.transaction()?;
         if !write {
             tx.batch_execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")?;
         }
@@ -343,8 +359,15 @@ impl Store {
     }
 
     pub(crate) fn load(&mut self, player: &str, id: CharacterId) -> CharacterDataResult {
+        self.reconcile(player, id)?;
         self.transaction(false, |tx, s, _| {
-            read(tx, &s.campaign, player, id.0)?.restore()
+            let mut data = read(tx, &s.campaign, player, id.0)?.restore()?;
+            data.0.skill_set.rescue_through = tx.query_one(
+                "SELECT COALESCE(max(incident),0) FROM orun_rescue_grant
+                 WHERE campaign=$1 AND keeper=$2 AND xp_at IS NOT NULL",
+                &[&s.campaign, &id.0],
+            )?.get(0);
+            Ok(data)
         })
     }
 

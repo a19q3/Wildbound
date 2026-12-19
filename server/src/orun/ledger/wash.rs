@@ -75,7 +75,7 @@ pub(super) fn record(
         &[&id, &number, &serde_json::to_string(&report)?, &serde_json::to_string(&book.lessons)?,
           &w.support, &w.dredge, &w.siphon],
     )?;
-    Ok(())
+    super::care::settle(tx, id, report)
 }
 
 pub(super) fn verify(tx: &mut postgres::Transaction<'_>, id: &str, c: Seam) -> Result<()> {
@@ -94,6 +94,7 @@ pub(super) fn verify(tx: &mut postgres::Transaction<'_>, id: &str, c: Seam) -> R
 
 pub(super) fn view(c: Seam) -> Joint {
     Joint {
+        next_vent: c.next_vent(),
         restoration: c.restoration,
         bank: c.bank,
         step: c.step,

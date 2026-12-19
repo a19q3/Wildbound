@@ -41,7 +41,7 @@ This uses ordinary inventory ingredients, consumables and equipment. Unequip a t
 
 The server rechecks identity, coast, range, line of sight, item kind, components, quantity and wear. Leaving, disconnecting, changing an offered stack or running out of space ends the attempt without exchanging goods. Nothing sits in escrow. The server stages both bags and queues both character snapshots in one PostgreSQL transaction on official worlds or one SQLite transaction on local worlds before publishing the live swap. Only a successful database commit releases the completion notice. A crash before commit can roll the pair back. Pending invitations and offers end on restart.
 
-Room protocol 79 requires matching builds, a fresh database and a new campaign. Use a separate local data directory. No previous save or pending command is imported. Run `./wildbound/play barter` with a disposable `ORUN_TEST_DATABASE` for the post-admission TCP and save tests.
+Room protocol 80 requires matching builds, a fresh database and a new campaign. Use a separate local data directory. No previous save or pending command is imported. Run `./wildbound/play barter` with a disposable `ORUN_TEST_DATABASE` for the post-admission TCP and save tests.
 
 ## Nell's repairs
 
@@ -926,6 +926,23 @@ Open **P → Water watch**. The first dangerous pulse at an exposed, dry or over
 4. Keep the rinse steady. A moving wheel alone does not prove recovery. The joint must relax and pass three units over a full pulse with no deposit and at most two points of irritation.
 
 A relapse before that pulse continues the same rescue. The record lists the measures that helped. Orun learns each method once at this joint. The first lesson unlocks an early warning at D and in Water watch on the next dry or overloaded exposure. A teal trace confirms recovery. An amber ripple and an extra hollow call warn of a new hazard. The alarm leaves the valve and siphon in your hands.
+
+### Keep a pressed reed
+
+On an official world, help another resident at Spring Cut. Restore a load path, clear a choke that would have cost a unit of flow, or prime a siphon that actually sends water back. Prevention counts. You can leave before the rinse finishes. Check **P → Water watch** for the stamp, work, keeper number and UTC date. The public report can credit several methods. Your account earns one package for the earliest effective edit in this rescue. Causing the damage disqualifies the account for this one, even after switching characters.
+
+The keeper who helped gets **25 General XP** and one portion of clay. Choose where to use it.
+
+- Aim at the upper timber on the west rack and interact to cast a listening head if the socket is bare. A resident uses their own clay. The trained clutch can teach a free tracing instead.
+- If the siphon is running and the bare lip still spills, crouch at the lip and interact to press the clay. A loose ridge of ordinary silt takes precedence. Count the four fingertips of the wet print. Each rinse removes one. Divert the spring before the last disappears, let the patch dry for two cycles, then restore flow. You can do this after someone has already fitted the head.
+
+For seven real days from recovery the key answers within 14 m of the seam on Orun. Watch the gold key and caption on the second beat. With the timing lesson or a trained clutch you can expose the seam on the third beat without the initial shock. A separate warning on beat three anticipates a change in side flow at the next pulse. New work can still change the forecast. The public warnings continue for everyone.
+
+Logging out, travelling, renaming the keeper or helping again during the week never resets the clock. After expiry the reed stays on the page, the key falls silent, and any unused clay and earned XP remain. A new rescue can start a fresh week. No wallet action is involved.
+
+Run `./wildbound/play wash` with a disposable database and a Vulkan display. The final slider in `target/orun-evidence/orun/wash/index.html` follows six views of a second leak. The two keepers divert with one impression left. The first ten views on the same page follow a separate four-client run.
+
+The [two-resident tests](../server/src/orun/crossing/home/mill/river.rs) use disposable PostgreSQL and native game messages after admission. With `ORUN_TEST_DATABASE` set to a disposable local test database, run `cargo test --locked -p wildbound-server --lib -- --ignored orun::crossing::home::mill::river::`. The repeat-rescue test ages the response row to simulate time away.
 
 ### Follow the farm bank
 

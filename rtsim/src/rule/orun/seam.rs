@@ -188,6 +188,10 @@ impl Seam {
             if !self.bank.ridge {
                 return None;
             }
+        } else if task == Task::Patch {
+            if !self.exposed || !self.bank.needs_patch(flow) {
+                return None;
+            }
         } else if !self.exposed
             || self.bank.task(self.rinsed, self.mineral, flow, jug) != Some(task)
         {
@@ -213,7 +217,7 @@ impl Seam {
                 self.mineral -= 2;
                 self.bank.ridge = true;
             },
-            Task::Press | Task::Haul => {
+            Task::Press | Task::Haul | Task::Patch => {
                 self.bank.ridge = false;
                 self.bank.seal = Seal::Wet(4);
             },
@@ -312,6 +316,14 @@ impl Seam {
         }
     }
 
+    /// One occupied pulse, on a copy. This keeps the forecast sensitive to
+    /// the same siphon priming, seal wear and flex dwell as the real vent.
+    pub fn next_vent(mut self) -> u8 {
+        self.run(1, true);
+        let raw = sill::Wash::split(self.rinsed, self.mineral, self.flex, self.trial.load(self.load));
+        self.trial.wash(self.bank.wash(raw)).vent
+    }
+
     pub fn advance(&mut self, cycle: i64) {
         if cycle > self.cycle {
             self.run((cycle - self.cycle) as u64, true);
@@ -323,6 +335,22 @@ impl Seam {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn forecasting_never_primes_the_siphon_or_advances_the_joint() {
+        let mut seam = Seam::new(0, 0, true, true, 6);
+        seam.bank.siphon = Siphon::Filling;
+        let untouched = seam;
+        assert_eq!(seam.next_vent(), 0);
+        assert_eq!(seam, untouched);
+        for cycle in 1..=20 {
+            let forecast = seam.next_vent();
+            seam.advance(cycle);
+            let flow = sill::Wash::split(seam.rinsed, seam.mineral, seam.flex, seam.load);
+            assert_eq!(forecast, seam.bank.wash(flow).vent);
+        }
+        assert!(seam.flex && seam.next_vent() > 0);
+    }
 
     #[test]
     fn the_ore_heel_and_the_groove_share_one_socket() {

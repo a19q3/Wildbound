@@ -150,7 +150,11 @@ fn spring_cut_stops_a_paid_wheel_and_one_farm_log_pays_one_dredger() -> Result<(
     advance(&mut t, people, 51)?;
     let book = t.room.0.as_ref().unwrap().pump.joint.restoration;
     assert_eq!(book.last.unwrap().start, injury);
-    assert_eq!(book.lessons.count(), 0, "paid clearing silted over before the rinse");
+    assert_eq!(
+        book.lessons.count(),
+        0,
+        "paid clearing silted over before the rinse"
+    );
     assert_eq!(book.open, None);
     let finish = quote(&mut t, true, mid);
     assert_eq!(finish.rack, Rack::Ready);
@@ -272,6 +276,26 @@ fn a_farm_bank_loses_the_rinse_and_regrows_after_the_sluice_returns() -> Result<
 fn clearing_that_carries_water_leaves_one_public_record_across_restarts() -> Result<()> {
     let (mut f, mut wire, mut t) = setup_towns(3)?;
     let crew = [f.resident, f.guest];
+    let (_store, driver, [alice, bob]) = super::super::barter::provision(&mut t)?;
+    let alice = common::character::CharacterId(alice);
+    let bob = common::character::CharacterId(bob);
+    let player = f.resident.to_string();
+    let earned = |s: &common::comp::SkillSet| {
+        s.skill_groups()
+            .find(|g| g.skill_group_kind == common::comp::skillset::SkillGroupKind::General)
+            .unwrap()
+            .earned_exp
+    };
+    let initial = earned(
+        &t.room
+            .keeper_scope()
+            .unwrap()
+            .open()?
+            .1
+            .load(&player, alice)?
+            .0
+            .skill_set,
+    );
     divert(&mut t);
     advance(&mut t, crew, 18)?;
     let joint = t.room.0.as_ref().unwrap().pump.joint;
@@ -285,9 +309,24 @@ fn clearing_that_carries_water_leaves_one_public_record_across_restarts() -> Res
     t.submit(true, clear, Outcome::SillCleared);
     let work = t.snapshot().revision;
     t.stand(false, district::water::native(orun::SITES[3].1));
-    t.submit(false, Intent::SetSluice { diverted: false }, Outcome::Closed);
+    t.submit(
+        false,
+        Intent::SetSluice { diverted: false },
+        Outcome::Closed,
+    );
     advance(&mut t, crew, 3)?;
-    assert!(t.room.0.as_ref().unwrap().pump.joint.restoration.last.is_none());
+    assert!(
+        t.room
+            .0
+            .as_ref()
+            .unwrap()
+            .pump
+            .joint
+            .restoration
+            .last
+            .is_none()
+    );
+    drop(driver);
     t.stop();
     let mut t = open_workshop(&mut f, &mut wire)?;
     advance(&mut t, crew, 57)?;
@@ -298,15 +337,379 @@ fn clearing_that_carries_water_leaves_one_public_record_across_restarts() -> Res
     assert_eq!(report.new_marks, 1);
     assert_eq!(book.lessons, report.work);
     assert!(book.open.is_none());
+    let row = f.db.query_one(
+        "SELECT keeper,xp_at IS NULL,activated FROM orun_rescue_grant WHERE campaign=$1",
+        &[&f.profile.campaign],
+    )?;
+    assert_eq!(row.get::<_, i64>(0), alice.0);
+    assert!(row.get::<_, bool>(1) && row.get::<_, bool>(2));
     t.stop();
     let mut t = open_workshop(&mut f, &mut wire)?;
     advance(&mut t, crew, 6)?;
     assert_eq!(t.room.0.as_ref().unwrap().pump.joint.restoration, book);
+    let (_, mut reader) = t.room.keeper_scope().unwrap().open()?;
+    let (saved, _) = reader.load(&player, alice)?;
+    assert_eq!(earned(&saved.skill_set), initial + 25);
+    assert_eq!(saved.skill_set.rescue_through, 1);
+    assert_eq!(
+        earned(&reader.load(&player, alice)?.0.skill_set),
+        initial + 25
+    );
+    let page = reader.recognition(&player, alice, 1)?.unwrap().page;
+    assert_eq!(page.service, common_net::msg::orun::pump::Service::Dredge);
+    assert!(page.clay && (604_000_000..=604_800_000).contains(&page.remaining_ms));
+    assert!(reader.recognition(&f.guest.to_string(), bob, 0)?.is_none());
     t.stop();
-    let row = f.db.query_one("SELECT h.incident,e.actor FROM orun_spring_restoration h
+    let row = f.db.query_one(
+        "SELECT h.incident,e.actor FROM orun_spring_restoration h
         JOIN orun_edits e ON e.campaign=h.campaign AND e.revision=h.dredge
-        WHERE h.campaign=$1", &[&f.profile.campaign])?;
+        WHERE h.campaign=$1",
+        &[&f.profile.campaign],
+    )?;
     assert_eq!(row.get::<_, i64>(0), 1);
     assert_eq!(row.get::<_, String>(1), f.resident.to_string());
+    Ok(())
+}
+
+fn clean_again(t: &mut Trial, crew: [Uuid; 2], helper: bool) -> Result<()> {
+    if t.snapshot().gallery == 0 {
+        divert(t);
+    } else {
+        t.stand(false, district::water::native(orun::SITES[3].1));
+        t.submit(false, Intent::SetSluice { diverted: true }, Outcome::Opened);
+    }
+    advance(t, crew, 30)?;
+    let j = t.room.0.as_ref().unwrap().pump.joint;
+    assert!(j.restoration.open.is_some());
+    work_face(t, helper, 344);
+    t.submit(
+        helper,
+        Intent::ClearSill {
+            epoch: t.snapshot().epoch,
+            event: j.events,
+            mineral: j.mineral,
+        },
+        Outcome::SillCleared,
+    );
+    t.stand(false, district::water::native(orun::SITES[3].1));
+    t.submit(
+        false,
+        Intent::SetSluice { diverted: false },
+        Outcome::Closed,
+    );
+    advance(t, crew, 60)?;
+    assert!(
+        t.room
+            .0
+            .as_ref()
+            .unwrap()
+            .pump
+            .joint
+            .restoration
+            .open
+            .is_none()
+    );
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires disposable ORUN_TEST_DATABASE and native TCP"]
+fn a_private_reed_survives_an_older_save_and_only_its_keeper_can_spend_the_clay() -> Result<()> {
+    use crate::persistence::character_loader::CharacterUpdaterMessage;
+    use common::{
+        character::{CharacterId, register::Application},
+        comp::{self, skillset::SkillGroupKind},
+    };
+    let (f, _wire, mut t) = setup_towns(3)?;
+    let crew = [f.resident, f.guest];
+    let (_store, mut d, [alice, _]) = super::super::barter::provision(&mut t)?;
+    let alice = CharacterId(alice);
+    let account = f.resident.to_string();
+    let (mut writer, mut reader) = t.room.keeper_scope().unwrap().open()?;
+    let (old, _) = reader.load(&account, alice)?;
+    let xp = |s: &comp::SkillSet| {
+        s.skill_groups()
+            .find(|g| g.skill_group_kind == SkillGroupKind::General)
+            .unwrap()
+            .earned_exp
+    };
+    let before = xp(&old.skill_set);
+    clean_again(&mut t, crew, true)?;
+    let page = wait_for("personal thanks", || {
+        t.room.handle_reeds(t.state.ecs(), &mut d.updater);
+        while let Some(msg) = t.a.game.try_recv::<ServerGeneral>().unwrap() {
+            if let ServerGeneral::OrunReed(p) = msg {
+                return Some(p);
+            }
+        }
+        None
+    });
+    assert_eq!(
+        (page.keeper, page.incident, page.xp, page.clay),
+        (alice.0, 1, 25, true)
+    );
+    while let Some(msg) = t.b.game.try_recv::<ServerGeneral>().unwrap() {
+        assert!(!matches!(msg, ServerGeneral::OrunReed(_)));
+    }
+    {
+        let sets = t.state.ecs().read_storage::<comp::SkillSet>();
+        let live = sets.get(t.a.entity).unwrap();
+        assert_eq!((live.rescue_through, xp(live)), (1, before + 25));
+    }
+    d.updater.batch_update(std::iter::once((
+        alice,
+        old.skill_set,
+        old.inventory,
+        old.pets,
+        old.waypoint,
+        old.active_abilities,
+        old.map_marker,
+    )));
+    assert!(matches!(
+        wait_for("older save", || d.updater.messages().next()),
+        CharacterUpdaterMessage::DatabaseBatchCompletion {
+            committed: true,
+            ..
+        }
+    ));
+    assert_eq!(xp(&reader.load(&account, alice)?.0.skill_set), before + 25);
+    let other = writer
+        .create(&account, Application {
+            request: Uuid::new_v4(),
+            name: "Birch".into(),
+            body: comp::humanoid::Body::random_with(
+                &mut rand::rng(),
+                &comp::humanoid::Species::Human,
+            ),
+            entry: Default::default(),
+        })?
+        .0;
+    assert!(reader.recognition(&account, other, 0)?.is_none());
+    t.stand(
+        true,
+        orun::world(Vec2::new(340, 248)).with_z(orun::SEA + 42),
+    );
+    let cast = Intent::TendSill {
+        epoch: t.snapshot().epoch,
+        event: t.room.0.as_ref().unwrap().pump.joint.events,
+        task: orun::sill::Task::CastHead,
+    };
+    let swap = |t: &Trial, k| {
+        t.state
+            .ecs()
+            .write_storage::<Presence>()
+            .get_mut(t.a.entity)
+            .unwrap()
+            .kind = PresenceKind::Character(k)
+    };
+    let stock = t.snapshot().fill;
+    assert!(stock > 0);
+    swap(&t, other);
+    t.submit(true, cast, Outcome::NeedFill);
+    swap(&t, alice);
+    let cmd = t.submit(true, cast, Outcome::SillTended);
+    t.send(true, cmd);
+    replies(&mut t.room, &t.state, 10, cmd.id);
+    t.sync();
+    t.ack(true, cmd, Outcome::SillTended, true);
+    assert_eq!(t.snapshot().fill, stock);
+    assert!(!reader.recognition(&account, alice, 1)?.unwrap().page.clay);
+    t.stop();
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires disposable ORUN_TEST_DATABASE and native TCP"]
+fn self_repair_never_pays_and_a_second_rescue_does_not_renew_the_week() -> Result<()> {
+    let (mut f, _wire, mut t) = setup_towns(3)?;
+    let crew = [f.resident, f.guest];
+    let (_store, _d, [alice, _]) = super::super::barter::provision(&mut t)?;
+    let alice = common::character::CharacterId(alice);
+    let account = f.resident.to_string();
+    let (_, mut reader) = t.room.keeper_scope().unwrap().open()?;
+    clean_again(&mut t, crew, false)?;
+    let clock = |f: &mut Home| -> Result<(String, String, String)> {
+        let r = f.db.query_one(
+            "SELECT grant_id::text,starts::text,expires::text,
+            extract(epoch FROM expires-starts)::bigint FROM orun_response WHERE campaign=$1",
+            &[&f.profile.campaign],
+        )?;
+        assert_eq!(r.get::<_, i64>(3), 604800);
+        Ok((r.get(0), r.get(1), r.get(2)))
+    };
+    assert!(
+        f.db.query("SELECT 1 FROM orun_rescue_grant WHERE campaign=$1", &[&f
+            .profile
+            .campaign])?
+            .is_empty()
+    );
+    clean_again(&mut t, crew, true)?;
+    let first = clock(&mut f)?;
+    clean_again(&mut t, crew, true)?;
+    assert_eq!(clock(&mut f)?, first);
+    f.db.execute(
+        "UPDATE orun_response SET starts=starts-interval '8 days',
+        expires=expires-interval '8 days' WHERE campaign=$1",
+        &[&f.profile.campaign],
+    )?;
+    let late = reader.recognition(&account, alice, 0)?.unwrap();
+    assert_eq!(late.credit, [(2, 25), (3, 25)]);
+    assert_eq!(
+        (late.page.incident, late.page.clay, late.page.remaining_ms),
+        (3, true, 0)
+    );
+    clean_again(&mut t, crew, true)?;
+    assert_ne!(clock(&mut f)?.0, first.0);
+    let fresh = reader.recognition(&account, alice, 3)?.unwrap();
+    assert_eq!(fresh.credit, [(4, 25)]);
+    assert!(fresh.page.remaining_ms > 604_000_000);
+    t.stop();
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires disposable ORUN_TEST_DATABASE and native TCP"]
+fn an_earlier_prop_beats_a_later_siphon_but_both_survive_in_the_public_report() -> Result<()> {
+    use common_net::msg::orun::pump::Service;
+    for brace in [false, true] {
+        let (f, _wire, mut t) = setup_towns(3)?;
+        let crew = [f.resident, f.guest];
+        let (_store, _d, [alice, _]) = super::super::barter::provision(&mut t)?;
+        let (_, mut reader) = t.room.keeper_scope().unwrap().open()?;
+        divert(&mut t);
+        let edit = |index, dig| Intent::Gallery(gallery::Edit { index, dig });
+        if brace {
+            work_face(&mut t, false, 344);
+            for i in [1, 3] {
+                t.submit(false, edit(i, true), Outcome::Dug);
+            }
+        }
+        advance(&mut t, crew, 30)?;
+        t.stand(false, district::water::native(orun::SITES[3].1));
+        if brace {
+            work_face(&mut t, true, 347);
+            t.submit(true, edit(1, false), Outcome::Backfilled);
+        }
+        t.submit(
+            false,
+            Intent::SetSluice { diverted: false },
+            Outcome::Closed,
+        );
+        work_face(&mut t, true, 344);
+        let event = t.room.0.as_ref().unwrap().pump.joint.events;
+        t.submit(
+            true,
+            Intent::TendSill {
+                epoch: t.snapshot().epoch,
+                event,
+                task: orun::sill::Task::Prime,
+            },
+            Outcome::SillTended,
+        );
+        let prime = t.snapshot().revision;
+        advance(&mut t, crew, 60)?;
+        let report = t
+            .room
+            .0
+            .as_ref()
+            .unwrap()
+            .pump
+            .joint
+            .restoration
+            .last
+            .unwrap();
+        assert_eq!(report.work.siphon, prime);
+        assert_eq!(report.work.support > 0, brace);
+        let receipt = reader
+            .recognition(
+                &f.resident.to_string(),
+                common::character::CharacterId(alice),
+                0,
+            )?
+            .unwrap();
+        assert_eq!(receipt.credit, [(1, 25)]);
+        assert_eq!(
+            receipt.page.service,
+            if brace {
+                Service::Support
+            } else {
+                Service::Siphon
+            }
+        );
+        t.stop();
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires disposable ORUN_TEST_DATABASE and native TCP"]
+fn clay_seals_a_second_leak_after_priming_and_replays_without_shared_spending() -> Result<()> {
+    use common::orun::sill::{Seal, Task};
+    let (f, _wire, mut t) = setup_towns(3)?;
+    let crew = [f.resident, f.guest];
+    let (_store, _d, [alice, _]) = super::super::barter::provision(&mut t)?;
+    let (_, mut reader) = t.room.keeper_scope().unwrap().open()?;
+    let account = f.resident.to_string();
+    let alice = common::character::CharacterId(alice);
+    clean_again(&mut t, crew, true)?;
+    let gate = |t: &mut Trial, diverted| {
+        t.stand(false, district::water::native(orun::SITES[3].1));
+        t.submit(
+            false,
+            Intent::SetSluice { diverted },
+            if diverted {
+                Outcome::Opened
+            } else {
+                Outcome::Closed
+            },
+        );
+    };
+    let joint = |t: &Trial| t.room.0.as_ref().unwrap().pump.joint;
+    let task = |t: &Trial, task| Intent::TendSill {
+        epoch: t.snapshot().epoch,
+        event: joint(t).events,
+        task,
+    };
+    gate(&mut t, true);
+    advance(&mut t, crew, 30)?;
+    gate(&mut t, false);
+    work_face(&mut t, true, 344);
+    t.submit(true, task(&t, Task::Patch), Outcome::Stale);
+    t.submit(true, task(&t, Task::Prime), Outcome::SillTended);
+    advance(&mut t, crew, 3)?;
+    assert!(joint(&t).bank.needs_patch(joint(&t).wash()));
+    work_face(&mut t, false, 344);
+    t.submit(false, task(&t, Task::Patch), Outcome::NeedFill);
+    assert!(reader.recognition(&account, alice, 0)?.unwrap().page.clay);
+    let stock = t.snapshot().fill;
+    let cmd = t.submit(true, task(&t, Task::Patch), Outcome::SillTended);
+    t.send(true, cmd);
+    replies(&mut t.room, &t.state, 10, cmd.id);
+    t.sync();
+    t.ack(true, cmd, Outcome::SillTended, true);
+    assert_eq!(joint(&t).bank.seal, Seal::Wet(4));
+    assert_eq!(t.snapshot().fill, stock);
+    assert!(!reader.recognition(&account, alice, 1)?.unwrap().page.clay);
+    // Let the last impression nearly wash out, then save it. Capture
+    // only public terrain and pulse data, never the private grant.
+    let frame = |t: &Trial| (t.snapshot(), t.room.0.as_ref().unwrap().pump);
+    let mut samples = vec![frame(&t)];
+    for left in [3, 2, 1] {
+        advance(&mut t, crew, 3)?;
+        assert_eq!(joint(&t).bank.seal, Seal::Wet(left));
+        samples.push(frame(&t));
+    }
+    gate(&mut t, true);
+    for stage in [Seal::Drying, Seal::Set] {
+        advance(&mut t, crew, 3)?;
+        assert_eq!(joint(&t).bank.seal, stage);
+        samples.push(frame(&t));
+    }
+    if let Some(root) = std::env::var_os("ORUN_WASH_DIR") {
+        let dir = std::path::Path::new(&root);
+        std::fs::create_dir_all(dir)?;
+        std::fs::write(dir.join("clay.ron"), ron::to_string(&samples)?)?;
+    }
+    t.stop();
     Ok(())
 }

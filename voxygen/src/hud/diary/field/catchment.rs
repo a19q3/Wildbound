@@ -45,6 +45,7 @@ pub(in crate::hud) fn hint(
 }
 
 pub(super) struct Reading {
+    pub reed: Option<(pump::Reed, bool)>,
     pub pulse: Option<pump::Pulse>,
     pub forecast: Option<client::orun::NightPlan>,
     pub position: Option<Vec3<f32>>,
@@ -65,7 +66,7 @@ impl Reading {
         let alarm = live.and_then(|p| p.watch.current);
         let care = live.map(|p| p.joint)
             .filter(|j| j.restoration.open.is_some() || crate::scene::spring_call(*j));
-        let mut rects = ids[..14].iter().copied();
+        let mut rects = ids[..48].iter().copied();
         let mut rect = |x, y, w, h, color| {
             Rectangle::fill_with([w, h], color)
                 .top_left_with_margins_on(root, y, x)
@@ -86,9 +87,30 @@ impl Reading {
                 );
             }
             rect(510., 371., 4., 94., JADE);
-            rect(510., 496., 4., 94., RUST);
+            rect(510., 496., 4., 74., RUST);
         }
-        let mut words = ids[14..].iter().copied();
+        if let Some((_, active)) = &self.reed {
+            // A section through the spring with the three ribs above the return flow.
+            let stamp = if *active && self.home { JADE } else { RUST };
+            rect(510., 578., 43., 41., stamp);
+            for (x, y, w, h) in [
+                (5., 20., 6., 4.), (9., 13., 5., 8.), (13., 9., 6., 4.),
+                (18., 6., 8., 4.), (25., 9., 6., 4.), (30., 13., 5., 8.),
+                (34., 20., 5., 4.), (16., 16., 3., 6.), (21., 13., 3., 9.),
+                (26., 16., 3., 6.), (5., 28., 10., 3.), (15., 31., 10., 3.),
+                (25., 28., 12., 3.),
+            ] {
+                rect(510. + x, 578. + y, w, h, PAPER);
+            }
+            // A pressed reed to the right of the impression.
+            rect(565., 586., 2., 32., JADE);
+            rect(563., 577., 6., 14., RUST);
+            for i in 0..6 {
+                let d = f64::from(i) * 2.;
+                rect(566. + d, 611. - d, 3., 4., JADE);
+            }
+        }
+        let mut words = ids[48..].iter().copied();
         let mut line = |x, y, width, size, color, s: &str| {
             Text::new(s)
                 .w(width)
@@ -219,6 +241,21 @@ impl Reading {
                 line(510., 384., 618., 22, RUST, &msg("tip"));
                 line(510., 432., 618., 19, INK, &msg("tip-detail"));
             }
+        }
+        if let Some((r, active)) = &self.reed {
+            let work = match r.service {
+                pump::Service::Dredge => "dredge",
+                pump::Service::Support => "support",
+                pump::Service::Siphon => "siphon",
+            };
+            let state = if !active { "reed-quiet" } else if self.home { "reed-live" } else { "reed-away" };
+            let impression = lang.get_msg_ctx("orun-watch-reed", &i18n::fluent_args! {
+                "keeper" => r.keeper.to_string(), "date" => r.date.as_str(),
+                "xp" => r.xp.to_string(), "work" => msg(work), "number" => r.incident.to_string(),
+            });
+            line(590., 579., 538., 16, INK, &impression);
+            let stock = if r.clay { "reed-clay" } else { "reed-spent" };
+            line(590., 601., 538., 16, JADE, &format!("{}     /     {}", msg(state), msg(stock)));
         }
         // Keep the live water alarm and both remedies visible. Use the
         // recovery footer for bearings only while a shipment is open.

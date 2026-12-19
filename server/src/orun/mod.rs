@@ -586,6 +586,16 @@ impl Room {
         Ok(Self(Some(session)))
     }
 
+    pub(crate) fn handle_reeds(&self, ecs: &specs::World,
+        writer: &mut crate::persistence::character_updater::CharacterUpdater) {
+        if let Some(r) = self.0.as_ref().filter(|r| r.keepers.is_some())
+            && let Some(outcome) = r.pump.joint.restoration.last
+        {
+            let j = r.pump.joint;
+            writer.reeds(ecs, outcome.start.number, (j.trial.rack.head, j.bank.seal != orun::sill::Seal::Bare));
+        }
+    }
+
     pub(crate) fn keeper_scope(&self) -> Option<crate::persistence::Scope> {
         self.0.as_ref()?.keepers.clone()
     }
@@ -834,6 +844,7 @@ impl Room {
         &self,
         entity: Entity,
         player: &Player,
+        keeper: Option<common::character::CharacterId>,
         client: &Client,
         position: Vec3<f32>,
         fit: bool,
@@ -900,7 +911,9 @@ impl Room {
             Intent::Gallery(_) | Intent::ClearSill { .. } | Intent::SetSluice { .. }
                 if actor != r.host && !r.home.as_ref().is_some_and(|h| h.always_on) =>
                     return reject(Outcome::HostOnly),
-            Intent::DrawWater | Intent::WaterHerbs | Intent::TendSill { .. } if actor != r.host => {
+            Intent::TendSill { task, .. } if actor != r.host && !(r.always_on() && task.public_service()) =>
+                return reject(Outcome::HostOnly),
+            Intent::DrawWater | Intent::WaterHerbs if actor != r.host => {
                 return reject(Outcome::HostOnly);
             },
             Intent::WaterHerbs | Intent::TendSill { task: orun::sill::Task::Haul, .. }
@@ -1005,7 +1018,7 @@ impl Room {
             Intent::Work(e) | Intent::FitPart(e) if denial.is_none() => r.survey_stations(e, terrain),
             _ => Default::default(),
         };
-        let job = Job::Action(entity, actor, r.state.epoch, request, denial, survey);
+        let job = Job::Action(entity, actor, r.state.epoch, request, denial, survey, keeper);
         if let Err(e) = r.jobs.try_send(job) {
             reject(match e {
                 mpsc::TrySendError::Full(_) => Outcome::Busy,

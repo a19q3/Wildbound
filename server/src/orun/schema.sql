@@ -847,3 +847,47 @@ CREATE TABLE IF NOT EXISTS orun_spring_sale (
 );
 CREATE INDEX IF NOT EXISTS orun_spring_deliveries ON orun_spring_sale
     (campaign,wheel,intake,farms,delivered_at DESC);
+
+-- Only changes at the living joint enter the rescue ledger. Account and
+-- keeper identities remain server side. Edit numbers are causal witnesses.
+CREATE TABLE IF NOT EXISTS orun_spring_effort (
+    campaign text NOT NULL, revision bigint NOT NULL,
+    incident bigint NOT NULL, player uuid NOT NULL, keeper bigint,
+    harm boolean NOT NULL,
+    PRIMARY KEY (campaign,revision),
+    FOREIGN KEY (campaign,revision) REFERENCES orun_edits
+);
+CREATE INDEX IF NOT EXISTS orun_spring_harm ON orun_spring_effort(campaign,incident,player)
+    WHERE harm;
+
+-- The three measured methods bound the number of intents to three per
+-- incident. Each component uses (grant_id, component) as its durable key.
+CREATE TABLE IF NOT EXISTS orun_rescue_grant (
+    campaign text NOT NULL, incident bigint NOT NULL, player uuid NOT NULL,
+    family text NOT NULL, body text NOT NULL, policy integer NOT NULL,
+    keeper bigint NOT NULL, grant_id uuid NOT NULL DEFAULT gen_random_uuid(),
+    work bigint NOT NULL, method text NOT NULL CHECK(method IN ('support','dredge','siphon')),
+    xp integer NOT NULL CHECK(xp > 0), xp_at timestamptz,
+    stamp_at timestamptz NOT NULL, supplies text NOT NULL, consumed bigint,
+    cue text NOT NULL, activated boolean NOT NULL DEFAULT false,
+    PRIMARY KEY(campaign,incident,player,family),
+    UNIQUE(campaign,grant_id), UNIQUE(campaign,consumed),
+    FOREIGN KEY(campaign,incident) REFERENCES orun_spring_restoration,
+    FOREIGN KEY(campaign,work) REFERENCES orun_spring_effort,
+    FOREIGN KEY(campaign,consumed) REFERENCES orun_edits DEFERRABLE INITIALLY DEFERRED
+);
+CREATE INDEX IF NOT EXISTS orun_rescue_keeper ON orun_rescue_grant(campaign,keeper,incident);
+CREATE INDEX IF NOT EXISTS orun_rescue_waiting ON orun_rescue_grant(campaign,keeper,incident)
+    WHERE xp_at IS NULL;
+
+-- At most one clock per account and effect. Only its named keeper gets the
+-- response. Reaping this index never reopens a paid incident.
+CREATE TABLE IF NOT EXISTS orun_response (
+    campaign text NOT NULL, body text NOT NULL, cue text NOT NULL,
+    player uuid NOT NULL, keeper bigint NOT NULL, grant_id uuid NOT NULL,
+    starts timestamptz NOT NULL, expires timestamptz NOT NULL,
+    PRIMARY KEY(campaign,body,cue,player),
+    FOREIGN KEY(campaign,grant_id) REFERENCES orun_rescue_grant(campaign,grant_id),
+    CHECK(expires - starts = interval '604800 seconds')
+);
+CREATE INDEX IF NOT EXISTS orun_response_expiry ON orun_response(campaign,expires);

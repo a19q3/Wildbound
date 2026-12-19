@@ -15,7 +15,9 @@ pub(in crate::hud) mod nell;
 
 // Keep the two faces on distinct widget IDs. Conrod retains widget types
 // as the keeper moves between the repair slip and the original inventory.
-const COMPASS: usize = 137 + 70 + 61;
+const WATCH: usize = 104;
+const NELL: usize = WATCH + 72;
+const COMPASS: usize = NELL + 1 + 70 + 61;
 pub(super) const WIDGETS: usize = COMPASS + 40;
 const INK: Color = Color::Rgba(0.11, 0.19, 0.19, 1.);
 const JADE: Color = Color::Rgba(0.06, 0.34, 0.30, 1.);
@@ -97,6 +99,7 @@ pub(super) fn draw(ui: &mut UiCell<'_>, root: Id, ids: &[Id], diary: Diary<'_>) 
             })).flatten(),
         home: diary.client.expedition_chart().port == common_net::msg::orun::voyage::Port::Orun,
         catchment: (diary.show.diary_fields.view == FieldView::Catchment).then(|| catchment::Reading {
+            reed: diary.client.pressed_reed().map(|(r, on)| (r.clone(), on)),
             pulse: diary.client.orun_pulse(),
             forecast: diary.client.night_plan(),
             position: diary.client.position(),
@@ -209,7 +212,7 @@ impl Sheet<'_> {
                 out = Some(Event::Inspect(p, 0));
             }
         }
-        if home && button(ui, ids[136], 48., 744., 124., &lang.get_msg("orun-nell-tab"), nell.is_some(), true) {
+        if home && button(ui, ids[NELL], 48., 744., 124., &lang.get_msg("orun-nell-tab"), nell.is_some(), true) {
             out = Some(Event::View(FieldView::Nell));
         }
         let title = lang.get_msg("orun-log-book");
@@ -227,14 +230,14 @@ impl Sheet<'_> {
             return page.paint(ui, root, &ids[COMPASS+1..], lang, font, found).or(out);
         }
         if let Some(page) = nell {
-            return page.paint(ui,root,&ids[137..COMPASS],lang,font,found).or(out);
+            return page.paint(ui,root,&ids[NELL+1..COMPASS],lang,font,found).or(out);
         }
         if let Some(reading) = catchment {
-            reading.paint(ui, root, &ids[104..136], lang, font, found);
+            reading.paint(ui, root, &ids[WATCH..NELL], lang, font, found);
             return out;
         }
         if let Some(log) = expedition {
-            log.paint(ui, root, &ids[40..104], lang, font, found);
+            log.paint(ui, root, &ids[40..WATCH], lang, font, found);
             return out;
         }
         let label = lang.get_msg(if pinned {

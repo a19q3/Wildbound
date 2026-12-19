@@ -387,6 +387,7 @@ pub(super) fn spring_card(
     kiln: Option<&'static str>,
     west: bool,
     trail: Option<common::orun::clutch::Trail>,
+    key_active: bool,
     pinned: bool,
 ) {
     use common::orun::{clutch::{FLOOD, Nest, Route, Trail}, sill::Seal};
@@ -461,9 +462,24 @@ pub(super) fn spring_card(
     } else {
         Color::Rgba(0.49, 0.93, 0.87, 1.)
     };
-    Rectangle::fill([428., 120.]).rgba(0.06, 0.17, 0.18, 0.94)
+    Rectangle::fill([428., if key_active { 146. } else { 120. }]).rgba(0.06, 0.17, 0.18, 0.94)
         .top_left_with_margins_on(ui.window, if pinned { 182. } else { 30. }, 18.)
         .set(ids.dew_back, ui);
+    if key_active {
+        let key = key_hint(pulse, tools.timing);
+        let brass = Color::Rgba(1., 0.82, 0.47, 1.);
+        for (id, x, y, w, h) in [
+            (ids.spring_key_bow, 12., 116., 8., 8.),
+            (ids.spring_key_stem, 20., 119., 11., 2.),
+            (ids.spring_key_bit, 28., 121., 3., 4.),
+        ] {
+            Rectangle::fill_with([w, h], brass).top_left_with_margins_on(ids.dew_back, y, x)
+                .graphics_for(ids.dew_back).set(id, ui);
+        }
+        Text::new(&i18n.get_msg(key)).font_id(fonts.cyri.conrod_id).font_size(fonts.cyri.scale(14))
+            .color(brass).top_left_with_margins_on(ids.dew_back, 113., 40.)
+            .graphics_for(ids.dew_back).set(ids.spring_key, ui);
+    }
     for (id, key, color, y) in [
         (ids.dew_line, title, signal, 9.),
         (ids.dew_guide, "orun-sill-meter", ink, 35.),
@@ -476,6 +492,19 @@ pub(super) fn spring_card(
         Text::new(&line).font_id(fonts.cyri.conrod_id).font_size(fonts.cyri.scale(14))
             .color(color).top_left_with_margins_on(ids.dew_back, y, 12.)
             .graphics_for(ids.dew_back).set(id, ui);
+    }
+}
+
+fn key_hint(pulse: Pulse, timing: bool) -> &'static str {
+    let j = pulse.joint;
+    // The key never grants a mining technique or promises a safe overload.
+    // A change of current is due at the boundary after beat three.
+    match pulse.beat() % 3 {
+        2 if j.next_vent > j.wash().vent => "orun-key-surge",
+        2 if j.next_vent < j.wash().vent => "orun-key-return",
+        1 if !j.exposed && (timing || j.clutch.taught()) => "orun-key-ready",
+        1 => "orun-key-third",
+        _ => "orun-key-rest",
     }
 }
 
@@ -2129,6 +2158,45 @@ fn town_orders_fit_the_chalk_card() {
                     if let Some(bounds) = glyph.pixel_bounding_box() {
                         assert!(bounds.max.x <= 430, "{locale} {label} {bounds:?}");
                     }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn the_spring_key_never_teaches_a_strike_or_hides_a_turn_of_the_water() {
+    use crate::ui::ice::RawFont;
+    use common::assets::AssetExt;
+    use conrod_core::text;
+
+    let mut p = Pulse::default();
+    assert_eq!(key_hint(p, true), "orun-key-rest");
+    p.ms = BEAT_MS;
+    assert_eq!(key_hint(p, false), "orun-key-third");
+    assert_eq!(key_hint(p, true), "orun-key-ready");
+    p.joint.exposed = true;
+    assert_eq!(key_hint(p, true), "orun-key-third");
+    p.ms = 2 * BEAT_MS;
+    p.joint.rinsed = true;
+    p.joint.next_vent = 1;
+    assert_eq!(key_hint(p, false), "orun-key-surge");
+    p.joint.flex = true;
+    assert_eq!(key_hint(p, true), "orun-key-return");
+
+    for locale in ["en", "zh-Hans"] {
+        let mut handle = i18n::LocalizationHandle::load_expect(locale);
+        handle.set_english_fallback(false);
+        let lang = handle.read();
+        let face = &lang.fonts()["cyri"];
+        let font = text::Font::from_bytes(RawFont::load(&face.asset_key).unwrap().cloned().0).unwrap();
+        let scale = text::f32_pt_to_scale(face.scale(14) as f32);
+        for key in ["rest", "third", "ready", "surge", "return"] {
+            let text = lang.try_msg(&format!("orun-key-{key}")).unwrap().into_owned();
+            for glyph in font.layout(&text, scale, text::rt::point(0., 0.)) {
+                assert_ne!(glyph.id().0, 0, "{locale} {text}");
+                if let Some(b) = glyph.pixel_bounding_box() {
+                    assert!(b.max.x < 380, "{locale} {text} {b:?}");
                 }
             }
         }

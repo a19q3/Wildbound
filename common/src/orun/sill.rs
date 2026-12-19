@@ -71,9 +71,16 @@ pub enum Task {
     TraceHead = 14,
     Shore = 15,
     Unshore = 16,
+    Patch = 17,
 }
 
 impl Task {
+    /// Resident work at the public spring. Casting must use the keeper's
+    /// own clay. Timber fittings and the shared jug have separate rights.
+    pub fn public_service(self) -> bool {
+        self.at_post() || matches!(self, Self::Prime | Self::CastHead | Self::TraceHead | Self::Patch)
+    }
+
     pub fn at_rack(self) -> bool {
         matches!(self, Self::CastHead | Self::TraceHead | Self::Shore | Self::Unshore)
     }
@@ -116,6 +123,12 @@ pub struct Bank {
 }
 
 impl Bank {
+    /// Use a keeper's clay only on a leak the running siphon cannot carry.
+    /// Ordinary silt and an available prime always keep their own actions.
+    pub fn needs_patch(self, wash: Wash) -> bool {
+        wash.vent > 0 && self.siphon == Siphon::Running && self.seal == Seal::Bare && !self.ridge
+    }
+
     pub fn task(self, wet: bool, crust: u8, wash: Wash, jug: super::jug::Jug) -> Option<Task> {
         if self.seal == Seal::Bare {
             if self.ridge {

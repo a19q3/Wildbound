@@ -214,6 +214,10 @@ impl SkillGroup {
 /// refunding skills etc.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct SkillSet {
+    /// Last official rescue imported into this native snapshot. Never
+    /// replicated to clients. Reconstructed from the keeper receipts.
+    #[serde(skip)]
+    pub rescue_through: i64,
     skill_groups: HashMap<SkillGroupKind, SkillGroup>,
     skills: HashMap<Skill, u16>,
 }
@@ -231,6 +235,7 @@ impl Default for SkillSet {
         let mut skill_group = Self {
             skill_groups: HashMap::new(),
             skills: SkillSet::initial_skills(),
+            rescue_through: 0,
         };
 
         // Insert default skill groups
@@ -262,6 +267,7 @@ impl SkillSet {
         let mut skillset = SkillSet {
             skill_groups,
             skills: SkillSet::initial_skills(),
+            rescue_through: 0,
         };
         let mut persistence_load_error = None;
 

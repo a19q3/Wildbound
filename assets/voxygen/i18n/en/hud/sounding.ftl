@@ -37,3 +37,5 @@ orun-nell-cast-bell = Find the old rescue bell. One scoop of earth will take its
 orun-nell-boots = Listen down by your boots. The middle row rings hollow.
 orun-nell-shoulders = Mind your shoulders. Try the stone above the low cut.
 orun-nell-passage = “Wide enough for my boots. Just wide enough for two eggs.” — Nell
+orun-sound-clay = [{ $key }] Cast the listening head with your rescue clay
+orun-sound-rescue = Earn clay by helping at Spring Cut · [{ $hear }] Listen

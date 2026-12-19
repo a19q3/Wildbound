@@ -47,6 +47,10 @@ fieldset{padding:0;border:0;margin:2px 0;min-width:0}
 select{width:100%;margin:10px 0}
 #read{font-weight:700;color:var(--water);font-size:20px}
 #ledger{border-top:1px solid var(--line);margin-top:18px;padding-top:12px}
+#clay img{display:block;width:100%;aspect-ratio:4/3;background:var(--ink)}
+#clay input{display:block;width:100%;accent-color:var(--water);margin:20px 0 0}
+#clay output{display:block;color:var(--earth);font-size:18px;font-weight:700;margin-top:12px}
+#clay .row{font-size:13px;color:var(--muted)}
 footer{border-top:1px solid var(--line);padding-top:14px;margin-top:16px}
 footer p{max-width:810px}
 @media(max-width:820px){
@@ -107,6 +111,21 @@ h2{font-size:21px}
 <p id="ledger"></p>
 </fieldset>
 </section>
+<section class="compare" id="clay">
+<figure>
+<a id="clay-file" href="clay-four.png"><img id="seal" alt="Four fingers in fresh clay" src="clay-four.png"></a>
+<figcaption><span>West lip · fixed camera</span><a href="clay.ron">Two-resident record ↗</a></figcaption>
+</figure>
+<div>
+<small>SECOND RESCUE · TWO RESIDENTS</small>
+<h2>Save the last impression</h2>
+<p>The siphon cannot handle the whole leak. A keeper presses clay earned in an earlier rescue onto the lip. Each rinse takes one finger of the print.</p>
+<label for="instant"><output id="stage" for="instant">Fresh clay</output></label>
+<input id="instant" type="range" min="0" max="5" step="1" value="0" aria-label="Clay repair stage">
+<div class="row"><span>Fresh</span><span>Divert at 9 s</span><span>Set</span></div>
+<p id="move" aria-live="polite"></p>
+</div>
+</section>
 <footer>
 <p id="method"></p>
 <a href="trace.json">Replay data ↗</a><a href="wash.json">Six wash trials ↗</a>
@@ -129,6 +148,25 @@ const beats=[
 ]
 const el=id=>document.getElementById(id)
 const put=(id,value)=>{el(id).textContent=value}
+const clay=[
+  ['four','Four fingers','The first rinse is three seconds away. A second attempt cannot spend the same clay.'],
+  ['three','Three fingers','One pulse has passed. Water is still running over the wet patch.'],
+  ['two','Two fingers','The edge recedes. A second keeper can reach the gate while the first stays by the spring.'],
+  ['one','One finger left','The second keeper diverts the spring here. One more rinse would wash the patch away.'],
+  ['dry','Drying','With the flow diverted, the imprint stops shrinking. Leave the branch dry for one more cycle.'],
+  ['set','Seal set','The clay has hardened. Restore the water to route one leaking unit through the seam.']
+]
+function inspectSeal(){
+  const i=Number(el('instant').value)
+  const [file, label, detail]=clay[i]
+  el('clay-file').href=el('seal').src='clay-'+file+'.png'
+  el('seal').alt=label+' at the exposed spring lip'
+  el('instant').setAttribute('aria-valuetext',label)
+  put('stage',i*3+' s · '+label)
+  put('move',detail)
+}
+el('instant').oninput=inspectSeal
+inspectSeal()
 const nav=document.querySelector('nav')
 const same=(a,b)=>a[1].ms===b[1].ms && JSON.stringify(a[1].joint)===JSON.stringify(b[1].joint) &&
   ['revision','gallery','diverted','crop_flow','logs','fill'].every(k=>a[0][k]===b[0][k])

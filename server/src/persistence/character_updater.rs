@@ -1,3 +1,4 @@
+mod reeds;
 use crate::{comp, orun::freight::Transfer};
 use common::{
     character::{CharacterId, register::Application},
@@ -39,6 +40,7 @@ pub type PetPersistenceData = (comp::Pet, comp::Body, comp::Stats);
 #[expect(clippy::large_enum_variant)]
 enum CharacterUpdaterAction {
     Freight(Transfer),
+    Reeds(reeds::Batch),
     BatchUpdate {
         batch_id: u64,
         updates: Vec<DatabaseActionKind>,
@@ -105,6 +107,7 @@ pub struct CharacterUpdater {
     // Invalidate a waiting bag snapshot if a native save for the same
     // keeper has already entered the queue behind it.
     freight: HashMap<CharacterId, bool>,
+    reeds: reeds::Inbox,
 }
 
 impl CharacterUpdater {
@@ -128,6 +131,13 @@ impl CharacterUpdater {
                 let mut conn = Backend::open(&settings, ConnectionMode::ReadWrite, official);
                 while let Ok(action) = update_rx.recv() {
                     match action {
+                        CharacterUpdaterAction::Reeds(batch) => {
+                            if !disconnect_all_clients_requested_clone.load(Ordering::Relaxed)
+                                && let Backend::Official(db) = &mut conn
+                            {
+                                batch.run(db);
+                            }
+                        },
                         CharacterUpdaterAction::Freight(mut transfer) => {
                             let mut reply = None;
                             if !disconnect_all_clients_requested_clone.load(Ordering::Relaxed)
@@ -306,6 +316,7 @@ impl CharacterUpdater {
             disconnect_all_clients_requested,
             last_pending_database_event_id: 0,
             freight: HashMap::new(),
+            reeds: Default::default(),
         })
     }
 

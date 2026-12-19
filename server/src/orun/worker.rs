@@ -43,7 +43,7 @@ pub(super) enum Job {
         tick: i64,
         sent: Instant,
     },
-    Action(Entity, Uuid, i64, Command, Option<Outcome>, super::works::StationSurvey),
+    Action(Entity, Uuid, i64, Command, Option<Outcome>, super::works::StationSurvey, Option<common::character::CharacterId>),
     Ground(i64, i64, common::terrain::TerrainGrid),
     Dew(i64, Duration, bool, Option<f32>, Option<super::ledger::dew::away::Sun>, common_net::msg::orun::spray::Lane),
     Talk(i64, Entity, Uuid, Talk, bool, vek::Vec3<f32>),
@@ -356,7 +356,7 @@ impl Worker {
                 };
                 Ok(Some(Completion::Step(result)))
             },
-            Job::Action(entity, actor, epoch, command, denial, survey) => {
+            Job::Action(entity, actor, epoch, command, denial, survey, keeper) => {
                 if self.active_epoch != Some(epoch)
                     || self.last_pulse.is_none_or(|at| at.elapsed() >= LEASE)
                 {
@@ -366,7 +366,7 @@ impl Worker {
                     .store
                     .as_mut()
                     .unwrap()
-                    .execute_surveyed(actor, epoch, command, denial, &survey)?;
+                    .execute_surveyed(actor, epoch, command, denial, &survey, keeper)?;
                 info!(id=%ack.id,expected=command.expected,revision=ack.revision,result=?ack.outcome,replay=ack.replay,logs=state.logs,jug=?state.jug,"orun committed");
                 let edit = match command.intent {
                     common::orun::Intent::Reclaim(part) if !ack.replay && ack.outcome == Outcome::Reclaimed =>
@@ -633,7 +633,7 @@ mod tests {
                 ));
             }
             let Some(Completion::Action(_, _, _, ack, _, _)) =
-                worker.process(Job::Action(entity, actor, epoch, command, None, Default::default()))
+                worker.process(Job::Action(entity, actor, epoch, command, None, Default::default(), None))
             else {
                 panic!("missing commit")
             };
@@ -651,7 +651,7 @@ mod tests {
                 intent: Intent::Gallery(orun::gallery::Edit { index, dig: true }),
             };
             let Some(Completion::Action(_, _, _, ack, _, _)) =
-                worker.process(Job::Action(entity, host, epoch, dig, None, Default::default()))
+                worker.process(Job::Action(entity, host, epoch, dig, None, Default::default(), None))
             else {
                 panic!("missing dig")
             };
@@ -702,7 +702,7 @@ mod tests {
         let cell = orun::world(Vec2::new(124, 383)).with_z(orun::SEA + 23);
         let edit = orun::work::Edit { pos: cell, tile: orun::work::Tile::Cut };
         let dig = Command { id: Uuid::new_v4(), expected: revision, intent: Intent::Work(edit) };
-        assert!(matches!(worker.process(Job::Action(entity, host, epoch, dig, None, Default::default())),
+        assert!(matches!(worker.process(Job::Action(entity, host, epoch, dig, None, Default::default(), None)),
             Some(Completion::Action(_, _, _, ack, (Some(e), _), _)) if e == edit
                 && ack.outcome == Outcome::Excavated && !ack.replay));
         revision += 1;
@@ -715,7 +715,7 @@ mod tests {
         assert!(worker.process(stale).is_none());
         assert!(
             worker
-                .process(Job::Action(entity, guest, epoch, cut, None, Default::default()))
+                .process(Job::Action(entity, guest, epoch, cut, None, Default::default(), None))
                 .is_none()
         );
         let (jobs, _rx) = mpsc::sync_channel(2);
@@ -827,7 +827,7 @@ mod tests {
                 actor,
                 epoch,
                 command,
-                Some(Outcome::OutOfReach), Default::default(),
+                Some(Outcome::OutOfReach), Default::default(), None,
             )) else {
                 panic!("missing replay")
             };

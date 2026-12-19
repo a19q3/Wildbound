@@ -144,7 +144,7 @@ impl Sign {
             (Intent::TendSill { task, .. }, Outcome::SillTended) => match task {
                 sill::Task::Prime => Self::Prime,
                 sill::Task::Rake => Self::Rake,
-                sill::Task::Press | sill::Task::Haul => Self::Press,
+                sill::Task::Press | sill::Task::Haul | sill::Task::Patch => Self::Press,
                 sill::Task::Strut => Self::Strut,
                 sill::Task::Groove => Self::Groove,
                 sill::Task::NestEggs => Self::Rescue,

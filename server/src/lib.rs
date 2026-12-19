@@ -1100,6 +1100,8 @@ impl Server {
         let mut character_updater = self.state.ecs().write_resource::<CharacterUpdater>();
         self.state.ecs().read_resource::<orun::Room>()
             .handle_freight(self.state.ecs(), &mut character_updater);
+        self.state.ecs().read_resource::<orun::Room>()
+            .handle_reeds(self.state.ecs(), &mut character_updater);
         let updater_messages: Vec<CharacterUpdaterMessage> = character_updater.messages().collect();
 
         // Get character-related database responses and notify the requesting client

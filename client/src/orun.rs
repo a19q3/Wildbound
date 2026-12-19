@@ -482,6 +482,18 @@ impl Client {
         Some(pulse)
     }
 
+    pub fn pressed_reed(&self) -> Option<(&pump::Reed, bool)> {
+        let (page, at) = self.orun_reed.as_ref()?;
+        let keeper = self.presence()?.character_id()?;
+        (keeper.0 == page.keeper && self.orun_status == OrunStatus::Active)
+            .then(|| (page, at.elapsed().as_millis() < u128::from(page.remaining_ms)))
+    }
+
+    pub fn spring_key(&self) -> bool {
+        self.expedition_chart().port == common_net::msg::orun::voyage::Port::Orun
+            && self.pressed_reed().is_some_and(|(_, active)| active)
+    }
+
     pub fn spring_sill(&self) -> Option<(Vec3<f32>, pump::Joint)> {
         let point = orun::gallery::cell(pump::SILL)?.as_::<f32>() + Vec3::broadcast(0.5);
         (self.position()?.distance(point) <= 14.).then_some((point, self.orun_pulse()?.joint))
@@ -798,7 +810,14 @@ impl Client {
             return None;
         }
         if self.current::<CharacterState>().is_some_and(|s| s.is_stealthy()) {
-            return Some(Intent::TendSill { epoch, event, task: joint.task(room.jug)? });
+            let task = if joint.bank.needs_patch(joint.wash())
+                && self.pressed_reed().is_some_and(|(page, _)| page.clay)
+            {
+                sill::Task::Patch
+            } else {
+                joint.task(room.jug)?
+            };
+            return Some(Intent::TendSill { epoch, event, task });
         }
         (joint.mineral > 0).then_some(Intent::ClearSill { epoch, event, mineral: joint.mineral })
     }
@@ -849,8 +868,9 @@ impl Client {
         let intent = if let Some(hit) = sill_hit {
             let Some(action) = self.sill_action(hit) else { return true };
             let rescue = matches!(action, Intent::TendSill { task, .. } if task.carry());
-            let brush = self.orun_land_registry && matches!(action, Intent::ClearSill { .. });
-            if !(self.orun_is_host || rescue || brush) || !self.orun_sync.ready(Layer::Gallery(pump::SILL), &snapshot) {
+            let service = self.orun_land_registry && (matches!(action, Intent::ClearSill { .. })
+                || matches!(action, Intent::TendSill { task, .. } if task.public_service()));
+            if !(self.orun_is_host || rescue || service) || !self.orun_sync.ready(Layer::Gallery(pump::SILL), &snapshot) {
                 return true;
             }
             action
@@ -1162,7 +1182,7 @@ mod tests {
         let profile = orun_profile("pool".into());
         let mut old = Profile::new("pool".into());
         // Pin the current protocol and reject an old build even with the right package.
-        let original = "512c1ad857205b3cf81cf255b2a9a75bebcc87e89c5cb93892f96038b7316c39";
+        let original = "2bd35bb7216dc49e11815381e991ca1bc524ac3280c2c7ea7e66a2e917d58f77";
         assert_eq!(profile.package.map(|b| format!("{b:02x}")).concat(), original);
         old.protocol = 14;
         assert_eq!(old.package, profile.package);

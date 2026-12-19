@@ -1,0 +1,14 @@
+// One effective intervention per role at the Spring Cut joint.
+(
+    version: 1,
+    body: "orun",
+    family: "spring_circulation",
+    responses: ("support", "dredge", "siphon"),
+    resolving_pulses: 1,
+    minimum_units: 1,
+    group: "general",
+    xp: 25,
+    supplies: "bound_casting_clay",
+    cue: "second_pulse",
+    seconds: 604800,
+)

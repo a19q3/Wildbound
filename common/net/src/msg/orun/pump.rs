@@ -143,6 +143,8 @@ pub use common::orun::sill::SILL;
 
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Joint {
+    /// Physical forecast at the next three-beat boundary, before further edits.
+    pub next_vent: u8,
     pub restoration: orun::sill::recovery::Register,
     pub exposed: bool,
     pub rinsed: bool,
@@ -283,4 +285,20 @@ impl Pulse {
         let d = b - a;
         Some((a + d * u, (-d.x).atan2(d.y), true))
     }
+}
+
+/// Private ledger page addressed to one active character. No account
+/// identifier, no authority to revive a grant on the client.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Service { Support, Dredge, Siphon }
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Reed {
+    pub keeper: i64,
+    pub incident: i64,
+    pub service: Service,
+    pub date: String,
+    pub xp: u32,
+    pub clay: bool,
+    pub remaining_ms: u64,
 }

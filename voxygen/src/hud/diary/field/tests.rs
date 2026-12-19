@@ -36,7 +36,7 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
         use common_net::msg::orun::voyage::{
             self, Branch, Chart, Passage, Port, Site, Sounding, Walk, Yield,
         };
-        for (i, current) in PAGES.into_iter().chain([Page::Pleatwing; 39]).enumerate() {
+        for (i, current) in PAGES.into_iter().chain([Page::Pleatwing; 41]).enumerate() {
             let mode = i.saturating_sub(PAGES.len() - 1);
             let encounter = [1, 1, 3, 4, 4, 5][mode.min(5)];
             let mut chart = Chart::default();
@@ -268,6 +268,11 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
                         observed_ms: 139000,
                     };
                     catchment::Reading {
+                        reed: (mode >= 40).then(|| (client::orun::pump::Reed {
+                            keeper: 12345, incident: 1024, service: client::orun::pump::Service::Dredge,
+                            date: "2026-12-19".into(), xp: 25, clay: mode == 40,
+                            remaining_ms: if mode == 40 { 604800000 } else { 0 },
+                        }, mode == 40)),
                         pulse: (mode != 13).then_some(client::orun::pump::Pulse {
                             joint: {
                                 use common::orun::sill::recovery::{Incident, Outcome, Work};
@@ -331,7 +336,7 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
                                 }
                             }),
                             watch: Watch {
-                                current: (7..=12).contains(&mode).then_some(n),
+                                current: ((7..=12).contains(&mode) || mode == 41).then_some(n),
                                 last: (mode != 6).then_some(last),
                             },
                             sight: (mode == 14).then_some(154),

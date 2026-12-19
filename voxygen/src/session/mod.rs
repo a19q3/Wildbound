@@ -2227,6 +2227,11 @@ impl PlayState for SessionState {
                         } else { Station::Whistle.pos() };
                         let event = if beat % 3 == 2 { SfxEvent::OrunHollow } else { SfxEvent::OrunTap };
                         Some((source, event, 0.74))
+                    } else if next && client.spring_key() && client.spring_sill().is_some()
+                        && (beat % 3 == 1 || (beat % 3 == 2 && pulse.joint.next_vent != pulse.joint.wash().vent))
+                    {
+                        let event = if beat % 3 == 1 { SfxEvent::OrunHollow } else { SfxEvent::SplashSmall };
+                        client.spring_sill().map(|(pos, _)| (pos, event, 0.56))
                     } else if next && chart.tools.timing && !pulse.joint.exposed && client.spring_sill().is_some() {
                         let event = if beat % 3 == 2 { SfxEvent::OrunHollow } else { SfxEvent::OrunTap };
                         client.spring_sill().map(|(pos, _)| (pos, event, 0.74))

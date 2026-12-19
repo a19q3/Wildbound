@@ -272,6 +272,10 @@ widget_ids! {
         dew_line,
         dew_guide,
         clutch_line,
+        spring_key,
+        spring_key_bow,
+        spring_key_stem,
+        spring_key_bit,
         pump_dials,
         pump_face,
         pump_hand,
@@ -2003,7 +2007,7 @@ impl Hud {
                     let mut handling = false;
                     if client.spring_sill().is_some() && let Some(pulse) = client.orun_pulse() {
                         orun::spring_card(ui_widgets, &self.ids, &self.fonts, i18n, pulse,
-                            client.expedition_chart().tools, client.kiln_hint(), client.west_post(), client.clutch_trail(),
+                            client.expedition_chart().tools, client.kiln_hint(), client.west_post(), client.clutch_trail(), client.spring_key(),
                             self.show.tracked.is_some() || self.show.nell_hint.is_some() || self.show.watch_hint);
                         if let Some(strike) = self.hammer.reading() {
                             sounding::draw(ui_widgets, &self.ids, self.fonts.cyri.conrod_id,
@@ -2079,7 +2083,7 @@ impl Hud {
                         None | Some(client::orun::Feedback::Result(_))
                     ) {
                         None
-                    } else if !client.orun_is_host && self.hammer.timber().is_some() {
+                    } else if !client.orun_is_host && self.hammer.timber().is_some_and(|upper| !upper || !client.orun_land_registry) {
                         Some("orun-sound-watch")
                     } else if let Some(hit) = self.sill_hit {
                         use common::orun::{Intent, sill::Task};
@@ -2087,11 +2091,13 @@ impl Hud {
                             Intent::TendSill { task: Task::Scatter, .. } if client.can_fire() =>
                                 if client.orun_is_host { "orun-temper-fire" } else { "orun-temper-guest" },
                             Intent::ClearSill { .. } if client.orun_land_registry => "orun-sill-brush",
-                            _ if !client.orun_is_host && !matches!(action, Intent::TendSill { task, .. } if task.carry()) => "orun-gallery-host",
+                            _ if !client.orun_is_host && !matches!(action, Intent::TendSill { task, .. }
+                                if task.carry() || (client.orun_land_registry && task.public_service())) => "orun-gallery-host",
                             Intent::TendSill { task, .. } => match task {
                                 Task::Prime => "orun-bank-prime",
                                 Task::Rake => "orun-bank-rake",
                                 Task::Press => "orun-bank-press",
+                                Task::Patch => "orun-bank-patch",
                                 Task::Haul => "orun-bank-haul",
                                 Task::Scatter => "orun-bank-scatter",
                                 Task::Knock => match client.orun_pulse().map(|p| p.joint.trial.cue(p.ms)) {
@@ -2108,6 +2114,8 @@ impl Hud {
                                 Task::FitFlume => "orun-clutch-fit",
                                 Task::PackFlume => "orun-clutch-pack",
                                 Task::TraceHead => "orun-sound-trace",
+                                Task::CastHead if client.pressed_reed().is_some_and(|(page, _)| page.clay) => "orun-sound-clay",
+                                Task::CastHead if !client.orun_is_host => "orun-sound-rescue",
                                 Task::CastHead if stock.fill == 0 => "orun-sound-soil",
                                 Task::CastHead => "orun-sound-cast",
                                 Task::Shore if stock.logs == 0 => "orun-sound-log",

@@ -277,7 +277,8 @@ REPORT
     export ORUN_WASH_DIR="$PWD/target/orun-evidence/orun/wash"
     export WGPU_BACKEND=vulkan
     cargo test --locked -p wildbound-rtsim -p wildbound-server --lib -- \
-      orun::seam:: orun::ledger::wash:: orun::crossing::wash:: --include-ignored --nocapture
+      orun::seam:: orun::ledger::wash:: orun::crossing::wash:: \
+      orun::crossing::home::mill::river::clay_seals --include-ignored --nocapture
     cargo test --locked -p wildbound-voxygen --no-default-features --features simd,singleplayer,shaderc-from-source \
       --lib scene::lod::survey::gallery::photograph_wash -- --exact --ignored --nocapture
     python3 - "$ORUN_WASH_DIR" <<'REPORT'

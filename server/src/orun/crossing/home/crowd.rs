@@ -178,7 +178,14 @@ pub(super) fn enroll(f: &mut Home, room: &mut Room, state: &State) -> Result<Vec
     // new residents wait for the listener to publish their registrations.
     let lease = room.0.as_ref().unwrap().home.as_ref().unwrap();
     crate::orun::home::write(&mut f.db, &f.profile.campaign, Some(lease))?.commit()?;
-    room.0.as_mut().unwrap().pulse = Instant::now() - Duration::from_secs(2);
+    if room.0.as_ref().unwrap().scripted_pulse {
+        // The saw fixture has already advanced its clock through several
+        // production cycles. Rewinding by wall time can never make a scripted
+        // heartbeat due. Publish the new roster at the current simulation time.
+        super::super::joinery::pulse(room, state, &[f.resident, f.guest], 0)?;
+    } else {
+        room.0.as_mut().unwrap().pulse = Instant::now() - Duration::from_secs(2);
+    }
     wait_for("resident roster", || {
         room.drain(state, 40);
         let lease = room.0.as_ref()?.home.as_ref()?;

@@ -225,6 +225,7 @@ impl Sys {
                     orun.submit(
                         entity,
                         actor,
+                        presence.kind.character_id(),
                         client,
                         pos.0,
                         fit,

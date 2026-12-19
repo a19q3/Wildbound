@@ -1850,3 +1850,16 @@ orun-watch-dredge = 清淤
 orun-watch-siphon = 虹吸回流
 orun-watch-natural = 水流自行洗净了甲缝。
 orun-watch-learned = 新领悟
+
+orun-watch-reed = { $date }   ·   第 { $number } 次救护   { $work }   ·   守泵人 { $keeper }   +{ $xp } 经验
+orun-watch-reed-live = 泉切口的钥匙仍有回声
+orun-watch-reed-away = 钥匙在奥伦等你
+orun-watch-reed-quiet = 芦苇已压干，钥匙归于沉寂
+orun-watch-reed-clay = 黏土可铸锤头或补漏
+orun-bank-patch = [{ $key }] 用救护黏土补漏，然后打开分水闸
+orun-watch-reed-spent = 黏土已用
+orun-key-surge = 下一拍侧孔水势增强，避开水流。
+orun-key-return = 下一拍侧孔水势减弱，留意泉唇。
+orun-key-ready = 下一拍敲开岩缝，不会惊扰奥伦。
+orun-key-third = 第三拍将至，听冲洗的水声。
+orun-key-rest = 钥匙随泉水轻鸣。

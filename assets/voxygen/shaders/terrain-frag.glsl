@@ -384,19 +384,30 @@ void main() {
             surf_color = mix(surf_color, calcium * grain, chalk * (0.67 + 0.32 * crust));
             // Claypalm stamps the outer lip, leaving the living centre clear.
             if (floor_lip && sill_state.w > 0.5) {
-                float dry = (sill_state.w - 1.0) * 0.5;
+                float dry = max(0.0, (sill_state.w - 1.0) * 0.5);
+                float remaining = min(4.0, (sill_state.w - 0.5) * 8.0);
                 vec2 palm = uv - vec2(0.0, -0.305);
                 float pad = length(palm * vec2(0.66, 1.0));
                 vec2 fingers = vec2(abs(palm.x), palm.y);
                 float outer = length((fingers - vec2(0.114, 0.092)) * vec2(1.0, 0.57));
                 float inner = length((fingers - vec2(0.038, 0.119)) * vec2(1.0, 0.57));
+                // Erode the four toes in order, reading only the server's
+                // rinse budget. Dry clay keeps the whole impression.
+                float side = step(0.0, palm.x);
+                outer += 0.2 * step(remaining, 0.5 + side * 3.0);
+                inner += 0.2 * step(remaining, 1.5 + side);
                 float tips = min(outer, inner);
-                float mark = 1.0 - smoothstep(0.09, 0.107, min(pad, tips * 3.2));
-                float stamp = 1.0 - smoothstep(0.009, 0.019, abs(pad - 0.055));
-                float shine = pow(max(0.0, sin(palm.x * 27.0 + phase * 6.283185)), 6.0);
-                vec3 clay = mix(vec3(0.28, 0.048, 0.013), vec3(0.85, 0.32, 0.091), dry);
-                clay += vec3(0.30, 0.24, 0.16) * (stamp + shine * (1.0 - dry));
-                surf_color = mix(surf_color, clay, mark);
+                float speck = sin(167.0 * palm.x + 0.9 * sin(87.0 * palm.y)) * cos(122.0 * palm.y);
+                float contour = min(pad + 0.006 * (4.0 - remaining), tips * 3.2) + 0.003 * speck;
+                float mark = 1.0 - smoothstep(0.088, 0.107, contour);
+                float rim = smoothstep(0.066, 0.091, contour);
+                float stamp = 1.0 - smoothstep(0.005, 0.014, abs(pad - 0.051));
+                float shine = pow(max(0.0, sin(palm.x * 27.0 + phase * 6.283185 + 0.18 * speck)), 6.0);
+                vec3 clay = mix(vec3(0.35, 0.075, 0.026), vec3(0.86, 0.36, 0.12), dry);
+                clay *= 0.98 + 0.09 * speck - 0.32 * rim;
+                clay += vec3(0.47, 0.33, 0.19) * (stamp + shine * (1.0 - dry));
+                float contact = 1.0 - smoothstep(0.10, 0.142, contour);
+                surf_color = mix(surf_color * (1.0 - 0.36 * contact), clay, mark);
             }
             // A second amber ripple travels from the pore to the outer
             // growth rings on the warning beat. Keep the centre readable.

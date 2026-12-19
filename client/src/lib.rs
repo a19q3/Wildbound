@@ -284,6 +284,7 @@ pub struct Client {
     orun_span: Option<orun::CutList>,
     orun_dew: Option<orun::Carrier>,
     flower_visit: Option<orun::pollen::Approach>,
+    orun_reed: Option<(common_net::msg::orun::pump::Reed, Instant)>,
     orun_pump: Option<(common_net::msg::orun::pump::Pulse, Instant)>,
     orun_sync: orun::TerrainSync,
     orun_journal: Option<orun::Journal>,
@@ -936,6 +937,7 @@ impl Client {
             orun_workshop: None,
             orun_builder: None,
             orun_pump: None,
+            orun_reed: None,
             orun_chart: Default::default(),
             orun_sailings: None,
             orun_span: None,
@@ -2950,6 +2952,11 @@ impl Client {
                 self.orun_chart = chart;
                 self.orun_sailings = board;
             },
+            ServerGeneral::OrunReed(page) => {
+                if self.presence().and_then(|p| p.character_id()).is_some_and(|id| id.0 == page.keeper) {
+                    self.orun_reed = Some((page, Instant::now()));
+                }
+            },
             ServerGeneral::OrunPulse(pump) => self.orun_pump = Some((pump, Instant::now())),
             ServerGeneral::OrunBuilder(builder) => self.orun_builder = builder,
             ServerGeneral::OrunStatus(status) => self.orun_status = status,
@@ -3299,6 +3306,7 @@ impl Client {
         self.orun_workshop = None;
         self.orun_builder = None;
         self.orun_pump = None;
+        self.orun_reed = None;
         self.orun_chart = Default::default();
         self.orun_sailings = None;
         self.orun_dew = None;

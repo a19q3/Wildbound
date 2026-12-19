@@ -8,6 +8,7 @@ mod watch;
 mod pump;
 mod voyage;
 mod wash;
+mod care;
 mod works;
 mod production;
 pub(super) mod mill;
@@ -785,7 +786,7 @@ impl Ledger {
     pub fn execute(
         &mut self, actor: Uuid, epoch: i64, request: Command, denial: Option<Outcome>,
     ) -> Result<(Snapshot, Receipt)> {
-        self.execute_surveyed(actor, epoch, request, denial, &Default::default())
+        self.execute_surveyed(actor, epoch, request, denial, &Default::default(), None)
     }
 
     pub(super) fn execute_surveyed(
@@ -795,6 +796,7 @@ impl Ledger {
         request: Command,
         denial: Option<Outcome>,
         survey: &crate::orun::works::StationSurvey,
+        keeper: Option<common::character::CharacterId>,
     ) -> Result<(Snapshot, Receipt)> {
         let sent = std::time::Instant::now();
         let now = self.pump_time(sent);
@@ -835,7 +837,8 @@ impl Ledger {
             },
             _ => false,
         };
-        let waterwork = matches!(request.intent, Intent::Gallery(_) | Intent::SetSluice { .. } | Intent::ClearSill { .. })
+        let waterwork = (matches!(request.intent, Intent::Gallery(_) | Intent::SetSluice { .. } | Intent::ClearSill { .. })
+            || matches!(request.intent, Intent::TendSill { task, .. } if task.public_service()))
             && self.home.as_ref().is_some_and(|h| h.always_on);
         let public_tread = matches!(request.intent, Intent::SetPlank { .. })
             && self.home.as_ref().is_some_and(|h| h.always_on);
@@ -843,6 +846,7 @@ impl Ledger {
         let actor = actor.to_string();
         let key = request.id.to_string();
         let mut tended = None;
+        let mut bound_cast = false;
         let mut ack = Receipt {
             id: request.id,
             revision: current,
@@ -999,7 +1003,11 @@ impl Ledger {
                             {
                                 ack.outcome = Outcome::NeedTimber;
                                 None
-                            } else if tended.is_some() && task == Task::CastHead && previous.fill == 0 {
+                            } else if tended.is_some() && task == Task::CastHead && {
+                                bound_cast = care::use_clay(&mut tx, id, actor_id, keeper, rev)?;
+                                !bound_cast && (actor != owner || previous.fill == 0)
+                            }
+                            {
                                 ack.outcome = Outcome::NeedFill;
                                 None
                             } else {
@@ -1021,7 +1029,14 @@ impl Ledger {
                         }
                     } else {
                         tended = self.sill.tended(rev, event, task, previous.jug);
-                        tended.map(|_| ("orun.d.bank.v1", Outcome::SillTended))
+                        if tended.is_some() && task == orun::sill::Task::Patch
+                            && !care::use_clay(&mut tx, id, actor_id, keeper, rev)?
+                        {
+                            ack.outcome = Outcome::NeedFill;
+                            None
+                        } else {
+                            tended.map(|_| ("orun.d.bank.v1", Outcome::SillTended))
+                        }
                     }
                 },
                 Intent::ClearSill { epoch: seen, event, mineral }
@@ -1098,7 +1113,7 @@ impl Ledger {
                         let delta = match task {
                             Task::FitFlume | Task::Shore => (0, -1),
                             Task::PackFlume | Task::Unshore => (0, 1),
-                            Task::CastHead => (-1, 0),
+                            Task::CastHead => (-i64::from(!bound_cast), 0),
                             Task::TraceHead => (0, 0),
                             _ => unreachable!(),
                         };
@@ -1260,6 +1275,7 @@ impl Ledger {
                 _ => {},
             }
             if sill != self.sill {
+                care::observe(&mut tx, id, state.revision, actor_id, keeper, self.sill, sill)?;
                 wash::record(&mut tx, id, self.sill, sill)?;
                 tx.execute("UPDATE orun_rooms SET spring_sill=$2 WHERE campaign=$1",
                     &[id, &serde_json::to_string(&sill)?])?;

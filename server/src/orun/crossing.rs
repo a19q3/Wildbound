@@ -240,6 +240,7 @@ impl Peer {
         room.submit(
             self.entity,
             players.get(self.entity).unwrap(),
+            ecs.read_storage::<Presence>().get(self.entity).and_then(|p| p.kind.character_id()),
             client,
             pos,
             true,
