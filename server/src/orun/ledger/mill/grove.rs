@@ -103,6 +103,7 @@ fn offer(tx: &mut Transaction<'_>, id: &str, v: Visit) -> Result<Option<Quote>> 
         };
         return Ok(Some(Quote {
             arch: None,
+            reach: None,
             stamp: Stamp {
                 site: Uuid::nil(),
                 revision: 0,

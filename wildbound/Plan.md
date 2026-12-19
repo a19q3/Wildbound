@@ -30,7 +30,11 @@ Keep the current 67.11 km² open. Use the existing Spring Cut, mill and lower fa
 
 ### The first public repair
 
-The [Broken Arch tread](Orun.md#broken-arch) has two funding sources. The hand route consumes one common log. A timber workshop can dispatch a named Wedgeknuckle with a paid pair of town boards. The trip has its own durable cursor and worker assignment. It follows actual walkable ground and tests the occupied cells again at the crossing. Only installation changes the terrain revision. A different resident can dismantle or replace the tread. Credit comes from the first and current installation edits. Salvage follows the original source. Protocol 73 carries the two bylines and trip. The terrain version stays unchanged.
+The [Broken Arch tread](Orun.md#broken-arch) has two funding sources. The hand route consumes one common log. A timber workshop can dispatch a named Wedgeknuckle with a paid pair of town boards. The trip has its own durable cursor and worker assignment. It follows actual walkable ground and tests the occupied cells again at the crossing. Only installation changes the terrain revision. A different resident can dismantle or replace the tread. Credit comes from the first and current installation edits. Salvage follows the original source. Protocol 74 carries the two bylines, trip and measured river work. The terrain version stays unchanged.
+
+### Spring Cut pilot
+
+A [three-town route](Orun.md#spring-cut-and-three-settlements) now binds an existing saw to the joint meter and pays useful dredging from the farm bin. The route requires operator registration. The two-peer test uses three registered benches together in the workshop to isolate material and flow accounting. The upper work happens in the actual gallery. The test does not measure overland freight times. Town manifests, bag handoff, travelling merchants and downstream herd displacement remain separate work.
 
 ### Visual baseline for the crossing
 

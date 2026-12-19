@@ -199,3 +199,36 @@ fn changed_worker_assignment_recovers_material_without_writing_the_new_assignmen
     t.stop();
     Ok(())
 }
+
+#[test]
+#[ignore = "requires disposable ORUN_TEST_DATABASE and native TCP"]
+fn a_ready_crew_and_missing_step_draw_an_order_against_the_last_two_logs() -> Result<()> {
+    use common_net::msg::orun::mill::Need;
+    let (mut f, _wire, mut t) = setup()?;
+    let bin = inspect(384, false);
+    t.stand(true, bin.pos + Vec3::unit_x());
+    f.db.execute(
+        "UPDATE orun_mill_bin SET allowance=2 WHERE campaign=$1 AND town=1",
+        &[&f.profile.campaign],
+    )?;
+    for _ in 0..2 {
+        let stock = accept(bin, quote(&mut t, true, bin), Stock);
+        run(&mut t, true, stock, Status::Stocked);
+    }
+    t.sync();
+    let normal = quote(&mut t, true, bin);
+    assert_eq!((normal.logs, normal.boards), (2, 0));
+    assert_eq!(normal.commission, None);
+    t.order(true, Order::Pitch(point(385) + Vec3::unit_x() * 2));
+    let urgent = quote(&mut t, true, bin);
+    assert!(matches!(
+        urgent.commission.unwrap().need,
+        Need::ArchBoards { .. }
+    ));
+    t.order(true, Order::Pack);
+    let after = quote(&mut t, true, bin);
+    assert_eq!(after.commission, None);
+    assert_eq!((after.logs, after.boards), (2, 0));
+    t.stop();
+    Ok(())
+}

@@ -848,12 +848,13 @@ impl Client {
         let intent = if let Some(hit) = sill_hit {
             let Some(action) = self.sill_action(hit) else { return true };
             let rescue = matches!(action, Intent::TendSill { task, .. } if task.carry());
-            if !(self.orun_is_host || rescue) || !self.orun_sync.ready(Layer::Gallery(pump::SILL), &snapshot) {
+            let brush = self.orun_land_registry && matches!(action, Intent::ClearSill { .. });
+            if !(self.orun_is_host || rescue || brush) || !self.orun_sync.ready(Layer::Gallery(pump::SILL), &snapshot) {
                 return true;
             }
             action
         } else if let Some(edit) = target {
-            if !self.orun_is_host || !self.orun_sync.ready(Layer::Gallery(edit.index), &snapshot) {
+            if !(self.orun_is_host || self.orun_land_registry) || !self.orun_sync.ready(Layer::Gallery(edit.index), &snapshot) {
                 return true;
             }
             Intent::Gallery(edit)
@@ -886,7 +887,7 @@ impl Client {
             }
             return true;
         } else if self.at_sluice() {
-            if !self.orun_is_host {
+            if !(self.orun_is_host || self.orun_land_registry) {
                 return true;
             }
             Intent::SetSluice {

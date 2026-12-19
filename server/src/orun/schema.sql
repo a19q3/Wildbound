@@ -128,7 +128,7 @@ CREATE TABLE IF NOT EXISTS orun_receipts (
     command_id text NOT NULL,
     digest bytea NOT NULL,
     revision bigint NOT NULL,
-    result text NOT NULL CHECK (result IN ('felled','stale','opened','closed','fitted','salvaged','pair_returned','arch_booked','need_timber','filled','spilled','watered','dug','backfilled','excavated','packed','founded','decked','built','pressed','split_tiles','harvest_logs','harvest_reeds','twisted','sawing','boards_ready','need_boards','need_cord','need_reeds','need_post','need_stair','working','collect_first','made_gutters','pressed_clay','charring','firing','charred','fired','need_gutter','need_sleeve','need_coal','need_clay','need_can','need_vent','open_top','smelting','smelted','bent_elbow','fitted_valve','opened_valve','closed_valve','need_ore','need_blank','need_elbow','queued','stocking','stopped','collected','order_active','priority_changed','reserves_changed','shutters_closed','shutters_open','need_spillway','need_dry_saw','saw_powered','plan_saved','plan_pinned','plan_lifted','refitted','need_brick','need_shingle','need_pier','need_span','need_roof_seat','need_base','need_loft','reclaimed','need_fill','ordered','store_full','tank_built','tank_lifted','tank_filled','tank_watered','tank_drained','tank_packed','sill_cleared','sill_tended')),
+    result text NOT NULL CHECK (result IN ('felled','stale','opened','closed','fitted','salvaged','pair_returned','arch_booked','need_timber','filled','spilled','watered','dug','backfilled','excavated','packed','founded','decked','built','pressed','split_tiles','harvest_logs','harvest_reeds','twisted','sawing','boards_ready','need_boards','need_cord','need_reeds','need_post','need_stair','working','collect_first','made_gutters','pressed_clay','charring','firing','charred','fired','need_gutter','need_sleeve','need_coal','need_clay','need_can','need_vent','open_top','smelting','smelted','bent_elbow','fitted_valve','opened_valve','closed_valve','need_ore','need_blank','need_elbow','queued','stocking','stopped','collected','order_active','priority_changed','reserves_changed','shutters_closed','shutters_open','need_spillway','need_dry_saw','saw_powered','plan_saved','plan_pinned','plan_lifted','refitted','need_brick','need_shingle','need_pier','need_span','need_roof_seat','need_base','need_loft','reclaimed','need_fill','ordered','store_full','tank_built','tank_lifted','tank_filled','tank_watered','tank_drained','tank_packed','sill_cleared','sill_paid','sill_tended')),
     PRIMARY KEY (campaign, actor, command_id)
 );
 
@@ -136,9 +136,9 @@ CREATE TABLE IF NOT EXISTS orun_receipts (
 DO $$ BEGIN
     IF EXISTS (SELECT FROM pg_constraint WHERE conrelid='orun_receipts'::regclass
           AND conname='orun_receipts_result_check'
-          AND position('arch_booked' in pg_get_constraintdef(oid))=0) THEN
+          AND position('sill_paid' in pg_get_constraintdef(oid))=0) THEN
         ALTER TABLE orun_receipts DROP CONSTRAINT orun_receipts_result_check,
-            ADD CONSTRAINT orun_receipts_result_check CHECK (result IN ('felled','stale','opened','closed','fitted','salvaged','pair_returned','arch_booked','need_timber','filled','spilled','watered','dug','backfilled','excavated','packed','founded','decked','built','pressed','split_tiles','harvest_logs','harvest_reeds','twisted','sawing','boards_ready','need_boards','need_cord','need_reeds','need_post','need_stair','working','collect_first','made_gutters','pressed_clay','charring','firing','charred','fired','need_gutter','need_sleeve','need_coal','need_clay','need_can','need_vent','open_top','smelting','smelted','bent_elbow','fitted_valve','opened_valve','closed_valve','need_ore','need_blank','need_elbow','queued','stocking','stopped','collected','order_active','priority_changed','reserves_changed','shutters_closed','shutters_open','need_spillway','need_dry_saw','saw_powered','plan_saved','plan_pinned','plan_lifted','refitted','need_brick','need_shingle','need_pier','need_span','need_roof_seat','need_base','need_loft','reclaimed','need_fill','ordered','store_full','tank_built','tank_lifted','tank_filled','tank_watered','tank_drained','tank_packed','sill_cleared','sill_tended'));
+            ADD CONSTRAINT orun_receipts_result_check CHECK (result IN ('felled','stale','opened','closed','fitted','salvaged','pair_returned','arch_booked','need_timber','filled','spilled','watered','dug','backfilled','excavated','packed','founded','decked','built','pressed','split_tiles','harvest_logs','harvest_reeds','twisted','sawing','boards_ready','need_boards','need_cord','need_reeds','need_post','need_stair','working','collect_first','made_gutters','pressed_clay','charring','firing','charred','fired','need_gutter','need_sleeve','need_coal','need_clay','need_can','need_vent','open_top','smelting','smelted','bent_elbow','fitted_valve','opened_valve','closed_valve','need_ore','need_blank','need_elbow','queued','stocking','stopped','collected','order_active','priority_changed','reserves_changed','shutters_closed','shutters_open','need_spillway','need_dry_saw','saw_powered','plan_saved','plan_pinned','plan_lifted','refitted','need_brick','need_shingle','need_pier','need_span','need_roof_seat','need_base','need_loft','reclaimed','need_fill','ordered','store_full','tank_built','tank_lifted','tank_filled','tank_watered','tank_drained','tank_packed','sill_cleared','sill_paid','sill_tended'));
     END IF;
 END $$;
 
@@ -839,3 +839,41 @@ DO $$ BEGIN
             ADD FOREIGN KEY (campaign,shipment) REFERENCES orun_arch_freight(campaign,operation);
     END IF;
 END $$;
+
+-- One optional district water right, issued to three existing settlements.
+-- A single wheel can consume the work of the same wash only once. Its
+-- through-flow is still available to downstream habitat.
+CREATE UNIQUE INDEX IF NOT EXISTS orun_mill_address ON orun_mill_site(campaign,site,town);
+CREATE TABLE IF NOT EXISTS orun_spring_route (
+    campaign text PRIMARY KEY,
+    intake integer NOT NULL, mill integer NOT NULL, farms integer NOT NULL,
+    wheel uuid NOT NULL,
+    CHECK(intake<>mill AND intake<>farms AND farms<>mill),
+    FOREIGN KEY(campaign,intake) REFERENCES orun_settlement,
+    FOREIGN KEY(campaign,farms) REFERENCES orun_settlement,
+    FOREIGN KEY(campaign,wheel,mill) REFERENCES orun_mill_site(campaign,site,town)
+);
+ALTER TABLE orun_mill_cut ADD COLUMN IF NOT EXISTS river_end bigint CHECK(river_end>0);
+-- Reassign the water right only after collecting the current batch.
+CREATE UNIQUE INDEX IF NOT EXISTS orun_spring_site ON orun_spring_route(campaign,wheel);
+ALTER TABLE orun_mill_cut ADD COLUMN IF NOT EXISTS river_site uuid
+    GENERATED ALWAYS AS (CASE WHEN river_end IS NOT NULL THEN site END) STORED;
+DO $$ BEGIN
+    IF NOT EXISTS (SELECT FROM pg_constraint WHERE conrelid='orun_mill_cut'::regclass
+                   AND conname='orun_river_reservation') THEN
+        ALTER TABLE orun_mill_cut ADD CONSTRAINT orun_river_reservation
+            FOREIGN KEY (campaign,river_site) REFERENCES orun_spring_route(campaign,wheel);
+    END IF;
+END $$;
+CREATE UNIQUE INDEX IF NOT EXISTS orun_spring_cut ON orun_mill_cut(campaign)
+    WHERE river_end IS NOT NULL;
+CREATE TABLE IF NOT EXISTS orun_spring_relief (
+    campaign text NOT NULL, operation uuid NOT NULL, revision bigint NOT NULL,
+    keeper uuid NOT NULL, lot uuid NOT NULL, town integer NOT NULL,
+    PRIMARY KEY(campaign,operation),
+    UNIQUE(campaign,revision),
+    FOREIGN KEY(campaign,revision) REFERENCES orun_edits,
+    FOREIGN KEY(campaign,operation) REFERENCES orun_mill_receipt(campaign,operation),
+    FOREIGN KEY(campaign,town,keeper) REFERENCES orun_mill_bin,
+    FOREIGN KEY(campaign,lot) REFERENCES orun_mill_lot
+);

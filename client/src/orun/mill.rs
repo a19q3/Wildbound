@@ -227,7 +227,8 @@ impl Client {
                     },
                     Action::Stock => Action::Power,
                     Action::Fulfil(_) => Action::Power,
-                    Action::Power => Action::Contribute,
+                    Action::Power if quote.reach.is_some_and(|r| r.wheel) => Action::RiverCut,
+                    Action::Power | Action::RiverCut => Action::Contribute,
                     Action::Contribute => arch.unwrap_or(Action::Stock),
                     _ => Action::Stock,
                 });

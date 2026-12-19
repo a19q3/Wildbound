@@ -41,7 +41,7 @@ This uses ordinary inventory ingredients, consumables and equipment. Unequip a t
 
 The server rechecks identity, coast, range, line of sight, item kind, components, quantity and wear. Leaving, disconnecting, changing an offered stack or running out of space ends the attempt without exchanging goods. Nothing sits in escrow. The server stages both bags and queues both character snapshots in one native SQLite transaction before publishing the live swap. Only a successful database commit releases the completion notice. A crash before commit can roll the pair back. Pending invitations and offers end on restart.
 
-Room protocol 73 requires matching builds on both sides. Run `./wildbound/play barter` with a disposable `ORUN_TEST_DATABASE` for the post-admission TCP and save tests.
+Room protocol 74 requires matching builds on both sides. Run `./wildbound/play barter` with a disposable `ORUN_TEST_DATABASE` for the post-admission TCP and save tests.
 
 ## Nell's repairs
 
@@ -907,6 +907,16 @@ Three wild helpers live on the east landing at D. Expose the joint as above. Sta
 The crew works at fixed stations. Rillcomb perches on the ridge. A glossy palm print on the lip dries to ochre. The mud has terrain collision and survives reload. The helpers do not yet roam or enter the stable.
 
 Run `./wildbound/play channel` with X11 and Vulkan to write a study to `target/orun-evidence/orun/wash/channel.html`. The four fixed views, two close-ups of the lip and three portraits use a local room trace from `./wildbound/play wash` if present. Otherwise Voxygen renders an independent pose study without a database. Regenerate the three models and their shared manifest with `python3 -B wildbound/foundry/channel.py` or use `--check` to compare the files in place.
+
+## Spring Cut and three settlements
+
+On listed worlds, residents can use the stop board, work the editable gallery and clear mineral from the exposed lip. A [registered route](../signin/README.md) links three existing town bins to a single river wheel. Bench cards identify the intake, wheel and farms, the three-unit wash and the mineral load. The three gauges read the same committed watercourse.
+
+At the middle saw, cycle to **River cut**. One real log buys a cut that needs 12 units through the joint. Full flow takes four three-second cycles. A diversion or a flexed, obstructed joint can stop the blade. A dry cut and the paid cistern drive remain separate choices. The wheel uses the existing through-flow and leaves the irrigation budget intact. Collect the two boards at the paying bin.
+
+When scale restricts the opening during an unfinished cut, check the farm offer at any of the three benches. Brush the lip at D. Removing a real restriction can earn one available farm log in your private locker there, even if the wash is still dry. The first successful claim takes the original log. The same cutting order never pays twice. Close the diversion promptly. A dry exposed joint builds up new scale.
+
+At a timber workshop, two logs normally stay in reserve. With an idle repair crew in range and no boards for Broken Arch, the town can offer those last two logs for one pair. Packing the flag or fitting the step removes that need.
 
 ## Broken Arch
 

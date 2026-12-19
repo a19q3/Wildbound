@@ -4,6 +4,7 @@ pub(super) mod surface;
 pub(in crate::orun) use surface::Surface;
 pub(in crate::orun::ledger) mod arch;
 mod commission;
+pub(in crate::orun::ledger) mod river;
 mod grove;
 mod land;
 use super::{Ledger, Result, record_edit, snapshot, tank, works};
@@ -14,7 +15,7 @@ use common::{
     },
     uuid::Uuid,
 };
-use common_net::msg::orun::mill::{Action, Commission, Quote, Rack, Reply, Request, Result as Status, Stamp};
+use common_net::msg::orun::mill::{Action, Quote, Rack, Reply, Request, Result as Status, Stamp};
 pub(in crate::orun) use land::{intersects,pulse};
 use postgres::{Client, Transaction};
 use vek::Vec3;
@@ -143,14 +144,23 @@ impl Site {
              spent_by IS NULL",
             args,
         )?;
+        let gauge = river::gauge(tx, id, self)?;
         let cut = tx.query_opt(
-            "SELECT keeper::text,ceil(extract(epoch FROM ready_at-clock_timestamp())*1000)::bigint
+            "SELECT keeper::text, CASE WHEN river_end IS NULL THEN
+             ceil(extract(epoch FROM ready_at-clock_timestamp())*1000)::bigint END, river_end
              FROM orun_mill_cut WHERE campaign=$1 AND site=$2::text::uuid",
             &[&id, &self.site],
         )?;
         let rack = match cut {
             None => Rack::Empty,
             Some(row) if row.get::<_, &str>(0) != self.keeper => Rack::Reserved,
+            Some(row) if let Some(end) = row.get::<_, Option<i64>>(2) => {
+                let gauge = gauge.ok_or("missing river gauge for paid cut")?;
+                match gauge.remaining(end)? {
+                    0 => Rack::Ready,
+                    n => Rack::River(n),
+                }
+            },
             Some(row) => match row.get::<_, i64>(1) {
                 ms if ms > 0 => Rack::Cutting(ms),
                 _ => Rack::Ready,
@@ -159,12 +169,18 @@ impl Site {
         let logs = stock.get(0);
         let pairs = stock.get(1);
         let revision = grant.as_ref().map_or(-1, |r| r.get(0));
+        let arch = if self.open && self.contribute && v.tile == Tile::Bench {
+            arch::offer(tx, id, v)?
+        } else {
+            None
+        };
+        let crossing = arch.map(|a| a.crossing);
         let commission = if v.tile != Tile::Bench || !self.open || !self.collect || !self.contribute {
             None
         } else if v.request.private {
-            self.commission(tx, id, matches!(v.request.action, Action::Fulfil(_)))?
+            self.commission(tx, id, matches!(v.request.action, Action::Fulfil(_)), crossing)?
         } else {
-            commission::demand(logs, pairs).map(|need| Commission { need, revision })
+            Self::solicit(logs, pairs, revision, crossing)
         };
         Ok(Quote {
             stamp: Stamp {
@@ -188,11 +204,8 @@ impl Site {
             contribute: self.contribute,
             grove: None,
             commission,
-            arch: if !v.request.private && self.open && self.contribute && v.tile == Tile::Bench {
-                arch::offer(tx, id, v)?
-            } else {
-                None
-            },
+            arch: arch.filter(|_| !v.request.private),
+            reach: gauge.map(|g| g.reach),
         })
     }
 }
@@ -256,7 +269,7 @@ impl Site {
                 cost.log = 1;
                 Status::Stocked
             },
-            Cut | Power => {
+            Cut | Power | RiverCut => {
                 if !q.open {
                     return Ok(Status::Closed);
                 }
@@ -267,6 +280,13 @@ impl Site {
                     return Ok(Status::NeedLog);
                 }
                 let mut cycle = Cycle::start(Tile::Bench, 0, v.sheltered);
+                let target = if req.action == RiverCut {
+                    let Some(g) = river::gauge(tx, id, self)?.filter(|g| g.reach.wheel && g.reach.through > 0)
+                    else { return Ok(Status::NoHead) };
+                    Some(g.target()?)
+                } else {
+                    None
+                };
                 if req.action == Power {
                     let Some(mut t) = common.unwrap().tank.filter(|t| {
                         Some(t.id) == self.outlet
@@ -297,9 +317,10 @@ impl Site {
                 cost.lot = Some(self.spend(tx, id, op, false)?);
                 cost.log = -1;
                 tx.execute(
-                    "INSERT INTO orun_mill_cut(campaign,site,town,keeper,operation,ready_at)
+                    "INSERT INTO orun_mill_cut(campaign,site,town,keeper,operation,ready_at,river_end)
                     VALUES($1,$2::text::uuid,$3,$4::text::uuid,$5::text::uuid,
-                    clock_timestamp()+$6::bigint*interval '1 millisecond')",
+                    CASE WHEN $7::bigint IS NULL THEN clock_timestamp()+$6::bigint*interval '1 millisecond'
+                    ELSE 'infinity'::timestamptz END,$7)",
                     &[
                         &id,
                         &self.site,
@@ -307,9 +328,12 @@ impl Site {
                         &self.keeper,
                         &op,
                         &cycle.left_ms(0),
+                        &target,
                     ],
                 )?;
-                if water.is_some() {
+                if target.is_some() {
+                    Status::Flowing
+                } else if water.is_some() {
                     Status::Powered
                 } else {
                     Status::Started
@@ -320,14 +344,17 @@ impl Site {
                     return Ok(Status::Closed);
                 }
                 match q.rack {
-                    Rack::Cutting(_) => return Ok(Status::Working),
+                    Rack::Cutting(_) | Rack::River(_) => return Ok(Status::Working),
                     Rack::Reserved => return Ok(Status::Reserved),
                     Rack::Empty => return Ok(Status::Changed),
                     Rack::Ready => {},
                 }
                 let row = tx.query_one(
                     "DELETE FROM orun_mill_cut WHERE campaign=$1 AND site=$2::text::uuid
-                    AND town=$3 AND keeper=$4::text::uuid AND ready_at<=clock_timestamp()
+                    AND town=$3 AND keeper=$4::text::uuid AND (
+                      (river_end IS NULL AND ready_at<=clock_timestamp()) OR
+                      river_end <= (SELECT (spring_sill::jsonb->>'rinsed_units')::bigint
+                                    FROM orun_rooms WHERE campaign=$1))
                     RETURNING operation::text",
                     &[&id, &self.site, &self.town, &self.keeper],
                 )?;

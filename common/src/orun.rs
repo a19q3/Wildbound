@@ -408,6 +408,7 @@ pub enum Outcome {
     TreadDenied,
     TreadBooked,
     ReturnedPair,
+    SillPaid,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]

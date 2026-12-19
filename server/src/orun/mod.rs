@@ -885,7 +885,10 @@ impl Room {
             // can install the diversion or reclaim its timber.
             Intent::TendSill { task, .. } if task.carry() =>
                 orun::clutch::target(task == orun::sill::Task::NestEggs),
-            _ if actor != r.host => {
+            Intent::Gallery(_) | Intent::ClearSill { .. } | Intent::SetSluice { .. }
+                if actor != r.host && !r.home.as_ref().is_some_and(|h| h.always_on) =>
+                    return reject(Outcome::HostOnly),
+            Intent::DrawWater | Intent::WaterHerbs | Intent::TendSill { .. } if actor != r.host => {
                 return reject(Outcome::HostOnly);
             },
             Intent::WaterHerbs | Intent::TendSill { task: orun::sill::Task::Haul, .. }

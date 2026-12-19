@@ -55,6 +55,7 @@ pub(super) fn load(tx: &mut postgres::Transaction<'_>, id: &str) -> Result<Pulse
         plate: Plate { full: row.get(4), braced: row.get(5) },
         colony:Default::default(),
         joint:Default::default(),
+        river_saw: super::mill::river::wheel(tx, id)?,
         watch: Default::default(),
         sight: row.get(6),
         irrigated: row.get(7),

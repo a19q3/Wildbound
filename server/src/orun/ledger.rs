@@ -35,6 +35,7 @@ pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + S
 // refusals such as an occupied target may be retried after moving.
 const RECEIPTS: &[(&str, Outcome)] = &[
     ("sill_cleared", Outcome::SillCleared),
+    ("sill_paid", Outcome::SillPaid),
     ("sill_tended", Outcome::SillTended),
     ("tank_built", Outcome::TankBuilt),
     ("tank_lifted", Outcome::TankLifted),
@@ -646,8 +647,10 @@ impl Ledger {
             h.draining = h.renew(&mut tx, &self.id, phase)?;
             pending.as_ref().unwrap_or(&self.dew).checkpoint(&mut tx, &self.id)?;
         }
+        let river_saw = mill::river::wheel(&mut tx, &self.id)?;
         tx.commit()?;
         self.director = director;
+        self.pump.river_saw = river_saw;
         self.pump.watch = director.watch;
         self.pump.irrigated = irrigated;
         self.pump.survey = survey;
@@ -813,6 +816,8 @@ impl Ledger {
             },
             _ => false,
         };
+        let waterwork = matches!(request.intent, Intent::Gallery(_) | Intent::SetSluice { .. } | Intent::ClearSill { .. })
+            && self.home.as_ref().is_some_and(|h| h.always_on);
         let public_tread = matches!(request.intent, Intent::SetPlank { .. })
             && self.home.as_ref().is_some_and(|h| h.always_on);
         let assigned = fitting && self.builder == Some(actor);
@@ -882,9 +887,11 @@ impl Ledger {
             ack.outcome = Outcome::Stale;
         } else if public_tread && fitting && mill::arch::booked(&mut tx, id)? {
             ack.outcome = Outcome::TreadBooked;
-        } else if public_tread && !home::may_maintain_arch(&mut tx, id, &actor)? {
+        } else if public_tread && !home::public_resident(&mut tx, id, &actor)? {
             ack.outcome = Outcome::TreadDenied;
-        } else if !public_tread && request.intent != Intent::FellOrchardTree && actor != owner && !assigned && !shared_work
+        } else if waterwork && !home::public_resident(&mut tx, id, &actor)? {
+            ack.outcome = Outcome::HostOnly;
+        } else if !waterwork && !public_tread && request.intent != Intent::FellOrchardTree && actor != owner && !assigned && !shared_work
             && !matches!(request.intent, Intent::TendSill { task, .. } if task.carry())
             && !matches!(request.intent, Intent::Work(e)
                 if refit.is_none() && snapshot(&mut tx,id)?.yard.is_some_and(|y|y.permits(actor_id,e)))
@@ -1046,6 +1053,11 @@ impl Ledger {
             {
                 ack.revision = record_edit(&mut tx, id, &actor, epoch, current, resource, &key)?;
                 ack.outcome = outcome;
+                if waterwork && outcome == Outcome::SillCleared
+                    && mill::river::settle(&mut tx, id, actor_id, ack.revision, wash::view(self.sill))?
+                {
+                    ack.outcome = Outcome::SillPaid;
+                }
                 let tree = orun::world(orun::TREE);
                 let tree_chunks = [tree.wpos_to_cpos(), (tree + Vec2::unit_y()).wpos_to_cpos()];
                 let arch_chunks = [arch::key()];
@@ -1224,7 +1236,7 @@ impl Ledger {
                     let (exposed, wet) = wash::inputs(state)?;
                     sill.cut(state.revision, exposed, wet, orun::sill::rib_load(state.gallery), shock);
                 },
-                Outcome::SillCleared => sill.clear(state.revision),
+                Outcome::SillCleared | Outcome::SillPaid => sill.clear(state.revision),
                 Outcome::SillTended => sill = tended.ok_or("missing channel work")?,
                 _ => {},
             }

@@ -24,6 +24,7 @@ pub struct Mill {
     pub turn: u8,
     pub running: bool,
     pub charged: bool,
+    pub river_phase: Option<f32>,
     pub dry: bool,
 }
 
@@ -35,6 +36,7 @@ impl Mill {
         Some(Self {
             pos, turn, running,
             charged: running && charge.is_some(),
+            river_phase: None,
             dry: cycle.is_some_and(|c| c.sheltered),
         })
     }
@@ -112,6 +114,16 @@ impl Client {
     pub fn visible_workshop(&self, focus: Vec3<f32>) -> (Vec<Rack>, Vec<Mill>) {
         let Some(room) = self.orun else { return Default::default() };
         let plan = room.tank.map(|t| t.plan);
+        let river = self.orun_pulse().and_then(|p| {
+            let s = p.river_saw?;
+            let flow = s.speed(p.joint);
+            let cycle = common::orun::sill::CYCLE_MS;
+            // Advance by one turn per four units. Throttling changes the
+            // slope without jumping to a different phase of a local clock.
+            let turns = (p.joint.rinsed_units % 4) as f32
+                + f32::from(flow) * p.ms.rem_euclid(cycle) as f32 / cycle as f32;
+            Some((s.pos, flow, turns * std::f32::consts::FRAC_PI_2))
+        });
         let now = self.orun_pulse().map_or(0, |p| p.ms);
         const RANGE: f32 = 48.;
         let [lo, hi] = [-RANGE, RANGE].map(|r| {
@@ -149,7 +161,10 @@ impl Client {
                     pos, air: self.loft_air(pos), cycle,
                 }),
                 Some(Tile::Bench) if mills.len() < 12 => {
-                    if let Some(mill) = Mill::at(pos, plan, cycle, now)
+                    let waterwheel = river.filter(|(p,_,_)| *p == pos).map(|(_,flow,phase)| Mill {
+                        pos, turn: 1, river_phase: Some(phase), running: flow > 0, charged: flow > 0, dry: true,
+                    });
+                    if let Some(mill) = waterwheel.or_else(|| Mill::at(pos, plan, cycle, now))
                         && self.state().get_block(pos + Cell::unit_z())
                             .is_some_and(|b| !b.is_solid() && !b.kind().is_liquid())
                     {

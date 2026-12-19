@@ -2086,6 +2086,7 @@ impl Hud {
                         client.sill_action(hit).map(|action| match action {
                             Intent::TendSill { task: Task::Scatter, .. } if client.can_fire() =>
                                 if client.orun_is_host { "orun-temper-fire" } else { "orun-temper-guest" },
+                            Intent::ClearSill { .. } if client.orun_land_registry => "orun-sill-brush",
                             _ if !client.orun_is_host && !matches!(action, Intent::TendSill { task, .. } if task.carry()) => "orun-gallery-host",
                             Intent::TendSill { task, .. } => match task {
                                 Task::Prime => "orun-bank-prime",
@@ -2121,7 +2122,7 @@ impl Hud {
                                 "orun-sound-propped"
                             } else { "orun-sound-watch" })
                     } else if let Some(edit) = self.gallery_target {
-                        Some(if !client.orun_is_host {
+                        Some(if !(client.orun_is_host || client.orun_land_registry) {
                             "orun-gallery-host"
                         } else if edit.dig && common::orun::gallery::copper(edit.index) {
                             if common::orun::gallery::unmined(edit.index, stock.joinery.mined) {
@@ -2137,7 +2138,7 @@ impl Hud {
                             "orun-gallery-fill"
                         })
                     } else if client.at_sluice() {
-                        Some(if !client.orun_is_host {
+                        Some(if !(client.orun_is_host || client.orun_land_registry) {
                             "orun-sluice-host"
                         } else if stock.diverted {
                             "orun-sluice-close"

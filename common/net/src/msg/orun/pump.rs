@@ -112,6 +112,8 @@ pub struct Pulse {
     #[serde(default)]
     pub joint: Joint,
     #[serde(default)]
+    pub river_saw: Option<RiverSaw>,
+    #[serde(default)]
     pub watch: orun::watch::Watch,
     /// Shared instrument readings survive a dry garden and a stopped wheel.
     #[serde(default)]
@@ -120,6 +122,23 @@ pub struct Pulse {
     pub irrigated: bool,
     #[serde(default)]
     pub survey: survey::Survey,
+}
+
+/// One installed water wheel is visible to every observer of this district.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RiverSaw {
+    pub pos: Vec3<i32>,
+    pub end: Option<u64>,
+}
+
+impl RiverSaw {
+    pub fn speed(self, joint: Joint) -> u8 {
+        if self.end.is_some_and(|n| joint.rinsed_units < n) {
+            joint.wash().through
+        } else {
+            0
+        }
+    }
 }
 
 /// Committed response of the deep sill at Spring Cut.

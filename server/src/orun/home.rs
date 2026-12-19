@@ -40,7 +40,7 @@ pub(super) fn administrator(dsn: &str, id: &str, instance: Uuid) -> Result<Uuid>
 
 /// Public maintenance follows live residency. The immutable edit records
 /// credit, and the installed material determines the destination of a refund.
-pub(super) fn may_maintain_arch(
+pub(super) fn public_resident(
     tx: &mut Transaction<'_>, id: &str, actor: &str,
 ) -> Result<bool> {
     Ok(tx.query_opt(

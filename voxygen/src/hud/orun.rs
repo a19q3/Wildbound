@@ -27,6 +27,7 @@ pub(super) fn label(feedback: Feedback) -> &'static str {
 fn outcome(result: Outcome, replay: bool) -> &'static str {
     match result {
         Outcome::SillTended => "orun-bank-tended",
+        Outcome::SillPaid => "orun-sill-paid",
         Outcome::SillCleared => "orun-sill-cleared",
         Outcome::TankBuilt => "orun-tank-built",
         Outcome::TankLifted => "orun-tank-lifted",
@@ -691,8 +692,10 @@ pub(super) fn work_card(
             Plan::Repair(_) => "orun-depot-repair",
             Plan::RecallArch(_) => "orun-depot-recall",
             Plan::Fulfil(old) if q.commission != Some(old) => "orun-depot-requote",
-            Plan::Fulfil(order) if order.need == Need::Boards => "orun-depot-sell-boards",
+            Plan::Fulfil(order) if order.need.boards() => "orun-depot-sell-boards",
             Plan::Fulfil(_) => "orun-depot-sell-log",
+            Plan::RiverCut if !q.reach.is_some_and(|r| r.wheel && r.through>0) => "orun-river-dry",
+            Plan::RiverCut => "orun-river-start",
             Plan::Power if !q.open => "orun-depot-closed",
             Plan::Power if q.water == 0 || !q.stamp.sheltered || q.stamp.outlet.is_none() => "orun-depot-head",
             Plan::Power => "orun-depot-power",
@@ -705,6 +708,7 @@ pub(super) fn work_card(
         let rack = match q.rack {
             Rack::Empty if !q.open => "orun-depot-closed",
             Rack::Empty => "orun-depot-cut",
+            Rack::River(_) => "orun-river-cut",
             Rack::Cutting(_) => "orun-depot-time",
             Rack::Reserved => "orun-depot-reserved",
             Rack::Ready if !q.collect => "orun-depot-closed",
@@ -723,6 +727,7 @@ pub(super) fn work_card(
             Some(Status::Supplied { .. }) => "orun-depot-paid-boards",
             Some(Status::Dispatched) => "orun-arch-booked",
             Some(Status::Recalled) => "orun-arch-returned",
+            Some(Status::Flowing) => "orun-river-paid",
             Some(Status::Stocked) => "orun-depot-stocked",
             Some(Status::Started) => "orun-depot-started",
             Some(Status::Powered) => "orun-depot-powered",
@@ -737,15 +742,17 @@ pub(super) fn work_card(
             Some(Status::Closed) => "orun-depot-closed",
             Some(Status::Reserved) => "orun-depot-reserved",
             Some(Status::Conflict) => "orun-depot-conflict",
+            _ if q.reach.is_some_and(|r| r.bounty) => "orun-river-bounty",
+            _ if q.commission.is_some_and(|c| matches!(c.need,Need::ArchBoards{..})) => "orun-depot-arch-short",
             _ if q.stamp.survey.is_some() => "orun-grove-scope",
             _ if q.grove.is_some() => "orun-grove-hint",
             _ if !private && let Some(run) = room.arch_run => run.hint(),
             _ if !private && q.arch.is_some() => "orun-depot-arch-open",
             _ if !private && !room.planked && room.yard.is_none() && q.contribute => "orun-depot-flag",
             _ if q.commission.is_some() && private && q.stamp.bin < 0 => "orun-depot-first-harvest",
-            _ if !private && q.commission.is_some_and(|c| c.need == Need::Boards) => "orun-depot-public-boards",
+            _ if !private && q.commission.is_some_and(|c| c.need.boards()) => "orun-depot-public-boards",
             _ if !private && q.commission.is_some() => "orun-depot-public-log",
-            _ if q.commission.is_some_and(|c| c.need == Need::Boards) => "orun-depot-short-boards",
+            _ if q.commission.is_some_and(|c| c.need.boards()) => "orun-depot-short-boards",
             _ if q.commission.is_some() => "orun-depot-short-logs",
             _ => "orun-depot-source",
         };
@@ -760,6 +767,12 @@ pub(super) fn work_card(
             "grow" => q.grove.map_or(0, |g| (g.left_ms+999)/1000),
             "dry" => dry.left_ms(0) / 1000, "wheel" => powered.left_ms(0) / 1000,
             "town" => q.town, "logs" => q.logs, "boards" => q.boards,
+            "through" => q.reach.map_or(0, |r| i32::from(r.through)),
+            "left" => q.reach.map_or(0, |r| i32::from(r.remaining)),
+            "mineral" => q.reach.map_or(0, |r| i32::from(r.mineral)),
+            "farms" => q.reach.map_or(0, |r| r.farms),
+            "intake" => q.reach.map_or(0, |r| r.intake),
+            "middle" => q.reach.map_or(0, |r| r.mill),
             "allowance" => q.allowance, "water" => q.water, "floor" => q.floor,
             "seconds" => match q.rack { Rack::Cutting(ms) => (ms+999)/1000, _ => 0 },
             "order" => key(GameInput::Interact), "apply" => key(GameInput::Primary),
@@ -788,7 +801,10 @@ pub(super) fn work_card(
                 (title,"orun-depot-count",clock,pick,"orun-grove-address",grant)
             }
         } else {
-            (title,"orun-depot-count",rack,binding,"orun-depot-meter","orun-depot-controls")
+            let gauge = if q.reach.is_some() && selected != Plan::Power {
+                "orun-river-gauge"
+            } else { "orun-depot-meter" };
+            (title,"orun-depot-count",rack,binding,gauge,"orun-depot-controls")
         };
         Rectangle::fill([462., 176.]).rgba(0.96,0.92,0.81,0.98)
             .mid_top_with_margin_on(ui.window,24.).set(ids.orchard_paper,ui);

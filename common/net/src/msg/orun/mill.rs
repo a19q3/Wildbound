@@ -19,6 +19,7 @@ pub enum Action {
     Fulfil(Commission),
     Repair(ArchOffer),
     RecallArch(Uuid),
+    RiverCut,
 }
 
 /// Re-enrolment, a new builder or a replaced step invalidates an old offer.
@@ -39,6 +40,12 @@ pub enum Need {
     Log,
     /// Two boards for two logs.
     Boards,
+    /// A real missing step permits spending the last two logs.
+    ArchBoards { crossing: i64 },
+}
+
+impl Need {
+    pub fn boards(self) -> bool { !matches!(self, Self::Log) }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -105,6 +112,7 @@ pub struct Request {
 pub enum Rack {
     Empty,
     Cutting(i64),
+    River(u8),
     Ready,
     Reserved,
 }
@@ -125,6 +133,23 @@ pub struct Quote {
     pub grove: Option<Grove>,
     pub commission: Option<Commission>,
     pub arch: Option<ArchOffer>,
+    pub reach: Option<Reach>,
+}
+
+/// One stream drives one wheel. Its output passes on to the farms. The
+/// quantity on a paid cut is measured in water passed, never in wall time.
+pub const WHEEL_UNITS: u8 = 12;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct Reach {
+    pub intake: i32,
+    pub mill: i32,
+    pub farms: i32,
+    pub wheel: bool,
+    pub through: u8,
+    pub mineral: u8,
+    pub remaining: u8,
+    pub bounty: bool,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -159,6 +184,7 @@ pub enum Result {
     Supplied { paid: Uuid, extra: Option<Uuid> },
     Dispatched,
     Recalled,
+    Flowing,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]

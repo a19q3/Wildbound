@@ -3,6 +3,7 @@
 mod arch;
 mod commission;
 mod parcel;
+mod river;
 use super::*;
 use crate::orun::ledger::mill::Visit;
 use common::orun::work::Tile::Bench;
@@ -94,10 +95,12 @@ fn quote(t: &mut Trial, a: bool, req: Request) -> Quote {
     run(t, a, req, Status::Quoted).quote.unwrap()
 }
 
-fn setup() -> Result<(Home, Wire, Trial)> {
+fn setup() -> Result<(Home, Wire, Trial)> { setup_towns(1) }
+
+fn setup_towns(third: i32) -> Result<(Home, Wire, Trial)> {
     let (mut f, w, mut t) = public_workshop()?;
     crate::orun::crossing::joinery::prepare(&mut t, [f.resident, f.guest], 0)?;
-    for (town, y) in [(1, 384), (2, 385), (1, 386)] {
+    for (town, y) in [(1, 384), (2, 385), (third, 386)] {
         let p = point(y);
         t.stand(true, p - Vec3::unit_x() * 2);
         t.submit(true, work(p, Bench), Outcome::Built);

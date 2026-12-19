@@ -21,7 +21,7 @@ impl Mills {
                 self.models.push(pollen::build_at_grid(r, "mill", 7, 96));
             }
             let powered = saw.charged && saw.dry;
-            let phase = if powered { seconds * 5.2 } else { 0. };
+            let phase = saw.river_phase.unwrap_or(if powered { seconds * 5.2 } else { 0. });
             let stroke = if powered { phase } else if saw.running { seconds * 3.1 } else { 0. };
             let axle = Vec3::new(-0.04, 0., 0.4375);
             let mut parts = [pollen::hidden(); 16];

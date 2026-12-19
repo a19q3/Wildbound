@@ -13,6 +13,19 @@ pub(super) fn demand(logs: i64, pairs: i64) -> Option<Need> {
 }
 
 impl Site {
+    pub(super) fn solicit(
+        logs: i64,
+        pairs: i64,
+        revision: i64,
+        crossing: Option<i64>,
+    ) -> Option<Commission> {
+        let need = match (logs, pairs, crossing) {
+            (2, 0, Some(crossing)) => Need::ArchBoards { crossing },
+            _ => demand(logs, pairs)?,
+        };
+        Some(Commission { need, revision })
+    }
+
     /// The private bin has already been read or locked. Only fulfilment
     /// locks the public bin. Ordinary private work never waits for it.
     pub(super) fn commission(
@@ -20,6 +33,7 @@ impl Site {
         tx: &mut Transaction<'_>,
         id: &str,
         lock: bool,
+        crossing: Option<i64>,
     ) -> Result<Option<Commission>> {
         let public = Uuid::nil().to_string();
         let params: &[&(dyn postgres::types::ToSql + Sync)] = &[&id, &self.town, &public];
@@ -38,10 +52,12 @@ impl Site {
              AND spent_by IS NULL",
             params,
         )?;
-        Ok(demand(stock.get(0), stock.get(1)).map(|need| Commission {
-            need,
-            revision: bin.get(0),
-        }))
+        Ok(Self::solicit(
+            stock.get(0),
+            stock.get(1),
+            bin.get(0),
+            crossing,
+        ))
     }
 
     pub(super) fn supply(
@@ -55,7 +71,7 @@ impl Site {
         if self.keeper == Uuid::nil().to_string() || q.commission != Some(accepted) {
             return Ok(Status::Changed);
         }
-        let boards = accepted.need == Need::Boards;
+        let boards = accepted.need.boards();
         if boards && q.boards < 2 {
             return Ok(Status::NeedBoards);
         }
