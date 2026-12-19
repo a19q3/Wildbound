@@ -1243,6 +1243,12 @@ pub(super) fn work_card(
         i18n.get_msg_ctx(label, &i18n::fluent_args! {
             "sneak" => key(GameInput::Sneak), "apply" => key(GameInput::Primary),
         }).to_string()
+    } else if let Some((edit, Ok(()))) = preview
+        && let Some((before, after)) = client.eave_preview(edit)
+    {
+        i18n.get_msg_ctx("orun-eave-preview", &i18n::fluent_args! {
+            "before" => i32::from(before), "after" => i32::from(after),
+        }).to_string()
     } else { String::new() };
     let service_y = if reserve.is_empty() {120.} else {142.};
     let site_y = service_y + if service.is_empty() {0.} else {22.};
@@ -1903,19 +1909,25 @@ pub(super) fn tank_card(
     } else {
         "orun-tank-bearing"
     });
-    let hint = msg(if t.is_none() {
+    let read_only = !client.orun_is_host && plan.is_some_and(|p|
+        !client.orun_workshop.is_some_and(|w| p.permitted(w)));
+    let hint = msg(if read_only {
+        "orun-tank-survey"
+    } else if t.is_none() {
         "orun-tank-place"
     } else if client.at_pool() {
         "orun-tank-spring"
     } else {
         "orun-tank-service"
     });
-    let detail = msg(if t.is_none() {
+    let detail = msg(if read_only || t.is_none() {
         "orun-tank-legend"
     } else {
         "orun-tank-salvage"
     });
-    let reply = if let Some(reason) = error {
+    let reply = if read_only && t.is_none() {
+        msg("orun-tank-stock")
+    } else if let Some(reason) = error {
         msg(outcome(reason, false))
     } else if let Some(f) = client.orun_feedback() {
         match f {
@@ -1946,7 +1958,26 @@ pub(super) fn tank_card(
         i18n.get_msg_ctx(label, &i18n::fluent_args! {
             "east" => at.x, "south" => at.y, "level" => p.saw().z - common::orun::SEA,
         }).to_string()
-    });
+    }).or_else(|| t.map(|tank| {
+        let gauge = tank.rain;
+        let now = client.orun_pulse().map_or(0, |p| p.ms);
+        let label = if gauge.surface.rate > 0 {
+            if tank.water == tank.limit() || tank.water + tank.can == common::orun::tank::CAPACITY {
+                "orun-eave-full"
+            } else {
+                "orun-eave-wet"
+            }
+        } else if gauge.surface.tiles + gauge.surface.panels > 0 {
+            "orun-eave-dry"
+        } else {
+            "orun-eave-hint"
+        };
+        i18n.get_msg_ctx(label, &i18n::fluent_args! {
+            "tiles" => i32::from(gauge.surface.tiles), "reed" => i32::from(gauge.surface.panels),
+            "seconds" => gauge.seconds_left(now).unwrap_or_default() as i32,
+            "caught" => gauge.caught as i64,
+        }).to_string()
+    }));
     let wheel_y = if clearance.is_some() { 180. } else { 155. };
     let height = wheel_y + if wheel.is_some() { 24. } else { 0. };
     Rectangle::fill([496., height])

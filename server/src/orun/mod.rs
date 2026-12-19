@@ -1111,11 +1111,12 @@ impl Room {
         let due = due && !r.scripted_pulse;
         if r.pulse < r.presence_changed || due {
             let caravan = r.caravan_step(state);
+            let weather = Some(r.conditions(state));
             if r.jobs
                 .try_send(Job::Heartbeat {
                     caravan,
                     feet: r.step_watch.take(),
-                    weather: Some((*ecs.read_resource::<common::weather::WeatherGrid>()).clone()),
+                    weather,
                     connection,
                     present: r.present.clone(),
                     crew: (&players, &clients, &ecs.read_storage::<Presence>()).join()

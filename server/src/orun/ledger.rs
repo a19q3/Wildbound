@@ -555,12 +555,13 @@ impl Ledger {
         tick: i64,
         sent: std::time::Instant,
     ) -> Result<(i64, Phase)> {
-        self.heartbeat_with_feet(host_online, tick, sent, Default::default(), None).map(|(e, phase, ..)| (e, phase))
+        self.heartbeat_with_feet(host_online, tick, sent, Default::default(), None, None).map(|(e, phase, ..)| (e, phase))
     }
 
     pub(super) fn heartbeat_with_feet(
         &mut self, host_online: bool, tick: i64, sent: std::time::Instant, feet: orun::step::Feet,
         caravan: Option<rtsim::rule::orun::caravan::Proposal>,
+        rain: Option<super::tank::Gauge>,
     ) -> Result<(i64, Phase, bool, super::worker::Clocks)> {
         let ms = self.pump_time(sent);
         let colony = self.colony_at(ms)?;
@@ -589,24 +590,28 @@ impl Ledger {
         let mut director = self.director;
         let mut progress = Vec::new();
         let mut delivered = false;
-        if host_online && self.chart.port == common_net::msg::orun::voyage::Port::Orun {
+        let on_orun = self.chart.port == common_net::msg::orun::voyage::Port::Orun;
+        if host_online && (on_orun || rain.is_some()) {
             let mut s = snapshot(&mut tx, &self.id)?;
-            if self.active_at.is_some() {
-                let beat = ms / orun::BEAT_MS;
-                let drive = self.pump.stage == common_net::msg::orun::pump::Stage::Running
-                    && !self.pump.plate.tilted();
-                let free = drive && !sill.flex && sill.irritation < 3
-                    && !sill.step.branch.driving(beat);
-                sill.step.observe(beat, self.pump.plate.load() as u8, free, feet);
-                if let Some(changed) = self.dew.takeoff(&mut tx, &self.id, &mut sill.step, beat, drive, &mut s)? {
-                    pending = Some(changed);
-                    delivered = true;
+            delivered |= tank::collect(&mut tx, &self.id, &mut s, self.pump.ms, ms, rain)?;
+            if on_orun {
+                if self.active_at.is_some() {
+                    let beat = ms / orun::BEAT_MS;
+                    let drive = self.pump.stage == common_net::msg::orun::pump::Stage::Running
+                        && !self.pump.plate.tilted();
+                    let free = drive && !sill.flex && sill.irritation < 3
+                        && !sill.step.branch.driving(beat);
+                    sill.step.observe(beat, self.pump.plate.load() as u8, free, feet);
+                    if let Some(changed) = self.dew.takeoff(&mut tx, &self.id, &mut sill.step, beat, drive, &mut s)? {
+                        pending = Some(changed);
+                        delivered = true;
+                    }
                 }
-            }
-            progress = production::tick(&mut tx, &self.id, &mut s, ms, self.builder.is_some(), self.weather.as_ref(), self.home.as_ref())?;
-            delivered |= !progress.is_empty();
-            if let Some(d) = pending.as_ref().unwrap_or(&self.dew).view(s) {
-                watch::observe(&mut director, ms, s, d, wash::view(sill), colony, ecology::supply(self.pump.plate)?);
+                progress = production::tick(&mut tx, &self.id, &mut s, ms, self.builder.is_some(), self.weather.as_ref(), self.home.as_ref())?;
+                delivered |= !progress.is_empty();
+                if let Some(d) = pending.as_ref().unwrap_or(&self.dew).view(s) {
+                    watch::observe(&mut director, ms, s, d, wash::view(sill), colony, ecology::supply(self.pump.plate)?);
+                }
             }
         }
         let row = tx.query_one(
@@ -909,8 +914,20 @@ impl Ledger {
                 else if mill::registered(&mut tx, id, req.pos)? { Outcome::Reserved }
                 else { production::act(&mut tx, id, actor_id, workshop, req, &mut ack, now, self.builder.is_some(), self.weather.as_ref(),
                     survey.get(&req.pos).copied().unwrap_or(false))? };
-        } else if matches!(request.intent, Intent::Tank { .. }) {
-            ack.outcome = if actor != owner { Outcome::HostOnly }
+        } else if let Intent::Tank { op, .. } = request.intent {
+            let permitted = if actor == owner {
+                true
+            } else if let Some(home) = &self.home {
+                let plan = match op {
+                    orun::tank::Op::Place(p) => Some(p),
+                    _ => snapshot(&mut tx, id)?.tank.map(|t| t.plan),
+                };
+                plan.zip(home.verified_workshop(&mut tx, id, actor_id)?)
+                    .is_some_and(|(p, site)| p.permitted(site))
+            } else {
+                false
+            };
+            ack.outcome = if !permitted { Outcome::HostOnly }
                 else if let Some(reason) = denial { reason }
                 else { tank::act(&mut tx, id, actor_id, request, &mut ack, self.builder.is_some(), self.dew.cistern.is_some(), now, survey)? };
         } else if matches!(request.intent, Intent::Crew { .. }) {

@@ -15,7 +15,7 @@ h2 { font-size:19px; margin:0 }
 p { margin:0 }
 a { color:var(--sea); text-underline-offset:4px }
 small,footer,.cap { color:var(--muted); font-size:13px }
-nav { display:grid; grid-template-columns:repeat(4,1fr); gap:0; border-block:1px solid var(--line); margin:22px 0 }
+nav { display:grid; grid-template-columns:repeat(5,1fr); gap:0; border-block:1px solid var(--line); margin:22px 0 }
 button { font:inherit; cursor:pointer; color:inherit; background:transparent; border:0; padding:12px 6px; font-weight:600 }
 button:hover { background:#e1e7d9 }
 button[aria-pressed=true] { color:white; background:var(--ink) }
@@ -49,7 +49,7 @@ footer a { white-space:nowrap }
 @media(max-width:820px) {
   main { margin-top:16px }
   .show { grid-template-columns:1fr }
-  nav { grid-template-columns:repeat(2,1fr); margin:16px 0 12px }
+  nav { grid-template-columns:repeat(3,1fr); margin:16px 0 12px }
   footer { display:grid }
   #why { min-height:0 }
   #shot { aspect-ratio:4/3 }
@@ -58,10 +58,10 @@ footer a { white-space:nowrap }
 </style>
 <main>
 <header><span>WILDBOUND  /  ORUN</span><span>Pump A · Trial 01</span></header>
-<h1>One metre higher. How many rows?</h1>
-<p>Each tank costs a log, two soil and a copper elbow. Carry four units from Reed Pool in two trips. Open the valve and watch both rows.</p>
+<h1>How far can one cistern feed the beds?</h1>
+<p>Carry four measures from Reed Pool or catch one under a reed roof. Compare the outlet height, load and water left after irrigation.</p>
 <nav aria-label="Trial">
-<button>Low</button><button>Raised</button><button>Braced</button><button>Reversed</button>
+<button>Low</button><button>Raised</button><button>Braced</button><button>Reversed</button><button>Rain</button>
 </nav>
 <div class="show">
 <figure>
@@ -91,16 +91,17 @@ footer a { white-space:nowrap }
 <p id="stock"></p>
 </section>
 </div>
-<footer><p>Each test uses two automated clients in one room. Compare water and soil from a fixed camera. The raised pad costs 16 soil, or 17 with a brace. Every trial includes unload, restart, drainage, salvage, rebuilding and receipt replay.</p><a href="balance.json">Water ledger ↗</a></footer>
+<footer><p>Two automated clients check the same blocks and water ledger. The raised pad costs 16 soil, or 17 with a brace. The rain trial resumes a half-filled measure after restart and removes the gutter after watering.</p><a href="trials.json">Water ledger ↗</a></footer>
 </main>
 <script>
 const trials = __TRIALS__
-const names = ['low','high','brace','off']
+const names = ['low','high','brace','off','eave']
 const reasons = [
   'The outlet reaches only the lower row. At the support limit, the fourth unit spills.',
   'Raising the outlet reaches both rows. One support still holds only three units.',
   'A brace under the inlet shares the load. All four units fit and two remain after watering.',
-  'Turning the tank around disconnects the copper joint. Both beds stay dry.'
+  'Turning the tank around disconnects the copper joint. Both beds stay dry.',
+  'The roof feeds the low tank through one open gutter. Raising the roof leaves the outlet head unchanged.'
 ]
 const get = id => document.getElementById(id)
 const set = (id,text) => {get(id).textContent = text}
@@ -108,14 +109,15 @@ const groups = Array.from(document.querySelectorAll('nav button'))
 const views = Array.from(document.querySelectorAll('.switch button'))
 let group = 0, frame = 0
 function render() {
-  const t = trials[group], e = t.empty, input = e.lifted + e.pumped
-  const out = e.drained + e.spill + e.used
+  const t = trials[group], e = t.empty, input = e.lifted + e.pumped + e.rain.caught
+  const out = e.drained + e.spill + e.used + e.milled + e.fired + e.water + e.can
+  const rain = e.rain.caught > 0
   groups.forEach((button,i)=>button.setAttribute('aria-pressed', i === group))
   views.forEach((button,i)=>button.setAttribute('aria-pressed', i === frame))
   const file = [names[group]+'.png',names[group]+'-bed.png','plan.png'][frame]
   const port = t.connected ? 'The teal outlet meets the copper joint.' : 'The outlet faces away from the joint.'
   const fill = t.full.braced ? 'With a brace the inlet stays orange.' : 'Red means full load.'
-  const label = [port+' '+fill,'Dark soil marks wet beds.','The low layout shows the blue outlet, orange inlet and white interaction area.'][frame]
+  const label = [rain ? 'The reed panel sits one step above the open gutter.' : port+' '+fill,'Dark soil marks wet beds.','The low layout shows the blue outlet, orange inlet and white interaction area.'][frame]
   get('full').href = get('shot').src = file
   get('shot').alt = frame === 2 ? label : groups[group].textContent + ', ' + views[frame].textContent + '. ' + label
   set('caption',label)
@@ -127,7 +129,7 @@ function render() {
   set('load',t.peak_load+' / 5')
   set('stored',t.full.water+' / 4')
   set('rem',t.after.water+' units')
-  set('read','Hauled '+input+' units · balance '+(input-out)+' units')
+  set('read',(rain?'Collected ':'Hauled ')+input+(input===1?' unit':' units')+' · balance '+(input-out)+' units')
   get('units').replaceChildren()
   for (const [key,n] of [['use',e.used],['drain',e.drained],['spill',e.spill]]) {
     set(key,n)
@@ -137,7 +139,7 @@ function render() {
       get('units').append(mark)
     }
   }
-  set('stock','Salvaged '+t.returned_logs+' log, '+t.returned_soil+' soil')
+  set('stock',rain ? 'Gutter removed · no further inflow in 90 seconds' : 'Salvaged '+t.returned_logs+' log, '+t.returned_soil+' soil')
 }
 groups.forEach((button,i)=>button.onclick=()=>{ group=i; if(frame===2) frame=0; render() })
 views.forEach((button,i)=>button.onclick=()=>{ frame=i; render() })

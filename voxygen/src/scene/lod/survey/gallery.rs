@@ -1162,9 +1162,14 @@ type TankFrame = (
 fn photograph_tanks() {
     let output = std::env::var_os("ORUN_TANK_DIR").unwrap();
     let dir = Path::new(&output);
-    let samples: Vec<TankFrame> =
+    let mut samples: Vec<TankFrame> =
         ron::from_str(&fs::read_to_string(dir.join("frames.ron")).unwrap()).unwrap();
     assert_eq!(samples.len(), 9);
+    let eave: [TankFrame; 2] =
+        ron::from_str(&fs::read_to_string(dir.join("eave.ron")).unwrap()).unwrap();
+    assert_eq!(eave[0].0.tank.unwrap().rain.caught, 1);
+    assert_eq!(eave[1].0.jug.watered, 1);
+    samples.extend(eave);
     let anchor = samples[0].2.unwrap().outlet;
     let focus = anchor.as_::<f32>();
     let mut views = vec![];
@@ -1178,6 +1183,8 @@ fn photograph_tanks() {
         "brace-bed",
         "off",
         "off-bed",
+        "eave",
+        "eave-bed",
     ]
     .into_iter()
     .enumerate()
@@ -1186,7 +1193,11 @@ fn photograph_tanks() {
             let bed = common::orun::jug::bed() - focus;
             (bed + Vec3::new(-1.75, -3.35, 4.48), bed)
         } else {
-            (Vec3::new(4.2, -3.85, 6.15), Vec3::new(1., 1.65, 0.68))
+            if name == "eave" {
+                (Vec3::new(-2.5, -4.6, 5.9), Vec3::new(2.25, 2.0, 1.05))
+            } else {
+                (Vec3::new(4.2, -3.85, 6.15), Vec3::new(1., 1.65, 0.68))
+            }
         };
         views.push((name, 0, false, eye, look, None));
     }

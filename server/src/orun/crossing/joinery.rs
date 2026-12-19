@@ -14,9 +14,10 @@ pub(super) fn pulse(room: &mut Room, state: &State, crew: &[Uuid], seconds: u64)
     r.pulse = r.pulse.max(Instant::now()) + Duration::from_secs(seconds);
     let (tx, rx) = std::sync::mpsc::sync_channel(1);
     let caravan = r.caravan_step(state);
+    let weather = Some(r.conditions(state));
     r.jobs.send(Job::Heartbeat {
         caravan,
-        weather: Some((*state.ecs().read_resource::<common::weather::WeatherGrid>()).clone()),
+        weather,
         feet: Default::default(),
         crew: crew.to_vec(),
         connection: r.connection,
@@ -28,6 +29,14 @@ pub(super) fn pulse(room: &mut Room, state: &State, crew: &[Uuid], seconds: u64)
     rx.recv_timeout(Duration::from_secs(5))?;
     room.drain(state, 14);
     Ok(())
+}
+
+fn rain(t: &mut Trial, amount: f32) {
+    let mut grid = common::weather::WeatherGrid::new(Vec2::broadcast(4));
+    for (_, cell) in grid.iter_mut() {
+        cell.rain = amount;
+    }
+    *t.state.weather_grid_mut() = grid;
 }
 
 fn cycle(t: &Trial, pos: Vec3<i32>) -> Cycle {
@@ -361,7 +370,6 @@ fn a_shaded_loft_stops_in_still_air_and_delivers_two_real_pairs() -> Result<()> 
 #[ignore = "requires a disposable ORUN_TEST_DATABASE"]
 fn a_shaded_loft_keeps_its_paid_reeds_through_rain_and_a_shuttered_restart() -> Result<()> {
     use Outcome::*;
-    use common::weather::WeatherGrid;
     use orun::work::orders::{Action::*, Product::Cord, Request};
 
     let dsn = std::env::var("ORUN_TEST_DATABASE")?;
@@ -372,13 +380,6 @@ fn a_shaded_loft_keeps_its_paid_reeds_through_rain_and_a_shuttered_restart() -> 
     let mut wire = Wire::listen()?;
     let start = |wire: &mut Wire| Trial::start(wire, &profile, &dsn, crew[0], crew[1]);
     let mut t = start(&mut wire)?;
-    let rain = |t: &mut Trial, amount: f32| {
-        let mut grid = WeatherGrid::new(Vec2::broadcast(4));
-        for (_, cell) in grid.iter_mut() {
-            cell.rain = amount;
-        }
-        *t.state.weather_grid_mut() = grid;
-    };
     let cell = |x, y| orun::world(Vec2::new(x, y)).with_z(orun::SEA + 24);
     let up = Vec3::unit_z();
     let rack = cell(124, 385) + up;
@@ -834,6 +835,91 @@ fn a_cistern_in_the_turning_lane_slows_only_the_remaining_cut() -> Result<()> {
     advance(&mut t, crew, 1)?;
     t.submit(true, work(bench, Bench), BoardsReady);
     assert_eq!(t.snapshot().logs, 1);
+    t.stop();
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires a disposable ORUN_TEST_DATABASE"]
+fn rain_from_a_reed_eave_survives_restart_and_flows_to_the_beds() -> Result<()> {
+    use common::orun::tank::{Op, Plan};
+    use Outcome::*;
+    let dsn = std::env::var("ORUN_TEST_DATABASE")?;
+    assert!(dsn.parse::<postgres::Config>()?.get_dbname().is_some_and(|s| s.starts_with("wildbound_test")));
+    let crew = [Uuid::new_v4(), Uuid::new_v4()];
+    let profile = common_net::msg::orun_profile(format!("eave-{}", crew[0]));
+    let mut wire = Wire::listen()?;
+    let start = |wire: &mut Wire| Trial::start(wire, &profile, &dsn, crew[0], crew[1]);
+    let mut t = start(&mut wire)?;
+    let cell = |x, y| orun::world(Vec2::new(x, y)).with_z(orun::SEA + 24);
+    let up = Vec3::unit_z();
+    prepare(&mut t, crew, 0)?;
+    let plan = Plan::new(cell(121, 387), 0);
+    let bench = cell(124, 387);
+    t.stand(true, cell(122, 387));
+    t.submit(true, work(bench, Bench), Built);
+    t.submit(true, work(bench, Gutter), MadeGutters);
+    t.stand(true, plan.approach());
+    let unit = t.tank_op(Op::Place(plan), TankBuilt).id;
+    let lip = cell(124, 385) + up;
+    let post = cell(125, 385);
+    let roof = post + up * 2;
+    t.stand(true, cell(125, 384));
+    for p in [post, post + up] {
+        t.submit(true, work(p, Post), Built);
+    }
+    t.submit(true, work(roof, Panel), Built);
+    t.stand(true, cell(124, 384));
+    t.submit(true, work(lip - up, Fill), Packed);
+    t.submit(true, work(lip, Gutter), Built);
+    rain(&mut t, 0.);
+    advance(&mut t, crew, 70)?;
+    let dry = t.inspect_tank();
+    assert_eq!((dry.rain.surface.panels, dry.water), (1, 0));
+    rain(&mut t, 0.7);
+    advance(&mut t, crew, 1)?;
+    let wet = t.inspect_tank();
+    assert_eq!((wet.rain.surface.rate, wet.rain.surface.lip), (2, Some(lip)));
+    advance(&mut t, crew, 15)?;
+    assert_eq!(t.inspect_tank(), wet);
+    t.stop();
+
+    let mut t = start(&mut wire)?;
+    // Admission sampled the dry default grid. Resume the storm at this
+    // observation, without credit for the time spent disconnected.
+    assert_eq!(t.inspect_tank().water, 0);
+    rain(&mut t, 0.7);
+    advance(&mut t, crew, 1)?;
+    let resumed = t.inspect_tank();
+    let ms = t.room.0.as_ref().unwrap().pump.ms;
+    assert!(matches!(resumed.rain.seconds_left(ms), Some(13..=16)), "{resumed:?} at {ms}");
+    advance(&mut t, crew, 18)?;
+    let filled = t.inspect_tank();
+    let full_view = super::tank::frame(&t, None);
+    assert_eq!((filled.rain.caught, filled.water, filled.lifted, filled.pumped), (1, 1, 0, 0));
+    t.stand(true, plan.approach());
+    let watered = t.tank_op(Op::Water(unit), TankWatered);
+    t.tank_retry(watered, TankWatered);
+    assert_eq!(t.snapshot().jug.watered, 1);
+    let released_view = super::tank::frame(&t, None);
+    t.stand(true, cell(124, 384));
+    t.submit(true, work(lip, Cut), Reclaimed);
+    advance(&mut t, crew, 90)?;
+    let stopped = t.inspect_tank();
+    assert_eq!((stopped.rain.caught, stopped.used, stopped.water), (1, 1, 0));
+    assert_eq!(stopped.rain.surface, Default::default());
+    if let Some(dir) = std::env::var_os("ORUN_TANK_DIR") {
+        let dir = std::path::PathBuf::from(dir);
+        std::fs::create_dir_all(&dir)?;
+        let record = serde_json::json!({
+            "elevation": plan.outlet.z - orun::SEA, "connected": plan.connected(),
+            "head": plan.head(), "peak_load": filled.load(), "safe_fill": filled.limit(),
+            "full": filled, "after": released_view.0.tank, "empty": stopped,
+            "rows": released_view.0.jug.watered,
+        });
+        std::fs::write(dir.join("eave.json"), serde_json::to_string_pretty(&record)?)?;
+        std::fs::write(dir.join("eave.ron"), ron::to_string(&[full_view, released_view])?)?;
+    }
     t.stop();
     Ok(())
 }

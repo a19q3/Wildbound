@@ -780,6 +780,26 @@ impl ParticleMgr {
                     });
                 }
             }
+            // Only the server's wet outlet runs. The stream stays local to
+            // the kit and ends inside its basin, including during overflow.
+            if let Some(tank) = scene_data.client.orun.and_then(|s| s.tank)
+                && let Some(lip) = tank.rain.surface.lip
+                && let Some(eye) = scene_data.client.position()
+                && eye.distance(lip.as_::<f32>()) < 40.0
+            {
+                let from = lip.as_::<f32>() + Vec3::new(0.5, 0.5, 0.85);
+                let centre = (tank.plan.outlet + tank.plan.inlet() - tank.plan.face() * 3)
+                    .as_::<f32>() * 0.5 + Vec3::new(0.5, 0.5, 0.75);
+                let rate = self.scheduler.heartbeats(Duration::from_millis(54));
+                let now = scene_data.state.get_time();
+                let mut rng = rand::rng();
+                self.add_particles(scene_data.particles_chance, usize::from(rate), || {
+                    let to = centre + Vec3::new(rng.random_range(-0.25..0.25),
+                        rng.random_range(-0.25..0.25), 0.0);
+                    Particle::new_directed(Duration::from_millis(480), now,
+                        ParticleMode::WaterFoam, from, to, scene_data)
+                });
+            }
             // A short run of foam crosses the stilling basin as the bore
             // arrives. Read the same passage clock as the water cells.
             if let Some(pulse) = scene_data.client.orun_pulse()

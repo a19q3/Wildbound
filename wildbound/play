@@ -312,16 +312,21 @@ REPORT
     unset ORUN_DATABASE ORUN_HOST_ID ORUN_GUEST_IDS ORUN_TEST_DROP_GUEST
     export ORUN_TANK_DIR="$PWD/target/orun-evidence/orun/tank"
     export WGPU_BACKEND=vulkan
-    cargo test --locked -p wildbound-server --lib orun::crossing::tank::two_heights_and_an_unconnected_port \
-      -- --exact --ignored --nocapture
+    cargo test --locked -p wildbound-server --lib -- --exact --ignored --nocapture \
+      orun::crossing::tank::two_heights_and_an_unconnected_port \
+      orun::crossing::joinery::rain_from_a_reed_eave_survives_restart_and_flows_to_the_beds \
+      orun::crossing::home::two_residents_share_only_a_fully_surveyed_cistern
     cargo test --locked -p wildbound-voxygen --no-default-features --features simd,singleplayer,shaderc-from-source \
       --lib scene::lod::survey::gallery::photograph_tanks -- --exact --ignored --nocapture
     python3 - "$ORUN_TANK_DIR" <<'REPORT'
 from pathlib import Path
-import sys
+import json, sys
 out = Path(sys.argv[1])
 page = Path("wildbound/tank.html").read_text()
-(out / "index.html").write_text(page.replace("__TRIALS__", (out / "balance.json").read_text()))
+records = json.loads((out / "balance.json").read_text())
+records.append(json.loads((out / "eave.json").read_text()))
+(out / "trials.json").write_text(json.dumps(records, indent=2))
+(out / "index.html").write_text(page.replace("__TRIALS__", json.dumps(records)))
 print(out / "index.html")
 REPORT
     ;;

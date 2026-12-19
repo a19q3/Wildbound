@@ -259,3 +259,26 @@ pub(super) fn after_work(
     }
     Ok(())
 }
+
+pub(super) fn collect(
+    tx: &mut Transaction<'_>,
+    id: &str,
+    s: &mut common::orun::Snapshot,
+    previous: i64,
+    ms: i64,
+    gauge: Option<crate::orun::tank::Gauge>,
+) -> Result<bool> {
+    let Some(mut t) = s.tank else { return Ok(false) };
+    // Retire an outdated observation when work was committed in flight.
+    let surface = gauge.filter(|g| g.unit == t.id && g.revision == s.revision)
+        .map(|g| g.catchment).unwrap_or_default();
+    if !t.collect(previous, ms, surface)? {
+        return Ok(false);
+    }
+    let rev = record_edit(tx, id, "weather", s.epoch, s.revision,
+        &format!("orun.tank.rain.{}", t.id), &format!("rain:{}:{}", t.id, s.revision))?;
+    write(tx, id, t, rev, false)?;
+    s.revision = rev;
+    s.tank = Some(t);
+    Ok(true)
+}

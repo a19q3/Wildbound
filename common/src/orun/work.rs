@@ -333,7 +333,7 @@ pub struct Edit {
 }
 
 /// A shared earthworks grant. Coordinates use the survey marks on the
-/// chalk card. Raw timber requires an explicit grant. Cisterns stay private.
+/// chalk card. Raw timber and complete cistern sites require a timber grant.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Workshop {
     pub east: i32,
@@ -359,10 +359,16 @@ impl Workshop {
         {
             return false;
         }
-        let p = local(edit.pos.xy());
-        p.x.abs_diff(self.east) <= 5
+        self.covers(edit.pos)
+    }
+
+    /// Survey geometry alone. A protected path can be used for access,
+    /// while building on that same path still requires permits().
+    pub(super) fn covers(self, pos: Vec3<i32>) -> bool {
+        let p = local(pos.xy());
+        in_bounds(pos) && p.x.abs_diff(self.east) <= 5
             && p.y.abs_diff(self.south) <= 5
-            && (-3..=8).contains(&(edit.pos.z - super::SEA - self.level))
+            && (-3..=8).contains(&(pos.z - super::SEA - self.level))
     }
 }
 

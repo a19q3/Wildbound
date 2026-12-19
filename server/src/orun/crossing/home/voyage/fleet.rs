@@ -683,7 +683,7 @@ fn nursery_relay_survives_a_dry_gate_and_restart_and_uses_the_handlers_case_once
     db.heartbeat_at(true, 3, dry + Duration::from_millis(2499))?;
     assert!(coast(&db).sample.is_none());
     let end = dry + Duration::from_millis(2500);
-    let (_, _, changed, _) = db.heartbeat_with_feet(true, 4, end, Default::default(), None)?;
+    let (_, _, changed, _) = db.heartbeat_with_feet(true, 4, end, Default::default(), None, None)?;
     assert!(changed);
     assert_eq!(coast(&db).sample, Some(case));
     assert_eq!(coast(&db).relay.unwrap().delivered, Some(due));

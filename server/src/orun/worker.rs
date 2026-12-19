@@ -36,7 +36,7 @@ pub(super) enum Job {
     Heartbeat {
         feet: common::orun::step::Feet,
         caravan: Option<rtsim::rule::orun::caravan::Proposal>,
-        weather: Option<common::weather::WeatherGrid>,
+        weather: Option<super::tank::Conditions>,
         connection: Option<Entity>,
         present: Vec<Uuid>,
         crew: Vec<Uuid>,
@@ -190,7 +190,8 @@ impl Worker {
                     return Err("stale recovery heartbeat".into());
                 }
                 let store = self.store.as_mut().unwrap();
-                store.weather = weather;
+                let rain = weather.as_ref().and_then(|c| c.rain);
+                store.weather = weather.map(|c| c.weather);
                 let changed = store.refresh_members()?;
                 if changed || (store.home.is_some() && restored.is_some()) || self.connection != connection {
                     if let Some(expired) = store.expire_grant(self.host)? {
@@ -203,6 +204,7 @@ impl Worker {
                 let (epoch, phase, delivered, progress) = store.heartbeat_with_feet(
                     staying, tick, sent, if reconnecting { Default::default() } else { feet },
                     if reconnecting { None } else { caravan },
+                    if reconnecting { None } else { rain },
                 )?;
                 if store.reconcile_crew(self.host, &crew, sent)? {
                     restored = Some(store.resumed_garden()?.0);

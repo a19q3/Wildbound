@@ -93,7 +93,7 @@ impl Trial {
 
 type Frame = (Snapshot, Vec<orun::work::Edit>, Option<Plan>);
 
-fn frame(t: &Trial, preview: Option<Plan>) -> Frame {
+pub(super) fn frame(t: &Trial, preview: Option<Plan>) -> Frame {
     let mut edits =
         t.a.works
             .iter()

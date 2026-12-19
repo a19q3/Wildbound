@@ -60,7 +60,8 @@ impl Session {
         keepers: &[Vec3<f32>],
     ) -> Option<Outcome> {
         use Outcome::*;
-        if actor != self.host {
+        let site = self.home.as_ref().and_then(|h| h.workshop(actor));
+        if actor != self.host && site.is_none() {
             return Some(HostOnly);
         }
         if epoch != self.state.epoch {
@@ -85,6 +86,9 @@ impl Session {
                 _ => return Some(Stale),
             },
         };
+        if actor != self.host && !site.is_some_and(|w| plan.permitted(w)) {
+            return Some(HostOnly);
+        }
         let eye = feet + Vec3::unit_z();
         if matches!(op, Op::Fetch(_)) {
             if eye.distance(jug::pool()) > common::orun::REACH {
@@ -134,5 +138,50 @@ impl Session {
             return Some(NoExit);
         }
         None
+    }
+}
+
+pub(super) struct Conditions {
+    pub weather: common::weather::WeatherGrid,
+    pub rain: Option<Gauge>,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Gauge {
+    pub unit: Uuid,
+    pub revision: i64,
+    pub catchment: tank::Catchment,
+}
+
+impl Session {
+    pub(super) fn conditions(&mut self, state: &State) -> Conditions {
+        use specs::WorldExt;
+        let weather = (*state.ecs().read_resource::<common::weather::WeatherGrid>()).clone();
+        let rain = self.state.tank.map(|t| {
+            let grid = state.terrain();
+            // A distant resident should not have to keep the roof rendered.
+            // Reuse the workers' invalidated-on-edit terrain cache.
+            let centre = t.plan.outlet.xy();
+            for dx in [-5, 5] {
+                for dy in [-5, 5] {
+                    let key = (centre + Vec2::new(dx, dy)).wpos_to_cpos();
+                    if grid.contains_key_real(key) || self.crew_chunks.contains_key(&key) {
+                        continue;
+                    }
+                    if let Some(mut chunk) = super::district::generate(key, self.overlay()) {
+                        self.restore_plate(key, &mut chunk);
+                        self.crew_chunks.insert(key, std::sync::Arc::new(chunk));
+                    }
+                }
+            }
+            let catchment = t.plan.survey_eaves(
+                |key| grid.get_key_real(key).or_else(|| self.crew_chunks.get(&key).map(|c| c.as_ref())),
+                |p| self.work_tile(p),
+                |p| !self.surfaces.values().any(|s| s.cells.iter().any(|(e, _)| e.pos == p)),
+                |p| weather.get_interpolated(p.xy().as_::<f32>() + 0.5).rain,
+            );
+            Gauge { unit: t.id, revision: self.state.revision, catchment }
+        });
+        Conditions { weather, rain }
     }
 }

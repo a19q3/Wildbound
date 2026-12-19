@@ -184,14 +184,45 @@ impl Clearance {
 }
 
 impl Client {
+    /// Show the change in measures per minute in light rain. Decline a
+    /// speculative route if the current installation and gauge disagree.
+    pub fn eave_preview(&self, edit: Edit) -> Option<(u8, u8)> {
+        let room = self.orun?;
+        let tank = room.tank?;
+        let p = edit.pos;
+        if p.x.abs_diff(tank.plan.outlet.x) > 5 || p.y.abs_diff(tank.plan.outlet.y) > 5
+            || p.z <= tank.plan.outlet.z || !self.orun_sync.settled(&room)
+            || !matches!(edit.tile, Tile::Cut | Tile::Roof | Tile::Panel | Tile::Gutter)
+            || (edit.tile != Tile::Cut && self.installed_work(p).is_some_and(|t| t != Tile::Cut))
+        {
+            return None;
+        }
+        let grid = self.state().terrain();
+        let measure = |project: bool| tank.plan.survey_eaves(
+            |key| grid.get_key_real(key),
+            |q| if project && p == q { Some(edit.tile) } else { self.installed_work(q) },
+            |_| true,
+            |_| 0.2,
+        );
+        let before = measure(false);
+        let seen = tank.rain.surface;
+        if (before.tiles, before.panels) != (seen.tiles, seen.panels) {
+            return None;
+        }
+        let after = measure(true);
+        (before.rate != after.rate).then_some((before.rate, after.rate))
+    }
+
     pub fn tank_clearance(&self, turn: u8, target: Option<Edit>) -> Option<Clearance> {
         use common::orun::{tank::Plan, work::loft};
         let room = self.orun?;
-        if !self.orun_is_host || !self.orun_sync.settled(&room) {
+        if !self.orun_sync.settled(&room) {
             return None;
         }
         let plan = if let Some(tank) = room.tank {
-            if tank.water != 0 || tank.can != 0 {
+            if tank.water != 0 || tank.can != 0
+                || (!self.orun_is_host && !self.orun_workshop.is_some_and(|w| tank.plan.permitted(w)))
+            {
                 return None;
             }
             tank.plan

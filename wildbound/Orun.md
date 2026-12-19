@@ -41,7 +41,7 @@ This uses ordinary inventory ingredients, consumables and equipment. Unequip a t
 
 The server rechecks identity, coast, range, line of sight, item kind, components, quantity and wear. Leaving, disconnecting, changing an offered stack or running out of space ends the attempt without exchanging goods. Nothing sits in escrow. The server stages both bags and queues both character snapshots in one PostgreSQL transaction on official worlds or one SQLite transaction on local worlds before publishing the live swap. Only a successful database commit releases the completion notice. A crash before commit can roll the pair back. Pending invitations and offers end on restart.
 
-Room protocol 81 requires matching builds, a fresh database and a new campaign. Use a separate local data directory. No previous save or pending command is imported. Run `./wildbound/play barter` with a disposable `ORUN_TEST_DATABASE` for the post-admission TCP and save tests.
+Room protocol 82 requires matching builds, a fresh database and a new campaign. Use a separate local data directory. No previous save or pending command is imported. Run `./wildbound/play barter` with a disposable `ORUN_TEST_DATABASE` for the post-admission TCP and save tests.
 
 ## Nell's repairs
 
@@ -139,7 +139,7 @@ Run `./wildbound/play chalk` on an X11 Vulkan display to repeat the work test an
 
 ### Public workshop
 
-On an [official server with a surveyed workshop](../signin/README.md#public-workshop), press **Z** to read its centre and height limits. Work within five cells of the centre on each horizontal axis, from three cells below the survey level to eight above it. Residents can work the soil, masonry, planted beds and rope pegs. They can build from finished boards and cord. Decks and cutting stations require the operator’s timber grant. A resident can finish another resident’s paid batch. Collect the boards before removing a loaded station. Protected sites and the log reserved for a bridge repair stay protected.
+On an [official server with a surveyed workshop](../signin/README.md#public-workshop), press **Z** to read its centre and height limits. Work within five cells of the centre on each horizontal axis, from three cells below the survey level to eight above it. Residents can work the soil, masonry, planted beds and rope pegs. They can build from finished boards and cord. Decks, cutting stations and the [portable cistern](#portable-cistern) require the operator’s timber grant. The whole cistern, its supports and service approach must fit inside the survey. Residents can then share the kit, including drawing the service can at Reed Pool, irrigating, draining and returning the empty kit. The workshop does not grant a saw access to water. A resident can finish another resident’s paid batch. Collect the boards before removing a loaded station. Protected sites and the log reserved for a bridge repair stay protected.
 
 Within the survey, residents can use station orders that do not draw water. The resident who places an order can stop it, change priority and adjust its shutters. Other permitted residents can collect finished goods. A withdrawn grant stops new charges. Already paid work can finish. Moving the survey keeps old work tied to its original location.
 
@@ -504,7 +504,7 @@ Run `./wildbound/play frame` with a disposable `ORUN_TEST_DATABASE`. Two peers s
 
 ## Portable cistern
 
-The host can build one lined cistern before bonding with Dewgullet. The starter elbow fits either the tank or the fixed trough at A. If it is in use, empty and pack that trough or [make a second elbow](#copper-and-isolation-valves). The wild colony's plate tank has a separate water supply.
+Build one lined cistern before bonding with Dewgullet. On a listed world, use a [public workshop](#public-workshop) with timber rights. The coordinates below describe one placement on the starter terrace. The survey must include the service approach and avoid protected ground. The starter elbow fits either the tank or the fixed trough at A. If it is in use, empty and pack that trough or [make a second elbow](#copper-and-isolation-valves). The wild colony's plate tank has a separate water supply.
 
 1. Keep one unreserved orchard log and dig two loads of soil for the lining. The level site east 120–123, south 384–387 near the pump fits the 4 × 4 pattern. Leave the work space at east 122, south 388 clear.
 2. Press **Z** and cycle four times from dig to cistern. Aim at the ground at east 121, south 387 with the default south-facing outlet. The blue outlet sits next to the copper socket. The orange inlet is one cell east. The white outline marks the service side. Middle-click to rotate. Move the aim to shift the pattern, put away the chalk to cancel or left-click to build.
@@ -523,7 +523,7 @@ For the raised version, pack a layer of soil across all 16 cells from north to s
 
 The buried line has one socket at east 121, south 388. Place the outlet beside it or [build a run](#gravity-and-fired-pipe) from another site. An unconnected tank still stores water. To test the same footprint facing north, rotate twice and aim at east 122, south 384.
 
-Run `./wildbound/play tank` with a disposable `ORUN_TEST_DATABASE` named `wildbound_test...` and an X11 Vulkan display. Open `target/orun-evidence/orun/tank/index.html` for four comparisons. Two automated peers use real room commands after admission. Their positions are scripted. The trial checks native blocks, unloading, restart, command replay and a second installation. The braced rebuild also releases water at dusk and reopens with the same balance. The report renders saved states with the Voxygen terrain pipeline, without the HUD.
+Run `./wildbound/play tank` with a disposable `ORUN_TEST_DATABASE` named `wildbound_test...` and an X11 Vulkan display. Open `target/orun-evidence/orun/tank/index.html` for four hauled-water layouts and a fifth fed by [roof runoff](#catch-rain-from-a-roof). Two automated peers use real room commands after admission. Their positions are scripted. The trial checks native blocks, unloading, restart, command replay and a second installation. The braced rebuild also releases water at dusk and reopens with the same balance. The roof trial restarts halfway to the first measure, waters one row and then removes the gutter during a storm. A separate listed-world trial shares the kit across two residents and withdraws the grant. The report renders saved states with the Voxygen terrain pipeline, without the HUD.
 
 ### Check a cistern against a workshop
 
@@ -536,6 +536,18 @@ Try the [reed loft](#build-a-reed-loft) at east 124, south 385. Before ordering,
 The bench has a different tradeoff. Losing either its turning space or its feed lane changes only the remaining work. After eight seconds under cover, the twelve seconds left at the dry rate become eighteen at hand speed. Six seconds at that speed leave eight seconds when the lane opens again.
 
 The station keeps its original workshop entry. A separate `service_revision` points to the cistern edit that last changed the clock. The next production entry supersedes that reference. No extra workshop bill or terrain block is written for a rate change.
+
+### Catch rain from a roof
+
+A downpour can fill the cistern while it stops an open drying rack. Use the same gutter sections that carry water downhill. Try this at the **24 m** placement above.
+
+1. At an idle bench, use Gutter to bind two boards and one cord into two sections. Keep one for another eave.
+2. Pack soil at **124 east, 385 south** and set the gutter on it at **25 m**. It should sit just outside the middle of the east rim. Leave the drop into the basin clear.
+3. At **125 east, 385 south**, stack two posts. Aim a reed panel at **26 m**, one step above and beside the open gutter. Read the light-rain estimate on the chalk card before placing it. For a tiled eave, give the tile a masonry seat.
+4. Select the cistern to check the exposed area and time to the next measure. A reed panel gives one measure per minute in light rain, a tile gives two. Heavy rain doubles both. Each exposed column feeds at most one gutter. A ceiling shades the lower roof. Removing a gutter stops its stream.
+5. Left-click at the inlet to water the beds. A higher roof fills the tank without increasing the outlet head. An unbraced tank still stores three measures. A footing under the inlet raises that limit to four. The service can keeps its share of the four spaces. Excess rain runs out through the wash and counts as spill. Take down the gutter before draining a tank in a storm.
+
+Each side accepts a gutter just outside either middle rim cell, one to three steps above it. The roof must be exactly one step higher and share an edge in plan view. Only the common build feeds this kit. A private roof can cast shade. A saved partial measure resumes on the active workshop clock.
 
 ## Gravity and fired pipe
 

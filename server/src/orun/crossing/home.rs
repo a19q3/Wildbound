@@ -212,6 +212,10 @@ fn workshop_with(extra: &[Uuid]) -> Result<(Home, Wire, Trial)> {
 }
 
 fn open_workshop(f: &mut Home, wire: &mut Wire) -> Result<Trial> {
+    open_workshop_at(f, wire, 128)
+}
+
+fn open_workshop_at(f: &mut Home, wire: &mut Wire, east: i32) -> Result<Trial> {
     let instance = f.reserve()?;
     let mut state = State::server(
         State::pools(GameMode::Server),
@@ -230,7 +234,7 @@ fn open_workshop(f: &mut Home, wire: &mut Wire) -> Result<Trial> {
     sync(&mut room, &state, "active");
     for peer in [&mut a, &mut b] {
         peer.synced(&room);
-        assert!(peer.events.borrow().iter().any(|e| e["update"]["workshop"]["east"] == 128));
+        assert!(peer.events.borrow().iter().any(|e| e["update"]["workshop"]["east"] == east));
     }
     Ok(Trial {state, room, a, b})
 }
@@ -628,4 +632,45 @@ fn pump_trial(mut h: Home) -> Result<(Home, Wire, Trial)> {
         b: guest,
     };
     Ok((h, wire, t))
+}
+
+#[test]
+#[ignore = "needs a disposable ORUN_TEST_DATABASE"]
+fn two_residents_share_only_a_fully_surveyed_cistern() -> Result<()> {
+    use common::orun::{tank::{Op, Plan}, work::Tile};
+    use Outcome::*;
+    let mut f = registered_workshop(&[])?;
+    let id = f.profile.campaign.clone();
+    f.db.execute("UPDATE wb_workshop SET east=124 WHERE campaign=$1", &[&id])?;
+    let mut wire = Wire::listen()?;
+    let mut t = open_workshop_at(&mut f, &mut wire, 124)?;
+    let cell = |x, y| orun::world(Vec2::new(x, y)).with_z(orun::SEA + 24);
+    t.submit(true, Intent::FellOrchardTree, Felled);
+    t.stand(true, cell(122, 382));
+    for x in [123, 124] {
+        t.submit(true, work(cell(x, 382) - Vec3::unit_z(), Tile::Cut), Excavated);
+    }
+    let plan = Plan::new(cell(121, 387), 0);
+    t.stand(true, plan.approach());
+    t.tank_op(Op::Place(Plan::new(cell(119, 386), 0)), HostOnly);
+    let unit = t.tank_op(Op::Place(plan), TankBuilt).id;
+    t.stand(true, cell(124, 385));
+    t.stand(false, plan.approach());
+    let epoch = t.snapshot().epoch;
+    assert!(plan.connected());
+    t.load(district::terrace::pool_key());
+    t.stand(false, cell(258, 329).with_z(orun::SEA + 21));
+    t.submit(false, Intent::Tank { epoch, op: Op::Fetch(unit) }, TankLifted);
+    t.stand(false, plan.approach());
+    t.submit(false, Intent::Tank { epoch, op: Op::Fill(unit) }, TankFilled);
+    t.submit(false, Intent::Tank { epoch, op: Op::Water(unit) }, TankWatered);
+    assert_eq!(t.snapshot().jug.watered, 1);
+    t.submit(false, Intent::Tank { epoch, op: Op::Drain(unit) }, TankDrained);
+    t.submit(false, Intent::Tank { epoch, op: Op::Pack(unit) }, TankPacked);
+    let next = t.submit(false, Intent::Tank { epoch, op: Op::Place(plan) }, TankBuilt);
+    f.db.execute("UPDATE wb_workshop SET timber=false WHERE campaign=$1", &[&id])?;
+    t.submit(false, Intent::Tank { epoch, op: Op::Pack(next.id) }, HostOnly);
+    assert_eq!(t.inspect_tank().id, next.id);
+    t.stop();
+    Ok(())
 }

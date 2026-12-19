@@ -1,6 +1,8 @@
 //! One reusable copper fitting. Volumes count whole herb rows.
 //! Coordinates are world cells. The outlet is the chalk origin.
 mod line;
+mod rain;
+pub use rain::{Catchment, Rain};
 use super::{Outcome, SEA, crew, jug, work, world};
 use crate::{
     terrain::{Block, BlockKind, CoordinateConversions, TerrainGrid},
@@ -156,6 +158,14 @@ impl Plan {
         v
     }
 
+    /// The entire basin, bearing and access lane must belong to one timber grant.
+    pub fn permitted(self, site: work::Workshop) -> bool {
+        let inside = |pos| site.permits(work::Edit { pos, tile: work::Tile::Footing });
+        site.timber && self.valid()
+            && self.cells().all(|(p, _, _)| (-1..=1).all(|z| inside(p + Cell::unit_z() * z)))
+            && (-2..=1).all(|z| site.covers(self.approach() + Cell::unit_z() * z))
+    }
+
     pub fn connected(self) -> bool {
         let dock = self.outlet + self.face();
         dock.xy() == header().xy() && (0..=1).contains(&(dock.z - header().z - 1))
@@ -268,6 +278,7 @@ pub struct Tank {
     pub can: u8,
     pub lifted: u64,
     pub pumped: u64,
+    pub rain: Rain,
     pub used: u64,
     pub drained: u64,
     pub spill: u64,
@@ -286,6 +297,7 @@ impl Tank {
             can: 0,
             lifted: 0,
             pumped: 0,
+            rain: Rain::default(),
             used: 0,
             drained: 0,
             spill: 0,
@@ -302,7 +314,8 @@ impl Tank {
             && self.can <= 2
             && self.water <= self.limit()
             && self.water + self.can <= CAPACITY
-            && u128::from(self.lifted) + u128::from(self.pumped)
+            && self.rain.valid(self.plan)
+            && u128::from(self.lifted) + u128::from(self.pumped) + u128::from(self.rain.caught)
                 == u128::from(self.used)
                     + u128::from(self.fired)
                     + u128::from(self.milled)
@@ -420,6 +433,17 @@ mod tests {
         }
         assert!(!Plan::new(outlet, 4).valid());
         assert!(!Plan::new(Cell::broadcast(i32::MAX), 0).valid());
+    }
+
+    #[test]
+    fn the_shared_header_keeps_its_protected_service_lane() {
+        let plan = Plan::new(header() + Cell::unit_y() + Cell::unit_z(), 0);
+        let site = work::Workshop { east: 124, south: 385, level: 24, timber: true };
+        assert!(plan.connected() && plan.permitted(site));
+        assert!(work::reserved(plan.approach()));
+        assert!(!site.permits(work::Edit { pos: plan.approach(), tile: work::Tile::Fill }));
+        assert!(!plan.permitted(work::Workshop { timber: false, ..site }));
+        assert!(!plan.permitted(work::Workshop { south: 382, ..site }));
     }
 
     #[test]
