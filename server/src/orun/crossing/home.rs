@@ -146,6 +146,12 @@ fn official_workshop_grant_stops_at_the_survey_marks_and_revokes_in_flight() -> 
     apply(p, work(cell(123,385,23), Cut), Outcome::HostOnly)?;
     apply(p, work(cell(124,385,20), Cut), Outcome::HostOnly)?;
     apply(p, work(cell(124,385,33), Cut), Outcome::HostOnly)?;
+    // Even a shed without a deck includes a saw bench. Earthworks
+    // rights alone cannot replace the shared design with one.
+    apply(p, Intent::Drawing(orun::work::plan::Request::Landing {
+        site: orun::work::plan::Site {anchor: cell(128,385,24), turn: 0},
+        design: orun::work::plan::Landing {length: 0, masonry: true, mirror: false},
+    }), Outcome::HostOnly)?;
     apply(p, work(cell(124,385,25), Deck), Outcome::HostOnly)?;
     apply(p, work(cell(124,385,24), SplitBlock), Outcome::HostOnly)?;
     apply(p, Intent::SetSluice { diverted: true }, Outcome::HostOnly)?;
@@ -249,6 +255,18 @@ fn two_official_residents_share_a_press_without_host_powers() -> Result<()> {
     t.submit(false, draft(386), Outcome::HostOnly);
     assert_eq!(t.snapshot().joinery.drawing.unwrap().author, f.resident);
     t.submit(false, draft(387), Outcome::PlanPinned);
+    assert_eq!(t.snapshot().joinery.drawing.unwrap().author, f.guest);
+    t.submit(true, Intent::Drawing(Request::Lift), Outcome::PlanLifted);
+    // The bench is inside the grant, the second deck would be outside.
+    // Shorten the same draft and another resident can lift it.
+    let shed = |length| Intent::Drawing(Request::Landing {
+        site: Site {anchor: base, turn: 0},
+        design: orun::work::plan::Landing {length, ..Default::default()},
+    });
+    let previous = t.snapshot();
+    t.submit(false, shed(2), Outcome::HostOnly);
+    assert_eq!(t.snapshot().joinery.drawing, previous.joinery.drawing);
+    t.submit(false, shed(1), Outcome::PlanPinned);
     assert_eq!(t.snapshot().joinery.drawing.unwrap().author, f.guest);
     t.submit(true, Intent::Drawing(Request::Lift), Outcome::PlanLifted);
     t.submit(true, work(anchor+up, Cut), Outcome::Reclaimed);

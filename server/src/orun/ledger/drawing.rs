@@ -56,13 +56,8 @@ pub(super) fn apply(
                 Outcome::PlanSaved,
             )
         },
-        Request::Pin(site) | Request::Span { site, .. } => {
-            let design = if let Request::Span { design, .. } = req {
-                Some(design)
-            } else {
-                None
-            };
-            let sheet = match Sheet::project(old, actor, site, design) {
+        Request::Pin(site) | Request::Span { site, .. } | Request::Landing { site, .. } => {
+            let sheet = match Sheet::project(old, actor, req) {
                 Ok(sheet) => sheet,
                 Err(reason) => return Ok(reason),
             };

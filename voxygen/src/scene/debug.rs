@@ -108,6 +108,20 @@ fn chalk_edges_have_finite_cross_sections_on_all_axes() {
     assert_eq!(DebugShape::Line([start, start], 0.053).mesh().len(), 0);
 }
 
+#[test]
+fn feed_arrows_and_turns_are_flat_and_distinct_from_build_outlines() {
+    use client::orun::drawing::Ink;
+    let foot = Vec3::new(1148, 1150, 164);
+    for mark in [Ink::Feed(Vec3::unit_x()), Ink::Feed(-Vec3::unit_y()), Ink::Turn] {
+        let mesh = DebugShape::Drawing(vec![(foot,mark)]).mesh();
+        assert!(mesh.len() > 0);
+        for v in mesh.iter() {
+            assert!(v.pos.into_iter().chain(v.normal).all(f32::is_finite));
+            assert!((164.0..164.15).contains(&v.pos[2]));
+        }
+    }
+}
+
 impl DebugShape {
     pub fn mesh(&self) -> Mesh<DebugVertex> {
         use core::f32::consts::{PI, TAU};
@@ -142,6 +156,7 @@ impl DebugShape {
                 use client::orun::drawing::Ink;
                 for &(p, ink) in parts {
                     let (color, width) = match ink {
+                        Ink::Feed(_) | Ink::Turn => ([0.21, 0.90, 1., 0.95], 0.044),
                         Ink::Source => ([0.20, 0.78, 1., 0.92], 0.034),
                         Ink::Ready => ([0.14, 0.96, 0.71, 0.8], 0.025),
                         Ink::Waiting => ([1., 0.54, 0.08, 0.8], 0.024),
@@ -153,6 +168,28 @@ impl DebugShape {
                     let mut stroke = |a, b| box_along_line(
                         LineSegment3 {start: centre + a, end: centre + b},
                         width, width, color, &mut mesh);
+                    // Service marks stay on the ground, clear of the boxes for paid parts.
+                    let floor = Vec3::new(0., 0., -0.44);
+                    if let Ink::Feed(dir) = ink {
+                        let forward = dir.as_::<f32>();
+                        let side = Vec3::new(-forward.y, forward.x, 0.);
+                        let tip = floor + forward * 0.33;
+                        stroke(floor - forward * 0.33, tip);
+                        for sign in [-1., 1.] {
+                            stroke(tip, floor + side * (sign * 0.26));
+                        }
+                        continue;
+                    }
+                    if ink == Ink::Turn {
+                        let ring = |i: i32| {
+                            let a = std::f32::consts::TAU * i as f32 / 16.;
+                            floor + Vec3::new(a.cos(), a.sin(), 0.) * 0.33
+                        };
+                        for i in 0..16 {
+                            stroke(ring(i), ring(i+1));
+                        }
+                        continue;
+                    }
                     for (axis, a, b) in [(0,1,2), (1,2,0), (2,0,1)] {
                         for u in [-0.5,0.5] {
                             for v in [-0.5,0.5] {

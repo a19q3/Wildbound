@@ -6,7 +6,7 @@ use client::orun::drawing::{Field, Phase, View};
 use common::orun::{
     Snapshot,
     crew::{Haul, Order, Pause},
-    work::Bill,
+    work::{Bill, plan::Supplies},
 };
 
 pub(super) fn material(item: &str) -> &'static str {
@@ -21,6 +21,9 @@ pub(super) fn material(item: &str) -> &'static str {
         "gutter" => "orun-plan-gutter",
         "sleeve" => "orun-plan-pipe",
         "blank" => "orun-salvage-blank",
+        "reed" => "orun-plan-reeds",
+        "charcoal" => "orun-plan-charcoal",
+        "can_water" => "orun-plan-can",
         _ => unreachable!("unlisted drawing material"),
     }
 }
@@ -56,6 +59,9 @@ pub(in crate::hud) fn card(
     let teal = Color::Rgba(0.02, 0.38, 0.33, 1.);
     let rust = Color::Rgba(0.66, 0.21, 0.11, 1.);
     let phase = i18n.get_msg(match v.phase {
+        Phase::Preview if v.landing.is_some() && v.field.is_some() => "orun-landing-edit",
+        Phase::Preview if v.landing.is_some() => "orun-landing-preview",
+        Phase::Build if v.landing.is_some() => "orun-landing-build",
         Phase::Preview if v.field.is_some() => "orun-span-edit",
         Phase::Preview if v.span.is_some() => "orun-span-preview",
         Phase::Build if v.span.is_some() => "orun-span-build",
@@ -78,29 +84,54 @@ pub(in crate::hud) fn card(
         v.total,
         highlight(Field::Turn, format!("{}°", 90 * i32::from(v.turn)))
     );
-    let settings = v.span.map(|span| {
-        let base = if span.footings {
-            "orun-span-stone"
-        } else {
-            "orun-span-wood"
-        };
-        [
-            highlight(
-                Field::Length,
-                format!("{} {}", i18n.get_msg("orun-span-length"), span.length),
-            ),
-            highlight(
-                Field::Rise,
-                format!("{} {}", i18n.get_msg("orun-span-rise"), span.rise),
-            ),
-            highlight(
-                Field::Spacing,
-                format!("{} {}", i18n.get_msg("orun-span-spacing"), span.spacing),
-            ),
-            highlight(Field::Base, i18n.get_msg(base).into_owned()),
-        ]
-        .join("     ·     ")
-    });
+    let settings = v
+        .span
+        .map(|span| {
+            let base = if span.footings {
+                "orun-span-stone"
+            } else {
+                "orun-span-wood"
+            };
+            [
+                highlight(
+                    Field::Length,
+                    format!("{} {}", i18n.get_msg("orun-span-length"), span.length),
+                ),
+                highlight(
+                    Field::Rise,
+                    format!("{} {}", i18n.get_msg("orun-span-rise"), span.rise),
+                ),
+                highlight(
+                    Field::Spacing,
+                    format!("{} {}", i18n.get_msg("orun-span-spacing"), span.spacing),
+                ),
+                highlight(Field::Base, i18n.get_msg(base).into_owned()),
+            ]
+            .join("     ·     ")
+        })
+        .or_else(|| {
+            v.landing.map(|d| {
+                let side = if d.mirror {
+                    "orun-landing-mirror"
+                } else {
+                    "orun-landing-side"
+                };
+                let frame = if d.masonry {
+                    "orun-landing-stone"
+                } else {
+                    "orun-landing-timber"
+                };
+                [
+                    highlight(
+                        Field::Length,
+                        format!("{} {}", i18n.get_msg("orun-landing-decks"), d.length),
+                    ),
+                    highlight(Field::Mirror, i18n.get_msg(side).into_owned()),
+                    highlight(Field::Base, i18n.get_msg(frame).into_owned()),
+                ]
+                .join("     ·     ")
+            })
+        });
     let assigned = stock
         .yard
         .and_then(|y| y.job)
@@ -108,6 +139,9 @@ pub(in crate::hud) fn card(
     let complete = v.total > 0 && v.done == v.total;
     let info = i18n.get_msg(match (v.issue, v.phase) {
         (Some(e), _) => outcome(e, false),
+        (_, Phase::Preview) if v.landing.is_some() && v.marks.is_empty() && !complete => {
+            "orun-landing-aim"
+        },
         (_, Phase::Preview) if v.span.is_some() && v.marks.is_empty() && !complete => {
             "orun-span-aim"
         },
@@ -121,6 +155,7 @@ pub(in crate::hud) fn card(
         (_, Phase::Build) => v.next.map_or("orun-plan-aim", |e| placement_tool(e.tile)),
     });
     let args = i18n::fluent_args! {
+        "sneak" => key(GameInput::Sneak),
         "apply" => key(GameInput::Primary), "back" => key(GameInput::Secondary),
         "roll" => key(GameInput::Roll), "lift" => key(GameInput::Interact), "close" => key(GameInput::Chalk),
     };
@@ -167,8 +202,41 @@ pub(in crate::hud) fn card(
         .collect::<Vec<_>>()
         .join("\n");
     let costs_h = 20. * items.len().div_ceil(3) as f64;
+    // Quotes are for manual fitting. Charged cargo and installed pieces
+    // were already removed by the projection before we expand recipes.
+    let quote = Supplies::for_parts(v.bill, hand);
+    let rows = |label: &str, amounts: Bill| {
+        let cells = amounts
+            .lines()
+            .map(|(item, qty)| format!("{} {qty}", i18n.get_msg(material(item))))
+            .collect::<Vec<_>>();
+        cells
+            .chunks(3)
+            .enumerate()
+            .map(|(i, row)| {
+                let heading = if i == 0 {
+                    i18n.get_msg(label).into_owned()
+                } else {
+                    String::new()
+                };
+                format!("{heading}    {}", row.join("     "))
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    let gather = if quote.gather == Bill::default() && short {
+        i18n.get_msg("orun-plan-in-store").into_owned()
+    } else {
+        rows("orun-plan-gather", quote.gather)
+    };
+    let batches = rows("orun-plan-batches", quote.batches);
+    let spare = rows("orun-plan-spare", quote.spare);
+    let height = |s: &str| s.lines().count() as f64 * 19.;
+    let gather_h = height(&gather);
+    let runs_h = height(&batches);
+    let parts_h = costs_h + gather_h + runs_h + height(&spare);
     let legend = i18n.get_msg(if items.is_empty() {
-        if v.span.is_some() {
+        if v.span.is_some() || v.landing.is_some() {
             "orun-span-reuse"
         } else {
             "orun-plan-limit"
@@ -179,8 +247,11 @@ pub(in crate::hud) fn card(
         "orun-plan-cost"
     });
     let note = match client.orun_feedback() {
+        _ if v.unsupported && v.landing.is_some() => "orun-landing-gap",
         _ if v.unsupported => "orun-span-gap",
+        _ if v.blocked_lane => "orun-landing-blocked",
         _ if v.field.is_some() && v.saved => "orun-span-replace",
+        _ if v.field.is_some() && v.landing.is_some() => "orun-landing-lane",
         _ if v.field.is_some() => "orun-span-cost",
         Some(Feedback::Result(receipt))
             if matches!(
@@ -219,7 +290,7 @@ pub(in crate::hud) fn card(
     };
     let note = i18n.get_msg(note);
     let pad = if settings.is_some() { 24. } else { 0. };
-    let h = 136. + costs_h + pad;
+    let h = 136. + parts_h + pad;
     Rectangle::fill([478., h])
         .rgba(0.96, 0.92, 0.81, 0.98)
         .mid_top_with_margin_on(ui.window, 24.)
@@ -256,20 +327,52 @@ pub(in crate::hud) fn card(
         ),
         (ids.work_reserve, costs.as_str(), 75. + pad, 14, ink),
         (
+            ids.drawing_gather,
+            gather.as_str(),
+            75. + costs_h + pad,
+            13,
+            if quote.gather == Bill::default() {
+                teal
+            } else {
+                rust
+            },
+        ),
+        (
+            ids.drawing_runs,
+            batches.as_str(),
+            75. + costs_h + gather_h + pad,
+            13,
+            ink,
+        ),
+        (
+            ids.drawing_spare,
+            spare.as_str(),
+            75. + costs_h + gather_h + runs_h + pad,
+            13,
+            teal,
+        ),
+        (
             ids.orchard_feedback,
             note.as_ref(),
-            80. + costs_h + pad,
+            80. + parts_h + pad,
             13,
-            if v.unsupported { rust } else { ink },
+            if v.unsupported || v.blocked_lane {
+                rust
+            } else {
+                ink
+            },
         ),
         (
             ids.orchard_prompt,
             keys.as_ref(),
-            106. + costs_h + pad,
+            106. + parts_h + pad,
             14,
             teal,
         ),
     ] {
+        if line.is_empty() {
+            continue;
+        }
         Text::new(line)
             .font_id(fonts.cyri.conrod_id)
             .font_size(fonts.cyri.scale(size))

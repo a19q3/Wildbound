@@ -6,8 +6,12 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 use vek::Vec3;
 
+mod landing;
 mod span;
+mod supplies;
+pub use landing::Landing;
 pub use span::Span;
+pub use supplies::Supplies;
 
 type Cell = Vec3<i32>;
 pub const LIMIT: usize = 32;
@@ -25,6 +29,7 @@ pub enum Request {
     Pin(Site),
     Lift,
     Span { site: Site, design: Span },
+    Landing { site: Site, design: Landing },
 }
 
 impl Request {
@@ -42,6 +47,16 @@ impl Request {
                 h.update(cell(site.anchor));
             },
             Self::Lift => h.update([2]),
+            Self::Landing { site, design } => {
+                h.update([
+                    4,
+                    site.turn,
+                    design.length,
+                    u8::from(design.mirror),
+                    u8::from(design.masonry),
+                ]);
+                h.update(cell(site.anchor));
+            },
             Self::Span { site, design } => {
                 h.update([
                     3,
@@ -71,6 +86,8 @@ pub struct Sheet {
     pub pin: Option<Site>,
     #[serde(default)]
     pub span: Option<Span>,
+    #[serde(default)]
+    pub landing: Option<Landing>,
 }
 
 pub fn drawable(tile: Tile) -> bool {
@@ -132,23 +149,21 @@ impl Sheet {
             parts,
             pin: None,
             span: None,
+            landing: None,
         })
     }
 
     /// Pin either the current sheet or a freshly compiled variant. The
     /// ledger and the live terrain check must project exactly the same cells.
-    pub fn project(
-        saved: Option<Self>,
-        actor: Uuid,
-        site: Site,
-        design: Option<Span>,
-    ) -> Result<Self, Outcome> {
+    pub fn project(saved: Option<Self>, actor: Uuid, request: Request) -> Result<Self, Outcome> {
         if saved.is_some_and(|s| s.pin.is_some()) {
             return Err(Outcome::PlanActive);
         }
-        let mut sheet = match design {
-            Some(span) => span.compile(actor)?,
-            None => saved.ok_or(Outcome::PlanEmpty)?,
+        let (mut sheet, site) = match request {
+            Request::Span { site, design } => (design.compile(actor)?, site),
+            Request::Landing { site, design } => (design.compile(actor)?, site),
+            Request::Pin(site) => (saved.ok_or(Outcome::PlanEmpty)?, site),
+            _ => return Err(Outcome::Stale),
         };
         sheet.allowed(site)?;
         sheet.pin = Some(site);
@@ -158,6 +173,11 @@ impl Sheet {
     pub fn valid(&self) -> bool {
         if self.author.is_nil() || self.pin.is_some_and(|s| self.allowed(s).is_err()) {
             return false;
+        }
+        if let Some(landing) = self.landing {
+            return landing
+                .compile(self.author)
+                .is_ok_and(|s| Self { pin: self.pin, ..s } == *self);
         }
         if let Some(span) = self.span {
             // Restored part indices are also the bits of any active crew

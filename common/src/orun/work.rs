@@ -13,7 +13,7 @@ use crate::{
     terrain::{Block, BlockKind as K, CoordinateConversions, TerrainGrid, exploration},
     vol::ReadVol,
 };
-pub use joinery::{Cycle, Fire, Joinery, sheltered};
+pub use joinery::{Cycle, Fire, Joinery, feed_lane, sheltered};
 use serde::{Deserialize, Serialize};
 use vek::{Rgb, Vec3};
 
@@ -524,8 +524,6 @@ impl Edit {
         }
         let (outcome, delta) = if self.tile.processes(old) {
             match self.tile {
-                Press => (Outcome::Pressed, Bill::new(-2, 0, 4, 0)),
-                Splitter => (Outcome::SplitTiles, Bill::new(0, 0, -1, 3)),
                 Coppice => (Outcome::HarvestLogs, self.tile.recipe().unwrap().1.output),
                 ReedBed => (Outcome::HarvestReeds, self.tile.recipe().unwrap().1.output),
                 SplitBlock | Bench => {
@@ -545,7 +543,7 @@ impl Edit {
                         ..r.output
                     })
                 },
-                Kiln | Sleeve | Gutter | Valve => self.tile.process(old.unwrap(), cycle)?,
+                Press | Splitter | Kiln | Sleeve | Gutter | Valve => self.tile.process(old.unwrap(), cycle)?,
                 _ => unreachable!(),
             }
         } else {
@@ -675,15 +673,17 @@ impl Edit {
                     matches!(hit, Ok(None))
                 }
         };
-        if surface {
-            let center = self.target();
-            let seen = [Vec3::unit_x(), Vec3::unit_y(), Vec3::unit_z()]
+        let center = self.target();
+        let face_visible = || {
+            [Vec3::unit_x(), Vec3::unit_y(), Vec3::unit_z()]
                 .into_iter()
                 .any(|axis: Vec3<f32>| {
                     let distance = (eye - center).dot(axis);
                     distance.abs() >= 0.5 && visible(center + axis * (distance.signum() * 0.49))
-                });
-            if !seen || !(soil(old) || previous.is_some()) {
+                })
+        };
+        if surface {
+            if !face_visible() || !(soil(old) || previous.is_some()) {
                 return Err(Outcome::Obstructed);
             }
             if let Action::Refit(from, stock) = action {
@@ -723,7 +723,10 @@ impl Edit {
                 return Err(Outcome::Protected);
             }
         } else {
-            if old != Block::empty() || !visible(self.target()) {
+            // Standing beside a pier, its top edge can hide the centre
+            // of the empty roof cell. Accept a clear ray just inside a
+            // facing side, using the same loaded-cell check as removal.
+            if old != Block::empty() || !(visible(center) || face_visible()) {
                 return Err(Outcome::Obstructed);
             }
             let base = p - up;

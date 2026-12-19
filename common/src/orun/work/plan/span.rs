@@ -79,6 +79,7 @@ impl Span {
             parts,
             pin: None,
             span: Some(self),
+            landing: None,
         })
     }
 }
@@ -119,7 +120,9 @@ mod tests {
                         };
                         for turn in 0..4 {
                             let site = site(turn);
-                            let sheet = Sheet::project(None, author, site, Some(design)).unwrap();
+                            let sheet =
+                                Sheet::project(None, author, Request::Span { site, design })
+                                    .unwrap();
                             assert!(sheet.valid());
                             let mut h = Sha256::new();
                             Request::Span { site, design }.digest(&mut h);
@@ -183,9 +186,9 @@ mod tests {
         ] {
             assert_eq!(bad.compile(author), Err(Outcome::PlanLimit));
         }
-        let mut sheet = Sheet::project(None, author, site, Some(spec)).unwrap();
+        let mut sheet = Sheet::project(None, author, Request::Span { site, design: spec }).unwrap();
         assert_eq!(
-            Sheet::project(Some(sheet), author, site, Some(spec)),
+            Sheet::project(Some(sheet), author, Request::Span { site, design: spec }),
             Err(Outcome::PlanActive)
         );
         sheet.parts.swap(0, 1);

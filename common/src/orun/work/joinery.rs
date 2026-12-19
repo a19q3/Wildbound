@@ -47,14 +47,16 @@ pub struct Recipe {
 }
 
 #[derive(Deserialize)]
-struct Recipes {
+pub(super) struct Recipes {
+    pub(super) bricks: Recipe,
+    pub(super) tiles: Recipe,
     coppice: Recipe,
     reeds: Recipe,
     split: Recipe,
     twist: Recipe,
     drying: Recipe,
-    gutter: Recipe,
-    clay: Recipe,
+    pub(super) gutter: Recipe,
+    pub(super) clay: Recipe,
     charcoal: Recipe,
     sleeves: Recipe,
     copper: Recipe,
@@ -63,7 +65,7 @@ struct Recipes {
     residual_ms: i64,
 }
 
-static RECIPES: LazyLock<Recipes> =
+pub(super) static RECIPES: LazyLock<Recipes> =
     LazyLock::new(|| ron::from_str(include_str!("recipes.ron")).expect("workshop recipes"));
 
 impl Product {
@@ -113,6 +115,14 @@ impl Tile {
         }
         let recipes = &*RECIPES;
         Ok(match (self, site) {
+            (Press, Press) => (Outcome::Pressed, Bill {
+                bricks: recipes.bricks.output.bricks,
+                ..-recipes.bricks.input
+            }),
+            (Splitter, Splitter) => (Outcome::SplitTiles, Bill {
+                shingles: recipes.tiles.output.shingles,
+                ..-recipes.tiles.input
+            }),
             (Valve, Sleeve) => (Outcome::FittedValve, Bill {
                 blanks: -1,
                 ..Bill::default()
@@ -310,22 +320,35 @@ impl Cycle {
     }
 }
 
-/// A straight two-cell feed lane plus room to turn on either side.
-/// The work surface may sit under a reed panel or a masonry roof.
-pub fn sheltered(p: Vec3<i32>, tile: impl Fn(Vec3<i32>) -> Option<Tile>) -> bool {
+/// Return two feed cells in order from the bench, then the turning bay.
+/// The preview and the paid work clock must agree on alternate lanes.
+pub fn feed_lane(
+    p: Vec3<i32>,
+    tile: impl Fn(Vec3<i32>) -> Option<Tile>,
+) -> Option<[Vec3<i32>; 3]> {
     let z = Vec3::unit_z();
     let free = |q| matches!(tile(q), None | Some(Tile::Cut));
+    if !free(p + z) || !matches!(tile(p + z * 2), Some(Tile::Panel | Tile::Roof)) {
+        return None;
+    }
     let clear = |q| free(q) && free(q + z);
     let x = Vec3::unit_x();
     let y = Vec3::unit_y();
-    free(p + z)
-        && matches!(tile(p + z * 2), Some(Tile::Panel | Tile::Roof))
-        && [(x, y), (y, x)].into_iter().any(|(feed, turn)| {
-            (clear(p + turn) || clear(p - turn))
-                && [feed, -feed]
-                    .into_iter()
-                    .any(|dir| clear(p + dir) && clear(p + dir * 2))
-        })
+    for (feed, turn) in [(x, y), (y, x)] {
+        let Some(bay) = [p + turn, p - turn].into_iter().find(|&q| clear(q)) else {
+            continue;
+        };
+        for dir in [feed, -feed] {
+            if clear(p + dir) && clear(p + dir * 2) {
+                return Some([p + dir, p + dir * 2, bay]);
+            }
+        }
+    }
+    None
+}
+
+pub fn sheltered(p: Vec3<i32>, tile: impl Fn(Vec3<i32>) -> Option<Tile>) -> bool {
+    feed_lane(p, tile).is_some()
 }
 
 #[cfg(test)]

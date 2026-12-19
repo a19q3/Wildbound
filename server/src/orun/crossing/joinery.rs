@@ -30,7 +30,7 @@ fn cycle(t: &Trial, pos: Vec3<i32>) -> Cycle {
 }
 
 // The two workshops use the same starter clearing, tools and hand recipes.
-fn prepare(t: &mut Trial, crew: [Uuid; 2], extra_harvests: usize) -> Result<()> {
+pub(super) fn prepare(t: &mut Trial, crew: [Uuid; 2], extra_harvests: usize) -> Result<()> {
     let cell = |x, y| orun::world(Vec2::new(x, y)).with_z(orun::SEA + 24);
     let up = Vec3::unit_z();
     for x in [124, 123] {

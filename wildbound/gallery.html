@@ -118,6 +118,13 @@ if(refit){
   document.querySelector('header small').textContent='ORUN  /  WORKSHOP  ·  JOINERY'
   document.querySelector('footer').textContent='Voxygen replays a two-client workshop test, including a rejected change. The camera stays fixed across both terrain chunks.'
 }
+const landing=document.documentElement.dataset.field==='landing'
+if(landing){
+  document.title='Wildbound · One bench, two roofs'
+  document.querySelector('h1').textContent='One bench, two roofs'
+  document.querySelector('header small').textContent='ORUN  /  JOINERY  ·  WORKSHOP DRAWINGS'
+  document.querySelector('footer').textContent='Voxygen renders seven snapshots from two connected peers at the same camera position. Both ends of the walk stay in place during the rebuild.'
+}
 const span=document.documentElement.dataset.field==='span'
 if(span){
   document.title='Wildbound · Over the cut'
@@ -210,6 +217,13 @@ const views=voyage?[
   ['Change seats','08-shored','09-held','New support in place','One brick recovered','The centre post takes the load. The old pier comes out without disturbing the beam or floor. Both keepers see the same span after a restart.'],
   ['Take it down','06-load','10-floor','Original assembly','Floor returned','The keeper restores the pier and recovers the temporary post. After removing the floor, the green arrow moves to the beam. Each cut needs its own confirmation.'],
   ['Last support','11-beam','12-clear','Two boards recovered','Two footings left','The last cut returns a brick. The two footings stay in place. The four boards and four bricks can now go into a new frame.']
+]:landing?[
+  ['Stock the site','landing-01','landing-02','Empty stores','First post paid','Mark the bench before cutting any timber. Four soil, six logs and six bundles of reeds cover the shed and the two-cell walk. After restart the carrier still has the first post.'],
+  ['Use the footing','landing-02','landing-step','First load','Working one metre up','The first footing does two jobs. Wedgeknuckle can climb it to reach the panel over the bench, then return to fit the deck. Blue arrows mark a clear feed lane.'],
+  ['Close the roof','landing-03','landing-04','Nine parts in place','Working shed','Wedgeknuckle steps onto a footing to fit the first panel before laying the deck. Fit the other panel and bench by hand. The open side gives the timber room to turn.'],
+  ['Keep the approach','landing-04','landing-05','Reed roof','Five parts reused','Recover the posts and panels. Pin the brick version over the bench. The work surface and both sections of walkway already match, leaving six new parts.'],
+  ['Trade timber for soil','landing-05','landing-06','Six soil needed','Brick and tile','Set up a press and then a tile splitter on the first new footing. Recover each tool before fitting the pier. One brick and one tile remain after the roof is on.'],
+  ['Compare the sheds','landing-04','landing-06','Timber and reed','Brick and tile','The same bench cuts in 20 seconds under either roof. The second shed releases six boards and two cords for another project.','landing-compare']
 ]:span?[
   ['Missed footing','01-gap','02-clear','Spacing 2','Spacing 3','A footing lands in the excavation. Set a post on the near bank, lift the plan and move the supports one cell farther apart. The same five-cell span now needs four soil instead of six.'],
   ['Near bank','02-clear','03-base','Reused post','First footing','After the restart the post is still there. Wedgeknuckle takes two soil to the first footing. Purple straps mark the paid load.'],
@@ -285,6 +299,8 @@ if(voyage && document.documentElement.dataset.inlet==='yes'){
   views.splice(views.findIndex(view=>view[2]==='19-clean')+1,0,['Cold inlet','20-crust','21-clear','Night catch','After scraping','On Orun, an empty inlet retains salt from the night catch. With the spring still diverted, the host scrapes the crust to store one fresh measure. These views use a reopened room.'])
 }
 const $=id=>document.getElementById(id)
+const anchorOf=view=>view[6]??view[2]
+const linked=voyage||loft||mill||landing
 const buttons=views.map(([title],i)=>{
   if(voyage && (title==='Kilnfield'||title==='Landfall')){
     const heading=document.createElement('small')
@@ -293,7 +309,7 @@ const buttons=views.map(([title],i)=>{
   }
   const b=document.createElement('button')
   b.textContent=title
-  b.onclick=()=>{show(i);if(voyage||loft||mill)location.hash=views[i][2]}
+  b.onclick=()=>{show(i);if(linked)location.hash=anchorOf(views[i])}
   document.querySelector('nav').append(b)
   return b
 })
@@ -313,8 +329,8 @@ function split(){
   $('right').style.visibility=n>82&&!$('cut').hidden?'hidden':'visible'
 }
 $('cut').oninput=split
-if(voyage||loft||mill){
-  const openView=()=>show(Math.max(0,views.findIndex(view=>view[2]===location.hash.slice(1))))
+if(linked){
+  const openView=()=>show(Math.max(0,views.findIndex(view=>anchorOf(view)===location.hash.slice(1))))
   addEventListener('hashchange',openView)
   openView()
 }else show(0)

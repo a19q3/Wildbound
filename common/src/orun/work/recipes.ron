@@ -1,4 +1,6 @@
 (
+    bricks: (input: (fill: 2), output: (bricks: 4)),
+    tiles: (input: (bricks: 1), output: (shingles: 3)),
     gutter: (input: (boards: 2, cord: 1), output: (gutters: 2)),
     clay: (input: (fill: 2), output: (clay: 2)),
     charcoal: (duration_ms: 15000, input: (logs: 1), output: (coal: 2)),

@@ -104,10 +104,9 @@ impl Session {
                 };
                 (sheet, Site {anchor: first, turn: 0})
             },
-            Request::Pin(site) | Request::Span { site, .. } => {
+            Request::Pin(site) | Request::Span { site, .. } | Request::Landing { site, .. } => {
                 if !near(site.anchor) {return Some(Outcome::OutOfReach);}
-                let design = if let Request::Span { design, .. } = op { Some(design) } else { None };
-                match Sheet::project(self.state.joinery.drawing, self.host, site, design) {
+                match Sheet::project(self.state.joinery.drawing, self.host, op) {
                     Ok(sheet) => (sheet, site),
                     Err(reason) => return Some(reason),
                 }
@@ -224,6 +223,31 @@ mod tests {
         terrain::{Block, MapSizeLg},
     };
     use std::sync::Arc;
+
+    #[test]
+    fn place_a_tile_beside_a_pier_but_never_through_a_solid_wall() {
+        let mut grid = TerrainGrid::new(
+            MapSizeLg::new(Vec2::new(7, 7)).unwrap(),
+            Arc::new(TerrainChunk::water(0)),
+        ).unwrap();
+        let p = orun::world(Vec2::new(124, 386)).with_z(orun::SEA + 24);
+        let key = p.xy().wpos_to_cpos();
+        grid.insert(key, Arc::new(world::orun::generate(key, Default::default()).unwrap()));
+        let up = Vec3::unit_z();
+        let east = Vec3::unit_x();
+        let roof = Edit { pos: p + up * 2, tile: Tile::Roof };
+        grid.set(p, Tile::Footing.block()).unwrap();
+        grid.set(p + up, Tile::Pier.block()).unwrap();
+        let fit = |world: &TerrainGrid, at| {
+            roof.check(world, orun::crew::centre(at), work::Bill::new(0,0,0,1), None,
+                |q| (q == p + up).then_some(Tile::Pier), |_| false)
+        };
+        assert_eq!(fit(&grid, p + east), Ok(()));
+        for z in 0..=2 {
+            grid.set(p + east + up * z, Tile::Post.block()).unwrap();
+        }
+        assert_eq!(fit(&grid, p + east * 2), Err(Outcome::Obstructed));
+    }
 
     #[test]
     fn protect_the_last_doorway_but_allow_an_alternate_exit() {

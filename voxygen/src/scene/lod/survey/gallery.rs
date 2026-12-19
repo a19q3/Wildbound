@@ -565,6 +565,26 @@ fn photograph_assembly() {
 }
 
 #[test]
+#[ignore = "requires Vulkan and the two-peer landing trace"]
+fn photograph_landing() {
+    let dir = std::path::PathBuf::from(std::env::var_os("ORUN_LANDING_DIR").unwrap());
+    let trace: WorkshopTrace = ron::from_str(&fs::read_to_string(dir.join("landing.ron")).unwrap()).unwrap();
+    let site = trace[0].0.joinery.drawing.unwrap().pin.unwrap();
+    assert_eq!(trace.len(), 7);
+    for (i, (s, _)) in trace.iter().enumerate() {
+        let sheet = s.joinery.drawing.unwrap();
+        assert!(sheet.valid());
+        assert_eq!(sheet.pin, Some(site));
+        assert_eq!(sheet.landing.unwrap().masonry, i >= 5);
+    }
+    let views = ["landing-01", "landing-02", "landing-step", "landing-03", "landing-04", "landing-05", "landing-06"]
+        .map(|name| (name, 0, false, Vec3::new(4.9, 4.9, 4.3), Vec3::new(-0.25, -0.38, 1.12), None));
+    study(&dir, site.anchor.xy().wpos_to_cpos(), site.anchor.as_(), &views, Subjects {
+        drawing: Some(&trace), ..Default::default()
+    });
+}
+
+#[test]
 #[ignore = "requires Vulkan and the two-peer span trace"]
 fn photograph_span() {
     let dir = std::path::PathBuf::from(std::env::var_os("ORUN_SPAN_DIR").unwrap());
@@ -1771,6 +1791,13 @@ fn study(
                 let mut view = DrawingView::default();
                 view.phase = Phase::Build;
                 view.span = sheet.span;
+                view.landing = sheet.landing;
+                if sheet.landing.is_some() {
+                    view.mark_lane(&sheet.edits(pin).collect::<Vec<_>>(), pin.anchor, |p| {
+                        common::orun::work::loft::contact(&grid, p, at(p))
+                    });
+                    assert!(!view.blocked_lane);
+                }
                 if let Some(y) = s.yard {
                     use common::orun::crew::Ground;
                     if let Some(j) = y.job {
@@ -1792,14 +1819,29 @@ fn study(
                     r.update_consts(&mut data.shadows, &[Shadow::new(centre(y.feet), 1.1)]);
                     shadows = 1;
                 }
-                let feet = centre(pin.anchor + Vec3::new(-2, 1, 0));
+                let feet = centre(pin.anchor + match sheet.landing {
+                    // The keeper has just removed the far post on the east
+                    // side. At all other captures they stand by the walk.
+                    Some(_) if i == 5 => Vec3::new(1, -2, 0),
+                    Some(_) => Vec3::new(-2, -1, 0),
+                    None => Vec3::new(-2, 1, 0),
+                });
                 view.project(sheet.edits(pin).collect(), at, |e| {
-                    if sheet.span.is_some() && e.pos.z == pin.anchor.z {
+                    if (sheet.span.is_some() || sheet.landing.is_some()) && e.pos.z == pin.anchor.z {
                         e.check_ground(&grid, at(e.pos - Vec3::unit_z()), false)?;
                     }
                     e.check(&grid, feet, Bill::available(*s,false), None, at, |_| false)
                 });
-                if sheet.span.is_some() {
+                if sheet.landing.is_some() {
+                    use common::orun::work::plan::Supplies;
+                    assert_eq!(view.done, [0,0,5,9,11,5,11][i]);
+                    assert_eq!(view.assigned.is_some(), matches!(i, 1|2));
+                    assert_eq!(view.bill.boards, [8,7,3,3,0,0,0][i]);
+                    let q = Supplies::for_parts(view.bill, Bill::available(*s, false));
+                    assert_eq!(q.gather.fill, [4,0,0,0,0,6,0][i]);
+                    assert_eq!(q.gather.logs, if i == 0 {6} else {0});
+                    assert_eq!(q.gather.reeds, if i == 0 {6} else {0});
+                } else if sheet.span.is_some() {
                     assert_eq!(view.unsupported, i == 0);
                     assert_eq!(view.done, [0,1,1,3,5,7][i]);
                     assert_eq!(view.bill.fill, [6,4,2,0,0,0][i]);

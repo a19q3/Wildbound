@@ -7,7 +7,7 @@ use common::{
         crew::{Assembly, Order},
         work::{
             Bill, Edit, Tile,
-            plan::{self, Request, Sheet, Site, Span},
+            plan::{self, Landing, Request, Sheet, Site, Span},
         },
     },
     terrain::CoordinateConversions,
@@ -33,6 +33,8 @@ pub enum Ink {
     Blocked,
     Assigned,
     Next,
+    Feed(Cell),
+    Turn,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -41,44 +43,57 @@ pub enum Field {
     Rise,
     Spacing,
     Base,
+    Mirror,
     Turn,
 }
 
 #[derive(Clone, Copy)]
+enum Design {
+    Span(Span),
+    Landing(Landing),
+}
+
+#[derive(Clone, Copy)]
 struct Draft {
-    design: Span,
+    design: Design,
     field: Field,
 }
 
 impl Draft {
     fn select(&mut self) {
         use Field::*;
-        self.field = match self.field {
-            Length => Rise,
-            Rise => Spacing,
-            Spacing if self.design.rise > 0 => Base,
-            Spacing | Base => Turn,
-            Turn => Length,
+        self.field = match (self.design, self.field) {
+            (Design::Landing(_), Length) => Mirror,
+            (Design::Landing(_), Mirror) => Base,
+            (Design::Span(_), Length) => Rise,
+            (Design::Span(_), Rise) => Spacing,
+            (Design::Span(d), Spacing) if d.rise > 0 => Base,
+            (_, Turn) => Length,
+            _ => Turn,
         };
     }
 
     fn change(&mut self, turn: &mut u8) {
-        let d = &mut self.design;
-        match self.field {
-            Field::Length => {
+        use Field::*;
+        match (&mut self.design, self.field) {
+            (_, Turn) => *turn = (*turn + 1) % 4,
+            (Design::Landing(d), Length) => d.length = (d.length + 1) % (Landing::MAX + 1),
+            (Design::Landing(d), Mirror) => d.mirror = !d.mirror,
+            (Design::Landing(d), Base) => d.masonry = !d.masonry,
+            (Design::Span(d), Length) => {
                 d.length = if d.length == Span::MAX {
                     Span::MIN
                 } else {
                     d.length + 1
-                }
+                };
             },
-            Field::Rise => {
+            (Design::Span(d), Rise) => {
                 d.rise = (d.rise + 1) % (Span::MAX_RISE + 1);
                 d.footings &= d.rise != 0;
             },
-            Field::Spacing => d.spacing = 1 + d.spacing % Span::MAX_SPACING,
-            Field::Base => d.footings = !d.footings,
-            Field::Turn => *turn = (*turn + 1) % 4,
+            (Design::Span(d), Spacing) => d.spacing = 1 + d.spacing % Span::MAX_SPACING,
+            (Design::Span(d), Base) => d.footings = !d.footings,
+            _ => unreachable!("field outside the selected design"),
         }
     }
 }
@@ -86,6 +101,8 @@ impl Draft {
 #[derive(Default)]
 pub struct View {
     pub span: Option<Span>,
+    pub landing: Option<Landing>,
+    pub blocked_lane: bool,
     pub field: Option<Field>,
     pub unsupported: bool,
     pub phase: Phase,
@@ -119,18 +136,27 @@ pub enum Press {
     Back,
     Rotate,
     Lift,
+    Landing,
 }
 
 impl Tool {
     pub fn input(&mut self, client: &mut Client, press: Press) {
         let v = &mut self.view;
         let cmd = match press {
+            Press::Landing if matches!(v.phase, Phase::Start | Phase::Preview) => {
+                self.draft = Some(Draft {
+                    design: Design::Landing(v.landing.unwrap_or_default()),
+                    field: Field::Length,
+                });
+                v.command = None;
+                return;
+            },
             Press::Lift if matches!(v.phase, Phase::Start | Phase::Preview) => {
                 if let Some(d) = &mut self.draft {
                     d.select();
                 } else {
                     self.draft = Some(Draft {
-                        design: v.span.unwrap_or_default(),
+                        design: Design::Span(v.span.unwrap_or_default()),
                         field: Field::Length,
                     });
                 }
@@ -222,16 +248,18 @@ impl Tool {
         }
         let preview = if let Some(d) = self.draft {
             v.field = Some(d.field);
-            Some(
-                d.design
-                    .compile(client.crew_player().unwrap_or_default())
-                    .expect("bounded draft"),
-            )
+            let actor = client.crew_player().unwrap_or_default();
+            let result = match d.design {
+                Design::Span(span) => span.compile(actor),
+                Design::Landing(landing) => landing.compile(actor),
+            };
+            Some(result.expect("bounded draft"))
         } else {
             saved.filter(|_| !self.redraw)
         };
         if let Some(sheet) = preview {
             v.span = sheet.span;
+            v.landing = sheet.landing;
             v.total = sheet.len();
             v.phase = if sheet.pin.is_some() {
                 Phase::Build
@@ -241,7 +269,9 @@ impl Tool {
             v.turn = sheet.pin.map_or(self.turn, |p| p.turn);
             let Some(site) = sheet.pin.or_else(|| {
                 aim.map(|(hit, face)| Site {
-                    anchor: if sheet.span.is_some() && at(hit) == Some(Tile::Post) {
+                    anchor: if (sheet.span.is_some() && at(hit) == Some(Tile::Post))
+                        || (sheet.landing.is_some() && at(hit) == Some(Tile::Bench))
+                    {
                         hit
                     } else {
                         face
@@ -249,10 +279,17 @@ impl Tool {
                     turn: self.turn,
                 })
             }) else {
+                // Until a site is known, quote the complete design without
+                // credit for parts that might already be in the world.
+                v.bill = plan::bill(sheet.edits(Site {
+                    anchor: Cell::zero(),
+                    turn: v.turn,
+                }));
                 self.view = v;
                 return;
             };
             if let Err(reason) = sheet.allowed(site) {
+                v.bill = plan::bill(sheet.edits(site));
                 v.issue = Some(reason);
             } else {
                 let mut edits = sheet.edits(site).collect::<Vec<_>>();
@@ -298,21 +335,31 @@ impl Tool {
                     }) {
                         v.issue = Some(Outcome::Obstructed);
                     } else {
-                        let op = match self.draft {
-                            Some(d) if saved.and_then(|s| s.span) != Some(d.design) => {
-                                Request::Span {
-                                    site,
-                                    design: d.design,
-                                }
+                        let op = match self.draft.map(|d| d.design) {
+                            Some(Design::Span(design))
+                                if saved.and_then(|s| s.span) != Some(design) =>
+                            {
+                                Request::Span { site, design }
+                            },
+                            Some(Design::Landing(design))
+                                if saved.and_then(|s| s.landing) != Some(design) =>
+                            {
+                                Request::Landing { site, design }
                             },
                             _ => Request::Pin(site),
                         };
                         v.command = Some(Intent::Drawing(op));
                     }
                 }
-                let span = sheet.span.is_some();
+                if sheet.landing.is_some() {
+                    let grid = client.state().terrain();
+                    v.mark_lane(&edits, site.anchor, |q| {
+                        common::orun::work::loft::contact(&grid, q, at(q))
+                    });
+                }
                 v.project(edits, at, |e| {
-                    if span && e.pos.z == site.anchor.z {
+                    if (sheet.span.is_some() || sheet.landing.is_some()) && e.pos.z == site.anchor.z
+                    {
                         let base = e.pos - Cell::unit_z();
                         e.check_ground(
                             &client.state().terrain(),
@@ -374,6 +421,24 @@ impl Tool {
 }
 
 impl View {
+    /// Combine the proposed structure with real terrain and show the
+    /// exact lane the clock will use, including an alternate if needed.
+    pub fn mark_lane(&mut self, edits: &[Edit], bench: Cell, at: impl Fn(Cell) -> Option<Tile>) {
+        let lane = common::orun::work::feed_lane(bench, |p| {
+            edits
+                .iter()
+                .find(|e| e.pos == p)
+                .map(|e| e.tile)
+                .or_else(|| at(p))
+        });
+        self.blocked_lane = lane.is_none();
+        if let Some([first, second, bay]) = lane {
+            let arrow = Ink::Feed(bench - first);
+            self.marks
+                .extend([(first, arrow), (second, arrow), (bay, Ink::Turn)]);
+        }
+    }
+
     pub fn project(
         &mut self,
         edits: Vec<Edit>,
@@ -407,7 +472,7 @@ impl View {
                 Err(e) => {
                     reason.get_or_insert(e);
                     match e {
-                        Outcome::Bearing if self.span.is_some() => {
+                        Outcome::Bearing if self.span.is_some() || self.landing.is_some() => {
                             self.unsupported = true;
                             Ink::Blocked
                         },
@@ -503,24 +568,28 @@ fn a_shared_projection_reuses_built_parts_and_skips_a_blocked_work_face() {
 #[test]
 fn span_fields_wrap_and_a_level_walk_skips_the_base_selector() {
     let mut draft = Draft {
-        design: Span {
+        design: Design::Span(Span {
             length: Span::MAX,
             rise: 2,
             spacing: 3,
             footings: true,
-        },
+        }),
         field: Field::Length,
+    };
+    let span = |d: Draft| match d.design {
+        Design::Span(v) => v,
+        _ => panic!(),
     };
     let mut turn = 3;
     draft.change(&mut turn);
-    assert_eq!(draft.design.length, Span::MIN);
+    assert_eq!(span(draft).length, Span::MIN);
     draft.select();
     draft.change(&mut turn);
-    assert_eq!(draft.design.rise, 0);
-    assert!(!draft.design.footings);
+    assert_eq!(span(draft).rise, 0);
+    assert!(!span(draft).footings);
     draft.select();
     draft.change(&mut turn);
-    assert_eq!(draft.design.spacing, 1);
+    assert_eq!(span(draft).spacing, 1);
     draft.select();
     assert_eq!(draft.field, Field::Turn);
     draft.change(&mut turn);
@@ -532,7 +601,7 @@ fn span_fields_wrap_and_a_level_walk_skips_the_base_selector() {
     draft.select();
     assert_eq!(draft.field, Field::Base);
     draft.change(&mut turn);
-    assert!(draft.design.footings);
+    assert!(span(draft).footings);
 }
 
 #[test]
@@ -571,4 +640,87 @@ fn mark_a_missing_bank_even_while_another_board_is_ready() {
     ]);
     assert_eq!(v.command, Some(Intent::FitPart(start)));
     assert_eq!((v.bill.fill, v.bill.boards), (2, 1));
+}
+
+#[test]
+fn check_the_turn_and_feed_lane_and_skip_a_prepaid_bench() {
+    let anchor = Cell::new(12, 8, 0);
+    let site = Site { anchor, turn: 0 };
+    let mut turn = 0;
+    let mut d = Draft {
+        design: Design::Landing(Landing {
+            length: Landing::MAX,
+            ..Landing::default()
+        }),
+        field: Field::Length,
+    };
+    let edits = |draft: Draft| {
+        let Design::Landing(s) = draft.design else {
+            panic!()
+        };
+        s.compile(common::uuid::Uuid::from_u128(1))
+            .unwrap()
+            .edits(site)
+            .collect::<Vec<_>>()
+    };
+    d.change(&mut turn);
+    assert_eq!(edits(d).len(), 7);
+    d.change(&mut turn);
+    d.change(&mut turn);
+    let lane = |draft: Draft, blocked: Option<Cell>| {
+        let mut v = View::default();
+        v.mark_lane(&edits(draft), anchor, |p| {
+            (Some(p) == blocked).then_some(Tile::Fill)
+        });
+        assert_eq!(v.blocked_lane, v.marks.is_empty());
+        v.marks
+    };
+    let x = Cell::unit_x();
+    let y = Cell::unit_y();
+    assert!(lane(d, Some(anchor - y)).is_empty());
+    d.select();
+    assert_eq!(d.field, Field::Mirror);
+    d.change(&mut turn);
+    assert!(
+        edits(d)
+            .iter()
+            .any(|e| e.pos == anchor - y && e.tile == Tile::Post)
+    );
+    assert_eq!(lane(d, None), vec![
+        (anchor + x, Ink::Feed(-x)),
+        (anchor + x * 2, Ink::Feed(-x)),
+        (anchor + y, Ink::Turn)
+    ]);
+    // A distant obstacle still permits turning on the first cell
+    // and feeding from the side. A near one blocks both options.
+    assert_eq!(
+        lane(d, Some(anchor + x * 2))[0],
+        (anchor + y, Ink::Feed(-y))
+    );
+    assert!(lane(d, Some(anchor + x)).is_empty());
+    d.select();
+    d.change(&mut turn);
+    let mut v = View {
+        phase: Phase::Build,
+        assigned: Some(Edit {
+            pos: anchor - Cell::unit_x(),
+            tile: Tile::Footing,
+        }),
+        ..View::default()
+    };
+    v.project(
+        edits(d),
+        |p| (p == anchor).then_some(Tile::Bench),
+        |_| Ok(()),
+    );
+    assert_eq!(v.done, 1);
+    assert_eq!(v.bill, Bill::new(6, 2, 2, 2));
+    let q = plan::Supplies::for_parts(v.bill, Bill::new(0, 0, 3, 0));
+    assert_eq!(q.gather, Bill::new(6, 2, 0, 0));
+    assert_eq!(q.spare.shingles, 1);
+    d.select();
+    d.change(&mut turn);
+    assert_eq!(turn, 1);
+    d.select();
+    assert_eq!(d.field, Field::Length);
 }
