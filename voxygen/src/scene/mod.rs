@@ -141,6 +141,7 @@ pub struct Scene {
     colony: dewgullet::Colony,
     family: dewgullet::FamilyFigures,
     builder: dewgullet::Builder,
+    caravan: dewgullet::Builder,
     lofts: dewgullet::loft::Lofts,
     mills: dewgullet::mill::Mills,
     pollinator: dewgullet::Pollinator,
@@ -411,6 +412,7 @@ impl Scene {
             colony: Default::default(),
             family: Default::default(),
             builder: Default::default(),
+            caravan: Default::default(),
             lofts: Default::default(),
             mills: Default::default(),
             pollinator: Default::default(),
@@ -1054,6 +1056,13 @@ impl Scene {
                 )
             })
             .collect::<Vec<_>>();
+        let caravan = scene_data.client.orun_pulse().and_then(|p| p.river_saw?.caravan);
+        if let Some(feet) = caravan.and_then(|c| c.feet) {
+            let p = common::orun::crew::centre(feet);
+            if p.distance(viewpoint_pos) < SHADOW_MAX_DIST {
+                shadows.push(Shadow::new(p, 1.1));
+            }
+        }
         if let Some(y) = scene_data.client.orun.and_then(dewgullet::Builder::pose) {
             let p = common::orun::crew::centre(y.feet);
             if p.distance(viewpoint_pos) < SHADOW_MAX_DIST {
@@ -1255,6 +1264,10 @@ impl Scene {
                 && scene_data.state.get_block(y.feet - Vec3::unit_z()).is_some()
         });
         self.builder.update(renderer, yard, scene_data.state.get_time() as f32);
+        self.caravan.update_caravan(renderer, caravan.filter(|run| run.feet.is_some_and(|feet| {
+            common::orun::crew::centre(feet).distance(self.camera.get_focus_pos()) <= 125.
+                && scene_data.state.get_block(feet - Vec3::unit_z()).is_some()
+        })), scene_data.state.get_time() as f32);
         let (racks, mills) = scene_data.client.visible_workshop(self.camera.get_focus_pos());
         self.mills.update(renderer, &mills, scene_data.state.get_time() as f32);
         self.lofts.update(renderer, &racks, scene_data.state.get_time() as f32);
@@ -1369,6 +1382,7 @@ impl Scene {
         }
         self.family.select_detail(detail);
         self.builder.select_detail(detail);
+        self.caravan.select_detail(detail);
         self.colony.select_detail(detail);
         let _figure_bounds = self.figure_mgr.maintain(
             renderer,
@@ -1838,7 +1852,7 @@ impl Scene {
                     if self.dew_visible && let Some(dew) = &self.dew {
                         dew.shadow(&mut shadow_pass.draw_figure_shadows());
                     }
-                    for animal in self.colony.visible().chain(self.family.visible()).chain(self.builder.visible()).chain(self.lofts.visible()).chain(self.mills.visible()).chain(self.channel_figures.visible()).chain(self.drummer.visible()).chain(self.wash_bowl.visible()).chain(self.door_outlet.visible()).chain(self.pollinator.visible()).chain(self.guides.visible()).chain(self.copperfin.visible()).chain(self.shellscript.visible()).chain(self.saltspoon.visible()).chain(self.tempertoe.visible()) {
+                    for animal in self.colony.visible().chain(self.family.visible()).chain(self.builder.visible()).chain(self.caravan.visible()).chain(self.lofts.visible()).chain(self.mills.visible()).chain(self.channel_figures.visible()).chain(self.drummer.visible()).chain(self.wash_bowl.visible()).chain(self.door_outlet.visible()).chain(self.pollinator.visible()).chain(self.guides.visible()).chain(self.copperfin.visible()).chain(self.shellscript.visible()).chain(self.saltspoon.visible()).chain(self.tempertoe.visible()) {
                         animal.shadow(&mut shadow_pass.draw_figure_shadows());
                     }
                     // Render figure directed shadows.
@@ -1894,7 +1908,7 @@ impl Scene {
             if self.dew_visible && let Some(dew) = &self.dew {
                 dew.draw(&mut first_pass.draw_figures());
             }
-            for animal in self.colony.visible().chain(self.family.visible()).chain(self.builder.visible()).chain(self.lofts.visible()).chain(self.mills.visible()).chain(self.channel_figures.visible()).chain(self.drummer.visible()).chain(self.wash_bowl.visible()).chain(self.door_outlet.visible()).chain(self.pollinator.visible()).chain(self.guides.visible()).chain(self.copperfin.visible()).chain(self.shellscript.visible()).chain(self.saltspoon.visible()).chain(self.tempertoe.visible()).chain(self.coast.visible()) {
+            for animal in self.colony.visible().chain(self.family.visible()).chain(self.builder.visible()).chain(self.caravan.visible()).chain(self.lofts.visible()).chain(self.mills.visible()).chain(self.channel_figures.visible()).chain(self.drummer.visible()).chain(self.wash_bowl.visible()).chain(self.door_outlet.visible()).chain(self.pollinator.visible()).chain(self.guides.visible()).chain(self.copperfin.visible()).chain(self.shellscript.visible()).chain(self.saltspoon.visible()).chain(self.tempertoe.visible()).chain(self.coast.visible()) {
                 animal.draw(&mut first_pass.draw_figures());
             }
             self.figure_mgr.render(

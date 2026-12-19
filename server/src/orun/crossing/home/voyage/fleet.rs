@@ -89,6 +89,7 @@ fn forecast(t: &mut Trial, crew: &[Uuid]) -> Result<()> {
     let (tx, rx) = std::sync::mpsc::sync_channel(1);
     r.pulse = Instant::now() + Duration::from_secs(61);
     r.jobs.send(Job::Heartbeat {
+        caravan: None,
         weather: None,
         feet: Default::default(),
         crew: crew.to_vec(),

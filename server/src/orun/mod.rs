@@ -1074,8 +1074,10 @@ impl Room {
         #[cfg(test)]
         let due = due && !r.scripted_pulse;
         if r.pulse < r.presence_changed || due {
+            let caravan = r.caravan_step(state);
             if r.jobs
                 .try_send(Job::Heartbeat {
+                    caravan,
                     feet: r.step_watch.take(),
                     weather: Some((*ecs.read_resource::<common::weather::WeatherGrid>()).clone()),
                     connection,

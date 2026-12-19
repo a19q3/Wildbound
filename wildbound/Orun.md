@@ -41,7 +41,7 @@ This uses ordinary inventory ingredients, consumables and equipment. Unequip a t
 
 The server rechecks identity, coast, range, line of sight, item kind, components, quantity and wear. Leaving, disconnecting, changing an offered stack or running out of space ends the attempt without exchanging goods. Nothing sits in escrow. The server stages both bags and queues both character snapshots in one PostgreSQL transaction on official worlds or one SQLite transaction on local worlds before publishing the live swap. Only a successful database commit releases the completion notice. A crash before commit can roll the pair back. Pending invitations and offers end on restart.
 
-Room protocol 75 requires matching builds, a fresh database and a new campaign. Use a separate local data directory. No previous save or pending command is imported. Run `./wildbound/play barter` with a disposable `ORUN_TEST_DATABASE` for the post-admission TCP and save tests.
+Room protocol 76 requires matching builds, a fresh database and a new campaign. Use a separate local data directory. No previous save or pending command is imported. Run `./wildbound/play barter` with a disposable `ORUN_TEST_DATABASE` for the post-admission TCP and save tests.
 
 ## Nell's repairs
 
@@ -249,7 +249,7 @@ A competing survey or a changed grant invalidates the displayed offer. Refresh t
 On a listed world, find a [registered joiner's bench](../signin/README.md#settlement-saws). Take out the chalk with **Z**, select the bench with **Secondary**, aim at the installed bench and wait for the town number. Unregistered benches keep the original workshop controls.
 
 1. Choose the settlement store or hold **Sneak** for your own locker. Keep holding it while using the locker. The counter shows available logs, boards, remaining import allowance and the wheel's water budget.
-2. **Roll** cycles through stocking a log, local shortage orders, cistern power, an available [river drive](#spring-cut-and-three-settlements), giving boards to builders, unloading a bag log, packing a private log and an available [public repair](#broken-arch). **Primary** confirms the displayed action. Stocking moves one unreserved log out of the shared stock and uses one allowance. A grant by itself adds no wood.
+2. **Roll** cycles through stocking a log, an available [farm shipment](#send-a-pack-animal-upstream) or local shortage order, cistern power, an available [river drive](#spring-cut-and-three-settlements), giving boards to builders, unloading a bag log, packing a private log and an available [public repair](#broken-arch). **Primary** confirms the displayed action. Stocking moves one unreserved log out of the shared stock and uses one allowance. A grant by itself adds no wood.
 3. **E** starts a dry cut for one log. An exposed bench takes 30 seconds. Cover and a clear lane reduce the time to 20 seconds. For a 15-second cut, select wheel power and confirm with **Primary**. This also spends one measure from the connected tank. A changed offer or protected water supply leaves the log untouched. Review the next offer before pressing **E** for dry work.
 4. Leave the bench if you like. Dry and cistern cuts keep their paid deadlines after roof changes or a restart. River work keeps its meter target through a restart. Return to the same bench with the same store selected and press **E** to put both boards there. Another resident can finish a shared job. A private pair stays reserved for its owner. At a site accepting contributions, select the board transfer and confirm to make a pair available for common construction.
 
@@ -908,11 +908,22 @@ Run `./wildbound/play channel` with X11 and Vulkan to write a study to `target/o
 
 On listed worlds, residents can use the stop board, work the editable gallery and clear mineral from the exposed lip. A [registered route](../signin/README.md) links three existing town bins to a single river wheel. Bench cards identify the intake, wheel and farms, the three-unit wash and the mineral load. The three gauges read the same committed watercourse.
 
-At the middle saw, cycle to **River cut**. One real log buys a cut that needs 12 units through the joint. Full flow takes four three-second cycles. A diversion or a flexed, obstructed joint can stop the blade. A dry cut and the paid cistern drive remain separate choices. The wheel uses the existing through-flow and leaves the irrigation budget intact. Collect the two boards at the paying bin.
+At the middle saw, cycle to **River cut**. One real log buys a cut that needs 12 units through the joint. Full flow takes four three-second cycles. With less flow, the feed trough shallows and the falling stream narrows. A diversion or a flexed, obstructed joint can stop the blade. The log stays between the guides until work resumes. A dry cut and the paid cistern drive remain separate choices. The wheel uses the existing through-flow and leaves the irrigation budget intact. Collect the two boards at the paying bin.
 
 When scale restricts the opening during an unfinished cut, check the farm offer at any of the three benches. Brush the lip at D. Removing a real restriction can earn one available farm log in your private locker there, even if the wash is still dry. The first successful claim takes the original log. The same cutting order never pays twice. Close the diversion promptly. A dry exposed joint builds up new scale.
 
 At a timber workshop, two logs normally stay in reserve. With an idle repair crew in range and no boards for Broken Arch, the town can offer those last two logs for one pair. Packing the flag or fitting the step removes that need.
+
+### Send a pack animal upstream
+
+When the middle wheel stops with a **public river cut** unfinished, check the farm [saw](#settlement-saws). It can buy a pair of boards if its common bin has two logs and no boards, and an upstream saw has a public pair ready. The two logs also fund local work. A dredger claiming one of them first can leave the farm short.
+
+1. At the farm bench release **Sneak**. From stocking, press **Roll** to see the upstream town and the price. Press **Primary** to charter the farm's Wedgeknuckle. A changed quote requires a fresh selection. The two logs and the boards leave available stock together. Private lockers stay separate.
+2. Open **P → Water watch** to get separate bearings to Wedgeknuckle and its destination. During the trip these replace the last recovery at the foot of the page. Check any participating bench for progress. If the trail closes, use the reported east and south coordinates to clear the way. The animal can detour around a resident or wait with its load. An order still waiting to load after 60 seconds releases both reservations.
+3. Before exchange, the dispatcher can cycle to recall at the same farm bench and confirm with **Primary**. A loaded animal must get home before either town can reuse the goods. Restoring the water alone keeps the order intact.
+4. At the intake, the two logs enter public stock and the animal turns back with the boards. Payment is final. On arrival at the farm, use **Roll** and **Primary** to contribute the pair to common construction.
+
+Only one trip can run on this reach at a time. Each stopped cut can fund one completed purchase. The wheel's own log and unfinished work remain in place.
 
 ## Broken Arch
 

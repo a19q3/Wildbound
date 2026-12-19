@@ -13,7 +13,9 @@ pub(super) fn pulse(room: &mut Room, state: &State, crew: &[Uuid], seconds: u64)
     r.scripted_pulse = true;
     r.pulse = r.pulse.max(Instant::now()) + Duration::from_secs(seconds);
     let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    let caravan = r.caravan_step(state);
     r.jobs.send(Job::Heartbeat {
+        caravan,
         weather: Some((*state.ecs().read_resource::<common::weather::WeatherGrid>()).clone()),
         feet: Default::default(),
         crew: crew.to_vec(),

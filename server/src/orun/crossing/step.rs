@@ -89,6 +89,7 @@ fn the_stair_waits_on_two_streams_and_reopens_during_the_release() -> Result<()>
         r.pulse += Duration::from_secs(1);
         let (tx, rx) = std::sync::mpsc::sync_channel(1);
         r.jobs.send(Job::Heartbeat {
+            caravan: None,
             weather: None,
             feet: watch.take(),
             crew: vec![host, guest],
@@ -249,6 +250,7 @@ fn a_missed_splash_reaches_one_bed_or_one_real_header_after_restart() -> Result<
             r.pulse += Duration::from_millis(orun::BEAT_MS as u64);
             let (tx, rx) = std::sync::mpsc::sync_channel(1);
             r.jobs.send(Job::Heartbeat {
+                caravan: None,
                 weather: None,
                 feet,
                 crew: vec![host, guest],

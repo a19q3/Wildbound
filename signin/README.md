@@ -66,7 +66,7 @@ To let residents place or salvage decks and operate chopping blocks and joiner's
 
 [Resident parcels](../wildbound/Orun.md#survey-a-home-parcel) work on listed worlds even without a workshop. The dedicated server installs the land tables in its world database. The server also migrates private station orders, the due-time index, batch receipts and in-transit timber. Keep the public workshop clear of existing parcels and their perimeter. Its grant cannot override registered land.
 
-Initialize the current issuer schema in a fresh database. Start a matching dedicated server and client on protocol 75. Each workshop update changes its grant ID. A withdrawal followed by a new grant cannot revive an old survey or harvest request.
+Initialize the current issuer schema in a fresh database. Start a matching dedicated server and client on protocol 76. Each workshop update changes its grant ID. A withdrawal followed by a new grant cannot revive an old survey or harvest request.
 
 At saws with commissioning, collection and contribution enabled together, the [local counter](../wildbound/Orun.md#settlement-saws) can exchange a private delivery against a surplus in the town bin. Disable contribution to withdraw these orders. Existing paid cuts retain their ownership. Public and private stocks are still separate from district import allowances.
 
@@ -105,6 +105,8 @@ WHERE campaign=:'campaign' AND site=:'wheel'::uuid;
 ```
 
 The downstream town offers one available public log for productive descaling while a river batch is unfinished. The worker receives it in their locker at that town. There is no reward when the farm bin is empty.
+
+For [emergency freight](../wildbound/Orun.md#send-a-pack-animal-upstream), enable commissioning, collection and contribution on the farm and intake benches. Both must be in the authored district, within 96 cells on each horizontal axis and 16 vertically. Keep a walkable lane to a face of each bench. An open shipment pins the route even after wheel work ends. Withdrawing a bench right before exchange sends the animal back with the original payment. After exchange it delivers the purchased boards. The farm's pack animal belongs to the settlement and uses no personal work grant.
 
 To allow one personal import, set `player` to a permanent resident UUID. To grant two metered draws, set `unit` to the active tank's unit ID from `orun_tanks`. These two grants are optional and independent.
 

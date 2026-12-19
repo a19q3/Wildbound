@@ -115,6 +115,7 @@ impl Watchers {
         let tick = (r.pump.ms + ms as i64) / 1000;
         r.jobs
             .send(Job::Heartbeat {
+                caravan: None,
                 weather: None,
                 feet: Default::default(),
                 crew: vec![r.host],

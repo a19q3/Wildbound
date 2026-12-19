@@ -121,6 +121,7 @@ pub struct Pulse {
 /// One installed water wheel is visible to every observer of this district.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RiverSaw {
+    pub caravan: Option<orun::crew::caravan::Run>,
     pub pos: Vec3<i32>,
     pub end: Option<u64>,
 }

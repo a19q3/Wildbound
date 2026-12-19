@@ -20,9 +20,21 @@ pub enum Action {
     Repair(ArchOffer),
     RecallArch(Uuid),
     RiverCut,
+    Charter(Offer),
+    TurnBack(Uuid),
     /// One ordinary wood log from this character, or back into its bag.
     Stow(i64),
     Pack(i64),
+}
+
+/// The accepting farm and its bin are pinned by the normal saw stamp.
+/// One pair at the intake costs two real logs on the outward leg.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct Offer {
+    pub cut: Uuid,
+    pub source: Uuid,
+    pub source_revision: i64,
+    pub bin: i64,
 }
 
 /// Re-enrolment, a new builder or a replaced step invalidates an old offer.
@@ -71,6 +83,8 @@ impl Action {
             _ => None,
         }
     }
+
+    pub fn caravan(self) -> bool { matches!(self, Self::Charter(_) | Self::TurnBack(_)) }
 
     pub fn arch(self) -> bool { matches!(self, Self::Repair(_) | Self::RecallArch(_)) }
 
@@ -158,6 +172,8 @@ pub struct Reach {
     pub mineral: u8,
     pub remaining: u8,
     pub bounty: bool,
+    pub offer: Option<Offer>,
+    pub caravan: Option<common::orun::crew::caravan::Run>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -197,6 +213,8 @@ pub enum Result {
     Packed,
     EmptyBag,
     FullBag,
+    Chartered,
+    Returning,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]

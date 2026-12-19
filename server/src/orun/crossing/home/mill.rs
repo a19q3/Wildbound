@@ -3,6 +3,7 @@
 mod arch;
 mod commission;
 mod cargo;
+mod caravan;
 mod parcel;
 mod river;
 use super::*;

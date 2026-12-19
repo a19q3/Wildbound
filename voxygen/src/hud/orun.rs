@@ -686,8 +686,14 @@ pub(super) fn work_card(
     }
     if let Some((q,private,selected,result)) = preview.and_then(|(e,_)| client.mill_card(e)) {
         use client::orun::mill::{Action as Plan, Need, Rack, Status};
+        use common::orun::crew::caravan::Leg;
+        let trip = q.reach.and_then(|r| r.caravan);
+        let charter = preview.and_then(|(e, _)| client.caravan_order(e.pos, q)).filter(|_| !private);
         let arch = preview.and_then(|(e, _)| client.arch_order(e.pos, q));
         let binding = match selected {
+            plan if plan.caravan() && Some(plan) != charter => "orun-depot-requote",
+            Plan::Charter(_) => "orun-caravan-charter",
+            Plan::TurnBack(_) => "orun-caravan-cancel",
             plan if plan.arch() && Some(plan) != arch => "orun-depot-requote",
             Plan::Repair(_) => "orun-depot-repair",
             Plan::RecallArch(_) => "orun-depot-recall",
@@ -731,6 +737,8 @@ pub(super) fn work_card(
             Some(Status::Supplied { extra: Some(_), .. }) => "orun-depot-paid-logs",
             Some(Status::Supplied { .. }) => "orun-depot-paid-boards",
             Some(Status::Dispatched) => "orun-arch-booked",
+            Some(Status::Chartered) => "orun-caravan-sealed",
+            Some(Status::Returning) => "orun-caravan-home",
             Some(Status::Recalled) => "orun-arch-returned",
             Some(Status::Flowing) => "orun-river-paid",
             Some(Status::Packed) => "orun-depot-packed",
@@ -752,6 +760,12 @@ pub(super) fn work_card(
             Some(Status::Closed) => "orun-depot-closed",
             Some(Status::Reserved) => "orun-depot-reserved",
             Some(Status::Conflict) => "orun-depot-conflict",
+            _ if trip.is_some_and(|r| r.stalled) => "orun-caravan-blocked",
+            _ if trip.is_some_and(|r| r.leg == Leg::Recall) => "orun-caravan-home",
+            _ if trip.is_some_and(|r| r.leg == Leg::Boards) => "orun-caravan-boards",
+            _ if trip.is_some_and(|r| r.feet.is_none()) => "orun-caravan-sealed",
+            _ if trip.is_some() => "orun-caravan-out",
+            _ if q.reach.is_some_and(|r| r.offer.is_some()) => "orun-caravan-offer",
             _ if q.reach.is_some_and(|r| r.bounty) => "orun-river-bounty",
             _ if q.commission.is_some_and(|c| matches!(c.need,Need::ArchBoards{..})) => "orun-depot-arch-short",
             _ if q.stamp.survey.is_some() => "orun-grove-scope",
@@ -770,6 +784,7 @@ pub(super) fn work_card(
         let dry = Cycle::start(Station::Bench, 0, q.stamp.sheltered);
         let mut powered = Cycle::start(Station::Bench, 0, true);
         powered.mill = Some(0);
+        let animal = trip.map(|r| local(r.feet.unwrap_or(r.farm).xy())).unwrap_or_default();
         let bench = q.grove.map(|g| local(g.bench.xy())).unwrap_or_default();
         let args = i18n::fluent_args! {
             "east" => bench.x, "south" => bench.y,
@@ -777,6 +792,7 @@ pub(super) fn work_card(
             "grow" => q.grove.map_or(0, |g| (g.left_ms+999)/1000),
             "dry" => dry.left_ms(0) / 1000, "wheel" => powered.left_ms(0) / 1000,
             "town" => q.town, "logs" => q.logs, "boards" => q.boards,
+            "cart_east" => animal.x, "cart_south" => animal.y,
             "through" => q.reach.map_or(0, |r| i32::from(r.through)),
             "left" => q.reach.map_or(0, |r| i32::from(r.remaining)),
             "mineral" => q.reach.map_or(0, |r| i32::from(r.mineral)),

@@ -35,6 +35,7 @@ pub(super) enum Job {
     Mill(Entity, super::ledger::mill::Visit, super::works::StationSurvey),
     Heartbeat {
         feet: common::orun::step::Feet,
+        caravan: Option<rtsim::rule::orun::caravan::Proposal>,
         weather: Option<common::weather::WeatherGrid>,
         connection: Option<Entity>,
         present: Vec<Uuid>,
@@ -155,6 +156,7 @@ impl Worker {
         }
         match job {
             Job::Heartbeat {
+                caravan,
                 feet,
                 weather,
                 connection,
@@ -193,6 +195,7 @@ impl Worker {
                 let staying = connection.is_some() || store.home.as_ref().is_some_and(|h| h.runs(&present));
                 let (epoch, phase, delivered, progress) = store.heartbeat_with_feet(
                     staying, tick, sent, if reconnecting { Default::default() } else { feet },
+                    if reconnecting { None } else { caravan },
                 )?;
                 if store.reconcile_crew(self.host, &crew, sent)? {
                     restored = Some(store.resumed_garden()?.0);
@@ -557,6 +560,7 @@ mod tests {
         assert_eq!(route(false), Some(31796));
         let (mut worker, baseline) = Worker::open(dsn, profile.clone(), host)?;
         let pulse = |online: bool, tick| Job::Heartbeat {
+            caravan: None,
             weather: None,
             feet: Default::default(),
             crew: vec![],

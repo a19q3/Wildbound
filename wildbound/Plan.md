@@ -34,15 +34,17 @@ The [Broken Arch tread](Orun.md#broken-arch) has two funding sources. The hand r
 
 ### Spring Cut pilot
 
-A [three-town route](Orun.md#spring-cut-and-three-settlements) now binds an existing saw to the joint meter and pays useful dredging from the farm bin. The route requires operator registration. The two-peer test uses three registered benches together in the workshop to isolate material and flow accounting. The upper work happens in the actual gallery. The test does not measure overland freight times. Travelling merchants and downstream herd displacement remain separate work.
+A [three-town route](Orun.md#spring-cut-and-three-settlements) now binds an existing saw to the joint meter and pays useful dredging from the farm bin. The route requires operator registration. The two-peer test uses three registered benches together in the workshop to isolate material and flow accounting. The upper work happens in the actual gallery. The blade and billet pause together on a dry reach. Feed depth and the width of the falling stream follow the same throughput as the saw. Independent merchants and downstream herd displacement remain separate work.
 
 ### Everyday freight
 
-Protocol 75 connects the native bag to the settlement saw. One real coppice log can leave a private locker, change hands for food and enter another town's saw. A resident can give the resulting boards to the common works. The official character writer commits bag contents, lot changes and the command receipt together in PostgreSQL. It rechecks the active keeper, physical reach and quote before accepting a transfer. Public stock cannot be withdrawn into a bag.
+Protocol 76 connects the native bag to the settlement saw. One real coppice log can leave a private locker, change hands for food and enter another town's saw. A resident can give the resulting boards to the common works. The official character writer commits bag contents, lot changes and the command receipt together in PostgreSQL. It rechecks the active keeper, physical reach and quote before accepting a transfer. Public stock cannot be withdrawn into a bag.
 
-The [loopback exercise](../server/src/orun/crossing/home/mill/cargo.rs) uses two residents and nearby saws in distinct towns. It covers harvest, packing, barter, stowing, public donation, cutting, contribution, duplicate messages and failure of the character write. It places the actors at each station. A long walk and NPC haulage still need separate implementation and measurement.
+The [loopback exercise](../server/src/orun/crossing/home/mill/cargo.rs) uses two residents and nearby saws in distinct towns. It covers harvest, packing, barter, stowing, public donation, cutting, contribution, duplicate messages and failure of the character write. It places the actors at each station. Long-distance travel times remain unmeasured.
 
-Next connect unpaid demand to the three sites. Start with the wheel's interrupted cuts and the farm's available payment. Reserve payment and cargo before dispatch, let a closure delay the same shipment, then consume the delivered stock on the actual order. Publish shortage and recovery from those transactions. Keep Freeport and creature ownership outside this ordinary inventory path.
+The [Spring Cut caravan](Orun.md#send-a-pack-animal-upstream) joins the farm's shortage to a stopped public wheel and real upstream stock. A resident commits two farm logs for one pair. The settlement's Wedgeknuckle uses current terrain and occupancy to walk both legs. PostgreSQL records the same three lots, carrier, position and exchange across interruptions. Voxygen shows logs outbound and boards on the return. The [two-peer exercise](../server/src/orun/crossing/home/mill/caravan.rs) uses adjacent saws, advances the world clock and restarts the writer on both legs. A separate [RTSim test](../rtsim/src/rule/orun/caravan.rs) removes and rebuilds a span on each leg of a synthetic 96 m route crossing four chunks. Water watch shows bearings to the carrier and its destination without hiding the active alarm.
+
+Next use the delivery and consumption records to publish stock changes and price the next order. Follow a closure into a repair commission and downstream habitat change. Exercise a longer route between separated depots. Keep Freeport and creature ownership outside this ordinary inventory path.
 
 ### Visual baseline for the crossing
 
@@ -52,7 +54,7 @@ Use `ORUN_SURVEY_HOUR=8` or `21` on the same offline study to compare lighting. 
 
 The linear scene pass now compresses highlights with a log-exposure sigmoid. The live camera samples opaque roof blocks and adapts by at most 0.3 stops. Fixed lighting mode skips that adjustment. The seven First Light Vulkan frames exercise the tone curve on a fixed studio exposure. Live doorways, cloud coverage and the harbour still need separate coverage.
 
-The carrier atlas stores three native ranges for both visible and shadow draws. Dewgullet uses 2,616 / 1,082 / 436 quads and Wedgeknuckle including cargo uses 3,716 / 1,464 / 509. Frame-time measurements remain open. Reuse compatible family meshes, retain close interactions, and apply separate thresholds when approaching and leaving. Pose cadence, distant building invalidation, shared material lookup and the full passage shadow remain open.
+The carrier atlas stores three native ranges for both visible and shadow draws. Dewgullet uses 2,616 / 1,082 / 436 quads and Wedgeknuckle including cargo uses 3,916 / 1,565 / 526. Frame-time measurements remain open. Reuse compatible family meshes, retain close interactions, and apply separate thresholds when approaching and leaving. Pose cadence, distant building invalidation, shared material lookup and the full passage shadow remain open.
 
 ## Current baseline
 

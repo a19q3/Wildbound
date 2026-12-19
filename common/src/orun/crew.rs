@@ -1,6 +1,7 @@
 //! The flag bounds a single work crew. Footings reserve soil up front.
 //! Freight stays on the rack until pickup and in transit until handoff.
 mod ground;
+pub mod caravan;
 use super::work::{self, Edit, Tile, orders::Product};
 use crate::uuid::Uuid;
 pub use ground::{Ground, Trail, at_rack};

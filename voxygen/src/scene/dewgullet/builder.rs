@@ -1,7 +1,11 @@
 //! Display only committed crew steps. The pile stays anchored while cargo
 //! changes parent on pickup, and a paused order never loops the last strike.
 use super::*;
-use common::orun::crew::{self, STEP_MS, Yard, centre};
+use common::orun::crew::{
+    self, STEP_MS, Yard,
+    caravan::{Leg, Run},
+    centre,
+};
 
 #[derive(Default)]
 pub struct Builder {
@@ -52,6 +56,29 @@ impl Builder {
     }
 
     pub fn update(&mut self, renderer: &mut Renderer, yard: Option<Yard>, time: f32) {
+        self.animate(renderer, yard, time, None);
+    }
+
+    pub fn update_caravan(&mut self, renderer: &mut Renderer, run: Option<Run>, time: f32) {
+        let yard = run.and_then(|r| {
+            Some(Yard {
+                worker: r.carrier,
+                source: r.farm,
+                feet: r.feet?,
+                grant: None,
+                job: None,
+            })
+        });
+        self.animate(renderer, yard, time, run);
+    }
+
+    fn animate(
+        &mut self,
+        renderer: &mut Renderer,
+        yard: Option<Yard>,
+        time: f32,
+        run: Option<Run>,
+    ) {
         let Some(y) = yard else {
             self.sample = None;
             self.hit = None;
@@ -63,10 +90,10 @@ impl Builder {
             assert_eq!(vox.0.models.len(), 10);
             let loads = DotVox::load_expect("voxygen.voxel.orun.wedge_loads");
             let cargo = loads.read();
-            assert_eq!(cargo.0.models.len(), 5);
+            assert_eq!(cargo.0.models.len(), 6);
             let parts = (0..10)
                 .map(|i| Segment::from_vox_model_index(&vox.0, i, None))
-                .chain((0..5).map(|i| Segment::from_vox_model_index(&cargo.0, i, None)))
+                .chain((0..6).map(|i| Segment::from_vox_model_index(&cargo.0, i, None)))
                 .collect();
             Carrier::build_mesh(
                 renderer,
@@ -87,7 +114,11 @@ impl Builder {
                 .map_or(dest, |s| centre(s.feet));
             self.moved = time;
         }
-        let interval = STEP_MS as f32 * 0.001;
+        let interval = if run.is_some() {
+            1.
+        } else {
+            STEP_MS as f32 * 0.001
+        };
         let t = ((time - self.moved) / interval).clamp(0., 1.);
         let delta = dest - self.from;
         let pos = self.from + delta * t;
@@ -114,6 +145,8 @@ impl Builder {
         });
         let face = if t < 1. && delta != Vec3::zero() {
             delta
+        } else if let Some(run) = run {
+            centre(run.destination()) - pos
         } else if let Some(j) = y.job {
             let next = match j.freight {
                 Some(f) if j.carrying => f.beam.unwrap_or(y.source),
@@ -165,7 +198,12 @@ impl Builder {
                 );
         }
         let pile = tr(centre(y.source) - pos);
-        bones[8] = pile;
+        if let Some(run) = run {
+            let cargo = if run.leg == Leg::Boards { 10 } else { 15 };
+            bones[cargo] = torso * tr(Vec3::new(0., -0.456, 0.53));
+        } else {
+            bones[8] = pile;
+        }
         if let Some(j) = y.job {
             // A layer of loose spoil marks the striking surface. Only the
             // committed footing in TerrainGrid can support a deck.

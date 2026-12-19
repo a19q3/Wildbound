@@ -12,6 +12,7 @@ use rtsim::rule::orun::seam::Seam;
 #[derive(Clone, Copy)]
 pub(super) struct Gauge {
     pub reach: Reach,
+    pub public_cut: Option<Uuid>,
     meter: i64,
 }
 
@@ -50,9 +51,11 @@ pub(super) fn gauge(tx: &mut Transaction<'_>, id: &str, site: &Site) -> Result<O
            NOT EXISTS(SELECT FROM orun_spring_relief a WHERE a.campaign=r.campaign AND \
          a.operation=c.operation)
            AND EXISTS(SELECT FROM orun_mill_lot l WHERE l.campaign=r.campaign AND l.town=r.farms
-               AND l.keeper=$4::text::uuid AND NOT l.boards AND l.spent_by IS NULL)
+               AND l.keeper=$4::text::uuid AND NOT l.boards AND l.spent_by IS NULL),
+           CASE WHEN c.keeper=$4::text::uuid THEN c.operation::text END,f.journey::text
          FROM orun_spring_route r JOIN orun_rooms w USING(campaign)
          LEFT JOIN orun_mill_cut c ON c.campaign=r.campaign AND c.site=r.wheel
+         LEFT JOIN orun_spring_freight f ON f.campaign=r.campaign AND f.closed_ms IS NULL
          WHERE r.campaign=$1 AND $2 IN (r.intake,r.mill,r.farms)",
         &[&id, &site.town, &site.site, &Uuid::nil().to_string()],
     )?
@@ -66,6 +69,7 @@ pub(super) fn gauge(tx: &mut Transaction<'_>, id: &str, site: &Site) -> Result<O
         .map(wash::view)
         .unwrap_or_default();
     let mut g = Gauge {
+        public_cut: row.get::<_, Option<&str>>(7).map(str::parse).transpose()?,
         meter: i64::try_from(joint.rinsed_units)?,
         reach: Reach {
             intake: row.get(0),
@@ -76,6 +80,11 @@ pub(super) fn gauge(tx: &mut Transaction<'_>, id: &str, site: &Site) -> Result<O
             mineral: joint.mineral,
             remaining: 0,
             bounty: false,
+            offer: None,
+            caravan: row
+                .get::<_, Option<&str>>(8)
+                .map(serde_json::from_str)
+                .transpose()?,
         },
     };
     if let Some(end) = row.get(5) {
@@ -154,15 +163,20 @@ pub(in crate::orun::ledger) fn wheel(
     id: &str,
 ) -> Result<Option<common_net::msg::orun::pump::RiverSaw>> {
     tx.query_opt(
-        "SELECT s.x,s.y,s.z,c.river_end FROM orun_spring_route r
+        "SELECT s.x,s.y,s.z,c.river_end,f.journey::text FROM orun_spring_route r
         JOIN orun_mill_site s ON s.campaign=r.campaign AND s.site=r.wheel
         LEFT JOIN orun_mill_cut c ON c.campaign=s.campaign AND c.site=s.site
+        LEFT JOIN orun_spring_freight f ON f.campaign=r.campaign AND f.closed_ms IS NULL
         WHERE r.campaign=$1",
         &[&id],
     )?
     .map(|row| {
         Ok(common_net::msg::orun::pump::RiverSaw {
             pos: vek::Vec3::new(row.get(0), row.get(1), row.get(2)),
+            caravan: row
+                .get::<_, Option<&str>>(4)
+                .map(serde_json::from_str)
+                .transpose()?,
             end: row
                 .get::<_, Option<i64>>(3)
                 .map(u64::try_from)

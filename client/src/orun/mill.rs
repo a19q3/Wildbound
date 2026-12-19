@@ -189,11 +189,20 @@ impl Client {
         q.arch.map(Action::Repair)
     }
 
+    pub fn caravan_order(&self, pos: Vec3<i32>, q: Quote) -> Option<Action> {
+        let reach = q.reach?;
+        if let Some(run) = reach.caravan {
+            return run.may_recall(self.crew_player()?, pos).then_some(Action::TurnBack(run.order));
+        }
+        reach.offer.map(Action::Charter)
+    }
+
     pub fn use_mill(&mut self, e: Edit, private: bool, button: Button) -> bool {
         let Some((quote, locker, selected, _)) = self.mill_card(e) else {
             return false;
         };
         let character = self.presence().and_then(|p| p.character_id()).map(|id| id.0);
+        let caravan = if private { None } else { self.caravan_order(e.pos, quote) };
         let arch = if private { None } else { self.arch_order(e.pos, quote) };
         let j = self.orun_journal.as_mut().unwrap();
         if j.mill.pending.is_some() || private != locker || self.orun_status != OrunStatus::Active {
@@ -219,6 +228,7 @@ impl Client {
             Button::Apply if matches!(selected, Action::Fulfil(old) if Some(old) != quote.commission) => {
                 return true;
             },
+            Button::Apply if selected.caravan() && caravan != Some(selected) => return true,
             Button::Apply if selected.arch() && arch != Some(selected) => return true,
             Button::Apply if selected.character().is_some() && selected.character() != character => return true,
             Button::Apply => selected,
@@ -227,7 +237,8 @@ impl Client {
                     Action::Stock if private && quote.stamp.bin >= 0 => {
                         quote.commission.map_or(Action::Power, Action::Fulfil)
                     },
-                    Action::Stock => Action::Power,
+                    Action::Stock => caravan.unwrap_or(Action::Power),
+                    Action::Charter(_) | Action::TurnBack(_) => Action::Power,
                     Action::Fulfil(_) => Action::Power,
                     Action::Power if quote.reach.is_some_and(|r| r.wheel) => Action::RiverCut,
                     Action::Power | Action::RiverCut => Action::Contribute,

@@ -21,27 +21,7 @@ impl Session {
         let arch = orun::plank_cells()[1];
         let lo = yard.source.map2(arch, i32::min) - Vec3::broadcast(12);
         let hi = yard.source.map2(arch, i32::max) + Vec3::broadcast(12);
-        let mut surface = None;
-        let first = lo.xy().wpos_to_cpos();
-        let last = hi.xy().wpos_to_cpos();
-        for x in first.x..=last.x {
-            for y in first.y..=last.y {
-                let key = Vec2::new(x, y);
-                if grid.contains_key_real(key) {
-                    continue;
-                }
-                if !self.crew_chunks.contains_key(&key) {
-                    let Some(mut chunk) = district::generate(key, self.overlay()) else {
-                        continue;
-                    };
-                    self.restore_plate(key, &mut chunk);
-                    self.crew_chunks.insert(key, std::sync::Arc::new(chunk));
-                }
-                surface
-                    .get_or_insert_with(|| grid.clone())
-                    .insert(key, self.crew_chunks[&key].clone());
-            }
-        }
+        let surface = self.haul_surface(grid, lo, hi);
         let grid = surface.as_ref().unwrap_or(grid);
         let actors: Vec<_> = keepers
             .iter()

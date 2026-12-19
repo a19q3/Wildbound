@@ -551,11 +551,12 @@ impl Ledger {
         tick: i64,
         sent: std::time::Instant,
     ) -> Result<(i64, Phase)> {
-        self.heartbeat_with_feet(host_online, tick, sent, Default::default()).map(|(e, phase, ..)| (e, phase))
+        self.heartbeat_with_feet(host_online, tick, sent, Default::default(), None).map(|(e, phase, ..)| (e, phase))
     }
 
     pub(super) fn heartbeat_with_feet(
         &mut self, host_online: bool, tick: i64, sent: std::time::Instant, feet: orun::step::Feet,
+        caravan: Option<rtsim::rule::orun::caravan::Proposal>,
     ) -> Result<(i64, Phase, bool, super::worker::Clocks)> {
         let ms = self.pump_time(sent);
         let colony = self.colony_at(ms)?;
@@ -620,7 +621,7 @@ impl Ledger {
             WHEN official THEN greatest(last_tick,home_tick_base+$3) ELSE $3 END
           WHERE campaign=$1 AND epoch=$4 AND publisher=$5
           RETURNING epoch,state,ceil(extract(epoch FROM grace_end-now())*1000)::bigint,
-            EXISTS(SELECT FROM orun_jug WHERE campaign=$1 AND (completed OR watered=2))",
+            EXISTS(SELECT FROM orun_jug WHERE campaign=$1 AND (completed OR watered=2)),revision",
             &[
                 &self.id,
                 &host_online,
@@ -656,6 +657,9 @@ impl Ledger {
         if let Some(h) = &mut self.home {
             h.draining = h.renew(&mut tx, &self.id, phase)?;
             pending.as_ref().unwrap_or(&self.dew).checkpoint(&mut tx, &self.id)?;
+        }
+        if phase == Phase::Active && let Some(leg) = caravan {
+            mill::caravan::advance(&mut tx, &self.id, ms, row.get(4), leg)?;
         }
         let river_saw = mill::river::wheel(&mut tx, &self.id)?;
         tx.commit()?;

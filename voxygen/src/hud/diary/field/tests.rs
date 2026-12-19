@@ -269,6 +269,29 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
                     };
                     catchment::Reading {
                         pulse: (mode != 13).then_some(client::orun::pump::Pulse {
+                            river_saw: (7..=12).contains(&mode).then(|| {
+                                use common::orun::crew::caravan::{Leg, Run};
+                                let farm = Vec3::new(1148, 1149, 164);
+                                let intake = farm + Vec3::unit_y() * 34;
+                                common_net::msg::orun::pump::RiverSaw {
+                                    pos: farm + Vec3::unit_y() * 13,
+                                    end: Some(12),
+                                    caravan: Some(Run {
+                                        order: common::uuid::Uuid::new_v4(),
+                                        carrier: common::uuid::Uuid::new_v4(),
+                                        actor: common::uuid::Uuid::new_v4(),
+                                        farm, intake,
+                                        feet: (mode != 7).then_some(farm + Vec3::unit_y() * 6),
+                                        leg: match mode {
+                                            9 | 11 => Leg::Boards,
+                                            10 => Leg::Recall,
+                                            _ => Leg::Payment,
+                                        },
+                                        cursor: if mode == 7 { 0 } else { 6 },
+                                        stalled: mode == 11,
+                                    }),
+                                }
+                            }),
                             watch: Watch {
                                 current: (7..=12).contains(&mode).then_some(n),
                                 last: (mode != 6).then_some(last),

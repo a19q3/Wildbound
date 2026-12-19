@@ -450,6 +450,7 @@ CREATE TABLE IF NOT EXISTS orun_settlement (
     campaign text NOT NULL REFERENCES orun_rooms,
     town integer NOT NULL CHECK (town>0),
     settlement uuid NOT NULL UNIQUE DEFAULT gen_random_uuid(),
+    pack_animal uuid NOT NULL UNIQUE DEFAULT gen_random_uuid(),
     PRIMARY KEY(campaign,town)
 );
 
@@ -730,6 +731,7 @@ CREATE TABLE IF NOT EXISTS orun_spring_route (
     intake integer NOT NULL, mill integer NOT NULL, farms integer NOT NULL,
     wheel uuid NOT NULL,
     CHECK(intake<>mill AND intake<>farms AND farms<>mill),
+    UNIQUE(campaign,wheel,intake,farms),
     FOREIGN KEY(campaign,intake) REFERENCES orun_settlement,
     FOREIGN KEY(campaign,farms) REFERENCES orun_settlement,
     FOREIGN KEY(campaign,wheel,mill) REFERENCES orun_mill_site(campaign,site,town)
@@ -759,3 +761,34 @@ CREATE TABLE IF NOT EXISTS orun_spring_relief (
     FOREIGN KEY(campaign,town,keeper) REFERENCES orun_mill_bin,
     FOREIGN KEY(campaign,lot) REFERENCES orun_mill_lot
 );
+
+-- A stopped public wheel permits an emergency purchase from upstream.
+-- The three real lots are sealed with the charter receipt until handoff.
+-- Only a live journey holds the route. A recall leaves the history intact.
+CREATE TABLE IF NOT EXISTS orun_spring_freight (
+    campaign text NOT NULL, operation uuid NOT NULL, cut uuid NOT NULL,
+    wheel uuid NOT NULL, intake integer NOT NULL, farms integer NOT NULL,
+    source uuid NOT NULL, destination uuid NOT NULL,
+    log_a uuid NOT NULL, log_b uuid NOT NULL, boards uuid NOT NULL,
+    journey jsonb NOT NULL,
+    booked_ms bigint NOT NULL, step_ms bigint NOT NULL,
+    loaded_ms bigint, traded_ms bigint, closed_ms bigint,
+    live_wheel uuid GENERATED ALWAYS AS (CASE WHEN closed_ms IS NULL THEN wheel END) STORED,
+    PRIMARY KEY(campaign,operation),
+    CHECK(log_a<>log_b AND log_a<>boards AND log_b<>boards),
+    CHECK(step_ms>=booked_ms AND (loaded_ms IS NULL OR loaded_ms BETWEEN booked_ms AND step_ms)),
+    CHECK(traded_ms IS NULL OR (loaded_ms IS NOT NULL AND traded_ms BETWEEN loaded_ms AND step_ms)),
+    CHECK(closed_ms IS NULL OR closed_ms=step_ms),
+    FOREIGN KEY(campaign,operation) REFERENCES orun_mill_receipt(campaign,operation) DEFERRABLE INITIALLY DEFERRED,
+    FOREIGN KEY(campaign,cut) REFERENCES orun_mill_receipt(campaign,operation),
+    FOREIGN KEY(campaign,live_wheel,intake,farms) REFERENCES orun_spring_route(campaign,wheel,intake,farms),
+    FOREIGN KEY(campaign,source,intake) REFERENCES orun_mill_site(campaign,site,town),
+    FOREIGN KEY(campaign,destination,farms) REFERENCES orun_mill_site(campaign,site,town),
+    FOREIGN KEY(campaign,log_a) REFERENCES orun_mill_lot,
+    FOREIGN KEY(campaign,log_b) REFERENCES orun_mill_lot,
+    FOREIGN KEY(campaign,boards) REFERENCES orun_mill_lot
+);
+CREATE UNIQUE INDEX IF NOT EXISTS orun_spring_away ON orun_spring_freight(campaign)
+    WHERE closed_ms IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS orun_spring_purchase ON orun_spring_freight(campaign,cut)
+    WHERE traded_ms IS NOT NULL;

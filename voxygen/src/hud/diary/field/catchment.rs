@@ -214,6 +214,42 @@ impl Reading {
                 line(510., 432., 618., 19, INK, &msg("tip-detail"));
             }
         }
+        // Keep the live water alarm and both remedies visible. Use the
+        // recovery footer for bearings only while a shipment is open.
+        if let Some(run) = live.and_then(|p| p.river_saw?.caravan) {
+            use common::orun::crew::{caravan::Leg, centre};
+            let direction = |cell| {
+                self.position
+                    .map_or_else(String::new, |p| bearing(lang, centre(cell) - p))
+            };
+            let stage = match run.leg {
+                Leg::Payment if run.feet.is_none() => "loading",
+                Leg::Payment => "logs",
+                Leg::Boards => "boards",
+                Leg::Recall => "recall",
+            };
+            let head = if run.stalled { "blocked" } else { "animal" };
+            let at = direction(run.feet.unwrap_or(run.farm));
+            let to = direction(run.destination());
+            let heading = format!("{}    {}", msg(&format!("pack-{head}")), at);
+            let target = if run.leg == Leg::Payment {
+                "pack-intake"
+            } else {
+                "pack-farm"
+            };
+            let address = format!("{}    {}", msg(target), to);
+            line(
+                510.,
+                651.,
+                618.,
+                18,
+                if run.stalled { RUST } else { JADE },
+                &heading,
+            );
+            line(510., 691., 618., 23, INK, &msg(&format!("pack-{stage}")));
+            line(510., 737., 618., 18, JADE, &address);
+            return;
+        }
         line(510., 651., 618., 18, JADE, &msg("last"));
         if let Some(r) = self.pulse.and_then(|p| p.watch.last) {
             let n = r.notice;

@@ -10,6 +10,27 @@ fn work_face(t: &mut Trial, actor: bool, x: i32) {
     t.stand(actor, orun::world(Vec2::new(x, 246)).with_z(orun::SEA + 42));
 }
 
+pub(super) fn divert(t: &mut Trial) {
+    t.load(gallery::key());
+    t.load(district::water::native(orun::BOARD).xy().wpos_to_cpos());
+    work_face(t, false, 347);
+    for i in [19, 7, 31, 18, 6, 30, 17, 5, 29, SILL, 14, 26] {
+        if i == SILL {
+            work_face(t, false, 344)
+        }
+        t.submit(
+            false,
+            Intent::Gallery(gallery::Edit {
+                index: i,
+                dig: true,
+            }),
+            Outcome::Dug,
+        );
+    }
+    t.stand(false, district::water::native(orun::SITES[3].1));
+    t.submit(false, Intent::SetSluice { diverted: true }, Outcome::Opened);
+}
+
 #[test]
 #[ignore = "requires disposable ORUN_TEST_DATABASE and native TCP"]
 fn spring_cut_stops_a_paid_wheel_and_one_farm_log_pays_one_dredger() -> Result<()> {
@@ -58,24 +79,7 @@ fn spring_cut_stops_a_paid_wheel_and_one_farm_log_pays_one_dredger() -> Result<(
     let ready = accept(mid, quote(&mut t, true, mid), Collect);
     run(&mut t, true, ready, Status::Working);
 
-    t.load(gallery::key());
-    t.load(district::water::native(orun::BOARD).xy().wpos_to_cpos());
-    work_face(&mut t, false, 347);
-    for i in [19, 7, 31, 18, 6, 30, 17, 5, 29, SILL, 14, 26] {
-        if i == SILL {
-            work_face(&mut t, false, 344)
-        }
-        t.submit(
-            false,
-            Intent::Gallery(gallery::Edit {
-                index: i,
-                dig: true,
-            }),
-            Outcome::Dug,
-        );
-    }
-    t.stand(false, district::water::native(orun::SITES[3].1));
-    t.submit(false, Intent::SetSluice { diverted: true }, Outcome::Opened);
+    divert(&mut t);
     advance(&mut t, people, 18)?;
     let pulse = t.room.0.as_ref().unwrap().pump;
     let wheel = pulse.river_saw.unwrap();

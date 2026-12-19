@@ -4,6 +4,7 @@ pub(super) mod surface;
 pub(in crate::orun) use surface::Surface;
 pub(in crate::orun::ledger) mod arch;
 mod commission;
+pub(in crate::orun::ledger) mod caravan;
 pub(in crate::orun::ledger) mod river;
 mod grove;
 mod land;
@@ -144,7 +145,7 @@ impl Site {
              spent_by IS NULL",
             args,
         )?;
-        let gauge = river::gauge(tx, id, self)?;
+        let mut gauge = river::gauge(tx, id, self)?;
         let cut = tx.query_opt(
             "SELECT keeper::text, CASE WHEN river_end IS NULL THEN
              ceil(extract(epoch FROM ready_at-clock_timestamp())*1000)::bigint END, river_end
@@ -175,7 +176,16 @@ impl Site {
             None
         };
         let crossing = arch.map(|a| a.crossing);
-        let commission = if v.tile != Tile::Bench || !self.open || !self.collect || !self.contribute {
+        let trading = v.tile == Tile::Bench && self.open && self.collect && self.contribute;
+        let inbound = gauge.is_some_and(|g| g.reach.farms == self.town && g.reach.caravan.is_some());
+        if trading && !v.request.private && !inbound && logs >= 2 && pairs == 0
+            && let Some(g) = &mut gauge
+            && g.reach.farms == self.town && g.reach.through == 0 && g.reach.remaining > 0
+            && let Some(cut) = g.public_cut
+        {
+            g.reach.offer = caravan::offer(tx, id, g.reach.intake, cut, v.request.pos)?;
+        }
+        let commission = if !trading || inbound {
             None
         } else if v.request.private {
             self.commission(tx, id, matches!(v.request.action, Action::Fulfil(_)), crossing)?
@@ -252,6 +262,8 @@ impl Site {
         let mut water = None;
         let result = match req.action {
             Inspect => return Ok(Status::Quoted),
+            Charter(offer) => return self.charter(tx, id, v, q, offer, op, cost),
+            TurnBack(order) => return caravan::recall(tx, id, v, q, order),
             Fulfil(order) => self.supply(tx, id, q, order, cost)?,
             Repair(permit) => self.dispatch(tx, id, v, q, permit, op, cost)?,
             RecallArch(order) => return self.recall(tx, id, v, order),
@@ -505,7 +517,7 @@ pub(in crate::orun) fn in_transaction(
         AND h.lease_until>clock_timestamp() AND NOT h.settling AND w.listed AND \
                      r.player=$4::text::uuid"
         .to_owned();
-    if req.action.uses_common_store() {
+    if req.action.uses_common_store() || req.action.caravan() {
         guard.push_str(" FOR UPDATE OF h FOR SHARE OF w,r");
     } else {
         guard.push_str(" FOR SHARE OF h,w,r");
@@ -579,7 +591,7 @@ pub(in crate::orun) fn in_transaction(
             } else {
                 site.execute(tx, id, v, quote, &op, held, &mut cost, bag)?
             };
-            if cost.board != 0 || cost.log != 0 || matches!(reply.result, Status::NoHead | Status::Recalled) {
+            if cost.board != 0 || cost.log != 0 || matches!(reply.result, Status::NoHead | Status::Recalled | Status::Returning) {
                 let new = Site::read(tx, id, v)?.ok_or("missing mill")?;
                 reply.quote = Some(new.quote(tx, id, v)?);
             }

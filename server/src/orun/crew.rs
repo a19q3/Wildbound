@@ -72,6 +72,57 @@ pub(super) fn at_face(p: Vec3<i32>, target: Vec3<i32>) -> bool {
 }
 
 impl Session {
+    /// Use committed edits, including when nobody is streaming the route.
+    fn haul_surface(
+        &mut self, grid: &TerrainGrid, lo: Vec3<i32>, hi: Vec3<i32>,
+    ) -> Option<TerrainGrid> {
+        let mut surface = None;
+        let first = lo.xy().wpos_to_cpos();
+        let last = hi.xy().wpos_to_cpos();
+        for x in first.x..=last.x {
+            for y in first.y..=last.y {
+                let key = Vec2::new(x, y);
+                if grid.contains_key_real(key) {
+                    continue;
+                }
+                if !self.crew_chunks.contains_key(&key) {
+                    let Some(mut chunk) = district::generate(key, self.overlay()) else {
+                        continue;
+                    };
+                    self.restore_plate(key, &mut chunk);
+                    self.crew_chunks.insert(key, std::sync::Arc::new(chunk));
+                }
+                surface
+                    .get_or_insert_with(|| grid.clone())
+                    .insert(key, self.crew_chunks[&key].clone());
+            }
+        }
+        surface
+    }
+
+    pub(super) fn caravan_step(
+        &mut self, state: &common_state::State,
+    ) -> Option<rtsim::rule::orun::caravan::Proposal> {
+        use rtsim::rule::orun::caravan::{self, Proposal};
+        use specs::{Join, WorldExt};
+        use common::comp::{Player, Pos};
+        let run = self.pump.river_saw?.caravan?;
+        if !self.live() || !caravan::served(run.farm, run.intake) { return None; }
+        let grid = state.terrain();
+        let (lo, hi) = caravan::limits(run);
+        let surface = self.haul_surface(&grid, lo, hi);
+        let ecs = state.ecs();
+        let actors: Vec<_> = (&ecs.read_storage::<Player>(), &ecs.read_storage::<Pos>())
+            .join().map(|(_, p)| p.0)
+            .chain(self.dew.filter(|_| !self.fleet.carrier_away()).map(|d| d.pos))
+            .chain(self.dew.and_then(|d| d.family?.child).map(|c| c.pos))
+            .chain(self.state.arch_run.map(|r| centre(r.feet))
+                .or_else(|| self.state.yard.map(|y| centre(y.feet))))
+            .collect();
+        let ground = Ground { grid: surface.as_ref().unwrap_or(&grid), actors: &actors };
+        Some(Proposal { run, revision: self.state.revision, step: caravan::next(run, &ground) })
+    }
+
     pub(super) fn order_denial(
         &self,
         actor: Uuid,

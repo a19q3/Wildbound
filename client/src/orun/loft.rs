@@ -19,16 +19,48 @@ pub struct Rack {
 }
 
 #[derive(Clone, Copy, Debug)]
+pub struct RiverDrive {
+    pub phase: f32,
+    pub flow: u8,
+    pub billet: bool,
+}
+
+#[derive(Clone, Copy, Debug)]
 pub struct Mill {
     pub pos: Cell,
     pub turn: u8,
     pub running: bool,
     pub charged: bool,
-    pub river_phase: Option<f32>,
+    pub river: Option<RiverDrive>,
     pub dry: bool,
 }
 
 impl Mill {
+    fn on_river(p: common_net::msg::orun::pump::Pulse) -> Option<Self> {
+        use common::orun::sill::CYCLE_MS;
+        let saw = p.river_saw?;
+        let flow = saw.speed(p.joint);
+        let end = saw.end.unwrap_or(0);
+        let measured = p.joint.rinsed_units.min(end);
+        let remaining = end - measured;
+        // One turn per four units. A throttle changes the speed, not
+        // the position of the crank. Never coast past a paid stop.
+        let fraction = p.ms.rem_euclid(CYCLE_MS) as f32 / CYCLE_MS as f32;
+        let turn = (measured % 4) as f32 + (f32::from(flow) * fraction).min(remaining as f32);
+        Some(Self {
+            pos: saw.pos,
+            turn: 1,
+            running: flow > 0,
+            charged: flow > 0,
+            dry: true,
+            river: Some(RiverDrive {
+                flow,
+                phase: turn * std::f32::consts::FRAC_PI_2,
+                billet: remaining > 0,
+            }),
+        })
+    }
+
     pub fn at(pos: Cell, plan: Option<common::orun::tank::Plan>, cycle: Option<Cycle>, now: i64) -> Option<Self> {
         let charge = cycle.and_then(|c| c.mill);
         let turn = charge.or_else(|| plan.filter(|p| p.saw() == pos).map(|p| p.turn))?;
@@ -36,7 +68,7 @@ impl Mill {
         Some(Self {
             pos, turn, running,
             charged: running && charge.is_some(),
-            river_phase: None,
+            river: None,
             dry: cycle.is_some_and(|c| c.sheltered),
         })
     }
@@ -114,16 +146,7 @@ impl Client {
     pub fn visible_workshop(&self, focus: Vec3<f32>) -> (Vec<Rack>, Vec<Mill>) {
         let Some(room) = self.orun else { return Default::default() };
         let plan = room.tank.map(|t| t.plan);
-        let river = self.orun_pulse().and_then(|p| {
-            let s = p.river_saw?;
-            let flow = s.speed(p.joint);
-            let cycle = common::orun::sill::CYCLE_MS;
-            // Advance by one turn per four units. Throttling changes the
-            // slope without jumping to a different phase of a local clock.
-            let turns = (p.joint.rinsed_units % 4) as f32
-                + f32::from(flow) * p.ms.rem_euclid(cycle) as f32 / cycle as f32;
-            Some((s.pos, flow, turns * std::f32::consts::FRAC_PI_2))
-        });
+        let river = self.orun_pulse().and_then(Mill::on_river);
         let now = self.orun_pulse().map_or(0, |p| p.ms);
         const RANGE: f32 = 48.;
         let [lo, hi] = [-RANGE, RANGE].map(|r| {
@@ -161,9 +184,7 @@ impl Client {
                     pos, air: self.loft_air(pos), cycle,
                 }),
                 Some(Tile::Bench) if mills.len() < 12 => {
-                    let waterwheel = river.filter(|(p,_,_)| *p == pos).map(|(_,flow,phase)| Mill {
-                        pos, turn: 1, river_phase: Some(phase), running: flow > 0, charged: flow > 0, dry: true,
-                    });
+                    let waterwheel = river.filter(|s| s.pos == pos);
                     if let Some(mill) = waterwheel.or_else(|| Mill::at(pos, plan, cycle, now))
                         && self.state().get_block(pos + Cell::unit_z())
                             .is_some_and(|b| !b.is_solid() && !b.kind().is_liquid())
@@ -181,6 +202,33 @@ impl Client {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stopped_wheel_keeps_the_paid_log_and_freezes_the_crank() {
+        use common_net::msg::orun::pump::{Pulse, RiverSaw};
+        let mut p = Pulse {
+            river_saw: Some(RiverSaw { pos: Cell::zero(), end: Some(12), caravan: None }),
+            ..Pulse::default()
+        };
+        let drive = |pulse| Mill::on_river(pulse).unwrap().river.unwrap();
+        p.joint.rinsed_units = 5;
+        let stopped = drive(p);
+        assert!(stopped.billet && stopped.flow == 0);
+        p.ms += 1_200;
+        assert_eq!(drive(p).phase, stopped.phase);
+        p.joint.rinsed = true;
+        p.joint.flex = true;
+        let trickle = drive(p);
+        p.joint.flex = false;
+        let flood = drive(p);
+        assert_eq!((trickle.flow, flood.flow), (1, 3));
+        assert!(stopped.phase < trickle.phase && trickle.phase < flood.phase);
+        p.joint.rinsed_units = 12;
+        let complete = drive(p);
+        assert!(!complete.billet && complete.flow == 0);
+        p.joint.rinsed_units = 48_013;
+        assert_eq!(drive(p).phase, complete.phase);
+    }
 
     #[test]
     fn only_a_low_bench_gets_a_wheel_and_a_paid_charge_outlives_the_tank() {

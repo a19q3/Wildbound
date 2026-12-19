@@ -92,7 +92,7 @@ def paint(u, y, z):
         yield 9, "oak" if band%5 else "ash"
 
 
-# Cargo has a separate four-part file. The wild, journal and juvenile rigs
+# Cargo has a separate file. The wild, journal and juvenile rigs
 # do not load workshop props. All dimensions use the same saddle origin.
 LOADS = {
     "bark": "603725", "oak": "ae6632", "grain": "d5964c", "end": "ffcd7e",
@@ -136,6 +136,22 @@ def cargo(u, y, z):
     if band < .065 and -.211 < y < -.152 and abs(z-.225) < .055:
         yield 0, "rope"
 
+    # A farm payment travels as two staggered, uncut trunks. Keep the
+    # circular ends and the ochre ropes legible beside the teal board bundle.
+    for i, (height, shift) in enumerate(((.172, -.036), (.474, .045))):
+        r = (y*y + (z-height)**2)**.5
+        along = abs(u-shift)
+        if r < .154 and along < .61:
+            stripe = (int(22*y - 13*z + 2*u) + 5*i) % 5
+            c = "bark" if stripe < 3 else "oak"
+            if along > .56 and r < .132:
+                c = "end" if .04 < r < .09 else "grain"
+            yield 5, c
+    if .236 < x < .309 and depth < .18 and .015 < z < .645:
+        yield 5, "rope" if depth > .14 or z > .58 else "twine"
+    if -.163 < u < .14 and -.215 < y < -.153 and .28 < z < .405:
+        yield 5, "enamel" if abs(u) < .051 else "tie"
+
     # Two shallow reed scuttles filled with split charcoal.
     d = abs(x-.22)
     radius = max(d, depth) + .34*min(d, depth)
@@ -174,7 +190,7 @@ if __name__ == "__main__":
     directory = Path(__file__).resolve().parents[2] / "assets/voxygen/voxel/orun"
     for name, body, colors, count in [
         ("wedgeknuckle", paint, COLORS, 10),
-        ("wedge_loads", cargo, LOADS, 5),
+        ("wedge_loads", cargo, LOADS, 6),
     ]:
         path = directory / f"{name}.vox"
         content = encode(48, body, colors, count)
