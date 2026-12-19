@@ -212,6 +212,7 @@ mod tests {
             cargo: None,
             route: None,
             demand: None,
+            roof: None,
             bridge: Some(Bridge {
                 site: Site { anchor, turn: 3 },
                 span: Span {

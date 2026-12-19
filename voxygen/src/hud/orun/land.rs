@@ -50,6 +50,11 @@ fn message(s: S) -> &'static str {
         S::NoHolding => "orun-shipment-holding",
         S::DepotFull => "orun-shipment-full",
         S::ReservedLog => "orun-shipment-reserve",
+        S::Posted => "orun-roof-job-posted",
+        S::Withdrawn => "orun-roof-job-withdrawn",
+        S::Bound => "orun-roof-job-bound",
+        S::Unbound => "orun-roof-job-unbound",
+        S::Paid => "orun-roof-job-paid",
         S::DepotInUse => "orun-shipment-in-use",
         S::Requested => "orun-shop-requested",
         S::Stocking => "orun-shop-stocking",
@@ -82,7 +87,8 @@ pub(super) fn card(
 ) {
     let ink = Color::Rgba(0.12, 0.20, 0.22, 1.);
     let accent = Color::Rgba(0.03, 0.38, 0.33, 1.);
-    let feedback = match client.survey_feedback() {
+    let response = client.survey_feedback();
+    let feedback = match response {
         Some(Status::Land(S::Granted)) if client.bridge_mode() => Some("orun-bridge-granted"),
         Some(Status::Land(S::Revoked)) if client.bridge_mode() => Some("orun-bridge-revoked"),
         Some(Status::Land(S::Busy)) if client.bridge_mode() => Some("orun-bridge-busy"),
@@ -146,6 +152,22 @@ pub(super) fn card(
                 "orun-peg-demand"
             } else {
                 "orun-saw-demand"
+            }
+        });
+        let roof = q.roof.map(|n| {
+            let flag = local(n.roof.flag.xy());
+            args.set("flagE", flag.x);
+            args.set("flagS", flag.y);
+            if n.mine {
+                "orun-roof-job-mine"
+            } else if !n.live {
+                "orun-roof-job-return"
+            } else if n.pickup.is_some() {
+                "orun-roof-job-walk"
+            } else if n.ticket.is_none() {
+                "orun-roof-job-recruit"
+            } else {
+                "orun-roof-job-advert"
             }
         });
         let route = q.route.map(|route| {
@@ -257,6 +279,32 @@ pub(super) fn card(
                 "orun-bridge-turn",
                 feedback.unwrap_or("orun-bridge-back"),
             ]
+        } else if q.town == 0
+            && let Some(n) = q.roof.filter(|n| n.live && n.roof.at_flag(e.pos))
+        {
+            [
+                "orun-roof-job-title",
+                "orun-roof-job-flag",
+                "orun-roof-job-kit",
+                match task {
+                    Action::Roof(_, parcel::Exchange::Post(_)) => "orun-roof-job-post",
+                    Action::Roof(_, parcel::Exchange::Sell { .. }) => "orun-roof-job-sell",
+                    _ if n.mine => "orun-roof-job-mine",
+                    _ if n.ticket.is_some() => "orun-roof-job-seek",
+                    _ => "orun-roof-job-bring",
+                },
+                if n.ticket.is_some() {
+                    "orun-roof-job-offer"
+                } else {
+                    "orun-roof-job-recruit"
+                },
+                "orun-land-exit",
+                if response == Some(Status::Land(S::Changed)) {
+                    "orun-roof-job-check"
+                } else {
+                    feedback.unwrap_or("orun-land-yard")
+                },
+            ]
         } else if q.town == 0 {
             [
                 "orun-land-survey",
@@ -273,7 +321,7 @@ pub(super) fn card(
                     "orun-land-move"
                 },
                 "orun-land-exit",
-                feedback.or(route).unwrap_or(if q.cargo.is_some() {
+                feedback.or(route).or(roof).unwrap_or(if q.cargo.is_some() {
                     "orun-shop-carrying"
                 } else {
                     message(q.status)
@@ -310,6 +358,16 @@ pub(super) fn card(
                     Command::Revoke => "orun-shop-revoke",
                     Command::Reserve if d.reserve => "orun-shop-release",
                     Command::Reserve => "orun-shop-reserve",
+                    Command::Withdraw(_) => "orun-roof-job-withdraw",
+                    Command::UnpackCord(_) => "orun-roof-job-unpack",
+                    Command::PackCord { twist, .. } => {
+                        recipient = Some("orun-roof-job-offer");
+                        if twist {
+                            "orun-roof-job-twist"
+                        } else {
+                            "orun-roof-job-pack"
+                        }
+                    },
                     Command::Supply(action) => {
                         use Transfer::*;
                         let order = d
@@ -346,6 +404,9 @@ pub(super) fn card(
                             Recall(_) => "orun-shipment-return",
                         }
                     },
+                },
+                _ if q.owner && q.roof.is_some_and(|n| n.mine || n.pickup.is_some()) => {
+                    "orun-roof-job-options"
                 },
                 _ if route.is_some() => "orun-shipment-options",
                 _ if e.tile == Tile::Twister && q.owner => "orun-peg-hand",
@@ -408,7 +469,7 @@ pub(super) fn card(
                     "orun-shop-log"
                 }),
                 "orun-shop-keys",
-                feedback.or(route).unwrap_or(if count > 0 {
+                feedback.or(route).or(roof).unwrap_or(if count > 0 {
                     "orun-shipment-queue"
                 } else {
                     demand.unwrap_or(note)
@@ -460,7 +521,7 @@ pub(super) fn card(
                 } else {
                     "orun-land-visit-keys"
                 },
-                feedback.or(route).unwrap_or(if q.cargo.is_some() {
+                feedback.or(route).or(roof).unwrap_or(if q.cargo.is_some() {
                     "orun-shop-carrying"
                 } else {
                     message(preview)
@@ -537,9 +598,36 @@ mod tests {
                     "to"=>12345,"recipient"=>"#abcdef01","load"=>lang.get_msg(item).into_owned(),
                     "destE"=> -1024,"destS"=> -1024, "requests"=> 4,
                     "apply"=>"Primary","reeds"=>999,"cord"=>999,
+                    "flagE"=> -1024, "flagS"=> -1024,
                     "needed"=>lang.get_msg(item).into_owned(), "sourceE"=>-1024, "sourceS"=>-1024,
                 };
                 for key in [
+                    "orun-roof-job-check",
+                    "orun-shop-carrying",
+                    "orun-roof-job-hint",
+                    "orun-roof-job-title",
+                    "orun-roof-job-flag",
+                    "orun-roof-job-kit",
+                    "orun-roof-job-offer",
+                    "orun-roof-job-post",
+                    "orun-roof-job-bring",
+                    "orun-roof-job-seek",
+                    "orun-roof-job-sell",
+                    "orun-roof-job-mine",
+                    "orun-roof-job-return",
+                    "orun-roof-job-walk",
+                    "orun-roof-job-recruit",
+                    "orun-roof-job-advert",
+                    "orun-roof-job-pack",
+                    "orun-roof-job-twist",
+                    "orun-roof-job-unpack",
+                    "orun-roof-job-withdraw",
+                    "orun-roof-job-posted",
+                    "orun-roof-job-withdrawn",
+                    "orun-roof-job-bound",
+                    "orun-roof-job-unbound",
+                    "orun-roof-job-paid",
+                    "orun-roof-job-options",
                     "orun-shipment-ask",
                     "orun-shipment-fund",
                     "orun-shipment-twist",

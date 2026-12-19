@@ -117,7 +117,13 @@ impl Action {
     pub fn arch(self) -> bool { matches!(self, Self::Repair(_) | Self::RecallArch(_)) }
 
     pub fn uses_common_store(self) -> bool {
-        matches!(self, Self::Stock | Self::Power | Self::Contribute)
+        matches!(
+            self,
+            Self::Stock
+                | Self::Power
+                | Self::Contribute
+                | Self::Land(super::parcel::Action::Roof(..))
+        )
     }
 }
 

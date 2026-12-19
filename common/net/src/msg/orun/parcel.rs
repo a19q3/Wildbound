@@ -73,6 +73,7 @@ pub enum Action {
     Fund(Span, u8),
     Bridge(Job),
     Fit(Tile, Uuid),
+    Roof(Roof, Exchange),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -130,6 +131,11 @@ pub enum Status {
     DepotFull,
     ReservedLog,
     DepotInUse,
+    Posted,
+    Withdrawn,
+    Bound,
+    Unbound,
+    Paid,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -151,6 +157,39 @@ pub struct View {
     /// Oldest unfunded request, shown only on the supplier's own plot.
     pub demand: Option<Demand>,
     pub bridge: Option<Bridge>,
+    pub roof: Option<Notice>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Roof {
+    pub job: Uuid,
+    pub bit: u32,
+    pub flag: Vec3<i32>,
+    pub panel: Vec3<i32>,
+}
+
+impl Roof {
+    // Surveying may select the floor under a flag or its empty socket.
+    pub fn at_flag(self, p: Vec3<i32>) -> bool {
+        p.xy() == self.flag.xy() && (p.z == self.flag.z || p.z.checked_add(1) == Some(self.flag.z))
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Exchange {
+    Post(Uuid),
+    Sell { ticket: Uuid, pickup: Uuid },
+}
+
+/// Only the carrier receives their parcel pickup receipt. A notice may
+/// outlive its worksite so either party can recover their goods locally.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Notice {
+    pub roof: Roof,
+    pub ticket: Option<Uuid>,
+    pub mine: bool,
+    pub live: bool,
+    pub pickup: Option<Uuid>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -209,6 +248,9 @@ pub enum Command {
     Revoke,
     Reserve,
     Supply(Transfer),
+    Withdraw(Uuid),
+    PackCord { ticket: Uuid, twist: bool },
+    UnpackCord(Uuid),
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]

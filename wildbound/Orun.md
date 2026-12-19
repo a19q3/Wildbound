@@ -41,7 +41,7 @@ This uses ordinary inventory ingredients, consumables and equipment. Unequip a t
 
 The server rechecks identity, coast, range, line of sight, item kind, components, quantity and wear. Leaving, disconnecting, changing an offered stack or running out of space ends the attempt without exchanging goods. Nothing sits in escrow. The server stages both bags and queues both character snapshots in one PostgreSQL transaction on official worlds or one SQLite transaction on local worlds before publishing the live swap. Only a successful database commit releases the completion notice. A crash before commit can roll the pair back. Pending invitations and offers end on restart.
 
-Room protocol 88 requires matching builds, a fresh database and a new campaign. Use a separate local data directory. No previous save or pending command is imported. Run `./wildbound/play barter` with a disposable `ORUN_TEST_DATABASE` for the post-admission TCP and save tests.
+Room protocol 89 requires matching builds, a fresh database and a new campaign. Use a separate local data directory. No previous save or pending command is imported. Run `./wildbound/play barter` with a disposable `ORUN_TEST_DATABASE` for the post-admission TCP and save tests.
 
 ## Nell's repairs
 
@@ -223,6 +223,19 @@ A cut takes 30 seconds in the open. A bench with cover, a feed lane and turning 
 The station card shows the rack, countdown, missing material, requester and grant. Only the holder sees full stock. An open construction allowance shows helpers at most the components for a single placement. Each delivery links to its original pickup. Each automatic debit links to its order and batch number. Ordinary orders and deliveries leave the campaign terrain revision unchanged. Private hand cuts and their timers use the plot revision.
 
 Run `./wildbound/play land` to include two independently funded plots, revocation before and after payment, stale delivery tokens, a new lease and one real 30-second cut with both keepers disconnected.
+
+#### Pay for cord at a public flag
+
+A public crew has enough boards to fit a reed panel but no cord. You can salvage a panel, twist cord in the public workshop, or pay another resident one log to supply it. The worker takes the board from the public stockroom. The log comes from the resident who posts the order.
+
+1. In a [public workshop](../signin/README.md#public-workshop), put up a flag. [Copy and pin](#shared-workshop-drawing) a reed panel over a supported spot and assign Wedgeknuckle with **Secondary**. Leave a clear walk from the flag and room to fit the panel. When the worker stops for supplies, [survey](#survey-a-home-parcel) the ground under the flag. The marks show the flag and the missing panel.
+2. To fund the work, carry one log from your own saw. In survey mode, aim at the foot of the flag and press **E** to pledge the log. Your hands are now free. Another resident can see the price and flag coordinates at their own rope peg.
+3. To supply it, aim the rope peg tool at your own peg. Use **Roll** to choose a stored cord or twist two bundles of reeds. Press **E** to pack it. This uses the same carrying slot as a log or bridge kit. The first valid delivery takes the log. Packing alone leaves the order open.
+4. Walk to the marked flag, stand clear of the worker and aim at the ground underneath. Confirm the exchange with **E**. Wedgeknuckle takes the complete kit and walks it to the socket. Carry the log home and put it into stock at your own peg or saw.
+
+Before payment, the sponsor can withdraw the log at a home saw or peg. A carrier can unpack there, even after another delivery, a cancellation or a restart. A fresh twist returns one finished cord. If the route is obstructed, clear it and try again. If the crew recovers loose cord, the sale stops while that stock can cover the job. A replacement order needs a new pickup.
+
+The [native tests](../server/src/orun/crossing/home/mill/parcel/shop/roof.rs) run with `./wildbound/play land` on a disposable database. They use local TCP peers and place the players at the work sites. The worker walks the route in the simulation. A blocked approach leaves both loads intact. Once clear, the same bench goes from a 30-second cut in the open to a 20-second cut under the panel, with a clear feed lane and turning bay. Each cut costs one log.
 
 #### Finish a bench with a neighbour's cord
 

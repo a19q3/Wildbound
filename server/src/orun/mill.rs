@@ -202,6 +202,8 @@ impl Room {
                         .map_or(Some(Land::Limit), |a| field(r, grid, a, Some(old))),
                     Extend(..) => Some(Land::Outside),
                     Helpers | Bridge(_) => None,
+                    Roof(site, _) => (!site.at_flag(pos) || !r.roof_access(site, grid, keepers))
+                        .then_some(Land::Changed),
                     Fund(span, turn) => {
                         let site = common::orun::work::plan::Site { anchor: pos, turn };
                         span.compile(actor)

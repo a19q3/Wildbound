@@ -667,6 +667,32 @@ CREATE UNIQUE INDEX IF NOT EXISTS orun_parcel_kit ON orun_parcel_load(campaign,p
 CREATE UNIQUE INDEX IF NOT EXISTS orun_parcel_carrying ON orun_parcel_load(campaign,carrier)
     WHERE delivery IS NULL;
 
+-- A resident's delivered log backs one named roof panel. A new job
+-- never inherits an old pledge. Unclaimed logs remain withdrawable.
+CREATE TABLE IF NOT EXISTS orun_roof_bid (
+    campaign text NOT NULL, ticket uuid NOT NULL, sponsor uuid NOT NULL,
+    job uuid NOT NULL, roof jsonb NOT NULL,
+    closed uuid, paid boolean NOT NULL DEFAULT false,
+    PRIMARY KEY(campaign,ticket),
+    UNIQUE(campaign,closed),
+    FOREIGN KEY(campaign,ticket) REFERENCES orun_parcel_load(campaign,delivery),
+    FOREIGN KEY(campaign,closed) REFERENCES orun_mill_receipt(campaign,operation)
+        DEFERRABLE INITIALLY DEFERRED,
+    CHECK(NOT paid OR closed IS NOT NULL)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS orun_roof_funding ON orun_roof_bid(campaign,job,(roof->>'bit'))
+    WHERE closed IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS orun_roof_sponsor ON orun_roof_bid(campaign,sponsor)
+    WHERE closed IS NULL;
+-- The carrier retains their cord until the exchange succeeds. Other
+-- carriers may still supply the same job if someone goes offline.
+CREATE TABLE IF NOT EXISTS orun_roof_bundle (
+    campaign text NOT NULL, pickup uuid NOT NULL, ticket uuid NOT NULL,
+    PRIMARY KEY(campaign,pickup),
+    FOREIGN KEY(campaign,pickup) REFERENCES orun_parcel_load,
+    FOREIGN KEY(campaign,ticket) REFERENCES orun_roof_bid
+);
+
 -- Current private terrain. A parcel revision is meaningful only within
 -- its own holding. The corresponding event links to the immutable command,
 -- issuer, outcome and stock delta in the same transaction.

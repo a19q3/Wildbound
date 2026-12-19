@@ -169,14 +169,6 @@ impl Shop {
         now: i64,
     ) -> Result<()> {
         let p = v.request.pos;
-        q.cargo = tx
-            .query_opt(
-                "SELECT pickup::text FROM orun_parcel_load
-              WHERE campaign=$1 AND carrier=$2::text::uuid AND project IS NULL AND delivery IS NULL",
-                &[&id, &v.actor.to_string()],
-            )?
-            .map(|r| r.get::<_, &str>(0).parse())
-            .transpose()?;
         q.route = super::depot::route(tx, id, v.actor)?;
         if q.town == 0
             || !q.area.covers(p)
@@ -234,10 +226,15 @@ impl Shop {
         let Some(desk) = q.desk else {
             return Ok(S::Station);
         };
+        if matches!(cmd, Withdraw(_) | PackCord { .. } | UnpackCord(_)) {
+            return super::roof::station(tx, id, v, q, cmd, op, delta);
+        }
         if let Supply(action) = cmd {
             return super::depot::act(tx, id, v, q, action, op, delta);
         }
-        if !v.tile.saw() || !q.owner && !matches!(cmd, Deliver(_) | MakeTwo | Collect) {
+        let stowing = q.owner && matches!(cmd, Deliver(_));
+        if !stowing && (!v.tile.saw() || !q.owner && !matches!(cmd, Deliver(_) | MakeTwo | Collect))
+        {
             return Ok(S::Closed);
         }
         let actor = v.actor.to_string();
@@ -379,7 +376,9 @@ impl Shop {
                 }
                 S::Collected
             },
-            Take | Reserve | Supply(_) => unreachable!(),
+            Take | Reserve | Supply(_) | Withdraw(_) | PackCord { .. } | UnpackCord(_) => {
+                unreachable!()
+            },
         })
     }
 }

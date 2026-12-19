@@ -1,6 +1,7 @@
 //! Spatial ownership, private terrain and workshop stock on listed worlds.
 mod bridge;
 mod depot;
+mod roof;
 mod shop;
 use super::{
     super::super::works::StationSurvey, Reply, Result, Stamp, Status as Code, Visit, surface, works,
@@ -82,6 +83,7 @@ fn read(
         cargo: None,
         route: None,
         demand: None,
+        roof: None,
         bridge: None,
         stamp: Stamp {
             site: Uuid::nil(),
@@ -137,6 +139,7 @@ fn read(
         q.demand = depot::demand(tx, id, q.stamp.site)?;
     }
     shop.describe(tx, id, v, &mut q, now)?;
+    roof::describe(tx, id, v, &mut q)?;
     if let Some(b) = &shop.bridge {
         b.describe(tx, id, v, &mut q)?;
     }
@@ -261,6 +264,12 @@ fn act(
     if v.request.accepted != Some(q.stamp) {
         return Ok(S::Changed);
     }
+    if let Action::Roof(site, action) = task {
+        if v.denial.is_some() || q.town != 0 {
+            return Ok(S::Changed);
+        }
+        return roof::exchange(tx, id, v, q, site, action, op);
+    }
     if task == Action::Claim {
         if q.town != 0 {
             return Ok(S::Overlap);
@@ -351,6 +360,9 @@ fn act(
                     | S::TwistedToOrder
                     | S::Unloaded
                     | S::Refunded
+                    | S::Bound
+                    | S::Unbound
+                    | S::Withdrawn
             ) {
                 return Ok(status);
             }
@@ -522,7 +534,12 @@ pub(super) fn visit(
     }
     // Requests, cancellations before funding and pickups move only the
     // ticket. They cannot invalidate an unrelated accepted building bill.
-    if old != q.stamp || matches!(status, S::Asked | S::Dropped | S::Loading) {
+    if old != q.stamp
+        || matches!(
+            status,
+            S::Asked | S::Dropped | S::Loading | S::Posted | S::Paid
+        )
+    {
         q = read(tx, id, v, false)?.0;
     }
     if task == Action::Look {

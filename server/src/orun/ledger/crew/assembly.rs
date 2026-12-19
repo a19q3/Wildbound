@@ -60,13 +60,18 @@ pub(super) fn assign(
     Ok(None)
 }
 
+pub(super) enum Funding {
+    Stock { held: bool },
+    DeliveredCord,
+}
+
 pub(super) fn load(
     tx: &mut Transaction<'_>,
     id: &str,
     s: Snapshot,
     j: &mut Haul,
     e: Edit,
-    held: bool,
+    funding: Funding,
     now: i64,
 ) -> Result<bool> {
     let Some(sheet) = s.joinery.drawing else {
@@ -83,7 +88,14 @@ pub(super) fn load(
     {
         return Ok(false);
     }
-    let stock = s.joinery.reserves.spendable(work::Bill::available(s, held));
+    let held = matches!(funding, Funding::Stock { held: true });
+    let mut stock = s.joinery.reserves.spendable(work::Bill::available(s, held));
+    if matches!(funding, Funding::DeliveredCord) {
+        if e.tile != Tile::Panel || stock.cord != 0 {
+            return Ok(false);
+        }
+        stock.cord = 1;
+    }
     let (_, bill) = works::quote(tx, id, e, stock, now)?;
     if bill != -e.tile.cost() {
         return Ok(false);
@@ -97,7 +109,11 @@ pub(super) fn load(
         "orun.002.kit",
         &format!("kit:{}:{bit}", j.id),
     )?;
-    works::apply(tx, id, bill)?;
+    let mut debit = bill;
+    if matches!(funding, Funding::DeliveredCord) {
+        debit.cord += 1;
+    }
+    works::apply(tx, id, debit)?;
     a.load = Some(e.tile);
     j.carrying = true;
     j.target = e.pos;

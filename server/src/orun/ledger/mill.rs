@@ -578,6 +578,9 @@ pub(in crate::orun) fn in_transaction(
     let op = Uuid::new_v4().to_string();
     if let Action::Land(task) = req.action {
         reply = land::visit(tx, id, v, task, &op, survey)?;
+        if reply.result == Status::Land(common_net::msg::orun::parcel::Status::Paid) {
+            cost.common = Some(snapshot(tx, id)?.revision);
+        }
     } else if let Some(reason) = v.denial {
         reply.result = reason;
     } else if intersects(tx, id, req.pos, 0)? {

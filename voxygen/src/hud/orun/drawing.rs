@@ -293,6 +293,12 @@ pub(in crate::hud) fn card(
         },
         Some(Feedback::HostAway(_)) => "orun-room-recovering",
         Some(f) if !matches!(f, Feedback::Result(_)) => label(f),
+        _ if assigned.is_some_and(|j| {
+            j.workshop.is_some() && j.pause == Some(Pause::Supplies)
+                && j.assembly.zip(stock.joinery.drawing).is_some_and(|(a,d)| {
+                    a.parts(&d).any(|(_,e)| e.tile == common::orun::work::Tile::Panel)
+                })
+        }) && hand.cord == 0 && hand.boards > 0 => "orun-roof-job-hint",
         _ if assigned.is_some_and(|j| j.pause == Some(Pause::Supplies))
             && v.bill.logs > 0
             && hand.logs == 1

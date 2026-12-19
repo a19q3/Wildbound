@@ -38,6 +38,28 @@ fn save(tx: &mut Transaction<'_>, id: &str, yard: Option<Yard>) -> Result<()> {
     super::dew::registry::builder(tx, id)
 }
 
+/// The paid cord goes straight into the worker's kit. The common
+/// stockroom supplies the board and never receives a loose cord.
+pub(super) fn accept_cord(
+    tx: &mut Transaction<'_>,
+    id: &str,
+    s: Snapshot,
+    panel: Edit,
+    now: i64,
+) -> Result<bool> {
+    let mut yard = s.yard.ok_or("missing roof yard")?;
+    let mut j = yard.job.ok_or("missing roof job")?;
+    if !assembly::load(tx, id, s, &mut j, panel, assembly::Funding::DeliveredCord, now)? {
+        return Ok(false);
+    }
+    j.pause = None;
+    j.epoch = s.epoch;
+    j.route_revision = s.revision;
+    yard.job = Some(j);
+    save(tx, id, Some(yard))?;
+    Ok(true)
+}
+
 fn debit(y: &mut Yard, actor: Uuid, edit: Edit) -> Result<()> {
     if !y.permits(actor, edit) {
         return Err("work outside the grant".into());
@@ -587,7 +609,8 @@ impl Ledger {
                     && !j.carrying
                     && y.feet == y.source =>
             {
-                if !assembly::load(&mut tx, id, s, &mut j, edit, self.builder.is_some(), now)? {
+                let funding = assembly::Funding::Stock { held: self.builder.is_some() };
+                if !assembly::load(&mut tx, id, s, &mut j, edit, funding, now)? {
                     return Ok(None);
                 }
             },

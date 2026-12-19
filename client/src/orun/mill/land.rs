@@ -44,6 +44,13 @@ pub fn marks(q: View, task: Task) -> Vec<(Vec3<i32>, Ink)> {
             }
         }
     }
+    if let Some(n) = q.roof.filter(|n| n.live) {
+        if n.roof.at_flag(q.area.ground) && q.town == 0 {
+            marks.clear();
+        }
+        marks.push((n.roof.flag, Ink::Source));
+        marks.push((n.roof.panel, Ink::Waiting));
+    }
     if let Some(demand) = q.demand {
         marks.push((demand.station, Ink::Waiting));
     }
@@ -106,6 +113,36 @@ fn menu(desk: Desk, q: View, edit: Edit) -> Vec<Command> {
     } else {
         Vec::new()
     };
+    if let Some(n) = q.roof {
+        if n.pickup.is_some() {
+            list.retain(|c| *c != Command::Take);
+        }
+        if q.owner {
+            if edit.tile == Tile::Twister
+                && let Some(k) = q.cargo
+            {
+                list.push(Command::Deliver(k));
+            }
+            if let Some(k) = n.pickup {
+                list.push(Command::UnpackCord(k));
+            } else if let Some(ticket) = n.ticket {
+                if n.mine {
+                    list.push(Command::Withdraw(ticket));
+                } else if n.live && edit.tile == Tile::Twister && q.cargo.is_none() && !travelling {
+                    if q.stock.cord > 0 {
+                        list.push(Command::PackCord {
+                            ticket,
+                            twist: false,
+                        });
+                    }
+                    list.push(Command::PackCord {
+                        ticket,
+                        twist: true,
+                    });
+                }
+            }
+        }
+    }
     if travelling {
         list.retain(|c| *c != Command::Take);
     }
@@ -115,7 +152,11 @@ fn menu(desk: Desk, q: View, edit: Edit) -> Vec<Command> {
         if order.stage == InTransit && q.owner && order.town == q.town {
             add(Unload(order.ticket));
         } else if route.from == edit.pos {
-            if order.stage == Ready && order.current && q.cargo.is_none() {
+            if order.stage == Ready
+                && order.current
+                && q.cargo.is_none()
+                && q.roof.is_none_or(|n| n.pickup.is_none())
+            {
                 add(PickUp(order.ticket));
             }
             add(if order.stage == InTransit {
@@ -157,10 +198,24 @@ fn selected(list: &[Command], choice: Option<Command>) -> Task {
         Some(_) => Task::Look,
         None => match list.first() {
             Some(Command::Supply(parcel::Transfer::Cancel(_) | parcel::Transfer::Recall(_)))
+            | Some(Command::Withdraw(_) | Command::UnpackCord(_))
             | None => Task::Look,
             Some(c) => Task::Shop(*c),
         },
     }
+}
+
+fn at_flag(q: View, pos: Vec3<i32>) -> Option<Task> {
+    let n = q
+        .roof
+        .filter(|n| q.town == 0 && n.live && n.roof.at_flag(pos))?;
+    Some(match (n.ticket, n.pickup, q.cargo) {
+        (None, None, Some(log)) => Task::Roof(n.roof, parcel::Exchange::Post(log)),
+        (Some(ticket), Some(pickup), _) if !n.mine => {
+            Task::Roof(n.roof, parcel::Exchange::Sell { ticket, pickup })
+        },
+        _ => Task::Look,
+    })
 }
 
 impl Client {
@@ -192,6 +247,9 @@ impl Client {
         if m.bridge.active {
             return Some((q, m.bridge.selected(q)));
         }
+        if let Some(action) = at_flag(q, edit.pos) {
+            return Some((q, action));
+        }
         if let Some(desk) = q.desk
             && !parcel::SupplyItem::offered_at(edit.tile).is_empty()
             && self.installed_work(edit.pos) == Some(edit.tile)
@@ -218,7 +276,10 @@ impl Client {
     }
 
     pub fn survey_preview(&self, e: Edit) -> Result<(), S> {
-        let (q, _) = self.survey_card(e).ok_or(S::Changed)?;
+        let (q, task) = self.survey_card(e).ok_or(S::Changed)?;
+        if matches!(task, Task::Roof(..)) {
+            return Ok(());
+        }
         if q.town == 0 || !q.area.covers(e.pos) {
             return Err(q.status);
         }
@@ -309,7 +370,7 @@ impl Client {
                     return;
                 },
                 Button::Order if plan == Task::Look => return,
-                Button::Order if matches!(plan, Task::Shop(_)) => plan,
+                Button::Order if matches!(plan, Task::Shop(_) | Task::Roof(..)) => plan,
                 Button::Change if q.owner => {
                     j.mill.plan = (j.mill.plan + 1) % 3;
                     j.mill.last = None;
@@ -371,20 +432,18 @@ mod tests {
         assert!(!orders.contains(&Command::KeepFour));
     }
 
-    #[test]
-    fn the_peg_separates_requests_existing_stock_and_a_fresh_twist() {
+    fn peg() -> (Edit, Desk, View) {
         use common_net::msg::orun::mill::Stamp;
-        use parcel::{Command::Supply, Order, Stage, SupplyItem::*, Transfer::*};
         let pos = Vec3::zero();
         let edit = Edit {
             pos,
             tile: Tile::Twister,
         };
-        let mut desk = Desk {
+        let desk = Desk {
             may_ask: true,
             ..Desk::default()
         };
-        let mut plot = View {
+        let plot = View {
             stamp: Stamp {
                 site: Uuid::new_v4(),
                 revision: 1,
@@ -406,8 +465,76 @@ mod tests {
             cargo: None,
             route: None,
             demand: None,
+            roof: None,
             bridge: None,
         };
+        (edit, desk, plot)
+    }
+
+    #[test]
+    fn a_roof_sale_uses_the_exact_flag_and_never_defaults_to_withdrawal() {
+        use parcel::{Command::*, Exchange, Notice, Roof};
+        let (e, _, mut q) = peg();
+        let d = Desk::default();
+        q.owner = true;
+        q.stock.cord = 1;
+        let [job, ticket, pickup] = [(); 3].map(|_| Uuid::new_v4());
+        let flag = Vec3::new(12, 15, 30);
+        let roof = Roof {
+            job,
+            bit: 4,
+            flag,
+            panel: flag + Vec3::unit_y(),
+        };
+        let n = Notice {
+            roof,
+            ticket: Some(ticket),
+            live: true,
+            mine: false,
+            pickup: None,
+        };
+        q.roof = Some(n);
+        assert_eq!(menu(d, q, e), [
+            PackCord {
+                ticket,
+                twist: false
+            },
+            PackCord {
+                ticket,
+                twist: true
+            }
+        ]);
+        assert_eq!(at_flag(q, flag), None);
+        q.roof = Some(Notice { mine: true, ..n });
+        assert_eq!(menu(d, q, e), [Withdraw(ticket)]);
+        assert_eq!(selected(&menu(d, q, e), None), Task::Look);
+        q.roof = Some(Notice {
+            pickup: Some(pickup),
+            ..n
+        });
+        assert_eq!(menu(d, q, e), [UnpackCord(pickup)]);
+        assert_eq!(selected(&menu(d, q, e), None), Task::Look);
+        q.town = 0;
+        let sell = Task::Roof(roof, Exchange::Sell { ticket, pickup });
+        assert_eq!(at_flag(q, flag), Some(sell));
+        assert_eq!(at_flag(q, flag - Vec3::unit_z()), Some(sell));
+        assert_eq!(at_flag(q, roof.panel), None);
+        q.roof.as_mut().unwrap().live = false;
+        assert_eq!(at_flag(q, flag), None);
+        q.cargo = Some(pickup);
+        q.roof = Some(Notice { ticket: None, ..n });
+        assert_eq!(
+            at_flag(q, flag),
+            Some(Task::Roof(roof, Exchange::Post(pickup)))
+        );
+        assert!(marks(q, Task::Look).contains(&(flag, Ink::Source)));
+    }
+
+    #[test]
+    fn the_peg_separates_requests_existing_stock_and_a_fresh_twist() {
+        use parcel::{Command::Supply, Order, Stage, SupplyItem::*, Transfer::*};
+        let (edit, mut desk, mut plot) = peg();
+        let pos = edit.pos;
         assert_eq!(menu(desk, plot, edit), [
             Supply(Ask(Cord)),
             Supply(Ask(Reeds))

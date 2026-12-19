@@ -38,6 +38,43 @@ fn route(y: Yard, site: Option<Vec3<i32>>, ground: &Ground<'_>) -> Result<Trail,
 }
 
 impl Session {
+    /// Re-run the worker's own loaded route and placement checks at the
+    /// flag. A job can still be paused from before the last terrain edit.
+    pub(in crate::orun) fn roof_access(
+        &self,
+        roof: common_net::msg::orun::parcel::Roof,
+        grid: &TerrainGrid,
+        actors: &[Vec3<f32>],
+    ) -> bool {
+        let Some(y) = self.state.yard.filter(|y| y.source == roof.flag) else {
+            return false;
+        };
+        let Some(j) = y.job.filter(|j| j.id == roof.job) else {
+            return false;
+        };
+        let Some((_, e)) = j
+            .assembly
+            .zip(self.state.joinery.drawing)
+            .and_then(|(a, sheet)| a.parts(&sheet).find(|(bit, _)| *bit == roof.bit))
+        else {
+            return false;
+        };
+        e.tile == Tile::Panel
+            && e.pos == roof.panel
+            && self
+                .inspect_part(
+                    y,
+                    e,
+                    &Ground {
+                        grid,
+                        actors,
+                        drips: &[],
+                    },
+                    e.tile.cost(),
+                )
+                .is_ok()
+    }
+
     fn inspect_part(
         &self,
         y: Yard,
