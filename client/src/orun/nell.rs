@@ -331,7 +331,7 @@ impl Client {
             ink(wheel.learned || count > 0, "boot", spray::mark())
         };
         let arch = if let Some(run) = state.arch_run.filter(|_| !state.planked) {
-            ink(false, run.hint().trim_start_matches("orun-nell-"), orun::crew::centre(run.feet))
+            ink(false, run.hint().trim_start_matches("orun-nell-"), orun::crew::centre(run.mark()))
         } else if !state.planked && state.logs == 0 && !state.felled && !pulse.irrigated {
             ink(false, "tree", orun::trunk())
         } else {

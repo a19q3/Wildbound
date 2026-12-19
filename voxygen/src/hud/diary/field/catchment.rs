@@ -290,13 +290,11 @@ impl Reading {
                 Trail::Clear => "animal",
                 Trail::Occupied => "blocked",
                 Trail::Broken => "broken",
+                Trail::Turn(_) => "turn",
                 Trail::Gap(gap) if gap.log.is_some() => "repair",
                 Trail::Gap(_) => "gap",
             };
-            let at = direction(match run.trail {
-                Trail::Gap(gap) => gap.pos,
-                _ => run.feet.unwrap_or(run.farm),
-            });
+            let at = direction(run.mark());
             let to = direction(run.destination());
             let heading = format!("{}    {}", msg(&format!("pack-{head}")), at);
             let target = if run.leg == Leg::Payment {
@@ -306,6 +304,8 @@ impl Reading {
             };
             let address = match run.trail {
                 Trail::Gap(gap) if gap.log.is_some() => msg("pack-terms"),
+                Trail::Turn(p) => lang.get_msg_ctx("orun-watch-pack-clearance",
+                    &i18n::fluent_args! { "height" => p.z - common::orun::SEA }).into_owned(),
                 _ => format!("{}    {}", msg(target), to),
             };
             line(

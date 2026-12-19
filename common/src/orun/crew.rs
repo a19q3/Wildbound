@@ -32,13 +32,22 @@ pub struct ArchRun {
     pub leg: ArchLeg,
     pub cursor: u32,
     pub taps: u8,
-    pub stalled: bool,
+    pub pause: Option<Pause>,
+    pub axis: LoadAxis,
 }
 
 impl ArchRun {
+    pub fn mark(self) -> Vec3<i32> {
+        match self.pause {
+            Some(Pause::Turn(p)) => p,
+            _ => self.feet,
+        }
+    }
+
     pub fn hint(self) -> &'static str {
         match self.leg {
-            _ if self.stalled => "orun-nell-freight-held",
+            _ if matches!(self.pause, Some(Pause::Turn(_))) => "orun-nell-freight-turn",
+            _ if self.pause.is_some() => "orun-nell-freight-held",
             ArchLeg::Fetch => "orun-nell-freight-fetch",
             ArchLeg::Loaded => "orun-nell-freight-loaded",
             ArchLeg::Home => "orun-nell-freight-home",

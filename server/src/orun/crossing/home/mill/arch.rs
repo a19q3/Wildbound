@@ -78,7 +78,7 @@ fn saw_to_arch_survives_handover_and_returns_the_same_pair() -> Result<()> {
     assert_eq!(t.snapshot().arch_run, Some(loaded));
     // A keeper on the sockets interrupts the last few hammer strokes.
     t.stand(false, orun::plank_cells()[1]);
-    walk(&mut t, |s| s.arch_run.is_some_and(|r| r.stalled));
+    walk(&mut t, |s| s.arch_run.is_some_and(|r| r.pause.is_some()));
     assert!(!t.snapshot().planked);
     assert!(!lot(&mut f)?.1);
     t.stand(false, orun::plank_cells()[1] + Vec3::unit_x() * 4);
@@ -229,6 +229,53 @@ fn a_ready_crew_and_missing_step_draw_an_order_against_the_last_two_logs() -> Re
     let after = quote(&mut t, true, bin);
     assert_eq!(after.commission, None);
     assert_eq!((after.logs, after.boards), (2, 0));
+    t.stop();
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires disposable ORUN_TEST_DATABASE and native TCP"]
+fn arch_pair_waits_under_a_low_loft_and_resumes_at_the_same_post() -> Result<()> {
+    use common::orun::{
+        crew::{LoadAxis, Pause},
+        work::Tile,
+    };
+    let (mut f, mut wire, mut t, bin) = ready()?;
+    saw_for_loft(&mut t, [f.resident, f.guest])?;
+    t.stand(true, bin.pos - Vec3::unit_x() * 2);
+    let send = request(&mut t, bin);
+    run(&mut t, true, send, Status::Dispatched);
+    t.sync();
+    walk(&mut t, |s| {
+        s.arch_run.is_some_and(|r| r.leg == ArchLeg::Loaded)
+    });
+    let loaded = t.snapshot().arch_run.unwrap();
+    let out = (loaded.feet - loaded.bench).with_z(0);
+    assert_eq!(loaded.axis, LoadAxis::along(loaded.bench, loaded.feet));
+    let low = loaded.feet + Vec3::unit_z() * 2;
+    cover_turn(&mut t, loaded.feet, out);
+    walk(&mut t, |s| s.arch_run.is_some_and(|r| r.pause.is_some()));
+    let held = t.snapshot().arch_run.unwrap();
+    assert_eq!(held.pause, Some(Pause::Turn(low)));
+    assert_eq!(held.mark(), low);
+    record_loft(&t, None)?;
+    assert_eq!(
+        (held.order, held.axis, held.feet),
+        (loaded.order, loaded.axis, loaded.feet)
+    );
+    let reserved = lot(&mut f)?;
+    assert!(!reserved.1);
+    t.stop();
+
+    let mut t = open_workshop(&mut f, &mut wire)?;
+    t.load(district::arch::key());
+    assert_eq!(t.snapshot().arch_run, Some(held));
+    t.stand(true, loft_view(held.feet, out));
+    t.submit(true, work(low, Tile::Cut), Outcome::Reclaimed);
+    walk(&mut t, |s| s.planked);
+    assert_eq!(lot(&mut f)?, reserved);
+    assert_eq!(t.snapshot().arch_run.unwrap().order, held.order);
+    walk(&mut t, |s| s.arch_run.is_none());
     t.stop();
     Ok(())
 }

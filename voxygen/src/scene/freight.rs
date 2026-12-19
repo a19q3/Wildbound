@@ -104,7 +104,32 @@ impl Chalk {
                 };
                 Some(self.trace(y, rack, loaded, freight, ground))
             });
+        // An explicit yard preview takes precedence. Otherwise show the
+        // nearest confirmed public obstruction, even before pickup.
+        let next = next.or_else(|| {
+            let client = scene.client;
+            let eye = client.position()?;
+            let bridge = client.orun?.arch_run.and_then(|r| match r.pause {
+                Some(Pause::Turn(p)) => Some(p),
+                _ => None,
+            });
+            let pack = client.orun_pulse().and_then(|pulse| match pulse.river_saw?.caravan?.trail {
+                common::orun::crew::caravan::Trail::Turn(p) => Some(p),
+                _ => None,
+            });
+            let p = [bridge, pack].into_iter().flatten()
+                .filter(|&p| centre(p).distance(eye) <= 42.)
+                .min_by(|&a, &b| centre(a).distance(eye).total_cmp(&centre(b).distance(eye)))?;
+            Some(Self::low_corner(p))
+        });
         self.draw(debug, next);
+    }
+
+    pub(super) fn low_corner(p: Cell) -> Route {
+        Route {
+            flag: p, rack: p, beam: None, turn: Some(p),
+            drips: Vec::new(), trail: Err(p),
+        }
     }
 
     pub(super) fn trace(

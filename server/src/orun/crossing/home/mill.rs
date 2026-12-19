@@ -97,6 +97,47 @@ fn quote(t: &mut Trial, a: bool, req: Request) -> Quote {
     run(t, a, req, Status::Quoted).quote.unwrap()
 }
 
+// The three public benches leave two boards. Cut another pair to
+// build a supporting column and one projecting floor over a loaded turn.
+fn saw_for_loft(t: &mut Trial, crew: [Uuid; 2]) -> Result<()> {
+    use common::orun::work::Tile;
+    let saw = point(387);
+    t.stand(true, saw - Vec3::unit_x() * 2);
+    t.submit(true, work(saw, Tile::SplitBlock), Outcome::Built);
+    t.submit(true, work(saw, Tile::SplitBlock), Outcome::Sawing);
+    crate::orun::crossing::joinery::advance(t, crew, 30)?;
+    t.submit(true, work(saw, Tile::SplitBlock), Outcome::BoardsReady);
+    t.submit(true, work(saw, Tile::Cut), Outcome::Reclaimed);
+    Ok(())
+}
+
+fn loft_view(feet: Vec3<i32>, out: Vec3<i32>) -> Vec3<i32> {
+    (feet + Vec3::new(-out.y, out.x, 0) * 2).with_z(orun::SEA + 24)
+}
+
+fn cover_turn(t: &mut Trial, feet: Vec3<i32>, out: Vec3<i32>) {
+    use common::orun::work::Tile;
+    let up = Vec3::unit_z();
+    let low = feet + up * 2;
+    t.stand(false, feet - out * 3);
+    t.stand(true, loft_view(feet, out));
+    for h in 0..3 {
+        t.submit(true, work(feet + out + up * h, Tile::Post), Outcome::Built);
+    }
+    t.submit(true, work(low, Tile::Floor), Outcome::Built);
+}
+
+fn record_loft(t: &Trial, run: Option<common::orun::crew::caravan::Run>) -> Result<()> {
+    if let Some(dir) = std::env::var_os("ORUN_TURN_DIR") {
+        let dir = std::path::PathBuf::from(dir);
+        std::fs::create_dir_all(&dir)?;
+        let edits = t.a.works.iter().flat_map(|p| p.edits()).collect::<Vec<_>>();
+        let name = if run.is_some() { "farm.ron" } else { "arch.ron" };
+        std::fs::write(dir.join(name), ron::to_string(&(t.snapshot(), run, edits))?)?;
+    }
+    Ok(())
+}
+
 fn setup() -> Result<(Home, Wire, Trial)> { setup_towns(1) }
 
 fn setup_towns(third: i32) -> Result<(Home, Wire, Trial)> {

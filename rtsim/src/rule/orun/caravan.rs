@@ -4,7 +4,7 @@ use common::{
     orun::{
         self,
         crew::{
-            Ground, at_rack,
+            Ground, LoadAxis, Pause, at_rack,
             caravan::{Leg, Run, Trail},
         },
         work::Tile,
@@ -37,6 +37,7 @@ pub fn limits(run: Run) -> (Cell, Cell) {
 pub enum Step {
     Hold,
     Broken,
+    Turn(Cell),
     Walk(Cell),
     Handoff,
 }
@@ -56,8 +57,10 @@ impl Proposal {
         let inspect = run.feet.is_some()
             && run.leg != Leg::Recall
             && match run.trail {
-                Trail::Clear | Trail::Occupied => step == Step::Broken && revision > run.surveyed,
-                Trail::Gap(_) => step != Step::Broken,
+                Trail::Clear | Trail::Occupied | Trail::Turn(_) => {
+                    step == Step::Broken && revision > run.surveyed
+                },
+                Trail::Gap(_) => matches!(step, Step::Hold | Step::Walk(_) | Step::Handoff),
                 Trail::Broken => false,
             };
         Self {
@@ -94,27 +97,14 @@ impl Proposal {
             grid: &copy,
             actors: &[],
         };
-        (path(self.run, &without_traffic) != Step::Hold) == opening
+        matches!(
+            next(self.run, &without_traffic),
+            Step::Walk(_) | Step::Handoff
+        ) == opening
     }
 }
 
 pub fn next(run: Run, ground: &Ground<'_>) -> Step {
-    let step = path(run, ground);
-    if step == Step::Hold
-        && (ground.actors.is_empty()
-            || path(run, &Ground {
-                drips: ground.drips,
-                grid: ground.grid,
-                actors: &[],
-            }) == Step::Hold)
-    {
-        Step::Broken
-    } else {
-        step
-    }
-}
-
-fn path(run: Run, ground: &Ground<'_>) -> Step {
     let (lo, hi) = limits(run);
     let within = |p: Cell| {
         p != run.farm
@@ -124,21 +114,19 @@ fn path(run: Run, ground: &Ground<'_>) -> Step {
             && (lo.y..=hi.y).contains(&p.y)
             && (lo.z..=hi.z).contains(&p.z)
     };
-    let goal = |p| at_rack(p, run.destination());
+    let rack = run.destination();
+    let dock = |p| at_rack(p, rack).then(|| LoadAxis::along(p, rack));
     if let Some(p) = run.feet {
-        if !ground.stands(p) || ground.taken(p) {
-            return Step::Hold;
-        }
-        if goal(p) {
-            return Step::Handoff;
-        }
-        return ground
-            .haul(p, goal, within)
-            .and_then(|v| v.get(1).copied())
-            .map_or(Step::Hold, Step::Walk);
+        return match ground.transport(p, run.axis, dock, within) {
+            Ok(route) => route.get(1).copied().map_or(Step::Handoff, Step::Walk),
+            Err(Pause::Turn(c)) => Step::Turn(c),
+            Err(Pause::Occupied) => Step::Hold,
+            Err(_) => Step::Broken,
+        };
     }
-    // Before loading, choose the nearest reachable rack face. After
-    // loading there is no search for a new origin on a blocked route.
+    // Only an unladen animal can choose another loading face. A face
+    // with a clear road and a bystander is better than a low passage.
+    let mut blocked = Step::Broken;
     [
         Cell::unit_x(),
         Cell::unit_y(),
@@ -147,10 +135,18 @@ fn path(run: Run, ground: &Ground<'_>) -> Step {
     ]
     .into_iter()
     .flat_map(|d| [run.farm + d, run.farm + d - Cell::unit_z()])
-    .filter(|&p| within(p) && !ground.taken(p))
-    .filter_map(|p| ground.haul(p, goal, within).map(|path| (path.len(), p)))
+    .filter(|&p| within(p))
+    .filter_map(|p| {
+        match ground.transport(p, LoadAxis::along(run.farm, p), dock, within) {
+            Ok(path) => return Some((path.len(), p)),
+            Err(Pause::Occupied) => blocked = Step::Hold,
+            Err(Pause::Turn(c)) if blocked == Step::Broken => blocked = Step::Turn(c),
+            _ => {},
+        }
+        None
+    })
     .min_by_key(|&(distance, _)| distance)
-    .map_or(Step::Hold, |(_, p)| Step::Walk(p))
+    .map_or(blocked, |(_, p)| Step::Walk(p))
 }
 
 #[cfg(test)]
@@ -199,6 +195,7 @@ mod tests {
             leg: Leg::Payment,
             price: orun::crew::caravan::Price::Two,
             cursor: 0,
+            axis: LoadAxis::Free,
             surveyed: 3,
             trail: Trail::Clear,
         };
@@ -219,18 +216,39 @@ mod tests {
             feet: p + east,
             roof: p + east - side + Cell::unit_z() * 2,
         };
-        let loaded = Run { feet: Some(p), ..trip };
-        let road = Ground { grid: &bypass, actors: &[], drips: &[drip] };
+        let loaded = Run {
+            feet: Some(p),
+            axis: LoadAxis::X,
+            ..trip
+        };
+        let road = Ground {
+            grid: &bypass,
+            actors: &[],
+            drips: &[drip],
+        };
         assert_eq!(next(loaded, &road), Step::Walk(p + side));
-        assert_eq!(next(loaded, &Ground { grid: &grid, ..road }), Step::Walk(drip.feet));
+        assert_eq!(
+            next(loaded, &Ground {
+                grid: &grid,
+                ..road
+            }),
+            Step::Walk(drip.feet)
+        );
 
-        let step = |run, grid: &TerrainGrid| next(run, &Ground { drips: &[], grid, actors: &[] });
+        let step = |run, grid: &TerrainGrid| {
+            next(run, &Ground {
+                drips: &[],
+                grid,
+                actors: &[],
+            })
+        };
         for (leg, start, end, dx) in [(Leg::Payment, 1, 95, 1), (Leg::Boards, 95, 1, -1)] {
             trip.leg = leg;
             if trip.feet.is_none() {
                 let first = farm + east * start;
                 assert_eq!(step(trip, &grid), Step::Walk(first));
                 trip.feet = Some(first);
+                trip.axis = LoadAxis::X;
             }
             let mut x = start;
             while x != end {
@@ -296,5 +314,81 @@ mod tests {
             }
             assert_eq!(step(trip, &grid), Step::Handoff);
         }
+    }
+
+    #[test]
+    fn strapped_logs_and_boards_need_the_same_clearance_even_on_recall() {
+        let farm = orun::world(Vec2::new(124, 384)).with_z(orun::SEA + 1);
+        let x = Cell::unit_x();
+        let y = Cell::unit_y();
+        let z = Cell::unit_z();
+        let corner = farm + x;
+        let intake = corner + y * 3;
+        let low = corner + z * 2;
+        let gap = corner + y - z;
+        let mut grid = TerrainGrid::new(
+            MapSizeLg::new(Vec2::new(7, 7)).unwrap(),
+            Arc::new(TerrainChunk::water(orun::SEA)),
+        )
+        .unwrap();
+        for feet in [corner, corner + y, corner + y * 2] {
+            let key = feet.xy().wpos_to_cpos();
+            if !grid.contains_key_real(key) {
+                grid.insert(key, Arc::new(TerrainChunk::water(orun::SEA)));
+            }
+            grid.set(feet - z, Tile::Footing.block()).unwrap();
+        }
+        grid.set(low, Tile::Panel.block()).unwrap();
+        let mut run = Run {
+            order: Uuid::new_v4(),
+            carrier: Uuid::new_v4(),
+            actor: Uuid::new_v4(),
+            farm,
+            intake,
+            leg: Leg::Payment,
+            price: orun::crew::caravan::Price::One,
+            feet: None,
+            axis: LoadAxis::Free,
+            cursor: 0,
+            surveyed: 3,
+            trail: Trail::Clear,
+        };
+        let probe = |run, grid: &TerrainGrid, actors: &[Vec3<f32>]| {
+            Proposal::survey(run, 4, &Ground {
+                grid,
+                actors,
+                drips: &[],
+            })
+        };
+        assert_eq!(probe(run, &grid, &[]).step, Step::Turn(low));
+        // Another loading face can get through. A paid trip cannot teleport there.
+        let mut extra = grid.clone();
+        extra.set(farm + y - z, Tile::Footing.block()).unwrap();
+        assert_eq!(probe(run, &extra, &[]).step, Step::Walk(farm + y));
+        run.feet = Some(corner);
+        run.axis = LoadAxis::X;
+        assert_eq!(probe(run, &extra, &[]).step, Step::Turn(low));
+        let traffic = [orun::crew::centre(corner + y)];
+        let held = probe(run, &grid, &traffic);
+        assert_eq!(held.step, Step::Turn(low));
+        assert!(!held.inspecting());
+        let mut cut = grid.clone();
+        cut.set(gap, Tile::Cut.block()).unwrap();
+        let broken = probe(run, &cut, &[]);
+        assert_eq!(broken.step, Step::Broken);
+        assert!(!broken.decisive(gap, Tile::Fill));
+        run.leg = Leg::Recall;
+        assert_eq!(probe(run, &grid, &[]).step, Step::Handoff);
+        run.axis = LoadAxis::Y;
+        for leg in [Leg::Recall, Leg::Boards] {
+            run.leg = leg;
+            run.feet = Some(corner);
+            assert_eq!(probe(run, &grid, &[]).step, Step::Turn(low));
+            run.feet = Some(corner + y * 2);
+            assert_eq!(probe(run, &grid, &[]).step, Step::Turn(low));
+        }
+        grid.set(low, Tile::Cut.block()).unwrap();
+        assert_eq!(probe(run, &grid, &traffic).step, Step::Hold);
+        assert_eq!(probe(run, &grid, &[]).step, Step::Walk(corner + y));
     }
 }

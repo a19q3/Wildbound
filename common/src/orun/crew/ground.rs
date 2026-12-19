@@ -64,14 +64,58 @@ impl Ground<'_> {
         goal: impl Fn(Cell) -> bool,
         within: impl Fn(Cell) -> bool,
     ) -> Option<Vec<Cell>> {
-        self.laden(start, LoadAxis::Free, goal, within)
+        self.laden(start, LoadAxis::Free, |p, _| goal(p), within)
+    }
+
+    /// A strapped load must also swing into line with its receiving rack.
+    /// Check this inside the search so another approach can still succeed.
+    pub fn transport(
+        &self,
+        start: Cell,
+        axis: LoadAxis,
+        dock: impl Fn(Cell) -> Option<LoadAxis>,
+        within: impl Fn(Cell) -> bool,
+    ) -> Result<Vec<Cell>, Pause> {
+        let aligned =
+            |p, prev| dock(p).is_some_and(|a| a == prev || self.clear(p + Cell::unit_z() * 2));
+        if !self.taken(start)
+            && let Some(path) = self.laden(start, axis, aligned, &within)
+        {
+            return Ok(path);
+        }
+        let clear = Ground {
+            actors: &[],
+            ..*self
+        };
+        if !self.actors.is_empty() && clear.laden(start, axis, aligned, &within).is_some() {
+            return Err(Pause::Occupied);
+        }
+        if let Some(path) = clear.walk(start, |p| dock(p).is_some(), within)
+            && let Some(ceiling) = self.low_turn(&path, axis, path.last().and_then(|&p| dock(p)))
+        {
+            return Err(Pause::Turn(ceiling));
+        }
+        Err(Pause::Obstacle)
+    }
+
+    // Relax only the sweep to locate the first low block on a complete walk.
+    fn low_turn(&self, path: &[Cell], mut axis: LoadAxis, dock: Option<LoadAxis>) -> Option<Cell> {
+        for (i, &p) in path.iter().enumerate() {
+            let next = path.get(i + 1).map(|&q| LoadAxis::along(p, q)).or(dock)?;
+            let ceiling = p + Cell::unit_z() * 2;
+            if axis != next && !self.clear(ceiling) {
+                return Some(ceiling);
+            }
+            axis = next;
+        }
+        None
     }
 
     fn laden(
         &self,
         start: Cell,
         axis: LoadAxis,
-        goal: impl Fn(Cell) -> bool,
+        goal: impl Fn(Cell, LoadAxis) -> bool,
         within: impl Fn(Cell) -> bool,
     ) -> Option<Vec<Cell>> {
         if !self.drips.is_empty()
@@ -88,7 +132,7 @@ impl Ground<'_> {
         goal: impl Fn(Cell) -> bool,
         within: impl Fn(Cell) -> bool,
     ) -> Option<Vec<Cell>> {
-        self.search(start, LoadAxis::Free, goal, within)
+        self.search(start, LoadAxis::Free, |p, _| goal(p), within)
     }
 
     // The same corner can be reached with either end of a board facing
@@ -97,7 +141,7 @@ impl Ground<'_> {
         &self,
         start: Cell,
         axis: LoadAxis,
-        goal: impl Fn(Cell) -> bool,
+        goal: impl Fn(Cell, LoadAxis) -> bool,
         within: impl Fn(Cell) -> bool,
     ) -> Option<Vec<Cell>> {
         if !self.stands(start) {
@@ -107,7 +151,7 @@ impl Ground<'_> {
         let mut from = HashMap::from([(start, start)]);
         let mut queue = VecDeque::from([start]);
         while let Some(state @ (p, prev)) = queue.pop_front() {
-            if goal(p) {
+            if goal(p, prev) {
                 let mut result = vec![p];
                 let mut q = state;
                 while q != start {
@@ -217,18 +261,13 @@ impl Ground<'_> {
             && f.product == work::orders::Product::Boards
             && let Some(trail) = clear.plan(y, rack, f, carrying, false)
         {
-            let mut axis = if carrying {
+            let axis = if carrying {
                 f.axis
             } else {
                 f.pickup_axis(rack, trail.loaded[0])
             };
-            for edge in trail.loaded.windows(2) {
-                let next = LoadAxis::along(edge[0], edge[1]);
-                let ceiling = edge[0] + Cell::unit_z() * 2;
-                if axis != next && !self.clear(ceiling) {
-                    return Err(Pause::Turn(ceiling));
-                }
-                axis = next;
+            if let Some(ceiling) = clear.low_turn(&trail.loaded, axis, None) {
+                return Err(Pause::Turn(ceiling));
             }
         }
         Err(Pause::Obstacle)
@@ -263,7 +302,7 @@ impl Ground<'_> {
                 self.laden(
                     pickup,
                     axis,
-                    |p| f.beam.map_or(p == y.source, |b| at_rack(p, b)),
+                    |p, _| f.beam.map_or(p == y.source, |b| at_rack(p, b)),
                     |q| y.contains(q) && !avoid(q),
                 )
             };

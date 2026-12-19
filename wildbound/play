@@ -472,11 +472,14 @@ REPORT
     unset ORUN_DATABASE ORUN_HOST_ID ORUN_GUEST_IDS ORUN_TEST_DROP_GUEST
     export ORUN_TURN_DIR="$PWD/target/orun-evidence/orun/turn"
     export WGPU_BACKEND=vulkan
-    cargo test --locked -p wildbound-server --lib \
+    cargo test --locked -p wildbound-server --lib -- --exact --ignored --nocapture \
       orun::crossing::crew::freight::a_low_saw_turn_keeps_the_same_boards_until_the_ceiling_is_lifted \
-      -- --exact --ignored --nocapture
-    cargo test --locked -p wildbound-voxygen --no-default-features --features simd,singleplayer,shaderc-from-source \
-      --lib scene::lod::survey::gallery::photograph_turn -- --exact --ignored --nocapture ;;
+      orun::crossing::home::mill::arch::arch_pair_waits_under_a_low_loft_and_resumes_at_the_same_post \
+      orun::crossing::home::mill::caravan::road::a_low_loft_cancels_the_road_bounty_but_keeps_the_original_load_across_restart
+    for view in photograph_turn photograph_public_turn; do
+      cargo test --locked -p wildbound-voxygen --no-default-features --features simd,singleplayer,shaderc-from-source \
+        --lib "scene::lod::survey::gallery::$view" -- --exact --ignored --nocapture
+    done ;;
  eaves)
     : "${ORUN_TEST_DATABASE:?Use a disposable local database named wildbound_test...}"
     unset ORUN_DATABASE ORUN_HOST_ID ORUN_GUEST_IDS ORUN_TEST_DROP_GUEST

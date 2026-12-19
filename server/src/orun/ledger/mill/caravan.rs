@@ -3,7 +3,7 @@
 //! same fenced transaction as the saw command or the world heartbeat.
 use super::{Change, Quote, Result, Site, Status, Tile, Transaction, Uuid, Vec3, Visit, works};
 use common::orun::crew::{
-    at_rack,
+    LoadAxis, at_rack,
     caravan::{Leg, Price, Run, Trail},
 };
 use common_net::msg::orun::mill::Offer;
@@ -120,6 +120,7 @@ impl Site {
             leg: Leg::Payment,
             price: accepted.price,
             cursor: 0,
+            axis: LoadAxis::Free,
             surveyed: r.get(6),
             trail: Trail::Clear,
         };
@@ -262,7 +263,7 @@ pub(in crate::orun::ledger) fn advance(
     } else {
         road::observe(tx, id, &mut run, &proposal, row.get(5))?;
         match proposal.step {
-            Step::Hold | Step::Broken => {},
+            Step::Hold | Step::Broken | Step::Turn(_) => {},
             Step::Walk(p) => {
                 let valid = run.feet.map_or_else(
                     || at_rack(p, run.farm),
@@ -271,6 +272,7 @@ pub(in crate::orun::ledger) fn advance(
                 if !valid {
                     return Err("invalid caravan edge".into());
                 }
+                run.axis = LoadAxis::along(run.feet.unwrap_or(run.farm), p);
                 run.feet = Some(p);
                 run.cursor = run
                     .cursor
@@ -278,12 +280,13 @@ pub(in crate::orun::ledger) fn advance(
                     .ok_or("caravan cursor exhausted")?;
             },
             Step::Handoff => {
-                if !run.feet.is_some_and(|p| at_rack(p, run.destination())) {
+                let Some(feet) = run.feet.filter(|&p| at_rack(p, run.destination())) else {
                     return Err("caravan is away from the receiving rack".into());
-                }
+                };
                 match run.leg {
                     Leg::Payment => {
                         release(tx, id, &op, Some(run.price), farms, intake)?;
+                        run.axis = LoadAxis::along(run.intake, feet);
                         run.leg = Leg::Boards;
                     },
                     Leg::Boards => {

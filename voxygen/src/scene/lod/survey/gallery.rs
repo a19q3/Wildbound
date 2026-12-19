@@ -857,6 +857,37 @@ fn photograph_turn() {
     });
 }
 
+type PublicTurn = (
+    common::orun::Snapshot,
+    Option<common::orun::crew::caravan::Run>,
+    Vec<common::orun::work::Edit>,
+);
+
+#[test]
+#[ignore = "requires Vulkan and both public freight traces"]
+fn photograph_public_turn() {
+    use common::orun::crew::{Pause, caravan::Trail, centre};
+    let dir = std::path::PathBuf::from(std::env::var_os("ORUN_TURN_DIR").unwrap());
+    let frames: [PublicTurn; 2] = ["farm.ron", "arch.ron"].map(|file| {
+        ron::from_str(&fs::read_to_string(dir.join(file)).unwrap()).unwrap()
+    });
+    let farm = frames[0].1.unwrap();
+    let arch = frames[1].0.arch_run.unwrap();
+    let feet = farm.feet.unwrap();
+    assert_eq!(farm.trail, Trail::Turn(feet + Vec3::unit_z() * 2));
+    assert_eq!(arch.pause, Some(Pause::Turn(arch.feet + Vec3::unit_z() * 2)));
+    let focus = centre(feet);
+    let delta = centre(arch.feet) - focus;
+    let look = Vec3::unit_z() * 1.32;
+    let views = [
+        ("08-farm", 0, false, Vec3::new(0.52, -5.3, 2.7), look, None),
+        ("09-arch", 0, false, delta + Vec3::new(-3.9, 0.32, 4.68), delta + look, None),
+    ];
+    study(&dir, feet.xy().wpos_to_cpos(), focus, &views, Subjects {
+        public_turns: &frames, ..Default::default()
+    });
+}
+
 #[test]
 #[ignore = "requires Vulkan and the two-peer rain trace"]
 fn photograph_eaves() {
@@ -1625,6 +1656,7 @@ struct Subjects<'a> {
     work: &'a [WorkStep],
     crew: Option<&'a CrewTrace>,
     freight: Option<&'a WorkshopTrace>,
+    public_turns: &'a [PublicTurn],
     eaves: bool,
     turn: &'a [f32],
     drawing: Option<&'a WorkshopTrace>,
@@ -1643,7 +1675,7 @@ fn study(
     key: Vec2<i32>,
     focus: Vec3<f32>,
     views: &[View],
-    Subjects { refuge, animals, colonies, work, crew, freight, eaves, turn, drawing, refits, tanks, service, lofts, mills, plots, groves, surveys, distant, crossings }: Subjects<'_>,
+    Subjects { refuge, animals, colonies, work, crew, freight, public_turns, eaves, turn, drawing, refits, tanks, service, lofts, mills, plots, groves, surveys, distant, crossings }: Subjects<'_>,
 ) {
     fs::create_dir_all(dir).unwrap();
     let fixed_hour = std::env::var("ORUN_SURVEY_HOUR").ok().map(|s| {
@@ -1714,7 +1746,7 @@ fn study(
             .unwrap_or((key, focus));
         // Player trails are separate campaigns. Never carry a previous
         // campaign's changes across frames that share the arch chunk.
-        if loaded != Some(key) || !turn.is_empty() || basin.is_some() || frame.is_some_and(|f| !f.edits.is_empty()) {
+        if loaded != Some(key) || !public_turns.is_empty() || !turn.is_empty() || basin.is_some() || frame.is_some_and(|f| !f.edits.is_empty()) {
             for y in -2..=2 {
                 for x in -2..=2 {
                     let k = key + Vec2::new(x, y);
@@ -1898,7 +1930,7 @@ fn study(
             actor
         });
         let overlay = frame.map(|f| f.ground).unwrap_or(Overlay {
-            felled: !work.is_empty() || crew.is_some() || freight.is_some() || drawing.is_some() || refits.is_some() || basin.is_some(),
+            felled: !work.is_empty() || crew.is_some() || !public_turns.is_empty() || freight.is_some() || drawing.is_some() || refits.is_some() || basin.is_some(),
             jug: basin.map(|b| b.0.jug).unwrap_or_default(),
             gallery: mask,
             diverted,
@@ -2144,6 +2176,26 @@ fn study(
                 marks.maintain(r);
             }
         }
+        if let Some((state, run, edits)) = public_turns.get(i) {
+            use crate::scene::{dewgullet::Builder, freight::Chalk};
+            use common::orun::crew::centre;
+            for e in edits {
+                grid.set(e.pos, e.tile.block()).unwrap();
+            }
+            let (feet, low) = if let Some(pack) = run {
+                builder.update_caravan(r, Some(*pack), 1.67);
+                (pack.feet.unwrap(), pack.mark())
+            } else {
+                builder.update(r, Builder::pose(*state), 1.67);
+                let arch = state.arch_run.unwrap();
+                (arch.feet, arch.mark())
+            };
+            assert!(edits.iter().any(|e| e.pos == low && e.tile == common::orun::work::Tile::Floor));
+            Chalk::default().draw(&mut marks, Some(Chalk::low_corner(low)));
+            marks.maintain(r);
+            r.update_consts(&mut data.shadows, &[Shadow::new(centre(feet), 1.1)]);
+            shadows = 1;
+        }
         if let Some(samples) = freight {
             use common::orun::crew::{Ground, Pause, centre};
             let (state, edits) = &samples[i];
@@ -2266,7 +2318,7 @@ fn study(
         }
         let view = Mat4::look_at_rh(eye, look, Vec3::unit_z());
         let proj = perspective_rh_zo_general(
-            (if work.is_empty() && crew.is_none() && freight.is_none() && drawing.is_none() && refits.is_none() && basin.is_none() { 68_f32 } else { 52_f32 }).to_radians(),
+            (if work.is_empty() && crew.is_none() && public_turns.is_empty() && freight.is_none() && drawing.is_none() && refits.is_none() && basin.is_none() { 68_f32 } else { 52_f32 }).to_radians(),
             size.x as f32 / size.y as f32,
             1. / FAR_PLANE,
             1. / NEAR_PLANE,
@@ -2331,7 +2383,7 @@ fn study(
                     member.draw(&mut pass.draw_figures());
                 }
                 pass.draw_skybox(&sky);
-                if freight.is_some() || drawing.is_some() || refits.is_some() || !service.is_empty() || !crossings.is_empty() { marks.render(&mut pass.draw_debug()); }
+                if !public_turns.is_empty() || freight.is_some() || drawing.is_some() || refits.is_some() || !service.is_empty() || !crossings.is_empty() { marks.render(&mut pass.draw_debug()); }
                 let mut fluid = pass.draw_fluid();
                 for (_, model, _, locals, _) in &models {
                     if let Some(model) = model {

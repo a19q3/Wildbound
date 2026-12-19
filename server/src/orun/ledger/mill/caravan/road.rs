@@ -154,7 +154,11 @@ pub(super) fn observe(
     p: &Proposal,
     cut: &str,
 ) -> Result<()> {
-    if p.step == Step::Broken {
+    if let Step::Turn(ceiling) = p.step {
+        // A restored floor alone has not reopened the route.
+        cancel(tx, id, run)?;
+        run.trail = Trail::Turn(ceiling);
+    } else if p.step == Step::Broken {
         let gap = match run.trail {
             Trail::Gap(gap) => Some(gap),
             _ if p.inspecting() => interruption(tx, id, p)?,

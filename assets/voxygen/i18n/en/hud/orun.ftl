@@ -1792,6 +1792,7 @@ orun-depot-arch-open = Cycle to repair Broken Arch with the town's boards.
 orun-nell-freight-fetch = Wedgeknuckle is picking up two boards at the saw.
 orun-nell-freight-loaded = Follow Wedgeknuckle to Broken Arch.
 orun-nell-freight-home = Wedgeknuckle is returning to the flag.
+orun-nell-freight-turn = Raise the marked corner to three blocks or open a straight path.
 orun-nell-freight-held = Clear the path and step off the sockets.
 orun-nell-arch-first = Broken Arch · First built by { $keeper }
 orun-nell-mill-credit = Sent by { $keeper } · Town { $town } boards · Repair { $revision }
@@ -1827,6 +1828,7 @@ orun-caravan-out = Carrying { $bid ->
     } uphill · E { $cart_east } S { $cart_south }
 orun-caravan-boards = Paid · Two boards on the way to farm { $farms }
 orun-caravan-blocked = Step aside near E { $cart_east } S { $cart_south }.
+orun-caravan-turn = Low turn at E { $cart_east } S { $cart_south } Z { $level }. Leave three blocks clear.
 orun-caravan-broken = No way through. Check the pack trail.
 orun-caravan-gap = Fill E { $cart_east } S { $cart_south } Z { $level } · No pay
 orun-caravan-repair = Fill E { $cart_east } S { $cart_south } Z { $level } · 1 log
@@ -1836,9 +1838,11 @@ orun-watch-outfall-dry = Dry bank. Check the sluice and the scale at Spring Cut.
 orun-watch-outfall-wet = Follow the water. Damp grass grows back faster.
 orun-watch-pack-animal = Farm Wedgeknuckle
 orun-watch-pack-blocked = Give Wedgeknuckle room
+orun-watch-pack-turn = Raise the marked corner
 orun-watch-pack-broken = Restore the pack trail
 orun-watch-pack-gap = Fill the gap · Unpaid
 orun-watch-pack-repair = Fill the gap · 1 log
+orun-watch-pack-clearance = Leave three blocks clear. Low ceiling at { $height } m.
 orun-watch-pack-terms = Didn't dig it? Mend it and collect at the mill locker.
 orun-watch-pack-loading = Loading { $bid ->
     [1] 1 log

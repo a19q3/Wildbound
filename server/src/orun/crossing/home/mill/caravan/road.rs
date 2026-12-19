@@ -147,3 +147,68 @@ fn only_a_new_donation_can_fund_a_gap_and_the_same_cut_never_pays_twice() -> Res
     t.stop();
     Ok(())
 }
+
+#[test]
+#[ignore = "needs disposable ORUN_TEST_DATABASE and native TCP"]
+fn a_low_loft_cancels_the_road_bounty_but_keeps_the_original_load_across_restart() -> Result<()> {
+    use common::orun::crew::LoadAxis;
+    let (mut f, mut wire, mut t) = harvest(1)?;
+    let crew = [f.resident, f.guest];
+    prices::permit(&mut f)?;
+    prices::stock(&mut t, inspect(385, false));
+    // Saw the other log for the loft before sealing the outbound payment.
+    saw_for_loft(&mut t, crew)?;
+    let before = lots(&mut f)?;
+    let (stopped, gap) = open(&mut f, &mut t, true, Outcome::Excavated)?;
+    let feet = stopped.feet.unwrap();
+    let out = (feet - stopped.farm).with_z(0);
+    let up = Vec3::unit_z();
+    let low = feet + up * 2;
+    assert_eq!(stopped.axis, LoadAxis::along(stopped.farm, feet));
+    // The other resident fills the hole. In the same interval a post
+    // closes the straight approach and a floor covers the only turn.
+    mend(&mut t, gap.pos, false);
+    cover_turn(&mut t, feet, out);
+    advance(&mut t, crew, 1)?;
+    let held = animal(&mut t).unwrap();
+    assert_eq!(held, Run {
+        trail: Trail::Turn(low),
+        ..stopped
+    });
+    assert_eq!(held.mark(), low);
+    record_loft(&t, Some(held))?;
+    assert_eq!(quote(&mut t, true, inspect(385, false)).logs, 1);
+    assert_eq!(quote(&mut t, false, inspect(385, true)).logs, 0);
+    t.stop();
+
+    let mut t = open_workshop(&mut f, &mut wire)?;
+    assert_eq!(animal(&mut t), Some(held));
+    t.stand(true, loft_view(feet, out));
+    t.stand(false, feet - out * 3);
+    advance(&mut t, crew, 2)?;
+    assert_eq!(animal(&mut t), Some(held));
+    t.submit(true, work(low, Tile::Cut), Outcome::Reclaimed);
+    travel(&f, &mut t, |r| r.is_some_and(|r| r.leg == Leg::Boards))?;
+    let back = animal(&mut t).unwrap();
+    assert_eq!((back.order, back.carrier), (held.order, held.carrier));
+    assert_eq!(back.axis, LoadAxis::along(back.intake, back.feet.unwrap()));
+    travel(&f, &mut t, |r| r.is_none())?;
+    assert_eq!(quote(&mut t, true, inspect(386, false)).boards, 2);
+    assert_eq!(
+        quote(&mut t, true, inspect(384, false)).logs,
+        i64::from(held.price.logs())
+    );
+    assert_eq!(quote(&mut t, true, inspect(385, false)).logs, 1);
+    assert!(
+        f.db.query("SELECT FROM orun_spring_repair WHERE campaign=$1", &[&f
+            .profile
+            .campaign])?
+            .is_empty()
+    );
+    assert_eq!(
+        lots(&mut f)?.iter().map(|r| &r.0).collect::<Vec<_>>(),
+        before.iter().map(|r| &r.0).collect::<Vec<_>>()
+    );
+    t.stop();
+    Ok(())
+}

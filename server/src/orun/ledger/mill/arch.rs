@@ -105,7 +105,8 @@ impl Site {
             leg: ArchLeg::Fetch,
             cursor: 0,
             taps: 0,
-            stalled: false,
+            pause: None,
+            axis: crew::LoadAxis::Free,
         };
         let lot = self.spend(tx, id, op, true)?;
         tx.execute(
@@ -232,7 +233,8 @@ impl Job {
     fn home(&mut self) {
         self.trip.leg = ArchLeg::Home;
         self.trip.taps = 0;
-        self.trip.stalled = false;
+        self.trip.pause = None;
+        self.trip.axis = crew::LoadAxis::Free;
     }
 
     fn refund(&mut self, tx: &mut Transaction<'_>, id: &str, reason: &str) -> Result<()> {
@@ -385,16 +387,20 @@ impl Ledger {
                 if current.get::<_, i64>(0) != expected.revision {
                     return Ok(None);
                 }
-                job.trip.stalled = false;
+                job.trip.pause = None;
                 match step {
                     Step::Walk(p)
                         if (j.feet.x.abs_diff(p.x) + j.feet.y.abs_diff(p.y) == 1)
                             && j.feet.z.abs_diff(p.z) <= 1 =>
                     {
+                        if j.leg == ArchLeg::Loaded {
+                            job.trip.axis = crew::LoadAxis::along(j.feet, p);
+                        }
                         job.trip.feet = p;
                         job.trip.taps = 0;
                     },
                     Step::Pick if j.leg == ArchLeg::Fetch && crew::at_rack(j.feet, j.bench) => {
+                        job.trip.axis = crew::LoadAxis::along(j.bench, j.feet);
                         job.trip.leg = ArchLeg::Loaded
                     },
                     Step::Tap if j.leg == ArchLeg::Loaded && crew::at_arch(j.feet) => {
@@ -412,8 +418,8 @@ impl Ledger {
                         )?;
                         done = true;
                     },
-                    Step::Wait(_) if j.stalled => return Ok(None),
-                    Step::Wait(_) => job.trip.stalled = true,
+                    Step::Wait(reason) if j.pause == Some(reason) => return Ok(None),
+                    Step::Wait(reason) => job.trip.pause = Some(reason),
                     _ => return Err("invalid public carrier step".into()),
                 }
             }

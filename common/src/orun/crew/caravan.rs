@@ -36,6 +36,7 @@ pub enum Trail {
     Clear,
     Occupied,
     Broken,
+    Turn(Vec3<i32>),
     Gap(Gap),
 }
 
@@ -47,6 +48,7 @@ pub struct Run {
     pub farm: Vec3<i32>,
     pub intake: Vec3<i32>,
     pub feet: Option<Vec3<i32>>,
+    pub axis: super::LoadAxis,
     pub leg: Leg,
     pub price: Price,
     pub cursor: u32,
@@ -56,6 +58,14 @@ pub struct Run {
 }
 
 impl Run {
+    pub fn mark(self) -> Vec3<i32> {
+        match self.trail {
+            Trail::Turn(p) => p,
+            Trail::Gap(g) => g.pos,
+            _ => self.feet.unwrap_or(self.farm),
+        }
+    }
+
     pub fn destination(self) -> Vec3<i32> {
         if self.leg == Leg::Payment {
             self.intake

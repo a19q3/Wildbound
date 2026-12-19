@@ -36,8 +36,10 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
         use common_net::msg::orun::voyage::{
             self, Branch, Chart, Passage, Port, Site, Sounding, Walk, Yield,
         };
-        for (i, current) in PAGES.into_iter().chain([Page::Pleatwing; 43]).enumerate() {
+        for (i, current) in PAGES.into_iter().chain([Page::Pleatwing; 44]).enumerate() {
             let mode = i.saturating_sub(PAGES.len() - 1);
+            let turn = mode == 44;
+            let mode = if turn { 11 } else { mode };
             let encounter = [1, 1, 3, 4, 4, 5][mode.min(5)];
             let mut chart = Chart::default();
             if (2..=5).contains(&mode) {
@@ -337,9 +339,11 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
                                             _ => Leg::Payment,
                                         },
                                         cursor: if mode == 7 { 0 } else { 6 },
+                                        axis: if mode == 7 { common::orun::crew::LoadAxis::Free } else { common::orun::crew::LoadAxis::Y },
                                         surveyed: 810,
                                         trail: match mode {
                                             9 => Trail::Broken,
+                                            11 if turn => Trail::Turn(farm + Vec3::unit_y() * 9 + Vec3::unit_z() * 2),
                                             11 => Trail::Occupied,
                                             8 | 12 => Trail::Gap(Gap {
                                                 pos: farm + Vec3::unit_y() * 19,
@@ -513,7 +517,7 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
             if mode > 0 {
                 if let Some(dir) = std::env::var_os("ORUN_FIELD_DIR") {
                     image
-                        .save(std::path::Path::new(&dir).join(format!("{}-{mode}-{locale}.png", if mode>=42 {"log"} else if mode>=35 {"watch"} else if mode>=25 {"vane"} else if mode>=17 {"nell"} else if (6..=14).contains(&mode) { "watch" } else { "log" })))
+                        .save(std::path::Path::new(&dir).join(format!("{}-{mode}-{locale}.png", if turn {"watch-turn"} else if mode>=42 {"log"} else if mode>=35 {"watch"} else if mode>=25 {"vane"} else if mode>=17 {"nell"} else if (6..=14).contains(&mode) { "watch" } else { "log" })))
                         .unwrap();
                 }
             }

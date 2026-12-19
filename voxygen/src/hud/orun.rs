@@ -808,6 +808,7 @@ pub(super) fn work_card(
             Some(Status::Reserved) => "orun-depot-reserved",
             Some(Status::Conflict) => "orun-depot-conflict",
             _ if trip.is_some_and(|r| r.trail == Trail::Occupied) => "orun-caravan-blocked",
+            _ if trip.is_some_and(|r| matches!(r.trail, Trail::Turn(_))) => "orun-caravan-turn",
             _ if trip.is_some_and(|r| r.trail == Trail::Broken) => "orun-caravan-broken",
             _ if let Some(Trail::Gap(gap)) = trip.map(|r| r.trail) => {
                 if gap.log.is_some() { "orun-caravan-repair" } else { "orun-caravan-gap" }
@@ -843,10 +844,7 @@ pub(super) fn work_card(
             Some(Status::Supplied(reward)) => i32::from(reward.logs()),
             _ => 0,
         };
-        let trail = trip.map(|r| match r.trail {
-            Trail::Gap(gap) => gap.pos,
-            _ => r.feet.unwrap_or(r.farm),
-        }).unwrap_or_default();
+        let trail = trip.map(|r| r.mark()).unwrap_or_default();
         let animal = local(trail.xy());
         let bench = q.grove.map(|g| local(g.bench.xy())).unwrap_or_default();
         let args = i18n::fluent_args! {

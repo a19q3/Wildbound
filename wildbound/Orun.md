@@ -41,7 +41,7 @@ This uses ordinary inventory ingredients, consumables and equipment. Unequip a t
 
 The server rechecks identity, coast, range, line of sight, item kind, components, quantity and wear. Leaving, disconnecting, changing an offered stack or running out of space ends the attempt without exchanging goods. Nothing sits in escrow. The server stages both bags and queues both character snapshots in one PostgreSQL transaction on official worlds or one SQLite transaction on local worlds before publishing the live swap. Only a successful database commit releases the completion notice. A crash before commit can roll the pair back. Pending invitations and offers end on restart.
 
-Room protocol 84 requires matching builds, a fresh database and a new campaign. Use a separate local data directory. No previous save or pending command is imported. Run `./wildbound/play barter` with a disposable `ORUN_TEST_DATABASE` for the post-admission TCP and save tests.
+Room protocol 85 requires matching builds, a fresh database and a new campaign. Use a separate local data directory. No previous save or pending command is imported. Run `./wildbound/play barter` with a disposable `ORUN_TEST_DATABASE` for the post-admission TCP and save tests.
 
 ## Nell's repairs
 
@@ -490,7 +490,7 @@ Run `./wildbound/play freight` with a disposable `ORUN_TEST_DATABASE` to exercis
 
 ### Open a turn by the saw
 
-Two boards ride crosswise on Wedgeknuckle. It can reverse through a two-metre opening. At a right angle it tips the pair up and needs three metres. A bench can load from either axis. The worker looks for another accessible side before it takes a pair. These rules cover workshop deliveries to the flag, orders from a pinned drawing and direct beam deliveries. Cord, charcoal, sealed pipes and blanks fit the ordinary opening.
+Two boards ride crosswise on Wedgeknuckle. It can reverse through a two-metre opening. At a right angle it tips the pair up and needs three metres. A bench can load from either axis. The worker looks for another accessible side before it takes a pair. These rules cover deliveries to the flag, orders from a pinned drawing, direct beam deliveries, public repairs at Broken Arch and [pack animals on the river](#restore-a-pack-trail). Cord, charcoal, sealed pipes and blanks fit the ordinary opening.
 
 Try it in the starter clearing with eight boards, two cord, three soil and one log. Use a fresh layout at **24 m**.
 
@@ -501,7 +501,7 @@ Try it in the starter clearing with eight boards, two cord, three soil and one l
 
 If someone closes the last turn **after pickup**, Wedgeknuckle sets down the pair, tries a backward step and waits. The red outline identifies the low block. With the chalk out, try lifting the panel to **27 m** on a third post, or clear a straight lane. The preview checks the proposed edit against the current order. The worker keeps custody throughout, even after a restart. Stand beside it and take the pair by hand if you prefer.
 
-Run `./wildbound/play turn` with a disposable `ORUN_TEST_DATABASE` and Vulkan. The two-peer trial remodels a bay in transit and verifies a single pickup and delivery across a restart. Inspect the seven poses and routes in `target/orun-evidence/orun/turn/`.
+Run `./wildbound/play turn` with a disposable `ORUN_TEST_DATABASE` and Vulkan. The two-peer trials rebuild a workshop bay, a farm lane and the approach to Broken Arch during delivery. They check that the same cargo resumes after a restart. Inspect the seven workshop poses and the two public stops in `target/orun-evidence/orun/turn/`.
 
 ## Extend a timber span
 
@@ -1034,11 +1034,17 @@ Only one trip can run on this reach at a time. Each stopped cut can fund one com
 
 When a carrier stops, open **P → Water watch**. Step aside if the animal needs room. If the trail is broken, check headroom and support all the way to the receiving bench. The animal keeps its cargo and tries other routes.
 
+**Low turn.** The farm packs the logs crosswise. The return trip carries two boards the same way. Look for the red outline above the bend. Water watch gives its bearing and height, and the saw card gives all three coordinates. Leave **three clear blocks** where the animal changes axis, including the last turn toward a rack. A straight lane needs only two. Raise the low part or open another approach. A recall can reverse along the same line.
+
+If the floor is back but the load still cannot turn, the reserved repair log returns to the wheel. Raising the roof earns no road payment. The original trade stays sealed until handoff.
+
 A single missing public tread can get a paid repair. The journal points to the gap and the saw card shows its east, south and height coordinates. The middle mill sets aside **one real log** if available. A donation can fund an unpaid gap while the trip is waiting. Check the offer before working.
 
 A resident other than the one who dug the hole can use normal chalk tools to fill it or place a footing, deck, floor or stair. The first change at that cell must restore a complete route. The log goes directly into the repairer's private locker at the middle mill, even if someone still stands in the way. Only one repair earns pay per interrupted cut. Self-repair, a bypass or recall releases the reservation. Unpaid work can still get the animal moving.
 
 ## Broken Arch
+
+For a public delivery, check Nell's repair slip if the worker stops. A low turn points to the ceiling block. Leave enough space to swing the boards toward the sockets. A resident standing on a socket only needs to step aside. The same pair stays on the order while you work.
 
 **On a listed world**, bring a common log to the broken step. Any current resident can fell the orchard tree and a different resident can fit the tread. Stand beside the sockets and press **Interact**. The crossing lies on public land outside the workshop plot. It needs no workshop assignment. Check **P → Nell’s repairs → Broken Arch** to see who fitted the current step and the revision on the receipt. The name comes from the public directory even when that keeper is away. An unnamed keeper appears under the same short label as at sign-in.
 

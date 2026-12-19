@@ -3,7 +3,7 @@
 use super::*;
 use common::orun::crew::{
     self, STEP_MS, Yard,
-    caravan::{Leg, Run},
+    caravan::{Leg, Run, Trail},
     centre,
 };
 
@@ -11,6 +11,7 @@ use common::orun::crew::{
 pub struct Builder {
     cached: Option<Carrier>,
     sample: Option<Yard>,
+    caravan: Option<Run>,
     from: Vec3<f32>,
     moved: f32,
     hit: Option<f32>,
@@ -56,7 +57,13 @@ impl SetDown {
         }
     }
 
-    fn ceiling(y: Yard) -> Option<Vec3<i32>> {
+    fn ceiling(y: Yard, run: Option<Run>) -> Option<Vec3<i32>> {
+        if let Some(r) = run {
+            return match r.trail {
+                Trail::Turn(p) if r.feet.is_some() => Some(p),
+                _ => None,
+            };
+        }
         let j = y.job?;
         if j.carrying && j.taps == 0 && let Some(crew::Pause::Turn(block)) = j.pause {
             Some(block)
@@ -99,9 +106,9 @@ impl Builder {
                 cursor: run.cursor,
                 carrying: run.leg == ArchLeg::Loaded,
                 taps: run.taps,
-                pause: run.stalled.then_some(crew::Pause::Obstacle),
+                pause: run.pause,
                 freight: Some(crew::Freight {
-                    axis: crew::LoadAxis::Free,
+                    axis: run.axis,
                     product: common::orun::work::orders::Product::Boards,
                     trips: u8::from(run.leg != ArchLeg::Home),
                     beam: Some(common::orun::plank_cells()[1]),
@@ -148,6 +155,7 @@ impl Builder {
     ) {
         let Some(y) = yard else {
             self.sample = None;
+            self.caravan = None;
             self.hit = None;
             self.turn_since = None;
             self.lift = None;
@@ -167,12 +175,18 @@ impl Builder {
             .sample
             .replace(y)
             .filter(|s| s.worker == y.worker && s.source == y.source);
-        let ceiling = SetDown::ceiling(y);
+        let previous = std::mem::replace(&mut self.caravan, run);
+        let ceiling = SetDown::ceiling(y, run);
         let same = old.is_some_and(|prev| {
-            prev.job.map(|j| j.id) == y.job.map(|j| j.id)
-                && prev.job.is_some_and(|j| j.carrying)
+            if let Some(r) = run {
+                previous.is_some_and(|last| last.order == r.order && last.leg == r.leg)
+            } else {
+                prev.job.map(|j| j.id) == y.job.map(|j| j.id)
+                    && prev.job.is_some_and(|j| j.carrying)
+                    && y.job.is_some_and(|j| j.carrying)
+            }
         });
-        if !same || ceiling.is_some() || !y.job.is_some_and(|j| j.carrying) {
+        if !same || ceiling.is_some() {
             self.lift = None;
         } else if let Some(start) = self.turn_since {
             self.lift = Some((time, model.yaw, SetDown::sample(time - start)));
@@ -180,7 +194,7 @@ impl Builder {
         let mut gesture = if let Some(block) = ceiling {
             if !same {
                 self.turn_since = Some(time - 2.);
-            } else if old.and_then(SetDown::ceiling) != Some(block) {
+            } else if old.and_then(|y| SetDown::ceiling(y, previous)) != Some(block) {
                 self.turn_since = Some(time);
             }
             SetDown::sample(time - self.turn_since.unwrap_or(time))
@@ -253,9 +267,13 @@ impl Builder {
         };
         // Keep a loaded pair square to its last committed stride, even
         // when the flag lies diagonally across a low passage.
-        if let Some(f) = y.job.filter(|j| j.carrying && j.taps == 0).and_then(|j| j.freight) {
+        let axis = run.map(|r| r.axis).or_else(|| {
+            let j = y.job.filter(|j| j.carrying && j.taps == 0)?;
+            Some(j.freight?.axis)
+        });
+        if let Some(axis) = axis {
             let sign = |v: f32| if v < 0. { -1. } else { 1. };
-            face = match f.axis {
+            face = match axis {
                 crew::LoadAxis::Free => face,
                 crew::LoadAxis::X => Vec3::unit_x() * sign(if delta.x != 0. { delta.x } else { face.x }),
                 crew::LoadAxis::Y => Vec3::unit_y() * sign(if delta.y != 0. { delta.y } else { face.y }),
@@ -308,9 +326,15 @@ impl Builder {
                 );
         }
         let pile = tr(centre(y.source) - pos);
+        // Contact stays fixed while the boots shuffle under a long load.
+        let strapped = if gesture.down > 0. {
+            root * tr(Vec3::new(0., -0.456 + 0.10 * gesture.down, 0.53 * (1. - gesture.down)))
+        } else {
+            torso * tr(Vec3::new(0., -0.456, 0.53))
+        };
         if let Some(run) = run {
             let cargo = if run.leg == Leg::Boards { 10 } else { 10 + usize::from(run.price.logs()) };
-            bones[cargo] = torso * tr(Vec3::new(0., -0.456, 0.53));
+            bones[cargo] = strapped;
         } else {
             bones[8] = pile;
         }
@@ -340,11 +364,8 @@ impl Builder {
                         let lift = 0.08 * f32::from(crew::TAPS - j.taps);
                         tr(centre(p) - pos + Vec3::unit_z() * lift)
                             * Mat4::scaling_3d(Vec3::new(0.81, 1.36, 1.0))
-                    } else if gesture.down > 0. {
-                        // Contact is fixed in the cell while the boots shuffle.
-                        root * tr(Vec3::new(0., -0.456 + 0.10 * gesture.down, 0.53 * (1. - gesture.down)))
                     } else {
-                        torso * tr(Vec3::new(0., -0.456, 0.53))
+                        strapped
                     };
                 }
             } else if wood {
