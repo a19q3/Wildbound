@@ -246,7 +246,9 @@ impl Reading {
                 if run.stalled { RUST } else { JADE },
                 &heading,
             );
-            line(510., 691., 618., 23, INK, &msg(&format!("pack-{stage}")));
+            let load = lang.get_msg_ctx(&format!("orun-watch-pack-{stage}"),
+                &i18n::fluent_args! { "bid" => i32::from(run.price.logs()) });
+            line(510., 691., 618., 23, INK, &load);
             line(510., 737., 618., 18, JADE, &address);
             return;
         }

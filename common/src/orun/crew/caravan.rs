@@ -5,6 +5,18 @@ use serde::{Deserialize, Serialize};
 use vek::Vec3;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[repr(u8)]
+pub enum Price {
+    One = 1,
+    Two = 2,
+    Three = 3,
+}
+
+impl Price {
+    pub fn logs(self) -> u8 { self as u8 }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Leg {
     Payment,
     Boards,
@@ -20,6 +32,7 @@ pub struct Run {
     pub intake: Vec3<i32>,
     pub feet: Option<Vec3<i32>>,
     pub leg: Leg,
+    pub price: Price,
     pub cursor: u32,
     pub stalled: bool,
 }

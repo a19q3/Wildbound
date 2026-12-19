@@ -1,6 +1,6 @@
 //! Drive both sides of the shortage through actual grove harvests and cuts.
 use super::*;
-use common_net::msg::orun::mill::Need;
+use common_net::msg::orun::mill::{Need, Reward};
 
 fn trade(t: &mut Trial, a: bool, req: Request) -> Request {
     let q = quote(t, a, req);
@@ -11,7 +11,7 @@ pub(super) fn saw(f: &mut Home, t: &mut Trial, actor: bool, bin: Request) -> Res
     let start = accept(bin, quote(t, actor, bin), Cut);
     run(t, actor, start, Status::Started);
     f.db.execute(
-        "UPDATE orun_mill_cut SET ready_at=now()-interval '1 second' WHERE campaign=$1",
+        "UPDATE orun_mill_cut SET ready_at=now()-interval '1 second' WHERE campaign=$1 AND river_end IS NULL",
         &[&f.profile.campaign],
     )?;
     let take = accept(bin, quote(t, actor, bin), Collect);
@@ -102,7 +102,7 @@ fn two_residents_race_a_real_shortage_and_the_town_buys_back_timber() -> Result<
     ];
     let won = replies
         .iter()
-        .position(|r| matches!(r.result, Status::Supplied { extra: Some(_), .. }))
+        .position(|r| matches!(r.result, Status::Supplied(Reward::Logs {second: Some(_), third: None, ..})))
         .unwrap();
     assert_eq!(replies[1 - won].result, Status::Changed);
     let winner = won == 0;
@@ -128,7 +128,7 @@ fn two_residents_race_a_real_shortage_and_the_town_buys_back_timber() -> Result<
     let deliver = accept(private, q, Fulfil(offer));
     send(&mut t, winner, deliver);
     let paid = read(&mut t, winner, deliver);
-    assert!(matches!(paid.result, Status::Supplied { extra: None, .. }));
+    assert!(matches!(paid.result, Status::Supplied(Reward::Boards(_))));
     assert!(run(&mut t, winner, deliver, paid.result).replay);
     let q = quote(&mut t, winner, private);
     assert_eq!((q.logs, q.boards, q.commission), (2, 2, None));

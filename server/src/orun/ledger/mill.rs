@@ -4,6 +4,7 @@ pub(super) mod surface;
 pub(in crate::orun) use surface::Surface;
 pub(in crate::orun::ledger) mod arch;
 mod commission;
+mod market;
 pub(in crate::orun::ledger) mod caravan;
 pub(in crate::orun::ledger) mod river;
 mod grove;
@@ -177,20 +178,26 @@ impl Site {
         };
         let crossing = arch.map(|a| a.crossing);
         let trading = v.tile == Tile::Bench && self.open && self.collect && self.contribute;
-        let inbound = gauge.is_some_and(|g| g.reach.farms == self.town && g.reach.caravan.is_some());
-        if trading && !v.request.private && !inbound && logs >= 2 && pairs == 0
-            && let Some(g) = &mut gauge
-            && g.reach.farms == self.town && g.reach.through == 0 && g.reach.remaining > 0
-            && let Some(cut) = g.public_cut
+        let inbound = gauge.is_some_and(|g| {
+            g.reach.caravan.is_some_and(|run| {
+                g.reach.farms == self.town || (g.reach.intake == self.town
+                    && run.leg == common::orun::crew::caravan::Leg::Payment)
+            })
+        });
+        let farm = gauge.filter(|g| self.town == g.reach.farms && g.reach.market.bid.is_some());
+        let urgent = farm.and_then(|g| market::request(g.reach, g.public_cut));
+        if trading && !v.request.private && let Some(g) = &mut gauge
+            && let Some(common_net::msg::orun::mill::Need::RiverBoards { cut, price }) = urgent
+            && g.reach.market.intake_pairs > 0
         {
-            g.reach.offer = caravan::offer(tx, id, g.reach.intake, cut, v.request.pos)?;
+            g.reach.offer = caravan::offer(tx, id, g.reach.intake, cut, price, v.request.pos)?;
         }
-        let commission = if !trading || inbound {
+        let commission = if !trading || inbound || (farm.is_some() && urgent.is_none()) {
             None
         } else if v.request.private {
-            self.commission(tx, id, matches!(v.request.action, Action::Fulfil(_)), crossing)?
+            self.commission(tx, id, matches!(v.request.action, Action::Fulfil(_)), crossing, urgent)?
         } else {
-            Self::solicit(logs, pairs, revision, crossing)
+            Self::solicit(logs, pairs, revision, crossing, urgent)
         };
         Ok(Quote {
             stamp: Stamp {
@@ -264,7 +271,7 @@ impl Site {
             Inspect => return Ok(Status::Quoted),
             Charter(offer) => return self.charter(tx, id, v, q, offer, op, cost),
             TurnBack(order) => return caravan::recall(tx, id, v, q, order),
-            Fulfil(order) => self.supply(tx, id, q, order, cost)?,
+            Fulfil(order) => self.supply(tx, id, q, order, op, cost)?,
             Repair(permit) => self.dispatch(tx, id, v, q, permit, op, cost)?,
             RecallArch(order) => return self.recall(tx, id, v, order),
             Register | Harvest | ToggleShare | Land(_) => return Ok(Status::Changed),
@@ -409,7 +416,7 @@ impl Site {
                 Status::Contributed
             },
         };
-        if (cost.log > 0 || cost.board > 0) && !matches!(result, Status::Supplied { .. }) {
+        if (cost.log > 0 || cost.board > 0) && !matches!(result, Status::Supplied(_)) {
             tx.execute(
                 "INSERT INTO orun_mill_lot(campaign,town,keeper,lot,boards,origin)
                 VALUES($1,$2,$3::text::uuid,$4::text::uuid,$5,$4::text::uuid)",
@@ -517,7 +524,7 @@ pub(in crate::orun) fn in_transaction(
         AND h.lease_until>clock_timestamp() AND NOT h.settling AND w.listed AND \
                      r.player=$4::text::uuid"
         .to_owned();
-    if req.action.uses_common_store() || req.action.caravan() {
+    if req.action.uses_common_store() || req.action.river_purchase() {
         guard.push_str(" FOR UPDATE OF h FOR SHARE OF w,r");
     } else {
         guard.push_str(" FOR SHARE OF h,w,r");

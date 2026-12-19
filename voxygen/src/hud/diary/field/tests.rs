@@ -281,6 +281,7 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
                                         carrier: common::uuid::Uuid::new_v4(),
                                         actor: common::uuid::Uuid::new_v4(),
                                         farm, intake,
+                                        price: common::orun::crew::caravan::Price::Three,
                                         feet: (mode != 7).then_some(farm + Vec3::unit_y() * 6),
                                         leg: match mode {
                                             9 | 11 => Leg::Boards,

@@ -17,6 +17,22 @@ pub struct Builder {
 }
 
 impl Builder {
+    /// The work crew carries five products. The caravan carries one of
+    /// three strapped log bundles or a board pair. Each rig fits 16 bones.
+    pub(super) fn parts(caravan: bool) -> Vec<Segment> {
+        let asset = DotVox::load_expect("voxygen.voxel.orun.wedgeknuckle");
+        let vox = asset.read();
+        assert_eq!(vox.0.models.len(), 10);
+        let loads = DotVox::load_expect("voxygen.voxel.orun.wedge_loads");
+        let cargo = loads.read();
+        assert_eq!(cargo.0.models.len(), 8);
+        let indices: &[usize] = if caravan { &[0, 5, 6, 7] } else { &[0, 1, 2, 3, 4] };
+        (0..10)
+            .map(|i| Segment::from_vox_model_index(&vox.0, i, None))
+            .chain(indices.iter().map(|&i| Segment::from_vox_model_index(&cargo.0, i, None)))
+            .collect()
+    }
+
     /// Draw the public trip instead of a second, idle copy at the flag.
     pub(crate) fn pose(state: common::orun::Snapshot) -> Option<Yard> {
         use crew::ArchLeg;
@@ -85,16 +101,7 @@ impl Builder {
             return;
         };
         let model = self.cached.get_or_insert_with(|| {
-            let asset = DotVox::load_expect("voxygen.voxel.orun.wedgeknuckle");
-            let vox = asset.read();
-            assert_eq!(vox.0.models.len(), 10);
-            let loads = DotVox::load_expect("voxygen.voxel.orun.wedge_loads");
-            let cargo = loads.read();
-            assert_eq!(cargo.0.models.len(), 6);
-            let parts = (0..10)
-                .map(|i| Segment::from_vox_model_index(&vox.0, i, None))
-                .chain((0..6).map(|i| Segment::from_vox_model_index(&cargo.0, i, None)))
-                .collect();
+            let parts = Self::parts(run.is_some());
             Carrier::build_mesh(
                 renderer,
                 parts,
@@ -199,7 +206,7 @@ impl Builder {
         }
         let pile = tr(centre(y.source) - pos);
         if let Some(run) = run {
-            let cargo = if run.leg == Leg::Boards { 10 } else { 15 };
+            let cargo = if run.leg == Leg::Boards { 10 } else { 10 + usize::from(run.price.logs()) };
             bones[cargo] = torso * tr(Vec3::new(0., -0.456, 0.53));
         } else {
             bones[8] = pile;

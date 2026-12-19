@@ -68,9 +68,14 @@ pub(super) fn gauge(tx: &mut Transaction<'_>, id: &str, site: &Site) -> Result<O
         .transpose()?
         .map(wash::view)
         .unwrap_or_default();
+    let public_cut = row.get::<_, Option<&str>>(7).map(str::parse).transpose()?;
+    let meter = i64::try_from(joint.rinsed_units)?;
+    let end = row.get::<_, Option<i64>>(5);
+    let caravan = row.get::<_, Option<&str>>(8).map(serde_json::from_str).transpose()?;
+    let stopped = caravan.is_none() && joint.wash().through == 0 && end.is_some_and(|n| n > meter);
     let mut g = Gauge {
-        public_cut: row.get::<_, Option<&str>>(7).map(str::parse).transpose()?,
-        meter: i64::try_from(joint.rinsed_units)?,
+        public_cut,
+        meter,
         reach: Reach {
             intake: row.get(0),
             mill: row.get(1),
@@ -81,13 +86,11 @@ pub(super) fn gauge(tx: &mut Transaction<'_>, id: &str, site: &Site) -> Result<O
             remaining: 0,
             bounty: false,
             offer: None,
-            caravan: row
-                .get::<_, Option<&str>>(8)
-                .map(serde_json::from_str)
-                .transpose()?,
+            caravan,
+            market: super::market::read(tx, id, public_cut, stopped)?,
         },
     };
-    if let Some(end) = row.get(5) {
+    if let Some(end) = end {
         g.reach.remaining = g.remaining(end)?;
         g.reach.bounty = g.reach.remaining > 0 && obstruction(joint) && row.get(6);
     }

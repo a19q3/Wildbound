@@ -122,6 +122,7 @@ mod tests {
             intake,
             feet: None,
             leg: Leg::Payment,
+            price: orun::crew::caravan::Price::Two,
             cursor: 0,
             stalled: false,
         };

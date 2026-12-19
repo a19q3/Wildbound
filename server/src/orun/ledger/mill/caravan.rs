@@ -4,7 +4,7 @@
 use super::{Change, Quote, Result, Site, Status, Tile, Transaction, Uuid, Vec3, Visit, works};
 use common::orun::crew::{
     at_rack,
-    caravan::{Leg, Run},
+    caravan::{Leg, Price, Run},
 };
 use common_net::msg::orun::mill::Offer;
 use rtsim::rule::orun::caravan::{Proposal, Step, served};
@@ -16,6 +16,7 @@ pub(super) fn offer(
     id: &str,
     intake: i32,
     cut: Uuid,
+    price: Price,
     farm: Vec3<i32>,
 ) -> Result<Option<Offer>> {
     let sources = tx.query(
@@ -25,8 +26,8 @@ pub(super) fn offer(
            AND s.collection AND s.commissioning AND s.contribution
            AND EXISTS (SELECT FROM orun_mill_lot l WHERE l.campaign=s.campaign
               AND l.town=s.town AND l.keeper=b.keeper AND l.boards AND l.spent_by IS NULL)
-           AND NOT EXISTS (SELECT FROM orun_spring_freight WHERE campaign=$1
-              AND cut=$4::text::uuid AND traded_ms IS NOT NULL)
+           AND NOT EXISTS (SELECT FROM orun_spring_sale WHERE campaign=$1
+              AND cut=$4::text::uuid)
          ORDER BY abs(s.x-$5)+abs(s.y-$6)+abs(s.z-$7),s.site",
         &[
             &id,
@@ -45,6 +46,7 @@ pub(super) fn offer(
         }
         return Ok(Some(Offer {
             cut,
+            price,
             source: r.get::<_, &str>(0).parse()?,
             source_revision: r.get(1),
             bin: r.get(2),
@@ -76,7 +78,12 @@ impl Site {
         let Some(reach) = q.reach.filter(|r| r.offer == Some(accepted)) else {
             return Ok(Status::Changed);
         };
-        if v.request.private || self.town != reach.farms || q.logs < 2 || q.boards != 0 {
+        let logs = accepted.price.logs();
+        if v.request.private
+            || self.town != reach.farms
+            || q.logs < i64::from(logs)
+            || q.boards != 0
+        {
             return Ok(Status::Changed);
         }
         let public = Uuid::nil().to_string();
@@ -109,11 +116,17 @@ impl Site {
             intake: Vec3::new(r.get(0), r.get(1), r.get(2)),
             feet: None,
             leg: Leg::Payment,
+            price: accepted.price,
             cursor: 0,
             stalled: false,
         };
         let a = self.spend(tx, id, op, false)?;
-        let b = self.spend(tx, id, op, false)?;
+        let b = (logs >= 2)
+            .then(|| self.spend(tx, id, op, false))
+            .transpose()?;
+        let c = (logs == 3)
+            .then(|| self.spend(tx, id, op, false))
+            .transpose()?;
         let pair: String = tx
             .query_one(
                 "UPDATE orun_mill_lot SET spent_by=$4::text::uuid WHERE campaign=$1 AND lot=(
@@ -127,9 +140,11 @@ impl Site {
         tx.execute(
             "INSERT INTO orun_spring_freight
             (campaign,operation,cut,wheel,intake,farms,source,destination,
-             log_a,log_b,boards,journey,booked_ms,step_ms) VALUES
+             log_a,log_b,log_c,boards,journey,booked_ms,step_ms) VALUES
             ($1,$2::text::uuid,$3::text::uuid,$4::text::uuid,$5,$6,$7::text::uuid,$8::text::uuid,
-             $9::text::uuid,$10::text::uuid,$11::text::uuid,$12::text::jsonb,$13,$13)",
+             \
+             $9::text::uuid,$10::text::uuid,$11::text::uuid,$12::text::uuid,$13::text::jsonb,$14,\
+             $14)",
             &[
                 &id,
                 &op,
@@ -141,6 +156,7 @@ impl Site {
                 &self.site,
                 &a,
                 &b,
+                &c,
                 &pair,
                 &serde_json::to_string(&run)?,
                 &r.get::<_, i64>(5),
@@ -149,7 +165,7 @@ impl Site {
         touch(tx, id, self.town)?;
         touch(tx, id, reach.intake)?;
         cost.lot = Some(pair);
-        cost.log = -2;
+        cost.log = -i16::from(logs);
         Ok(Status::Chartered)
     }
 }
@@ -183,18 +199,19 @@ fn release(
     tx: &mut Transaction<'_>,
     id: &str,
     op: &str,
-    boards: bool,
+    payment: Option<Price>,
     from: i32,
     to: i32,
 ) -> Result<()> {
+    let boards = payment.is_none();
     let changed = tx.execute(
         "UPDATE orun_mill_lot l SET spent_by=NULL,town=$4 FROM orun_spring_freight f
          WHERE l.campaign=$1 AND l.town=$2 AND l.boards=$3 AND l.keeper=$5::text::uuid
          AND f.campaign=l.campaign AND l.spent_by=f.operation AND f.operation=$6::text::uuid
-         AND (CASE WHEN $3 THEN l.lot=f.boards ELSE l.lot IN(f.log_a,f.log_b) END)",
+         AND (CASE WHEN $3 THEN l.lot=f.boards ELSE l.lot IN(f.log_a,f.log_b,f.log_c) END)",
         &[&id, &from, &boards, &to, &Uuid::nil().to_string(), &op],
     )?;
-    if changed != if boards { 1 } else { 2 } {
+    if changed != payment.map_or(1, |price| u64::from(price.logs())) {
         return Err("missing sealed caravan cargo".into());
     }
     touch(tx, id, to)
@@ -214,7 +231,7 @@ pub(in crate::orun::ledger) fn advance(
     let Some(row) = tx.query_opt(
         "SELECT f.journey::text, f.intake,f.farms,f.booked_ms,
            a.commissioning AND a.collection AND a.contribution AND
-           b.commissioning AND b.collection AND b.contribution
+           b.commissioning AND b.collection AND b.contribution,f.cut::text,f.boards::text
          FROM orun_spring_freight f
          JOIN orun_mill_site a ON a.campaign=f.campaign AND a.site=f.source
          JOIN orun_mill_site b ON b.campaign=f.campaign AND b.site=f.destination
@@ -263,11 +280,12 @@ pub(in crate::orun::ledger) fn advance(
                 }
                 match run.leg {
                     Leg::Payment => {
-                        release(tx, id, &op, false, farms, intake)?;
+                        release(tx, id, &op, Some(run.price), farms, intake)?;
                         run.leg = Leg::Boards;
                     },
                     Leg::Boards => {
-                        release(tx, id, &op, true, intake, farms)?;
+                        release(tx, id, &op, None, intake, farms)?;
+                        super::market::deliver(tx, id, row.get(5), &op, row.get(6), run.price)?;
                         close = true;
                     },
                     Leg::Recall => close = true,
@@ -276,8 +294,8 @@ pub(in crate::orun::ledger) fn advance(
         }
     }
     if run.leg == Leg::Recall && (close || run.feet.is_none()) {
-        release(tx, id, &op, true, intake, intake)?;
-        release(tx, id, &op, false, farms, farms)?;
+        release(tx, id, &op, None, intake, intake)?;
+        release(tx, id, &op, Some(run.price), farms, farms)?;
         close = true;
     }
     tx.query_one(

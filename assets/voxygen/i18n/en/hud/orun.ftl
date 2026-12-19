@@ -1536,15 +1536,24 @@ orun-depot-take = { $order }   Collect 2 boards into this bin
 orun-depot-time = Cutting · { $seconds } s left
 orun-depot-meter = Wheel draws left { $water }   ·   Keep { $floor } water for the garden
 orun-depot-controls = { $next }  Change action   ·   Hold { $locker } for your locker
-orun-depot-public-boards = Sell 2 boards for 2 logs. Hold { $locker } to supply.
+orun-depot-public-boards = Get { $ask ->
+    [1] 1 log
+   *[other] { $ask } logs
+    } for 2 boards. Hold { $locker } to supply.
 orun-depot-public-log = Sell 1 log for 2 boards. Hold { $locker } to supply.
 orun-depot-first-harvest = Ask for a private harvest to open your locker.
 orun-depot-short-boards = The saw needs boards. Cycle to the town order.
 orun-depot-short-logs = The saw needs timber. Cycle to the town order.
-orun-depot-sell-boards = { $apply }   Give 2 boards for 2 logs
+orun-depot-sell-boards = { $apply }   Sell 2 boards for { $ask ->
+    [1] 1 log
+   *[other] { $ask } logs
+    }
 orun-depot-sell-log = { $apply }   Give 1 log for 2 boards
 orun-depot-requote = Order changed. Cycle to review the next offer.
-orun-depot-paid-logs = Delivered 2 boards. Your locker received 2 logs.
+orun-depot-paid-logs = Delivered 2 boards. Received { $paid ->
+    [1] 1 log
+   *[other] { $paid } logs
+    }.
 orun-depot-paid-boards = Delivered 1 log. Your locker received 2 boards.
 orun-depot-source = Each cut returns to the bin that paid for it.
 orun-depot-closed = This action needs permission at this saw.
@@ -1790,19 +1799,45 @@ orun-depot-donated = One log added to public stock.
 orun-depot-packed = One log packed. Take it to another town or offer it in a trade.
 orun-depot-empty-bag = Carry an ordinary wood log to this bench.
 orun-depot-full-bag = Make space in your bag. The log is still in your locker.
-orun-caravan-charter = { $apply }   Send 2 farm logs for 2 boards from town { $intake }
+orun-caravan-charter = { $apply }   Send { $bid ->
+    [1] 1 log
+   *[other] { $bid } logs
+    } for 2 boards from town { $intake }
 orun-caravan-cancel = { $apply }   Call back the pack animal before exchange
-orun-caravan-sealed = Two logs and a pair of boards reserved. Loading at the farm.
+orun-caravan-sealed = Reserved { $bid ->
+    [1] 1 log
+   *[other] { $bid } logs
+    } and 2 boards. Loading at the farm.
 orun-caravan-home = Returning the logs to the farm. No trade.
-orun-caravan-out = Two logs uphill · E { $cart_east } S { $cart_south }
+orun-caravan-out = Carrying { $bid ->
+    [1] 1 log
+   *[other] { $bid } logs
+    } uphill · E { $cart_east } S { $cart_south }
 orun-caravan-boards = Paid · Two boards on the way to farm { $farms }
 orun-caravan-blocked = Clear the pack trail near E { $cart_east } S { $cart_south }.
-orun-caravan-offer = Wheel stopped · Cycle to order boards from upstream.
+orun-caravan-offer = Cycle for freight or hold { $locker } to sell your own boards.
 orun-watch-pack-animal = Farm Wedgeknuckle
 orun-watch-pack-blocked = Trail blocked · Find Wedgeknuckle
-orun-watch-pack-loading = Waiting to load two farm logs
-orun-watch-pack-logs = Two logs for the upstream saw
-orun-watch-pack-boards = Paid · Bringing two boards home
-orun-watch-pack-recall = Called back · Returning the logs
+orun-watch-pack-loading = Loading { $bid ->
+    [1] 1 log
+   *[other] { $bid } logs
+    } at the farm
+orun-watch-pack-logs = Taking { $bid ->
+    [1] 1 log
+   *[other] { $bid } logs
+    } upstream
+orun-watch-pack-boards = Paid { $bid ->
+    [1] 1 log
+   *[other] { $bid } logs
+    } · Bringing two boards home
+orun-watch-pack-recall = Returning { $bid ->
+    [1] 1 log
+   *[other] { $bid } logs
+    } to the farm
 orun-watch-pack-intake = Upstream saw
 orun-watch-pack-farm = Farm saw
+orun-market-stock = Upstream boards { $available } · Farm { $timber } logs / { $stored } boards · Last { $last }
+orun-market-bid = Upstream boards { $available } · Farm logs { $timber } · Last { $last } · Bid { $bid }
+orun-market-repeat = Upstream boards { $available } · Farm logs { $timber } · Last { $last } · Rush bid { $bid }
+orun-market-locked = Upstream boards { $available } · Farm logs { $timber } · Last { $last } · Agreed { $bid }
+orun-market-unfunded = Farm short by { $missing }. Donate logs at the farm saw.

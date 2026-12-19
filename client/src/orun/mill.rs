@@ -6,7 +6,7 @@ use common::orun::{
     work::{Edit, Tile},
 };
 pub use common_net::msg::orun::{
-    mill::{Action, Need, Quote, Rack, Reply, Request, Result as Status},
+    mill::{Action, Need, Quote, Rack, Reply, Request, Result as Status, Reward},
     parcel,
 };
 use std::{

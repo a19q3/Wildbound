@@ -7,16 +7,22 @@ use common::orun::{
     work::Tile,
 };
 
-fn stalled() -> Result<(Home, Wire, Trial)> {
+mod prices;
+
+fn stalled() -> Result<(Home, Wire, Trial)> { harvest(0) }
+
+fn harvest(extra: u8) -> Result<(Home, Wire, Trial)> {
     let (mut f, wire, mut t) = setup_towns(3)?;
     let crew = [f.resident, f.guest];
     let p = point(387);
     t.stand(true, p - Vec3::unit_x() * 2);
     t.submit(true, work(p, Tile::Coppice), Outcome::Built);
-    advance(&mut t, crew, 46)?;
-    t.submit(true, work(p, Tile::Coppice), Outcome::HarvestLogs);
+    for _ in 0..=extra {
+        advance(&mut t, crew, 46)?;
+        t.submit(true, work(p, Tile::Coppice), Outcome::HarvestLogs);
+    }
     t.submit(true, work(p, Tile::Cut), Outcome::Reclaimed);
-    assert_eq!(t.snapshot().logs, 4);
+    assert_eq!(t.snapshot().logs, 4 + 2 * i64::from(extra));
     let id = &f.profile.campaign;
     f.db.execute(
         "INSERT INTO orun_mill_bin(campaign,town,allowance) VALUES($1,3,2)",

@@ -685,9 +685,14 @@ pub(super) fn work_card(
         return land::card(ui, ids, fonts, i18n, client, preview.map(|(edit, _)| edit), key);
     }
     if let Some((q,private,selected,result)) = preview.and_then(|(e,_)| client.mill_card(e)) {
-        use client::orun::mill::{Action as Plan, Need, Rack, Status};
+        use client::orun::mill::{Action as Plan, Need, Rack, Reward, Status};
         use common::orun::crew::caravan::Leg;
         let trip = q.reach.and_then(|r| r.caravan);
+        let market = q.reach.filter(|_| q.grove.is_none()).map(|r| r.market);
+        let price = trip.map(|r| r.price).or_else(|| market?.bid);
+        let missing = market.zip(price).map_or(0, |(m, p)| {
+            (i64::from(p.logs()) - m.farm_logs).max(0)
+        });
         let charter = preview.and_then(|(e, _)| client.caravan_order(e.pos, q)).filter(|_| !private);
         let arch = preview.and_then(|(e, _)| client.arch_order(e.pos, q));
         let binding = match selected {
@@ -734,8 +739,8 @@ pub(super) fn work_card(
             Some(Status::ShareOpened) => "orun-grove-open",
             Some(Status::ShareClosed) => "orun-grove-public",
             Some(Status::SurveyChanged) => "orun-grove-stale",
-            Some(Status::Supplied { extra: Some(_), .. }) => "orun-depot-paid-logs",
-            Some(Status::Supplied { .. }) => "orun-depot-paid-boards",
+            Some(Status::Supplied(Reward::Logs { .. })) => "orun-depot-paid-logs",
+            Some(Status::Supplied(Reward::Boards(_))) => "orun-depot-paid-boards",
             Some(Status::Dispatched) => "orun-arch-booked",
             Some(Status::Chartered) => "orun-caravan-sealed",
             Some(Status::Returning) => "orun-caravan-home",
@@ -765,7 +770,10 @@ pub(super) fn work_card(
             _ if trip.is_some_and(|r| r.leg == Leg::Boards) => "orun-caravan-boards",
             _ if trip.is_some_and(|r| r.feet.is_none()) => "orun-caravan-sealed",
             _ if trip.is_some() => "orun-caravan-out",
+            _ if missing > 0 && !private => "orun-market-unfunded",
             _ if q.reach.is_some_and(|r| r.offer.is_some()) => "orun-caravan-offer",
+            _ if !private && q.commission.is_some_and(|c| matches!(c.need, Need::RiverBoards { .. })) =>
+                "orun-depot-public-boards",
             _ if q.reach.is_some_and(|r| r.bounty) => "orun-river-bounty",
             _ if q.commission.is_some_and(|c| matches!(c.need,Need::ArchBoards{..})) => "orun-depot-arch-short",
             _ if q.stamp.survey.is_some() => "orun-grove-scope",
@@ -784,6 +792,11 @@ pub(super) fn work_card(
         let dry = Cycle::start(Station::Bench, 0, q.stamp.sheltered);
         let mut powered = Cycle::start(Station::Bench, 0, true);
         powered.mill = Some(0);
+        let last = market.and_then(|m| m.last).map_or_else(|| "-".to_owned(), |p| p.logs().to_string());
+        let paid = match result {
+            Some(Status::Supplied(reward)) => i32::from(reward.logs()),
+            _ => 0,
+        };
         let animal = trip.map(|r| local(r.feet.unwrap_or(r.farm).xy())).unwrap_or_default();
         let bench = q.grove.map(|g| local(g.bench.xy())).unwrap_or_default();
         let args = i18n::fluent_args! {
@@ -793,6 +806,12 @@ pub(super) fn work_card(
             "dry" => dry.left_ms(0) / 1000, "wheel" => powered.left_ms(0) / 1000,
             "town" => q.town, "logs" => q.logs, "boards" => q.boards,
             "cart_east" => animal.x, "cart_south" => animal.y,
+            "bid" => i32::from(price.map_or(0, |p| p.logs())),
+            "ask" => q.commission.map_or(0, |c| i32::from(c.need.price().logs())),
+            "paid" => paid, "missing" => missing, "last" => last.as_str(),
+            "available" => market.map_or(0, |m| m.intake_pairs * 2),
+            "timber" => market.map_or(0, |m| m.farm_logs),
+            "stored" => market.map_or(0, |m| m.farm_pairs * 2),
             "through" => q.reach.map_or(0, |r| i32::from(r.through)),
             "left" => q.reach.map_or(0, |r| i32::from(r.remaining)),
             "mineral" => q.reach.map_or(0, |r| i32::from(r.mineral)),
@@ -832,10 +851,23 @@ pub(super) fn work_card(
             } else { "orun-depot-meter" };
             (title,"orun-depot-count",rack,binding,gauge,"orun-depot-controls")
         };
-        Rectangle::fill([462., 176.]).rgba(0.96,0.92,0.81,0.98)
+        let height = if market.is_some() { 200. } else { 176. };
+        Rectangle::fill([462., height]).rgba(0.96,0.92,0.81,0.98)
             .mid_top_with_margin_on(ui.window,24.).set(ids.orchard_paper,ui);
-        Rectangle::fill([5.,176.]).color(accent).top_left_of(ids.orchard_paper)
+        Rectangle::fill([5.,height]).color(accent).top_left_of(ids.orchard_paper)
             .graphics_for(ids.orchard_paper).set(ids.orchard_tab,ui);
+        if let Some(m) = market {
+            let label = match (trip, m.bid, m.recent_use) {
+                (Some(_), ..) => "orun-market-locked",
+                (_, Some(_), true) => "orun-market-repeat",
+                (_, Some(_), false) => "orun-market-bid",
+                _ => "orun-market-stock",
+            };
+            let text = i18n.get_msg_ctx(label, &args);
+            Text::new(text.as_ref()).font_id(fonts.cyri.conrod_id).font_size(fonts.cyri.scale(13))
+                .color(ink).top_left_with_margins_on(ids.orchard_paper,171.,16.)
+                .graphics_for(ids.orchard_paper).set(ids.orchard_gauge,ui);
+        }
         for (id,label,y,size,color) in [
             (ids.orchard_stock,title,8.,16,ink),
             (ids.orchard_route,count,33.,14,ink),
@@ -2006,25 +2038,44 @@ fn town_orders_fit_the_chalk_card() {
     use common::assets::AssetExt;
     use conrod_core::text;
 
-    let args = i18n::fluent_args! { "apply" => "Mouse 1", "locker" => "Left Ctrl" };
     for locale in ["en", "zh-Hans"] {
         let handle = i18n::LocalizationHandle::load_expect(locale);
         let lang = handle.read();
         let face = &lang.fonts()["cyri"];
         let font = text::Font::from_bytes(RawFont::load(&face.asset_key).unwrap().cloned().0).unwrap();
-        for suffix in [
-            "public-boards", "public-log", "first-harvest", "short-boards", "short-logs",
-            "sell-boards", "sell-log", "requote", "paid-logs", "paid-boards",
-        ] {
-            let key = format!("orun-depot-{suffix}");
-            let label = lang.get_msg_ctx(&key, &args);
-            assert!(label != key && !label.contains('{'), "{locale} {key}");
-            let action = suffix.starts_with("sell") || suffix == "requote";
-            let scale = text::f32_pt_to_scale(face.scale(if action { 14 } else { 13 }) as f32);
-            for glyph in font.layout(&label, scale, text::rt::point(0., 0.)) {
-                assert_ne!(glyph.id().0, 0, "{locale} {label}");
-                if let Some(bounds) = glyph.pixel_bounding_box() {
-                    assert!(bounds.max.x <= 430, "{locale} {label} {bounds:?}");
+        for logs in 1..=3 {
+            let args = i18n::fluent_args! {
+                "apply" => "Mouse 1", "locker" => "Left Ctrl", "ask" => logs,
+                "paid" => logs, "bid" => logs, "last" => "-", "available" => 254,
+                "timber" => 112, "stored" => 314, "missing" => 2, "intake" => 123,
+                "cart_east" => 512, "cart_south" => 512, "farms" => 123,
+            };
+            for suffix in [
+                "depot-public-boards", "depot-public-log", "depot-first-harvest", "depot-short-boards",
+                "depot-short-logs", "depot-sell-boards", "depot-sell-log", "depot-requote",
+                "depot-paid-logs", "depot-paid-boards", "market-locked", "market-repeat",
+                "market-bid", "market-stock", "market-unfunded", "caravan-charter", "caravan-cancel",
+                "caravan-sealed", "caravan-home", "caravan-out", "caravan-boards",
+                "caravan-blocked", "caravan-offer",
+            ] {
+                let key = format!("orun-{suffix}");
+                let label = lang.get_msg_ctx(&key, &args);
+                assert!(label != key && !label.contains('{'), "{locale} {key}");
+                if matches!(suffix, "depot-sell-boards" | "depot-paid-logs" | "caravan-charter") {
+                    assert!(label.contains(&logs.to_string()), "{locale} {label}");
+                    if locale == "en" {
+                        let unit = if logs == 1 { "log" } else { "logs" };
+                        assert!(label.contains(&format!("{logs} {unit}")), "{label}");
+                    }
+                }
+                let action = suffix.starts_with("depot-sell")
+                    || matches!(suffix, "depot-requote" | "caravan-charter" | "caravan-cancel");
+                let scale = text::f32_pt_to_scale(face.scale(if action { 14 } else { 13 }) as f32);
+                for glyph in font.layout(&label, scale, text::rt::point(0., 0.)) {
+                    assert_ne!(glyph.id().0, 0, "{locale} {label}");
+                    if let Some(bounds) = glyph.pixel_bounding_box() {
+                        assert!(bounds.max.x <= 430, "{locale} {label} {bounds:?}");
+                    }
                 }
             }
         }

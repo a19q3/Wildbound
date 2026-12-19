@@ -763,19 +763,21 @@ CREATE TABLE IF NOT EXISTS orun_spring_relief (
 );
 
 -- A stopped public wheel permits an emergency purchase from upstream.
--- The three real lots are sealed with the charter receipt until handoff.
+-- One to three logs and a pair are sealed with the charter receipt until handoff.
 -- Only a live journey holds the route. A recall leaves the history intact.
 CREATE TABLE IF NOT EXISTS orun_spring_freight (
     campaign text NOT NULL, operation uuid NOT NULL, cut uuid NOT NULL,
     wheel uuid NOT NULL, intake integer NOT NULL, farms integer NOT NULL,
     source uuid NOT NULL, destination uuid NOT NULL,
-    log_a uuid NOT NULL, log_b uuid NOT NULL, boards uuid NOT NULL,
+    log_a uuid NOT NULL, log_b uuid, log_c uuid, boards uuid NOT NULL,
     journey jsonb NOT NULL,
     booked_ms bigint NOT NULL, step_ms bigint NOT NULL,
     loaded_ms bigint, traded_ms bigint, closed_ms bigint,
     live_wheel uuid GENERATED ALWAYS AS (CASE WHEN closed_ms IS NULL THEN wheel END) STORED,
     PRIMARY KEY(campaign,operation),
-    CHECK(log_a<>log_b AND log_a<>boards AND log_b<>boards),
+    CHECK(log_c IS NULL OR log_b IS NOT NULL),
+    CHECK(log_a<>log_b AND log_a<>log_c AND log_b<>log_c),
+    CHECK(log_a<>boards AND log_b<>boards AND log_c<>boards),
     CHECK(step_ms>=booked_ms AND (loaded_ms IS NULL OR loaded_ms BETWEEN booked_ms AND step_ms)),
     CHECK(traded_ms IS NULL OR (loaded_ms IS NOT NULL AND traded_ms BETWEEN loaded_ms AND step_ms)),
     CHECK(closed_ms IS NULL OR closed_ms=step_ms),
@@ -786,9 +788,30 @@ CREATE TABLE IF NOT EXISTS orun_spring_freight (
     FOREIGN KEY(campaign,destination,farms) REFERENCES orun_mill_site(campaign,site,town),
     FOREIGN KEY(campaign,log_a) REFERENCES orun_mill_lot,
     FOREIGN KEY(campaign,log_b) REFERENCES orun_mill_lot,
+    FOREIGN KEY(campaign,log_c) REFERENCES orun_mill_lot,
     FOREIGN KEY(campaign,boards) REFERENCES orun_mill_lot
 );
 CREATE UNIQUE INDEX IF NOT EXISTS orun_spring_away ON orun_spring_freight(campaign)
     WHERE closed_ms IS NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS orun_spring_purchase ON orun_spring_freight(campaign,cut)
     WHERE traded_ms IS NOT NULL;
+
+-- One completed emergency purchase per interrupted cut, whether a resident
+-- brought the boards or the settlement sent its carrier. Keep the actual
+-- pair so a later contribution can be distinguished from reserved stock.
+CREATE TABLE IF NOT EXISTS orun_spring_sale (
+    campaign text NOT NULL, cut uuid NOT NULL, operation uuid NOT NULL,
+    intake integer NOT NULL, farms integer NOT NULL, wheel uuid NOT NULL,
+    boards uuid NOT NULL, price smallint NOT NULL CHECK (price BETWEEN 1 AND 3),
+    delivered_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    PRIMARY KEY(campaign,cut),
+    UNIQUE(campaign,operation),
+    FOREIGN KEY(campaign,cut) REFERENCES orun_mill_receipt(campaign,operation),
+    FOREIGN KEY(campaign,operation) REFERENCES orun_mill_receipt(campaign,operation) DEFERRABLE INITIALLY DEFERRED,
+    FOREIGN KEY(campaign,boards) REFERENCES orun_mill_lot,
+    FOREIGN KEY(campaign,farms) REFERENCES orun_settlement,
+    FOREIGN KEY(campaign,intake) REFERENCES orun_settlement,
+    FOREIGN KEY(campaign,wheel) REFERENCES orun_mill_site
+);
+CREATE INDEX IF NOT EXISTS orun_spring_deliveries ON orun_spring_sale
+    (campaign,wheel,intake,farms,delivered_at DESC);

@@ -136,21 +136,30 @@ def cargo(u, y, z):
     if band < .065 and -.211 < y < -.152 and abs(z-.225) < .055:
         yield 0, "rope"
 
-    # A farm payment travels as two staggered, uncut trunks. Keep the
-    # circular ends and the ochre ropes legible beside the teal board bundle.
-    for i, (height, shift) in enumerate(((.172, -.036), (.474, .045))):
-        r = (y*y + (z-height)**2)**.5
-        along = abs(u-shift)
-        if r < .154 and along < .61:
-            stripe = (int(22*y - 13*z + 2*u) + 5*i) % 5
-            c = "bark" if stripe < 3 else "oak"
-            if along > .56 and r < .132:
-                c = "end" if .04 < r < .09 else "grain"
-            yield 5, c
-    if .236 < x < .309 and depth < .18 and .015 < z < .645:
-        yield 5, "rope" if depth > .14 or z > .58 else "twine"
-    if -.163 < u < .14 and -.215 < y < -.153 and .28 < z < .405:
-        yield 5, "enamel" if abs(u) < .051 else "tie"
+    # Each bundle has its own saddle and straps. Players can count the
+    # exposed ends of the actual payment even when the animal is returning.
+    bundles = (
+        ((0., .172, 0.),),
+        ((0., .172, -.036), (0., .474, .045)),
+        ((-.15, .172, -.052), (.15, .172, .028), (0., .434, .063)),
+    )
+    for model, stack in enumerate(bundles, 5):
+        for i, (side, height, shift) in enumerate(stack):
+            r = ((y-side)**2 + (z-height)**2)**.5
+            along = abs(u-shift)
+            if .236 < x < .309 and .145 <= r < .185:
+                yield model, "rope" if r > .16 else "twine"
+            elif r < .154 and along < .61:
+                stripe = (int(22*y - 13*z + 2*u) + 2*i) % 5
+                c = "bark" if stripe < 3 else "oak"
+                if along > .56 and r < .132:
+                    c = "end" if .037 < r < .111 else "grain"
+                yield model, c
+        if .24 < x < .31 and depth < .18 and .025 < z < .12:
+            yield model, "twine"
+        buckle = -.30 if model == 7 else -.15
+        if -.16 < u < .14 and buckle-.06 < y < buckle and .112 < z < .224:
+            yield model, "enamel" if abs(u) < .051 else "tie"
 
     # Two shallow reed scuttles filled with split charcoal.
     d = abs(x-.22)
@@ -190,7 +199,7 @@ if __name__ == "__main__":
     directory = Path(__file__).resolve().parents[2] / "assets/voxygen/voxel/orun"
     for name, body, colors, count in [
         ("wedgeknuckle", paint, COLORS, 10),
-        ("wedge_loads", cargo, LOADS, 6),
+        ("wedge_loads", cargo, LOADS, 8),
     ]:
         path = directory / f"{name}.vox"
         content = encode(48, body, colors, count)

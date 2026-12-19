@@ -137,38 +137,19 @@ mod tests {
 
     #[test]
     fn both_carriers_keep_three_ordered_ranges_in_a_single_atlas() {
-        for (model, load, grid) in [
-            (
-                species::registry()
-                    .unwrap()
-                    .get(species::DEWGULLET)
-                    .unwrap()
-                    .model
-                    .as_str(),
-                None,
-                species::registry()
-                    .unwrap()
-                    .get(species::DEWGULLET)
-                    .unwrap()
-                    .grid,
-            ),
-            (
-                "voxygen.voxel.orun.wedgeknuckle",
-                Some("voxygen.voxel.orun.wedge_loads"),
-                48,
-            ),
+        let registry = species::registry().unwrap();
+        let dew = registry.get(species::DEWGULLET).unwrap();
+        let handle = DotVox::load_expect(dew.model.as_str());
+        let vox = handle.read();
+        let parts = (0..vox.0.models.len())
+            .map(|i| Segment::from_vox_model_index(&vox.0, i, None))
+            .collect::<Vec<_>>();
+        for (model, parts, grid) in [
+            (dew.model.as_str(), parts, dew.grid),
+            ("wedgeknuckle", Builder::parts(false), 48),
+            ("caravan", Builder::parts(true), 48),
         ] {
-            let parts = [Some(model), load]
-                .into_iter()
-                .flatten()
-                .flat_map(|name| {
-                    let handle = DotVox::load_expect(name);
-                    let vox = handle.read();
-                    (0..vox.0.models.len())
-                        .map(|i| Segment::from_vox_model_index(&vox.0, i, None))
-                        .collect::<Vec<_>>()
-                })
-                .collect::<Vec<_>>();
+            assert!(parts.len() <= 16);
             let mut greedy = FigureModel::make_greedy();
             let mut mesh = Mesh::<TerrainVertex>::new();
             let half = grid as f32 * -0.5;

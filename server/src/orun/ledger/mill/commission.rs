@@ -1,7 +1,7 @@
 //! A shortage at a settlement saw is a spot order. Keep the reserve and
 //! payment in the public bin until the same transaction receives the goods.
 use super::{Change, Quote, Result, Site, Status, Uuid};
-use common_net::msg::orun::mill::{Commission, Need};
+use common_net::msg::orun::mill::{Commission, Need, Reward};
 use postgres::Transaction;
 
 pub(super) fn demand(logs: i64, pairs: i64) -> Option<Need> {
@@ -18,10 +18,18 @@ impl Site {
         pairs: i64,
         revision: i64,
         crossing: Option<i64>,
+        urgent: Option<Need>,
     ) -> Option<Commission> {
-        let need = match (logs, pairs, crossing) {
-            (2, 0, Some(crossing)) => Need::ArchBoards { crossing },
-            _ => demand(logs, pairs)?,
+        let need = if let Some(need) = urgent {
+            if pairs != 0 || logs < i64::from(need.price().logs()) {
+                return None;
+            }
+            need
+        } else {
+            match (logs, pairs, crossing) {
+                (2, 0, Some(crossing)) => Need::ArchBoards { crossing },
+                _ => demand(logs, pairs)?,
+            }
         };
         Some(Commission { need, revision })
     }
@@ -34,6 +42,7 @@ impl Site {
         id: &str,
         lock: bool,
         crossing: Option<i64>,
+        urgent: Option<Need>,
     ) -> Result<Option<Commission>> {
         let public = Uuid::nil().to_string();
         let params: &[&(dyn postgres::types::ToSql + Sync)] = &[&id, &self.town, &public];
@@ -57,6 +66,7 @@ impl Site {
             stock.get(1),
             bin.get(0),
             crossing,
+            urgent,
         ))
     }
 
@@ -66,6 +76,7 @@ impl Site {
         id: &str,
         q: Quote,
         accepted: Commission,
+        op: &str,
         cost: &mut Change,
     ) -> Result<Status> {
         if self.keeper == Uuid::nil().to_string() || q.commission != Some(accepted) {
@@ -94,20 +105,39 @@ impl Site {
             Ok(row.get::<_, &str>(0).parse()?)
         };
         cost.lot = Some(transfer(&self.keeper, &public, boards)?.to_string());
-        let paid = transfer(&public, &self.keeper, !boards)?;
-        let extra = if boards {
-            Some(transfer(&public, &self.keeper, false)?)
+        let reward = if boards {
+            let logs = accepted.need.price().logs();
+            let mut pay = || transfer(&public, &self.keeper, false);
+            let first = pay()?;
+            let second = (logs >= 2).then(&mut pay).transpose()?;
+            let third = (logs == 3).then(pay).transpose()?;
+            (cost.log, cost.board) = (i16::from(logs), -2);
+            Reward::Logs {
+                first,
+                second,
+                third,
+            }
         } else {
-            None
+            (cost.log, cost.board) = (-1, 2);
+            Reward::Boards(transfer(&public, &self.keeper, true)?)
         };
-        (cost.log, cost.board) = if boards { (2, -2) } else { (-1, 2) };
         // The standard site and selected-bin updates follow in Site::execute.
         tx.query_one(
             "UPDATE orun_mill_bin SET revision=revision+1 WHERE campaign=$1 AND town=$2
             AND keeper=$3::text::uuid AND revision=$4 RETURNING revision",
             &[&id, &self.town, &public, &accepted.revision],
         )?;
-        Ok(Status::Supplied { paid, extra })
+        if let Need::RiverBoards { cut, price } = accepted.need {
+            super::market::deliver(
+                tx,
+                id,
+                &cut.to_string(),
+                op,
+                cost.lot.as_deref().ok_or("missing delivered pair")?,
+                price,
+            )?;
+        }
+        Ok(Status::Supplied(reward))
     }
 }
 

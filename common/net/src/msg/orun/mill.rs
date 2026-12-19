@@ -1,6 +1,6 @@
 //! A mill quotes its own station, policy and bin. The server resolves
 //! the selected locker against the authenticated keeper.
-use common::uuid::Uuid;
+use common::{orun::crew::caravan::Price, uuid::Uuid};
 use serde::{Deserialize, Serialize};
 use vek::Vec3;
 
@@ -28,9 +28,10 @@ pub enum Action {
 }
 
 /// The accepting farm and its bin are pinned by the normal saw stamp.
-/// One pair at the intake costs two real logs on the outward leg.
+/// The price cannot change between acceptance and either handoff.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct Offer {
+    pub price: Price,
     pub cut: Uuid,
     pub source: Uuid,
     pub source_revision: i64,
@@ -47,8 +48,8 @@ pub struct ArchOffer {
     pub crossing: i64,
 }
 
-/// A log and a finished pair are indivisible lots. These two prices
-/// are part of the wire protocol, never supplied by a resident.
+/// A log and a finished pair are indivisible lots. A river purchase
+/// quotes the same payment to local suppliers and the pack dispatcher.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub enum Need {
     /// One log for two boards.
@@ -56,11 +57,25 @@ pub enum Need {
     /// Two boards for two logs.
     Boards,
     /// A real missing step permits spending the last two logs.
-    ArchBoards { crossing: i64 },
+    ArchBoards {
+        crossing: i64,
+    },
+    RiverBoards {
+        cut: Uuid,
+        price: Price,
+    },
 }
 
 impl Need {
     pub fn boards(self) -> bool { !matches!(self, Self::Log) }
+
+    pub fn price(self) -> Price {
+        match self {
+            Self::Log => Price::One,
+            Self::Boards | Self::ArchBoards { .. } => Price::Two,
+            Self::RiverBoards { price, .. } => price,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -85,6 +100,17 @@ impl Action {
     }
 
     pub fn caravan(self) -> bool { matches!(self, Self::Charter(_) | Self::TurnBack(_)) }
+
+    pub fn river_purchase(self) -> bool {
+        self.caravan()
+            || matches!(
+                self,
+                Self::Fulfil(Commission {
+                    need: Need::RiverBoards { .. },
+                    ..
+                })
+            )
+    }
 
     pub fn arch(self) -> bool { matches!(self, Self::Repair(_) | Self::RecallArch(_)) }
 
@@ -163,7 +189,20 @@ pub struct Quote {
 pub const WHEEL_UNITS: u8 = 12;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct Market {
+    /// Free public stock. Reserved and travelling units are excluded.
+    pub intake_pairs: i64,
+    pub farm_logs: i64,
+    pub farm_pairs: i64,
+    pub recent_use: bool,
+    pub last: Option<Price>,
+    /// Only an unfinished, stopped public batch can advertise an import.
+    pub bid: Option<Price>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct Reach {
+    pub market: Market,
     pub intake: i32,
     pub mill: i32,
     pub farms: i32,
@@ -174,6 +213,27 @@ pub struct Reach {
     pub bounty: bool,
     pub offer: Option<Offer>,
     pub caravan: Option<common::orun::crew::caravan::Run>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub enum Reward {
+    Boards(Uuid),
+    Logs {
+        first: Uuid,
+        second: Option<Uuid>,
+        third: Option<Uuid>,
+    },
+}
+
+impl Reward {
+    pub fn logs(self) -> u8 {
+        match self {
+            Self::Boards(_) => 0,
+            Self::Logs { second, third, .. } => {
+                1 + u8::from(second.is_some()) + u8::from(third.is_some())
+            },
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -205,7 +265,7 @@ pub enum Result {
     ShareClosed,
     SurveyChanged,
     Land(super::parcel::Status),
-    Supplied { paid: Uuid, extra: Option<Uuid> },
+    Supplied(Reward),
     Dispatched,
     Recalled,
     Flowing,
