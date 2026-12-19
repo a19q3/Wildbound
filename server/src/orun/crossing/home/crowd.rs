@@ -4,6 +4,61 @@
 use super::*;
 use crate::orun::worker::Job;
 
+#[test]
+#[ignore = "needs a disposable ORUN_TEST_DATABASE"]
+fn only_the_live_listener_can_confirm_residents_it_has_seen() -> Result<()> {
+    let mut f = Home::new()?;
+    let id = f.profile.campaign.clone();
+    f.db.execute(
+        "INSERT INTO wb_world(campaign,issuer,title,endpoint)
+         VALUES($1,'https://studio.example.test',$1,'studio.invalid:24114')\
+         ",
+        &[&id],
+    )?;
+    let enroll = |db: &mut Pg, player: Uuid| -> Result<()> {
+        db.execute(
+            "WITH next AS (UPDATE wb_home SET resident_seq=resident_seq+1
+             WHERE campaign=$1 RETURNING resident_seq)
+             INSERT INTO wb_world_resident(campaign,player,enrollment)
+             SELECT $1,$2::text::uuid,resident_seq FROM next",
+            &[&id, &player.to_string()],
+        )?;
+        Ok(())
+    };
+    let ready = |db: &mut Pg| -> Result<i64> {
+        Ok(db
+            .query_one("SELECT resident_ready FROM wb_home WHERE campaign=$1", &[
+                &id,
+            ])?
+            .get(0))
+    };
+    enroll(&mut f.db, f.resident)?;
+    let first = f.reserve()?;
+    let (mut old, _) = Ledger::hosted(&f.dsn, &f.profile, f.admin, first)?;
+    assert_eq!(old.heartbeat(false, 1)?, (1, Phase::Active));
+    enroll(&mut f.db, f.guest)?;
+    old.publish_residents(2)?;
+    assert_eq!(ready(&mut f.db)?, 0);
+    old.publish_residents(1)?;
+    assert_eq!(ready(&mut f.db)?, 1);
+    assert!(!old.refresh_members()?);
+    assert!(old.home.as_ref().unwrap().residents.contains(&f.guest));
+    f.db.execute(
+        "UPDATE wb_home SET lease_until=now()-interval '1 second' WHERE campaign=$1",
+        &[&id],
+    )?;
+    let replacement = f.reserve()?;
+    let (mut live, _) = Ledger::hosted(&f.dsn, &f.profile, f.admin, replacement)?;
+    assert_eq!(live.heartbeat(false, 2)?, (2, Phase::Active));
+    old.publish_residents(2)?;
+    assert_eq!(ready(&mut f.db)?, 1);
+    live.publish_residents(2)?;
+    live.publish_residents(1)?;
+    assert_eq!(ready(&mut f.db)?, 2);
+    live.close(3)?;
+    Ok(())
+}
+
 fn flush(room: &mut Room, state: &State) {
     let (tx, rx) = std::sync::mpsc::sync_channel(1);
     wait_for("ledger queue", || {
@@ -118,23 +173,36 @@ fn simultaneous_workshop_edits_converge_at_32_64_and_128_connections() -> Result
     let ids: Vec<Uuid> =
         f.db.query(
             "WITH entrants AS (INSERT INTO wb_player(network,account_lock)
-         SELECT 'testnet',uuid_send(gen_random_uuid()) FROM generate_series(1,126) RETURNING id)
-         INSERT INTO wb_world_resident(campaign,player) SELECT $1,id FROM entrants RETURNING \
-             player::text",
+               SELECT 'testnet',uuid_send(gen_random_uuid()) FROM generate_series(1,126) RETURNING \
+             id),
+             advance AS (UPDATE wb_home SET resident_seq=resident_seq+126 WHERE campaign=$1
+               RETURNING resident_seq)
+             INSERT INTO wb_world_resident(campaign,player,enrollment)
+             SELECT $1,id,resident_seq-126+row_number() OVER () FROM entrants,advance
+             RETURNING player::text",
             &[&f.profile.campaign],
         )?
         .iter()
         .map(|r| r.get::<_, &str>(0).parse().unwrap())
         .collect();
-    f.db.execute("UPDATE wb_home SET roster=roster+1 WHERE campaign=$1", &[
-        &f.profile.campaign,
-    ])?;
+    assert!(!room.admitted(ids[0]));
+    // The application can still spend under its current lease while 126
+    // new residents wait for the listener to publish their registrations.
+    let lease = room.0.as_ref().unwrap().home.as_ref().unwrap();
+    crate::orun::home::write(&mut f.db, &f.profile.campaign, Some(lease))?.commit()?;
     room.0.as_mut().unwrap().pulse = Instant::now() - Duration::from_secs(2);
     wait_for("resident roster", || {
         room.drain(&state, 40);
         let lease = room.0.as_ref()?.home.as_ref()?;
         (lease.residents.len() == 128).then_some(())
     });
+    assert!(ids.iter().all(|&actor| room.admitted(actor)));
+    flush(&mut room, &state);
+    let observed =
+        f.db.query_one("SELECT resident_ready FROM wb_home WHERE campaign=$1", &[
+            &f.profile.campaign,
+        ])?;
+    assert_eq!(observed.get::<_, i64>(0), 126);
     let mut limits = crate::settings::Settings::default();
     assert_eq!(room.player_limit(&limits), 32);
     let mut peers = vec![a, b];

@@ -8,11 +8,12 @@ export async function lock(db,campaign) {
   check(home)
   return home
 }
-export async function role(db,home,player) {
+export async function role(db,home,player,joining=false) {
   if((await db.query('SELECT FROM wb_world WHERE campaign=$1',[home.campaign])).rowCount){
     check(player!==home.administrator)
-    check((await db.query('SELECT FROM wb_world_resident WHERE campaign=$1 AND player=$2',
-      [home.campaign,player])).rowCount===1)
+    const {rows:[resident]}=await db.query('SELECT enrollment FROM wb_world_resident WHERE campaign=$1 AND player=$2',
+      [home.campaign,player])
+    check(resident && (!joining || BigInt(resident.enrollment)<=BigInt(home.resident_ready)))
     return 'resident'
   }
   if(home.administrator===player)return 'administrator'
@@ -80,7 +81,7 @@ export async function admission(db,actor,server,campaign) {
   if(!campaign.startsWith('wb-home-'))return null
   const home=await lock(db,campaign)
   check(!home.settling && home.live && home.instance===server && ['ready','active','grace'].includes(home.phase))
-  const access=await role(db,home,actor)
+  const access=await role(db,home,actor,true)
   check(access!=='visitor'||home.phase==='active')
   return home.generation
 }
@@ -109,8 +110,20 @@ export async function enter(db,issuer,network,actor,{campaign}) {
     JOIN wb_player p ON p.id=$3 WHERE w.campaign=$1 AND w.issuer=$2 AND w.listed
     AND p.network=$4 FOR SHARE OF w`,[campaign,issuer,home.administrator,network])
   check(world && actor!==home.administrator)
-  const result=await db.query(`INSERT INTO wb_world_resident(campaign,player)
-    VALUES($1,$2) ON CONFLICT DO NOTHING`,[campaign,actor])
-  if(result.rowCount)await db.query('UPDATE wb_home SET roster=roster+1 WHERE campaign=$1',[campaign])
-  return {...await activate(db,home),endpoint:world.endpoint}
+  // The home lock orders first visits. An arrival must not interrupt
+  // work by a resident whose membership has already been published.
+  let {rows:[resident]}=await db.query(
+    'SELECT enrollment FROM wb_world_resident WHERE campaign=$1 AND player=$2',[campaign,actor])
+  if(!resident){
+    const {rows}=await db.query(`WITH next AS (
+      UPDATE wb_home SET resident_seq=resident_seq+1 WHERE campaign=$1 RETURNING resident_seq)
+      INSERT INTO wb_world_resident(campaign,player,enrollment)
+      SELECT $1,$2,resident_seq FROM next RETURNING enrollment`,[campaign,actor])
+    resident=rows[0]
+  }
+  const job=await activate(db,home)
+  if(['ready','active','grace'].includes(job.phase) && BigInt(resident.enrollment)>BigInt(home.resident_ready)){
+    job.phase='starting'
+  }
+  return {...job,endpoint:world.endpoint}
 }

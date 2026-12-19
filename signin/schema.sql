@@ -94,6 +94,13 @@ CREATE TABLE IF NOT EXISTS wb_world_resident (
     arrived_at timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY(campaign,player)
 );
+-- A first visit appends a resident. Only a permission change invalidates
+-- the writer's roster. The listener acknowledges the prefix it can admit.
+-- Existing residents were already present when the lease was opened.
+ALTER TABLE wb_home ADD COLUMN IF NOT EXISTS resident_seq bigint NOT NULL DEFAULT 0;
+ALTER TABLE wb_home ADD COLUMN IF NOT EXISTS resident_ready bigint NOT NULL DEFAULT 0;
+ALTER TABLE wb_world_resident ADD COLUMN IF NOT EXISTS enrollment bigint NOT NULL DEFAULT 0;
+
 -- Optional public earthworks. Ordinary enrollment grants no edit rights
 -- outside the operator's advertised work volume.
 CREATE TABLE IF NOT EXISTS wb_workshop (

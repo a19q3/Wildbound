@@ -8,7 +8,7 @@ Develop and push on `main`. Spend at least 60% of development effort on gameplay
 
 | Area | Working path | Boundary |
 | --- | --- | --- |
-| Admission | JoyID, permanent player IDs and an [operator directory](../signin/README.md#official-worlds) with automatic residency and scoped instance tickets | Publication needs a provisioned worker. Private launches remain in the development harness. Login and payment are separate. |
+| Admission | JoyID, permanent player IDs and an [operator directory](../signin/README.md#official-worlds) with automatic residency, listener confirmation and scoped instance tickets | Publication needs a provisioned worker. Private launches remain in the development harness. Login and payment are separate. |
 | Terrain | Seven authored sites and a seeded 2,048 m square district in WorldSim | Offspring relief, runoff, reservoir and migration studies run offline. |
 | World storage | Operator-managed worlds, an optional [public workshop](Orun.md#public-workshop), a pinned worker and continuous simulation at zero population, PostgreSQL lease fencing, edit receipts, reconnect, limited construction delegation | Residents can commission production, collect shared output and dispatch construction within the survey. One campaign still shares a stockroom, a drawing and a crew. Automated peers enter after admission. |
 | Companion | On-foot delivery, failed climb, repair, bonding, irrigation, sleep and surplus storage | One Wedgeknuckle carries prepaid soil to a chosen footing. Its construction claim stays with the worksite. |

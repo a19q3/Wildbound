@@ -135,10 +135,18 @@ test('PostgreSQL sign-in, identity races, PKCE and ticket lifecycle',async t=>{
     const {rows:[{campaign}]}=await pool.query('INSERT INTO wb_home(administrator) VALUES($1) RETURNING campaign',[operator.id])
     assert.equal(await claimForeground(pool,campaign),undefined)
     await pool.query("INSERT INTO wb_world VALUES ($1,$2,$3,'world.example.test:14004',true)",[campaign,issuer,'Survey '+randomUUID()])
-    t.after(()=>pool.query('DELETE FROM wb_world WHERE campaign=$1',[campaign]))
+    t.after(async()=>{
+      await pool.query('DELETE FROM wb_world_resident WHERE campaign=$1',[campaign])
+      await pool.query('DELETE FROM wb_world WHERE campaign=$1',[campaign])
+    })
     if(process.env.WILDBOUND_TEST_NATIVE==='1'){
       const {nativeWorld}=await import('./native-home.js')
-      await nativeWorld(pool,campaign)
+      const others=await Promise.all(Array.from({length:126},async()=>{
+        const address=makeAccount(),key=device()
+        membership.set(address,new Set([key.pubkey]))
+        return login(await begin(address,key))
+      }))
+      await nativeWorld(pool,campaign,api,[one,three,...others])
       await pool.query("UPDATE wb_home SET lease_until=now()-interval '1 second' WHERE campaign=$1 AND phase<>'idle'",[campaign])
     }
     const race=async()=> {
@@ -178,10 +186,16 @@ test('PostgreSQL sign-in, identity races, PKCE and ticket lifecycle',async t=>{
     assert.equal(first.phase,'pending')
     assert.equal(first.endpoint,'world.example.test:14004')
     assert.equal((await pool.query('SELECT FROM wb_world_resident WHERE campaign=$1',[campaign])).rowCount,2)
-    assert.equal((await pool.query('SELECT roster FROM wb_home WHERE campaign=$1',[campaign])).rows[0].roster,'2')
+    const enrollment=async()=>(await pool.query(
+      'SELECT roster,resident_seq,resident_ready FROM wb_home WHERE campaign=$1',[campaign])).rows[0]
+    assert.deepEqual(await enrollment(),{roster:'0',resident_seq:'2',resident_ready:'0'})
     await assert.rejects(api.ticket(first,one.session))
     await pool.query("UPDATE wb_home SET phase='ready' WHERE campaign=$1",[campaign])
     await assert.rejects(admission(pool,operator.id,first.server,campaign))
+    assert.deepEqual(await enter(one),{...first,phase:'starting'})
+    await assert.rejects(api.ticket(first,one.session))
+    await pool.query('UPDATE wb_home SET resident_ready=resident_seq WHERE campaign=$1',[campaign])
+    assert.deepEqual(await enter(one),{...first,phase:'ready'})
     // Enroll more distinct residents than a private home has seats.
     const arrivals=await Promise.all(Array.from({length:3},async()=>{
       const address=makeAccount(),key=device()
@@ -190,7 +204,9 @@ test('PostgreSQL sign-in, identity races, PKCE and ticket lifecycle',async t=>{
       await assert.rejects(api.ticket(first,player.session))
       return enter(player)
     }))
-    for(const arrival of arrivals)assert.deepEqual(arrival,{...first,phase:'ready'})
+    for(const arrival of arrivals)assert.deepEqual(arrival,{...first,phase:'starting'})
+    assert.deepEqual(await enrollment(),{roster:'0',resident_seq:'5',resident_ready:'2'})
+    assert.deepEqual(await enter(one),{...first,phase:'ready'})
     assert.equal((await pool.query('SELECT FROM wb_world_resident WHERE campaign=$1',[campaign])).rowCount,5)
     assert.equal((await pool.query('SELECT FROM wb_member WHERE campaign=$1',[campaign])).rowCount,0)
     const {ticket}=await api.ticket(first,one.session)

@@ -510,6 +510,16 @@ Each wave sends every request before handling the first one. Groups of 32, 64 an
 
 This fixture opens native game streams and runs the room, terrain publication and PostgreSQL writer after admission. It supplies resident identities and drives the server loop in the test. It excludes JoyID, character loading, full world simulation, rendering and WAN delay. These timings measure one contested edit, not a sustainable population.
 
+A local run on 2026-12-19 used a Ryzen 9 7950X3D, PostgreSQL 18.7 and Node 26.15.0. The [service test](#hosted-home-recovery) enrolled new accounts in batches against one listener. Its timer starts after generating login proofs and ends after ticket consumption. The independent game test sends one edit from every connected peer at each size.
+
+| Residents | New tickets | Enrollment through consumption (ms) | TCP peers | Edits applied | Stale | Busy retries | Convergence (ms) |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 32 | 32 | 1,110 | 32 | 1 | 31 | 0 | 133 |
+| 64 | 32 | 981 | 64 | 1 | 63 | 0 | 549 |
+| 128 | 64 | 1,051 | 128 | 1 | 127 | 31 | 2,349 |
+
+These are individual runs on a shared development machine. The issuer poll interval, serialized test driver and database queue all contribute to elapsed time. The two columns of timings cannot be added to estimate a player's latency.
+
 ## Hosted home recovery
 
 The hosted room reserves `wb-home-` for issuer-managed campaigns. In the private harness the administrator can invite a resident or visitor through the [home commands](../README.md#wake-a-hosted-home). Residence carries wake and stay rights. The existing area and material grants still govern construction. The administrator leaving ends temporary construction grants even if a resident stays. A visitor alone cannot keep the room active. A member returning during grace keeps the current generation.
@@ -527,7 +537,7 @@ The first command exercises real PostgreSQL writers and post-admission loopback 
 
 The hosted family tests take a guest from an orchard repair through bonding, a 90-second incubation, relocation and a night delivery away from the parents. A separate run recalls the working day animal after the guest loses their seat. Two units travel back to the renewable source. The hand jug, crops and installed cistern stay with the room. A saved image from before departure fails the home checkpoint check.
 
-The second command uses generated account proofs and a test credential registry. It races two residents, changes membership between issuance and consumption, starts the actual server through the dispatcher and checks admission against its reserved instance. It starts an empty listed world and checks two successive ticks without registering a resident. For a private home it advances the empty listener deadline in the test database and waits for process exit. It also starts short-lived native workers to check a transfer across sleeping homes, an occupied slot, cancellation after delivery, recall and preservation of the original production cutoff. The service fixture seeds a deposited animal. The Rust tests start with native captures. This run calls the service directly. It does not contact a public sign-in endpoint or connect a graphical client.
+The second command uses generated account proofs and a test credential registry. It races two residents, changes membership between issuance and consumption, starts the actual server through the dispatcher and checks admission against its reserved instance. It starts an empty listed world and checks two successive ticks without registering a resident. It then enrolls 128 generated accounts in three waves, waits for the same native listener to confirm each wave and issues and consumes a ticket per account. This service test and the [TCP edit test](#concurrent-workshop-edits) run separately. For a private home it advances the empty listener deadline in the test database and waits for process exit. It also starts short-lived native workers to check a transfer across sleeping homes, an occupied slot, cancellation after delivery, recall and preservation of the original production cutoff. The service fixture seeds a deposited animal. The Rust tests start with native captures. This run calls the service directly. It does not contact a public sign-in endpoint or connect a graphical client.
 
 ## Two players at the orchard
 

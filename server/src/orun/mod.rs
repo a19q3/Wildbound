@@ -1109,8 +1109,11 @@ impl Room {
                 }) => {
                     r.project_chart(chart, state);
                     if let Some(h)=home {
-                        if r.home.as_ref().is_none_or(|old|old.roster!=h.roster) {
-                            r.guests=roster::Guests::new(h.members.clone());
+                        let changed = r.home.as_ref().is_none_or(|old| old.roster != h.roster);
+                        if changed || r.home.as_ref().is_none_or(|old| old.resident_seq != h.resident_seq) {
+                            r.guests = roster::Guests::new(h.members.clone());
+                        }
+                        if changed {
                             r.builder=None;
                             for (entity,_,p) in (&ecs.entities(), &clients, &players).join() {
                                 if p.uuid()!=r.host && !h.members.contains(&p.uuid()) {
@@ -1119,7 +1122,13 @@ impl Room {
                             }
                         }
                         r.home_deadline=Some(sent+LEASE);
+                        let ready = h.always_on && h.resident_seq > h.resident_ready;
+                        let seen = h.resident_seq;
                         r.home=Some(h);
+                        if ready && phase == Phase::Active {
+                            // A full queue retries on the next heartbeat.
+                            let _ = r.jobs.try_send(Job::ResidentsReady(seen));
+                        }
                     }
                     r.project_pump(pump, state);
                     if epoch != r.state.epoch

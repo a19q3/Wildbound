@@ -13,6 +13,8 @@ pub(super) struct Lease {
     pub instance: Uuid,
     pub generation: i64,
     pub roster: i64,
+    pub resident_seq: i64,
+    pub resident_ready: i64,
     pub members: HashSet<Uuid>,
     pub residents: HashSet<Uuid>,
     /// Public simulation has an operator lease even with no observers.
@@ -36,7 +38,7 @@ pub(super) fn administrator(dsn: &str, id: &str, instance: Uuid) -> Result<Uuid>
 
 fn read(tx: &mut Transaction<'_>, id: &str, instance: Uuid) -> Result<Lease> {
     let row = tx.query_one(
-        "SELECT generation,roster,phase,
+        "SELECT generation,roster,resident_seq,resident_ready,
                 NOT settling AND EXISTS (SELECT 1 FROM wb_world WHERE campaign=$1 AND listed)
          FROM wb_home WHERE campaign=$1
          AND instance=$2::text::uuid AND lease_until>clock_timestamp()
@@ -50,7 +52,9 @@ fn read(tx: &mut Transaction<'_>, id: &str, instance: Uuid) -> Result<Lease> {
     )?.map(|r| Workshop { east: r.get(0), south: r.get(1), level: r.get(2), timber: r.get(3) });
     let mut home = Lease {
         workshop,
-        always_on: row.get(3),
+        resident_seq: row.get(2),
+        resident_ready: row.get(3),
+        always_on: row.get(4),
         instance,
         generation: row.get(0),
         roster: row.get(1),
@@ -112,6 +116,22 @@ pub(super) fn write<'a>(
 }
 
 impl super::ledger::Ledger {
+    // Only the listener can acknowledge a roster it actually installed.
+    // A stale completion can neither publish later arrivals nor cross a lease.
+    pub(super) fn publish_residents(&mut self, seen: i64) -> Result<()> {
+        let Some(h) = self.home.as_ref() else { return Ok(()) };
+        if h.always_on && seen > h.resident_ready && seen <= h.resident_seq {
+            self.db.execute(
+                "UPDATE wb_home SET resident_ready=$4
+                 WHERE campaign=$1 AND instance=$2::text::uuid AND generation=$3
+                   AND phase='active' AND lease_until>clock_timestamp()
+                   AND resident_ready<$4 AND resident_seq>=$4",
+                &[&self.id, &h.instance.to_string(), &h.generation, &seen],
+            )?;
+        }
+        Ok(())
+    }
+
     pub(super) fn refresh_members(&mut self) -> Result<bool> {
         let Some(last) = &self.home else {
             return Ok(false);

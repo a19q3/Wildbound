@@ -31,6 +31,7 @@ type Change = (common::orun::work::Edit, Clocks);
 
 pub(super) enum Job {
     Range(i64, super::range::Batch),
+    ResidentsReady(i64),
     Heartbeat {
         feet: common::orun::step::Feet,
         weather: Option<common::weather::WeatherGrid>,
@@ -256,6 +257,12 @@ impl Worker {
                     self.store.as_mut().unwrap().range(epoch, batch)?
                 } else { vec![] };
                 Ok(Some(Completion::Range(epoch, port, updates)))
+            },
+            Job::ResidentsReady(seen) => {
+                if let Some(store) = self.store.as_mut() {
+                    store.publish_residents(seen)?;
+                }
+                Ok(None)
             },
             Job::Ground(epoch, revision, grid) => {
                 if self.active_epoch == Some(epoch) && self.committed.revision == revision {

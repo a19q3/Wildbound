@@ -24,8 +24,8 @@ async function nativeSlot() {
   return {run,root}
 }
 
-// Exercise the real listener without any wake or resident registration.
-export async function nativeWorld(pool,campaign) {
+// Boot empty, then enroll a crowd against the same running listener.
+export async function nativeWorld(pool,campaign,api,players) {
   const {run,root}=await nativeSlot()
   const proc=run(campaign)
   const exited=new Promise(resolve=>proc.once('exit',resolve))
@@ -43,6 +43,7 @@ export async function nativeWorld(pool,campaign) {
         assert.equal(current.instance,first.instance)
         if(BigInt(current.last_tick)>BigInt(first.last_tick)){
           console.log('Listed native world advanced before its first resident')
+          await admitWaves(pool,api,campaign,first,players)
           return
         }
       }
@@ -53,6 +54,42 @@ export async function nativeWorld(pool,campaign) {
     if(proc.exitCode===null)proc.kill('SIGTERM')
     await exited
     await rm(root,{recursive:true,force:true})
+  }
+}
+
+async function admitWaves(pool,api,campaign,first,players){
+  assert.equal(new Set(players.map(p=>p.player)).size,128)
+  const enter=p=>api.enter({campaign},p.session)
+  let count=0
+  for(const size of [32,64,128]){
+    const wave=players.slice(count,size)
+    const start=Date.now()
+    const initial=await Promise.all(wave.map(enter))
+    for(const job of initial){
+      assert.equal(job.server,first.instance)
+      assert.equal(job.phase,'starting')
+    }
+    if(count)assert.equal((await enter(players[0])).phase,'active')
+    // Poll the service once per wave until the native listener has
+    // installed the last registration, then exercise every ticket.
+    for(let n=0;n<80;n++){
+      const {rows:[h]}=await pool.query(
+        'SELECT resident_seq,resident_ready FROM wb_home WHERE campaign=$1',[campaign])
+      assert.equal(Number(h.resident_seq),size)
+      if(h.resident_ready===h.resident_seq)break
+      await wait(100)
+    }
+    await Promise.all(wave.map(async player=>{
+      const job=await enter(player)
+      assert.equal(job.phase,'active')
+      assert.equal(job.server,first.instance)
+      const {ticket}=await api.ticket(job,player.session)
+      const who=await api.admit(job,ticket)
+      assert.equal(who.player,player.player)
+      assert.equal(who.generation,first.generation)
+    }))
+    count=size
+    console.log('Listed residents',count,'new tickets',wave.length,'elapsed_ms',Date.now()-start)
   }
 }
 
