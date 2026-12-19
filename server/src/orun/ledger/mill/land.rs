@@ -1,5 +1,6 @@
 //! Spatial ownership and workshop stock on listed worlds. Only physical
 //! edits still advance the old overlay cursor for terrain subscribers.
+mod shop;
 use super::{
     super::super::works::StationSurvey, Change, Reply, Result, Stamp, Status as Code, Visit,
     record_edit, snapshot, works,
@@ -14,6 +15,7 @@ use common::{
 };
 use common_net::msg::orun::parcel::{self, Action, Area, Status as S, View};
 use postgres::Transaction;
+pub(in crate::orun) use shop::pulse;
 use vek::Vec3;
 
 pub(in crate::orun) fn intersects(
@@ -53,7 +55,12 @@ fn capacity(tx: &mut Transaction<'_>, id: &str, a: Area) -> Result<i32> {
     Ok(parcel::CAPACITY - used as i32)
 }
 
-fn read(tx: &mut Transaction<'_>, id: &str, v: Visit, lock: bool) -> Result<View> {
+fn read(
+    tx: &mut Transaction<'_>,
+    id: &str,
+    v: Visit,
+    lock: bool,
+) -> Result<(View, shop::Shop, i64)> {
     let p = v.request.pos;
     let yard = tx
         .query_opt(
@@ -72,6 +79,8 @@ fn read(tx: &mut Transaction<'_>, id: &str, v: Visit, lock: bool) -> Result<View
         capacity: 0,
         common: yard,
         status: S::Available,
+        desk: None,
+        cargo: None,
         stamp: Stamp {
             site: Uuid::nil(),
             revision: 0,
@@ -82,8 +91,9 @@ fn read(tx: &mut Transaction<'_>, id: &str, v: Visit, lock: bool) -> Result<View
             sheltered: false,
         },
     };
+    let mut shop = shop::Shop::default();
     let mut sql = "SELECT a.parcel::text,town,keeper::text,revision,a.x,a.y,z,radius,height,\
-                   helpers,stock::text
+                   helpers,stock::text,shop::text
         FROM orun_parcel a JOIN orun_parcel_column c USING(campaign,parcel)
         WHERE campaign=$1 AND c.x=$2 AND c.y=$3"
         .to_owned();
@@ -102,6 +112,7 @@ fn read(tx: &mut Transaction<'_>, id: &str, v: Visit, lock: bool) -> Result<View
         q.stamp.revision = row.get(3);
         q.helpers = row.get(9);
         q.stock = serde_json::from_str(row.get(10))?;
+        shop = serde_json::from_str(row.get(11))?;
         q.status = if !q.area.covers(p) {
             S::Outside
         } else if q.owner {
@@ -113,7 +124,15 @@ fn read(tx: &mut Transaction<'_>, id: &str, v: Visit, lock: bool) -> Result<View
         };
     }
     q.capacity = capacity(tx, id, q.area)?;
-    Ok(q)
+    let now = shop::now(tx)?;
+    if shop.due_at(now) {
+        if !lock {
+            return read(tx, id, v, true);
+        }
+        q.stamp.revision = shop.save(tx, id, q.stamp.site, &mut q.stock, now)?;
+    }
+    shop.describe(tx, id, v, &mut q, now)?;
+    Ok((q, shop, now))
 }
 
 // The home lease excludes concurrent terrain writes. Among surveys only
@@ -220,6 +239,9 @@ fn act(
     cost: &mut Change,
     survey: &StationSurvey,
     delta: &mut Bill,
+    shop: &mut shop::Shop,
+    now: i64,
+    op: &str,
 ) -> Result<S> {
     let p = v.request.pos;
     if task == Action::Look {
@@ -300,6 +322,29 @@ fn act(
             }
             S::Enlarged
         },
+        Action::Shop(cmd) => {
+            if let Some(Code::Land(reason)) = v.denial {
+                return Ok(reason);
+            }
+            let status = shop.command(tx, id, v, q, cmd, op, delta, now)?;
+            if !matches!(
+                status,
+                S::Requested
+                    | S::Stocking
+                    | S::Stopped
+                    | S::Collected
+                    | S::Carrying
+                    | S::Donated
+                    | S::Returned
+                    | S::Granted
+                    | S::Revoked
+                    | S::HeldBack
+                    | S::Released
+            ) {
+                return Ok(status);
+            }
+            status
+        },
         Action::Work(tile) => {
             if !q.owner && (q.helpers == 0 || !parcel::helper(tile)) {
                 return Ok(S::Closed);
@@ -309,6 +354,9 @@ fn act(
             }
             if let Some(Code::Land(reason)) = v.denial {
                 return Ok(reason);
+            }
+            if shop.occupied(p) {
+                return Ok(S::Busy);
             }
             let edit = Edit { pos: p, tile };
             let (outcome, bill) = works::quote_at(tx, id, edit, q.stock, v.clock, false)?;
@@ -348,6 +396,7 @@ fn act(
                 ON CONFLICT(campaign,x,y) DO UPDATE SET revision=excluded.revision",
                 &[&id, &key.x, &key.y, &revision],
             )?;
+            shop.edit(p, tile, survey, now);
             cost.common = Some(revision);
             *delta = bill;
             if !q.owner {
@@ -358,20 +407,22 @@ fn act(
         _ => return Ok(S::Closed),
     };
     charge(&mut q.stock, *delta)?;
-    q.stamp.revision = tx
-        .query_one(
-            "UPDATE orun_parcel SET revision=revision+1,helpers=$3,radius=$4,height=$5,
-        stock=$6::text::jsonb WHERE campaign=$1 AND parcel=$2::text::uuid RETURNING revision",
+    if matches!(task, Action::Helpers | Action::Extend(..))
+        || !q.owner && matches!(task, Action::Work(_))
+    {
+        tx.execute(
+            "UPDATE orun_parcel SET helpers=$3,radius=$4,height=$5
+            WHERE campaign=$1 AND parcel=$2::text::uuid",
             &[
                 &id,
                 &q.stamp.site.to_string(),
                 &q.helpers,
                 &q.area.radius,
                 &q.area.height,
-                &serde_json::to_string(&q.stock)?,
             ],
-        )?
-        .get(0);
+        )?;
+    }
+    q.stamp.revision = shop.save(tx, id, q.stamp.site, &mut q.stock, now)?;
     Ok(result)
 }
 
@@ -394,10 +445,12 @@ pub(super) fn visit(
             &id,
         ])?;
     }
-    let mut q = read(tx, id, v, task != Action::Look)?;
+    let (mut q, mut shop, now) = read(tx, id, v, task != Action::Look)?;
     let old = q.stamp;
     let mut delta = Bill::default();
-    let status = act(tx, id, v, task, &mut q, cost, survey, &mut delta)?;
+    let status = act(
+        tx, id, v, task, &mut q, cost, survey, &mut delta, &mut shop, now, op,
+    )?;
     if old != q.stamp {
         tx.execute(
             "INSERT INTO orun_parcel_event(campaign,parcel,revision,operation,delta)
@@ -410,12 +463,27 @@ pub(super) fn visit(
                 &serde_json::to_string(&delta)?,
             ],
         )?;
-        q = read(tx, id, v, false)?;
+        q = read(tx, id, v, false)?.0;
     }
     if task == Action::Look {
         q.status = status
     }
     let mut r = v.request.reply(Code::Land(status));
+    // A donation or a single machine shift does not open the store.
+    // Builders see only what their next structural piece could consume.
+    if !q.owner {
+        q.stock = if q.helpers == 0 {
+            Bill::default()
+        } else {
+            Bill {
+                fill: q.stock.fill.min(2),
+                logs: q.stock.logs.min(1),
+                boards: q.stock.boards.min(2),
+                cord: q.stock.cord.min(1),
+                ..Default::default()
+            }
+        };
+    }
     r.land = Some(q);
     Ok(r)
 }

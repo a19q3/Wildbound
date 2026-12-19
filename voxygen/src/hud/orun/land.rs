@@ -5,7 +5,7 @@ use super::{
 };
 use client::orun::mill::{
     Status,
-    parcel::{self, Action, Status as S},
+    parcel::{self, Action, Command, Status as S},
 };
 use common::orun::{
     local,
@@ -32,6 +32,20 @@ fn message(s: S) -> &'static str {
         S::Limit => "orun-land-limit",
         S::NeedBoards => "orun-land-boards",
         S::Station => "orun-land-station",
+        S::Requested => "orun-shop-requested",
+        S::Stocking => "orun-shop-stocking",
+        S::Stopped => "orun-shop-stopped",
+        S::Collected => "orun-shop-collected",
+        S::Carrying => "orun-shop-carrying",
+        S::Donated => "orun-shop-donated",
+        S::Returned => "orun-shop-returned",
+        S::Granted => "orun-shop-granted",
+        S::Revoked => "orun-shop-revoked",
+        S::Busy => "orun-shop-busy",
+        S::NoLog => "orun-shop-no-log",
+        S::Waiting => "orun-shop-empty",
+        S::HeldBack => "orun-shop-held",
+        S::Released => "orun-shop-released",
         S::Applied(o) | S::Refused(o) => outcome(o, false),
     }
 }
@@ -105,7 +119,87 @@ pub(super) fn card(
                     "orun-land-move"
                 },
                 "orun-land-exit",
-                feedback.unwrap_or(message(q.status)),
+                feedback.unwrap_or(if q.cargo.is_some() {
+                    "orun-shop-carrying"
+                } else {
+                    message(q.status)
+                }),
+            ]
+        } else if let Some(d) = q.desk
+            && e.tile.saw()
+            && client.installed_work(e.pos) == Some(e.tile)
+        {
+            let tag = |id: Option<u32>| {
+                id.map(|v| format!("#{v:08x}"))
+                    .unwrap_or_else(|| "—".to_owned())
+            };
+            args.set("donor", tag(d.donor));
+            args.set("operator", tag(d.operator));
+            args.set("requester", tag(d.requester));
+            args.set("pairs", i32::from(d.ready));
+            args.set("floor", i32::from(d.reserve));
+            args.set("time", (d.left_ms.unwrap_or_default() + 999) / 1000);
+            args.set("duration", if d.sheltered { 20 } else { 30 });
+            let plan = match task {
+                Action::Shop(cmd) => match cmd {
+                    Command::MakeTwo => "orun-shop-make",
+                    Command::KeepFour => "orun-shop-keep",
+                    Command::Stop => "orun-shop-stop",
+                    Command::Collect => "orun-shop-collect",
+                    Command::Take => "orun-shop-take",
+                    Command::Deliver(_) if q.owner => "orun-shop-return",
+                    Command::Deliver(_) => "orun-shop-deliver",
+                    Command::Grant => "orun-shop-grant",
+                    Command::Revoke => "orun-shop-revoke",
+                    Command::Reserve if d.reserve => "orun-shop-release",
+                    Command::Reserve => "orun-shop-reserve",
+                },
+                _ => "orun-shop-visitor",
+            };
+            let next = if d.manual {
+                "orun-shop-hand"
+            } else if d.left_ms.is_some() {
+                "orun-shop-cut"
+            } else if d.waiting && d.reserve && stock.logs > 0 {
+                "orun-shop-min"
+            } else if d.waiting {
+                "orun-shop-missing"
+            } else if d.ready > 0 {
+                "orun-shop-ready"
+            } else {
+                "orun-shop-idle"
+            };
+            let note = if q.cargo.is_some() {
+                "orun-shop-carrying"
+            } else if d.repeating {
+                "orun-shop-stocking"
+            } else if d.occupied() {
+                "orun-shop-paid"
+            } else if q.owner {
+                "orun-shop-manual"
+            } else {
+                "orun-shop-destination"
+            };
+            [
+                if q.owner {
+                    "orun-shop-home"
+                } else {
+                    "orun-shop-away"
+                },
+                if q.owner {
+                    "orun-shop-bill"
+                } else {
+                    "orun-shop-private"
+                },
+                next,
+                plan,
+                if d.operator.is_some() || d.donor.is_some() {
+                    "orun-shop-crew"
+                } else {
+                    "orun-shop-log"
+                },
+                "orun-shop-keys",
+                feedback.unwrap_or(note),
             ]
         } else {
             let plan = match task {
@@ -141,7 +235,11 @@ pub(super) fn card(
                 } else {
                     "orun-land-size"
                 },
-                "orun-join-stock",
+                if q.owner {
+                    "orun-join-stock"
+                } else {
+                    "orun-shop-hidden"
+                },
                 plan,
                 tool,
                 if q.owner {
@@ -149,7 +247,11 @@ pub(super) fn card(
                 } else {
                     "orun-land-visit-keys"
                 },
-                feedback.unwrap_or(message(preview)),
+                feedback.unwrap_or(if q.cargo.is_some() {
+                    "orun-shop-carrying"
+                } else {
+                    message(preview)
+                }),
             ]
         }
     } else {

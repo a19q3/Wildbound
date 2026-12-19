@@ -1,7 +1,10 @@
 //! A land offer is a survey, never a client-supplied debit or grant.
-use common::orun::{
-    Outcome,
-    work::{self, Bill, Tile},
+use common::{
+    orun::{
+        Outcome,
+        work::{self, Bill, Tile},
+    },
+    uuid::Uuid,
 };
 use serde::{Deserialize, Serialize};
 use vek::Vec3;
@@ -63,6 +66,7 @@ pub enum Action {
     Helpers,
     Extend(Area, bool),
     Work(Tile),
+    Shop(Command),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -87,6 +91,20 @@ pub enum Status {
     Station,
     Applied(Outcome),
     Refused(Outcome),
+    Requested,
+    Stocking,
+    Stopped,
+    Collected,
+    Carrying,
+    Donated,
+    Returned,
+    Granted,
+    Revoked,
+    Busy,
+    NoLog,
+    Waiting,
+    HeldBack,
+    Released,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -100,6 +118,45 @@ pub struct View {
     pub capacity: i32,
     pub common: Option<Vec3<i32>>,
     pub status: Status,
+    pub desk: Option<Desk>,
+    /// Token identifying this resident's single in-transit log.
+    pub cargo: Option<Uuid>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Command {
+    MakeTwo,
+    KeepFour,
+    Stop,
+    Collect,
+    Take,
+    Deliver(Uuid),
+    Grant,
+    Revoke,
+    Reserve,
+}
+
+/// Only public keeper labels leave the ledger. They never confer authority.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Desk {
+    pub donor: Option<u32>,
+    pub operator: Option<u32>,
+    pub requester: Option<u32>,
+    pub may_order: bool,
+    pub may_collect: bool,
+    pub ready: u8,
+    pub left_ms: Option<i64>,
+    pub repeating: bool,
+    pub waiting: bool,
+    pub reserve: bool,
+    pub sheltered: bool,
+    pub manual: bool,
+}
+
+impl Desk {
+    pub fn occupied(self) -> bool {
+        self.ready > 0 || self.left_ms.is_some() || self.waiting || self.repeating
+    }
 }
 
 pub fn allowed(tile: Tile) -> bool {

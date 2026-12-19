@@ -4,7 +4,7 @@
 use super::{
     Room,
     home::Lease,
-    ledger::mill::{Visit, apply},
+    ledger::mill::{Visit, apply, pulse},
     worker::Job,
 };
 use crate::client::Client;
@@ -27,12 +27,16 @@ use std::{
 use vek::Vec3;
 
 pub(super) type Delivery = (Entity, Uuid, Reply);
-type Task = (Entity, Visit, Instant);
+enum Task {
+    Visit(Entity, Visit, Instant),
+    Clock,
+}
 
 pub(super) struct Pool {
     jobs: Option<mpsc::SyncSender<Task>>,
     results: Mutex<mpsc::Receiver<Delivery>>,
     workers: Vec<thread::JoinHandle<()>>,
+    next_clock: Instant,
 }
 
 impl Pool {
@@ -56,16 +60,27 @@ impl Pool {
                         let mut db = None;
                         loop {
                             let next = rx.lock().recv();
-                            let Ok((entity, v, when)) = next else { break };
+                            let Ok(task) = next else { break };
+                            if db.is_none() {
+                                db = dsn.parse::<postgres::Config>().ok().and_then(|mut c| {
+                                    c.connect_timeout(Duration::from_secs(3))
+                                        .connect(postgres::NoTls)
+                                        .ok()
+                                });
+                            }
+                            let Task::Visit(entity, v, when) = task else {
+                                if let Some(client) = db.as_mut()
+                                    && let Err(err) = pulse(client, &id, instance, epoch)
+                                {
+                                    tracing::warn!(%err,"parcel clock waiting for next pass");
+                                    if client.is_closed() {
+                                        db = None;
+                                    }
+                                }
+                                continue;
+                            };
                             let mut reply = v.request.reply(Status::Busy);
                             if when.elapsed() < Duration::from_secs(2) {
-                                if db.is_none() {
-                                    db = dsn.parse::<postgres::Config>().ok().and_then(|mut c| {
-                                        c.connect_timeout(Duration::from_secs(3))
-                                            .connect(postgres::NoTls)
-                                            .ok()
-                                    });
-                                }
                                 if let Some(client) = db.as_mut() {
                                     match apply(client, &id, instance, epoch, v, false) {
                                         Ok((r, None)) => reply = r,
@@ -92,11 +107,20 @@ impl Pool {
             jobs: Some(jobs),
             results: Mutex::new(results),
             workers,
+            next_clock: Instant::now(),
         })
     }
 
     pub(super) fn drain(&mut self, out: &mut Vec<Delivery>) {
         out.extend(self.results.get_mut().try_iter());
+    }
+
+    pub(super) fn tick(&mut self) {
+        let now = Instant::now();
+        if now >= self.next_clock {
+            self.next_clock = now + Duration::from_secs(1);
+            let _ = self.jobs.as_ref().unwrap().try_send(Task::Clock);
+        }
     }
 }
 
@@ -172,6 +196,21 @@ impl Room {
                         .map_or(Some(Land::Limit), |a| field(r, grid, a, Some(old))),
                     Extend(..) => Some(Land::Outside),
                     Helpers => None,
+                    Shop(_) if tile.saw() => Edit { pos, tile }
+                        .check(
+                            grid,
+                            feet,
+                            Bill {
+                                logs: 1,
+                                ..Default::default()
+                            },
+                            r.work_clock(pos),
+                            |p| r.work_tile(p),
+                            |p| r.checks.iter().any(|c| c.covers(p)),
+                        )
+                        .err()
+                        .map(Land::Refused),
+                    Shop(_) => Some(Land::Station),
                     Work(tile) => {
                         let edit = Edit { pos, tile };
                         let stock = Bill {
@@ -208,7 +247,13 @@ impl Room {
             None
         };
         let sheltered = tile == Tile::Bench
-            && denial.is_none()
+            && (denial.is_none()
+                || matches!(
+                    request.action,
+                    common_net::msg::orun::mill::Action::Land(
+                        common_net::msg::orun::parcel::Action::Look
+                    )
+                ))
             && r.survey_stations(req.site(), grid)
                 .get(&pos)
                 .copied()
@@ -227,7 +272,7 @@ impl Room {
             pool.jobs
                 .as_ref()
                 .unwrap()
-                .try_send((entity, visit, Instant::now()))
+                .try_send(Task::Visit(entity, visit, Instant::now()))
                 .is_err()
         };
         if busy {

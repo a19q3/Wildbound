@@ -11,7 +11,7 @@ use common::{
     uuid::Uuid,
 };
 use common_net::msg::orun::mill::{Action, Quote, Rack, Reply, Request, Result as Status, Stamp};
-pub(in crate::orun) use land::intersects;
+pub(in crate::orun) use land::{intersects,pulse};
 use postgres::{Client, Transaction};
 use vek::Vec3;
 

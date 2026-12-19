@@ -1,4 +1,5 @@
 //! Run surveys and paid edits over the same native stream as the saw.
+mod shop;
 use super::*;
 use common::orun::work::Tile;
 use common_net::msg::orun::parcel::{Action as Task, Area, Status as S, View};
@@ -113,7 +114,8 @@ fn land_permissions_follow_the_volume_not_the_room_host() -> Result<()> {
     let work = req(p + y + z, Task::Work(Tile::Footing), Some(guest));
     let closed = act(&mut t, true, p, open, Task::Helpers, S::Own);
     let declined = run(&mut t, false, work, Status::Land(S::Changed));
-    assert_eq!(declined.land.unwrap().stock.fill, 2);
+    assert_eq!(declined.land.unwrap().stock, Default::default());
+    assert_eq!(look(&mut t, true, p).stock.fill, 2);
     act(&mut t, true, p, closed, Task::Helpers, S::Shared);
     assert!(run(&mut t, false, work, Status::Land(S::Changed)).replay);
     let guest = look(&mut t, false, p);

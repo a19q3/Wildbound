@@ -690,3 +690,35 @@ CREATE TABLE IF NOT EXISTS orun_parcel_event (
     FOREIGN KEY(campaign,operation) REFERENCES orun_mill_receipt(campaign,operation)
         DEFERRABLE INITIALLY DEFERRED
 );
+
+-- Personal workshops debit only the next runnable batch. The partial index
+-- keeps an idle settlement out of the clock worker's scan.
+ALTER TABLE orun_parcel ADD COLUMN IF NOT EXISTS shop jsonb NOT NULL DEFAULT '{}';
+ALTER TABLE orun_parcel ADD COLUMN IF NOT EXISTS next_cut bigint;
+CREATE INDEX IF NOT EXISTS orun_parcel_due ON orun_parcel(campaign,next_cut)
+    WHERE next_cut IS NOT NULL;
+
+-- A cut spends exactly one log under the original request. A standing order
+-- can pay for more pairs later, each with its own generation-independent key.
+CREATE TABLE IF NOT EXISTS orun_parcel_batch (
+    campaign text NOT NULL, parcel uuid NOT NULL, ticket uuid NOT NULL,
+    batch bigint NOT NULL CHECK(batch>0), started_ms bigint NOT NULL,
+    PRIMARY KEY(campaign,ticket,batch),
+    FOREIGN KEY(campaign,parcel) REFERENCES orun_parcel,
+    FOREIGN KEY(campaign,ticket) REFERENCES orun_mill_receipt(campaign,operation)
+        DEFERRABLE INITIALLY DEFERRED
+);
+
+-- Pickup and delivery both reference the resident's durable receipts.
+CREATE TABLE IF NOT EXISTS orun_parcel_load (
+    campaign text NOT NULL, carrier uuid NOT NULL, pickup uuid NOT NULL,
+    delivery uuid,
+    PRIMARY KEY(campaign,pickup),
+    UNIQUE(campaign,delivery),
+    FOREIGN KEY(campaign,pickup) REFERENCES orun_mill_receipt(campaign,operation)
+        DEFERRABLE INITIALLY DEFERRED,
+    FOREIGN KEY(campaign,delivery) REFERENCES orun_mill_receipt(campaign,operation)
+        DEFERRABLE INITIALLY DEFERRED
+);
+CREATE UNIQUE INDEX IF NOT EXISTS orun_parcel_carrying ON orun_parcel_load(campaign,carrier)
+    WHERE delivery IS NULL;

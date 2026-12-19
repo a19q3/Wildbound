@@ -30,6 +30,7 @@ pub(super) struct Counter {
     surveying: bool,
     plot: Option<parcel::View>,
     plan: u8,
+    shop_choice: Option<parcel::Command>,
     selection: Option<Action>,
     pub(super) pending: Option<(Request, Instant)>,
     last: Option<(Status, Instant)>,
@@ -78,6 +79,7 @@ impl Journal {
             }
             fs::remove_file(self.path.with_extension("mill.pending"))?;
             m.pending = None;
+            m.shop_choice = None;
             if m.surveying && matches!(r.result, Status::Land(_)) {
                 m.last = Some((r.result, now));
             }
@@ -122,6 +124,7 @@ impl Client {
             m.target = target;
             m.check = None;
             m.selection = None;
+            m.shop_choice = None;
             if !surveying {
                 m.last = None;
             }
@@ -237,6 +240,52 @@ impl Client {
 mod tests {
     use super::*;
     use common_net::msg::{orun::mill::Stamp, orun_profile};
+
+    #[test]
+    fn a_donation_retry_keeps_the_exact_carrier_load_and_receiving_plot() {
+        let root = tempfile::tempdir().unwrap();
+        let world = orun_profile("sawmill".into());
+        let carrier = Uuid::new_v4();
+        let now = Instant::now();
+        let open = |who| Journal::open(root.path(), &world, who, now).unwrap();
+        let load = Uuid::new_v4();
+        let gift = Request {
+            id: Uuid::new_v4(),
+            pos: orun::world(vek::Vec2::new(155, 346)).with_z(orun::SEA + 19),
+            private: false,
+            action: Action::Land(parcel::Action::Shop(parcel::Command::Deliver(load))),
+            accepted: Some(Stamp {
+                site: Uuid::new_v4(),
+                revision: 15,
+                bin: 0,
+                outlet: None,
+                sheltered: false,
+                survey: None,
+                grant: None,
+            }),
+        };
+        open(carrier).save_mill(gift, now).unwrap();
+        assert!(open(Uuid::new_v4()).mill.pending.is_none());
+        let mut retry = open(carrier);
+        assert_eq!(retry.mill.pending.unwrap().0, gift);
+        let done = Status::Land(parcel::Status::Donated);
+        let other = Request {
+            id: Uuid::new_v4(),
+            ..gift
+        };
+        retry.reply_mill(other.reply(done), now).unwrap();
+        assert_eq!(open(carrier).mill.pending.unwrap().0, gift);
+        retry
+            .reply_mill(
+                Reply {
+                    replay: true,
+                    ..gift.reply(done)
+                },
+                now,
+            )
+            .unwrap();
+        assert!(open(carrier).mill.pending.is_none());
+    }
 
     #[test]
     fn a_lost_wheel_reply_preserves_the_payer_price_and_request_on_restart() {

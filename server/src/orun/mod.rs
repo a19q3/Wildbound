@@ -968,6 +968,9 @@ impl Room {
     /// have been refreshed.
     pub fn drain(&mut self, state: &State, tick: u64) {
         let Some(r) = &mut self.0 else { return };
+        if let Some(pool) = &mut r.mills {
+            pool.tick();
+        }
         let ecs = state.ecs();
         let players = ecs.read_storage::<Player>();
         let clients = ecs.read_storage::<Client>();

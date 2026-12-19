@@ -2,7 +2,7 @@
 use super::*;
 use crate::orun::drawing::Ink;
 use common::orun::Outcome;
-use parcel::{Action as Task, Status as S, View};
+use parcel::{Action as Task, Command, Desk, Status as S, View};
 
 pub fn next(tile: Tile) -> Tile {
     use Tile::*;
@@ -46,6 +46,39 @@ pub fn marks(q: View, task: Task) -> Vec<(Vec3<i32>, Ink)> {
     marks
 }
 
+// Keep manual work on Primary. The station menu is only available with
+// the matching tool, so cycling through plot options never spends a log.
+fn choices(desk: Desk, owner: bool, cargo: Option<Uuid>) -> Vec<Command> {
+    use Command::*;
+    let mut list = vec![];
+    if desk.may_collect && desk.ready > 0 {
+        list.push(Collect)
+    }
+    if !desk.manual && !desk.occupied() && desk.may_order {
+        list.push(MakeTwo);
+        if owner {
+            list.push(KeepFour);
+        }
+    }
+    if owner && (desk.repeating || desk.waiting) {
+        list.push(Stop);
+    }
+    if let Some(token) = cargo {
+        list.push(Deliver(token))
+    } else if owner {
+        list.push(Take)
+    }
+    if owner {
+        list.push(Reserve);
+        if desk.operator.is_some() {
+            list.push(Revoke)
+        } else if desk.donor.is_some() && !desk.occupied() {
+            list.push(Grant)
+        }
+    }
+    list
+}
+
 impl Client {
     pub fn surveying(&self) -> bool {
         self.orun_land_registry && self.orun_journal.as_ref().is_some_and(|j| j.mill.surveying)
@@ -69,6 +102,19 @@ impl Client {
             return None;
         }
         let q = m.plot?;
+        if let Some(desk) = q.desk
+            && edit.tile.saw()
+            && self.installed_work(edit.pos) == Some(edit.tile)
+        {
+            let list = choices(desk, q.owner, q.cargo);
+            if let Some(cmd) = m
+                .shop_choice
+                .filter(|c| list.contains(c))
+                .or_else(|| list.first().copied())
+            {
+                return Some((q, Task::Shop(cmd)));
+            }
+        }
         let task = match (q.town, q.owner, m.plan) {
             (0, ..) => Task::Claim,
             (_, true, 1) => Task::Extend(q.area, false),
@@ -92,6 +138,9 @@ impl Client {
         let (q, _) = self.survey_card(e).ok_or(S::Changed)?;
         if q.town == 0 || !q.area.covers(e.pos) {
             return Err(q.status);
+        }
+        if q.desk.is_some_and(Desk::occupied) && (e.tile == Tile::Cut || e.tile.saw()) {
+            return Err(S::Busy);
         }
         if !q.owner && (q.helpers == 0 || !parcel::helper(e.tile)) {
             return Err(S::Closed);
@@ -128,6 +177,15 @@ impl Client {
             return;
         }
         let task = match button {
+            Button::Change if let (Some(desk), Task::Shop(selected)) = (q.desk, plan) => {
+                let list = choices(desk, q.owner, q.cargo);
+                if let Some(idx) = list.iter().position(|c| *c == selected) {
+                    j.mill.shop_choice = Some(list[(idx + 1) % list.len()]);
+                    j.mill.last = None;
+                }
+                return;
+            },
+            Button::Order if matches!(plan, Task::Shop(_)) => plan,
             Button::Change if q.owner => {
                 j.mill.plan = (j.mill.plan + 1) % 3;
                 j.mill.last = None;
@@ -154,6 +212,40 @@ impl Client {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn the_visitor_menu_keeps_donation_and_machine_rights_separate() {
+        let token = Uuid::new_v4();
+        let d = Desk::default();
+        assert!(choices(d, false, None).is_empty());
+        assert_eq!(choices(d, false, Some(token)), [Command::Deliver(token)]);
+        let op = Desk {
+            may_order: true,
+            ..d
+        };
+        assert_eq!(choices(op, false, None), [Command::MakeTwo]);
+        let paid = Desk { ready: 2, ..op };
+        assert!(choices(paid, false, None).is_empty());
+        assert_eq!(
+            choices(
+                Desk {
+                    may_collect: true,
+                    ..paid
+                },
+                false,
+                None
+            ),
+            [Command::Collect]
+        );
+        let repeated = Desk {
+            repeating: true,
+            may_collect: true,
+            ..paid
+        };
+        let orders = choices(repeated, true, None);
+        assert!(orders.contains(&Command::Stop) && orders.contains(&Command::Collect));
+        assert!(!orders.contains(&Command::KeepFour));
+    }
+
     #[test]
     fn parcel_palette_has_only_supported_materials_and_wraps() {
         let mut seen = Vec::new();
