@@ -32,7 +32,7 @@ impl Action {
             Self::Stock
                 | Self::Power
                 | Self::Contribute
-                | Self::Land(super::parcel::Action::Work(_))
+                | Self::Land(super::parcel::Action::Work(_) | super::parcel::Action::Fit(..))
         )
     }
 }

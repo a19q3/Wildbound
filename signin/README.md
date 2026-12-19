@@ -66,7 +66,7 @@ To let residents place or salvage decks and operate chopping blocks and joiner's
 
 [Resident parcels](../wildbound/Orun.md#survey-a-home-parcel) work on listed worlds even without a workshop. The dedicated server installs the land tables in its world database. The server also migrates private station orders, the due-time index, batch receipts and in-transit timber. Keep the public workshop clear of existing parcels and their perimeter. Its grant cannot override registered land.
 
-Start the issuer with the updated schema before upgrading the dedicated server and client to protocol 65. Each workshop update changes its grant ID. A withdrawal followed by a new grant cannot revive an old survey or harvest request.
+Start the issuer with the updated schema before upgrading the dedicated server and client to protocol 66. Each workshop update changes its grant ID. A withdrawal followed by a new grant cannot revive an old survey or harvest request.
 
 The game schema imports each old town number once, including bins provisioned before a station existed. The old lot ID remains the origin for single-piece deliveries. Spent lots, paid cuts, rack deadlines and allowances keep their existing values. Reapplying the schema preserves the assigned settlement UUIDs.
 

@@ -731,5 +731,10 @@ CREATE TABLE IF NOT EXISTS orun_parcel_load (
     FOREIGN KEY(campaign,delivery) REFERENCES orun_mill_receipt(campaign,operation)
         DEFERRABLE INITIALLY DEFERRED
 );
+-- Null project denotes a loose log. A dedicated kit can only be
+-- returned to its own staging area or fitted to the reserved socket.
+ALTER TABLE orun_parcel_load ADD COLUMN IF NOT EXISTS project uuid;
+CREATE UNIQUE INDEX IF NOT EXISTS orun_parcel_kit ON orun_parcel_load(campaign,project)
+    WHERE delivery IS NULL AND project IS NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS orun_parcel_carrying ON orun_parcel_load(campaign,carrier)
     WHERE delivery IS NULL;

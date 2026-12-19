@@ -14,6 +14,7 @@ type Cell = Vec3<i32>;
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub(super) struct Shop {
+    pub(super) bridge: Option<super::bridge::Project>,
     reserve: bool,
     stations: Vec<Station>,
 }
@@ -21,12 +22,12 @@ pub(super) struct Shop {
 // A label can change and a resident can leave and rejoin. Only the
 // granting enrollment and the original permanent identity count.
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-struct Permit {
-    actor: Uuid,
+pub(super) struct Permit {
+    pub(super) actor: Uuid,
     enrollment: i64,
 }
 
-fn resident(tx: &mut Transaction<'_>, id: &str, actor: Uuid) -> Result<Option<Permit>> {
+pub(super) fn resident(tx: &mut Transaction<'_>, id: &str, actor: Uuid) -> Result<Option<Permit>> {
     Ok(tx
         .query_opt(
             "SELECT enrollment FROM wb_world_resident
@@ -86,7 +87,7 @@ struct Payment {
     at: i64,
 }
 
-fn label(actor: Uuid) -> u32 { (actor.as_u128() >> 96) as u32 }
+pub(super) fn label(actor: Uuid) -> u32 { (actor.as_u128() >> 96) as u32 }
 
 impl Shop {
     fn due(&self) -> Option<i64> {
@@ -171,7 +172,7 @@ impl Shop {
         q.cargo = tx
             .query_opt(
                 "SELECT pickup::text FROM orun_parcel_load
-              WHERE campaign=$1 AND carrier=$2::text::uuid AND delivery IS NULL",
+              WHERE campaign=$1 AND carrier=$2::text::uuid AND project IS NULL AND delivery IS NULL",
                 &[&id, &v.actor.to_string()],
             )?
             .map(|r| r.get::<_, &str>(0).parse())
@@ -254,7 +255,7 @@ impl Shop {
                     || tx.execute(
                         "UPDATE orun_parcel_load SET delivery=$4::text::uuid
                   WHERE campaign=$1 AND carrier=$2::text::uuid AND pickup=$3::text::uuid AND \
-                         delivery IS NULL",
+                         project IS NULL AND delivery IS NULL",
                         &[&id, &actor, &load.to_string(), &op],
                     )? != 1
                 {
@@ -529,6 +530,7 @@ mod tests {
     #[test]
     fn waiting_cut_has_priority_over_another_stations_refill() {
         let mut shop = Shop {
+            bridge: None,
             stations: vec![order(Cell::unit_x(), 31), order(Cell::unit_y(), 20)],
             reserve: true,
         };

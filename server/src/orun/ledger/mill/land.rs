@@ -1,5 +1,6 @@
 //! Spatial ownership and workshop stock on listed worlds. Only physical
 //! edits still advance the old overlay cursor for terrain subscribers.
+mod bridge;
 mod shop;
 use super::{
     super::super::works::StationSurvey, Change, Reply, Result, Stamp, Status as Code, Visit,
@@ -81,6 +82,7 @@ fn read(
         status: S::Available,
         desk: None,
         cargo: None,
+        bridge: None,
         stamp: Stamp {
             site: Uuid::nil(),
             revision: 0,
@@ -132,6 +134,9 @@ fn read(
         q.stamp.revision = shop.save(tx, id, q.stamp.site, &mut q.stock, now)?;
     }
     shop.describe(tx, id, v, &mut q, now)?;
+    if let Some(b) = &shop.bridge {
+        b.describe(tx, id, v, &mut q)?;
+    }
     Ok((q, shop, now))
 }
 
@@ -345,10 +350,41 @@ fn act(
             }
             status
         },
-        Action::Work(tile) => {
-            if !q.owner && (q.helpers == 0 || !parcel::helper(tile)) {
-                return Ok(S::Closed);
+        Action::Fund(span, turn) => {
+            let s = bridge::fund(tx, id, v, q, span, turn, &mut shop.bridge, op, delta)?;
+            if s != S::Funded {
+                return Ok(s);
             }
+            s
+        },
+        Action::Bridge(job) => {
+            let s = bridge::order(tx, id, v, q, job, &mut shop.bridge, op, delta)?;
+            if !matches!(
+                s,
+                S::Volunteer | S::Granted | S::Revoked | S::Lifted | S::Restowed | S::Cleared
+            ) {
+                return Ok(s);
+            }
+            s
+        },
+        Action::Work(tile) | Action::Fit(tile, _) => {
+            let edit = Edit { pos: p, tile };
+            let prepaid = if let Action::Fit(_, token) = task {
+                if !q.bridge.is_some_and(|b| {
+                    b.authorised && b.load == Some(token) && b.remaining().first() == Some(&edit)
+                }) {
+                    return Ok(S::Closed);
+                }
+                true
+            } else {
+                if !q.owner && (q.helpers == 0 || !parcel::helper(tile)) {
+                    return Ok(S::Closed);
+                }
+                if shop.bridge.as_ref().is_some_and(|b| b.holds(p)) {
+                    return Ok(S::Pinned);
+                }
+                false
+            };
             if !parcel::allowed(tile) {
                 return Ok(S::Station);
             }
@@ -358,8 +394,8 @@ fn act(
             if shop.occupied(p) {
                 return Ok(S::Busy);
             }
-            let edit = Edit { pos: p, tile };
-            let (outcome, bill) = works::quote_at(tx, id, edit, q.stock, v.clock, false)?;
+            let stock = if prepaid { tile.cost() } else { q.stock };
+            let (outcome, bill) = works::quote_at(tx, id, edit, stock, v.clock, false)?;
             if !matches!(
                 outcome,
                 Outcome::Built
@@ -398,9 +434,19 @@ fn act(
             )?;
             shop.edit(p, tile, survey, now);
             cost.common = Some(revision);
-            *delta = bill;
-            if !q.owner {
-                q.helpers -= 1;
+            if prepaid {
+                if bill != -tile.cost() {
+                    return Err("bridge bill mismatch".into());
+                }
+                shop.bridge
+                    .as_mut()
+                    .ok_or("missing project")?
+                    .fit(tx, id, op, edit)?;
+            } else {
+                *delta = bill;
+                if !q.owner {
+                    q.helpers -= 1;
+                }
             }
             S::Applied(outcome)
         },

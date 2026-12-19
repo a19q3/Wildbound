@@ -16,7 +16,9 @@ Develop and push on `main`. Spend at least 60% of development effort on gameplay
 
 [Resident expeditions](Orun.md#resident-expeditions) give each destination one physical worksite and an independent crew of up to four. The server derives each keeper's shore from their sealed ticket. Both expeditions and Orun can run together. The contact clock, seam, discoveries, fare stock and deck materials remain shared. Sailing still commits through the campaign writer.
 
-Continue with settlement depots, named construction grants, carrier reservations and delivery into drawings. Separate district leases and support more crews at the same destination. The current lots do not provide tenancies, watershed allocation, public route guidance or independent terrain writers.
+[Parcel bridges](Orun.md#build-a-neighbours-bridge) separate a public design from each plot's paid parts, builder and delivery receipts. The holder can dismiss a builder mid-trip. Returned or recalled parts stay prepaid. An identical span on a neighbouring plot can use different supports and proceed independently. One active drawing and one part in transit per plot are supported. The design clipboard lasts for the client session. Pinned drawings survive server replacement.
+
+Continue with settlement depots shared across plots, additional drawing types and independent construction crews. Separate district leases and support more crews at the same destination. The current lots do not provide tenancies, watershed allocation, public route guidance or independent terrain writers.
 
 | Area | Working path | Boundary |
 | --- | --- | --- |

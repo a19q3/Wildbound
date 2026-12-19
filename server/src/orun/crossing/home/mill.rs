@@ -414,6 +414,7 @@ fn burst(
     let mut retries = 0;
     let mut completed = 0;
     let mut held = 0;
+    let mut denied = 0;
     let mut pending: Vec<_> = (0..peers.len()).collect();
     let mut rounds = 0;
     while !pending.is_empty() {
@@ -442,6 +443,12 @@ fn burst(
                     assert!(matches!(success, Status::Land(_)));
                     assert!(!r.land.unwrap().owner);
                 },
+                Status::Land(common_net::msg::orun::parcel::Status::Closed) => {
+                    assert_eq!(success, Status::Land(common_net::msg::orun::parcel::Status::Lifted));
+                    let q = r.land.unwrap();
+                    assert!(!q.owner && !q.bridge.unwrap().authorised);
+                    denied += 1;
+                },
                 Status::Land(common_net::msg::orun::parcel::Status::AlreadyHeld) => {
                     assert!(matches!(success, Status::Land(_)));
                     held += 1;
@@ -461,9 +468,9 @@ fn burst(
     assert_eq!(completed, winners);
     println!(
         "Orun TCP peers={} action={success:?} committed={completed} held={held} changed={} \
-         retries={retries} rounds={rounds} elapsed_ms={}",
+         retries={retries} rounds={rounds} elapsed_ms={} denied={denied}",
         peers.len(),
-        peers.len() - completed - held,
+        peers.len() - completed - held - denied,
         start.elapsed().as_millis()
     );
 }

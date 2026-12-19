@@ -1,4 +1,5 @@
 //! Land surveys share the durable mill outbox, never the public supply bill.
+pub(super) mod bridge;
 use super::*;
 use crate::orun::drawing::Ink;
 use common::orun::Outcome;
@@ -88,7 +89,10 @@ impl Client {
         if let Some(j) = &mut self.orun_journal
             && j.mill.surveying != on
         {
+            let mut bridge = j.mill.bridge;
+            bridge.active = false;
             j.mill = Counter {
+                bridge,
                 surveying: on,
                 pending: j.mill.pending,
                 ..Default::default()
@@ -102,6 +106,9 @@ impl Client {
             return None;
         }
         let q = m.plot?;
+        if m.bridge.active {
+            return Some((q, m.bridge.selected(q)));
+        }
         if let Some(desk) = q.desk
             && edit.tile.saw()
             && self.installed_work(edit.pos) == Some(edit.tile)
@@ -139,6 +146,13 @@ impl Client {
         if q.town == 0 || !q.area.covers(e.pos) {
             return Err(q.status);
         }
+        if q.bridge.is_some_and(|b| {
+            b.span
+                .compile(Uuid::nil())
+                .is_ok_and(|s| s.edits(b.site).any(|part| part.pos == e.pos))
+        }) {
+            return Err(S::Pinned);
+        }
         if q.desk.is_some_and(Desk::occupied) && (e.tile == Tile::Cut || e.tile.saw()) {
             return Err(S::Busy);
         }
@@ -165,35 +179,54 @@ impl Client {
         .map_err(S::Refused)
     }
 
-    pub fn survey_input(&mut self, edit: Edit, button: Button) {
+    pub fn survey_input(&mut self, mut edit: Edit, button: Button) {
         let Some((q, plan)) = self.survey_card(edit) else {
             return;
         };
         if self.orun_status != OrunStatus::Active || !self.in_reach(edit.target()) {
             return;
         }
+        if self.bridge_mode()
+            && matches!(button, Button::Order)
+            && matches!(plan, Task::Fund(..))
+            && self
+                .bridge_preview(edit.pos, q, plan)
+                .0
+                .iter()
+                .any(|(_, ink)| matches!(ink, Ink::Blocked))
+        {
+            return;
+        }
         let j = self.orun_journal.as_mut().unwrap();
         if j.mill.pending.is_some() {
             return;
         }
-        let task = match button {
-            Button::Change if let (Some(desk), Task::Shop(selected)) = (q.desk, plan) => {
-                let list = choices(desk, q.owner, q.cargo);
-                if let Some(idx) = list.iter().position(|c| *c == selected) {
-                    j.mill.shop_choice = Some(list[(idx + 1) % list.len()]);
+        let task = if j.mill.bridge.active {
+            j.mill.last = None;
+            let Some(command) = j.mill.bridge.input(q, button, &mut edit) else {
+                return;
+            };
+            command
+        } else {
+            match button {
+                Button::Change if let (Some(desk), Task::Shop(selected)) = (q.desk, plan) => {
+                    let list = choices(desk, q.owner, q.cargo);
+                    if let Some(idx) = list.iter().position(|c| *c == selected) {
+                        j.mill.shop_choice = Some(list[(idx + 1) % list.len()]);
+                        j.mill.last = None;
+                    }
+                    return;
+                },
+                Button::Order if matches!(plan, Task::Shop(_)) => plan,
+                Button::Change if q.owner => {
+                    j.mill.plan = (j.mill.plan + 1) % 3;
                     j.mill.last = None;
-                }
-                return;
-            },
-            Button::Order if matches!(plan, Task::Shop(_)) => plan,
-            Button::Change if q.owner => {
-                j.mill.plan = (j.mill.plan + 1) % 3;
-                j.mill.last = None;
-                return;
-            },
-            Button::Order if matches!(q.status, S::Available | S::Own) => plan,
-            Button::Apply if matches!(q.status, S::Own | S::Guest) => Task::Work(edit.tile),
-            _ => return,
+                    return;
+                },
+                Button::Order if matches!(q.status, S::Available | S::Own) => plan,
+                Button::Apply if matches!(q.status, S::Own | S::Guest) => Task::Work(edit.tile),
+                _ => return,
+            }
         };
         let request = Request {
             id: Uuid::new_v4(),

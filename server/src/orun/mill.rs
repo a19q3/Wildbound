@@ -195,7 +195,34 @@ impl Room {
                         .extended(up)
                         .map_or(Some(Land::Limit), |a| field(r, grid, a, Some(old))),
                     Extend(..) => Some(Land::Outside),
-                    Helpers => None,
+                    Helpers | Bridge(_) => None,
+                    Fund(span, turn) => {
+                        let site = common::orun::work::plan::Site { anchor: pos, turn };
+                        span.compile(actor)
+                            .and_then(|sheet| {
+                                sheet.allowed(site)?;
+                                for e in sheet.edits(site) {
+                                    if r.work_tile(e.pos) == Some(e.tile) {
+                                        continue;
+                                    }
+                                    let base = e.pos - Vec3::unit_z();
+                                    let support = sheet
+                                        .edits(site)
+                                        .find(|p| p.pos == base)
+                                        .map(|p| p.tile)
+                                        .or_else(|| r.work_tile(base));
+                                    common_net::msg::orun::parcel::check_socket(
+                                        e,
+                                        grid,
+                                        support,
+                                        r.checks.iter().any(|c| c.covers(base)),
+                                    )?;
+                                }
+                                Ok(())
+                            })
+                            .err()
+                            .map(Land::Refused)
+                    },
                     Shop(_) if tile.saw() => Edit { pos, tile }
                         .check(
                             grid,
@@ -211,7 +238,7 @@ impl Room {
                         .err()
                         .map(Land::Refused),
                     Shop(_) => Some(Land::Station),
-                    Work(tile) => {
+                    Work(tile) | Fit(tile, _) => {
                         let edit = Edit { pos, tile };
                         let stock = Bill {
                             fill: 100,

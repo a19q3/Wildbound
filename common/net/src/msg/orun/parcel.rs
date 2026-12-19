@@ -2,7 +2,10 @@
 use common::{
     orun::{
         Outcome,
-        work::{self, Bill, Tile},
+        work::{
+            self, Bill, Tile,
+            plan::{Site, Span},
+        },
     },
     uuid::Uuid,
 };
@@ -67,6 +70,9 @@ pub enum Action {
     Extend(Area, bool),
     Work(Tile),
     Shop(Command),
+    Fund(Span, u8),
+    Bridge(Job),
+    Fit(Tile, Uuid),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -105,6 +111,14 @@ pub enum Status {
     Waiting,
     HeldBack,
     Released,
+    Funded,
+    Volunteer,
+    Lifted,
+    Restowed,
+    Cleared,
+    Depot,
+    Pinned,
+    Copied,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -121,6 +135,51 @@ pub struct View {
     pub desk: Option<Desk>,
     /// Token identifying this resident's single in-transit log.
     pub cargo: Option<Uuid>,
+    pub bridge: Option<Bridge>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Job {
+    Offer,
+    Assign,
+    Dismiss,
+    Lift,
+    Return(Uuid),
+    Recall,
+    Clear,
+}
+
+/// Geometry is public. The pickup receipt is visible only to its carrier.
+/// Bits correspond to the canonical span compiler's installation order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Bridge {
+    pub site: Site,
+    pub span: Span,
+    pub installed: u32,
+    pub candidate: Option<u32>,
+    pub builder: Option<u32>,
+    pub carrier: Option<u32>,
+    pub load: Option<Uuid>,
+    pub authorised: bool,
+}
+
+impl Bridge {
+    pub fn remaining(self) -> Vec<work::Edit> {
+        let Ok(sheet) = self.span.compile(Uuid::nil()) else {
+            return Vec::new();
+        };
+        sheet
+            .edits(self.site)
+            .enumerate()
+            .filter_map(|(i, e)| (self.installed & (1 << i) == 0).then_some(e))
+            .collect()
+    }
+
+    pub fn at_depot(self, p: Vec3<i32>) -> bool {
+        self.site.anchor.x.abs_diff(p.x) <= 1
+            && self.site.anchor.y.abs_diff(p.y) <= 1
+            && self.site.anchor.z.abs_diff(p.z) <= 1
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -181,4 +240,24 @@ pub fn allowed(tile: Tile) -> bool {
 pub fn helper(tile: Tile) -> bool {
     use Tile::*;
     matches!(tile, Footing | Deck | Post | Beam | Panel | Stair | Floor)
+}
+
+/// Check an empty socket before spending stock. A planned lower support
+/// can carry its own upper post. Reach and occupancy are live fit checks.
+pub fn check_socket(
+    e: work::Edit,
+    terrain: &common::terrain::TerrainGrid,
+    support: Option<Tile>,
+    protected: bool,
+) -> Result<(), Outcome> {
+    use common::{
+        terrain::{Block, CoordinateConversions},
+        vol::ReadVol,
+    };
+    if !terrain.contains_key_real(e.pos.xy().wpos_to_cpos())
+        || !terrain.get(e.pos).is_ok_and(|b| *b == Block::empty())
+    {
+        return Err(Outcome::Obstructed);
+    }
+    e.check_ground(terrain, support, protected)
 }

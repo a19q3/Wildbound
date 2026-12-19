@@ -275,7 +275,7 @@ impl Worker {
                 let (reply, update) = store.mill_surveyed(visit, &survey)?;
                 let patch = match (visit.request.action, reply.result, update) {
                     (
-                        mill::Action::Land(parcel::Action::Work(tile)),
+                        mill::Action::Land(parcel::Action::Work(tile) | parcel::Action::Fit(tile, _)),
                         mill::Result::Land(parcel::Status::Applied(_)),
                         Some(s),
                     ) => {

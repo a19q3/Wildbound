@@ -706,9 +706,12 @@ impl PlayState for SessionState {
                 self.hud.trays = 0;
             }
             let hit_tile = terrain_target.map(|hit| client.sample_work(hit.position_int()));
+            // The first post may already be standing when a crew resumes
+            // a partial bridge. Aim at that post to use the original pivot.
+            let pin_post = client.bridge_mode() && hit_tile == Some(common::orun::work::Tile::Post);
             let chalk_edit = |tile| terrain_target.map(|target| common::orun::work::Edit {
                 tile,
-                pos: if tile == common::orun::work::Tile::Cut
+                pos: if pin_post || tile == common::orun::work::Tile::Cut
                     || tile.processes(hit_tile)
                 {
                     target.position_int()
@@ -755,8 +758,14 @@ impl PlayState for SessionState {
                 }
                 self.scene.set_drawing((!marks.is_empty()).then_some(&marks));
             } else if client.surveying() {
-                let marks = hand.and_then(|edit| client.survey_card(edit))
-                    .map(|(q, plan)| client::orun::mill::land::marks(q, plan));
+                let marks = hand.and_then(|edit| {
+                    let (q, plan) = client.survey_card(edit)?;
+                    Some(if client.bridge_mode() {
+                        client.bridge_preview(edit.pos, q, plan).0
+                    } else {
+                        client::orun::mill::land::marks(q, plan)
+                    })
+                });
                 self.scene.set_drawing(marks.as_deref());
             } else if let Some(edit) = hand
                 && let Some((q, _, _, _)) = client.mill_card(edit)
@@ -993,7 +1002,19 @@ impl PlayState for SessionState {
                                     },
                                     _ if self.client.borrow().surveying() => {
                                         use client::orun::mill::{Button, land};
-                                        if input == GameInput::Secondary {
+                                        if input == GameInput::Roll && self.inputs_state.contains(&GameInput::Sneak) {
+                                            let mut client = self.client.borrow_mut();
+                                            client.toggle_bridge();
+                                            self.hud.chalk = Some(if client.bridge_mode() {
+                                                common::orun::work::Tile::Post
+                                            } else {
+                                                common::orun::work::Tile::Cut
+                                            });
+                                        } else if input == GameInput::Secondary && self.client.borrow().bridge_mode() {
+                                            if let Some(edit) = chalk_edit(tile) {
+                                                self.client.borrow_mut().bridge_copy_or_turn(edit);
+                                            }
+                                        } else if input == GameInput::Secondary {
                                             self.hud.chalk = Some(land::next(tile));
                                         } else if let Some(edit) = chalk_edit(tile) {
                                             let button = match input {

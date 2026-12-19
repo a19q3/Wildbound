@@ -30,6 +30,7 @@ pub(super) struct Counter {
     surveying: bool,
     plot: Option<parcel::View>,
     plan: u8,
+    bridge: land::bridge::Tool,
     shop_choice: Option<parcel::Command>,
     selection: Option<Action>,
     pub(super) pending: Option<(Request, Instant)>,

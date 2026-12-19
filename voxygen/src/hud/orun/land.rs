@@ -32,6 +32,14 @@ fn message(s: S) -> &'static str {
         S::Limit => "orun-land-limit",
         S::NeedBoards => "orun-land-boards",
         S::Station => "orun-land-station",
+        S::Funded => "orun-bridge-funded",
+        S::Volunteer => "orun-bridge-volunteer",
+        S::Lifted => "orun-bridge-lifted",
+        S::Restowed => "orun-bridge-restowed",
+        S::Cleared => "orun-bridge-cleared",
+        S::Depot => "orun-bridge-depot",
+        S::Pinned => "orun-bridge-pinned",
+        S::Copied => "orun-bridge-copied",
         S::Requested => "orun-shop-requested",
         S::Stocking => "orun-shop-stocking",
         S::Stopped => "orun-shop-stopped",
@@ -61,6 +69,9 @@ pub(super) fn card(
     let ink = Color::Rgba(0.12, 0.20, 0.22, 1.);
     let accent = Color::Rgba(0.03, 0.38, 0.33, 1.);
     let feedback = match client.survey_feedback() {
+        Some(Status::Land(S::Granted)) if client.bridge_mode() => Some("orun-bridge-granted"),
+        Some(Status::Land(S::Revoked)) if client.bridge_mode() => Some("orun-bridge-revoked"),
+        Some(Status::Land(S::Busy)) if client.bridge_mode() => Some("orun-bridge-busy"),
         Some(Status::Land(s)) => Some(message(s)),
         Some(Status::Busy) => Some("orun-land-busy"),
         Some(Status::OutOfReach) => Some(outcome(Outcome::OutOfReach, false)),
@@ -71,7 +82,7 @@ pub(super) fn card(
     let mut args = i18n::fluent_args! {
         "order"=>key(GameInput::Interact),"apply"=>key(GameInput::Primary),
         "cycle"=>key(GameInput::Secondary),"next"=>key(GameInput::Roll),
-        "close"=>key(GameInput::Chalk), "price"=>parcel::EXTEND_COST,"grant"=>parcel::HELP,
+        "sneak"=>key(GameInput::Sneak), "close"=>key(GameInput::Chalk), "price"=>parcel::EXTEND_COST,"grant"=>parcel::HELP,
     };
     let labels = if let Some((e, q, task)) =
         edit.and_then(|e| client.survey_card(e).map(|(q, t)| (e, q, t)))
@@ -103,7 +114,96 @@ pub(super) fn card(
         args.set("yardEast", yard.x);
         args.set("yardSouth", yard.y);
         args.set("secs", seconds.unwrap_or_default());
-        if q.town == 0 {
+        if client.bridge_mode()
+            && let Some(b) = q.bridge
+        {
+            use parcel::Job::*;
+            let tag = |id: Option<u32>| {
+                id.map(|v| format!("#{v:08x}"))
+                    .unwrap_or_else(|| "—".to_owned())
+            };
+            let parts = b.remaining();
+            let bill = common::orun::work::plan::bill(parts.iter().copied());
+            let depot = local(b.site.anchor.xy());
+            args.set("depotE", depot.x);
+            args.set("depotS", depot.y);
+            args.set("worker", tag(b.builder.or(b.candidate)));
+            args.set("carrier", tag(b.carrier));
+            args.set("leftParts", parts.len() as i32);
+            args.set("wood", bill.boards);
+            args.set("soil", bill.fill);
+            args.set("length", i32::from(b.span.length));
+            let action = match task {
+                Action::Bridge(Offer) => "orun-bridge-offer",
+                Action::Bridge(Assign) => "orun-bridge-assign",
+                Action::Bridge(Dismiss) => "orun-bridge-dismiss",
+                Action::Bridge(Lift) => "orun-bridge-lift",
+                Action::Bridge(Return(_)) => "orun-bridge-return",
+                Action::Bridge(Recall) => "orun-bridge-recall",
+                Action::Bridge(Clear) => "orun-bridge-clear",
+                _ if parts.is_empty() => "orun-bridge-complete",
+                _ => "orun-bridge-watch",
+            };
+            let hint = if b.load.is_some() && b.authorised {
+                "orun-bridge-fit"
+            } else if b.load.is_some() {
+                "orun-bridge-revoked"
+            } else if parts.is_empty() {
+                "orun-bridge-complete"
+            } else {
+                "orun-bridge-depot"
+            };
+            [
+                if b.span.footings {
+                    "orun-bridge-earth"
+                } else {
+                    "orun-bridge-wood"
+                },
+                "orun-bridge-paid",
+                if b.candidate.is_some() {
+                    "orun-bridge-candidate"
+                } else {
+                    "orun-bridge-crew"
+                },
+                action,
+                hint,
+                "orun-bridge-keys",
+                feedback.unwrap_or("orun-bridge-back"),
+            ]
+        } else if let Action::Fund(span, _) = task {
+            let (marks, bill) = client.bridge_preview(e.pos, q, task);
+            let blocked = marks
+                .iter()
+                .any(|(_, ink)| matches!(ink, client::orun::drawing::Ink::Blocked));
+            args.set("wood", bill.boards);
+            args.set("soil", bill.fill);
+            args.set("length", i32::from(span.length));
+            [
+                if span.footings {
+                    "orun-bridge-earth"
+                } else {
+                    "orun-bridge-wood"
+                },
+                if q.owner {
+                    "orun-bridge-cost"
+                } else {
+                    "orun-bridge-away"
+                },
+                if q.owner {
+                    "orun-join-stock"
+                } else {
+                    "orun-shop-hidden"
+                },
+                if blocked {
+                    "orun-bridge-blocked"
+                } else {
+                    "orun-bridge-fund"
+                },
+                "orun-bridge-draw",
+                "orun-bridge-turn",
+                feedback.unwrap_or("orun-bridge-back"),
+            ]
+        } else if q.town == 0 {
             [
                 "orun-land-survey",
                 "orun-land-size",
