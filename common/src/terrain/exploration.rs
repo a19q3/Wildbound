@@ -6,7 +6,50 @@ use crate::{
 };
 use vek::Vec2;
 
-pub const SIDE: i32 = 2048;
+/// The simulation and published chart use the same block addresses.
+pub const CHUNK: i32 = 32;
+pub const NATIVE_SIDE: i32 = 1024 * CHUNK;
+/// The protected protocol 69 footprint, also used by the historical sweep.
+pub const SIDE: i32 = 64 * CHUNK;
+
+#[derive(Debug, Default, Clone, Copy, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+pub enum Coverage {
+    #[default]
+    Inlet,
+    EastRibs,
+}
+
+impl Coverage {
+    pub const fn revision(self) -> i32 {
+        match self {
+            Self::Inlet => 1,
+            Self::EastRibs => 2,
+        }
+    }
+
+    pub const fn side(self) -> i32 {
+        match self {
+            Self::Inlet => SIDE,
+            Self::EastRibs => 256 * CHUNK,
+        }
+    }
+
+    pub fn contains(self, p: Vec2<i32>) -> bool {
+        (MIN.x..MIN.x + self.side()).contains(&p.x) && (MIN.y..MIN.y + self.side()).contains(&p.y)
+    }
+
+    pub fn includes(self, p: vek::Vec3<i32>) -> bool {
+        self.contains(p.xy()) && (-1024..4096).contains(&p.z)
+    }
+
+    pub fn constrain(self, pos: &mut Pos, vel: &mut Vel) -> bool {
+        constrain_to(self.side(), pos, vel)
+    }
+}
+const _: () = assert!(
+    MIN.x + Coverage::EastRibs.side() <= NATIVE_SIDE
+        && MIN.y + Coverage::EastRibs.side() <= NATIVE_SIDE
+);
 // The catchment sits on a south-west inlet. Retain 160 m of open shore
 // on both seaward sides and put the remaining reach on the inland rib.
 const SHORE: i32 = 160;
@@ -18,9 +61,11 @@ pub const MIN: Vec2<i32> = Vec2::new(
 /// Keep the keeper's centre half a block inside. A normal step can still
 /// slide along the limit, turn back immediately or fall under gravity.
 /// A stale position far outside the chart has no reliable ground height.
-pub fn constrain(pos: &mut Pos, vel: &mut Vel) -> bool {
+pub fn constrain(pos: &mut Pos, vel: &mut Vel) -> bool { Coverage::Inlet.constrain(pos, vel) }
+
+fn constrain_to(side: i32, pos: &mut Pos, vel: &mut Vel) -> bool {
     let low = MIN.as_::<f32>() + 0.5;
-    let high = low + (SIDE - 1) as f32;
+    let high = low + (side - 1) as f32;
     if !pos
         .0
         .into_array()
@@ -52,6 +97,25 @@ pub fn constrain(pos: &mut Pos, vel: &mut Vel) -> bool {
 mod tests {
     use super::*;
     use vek::Vec3;
+
+    #[test]
+    fn a_loaded_keeper_can_cross_the_old_edge_and_walk_back() {
+        assert_eq!(orun::world(orun::SITES[0].1.xy()), Vec2::new(1136, 1137));
+        for axis in 0..2 {
+            let mut v = Vel(Vec3::new(2., 2., -1.));
+            let mut p = Pos(Vec3::new(1280., 1280., 168.));
+            p.0[axis] = (MIN[axis] + SIDE) as f32 + 0.5;
+            assert!(!Coverage::EastRibs.constrain(&mut p, &mut v));
+            assert!(Coverage::Inlet.constrain(&mut p, &mut v));
+            p.0[axis] = (MIN[axis] + Coverage::EastRibs.side()) as f32;
+            v.0[axis] = 2.;
+            assert!(Coverage::EastRibs.constrain(&mut p, &mut v));
+            assert_eq!(v.0[axis], 0.);
+            v.0[axis] = -2.;
+            p.0[axis] -= 1.;
+            assert!(!Coverage::EastRibs.constrain(&mut p, &mut v));
+        }
+    }
 
     #[test]
     fn keeper_slides_at_each_outer_edge_and_can_turn_back() {

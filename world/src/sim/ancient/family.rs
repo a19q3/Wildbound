@@ -1,5 +1,6 @@
 //! Matched-scale anatomy studies. These profiles cannot be selected by a room.
 //! Hold the noise fields constant so that landform differences have a cause.
+pub mod coasts;
 pub mod lineage;
 use super::{GenOpts, Plan, Shape};
 use noise::{NoiseFn, SuperSimplex};
@@ -13,6 +14,7 @@ pub const SIDE: i32 = 256;
 pub enum Specimen {
     Orun,
     Iria,
+    Coast(coasts::Coast),
     Juvenile,
     Born(lineage::Child),
     Control(u64),
@@ -172,6 +174,7 @@ impl Specimen {
         match self {
             Self::Orun => "orun",
             Self::Iria => "iria",
+            Self::Coast(c) => c.profile().name,
             Self::Juvenile => "juvenile",
             Self::Born(_) => "offspring",
             Self::Control(_) => "control",
@@ -184,6 +187,7 @@ impl Specimen {
             Self::Control(_) => Self::control(),
             Self::Orun => ORUN,
             Self::Iria => IRIA,
+            Self::Coast(c) => c.profile().body,
             Self::Juvenile => Body {
                 spine: ORUN.spine,
                 shell: IRIA.shell,

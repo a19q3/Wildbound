@@ -131,7 +131,7 @@ impl Session {
         let eye = feet + Vec3::unit_z();
         let near = |p: Vec3<i32>| {
             let target = p.as_::<f32>() + Vec3::broadcast(0.5);
-            eye.distance(target) <= common::orun::REACH
+            self.coverage.includes(p) && eye.distance(target) <= common::orun::REACH
         };
         let (sheet, site) = match op {
             Request::Lift => return None,
@@ -153,6 +153,7 @@ impl Session {
         };
         for edit in sheet.edits(site) {
             let p = edit.pos;
+            if !self.coverage.includes(p) { return Some(Outcome::OutOfReach); }
             if self.checks.iter().any(|c| c.covers(p))
                 || self.state.tank.is_some_and(|t| t.plan.holds(p))
             {

@@ -41,7 +41,7 @@ This uses ordinary inventory ingredients, consumables and equipment. Unequip a t
 
 The server rechecks identity, coast, range, line of sight, item kind, components, quantity and wear. Leaving, disconnecting, changing an offered stack or running out of space ends the attempt without exchanging goods. Nothing sits in escrow. The server stages both bags and queues both character snapshots in one native SQLite transaction before publishing the live swap. Only a successful database commit releases the completion notice. A crash before commit can roll the pair back. Pending invitations and offers end on restart.
 
-Room protocol 69 requires matching builds on both sides. Run `./wildbound/play barter` with a disposable `ORUN_TEST_DATABASE` for the post-admission TCP and save tests.
+Room protocol 70 requires matching builds on both sides. Run `./wildbound/play barter` with a disposable `ORUN_TEST_DATABASE` for the post-admission TCP and save tests.
 
 ## Nell's repairs
 
@@ -97,13 +97,25 @@ Try it at A. Fill the plate tank, then follow the water to the southern bank. Wa
 
 RTSim reads the active home on each heartbeat. One sign is visible at a time. A cleared cause rests for one minute of room time while other causes remain eligible. The book records the last recovery, its observation number and elapsed time. Pelagos hides home bearings. No incident issues rewards, adds stock or sends orders to a worker.
 
+## East Ribs
+
+Walk north or east past the inlet on a new world. The new limit applies to everyone. The pump remains at (1136, 1137) and the seven landmarks retain their addresses. The simulation spans 32,768 m per side. Protocol 70 publishes chunks 27 through 282 on each axis, or 8,192 m per side including water. Neither a voyage nor a new character is required. The two expedition landings stay on their original charts.
+
+An existing v6 world without a publication keeps the old inlet. To publish East Ribs, retain a backup of the world, character store and terrain cache. At the next writer handover set `ORUN_EXPANSION=<campaign>@<uuid>` on the game server for that one world, using a fresh nonzero UUID. Remove the setting after startup. Publication records the old epoch, edit revision and tick with the generator inputs in the lease transaction. The same request is safe to repeat. A different ID, changed definition or mismatched package stops opening that world. Removing the setting cannot shrink a published map. Keep both ends on the matching build. Restoring an earlier build against expanded saves is unsupported.
+
+The v6 relief, district and player edits stay in place. On the expanded chart a chunk address selects a repeatable random stream for native block decorators. Previously transient cave sprites and foliage may differ on the first load. Live wildlife continues to use a separate stream.
+
+Run `./wildbound/play frontier` to compare all 65,536 regional simulation cells and 4,096 pairs of boundary block columns across two load orders. The same command surveys nine founders and a Mordane × Pelagos child at matched scale. Each candidate pair needs two supplied banks on separate joints, a freight route and an alternate route around a closed crossing. The survey ranks proposals for new sites. It does not place towns in a running world.
+
+For a rehearsal set `ORUN_EXPANSION_COPY` to a **disposable stopped pre-70 PostgreSQL clone** named `wildbound_test_*`. The test writes publication records to the clone, comparing every campaign-keyed table from before the change across suspended saves. Use a fresh copy for each run. Set `ORUN_TEST_DATABASE` separately for the loopback freight case. It opens a pre-publication workshop, picks up a sealed order, switches charts between writers and delivers exactly once. Neither test opens production or a character database automatically.
+
 ## The Orun inlet
 
 Run `./wildbound/play inlet` and open `target/orun-evidence/orun/inlet.svg`. The chart shows the original centred trial, the inland exploration area, the seven locations and the pump's initial view. The test generates each of the 4,096 chunks on the new chart and drops each one after sampling. This compares all 1,048,576 native cells, the exported map and site positions on generation and reopen. It checks both sides of 2,048 edge crossings in opposite request orders, follows connected land above sea level to the spine, and rejects an altered cache without replacing it. These are column and water-level checks. The movement tests and live multiplayer checks below exercise different conditions.
 
 The body starts from terrain seed 3582734543 and five native erosion steps. The inlet is graded before drainage. Local collision height blends across the outer 80 metres of the district. The file `orun-relief-v6/relief.bin` under the server data directory stores the eroded surface and basement. Its SHA-256 covers the relief settings and file bytes. New files must match the pinned digest before publication. Climate, vegetation, settlements and the player ledger are reconstructed separately. Individual voxel chunks still stream on demand.
 
-The development boundary covers chunk indices 27 through 90 on both axes, 2,048 m per side. It includes sea, lakes, rivers and uplands. The 512 m settlement starts at (32, 32). The client predicts the edge, and the server checks the keeper after movement and events. A normal crossing stops the outward component of motion while preserving vertical and tangential motion. An invalid or distant off-chart position returns to the pump. Spectators and loading characters are excluded. Rendering can sample beyond the chart.
+The original inlet covers chunk indices 27 through 90 on both axes, 2,048 m per side. It includes sea, lakes, rivers and uplands. The 512 m settlement starts at (32, 32). The client predicts the edge, and the server checks the keeper after movement and events. A normal crossing stops the outward component of motion while preserving vertical and tangential motion. An invalid or distant off-chart position returns to the pump. Spectators and loading characters are excluded. Rendering can sample beyond the chart.
 
 The pump remains at local (112, 398), world (1136, 1137), chunk (35, 35). At view distance five, chunk coordinates run from 30 to 40 inclusive on both axes. The exterior consists of 18 west, 18 south and four southwest chunks. The dedicated and embedded startup samples check the complete set.
 

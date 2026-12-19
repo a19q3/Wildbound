@@ -328,6 +328,8 @@ impl Server {
             &|stage| report_stage(ServerInitStage::WorldGen(stage)),
         )
         .map_err(|err| Error::Other(format!("Orun relief unavailable: {err}")))?;
+        #[cfg(feature = "worldgen")]
+        let world = world.with_coverage(room.coverage());
         #[cfg(not(feature = "worldgen"))]
         let (world, index) = World::generate(settings.world_seed);
         drop(generation);

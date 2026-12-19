@@ -2,6 +2,7 @@
 //! share the world lease and lock only the affected site and bin.
 pub(super) mod dew;
 mod ecology;
+pub(super) mod frontier;
 pub(super) mod range;
 mod watch;
 mod pump;
@@ -124,6 +125,7 @@ const RECEIPTS: &[(&str, Outcome)] = &[
 ];
 
 pub struct Ledger {
+    pub(super) coverage: common::terrain::exploration::Coverage,
     pub(super) db: Client,
     pub(super) id: String,
     pub(super) home: Option<home::Lease>,
@@ -260,6 +262,10 @@ fn record_edit(
 // DDL takes table locks even when IF NOT EXISTS finds the same index.
 // Do it once per schema change, in a short transaction before taking any
 // instance or campaign lock. A second room can then start during a replay.
+pub(super) fn ensure_room_schema(db: &mut Client) -> Result<()> {
+    ensure_schema(db, "room", concat!(include_str!("schema.sql"), "\n", include_str!("retire_cues.sql")))
+}
+
 pub(super) fn ensure_schema(db: &mut Client, component: &str, sql: &str) -> Result<()> {
     let mut tx = db.transaction()?;
     tx.batch_execute(
@@ -338,11 +344,7 @@ impl Ledger {
             return Err("campaign is already served".into());
         }
         if previous.is_none() {
-            ensure_schema(
-                &mut db,
-                "room",
-                concat!(include_str!("schema.sql"), "\n", include_str!("retire_cues.sql")),
-            )?;
+            ensure_room_schema(&mut db)?;
         }
         let mut tx = db.transaction()?;
         let host = host.to_string();
@@ -351,13 +353,12 @@ impl Ledger {
         let home = instance
             .map(|i| home::claim(&mut tx, &id, &host, i, previous.is_some()))
             .transpose()?;
-        if previous.is_none() {
-            tx.execute(
+        let created = previous.is_none()
+            && tx.execute(
                 "INSERT INTO orun_rooms(campaign,district,package,host,official)
                 VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING",
                 &[&id, &orun::DISTRICT, &package, &host, &home.is_some()],
-            )?;
-        }
+            )? == 1;
         let row = tx.query_one(
             "SELECT district,package,host,publisher,official,epoch FROM orun_rooms WHERE campaign=$1 FOR UPDATE",
             &[&id],
@@ -370,6 +371,8 @@ impl Ledger {
         {
             return Err("saved package or host mismatch, migration required".into());
         }
+        let request = if previous.is_none() { frontier::requested(&id)? } else { None };
+        let coverage = frontier::resolve(&mut tx, &id, &saved_package, created, request)?;
         let saved = tx.query_one(
             "SELECT dew,carrier_manifest,habitat,spring_sill,director FROM orun_rooms WHERE campaign=$1",
             &[&id],
@@ -455,6 +458,7 @@ impl Ledger {
                 home,
                 id,
                 epoch: state.epoch,
+                coverage,
                 builder: None,
                 weather: None,
                 pump,

@@ -787,3 +787,19 @@ CREATE UNIQUE INDEX IF NOT EXISTS orun_depot_inbound
     ON orun_depot_order(campaign,keeper) WHERE closed IS NULL;
 CREATE INDEX IF NOT EXISTS orun_depot_saw
     ON orun_depot_order(campaign,x,y,z) WHERE closed IS NULL;
+
+-- Publication records are independent of terrain identity. No record on
+-- a pre-70 save means that only the original inlet has been published.
+CREATE TABLE IF NOT EXISTS orun_publication (
+    campaign text NOT NULL REFERENCES orun_rooms(campaign) ON DELETE CASCADE,
+    body text NOT NULL,
+    revision integer NOT NULL,
+    expansion uuid NOT NULL UNIQUE,
+    package bytea NOT NULL,
+    definition jsonb NOT NULL,
+    prior_epoch bigint NOT NULL,
+    prior_edit bigint NOT NULL,
+    prior_tick bigint NOT NULL,
+    published_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    PRIMARY KEY (campaign,body,revision)
+);

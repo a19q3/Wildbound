@@ -163,7 +163,7 @@ impl Room {
             return reject(Status::Unavailable);
         }
         let pos = request.pos;
-        if !common::orun::work::in_bounds(pos) || request.id.is_nil() {
+        if !r.coverage.includes(pos) || request.id.is_nil() {
             return reject(Status::OutOfReach);
         }
         let req = orders::Request {
@@ -326,7 +326,8 @@ pub(super) fn field(
         vol::ReadVol,
     };
     use common_net::msg::orun::parcel::Status::*;
-    if !a.valid() {
+    if !a.valid() || !r.coverage.includes(a.ground - Vec3::broadcast(4))
+        || !r.coverage.includes(a.ground + Vec3::broadcast(10)) {
         return Some(Protected);
     }
     let edge = a.radius + 1;

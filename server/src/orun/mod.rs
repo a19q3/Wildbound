@@ -98,6 +98,7 @@ enum VisitorDrop {
 
 struct Session {
     profile: Profile,
+    coverage: common::terrain::exploration::Coverage,
     host: Uuid,
     home: Option<home::Lease>,
     present: Vec<Uuid>,
@@ -171,6 +172,7 @@ impl Session {
             home_deadline: None,
             guests: roster::Guests::new(guests),
             profile,
+            coverage: Default::default(),
             channel,
             works: HashMap::new(),
             changed_bands: HashSet::new(),
@@ -544,7 +546,7 @@ impl Room {
             .name("orun-ledger".to_string())
             .spawn(move || worker::run(dsn, copy, host, instance, rx, tx, init))
             .map_err(|e| Other(e.to_string()))?;
-        let (state, works, home, chart) = ready
+        let (state, works, home, chart, coverage) = ready
             .recv_timeout(Duration::from_secs(10))
             .map_err(|_| Other("Orun ledger unavailable".into()))?
             .map_err(Other)?;
@@ -560,6 +562,7 @@ impl Room {
         session.put_cycles(works.1);
         for surface in works.2 { session.install_surface(surface, None); }
         (session.chart, session.fleet) = chart;
+        session.coverage = coverage;
         session.worker = Some(worker);
         if let Some(h) = home {
             if h.always_on {
@@ -586,6 +589,10 @@ impl Room {
                 h.draining || r.home_deadline.is_some_and(|end| Instant::now() >= end)
             })
         })
+    }
+
+    pub(crate) fn coverage(&self) -> common::terrain::exploration::Coverage {
+        self.0.as_ref().map(|r| r.coverage).unwrap_or_default()
     }
 
     pub fn profile(&self) -> Option<&Profile> { self.0.as_ref().map(|r| &r.profile) }
@@ -831,6 +838,7 @@ impl Room {
                 state: r.state,
                 is_host: actor == r.host,
                 land_registry: r.always_on(),
+                coverage: r.coverage,
                 workshop: r.home.as_ref().and_then(|h| h.workshop(actor)),
                 receipt: Some(Receipt {
                     id: request.id,
@@ -894,7 +902,13 @@ impl Room {
             },
         };
         let delta = target - eye;
-        let denial = if !fit {
+        let off_chart = !r.coverage.includes(target.map(|v| v.floor() as i32))
+            || matches!(request.intent, Intent::Tank { op: orun::tank::Op::Place(plan), .. }
+                if !r.coverage.includes(plan.outlet)
+                    || !plan.cells().all(|(p, _, _)| r.coverage.includes(p)));
+        let denial = if off_chart {
+            Some(Outcome::OutOfReach)
+        } else if !fit {
             Some(Outcome::Exhausted)
         } else if !delta.magnitude_squared().is_finite() || delta.magnitude() > orun::REACH {
             Some(Outcome::OutOfReach)
@@ -1282,6 +1296,7 @@ impl Room {
     pub fn publish(&mut self, state: &State, tick: u64) {
         let Some(r) = &mut self.0 else { return };
         let land_registry = r.always_on();
+        let coverage = r.coverage;
         let ecs = state.ecs();
         let terrain = state.terrain();
         if r.water_dirty {
@@ -1482,6 +1497,7 @@ impl Room {
                     state: r.state,
                     is_host: p.uuid() == r.host,
                     land_registry,
+                    coverage,
                     workshop,
                     receipt: None,
                 };
@@ -1537,6 +1553,7 @@ impl Room {
                         state: r.state,
                         is_host: actor == r.host,
                         land_registry,
+                        coverage,
                         workshop: r.home.as_ref().and_then(|h| h.workshop(actor)),
                         receipt: Some(ack),
                     }))

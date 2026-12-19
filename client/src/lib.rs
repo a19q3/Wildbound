@@ -276,6 +276,7 @@ pub struct Client {
     pub orun: Option<common::orun::Snapshot>,
     pub orun_is_host: bool,
     pub orun_land_registry: bool,
+    pub orun_coverage: common::terrain::exploration::Coverage,
     pub orun_workshop: Option<common::orun::work::Workshop>,
     pub orun_builder: Option<common::uuid::Uuid>,
     orun_chart: common_net::msg::orun::voyage::Chart,
@@ -931,6 +932,7 @@ impl Client {
             orun: None,
             orun_is_host: false,
             orun_land_registry: false,
+            orun_coverage: Default::default(),
             orun_workshop: None,
             orun_builder: None,
             orun_pump: None,
@@ -2396,7 +2398,7 @@ impl Client {
             ) {
                 let seat = self.uid().and_then(|id| self.player_list.get(&id))
                     .and_then(|p| self.orun_chart.index(p.uuid)).unwrap_or(0);
-                self.orun_chart.port.constrain(seat, pos, vel);
+                self.orun_chart.port.constrain_on(self.orun_coverage, seat, pos, vel);
             }
         }
 
@@ -3293,6 +3295,7 @@ impl Client {
         self.orun = None;
         self.orun_is_host = false;
         self.orun_land_registry = false;
+        self.orun_coverage = Default::default();
         self.orun_workshop = None;
         self.orun_builder = None;
         self.orun_pump = None;

@@ -4,7 +4,19 @@ use common_net::msg::orun::parcel::{Command::Supply, Stage, Timber::*, Transfer:
 #[test]
 #[ignore = "needs a disposable ORUN_TEST_DATABASE and loopback TCP"]
 fn a_sealed_log_crosses_a_restart_and_pays_one_waiting_saw() -> Result<()> {
-    let (mut f, mut wire, mut t) = public_workshop()?;
+    use common::terrain::exploration::Coverage;
+    use crate::orun::ledger;
+    let mut f = registered_workshop(&[])?;
+    let id = f.profile.campaign.clone();
+    ledger::ensure_room_schema(&mut f.db)?;
+    // An established v6 world predating the publication table.
+    f.db.execute(
+        "INSERT INTO orun_rooms(campaign,district,package,host,official) VALUES($1,$2,$3,$4,true)",
+        &[&id, &common::orun::DISTRICT, &&f.profile.package[..], &f.admin.to_string()],
+    )?;
+    let mut wire = Wire::listen()?;
+    let mut t = open_workshop(&mut f, &mut wire)?;
+    assert_eq!(t.room.coverage(), Coverage::Inlet);
     let (tree, a) = stand_up(&mut t, true, 144);
     issue(&mut t, false, a, Supply(Ask(Log)), S::NoHolding);
     let (_, b) = stand_up(&mut t, false, 208);
@@ -42,7 +54,15 @@ fn a_sealed_log_crosses_a_restart_and_pays_one_waiting_saw() -> Result<()> {
     issue(&mut t, true, a, Supply(Cancel(k)), S::Closed);
     t.stop();
 
+    let mut tx = f.db.transaction()?;
+    tx.query_one("SELECT 1 FROM orun_rooms WHERE campaign=$1 FOR UPDATE", &[&id])?;
+    ledger::frontier::resolve(&mut tx, &id, &f.profile.package, false, Some(Uuid::new_v4()))?;
+    tx.commit()?;
     let mut t = open_workshop(&mut f, &mut wire)?;
+    assert_eq!(t.room.coverage(), Coverage::EastRibs);
+    for p in [&t.a, &t.b] {
+        assert!(p.events.borrow().iter().any(|e| e["update"]["coverage"] == "EastRibs"));
+    }
     t.load(a.xy().wpos_to_cpos());
     t.load(b.xy().wpos_to_cpos());
     assert!(run(&mut t, false, pick, Status::Land(S::Loading)).replay);

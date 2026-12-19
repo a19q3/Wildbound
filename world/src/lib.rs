@@ -117,6 +117,7 @@ pub enum WorldProfile {
 }
 
 pub struct World {
+    coverage: common::terrain::exploration::Coverage,
     profile: WorldProfile,
     sim: sim::WorldSim,
     civs: civ::Civs,
@@ -142,6 +143,7 @@ impl World {
         (
             Self {
                 profile: WorldProfile::Native,
+                coverage: Default::default(),
                 sim: sim::WorldSim::empty(),
                 civs: civ::Civs::default(),
             },
@@ -215,9 +217,15 @@ impl World {
         drop(spots);
 
         (
-            Self { sim, civs, profile },
+            Self { sim, civs, profile, coverage: Default::default() },
             IndexOwned::new(index),
         )
+    }
+
+    /// Bind the publication selected by the writer before sharing this reader.
+    pub fn with_coverage(mut self, coverage: common::terrain::exploration::Coverage) -> Self {
+        self.coverage = coverage;
+        self
     }
 
     pub fn profile(&self) -> WorldProfile { self.profile }
@@ -544,8 +552,18 @@ impl World {
                 .map(|zc| &zc.sample)
         };
 
-        // Only use for rng affecting dynamic elements like chests and entities!
-        let mut dynamic_rng = ChaCha8Rng::from_seed(rand::rng().random());
+        // Native decorators also write blocks (including cave sprites). On
+        // Orun the same address needs the same base before saved edits are
+        // applied. Keep the reference world's random stream unchanged.
+        let pinned = self.sim.orun
+            && self.coverage == common::terrain::exploration::Coverage::EastRibs;
+        let mut dynamic_rng = if pinned {
+            let mut rng = ChaCha8Rng::from_seed(common::orun::RELIEF);
+            rng.set_stream((u64::from(chunk_pos.x as u32) << 32) | u64::from(chunk_pos.y as u32));
+            rng
+        } else {
+            ChaCha8Rng::from_seed(rand::rng().random())
+        };
 
         // Apply layers (paths, caves, etc.)
         let mut canvas = Canvas {
@@ -606,6 +624,11 @@ impl World {
             rtsim_max_resources: Default::default(),
         };
         drop(canvas);
+
+        // Live wildlife and RTSim depletion are not base terrain.
+        if pinned {
+            dynamic_rng = ChaCha8Rng::from_seed(rand::rng().random());
+        }
 
         let gen_entity_pos = |dynamic_rng: &mut ChaCha8Rng| {
             let lpos2d = TerrainChunkSize::RECT_SIZE

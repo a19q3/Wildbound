@@ -460,7 +460,7 @@ pub(super) fn run(
     instance: Option<Uuid>,
     jobs: Receiver<Job>,
     done: SyncSender<Completion>,
-    init: SyncSender<std::result::Result<(Snapshot, Works, Option<super::home::Lease>, super::fleet::Dispatch), String>>,
+    init: SyncSender<std::result::Result<(Snapshot, Works, Option<super::home::Lease>, super::fleet::Dispatch, common::terrain::exploration::Coverage), String>>,
 ) {
     let (mut worker, state) = match Worker::start(dsn, profile, host, instance) {
         Ok(pair) => pair,
@@ -480,7 +480,7 @@ pub(super) fn run(
     let home = worker.store.as_ref().unwrap().home.clone();
     let store = worker.store.as_ref().unwrap();
     let chart = (store.chart.clone(), store.fleet.clone());
-    if init.send(Ok((state, works, home, chart))).is_err() {
+    if init.send(Ok((state, works, home, chart, store.coverage))).is_err() {
         return;
     }
     drop(init);

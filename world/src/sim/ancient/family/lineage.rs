@@ -42,8 +42,7 @@ fn word(bytes: &[u8], i: usize) -> u32 {
 impl Specimen {
     pub fn id(self) -> Id {
         let hash = match self {
-            Self::Orun => draw(b"founder", b"orun"),
-            Self::Iria => draw(b"founder", b"iria"),
+            Self::Orun | Self::Iria | Self::Coast(_) => draw(b"founder", self.name().as_bytes()),
             Self::Juvenile => draw(b"study", b"fixed"),
             Self::Control(seed) => draw(b"control", &seed.to_le_bytes()),
             Self::Born(child) => return child.id,
@@ -53,7 +52,7 @@ impl Specimen {
 
     pub fn seeds(self) -> Seeds {
         match self {
-            Self::Orun | Self::Iria | Self::Juvenile => super::CAMPAIGN.seeds,
+            Self::Orun | Self::Iria | Self::Coast(_) | Self::Juvenile => super::CAMPAIGN.seeds,
             Self::Control(_) | Self::Born(_) => {
                 let fields = draw(b"fields", &self.id());
                 Seeds {
@@ -127,6 +126,7 @@ impl Specimen {
         match self {
             Self::Orun => 0.14,
             Self::Iria => -0.26,
+            Self::Coast(c) => c.profile().moisture,
             Self::Juvenile => -0.06,
             Self::Control(_) => 0.,
             Self::Born(child) => child.moisture,

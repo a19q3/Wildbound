@@ -367,10 +367,9 @@ impl Workshop {
 }
 
 pub fn in_bounds(pos: Vec3<i32>) -> bool {
-    let min = exploration::MIN;
-    (min.x..min.x + exploration::SIDE).contains(&pos.x)
-        && (min.y..min.y + exploration::SIDE).contains(&pos.y)
-        && (-1024..4096).contains(&pos.z)
+    // The outer envelope accepted by this reader. The active publication
+    // is checked separately at the simulation boundary.
+    exploration::Coverage::EastRibs.includes(pos)
 }
 
 pub fn reserved(p: Vec3<i32>) -> bool {

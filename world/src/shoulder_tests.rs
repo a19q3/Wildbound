@@ -1,5 +1,6 @@
 //! Exercise the actual native dispatcher, including the blocks on both sides
 //! of every district edge. No editor export or independent heightmap.
+mod frontier;
 use crate::{IndexOwned, World, WorldProfile, orun::shoulder};
 use common::{
     orun::{self, SEA, WIDTH},

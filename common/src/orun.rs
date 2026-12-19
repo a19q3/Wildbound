@@ -385,6 +385,7 @@ pub struct Update {
     pub state: Snapshot,
     pub is_host: bool,
     pub land_registry: bool,
+    pub coverage: crate::terrain::exploration::Coverage,
     pub workshop: Option<work::Workshop>,
     pub receipt: Option<Receipt>,
 }

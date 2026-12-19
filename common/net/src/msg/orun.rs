@@ -223,3 +223,25 @@ pub fn is_solo(campaign: &str) -> bool {
                 .all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f'))
     })
 }
+
+// Keep the transport adapter independent of the pinned voyage package.
+// A passenger uses the committed landing even when a wider chart opens.
+impl voyage::Port {
+    pub fn constrain_on(
+        self,
+        coverage: common::terrain::exploration::Coverage,
+        seat: usize,
+        pos: &mut common::comp::Pos,
+        velocity: &mut common::comp::Vel,
+    ) -> bool {
+        use common::terrain::exploration::MIN;
+        if self == Self::Orun
+            && pos.0.x >= MIN.x as f32 - 8.0
+            && pos.0.y >= MIN.y as f32 - 8.0
+        {
+            coverage.constrain(pos, velocity)
+        } else {
+            self.constrain(seat, pos, velocity)
+        }
+    }
+}

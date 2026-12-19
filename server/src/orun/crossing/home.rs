@@ -176,7 +176,7 @@ fn public_workshop() -> Result<(Home, Wire, Trial)> {
     workshop_with(&[])
 }
 
-fn workshop_with(extra: &[Uuid]) -> Result<(Home, Wire, Trial)> {
+fn registered_workshop(extra: &[Uuid]) -> Result<Home> {
     let mut f = Home::new()?;
     let id = f.profile.campaign.clone();
     f.db.execute(
@@ -194,6 +194,11 @@ fn workshop_with(extra: &[Uuid]) -> Result<(Home, Wire, Trial)> {
         )?;
     }
     f.db.execute("INSERT INTO wb_workshop VALUES($1,128,385,24,true)", &[&id])?;
+    Ok(f)
+}
+
+fn workshop_with(extra: &[Uuid]) -> Result<(Home, Wire, Trial)> {
+    let mut f = registered_workshop(extra)?;
     let mut wire = Wire::listen()?;
     let trial = open_workshop(&mut f, &mut wire)?;
     Ok((f, wire, trial))
