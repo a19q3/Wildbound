@@ -150,8 +150,16 @@ impl Globals {
                 Seal::Drying => 2.,
                 Seal::Set => 3.,
             };
-            self.sill_state = [u8::from(s.exposed) as f32, u8::from(s.flex) as f32,
-                u8::from(s.recovered) as f32, surface];
+            // The recovery tint expires on a fresh deficit. The early
+            // pressure call uses the same beat as the keeper's sound cue.
+            let cue = if crate::scene::spring_call(s) {
+                -1.
+            } else if s.restoration.last.is_some() && s.restoration.open.is_none()
+                && s.rinsed && !s.flex && s.load <= common::orun::sill::LIMIT
+                && s.mineral == 0 && wash.through == common::orun::sill::FEED {
+                1.
+            } else { 0. };
+            self.sill_state = [u8::from(s.exposed) as f32, u8::from(s.flex) as f32, cue, surface];
         }
         self
     }

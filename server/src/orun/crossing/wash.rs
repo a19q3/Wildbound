@@ -269,7 +269,14 @@ fn trial(wire: &mut Wire, dsn: &str, restart: bool) -> Result<(Vec<Frame>, u128)
         ),
         (27, 9, 18)
     );
-    samples.push((t.snapshot(), healed));
+    assert!(healed.joint.restoration.last.is_none());
+    watchers.advance(&mut t, 1)?;
+    let resolved = watchers.observe(&mut t);
+    let report = resolved.joint.restoration.last.unwrap();
+    assert!(report.start.injured && report.work.dredge > 0);
+    assert_eq!(report.new_marks, 1);
+    assert_eq!((report.supplied, resolved.joint.rinsed_units), (30, 12));
+    samples.push((t.snapshot(), resolved));
 
     // Remove the two remaining adjacent pillars. Support alone changes
     // without another strike. Leave the chamber before replacing them.

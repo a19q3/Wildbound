@@ -268,3 +268,6 @@ sprite-crafting_ing-bloodbag = 血袋
     .desc = 充满鲜血的皮囊。
 sprite-crafting_ing-dwarven_battery = 矮人电池
     .desc = 魔法能量的容器。
+
+item-sawn-board-pair = 成捆锯板
+    .desc = 两块扎好的木板。可以当面交易，或在镇上的锯台卸货。

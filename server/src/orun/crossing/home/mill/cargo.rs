@@ -4,6 +4,7 @@ use super::{
     super::barter::{Driver, provision, totals},
     *,
 };
+use common_net::msg::orun::parcel::Timber::{Log, Pair};
 
 fn carry(t: &mut Trial, d: &mut Driver, a: bool, req: Request, expect: Status) -> Reply {
     send(t, a, req);
@@ -26,39 +27,13 @@ fn carry(t: &mut Trial, d: &mut Driver, a: bool, req: Request, expect: Status) -
 #[test]
 #[ignore = "needs a disposable ORUN_TEST_DATABASE and loopback TCP"]
 fn a_coppice_log_trades_between_bags_and_reaches_another_towns_builders() -> Result<()> {
-    let (mut f, _wire, mut t) = pair()?;
-    let tree = inspect(385, true);
-    let shared = inspect(385, false);
-    let locker = inspect(384, true);
-    let other = inspect(386, true);
-    let town = inspect(386, false);
-    let reg = accept(tree, quote(&mut t, true, tree), Register);
-    run(&mut t, true, reg, Status::Registered);
-    t.stand(true, other.pos + Vec3::unit_x());
-    t.submit(true, work(other.pos, Bench), Outcome::Built);
-    let id = f.profile.campaign.clone();
-    f.db.execute(
-        "INSERT INTO orun_mill_site(campaign,town,x,y,z,contribution)
-        VALUES ($1,2,$2,$3,$4,true)",
-        &[&id, &other.pos.x, &other.pos.y, &other.pos.z],
-    )?;
-    f.db.execute("INSERT INTO orun_mill_bin(campaign,town) VALUES ($1,2)", &[
-        &id,
-    ])?;
-    let grant = accept(shared, quote(&mut t, true, shared), ToggleShare);
-    run(&mut t, true, grant, Status::ShareOpened);
-    f.db.execute(
-        "UPDATE orun_timber_plot SET ready_at=now()-interval '1 second' WHERE campaign=$1",
-        &[&id],
-    )?;
-    let harvest = accept(tree, quote(&mut t, true, tree), Harvest);
-    run(&mut t, true, harvest, Status::Harvested);
+    let (mut f, _wire, mut t, locker, other, town) = two_saws()?;
     let (_store, mut d, [alice, bob]) = provision(&mut t)?;
     assert_eq!(totals(&t), [[0, 1], [0, 1]]);
     let supply = quote(&mut t, true, locker);
     assert_eq!(supply.logs, 2);
-    let pack = accept(locker, supply, Pack(alice));
-    let wrong = accept(locker, supply, Pack(bob));
+    let pack = accept(locker, supply, Pack(alice, Log));
+    let wrong = accept(locker, supply, Pack(bob, Log));
     carry(&mut t, &mut d, true, wrong, Status::Changed);
     let swap_bag = |t: &Trial, bag| {
         let mut bags = t.state.ecs().write_storage::<common::comp::Inventory>();
@@ -72,28 +47,28 @@ fn a_coppice_log_trades_between_bags_and_reaches_another_towns_builders() -> Res
         ));
     }
     let original = swap_bag(&t, full);
-    let over = accept(locker, supply, Pack(alice));
+    let over = accept(locker, supply, Pack(alice, Log));
     carry(&mut t, &mut d, true, over, Status::FullBag);
     swap_bag(&t, original);
     assert_eq!(quote(&mut t, true, locker).logs, 2);
-    let packed = carry(&mut t, &mut d, true, pack, Status::Packed);
+    let packed = carry(&mut t, &mut d, true, pack, Status::Packed(Log));
     assert_eq!(packed.quote.unwrap().logs, 1);
-    assert!(carry(&mut t, &mut d, true, pack, Status::Packed).replay);
+    assert!(carry(&mut t, &mut d, true, pack, Status::Packed(Log)).replay);
     assert_eq!(totals(&t), [[1, 1], [0, 1]]);
-    let stale = accept(locker, supply, Pack(alice));
+    let stale = accept(locker, supply, Pack(alice, Log));
     carry(&mut t, &mut d, true, stale, Status::Changed);
     t.stand(true, locker.pos + Vec3::unit_x());
     t.stand(false, other.pos + Vec3::unit_x());
-    d.sell_log(&mut t);
+    d.sell(&mut t, "common.items.log.wood");
     assert_eq!(totals(&t), [[0, 2], [1, 0]]);
-    let deposit = accept(other, quote(&mut t, false, other), Stow(bob));
-    let bin = carry(&mut t, &mut d, false, deposit, Status::Stowed)
+    let deposit = accept(other, quote(&mut t, false, other), Stow(bob, Log));
+    let bin = carry(&mut t, &mut d, false, deposit, Status::Stowed(Log))
         .quote
         .unwrap();
     assert_eq!((bin.logs, bin.allowance), (1, 0));
-    assert!(carry(&mut t, &mut d, false, deposit, Status::Stowed).replay);
-    let empty = accept(other, bin, Stow(bob));
-    carry(&mut t, &mut d, false, empty, Status::EmptyBag);
+    assert!(carry(&mut t, &mut d, false, deposit, Status::Stowed(Log)).replay);
+    let empty = accept(other, bin, Stow(bob, Log));
+    carry(&mut t, &mut d, false, empty, Status::EmptyBag(Log));
     assert_eq!(totals(&t), [[0, 2], [0, 0]]);
     let (_, mut reader) = t.room.keeper_scope().unwrap().open()?;
     let bag = reader
@@ -106,13 +81,13 @@ fn a_coppice_log_trades_between_bags_and_reaches_another_towns_builders() -> Res
         ))
         .is_none()
     );
-    let pack = accept(other, bin, Pack(bob));
-    carry(&mut t, &mut d, false, pack, Status::Packed);
-    let donate = accept(town, quote(&mut t, false, town), Stow(bob));
-    carry(&mut t, &mut d, false, donate, Status::Stowed);
+    let pack = accept(other, bin, Pack(bob, Log));
+    carry(&mut t, &mut d, false, pack, Status::Packed(Log));
+    let donate = accept(town, quote(&mut t, false, town), Stow(bob, Log));
+    carry(&mut t, &mut d, false, donate, Status::Stowed(Log));
     let public = quote(&mut t, false, town);
     assert_eq!(public.logs, 1);
-    let bad = accept(town, public, Pack(bob));
+    let bad = accept(town, public, Pack(bob, Log));
     carry(&mut t, &mut d, false, bad, Status::Closed);
     let baseline = t.snapshot();
     commission::saw(&mut f, &mut t, false, town)?;
@@ -135,7 +110,7 @@ fn lost_keeper_rolls_back_the_town_deposit_and_fences_the_staged_bag() -> Result
     let (mut f, _wire, mut t) = setup()?;
     let (_store, mut d, [alice, _]) = provision(&mut t)?;
     let bin = inspect(384, true);
-    let deposit = accept(bin, quote(&mut t, true, bin), Stow(alice));
+    let deposit = accept(bin, quote(&mut t, true, bin), Stow(alice, Log));
     t.state
         .ecs()
         .write_storage::<common::comp::Inventory>()
@@ -163,5 +138,107 @@ fn lost_keeper_rolls_back_the_town_deposit_and_fences_the_staged_bag() -> Result
         &[id, &deposit.id.to_string()],
     )?;
     assert_eq!((r.get::<_, i64>(0), r.get::<_, i64>(1)), (0, 0));
+    Ok(())
+}
+
+fn two_saws() -> Result<(Home, Wire, Trial, Request, Request, Request)> {
+    let (mut f, _wire, mut t) = pair()?;
+    let tree = inspect(385, true);
+    let shared = inspect(385, false);
+    let locker = inspect(384, true);
+    let other = inspect(386, true);
+    let town = inspect(386, false);
+    let reg = accept(tree, quote(&mut t, true, tree), Register);
+    run(&mut t, true, reg, Status::Registered);
+    t.stand(true, other.pos + Vec3::unit_x());
+    t.submit(true, work(other.pos, Bench), Outcome::Built);
+    let id = f.profile.campaign.clone();
+    f.db.execute(
+        "INSERT INTO orun_mill_site(campaign,town,x,y,z,contribution)
+        VALUES ($1,2,$2,$3,$4,true)",
+        &[&id, &other.pos.x, &other.pos.y, &other.pos.z],
+    )?;
+    f.db.execute("INSERT INTO orun_mill_bin(campaign,town) VALUES ($1,2)", &[
+        &id,
+    ])?;
+    let grant = accept(shared, quote(&mut t, true, shared), ToggleShare);
+    run(&mut t, true, grant, Status::ShareOpened);
+    f.db.execute(
+        "UPDATE orun_timber_plot SET ready_at=now()-interval '1 second' WHERE campaign=$1",
+        &[&id],
+    )?;
+    let harvest = accept(tree, quote(&mut t, true, tree), Harvest);
+    run(&mut t, true, harvest, Status::Harvested);
+    Ok((f, _wire, t, locker, other, town))
+}
+
+#[test]
+#[ignore = "needs a disposable ORUN_TEST_DATABASE and loopback TCP"]
+fn one_finished_pair_can_trade_travel_and_enter_public_works_only_once() -> Result<()> {
+    let (mut f, _wire, mut t, locker, other, town) = two_saws()?;
+    let (_store, mut d, [alice, bob]) = provision(&mut t)?;
+    let baseline = t.snapshot().joinery.boards.unwrap_or(0);
+    let before = quote(&mut t, true, locker);
+    let empty = accept(locker, before, Pack(alice, Pair));
+    carry(&mut t, &mut d, true, empty, Status::NeedBoards);
+    commission::saw(&mut f, &mut t, true, locker)?;
+    let stock = quote(&mut t, true, locker);
+    assert_eq!((stock.logs, stock.boards), (1, 2));
+    let pack = accept(locker, stock, Pack(alice, Pair));
+    let left = carry(&mut t, &mut d, true, pack, Status::Packed(Pair))
+        .quote
+        .unwrap();
+    assert_eq!((left.logs, left.boards), (1, 0));
+    let asset = "common.items.wood.board_pair";
+    t.stand(true, locker.pos + Vec3::unit_x());
+    t.stand(false, other.pos + Vec3::unit_x());
+    d.sell(&mut t, asset);
+    let (_, mut reader) = t.room.keeper_scope().unwrap().open()?;
+    let mut saved = || -> Result<bool> {
+        Ok(reader
+            .load(&f.guest.to_string(), common::character::CharacterId(bob))?
+            .0
+            .inventory
+            .get_slot_of_item(&common::comp::Item::new_from_asset_expect(asset))
+            .is_some())
+    };
+    assert!(saved()?);
+    assert!(carry(&mut t, &mut d, true, pack, Status::Packed(Pair)).replay);
+    let wrong = accept(other, quote(&mut t, false, other), Stow(bob, Log));
+    carry(&mut t, &mut d, false, wrong, Status::EmptyBag(Log));
+    let deposit = accept(other, quote(&mut t, false, other), Stow(bob, Pair));
+    let bin = carry(&mut t, &mut d, false, deposit, Status::Stowed(Pair))
+        .quote
+        .unwrap();
+    assert_eq!((bin.logs, bin.boards), (0, 2));
+    assert!(!saved()?);
+    let carry_out = accept(other, bin, Pack(bob, Pair));
+    carry(&mut t, &mut d, false, carry_out, Status::Packed(Pair));
+    assert!(saved()?);
+    let gift = accept(town, quote(&mut t, false, town), Stow(bob, Pair));
+    let received = carry(&mut t, &mut d, false, gift, Status::Stowed(Pair))
+        .quote
+        .unwrap();
+    assert_eq!((received.logs, received.boards), (0, 2));
+    assert!(!saved()?);
+    let take = accept(town, received, Pack(bob, Pair));
+    carry(&mut t, &mut d, false, take, Status::Closed);
+    run(
+        &mut t,
+        false,
+        accept(town, received, Contribute),
+        Status::Contributed,
+    );
+    assert!(carry(&mut t, &mut d, false, gift, Status::Stowed(Pair)).replay);
+    let again = accept(town, quote(&mut t, false, town), Stow(bob, Pair));
+    carry(&mut t, &mut d, false, again, Status::EmptyBag(Pair));
+    assert_eq!(t.snapshot().joinery.boards.unwrap_or(0), baseline + 2);
+    assert_eq!(quote(&mut t, false, town).boards, 0);
+    let row = f.db.query_one(
+        "SELECT count(*), count(spent_by) FROM orun_mill_lot
+        WHERE campaign=$1 AND boards",
+        &[&f.profile.campaign],
+    )?;
+    assert_eq!((row.get::<_, i64>(0), row.get::<_, i64>(1)), (3, 3));
     Ok(())
 }

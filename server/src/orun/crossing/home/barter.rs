@@ -588,11 +588,11 @@ pub(super) fn provision(t: &mut Trial) -> Result<(Store, Driver, [i64; 2])> {
 }
 
 impl Driver {
-    pub(super) fn sell_log(&mut self, t: &mut Trial) {
+    pub(super) fn sell(&mut self, t: &mut Trial, goods: &str) {
         self.send(t, true, Request::Invite(self.other));
         let key = both(t).key;
         self.send(t, false, Request::Act(key, Action::Join));
-        for (a, e, asset) in [(true, t.a.entity, LOG), (false, t.b.entity, FOOD)] {
+        for (a, e, asset) in [(true, t.a.entity, goods), (false, t.b.entity, FOOD)] {
             let key = both(t).key;
             let bags = t.state.ecs().read_storage::<Inventory>();
             let bag = bags.get(e).unwrap();

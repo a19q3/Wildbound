@@ -143,6 +143,7 @@ pub use common::orun::sill::SILL;
 
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Joint {
+    pub restoration: orun::sill::recovery::Register,
     pub exposed: bool,
     pub rinsed: bool,
     pub mineral: u8,

@@ -91,6 +91,19 @@ vec4 wash_surface(vec4 water, vec3 pos, float up, float rain) {
     float turbulence = 0.30 * head + 0.68 * vent;
     float foam = bank * (0.32 + turbulence + 0.24 * wave)
                + 0.22 * head * smoothstep(0.72, 1.0, wave);
+    // Two independent impacts directly below the grooves in terrain-frag.
+    // The stronger jet throws a wider apron. Phase wraps at a whole pulse.
+    vec2 offset = d.x + vec2(0.99, -0.02);
+    float run = (2.5 - d.y) * 0.78;
+    vec2 radius = sqrt(offset * offset + run * run) + 0.013 * wave;
+    vec2 rate = vec2(head, vent);
+    vec2 reach = 0.19 + 0.29 * rate;
+    vec2 spray = 1.0 - smoothstep(0.04 * rate, reach, radius);
+    vec2 crest = smoothstep(0.63, 0.98, sin(radius * 29.0 - 2.0 * beat + bend));
+    vec2 rings = crest * (1.0 - smoothstep(reach, reach + 0.63, radius));
+    float scatter = 0.5 + 0.5 * sin(97.0 * uv.x + 1.6 * wave) * cos(68.0 * run + bend);
+    foam += dot(sqrt(rate), spray * (0.48 + 0.68 * scatter) + rings * (0.16 + 0.21 * scatter));
+    foam = clamp(foam, 0.0, 1.0);
     vec3 glint = mix(vec3(0.09,0.16,0.21),vec3(0.76,0.93,0.94),light);
     water.rgb *= mix(tint, vec3(1.0), bank * 0.5);
     water.rgb = mix(water.rgb, glint, clamp(foam + rain * 0.14, 0.0, 0.82));

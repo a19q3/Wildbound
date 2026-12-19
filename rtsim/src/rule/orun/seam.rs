@@ -1,6 +1,8 @@
 //! A single living joint on the sill of the Spring Cut wash pocket.
 //! A cycle is three room beats. Only a committed change of exposure
 //! counts as a strike. Neither a camera nor an unrelated dig can hurt it.
+mod recovery;
+use common::orun::sill::recovery::{Register, Work};
 use common::orun::sill::{self, Bank, Seal, Siphon, Task};
 use serde::{Deserialize, Serialize};
 
@@ -24,6 +26,9 @@ pub struct Seam {
     pub flex: bool,
     dwell: u8,
     pub recovered: bool,
+    pub restoration: Register,
+    pending: Work,
+    proven: Work,
     pub events: i64,
     #[serde(default)]
     pub bank: Bank,
@@ -55,6 +60,9 @@ impl Seam {
             flex: false,
             dwell: 0,
             recovered: false,
+            restoration: Register::default(),
+            pending: Work::default(),
+            proven: Work::default(),
             events: 0,
             bank: Bank::default(),
             step: Default::default(),
@@ -77,6 +85,7 @@ impl Seam {
             && self.irritation <= 9
             && self.dwell <= 2
             && self.events >= 0
+            && self.valid_restoration()
             && self.clutch.valid()
             && self.step.valid(cycle)
             && (self.trial.rack.head != common::orun::sounding::Head::Traced || self.clutch.taught())
@@ -97,6 +106,7 @@ impl Seam {
         {
             return;
         }
+        let old = *self;
         if !self.exposed && exposed && !self.clutch.taught() {
             self.irritation = (self.irritation + shock.min(5)).min(9);
         }
@@ -110,6 +120,7 @@ impl Seam {
             self.bank.seal = Seal::Bare;
         }
         self.load = load;
+        self.measure_edit(old);
         self.last_warning = self.last_warning.max(self.irritation);
         self.events += 1;
     }
@@ -119,8 +130,10 @@ impl Seam {
     }
 
     pub fn clear(&mut self, revision: i64) {
+        let old = *self;
         self.mineral = 0;
         self.revision = revision;
+        self.measure_edit(old);
         self.events += 1;
     }
 
@@ -137,6 +150,7 @@ impl Seam {
         }
         // Finish any pending rinse with the old fitting before changing it.
         self.advance(ms / sill::CYCLE_MS);
+        let old = self;
         let done = if task.at_rack() {
             self.trial.rack.fit(task, self.clutch.taught())
         } else if task.at_nest() {
@@ -148,6 +162,7 @@ impl Seam {
             return None;
         }
         self.revision = revision;
+        self.measure_edit(old);
         self.events += 1;
         Some(self)
     }
@@ -178,6 +193,7 @@ impl Seam {
         {
             return None;
         }
+        let old = self;
         match task {
             Task::Knock
             | Task::Strut
@@ -203,6 +219,7 @@ impl Seam {
             },
         }
         self.revision = revision;
+        self.measure_edit(old);
         self.events += 1;
         Some(self)
     }
@@ -284,6 +301,7 @@ impl Seam {
                 );
             }
             self.pulse(present, raw.vent - flow.vent);
+            self.observe_restoration(old, raw, flow);
             let n = if *self == old { count } else { 1 };
             if old.rinsed {
                 self.supplied += u64::from(sill::FEED) * n;

@@ -451,7 +451,12 @@ pub(super) fn spring_card(
         "wash" => i32::from(wash.through), "vent" => i32::from(wash.vent), "cycles" => cycles,
     };
     let ink = Color::Rgba(0.98, 0.91, 0.76, 1.);
-    let signal = if joint.flex || joint.load > common::orun::sill::LIMIT {
+    let early = crate::scene::spring_call(joint);
+    let title = if west { "orun-post-title" }
+        else if early { "orun-sill-call" }
+        else if joint.restoration.open.is_some() { "orun-sill-rescue" }
+        else { "orun-sill-title" };
+    let signal = if early || joint.flex || joint.load > common::orun::sill::LIMIT {
         Color::Rgba(1., 0.64, 0.35, 1.)
     } else {
         Color::Rgba(0.49, 0.93, 0.87, 1.)
@@ -460,7 +465,7 @@ pub(super) fn spring_card(
         .top_left_with_margins_on(ui.window, if pinned { 182. } else { 30. }, 18.)
         .set(ids.dew_back, ui);
     for (id, key, color, y) in [
-        (ids.dew_line, if west { "orun-post-title" } else { "orun-sill-title" }, signal, 9.),
+        (ids.dew_line, title, signal, 9.),
         (ids.dew_guide, "orun-sill-meter", ink, 35.),
         (ids.pump_action, hint, signal, 61.),
         (ids.clutch_line, rescue, if danger && matches!(nest.nest, Nest::Low | Nest::Empty) {
@@ -512,7 +517,8 @@ fn spring_hint(sill: client::orun::pump::Joint) -> &'static str {
         s if s.flex => "orun-sill-ease",
         s if s.exposed && !s.rinsed => "orun-sill-dry",
         s if s.rinsed && (s.mineral > 0 || s.irritation > 0) => "orun-sill-rinse",
-        s if s.recovered && s.irritation == 0 => "orun-sill-rest",
+        s if s.restoration.open.is_some() => "orun-sill-hold",
+        s if s.restoration.last.is_some() && s.irritation == 0 => "orun-sill-rest",
         s if s.exposed => "orun-sill-clear",
         _ => "orun-sill-listen",
     }
@@ -685,7 +691,7 @@ pub(super) fn work_card(
         return land::card(ui, ids, fonts, i18n, client, preview.map(|(edit, _)| edit), key);
     }
     if let Some((q,private,selected,result)) = preview.and_then(|(e,_)| client.mill_card(e)) {
-        use client::orun::mill::{Action as Plan, Need, Rack, Reward, Status};
+        use client::orun::mill::{Action as Plan, Need, Rack, Reward, Status, parcel::Timber};
         use common::orun::crew::caravan::{Leg, Trail};
         let trip = q.reach.and_then(|r| r.caravan);
         let market = q.reach.filter(|_| q.grove.is_none()).map(|r| r.market);
@@ -710,11 +716,14 @@ pub(super) fn work_card(
             Plan::Power if !q.open => "orun-depot-closed",
             Plan::Power if q.water == 0 || !q.stamp.sheltered || q.stamp.outlet.is_none() => "orun-depot-head",
             Plan::Power => "orun-depot-power",
-            Plan::Stow(_) if !q.open || !private && !q.contribute => "orun-depot-closed",
-            Plan::Stow(_) if private => "orun-depot-stow",
-            Plan::Stow(_) => "orun-depot-donate",
-            Plan::Pack(_) if !q.collect => "orun-depot-closed",
-            Plan::Pack(_) => "orun-depot-pack",
+            Plan::Stow(..) if !q.open || !private && !q.contribute => "orun-depot-closed",
+            Plan::Stow(_, Timber::Pair) if private => "orun-depot-store-pair",
+            Plan::Stow(_, Timber::Pair) => "orun-depot-donate-pair",
+            Plan::Stow(..) if private => "orun-depot-stow",
+            Plan::Stow(..) => "orun-depot-donate",
+            Plan::Pack(..) if !q.collect => "orun-depot-closed",
+            Plan::Pack(_, Timber::Pair) => "orun-depot-pack-pair",
+            Plan::Pack(..) => "orun-depot-pack",
             Plan::Contribute if q.contribute => "orun-depot-send",
             Plan::Contribute => "orun-depot-closed",
             _ if !q.open => "orun-depot-closed",
@@ -746,10 +755,14 @@ pub(super) fn work_card(
             Some(Status::Returning) => "orun-caravan-home",
             Some(Status::Recalled) => "orun-arch-returned",
             Some(Status::Flowing) => "orun-river-paid",
-            Some(Status::Packed) => "orun-depot-packed",
-            Some(Status::Stowed) if private => "orun-depot-stowed",
-            Some(Status::Stowed) => "orun-depot-donated",
-            Some(Status::EmptyBag) => "orun-depot-empty-bag",
+            Some(Status::Packed(Timber::Pair)) => "orun-depot-packed-pair",
+            Some(Status::Stowed(Timber::Pair)) if private => "orun-depot-stored-pair",
+            Some(Status::Stowed(Timber::Pair)) => "orun-depot-donated-pair",
+            Some(Status::EmptyBag(Timber::Pair)) => "orun-depot-missing-pair",
+            Some(Status::Packed(Timber::Log)) => "orun-depot-packed",
+            Some(Status::Stowed(Timber::Log)) if private => "orun-depot-stowed",
+            Some(Status::Stowed(Timber::Log)) => "orun-depot-donated",
+            Some(Status::EmptyBag(Timber::Log)) => "orun-depot-empty-bag",
             Some(Status::FullBag) => "orun-depot-full-bag",
             Some(Status::Stocked) => "orun-depot-stocked",
             Some(Status::Started) => "orun-depot-started",
@@ -2089,6 +2102,8 @@ fn town_orders_fit_the_chalk_card() {
                 "level" => 128, "cart_east" => 512, "cart_south" => 512, "farms" => 123,
             };
             for suffix in [
+                "depot-store-pair", "depot-donate-pair", "depot-pack-pair", "depot-packed-pair",
+                "depot-stored-pair", "depot-donated-pair", "depot-missing-pair",
                 "depot-public-boards", "depot-public-log", "depot-first-harvest", "depot-short-boards",
                 "depot-short-logs", "depot-sell-boards", "depot-sell-log", "depot-requote",
                 "depot-paid-logs", "depot-paid-boards", "market-locked", "market-repeat",
@@ -2106,7 +2121,7 @@ fn town_orders_fit_the_chalk_card() {
                         assert!(label.contains(&format!("{logs} {unit}")), "{label}");
                     }
                 }
-                let action = suffix.starts_with("depot-sell")
+                let action = suffix.starts_with("depot-sell") || suffix.ends_with("-pair")
                     || matches!(suffix, "depot-requote" | "caravan-charter" | "caravan-cancel");
                 let scale = text::f32_pt_to_scale(face.scale(if action { 14 } else { 13 }) as f32);
                 for glyph in font.layout(&label, scale, text::rt::point(0., 0.)) {

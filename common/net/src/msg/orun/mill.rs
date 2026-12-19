@@ -1,5 +1,6 @@
 //! A mill quotes its own station, policy and bin. The server resolves
 //! the selected locker against the authenticated keeper.
+use super::parcel::Timber;
 use common::{orun::crew::caravan::Price, uuid::Uuid};
 use serde::{Deserialize, Serialize};
 use vek::Vec3;
@@ -22,9 +23,9 @@ pub enum Action {
     RiverCut,
     Charter(Offer),
     TurnBack(Uuid),
-    /// One ordinary wood log from this character, or back into its bag.
-    Stow(i64),
-    Pack(i64),
+    /// One log or one indivisible pair of boards from this character, or back into its bag.
+    Stow(i64, Timber),
+    Pack(i64, Timber),
 }
 
 /// The accepting farm and its bin are pinned by the normal saw stamp.
@@ -94,7 +95,7 @@ impl Action {
 
     pub fn character(self) -> Option<i64> {
         match self {
-            Self::Stow(id) | Self::Pack(id) => Some(id),
+            Self::Stow(id, _) | Self::Pack(id, _) => Some(id),
             _ => None,
         }
     }
@@ -269,9 +270,9 @@ pub enum Result {
     Dispatched,
     Recalled,
     Flowing,
-    Stowed,
-    Packed,
-    EmptyBag,
+    Stowed(Timber),
+    Packed(Timber),
+    EmptyBag(Timber),
     FullBag,
     Chartered,
     Returning,

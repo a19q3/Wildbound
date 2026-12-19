@@ -41,7 +41,7 @@ This uses ordinary inventory ingredients, consumables and equipment. Unequip a t
 
 The server rechecks identity, coast, range, line of sight, item kind, components, quantity and wear. Leaving, disconnecting, changing an offered stack or running out of space ends the attempt without exchanging goods. Nothing sits in escrow. The server stages both bags and queues both character snapshots in one PostgreSQL transaction on official worlds or one SQLite transaction on local worlds before publishing the live swap. Only a successful database commit releases the completion notice. A crash before commit can roll the pair back. Pending invitations and offers end on restart.
 
-Room protocol 78 requires matching builds, a fresh database and a new campaign. Use a separate local data directory. No previous save or pending command is imported. Run `./wildbound/play barter` with a disposable `ORUN_TEST_DATABASE` for the post-admission TCP and save tests.
+Room protocol 79 requires matching builds, a fresh database and a new campaign. Use a separate local data directory. No previous save or pending command is imported. Run `./wildbound/play barter` with a disposable `ORUN_TEST_DATABASE` for the post-admission TCP and save tests.
 
 ## Nell's repairs
 
@@ -95,7 +95,7 @@ Try it at A. Fill the plate tank, then follow the water to the southern bank. Wa
 | Dry rows | Both rows are wet | Release a reserve now, carry water, or save dew for the night. A new garden without a keeper or reserve raises no alarm. |
 | Covered bell | The hood folds or Pleatwing carries the pollen elsewhere | Fold the hood for a honey cross or fly to the violet under shade. A recalled flight leaves the sign open. |
 
-RTSim reads the active home on each heartbeat. One sign is visible at a time. A cleared cause rests for one minute of room time while other causes remain eligible. The book records the last recovery, its observation number and elapsed time. Pelagos hides home bearings. No incident issues rewards, adds stock or sends orders to a worker.
+RTSim reads the active home on each heartbeat. One sign is visible at a time. A cleared cause rests for one minute of room time while other causes remain eligible. The book records the last recovery, its observation number and elapsed time. Pelagos hides home bearings. A watch notice never issues stock or orders. [Spring Cut recovery](#restore-the-living-joint) has a separate record of what worked.
 
 ## East Ribs
 
@@ -249,11 +249,13 @@ A competing survey or a changed grant invalidates the displayed offer. Refresh t
 On a listed world, find a [registered joiner's bench](../signin/README.md#settlement-saws). Take out the chalk with **Z**, select the bench with **Secondary**, aim at the installed bench and wait for the town number. Unregistered benches keep the original workshop controls.
 
 1. Choose the settlement store or hold **Sneak** for your own locker. Keep holding it while using the locker. The counter shows available logs, boards, remaining import allowance and the wheel's water budget.
-2. **Roll** cycles through stocking a log, an available [farm shipment](#send-a-pack-animal-upstream) or local shortage order, cistern power, an available [river drive](#spring-cut-and-three-settlements), giving boards to builders, unloading a bag log, packing a private log and an available [public repair](#broken-arch). **Primary** confirms the displayed action. Stocking moves one unreserved log out of the shared stock and uses one allowance. A grant by itself adds no wood.
+2. **Roll** cycles through stocking a log, an available [farm shipment](#send-a-pack-animal-upstream) or local shortage order, cistern power, an available [river drive](#spring-cut-and-three-settlements), giving boards to builders, unloading logs or board bundles, packing timber from your locker and an available [public repair](#broken-arch). **Primary** confirms the displayed action. Stocking moves one unreserved log out of the shared stock and uses one allowance. A grant by itself adds no wood.
 3. **E** starts a dry cut for one log. An exposed bench takes 30 seconds. Cover and a clear lane reduce the time to 20 seconds. For a 15-second cut, select wheel power and confirm with **Primary**. This also spends one measure from the connected tank. A changed offer or protected water supply leaves the log untouched. Review the next offer before pressing **E** for dry work.
 4. Leave the bench if you like. Dry and cistern cuts keep their paid deadlines after roof changes or a restart. River work keeps its meter target through a restart. Return to the same bench with the same store selected and press **E** to put both boards there. Another resident can finish a shared job. A private pair stays reserved for its owner. At a site accepting contributions, select the board transfer and confirm to make a pair available for common construction.
 
-**Carry wood to another town.** On a listed world, hold **Sneak** at the saw and use **Roll** to select packing a log. Press **Primary** to take one log from the private locker into your bag. Leave space for ordinary wood. The log is now available for [face-to-face barter](#barter-face-to-face). At another saw, select the bag deposit and press **Primary**. Keep **Sneak** held to unload into your locker. Release it and check the public destination before donating a log to a town accepting contributions. Only private stock can be packed. Bringing your own log uses no common allowance. An empty bag, full bag or changed quote leaves both balances intact.
+**Carry timber to another town.** Hold **Sneak** at the saw. Use **Roll** to choose **Pack 2 locker boards** or **Carry 1 locker log**, then press **Primary**. Two boards travel together as one Sawn Board Bundle. You can offer bundles or logs in [face-to-face barter](#barter-face-to-face). A bundle cannot substitute for raw wood in a recipe.
+
+At another saw, hold **Sneak** to unload into your own locker. You can sell those boards against a shortage or pack them again. For a donation, release **Sneak**, check that the destination is town stock and confirm the donation. You can contribute the pair to common construction from that bin. Public stock cannot be packed into a bag. Neither private delivery nor donation uses the log allowance. A missing item, full bag or changed quote leaves both balances intact.
 
 **Supply a shortage.** At a saw that permits commissioning, collection and contributions, hold **Sneak** to view your locker. An ordinary town order offers two logs for two boards when it has at least three logs and no boards. A [stopped river wheel](#send-a-pack-animal-upstream) can change the farm offer. If it has at least four boards and no logs, give one log for two boards. Cut boards yourself or arrange a private harvest. Use **Roll** until the counter displays the exact offer and press **Primary**. Both sides exchange existing lots immediately. No delivery draws from the common building stock. An order disappears once supplied, even at another saw in the same town. If the stock changes, cycle to review a fresh quote. A competing delivery cannot spend your goods.
 
@@ -842,7 +844,7 @@ Leave the two adjacent north columns intact. Removing both while the joint is op
 
 The room saves the readings with the gallery and pump. A pre-existing excavation starts at rest. While the host is away, wet rock can recover through the grace period and up to eight hours of suspension. Dry rock takes no further damage. The room records each credited interval once, leaving the active pump clock unchanged.
 
-Run `./wildbound/play wash` with the disposable `ORUN_TEST_DATABASE` and an X11 Vulkan display. Open `target/orun-evidence/orun/wash/index.html`. Four automated clients observe A through D on a scripted room clock. One run keeps the room loaded. The other unloads both banks and restarts after 18 seconds of dry exposure. Compare the ten checkpoints and fixed Voxygen views. With the crust brushed away, relaxation takes 27 seconds of renewed flow. The separate six-schedule simulation includes the same dry interval without brushing, which takes 33 seconds of renewed flow.
+Run `./wildbound/play wash` with the disposable `ORUN_TEST_DATABASE` and an X11 Vulkan display. Open `target/orun-evidence/orun/wash/index.html`. Four automated clients observe A through D on a scripted room clock. One run keeps the room loaded. The other unloads both banks and restarts after 18 seconds of dry exposure. Compare the ten checkpoints and fixed Voxygen views. With the crust brushed away, relaxation takes 27 seconds of renewed flow. The next three seconds confirm the public recovery and unlock an early pressure warning. The separate six-schedule simulation includes the same dry interval without brushing, which takes 33 seconds of renewed flow.
 
 ## The warning
 
@@ -913,6 +915,17 @@ At the middle saw, cycle to **River cut**. One real log buys a cut that needs 12
 When scale restricts the opening during an unfinished cut, check the farm offer at any of the three benches. Brush the lip at D. Removing a real restriction can earn one available farm log in your private locker there, even if the wash is still dry. The first successful claim takes the original log. The same cutting order never pays twice. Close the diversion promptly. A dry exposed joint builds up new scale.
 
 At a timber workshop, two logs normally stay in reserve. With an idle repair crew in range and no boards for Broken Arch, the town can offer those last two logs for one pair. Packing the flag or fitting the step removes that need.
+
+### Restore the living joint
+
+Open **P → Water watch**. The first dangerous pulse at an exposed, dry or overloaded joint opens a numbered rescue. Act before the joint flexes to prevent an injury. If it buckles, stay on the same job. An active pack trip keeps its directions in the footer until it ends.
+
+1. Check the pressure at D. Above five units of load, restore a continuous north pillar or brace the post. Leave it bearing weight through recovery.
+2. Brush a clogged lip before the next rinse. Close the diversion while the lip is clear. A farm payment for clearing can still be valid if the deposit grows back before any water gets through.
+3. If water escapes through the vent, prime the siphon. It takes one pulse to fill. Look for extra water reaching the wheel.
+4. Keep the rinse steady. A moving wheel alone does not prove recovery. The joint must relax and pass three units over a full pulse with no deposit and at most two points of irritation.
+
+A relapse before that pulse continues the same rescue. The record lists the measures that helped. Orun learns each method once at this joint. The first lesson unlocks an early warning at D and in Water watch on the next dry or overloaded exposure. A teal trace confirms recovery. An amber ripple and an extra hollow call warn of a new hazard. The alarm leaves the valve and siphon in your hands.
 
 ### Follow the farm bank
 

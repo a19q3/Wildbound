@@ -1,0 +1,7 @@
+ItemDef(
+    legacy_name: "Sawn Board Bundle",
+    legacy_description: "Two boards bound together. Unload at a town saw.",
+    kind: Ingredient(descriptor: "Sawn"),
+    quality: Low,
+    tags: [],
+)

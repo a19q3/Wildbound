@@ -51,6 +51,20 @@ CREATE TABLE IF NOT EXISTS orun_edits (
     UNIQUE (campaign, actor, command_id),
     carrier_request text
 );
+-- Permanent outcomes at the Spring Cut joint. Keep work references even
+-- after the crew leaves. The public report contains no account identifiers.
+CREATE TABLE IF NOT EXISTS orun_spring_restoration (
+    campaign text NOT NULL REFERENCES orun_rooms,
+    incident bigint NOT NULL CHECK (incident > 0),
+    outcome jsonb NOT NULL,
+    lessons jsonb NOT NULL,
+    support bigint, dredge bigint, siphon bigint,
+    resolved_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    PRIMARY KEY(campaign,incident),
+    FOREIGN KEY(campaign,support) REFERENCES orun_edits,
+    FOREIGN KEY(campaign,dredge) REFERENCES orun_edits,
+    FOREIGN KEY(campaign,siphon) REFERENCES orun_edits
+);
 -- One observation per committed edit. The home owns this evidence even
 -- after the individual and its current assignment have left the room.
 CREATE TABLE IF NOT EXISTS orun_companion_work (

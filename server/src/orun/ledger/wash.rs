@@ -50,8 +50,51 @@ pub(super) fn read(raw: Option<&str>, ms: i64, s: Snapshot) -> Result<Seam> {
     Ok(sill)
 }
 
+/// At most one outcome between edits. A fixed input can sustain danger or
+/// recover, never both. All clock writers append before publishing the pulse.
+pub(super) fn record(
+    tx: &mut postgres::Transaction<'_>,
+    id: &str,
+    before: Seam,
+    after: Seam,
+) -> Result<()> {
+    let book = after.restoration;
+    if before.restoration.last == book.last {
+        return Ok(());
+    }
+    let report = book.last.ok_or("missing Spring Cut recovery")?;
+    let number = report.start.number;
+    if number != before.restoration.next() {
+        return Err("Spring Cut recovery out of sequence".into());
+    }
+    let w = report.work;
+    tx.execute(
+        "INSERT INTO orun_spring_restoration(campaign,incident,outcome,lessons,support,dredge,siphon)
+         VALUES ($1,$2,$3::text::jsonb,$4::text::jsonb,NULLIF($5,0::bigint),
+                 NULLIF($6,0::bigint),NULLIF($7,0::bigint))",
+        &[&id, &number, &serde_json::to_string(&report)?, &serde_json::to_string(&book.lessons)?,
+          &w.support, &w.dredge, &w.siphon],
+    )?;
+    Ok(())
+}
+
+pub(super) fn verify(tx: &mut postgres::Transaction<'_>, id: &str, c: Seam) -> Result<()> {
+    let row = tx.query_opt(
+        "SELECT incident,outcome::text,lessons::text FROM orun_spring_restoration
+         WHERE campaign=$1 ORDER BY incident DESC LIMIT 1", &[&id],
+    )?;
+    match (row, c.restoration.last) {
+        (None, None) => Ok(()),
+        (Some(row), Some(last)) if row.get::<_, i64>(0) == last.start.number
+            && serde_json::from_str::<sill::recovery::Outcome>(row.get(1))? == last
+            && serde_json::from_str::<sill::recovery::Work>(row.get(2))? == c.restoration.lessons => Ok(()),
+        _ => Err("Spring Cut history disagrees with the joint".into()),
+    }
+}
+
 pub(super) fn view(c: Seam) -> Joint {
     Joint {
+        restoration: c.restoration,
         bank: c.bank,
         step: c.step,
         trial: c.trial,

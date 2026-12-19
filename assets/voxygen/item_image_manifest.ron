@@ -4423,6 +4423,10 @@
         "voxel.item.wood.ironwood",
         (0.0, 0.0, 0.0), (-50.0, 30.0, 20.0), 0.8,
     ),
+    Simple("common.items.wood.board_pair"): VoxTrans(
+        "voxel.item.wood.board_pair",
+        (0.0, 0.0, 0.0), (-50.0, 30.0, 20.0), 0.8,
+    ),
     Simple("common.items.log.wood"): VoxTrans(
         "voxel.item.wood.wood",
         (0.0, 0.0, 0.0), (-50.0, 30.0, 20.0), 0.8,

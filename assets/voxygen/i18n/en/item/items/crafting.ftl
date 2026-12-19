@@ -382,3 +382,6 @@ object-consumable-gelid_gel = Gelid Gel
 
 object-consumable-levin_dust = Levin Dust
     .desc = Tingling powder with a natural magnetic charge.
+
+item-sawn-board-pair = Sawn Board Bundle
+    .desc = Two boards tied for travel. Trade the bundle or unload it at a town saw.

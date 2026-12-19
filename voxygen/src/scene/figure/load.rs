@@ -6255,3 +6255,32 @@ fn freeport_outfits_use_real_human_meshes_and_pocket_icons() {
         assert!(icon.full_pos_iter().any(|p| icon.get(p).unwrap().is_filled()));
     }
 }
+
+#[test]
+fn orun_board_bundle_has_one_model_in_the_bag_and_on_the_ground() {
+    use crate::hud::item_imgs::{ImageSpec, ItemImagesSpec};
+    use common::comp::{Item, item::{ItemDesc, ItemI18n}};
+    let id = "common.items.wood.board_pair";
+    let key = ItemKey::Simple(id.into());
+    let items = assets::Ron::<ItemCentralSpec>::load_expect("voxygen.voxel.item_drop_manifest");
+    let drops = items.read();
+    let drop = &drops.0.0[&key];
+    let icons = ItemImagesSpec::load_expect("voxygen.item_image_manifest");
+    let icons = icons.read();
+    let ImageSpec::VoxTrans(mesh, _, _, _, index, _) = &icons.0[&key] else {
+        panic!("expected a board bundle model");
+    };
+    assert_eq!((&drop.0, drop.1), (mesh, *index));
+    let vox = load_segment(mesh.strip_prefix("voxel.").unwrap());
+    assert!(vox.full_pos_iter().filter(|&p| vox.get(p).unwrap().is_filled()).count() > 100);
+    let bundle = Item::new_from_asset_expect(id);
+    let (name, desc) = bundle.i18n(&ItemI18n::new_expect());
+    for locale in ["en", "zh-Hans"] {
+        let handle = i18n::LocalizationHandle::load_expect(locale);
+        let lang = handle.read();
+        let label = lang.get_content(&name);
+        assert_eq!(label, lang.get_msg("item-sawn-board-pair"));
+        assert_ne!(label, "item-sawn-board-pair");
+        assert!(!lang.get_content(&desc).is_empty());
+    }
+}

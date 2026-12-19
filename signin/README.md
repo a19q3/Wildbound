@@ -66,11 +66,11 @@ To let residents place or salvage decks and operate chopping blocks and joiner's
 
 [Resident parcels](../wildbound/Orun.md#survey-a-home-parcel) work on listed worlds even without a workshop. The dedicated server installs the land tables in its world database. The server also migrates private station orders, the due-time index, batch receipts and in-transit timber. Keep the public workshop clear of existing parcels and their perimeter. Its grant cannot override registered land.
 
-Initialize the current issuer schema in a fresh database. Start a matching dedicated server and client on protocol 78. Each workshop update changes its grant ID. A withdrawal followed by a new grant cannot revive an old survey or harvest request.
+Initialize the current issuer schema in a fresh database. Start a matching dedicated server and client on protocol 79. Each workshop update changes its grant ID. A withdrawal followed by a new grant cannot revive an old survey or harvest request.
 
 At saws with commissioning, collection and contribution enabled together, the [local counter](../wildbound/Orun.md#settlement-saws) can exchange a private delivery against a surplus in the town bin. Disable contribution to withdraw these orders. Existing paid cuts retain their ownership. Public and private stocks are still separate from district import allowances.
 
-Settlement IDs are scoped to a campaign. A paid lot retains its origin and piece number after a transfer. On a listed world, a resident can unload ordinary wood into a personal locker with zero import allowance. A public deposit requires an open saw with contribution enabled. The character writer commits the bag, stock and command receipt in one transaction.
+Settlement IDs are scoped to a campaign. A transfer between bins preserves the lot and piece number. Packing a log or board pair spends the lot. Unloading one ordinary log or one bundled pair creates a new lot even with zero import allowance. A public deposit requires an open saw with contribution enabled. The character writer commits the bag, stock and command receipt in one transaction.
 
 
 In a workshop with timber rights, a resident can [survey their own coppice and adjacent bench](../wildbound/Orun.md#survey-a-timber-plot) with chalk. No manual site or locker insert is needed. Registration assigns an address and a common bin. The first permitted personal harvest opens the keeper's locker with no common stock allowance. A harvest goes to a single destination and closes any outstanding private offer. The original roof, lane and water rules still govern the saw. Set `wb_workshop.timber=false` to pause harvesting on plots that originated there. Use the individual station grants below to stop new cuts.

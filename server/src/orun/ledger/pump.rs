@@ -229,6 +229,7 @@ impl Ledger {
             }
         }
         let state = snapshot(&mut tx, id)?;
+        super::wash::record(&mut tx, id, self.sill, sill)?;
         tx.commit()?;
         if let Some(dew) = carrier { self.dew = dew; }
         self.colony = colony;

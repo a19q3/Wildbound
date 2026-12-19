@@ -1139,6 +1139,7 @@ impl Ledger {
         {
             return Err("test interrupted voyage before commit".into());
         }
+        super::wash::record(&mut tx, id, self.sill, sill)?;
         tx.commit()?;
         self.colony = colony;
         self.sill = sill;

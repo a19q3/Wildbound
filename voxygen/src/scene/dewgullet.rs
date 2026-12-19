@@ -55,6 +55,7 @@ pub use spring::Guides;
 pub(crate) use terrace::Garden;
 pub use builder::Builder;
 pub use channel::ChannelFigures;
+pub(crate) use channel::spring_call;
 pub use pollen::Pollinator;
 
 struct Pose {

@@ -398,6 +398,14 @@ void main() {
                 clay += vec3(0.30, 0.24, 0.16) * (stamp + shine * (1.0 - dry));
                 surf_color = mix(surf_color, clay, mark);
             }
+            // A second amber ripple travels from the pore to the outer
+            // growth rings on the warning beat. Keep the centre readable.
+            if (sill_state.z < -0.5) {
+                float wave = 0.19 + 0.23 * smoothstep(0.22, 0.66, phase);
+                float crest = 1.0 - smoothstep(0.015, 0.049, abs(vein - wave));
+                float call = smoothstep(0.17, 0.33, phase) * (1.0 - smoothstep(0.53, 0.69, phase));
+                surf_color += vec3(0.92, 0.39, 0.045) * (0.24 + 0.76 * call) * crest * edge;
+            }
             if (sill_state.z > 0.5 && heat < 0.15)
                 surf_color += edge * vec3(0.015, 0.31, 0.29) * (0.6 + 0.4 * beat);
         }
@@ -409,8 +417,14 @@ void main() {
             d += sin(lip.z * 5.0 + vec2(0.4, 2.1)) * 0.035;
             vec2 ribbon = (1.0 - smoothstep(rate * 0.046, rate * 0.046 + 0.03, abs(d)))
                         * step(vec2(0.5), rate) * (1.0 - smoothstep(0.7, 1.25, lip.z));
-            float glint = 0.66 + 0.22 * sin(13.0 * lip.z + phase * 18.849556 + 1.5 * sin(23.0 * lip.x));
-            surf_color = mix(surf_color, vec3(0.16, 0.84, 0.88) * glint, ribbon.x + ribbon.y);
+            float fall = 13.0 * lip.z + phase * 18.849556;
+            float strands = sin(93.0 * lip.x + sin(fall + 22.0 * lip.x));
+            float splash = 1.0 - smoothstep(0.0, 0.21, abs(lip.z));
+            float glint = smoothstep(0.45, 1.2, strands + 0.62 * sin(fall + 11.0 * lip.x));
+            float daylight = smoothstep(-0.03, 0.36, -sun_dir.z);
+            vec3 jet = mix(vec3(0.065, 0.32, 0.39), vec3(0.64, 0.90, 0.92),
+                           clamp(0.14 + glint * 0.61 + splash * 0.42, 0.0, 1.0));
+            surf_color = mix(surf_color, jet * (0.32 + 0.68 * daylight), ribbon.x + ribbon.y);
         }
     }
 

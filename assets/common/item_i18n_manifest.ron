@@ -2793,6 +2793,7 @@
         Simple(
             "common.items.log.ironwood",
         ): "sprite-wood-item-ironwood",
+        Simple("common.items.wood.board_pair"): "item-sawn-board-pair",
         Simple("common.items.log.wood"): "sprite-wood-item-wood",
         Simple(
             "common.items.crafting_tools.mortar_pestle",

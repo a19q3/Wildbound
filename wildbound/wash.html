@@ -82,6 +82,7 @@ h2{font-size:21px}
 <div id="flow" aria-hidden="true"><span></span><span></span><span></span></div>
 <div class="row"><span id="rinse"></span><span id="vent"></span><span id="bypass"></span></div>
 <p id="balance"></p>
+<p id="care"></p>
 <p id="why"></p>
 </section>
 </div>
@@ -122,8 +123,8 @@ const beats=[
   ['brush','Scrape','Clean but still tight','Scraping exposes the orange seam. Irritation stays high without water.','Close the gate at D.'],
   ['vent','Refill','Water escapes sideways','A thin stream runs left along the back wall, a wider one on the right. The tight seam passes one unit.','Both streams draw from one branch.'],
   ['ease','Ease','Low irritation, still tight','Irritation must stay low for three cycles. Repeated gate changes cannot make the seam oscillate.','Wait another cycle and listen.'],
-  ['rest','Recover','Main flow restored','After 27 seconds of washing, the side flow stops. A teal trace marks the recovery.','The trace remains after backfilling.'],
-  ['load','Remove','Side flow resumes','The last support bears three roof blocks. Irritation is zero. Load alone redirects the water.','Replace the supports before the north lip.'],
+  ['rest','Recover','Main flow restored','At 27 seconds the joint relaxes. One full pulse later the teal trace confirms recovery.','The trace remains after backfilling.'],
+  ['load','Remove','Side flow resumes','The last support bears three roof blocks. An amber ring and an extra call warn of overload before pain rises.','Replace the supports before the north lip.'],
   ['patch','Backfill','North lip restored','Stand outside and replace the three stones. Flow and load recover. The seam remembers the last peak.','The centre passage remains open.']
 ]
 const el=id=>document.getElementById(id)
@@ -145,6 +146,14 @@ function show(i){
   put('phase',phase)
   put('cause',cause)
   put('why',why)
+  const {open,last,lessons}=j.restoration
+  const count=Object.values(lessons).filter(Boolean).length
+  const works=last && Object.entries(last.work).filter(([,r])=>r)
+    .map(([role,r])=>({support:'Support',dredge:'Desilting',siphon:'Siphon'})[role]+' at edit '+r)
+  const record=open?'Rescue #'+open.number+' open · '+open.through+'/3 at first alarm'
+    :last?'Rescue #'+last.start.number+' closed · '+(works.join(' · ')||'Natural rinse')
+    :'No rescue yet'
+  put('care',record+' · '+count+'/3 lessons')
   put('hurt',j.irritation+' / 9')
   put('crust',j.mineral+' / 6')
   put('load',j.load+' / 5')

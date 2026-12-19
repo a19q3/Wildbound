@@ -487,12 +487,15 @@ impl Ledger {
         let director: rtsim::rule::orun::director::Director = saved.get::<_, Option<&str>>(4)
             .map(serde_json::from_str).transpose()?.unwrap_or_default();
         pump.watch = director.watch;
-        let mut sill = wash::read(saved.get(3), pump.ms, state)?;
+        let saved_sill = wash::read(saved.get(3), pump.ms, state)?;
+        wash::verify(&mut tx, &id, saved_sill)?;
+        let mut sill = saved_sill;
         if let Some(after) = dew::away::settle(&mut tx, &id, &mut dew, &mut sill, false)? {
             state = after;
         } else if dew.reconcile(&mut tx, &id, state)? {
             state = snapshot(&mut tx, &id)?;
         }
+        wash::record(&mut tx, &id, saved_sill, sill)?;
         // Keep the origin recorded in a voyage, including an in-flight return.
         let (chart, fleet) = voyage::restore(&mut tx, &id, saved_package, &mut dew, &mut state,
             home.as_ref().is_some_and(|h| h.world))?;
@@ -661,6 +664,7 @@ impl Ledger {
         if phase == Phase::Active && let Some(leg) = caravan {
             mill::caravan::advance(&mut tx, &self.id, ms, row.get(4), leg)?;
         }
+        wash::record(&mut tx, &self.id, self.sill, sill)?;
         let river_saw = mill::river::wheel(&mut tx, &self.id)?;
         tx.commit()?;
         self.director = director;
@@ -714,6 +718,7 @@ impl Ledger {
         {
             let mut next = self.dew.clone();
             dew::away::settle(&mut tx, &self.id, &mut next, &mut sill, false)?;
+            wash::record(&mut tx, &self.id, self.sill, sill)?;
             next.checkpoint(&mut tx, &self.id)?;
             tx.commit()?;
             self.dew = next;
@@ -1255,6 +1260,7 @@ impl Ledger {
                 _ => {},
             }
             if sill != self.sill {
+                wash::record(&mut tx, id, self.sill, sill)?;
                 tx.execute("UPDATE orun_rooms SET spring_sill=$2 WHERE campaign=$1",
                     &[id, &serde_json::to_string(&sill)?])?;
             }

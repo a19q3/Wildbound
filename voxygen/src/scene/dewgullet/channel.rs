@@ -8,6 +8,13 @@ use common::orun::{
 use common_net::msg::orun::pump::Joint;
 use serde::Deserialize;
 
+/// A warning earned by effective public work. All observers use the
+/// current load and water connection, even before another danger pulse.
+pub(crate) fn spring_call(j: Joint) -> bool {
+    j.restoration.lessons.count() > 0 && j.restoration.open.is_none() && j.exposed
+        && (!j.rinsed || j.load > orun::sill::LIMIT)
+}
+
 const MANIFEST: &str = include_str!("../../../../assets/common/orun/channel.json");
 const ROLES: [(u8, &str, &str, &str); 3] = [
     (5, "spoutail", "prime", "crook"),

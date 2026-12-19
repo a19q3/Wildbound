@@ -1,5 +1,6 @@
 //! One durable, price-bound request at a time. Inspections never write a file.
 pub mod land;
+use parcel::Timber;
 use super::{Client, ClientGeneral, Journal, OrunStatus, Uuid};
 use common::orun::{
     self,
@@ -242,9 +243,10 @@ impl Client {
                     Action::Fulfil(_) => Action::Power,
                     Action::Power if quote.reach.is_some_and(|r| r.wheel) => Action::RiverCut,
                     Action::Power | Action::RiverCut => Action::Contribute,
-                    Action::Contribute => character.map(Action::Stow).or(arch).unwrap_or(Action::Stock),
-                    Action::Stow(id) if private => Action::Pack(id),
-                    Action::Stow(_) => arch.unwrap_or(Action::Stock),
+                    Action::Contribute => character.map(|id| Action::Stow(id, Timber::Log)).or(arch).unwrap_or(Action::Stock),
+                    Action::Stow(id, kind) if private => Action::Pack(id, kind),
+                    Action::Pack(id, Timber::Log) | Action::Stow(id, Timber::Log) => Action::Stow(id, Timber::Pair),
+                    Action::Stow(_, Timber::Pair) => arch.unwrap_or(Action::Stock),
                     _ => Action::Stock,
                 });
                 return true;

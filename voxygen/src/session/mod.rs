@@ -2251,6 +2251,8 @@ impl PlayState for SessionState {
                     } else if next && bowl {
                         let event = if pulse.ripple() { SfxEvent::OrunHollow } else { SfxEvent::OrunTap };
                         Some((pump::trough(), event, 0.48))
+                    } else if next && beat % 3 == 1 && crate::scene::spring_call(pulse.joint) {
+                        client.spring_sill().map(|(pos, _)| (pos, SfxEvent::OrunHollow, 0.64))
                     } else if next && beat % 3 != 2 && pulse.joint.flex {
                         client.spring_sill().map(|(pos, _)| {
                             (pos, if beat % 3 == 0 { SfxEvent::OrunHollow } else { SfxEvent::OrunTap }, 0.74)

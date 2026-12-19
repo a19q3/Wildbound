@@ -1131,6 +1131,7 @@
     Simple("common.items.log.frostwood"): "voxel.item.wood.frostwood",
     Simple("common.items.log.hardwood"): "voxel.item.wood.hardwood",
     Simple("common.items.log.ironwood"): "voxel.item.wood.ironwood",
+    Simple("common.items.wood.board_pair"): "voxel.item.wood.board_pair",
     Simple("common.items.log.wood"): "voxel.item.wood.wood",
     Simple("common.items.crafting_ing.bloodbag"): "voxel.item.crafting.bloodbag",
     // Keys and Lockpicks

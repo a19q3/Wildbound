@@ -1,5 +1,7 @@
 //! Response rules for the living joint. The gallery geometry belongs to the
 //! versioned terrain package and stays identical across room upgrades.
+pub mod recovery;
+
 use super::gallery::{cell, is_open};
 use serde::{Deserialize, Serialize};
 use vek::Vec3;

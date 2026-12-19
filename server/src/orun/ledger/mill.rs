@@ -275,26 +275,29 @@ impl Site {
             Repair(permit) => self.dispatch(tx, id, v, q, permit, op, cost)?,
             RecallArch(order) => return self.recall(tx, id, v, order),
             Register | Harvest | ToggleShare | Land(_) => return Ok(Status::Changed),
-            Stow(_) | Pack(_) => {
-                let pack = matches!(req.action, Pack(_));
+            Stow(_, timber) | Pack(_, timber) => {
+                let pack = matches!(req.action, Pack(..));
+                let boards = timber == common_net::msg::orun::parcel::Timber::Pair;
                 if pack && (!req.private || !q.collect) || !pack && (!q.open || !req.private && !q.contribute) {
                     return Ok(Status::Closed);
                 }
-                if pack && q.logs == 0 {return Ok(Status::NeedLog);}
+                if pack && boards && q.boards < 2 {return Ok(Status::NeedBoards);}
+                if pack && !boards && q.logs == 0 {return Ok(Status::NeedLog);}
                 if !req.private && q.stamp.bin < 0 {return Ok(Status::Closed);}
                 let status = bag.ok_or("bag request outside character transaction")?()?;
-                if !matches!(status, Status::Packed | Status::Stowed) {return Ok(status);}
+                let expected = if pack { Status::Packed(timber) } else { Status::Stowed(timber) };
+                if status != expected {return Ok(status);}
                 if pack {
-                    cost.lot = Some(self.spend(tx,id,op,false)?);
-                    cost.log = -1;
+                    cost.lot = Some(self.spend(tx,id,op,boards)?);
                 } else {
                     if q.stamp.bin < 0 {
                         tx.execute("INSERT INTO orun_mill_bin(campaign,town,keeper)
                             VALUES ($1,$2,$3::text::uuid) ON CONFLICT DO NOTHING", &[&id,&self.town,&self.keeper])?;
                     }
                     cost.lot = Some(op.to_owned());
-                    cost.log = 1;
                 }
+                let sign = if pack { -1 } else { 1 };
+                if boards { cost.board = 2 * sign; } else { cost.log = sign; }
                 status
             },
             Stock => {

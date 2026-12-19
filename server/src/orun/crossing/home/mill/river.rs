@@ -87,6 +87,8 @@ fn spring_cut_stops_a_paid_wheel_and_one_farm_log_pays_one_dredger() -> Result<(
     assert_eq!(wheel.pos, mid.pos);
     assert!(wheel.end.is_some());
     assert_eq!(wheel.speed(pulse.joint), 0);
+    let injury = pulse.joint.restoration.open.unwrap();
+    assert!(injury.injured && injury.dry && injury.through == 0);
     let mut reports = Vec::new();
     for station in [top, mid, low] {
         let r = quote(&mut t, true, station).reach.unwrap();
@@ -110,6 +112,7 @@ fn spring_cut_stops_a_paid_wheel_and_one_farm_log_pays_one_dredger() -> Result<(
     assert_eq!(quote(&mut t, true, mid).rack, Rack::River(WHEEL_UNITS));
     work_face(&mut t, false, 344);
     let joint = t.room.0.as_ref().unwrap().pump.joint;
+    assert_eq!(joint.restoration.open, Some(injury));
     let clear = Intent::ClearSill {
         epoch: t.snapshot().epoch,
         event: joint.events,
@@ -145,6 +148,10 @@ fn spring_cut_stops_a_paid_wheel_and_one_farm_log_pays_one_dredger() -> Result<(
     assert_eq!(resumed.river_saw, Some(wheel));
     assert!(wheel.speed(resumed.joint) > 0);
     advance(&mut t, people, 51)?;
+    let book = t.room.0.as_ref().unwrap().pump.joint.restoration;
+    assert_eq!(book.last.unwrap().start, injury);
+    assert_eq!(book.lessons.count(), 0, "paid clearing silted over before the rinse");
+    assert_eq!(book.open, None);
     let finish = quote(&mut t, true, mid);
     assert_eq!(finish.rack, Rack::Ready);
     let collect = accept(mid, finish, Collect);
@@ -257,5 +264,49 @@ fn a_farm_bank_loses_the_rinse_and_regrows_after_the_sluice_returns() -> Result<
     assert_eq!(wet.animals[0].goal, Goal::Linger);
     assert_eq!(sample(&mut f, &mut t, Some(7))?, wet);
     t.stop();
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires disposable ORUN_TEST_DATABASE and native TCP"]
+fn clearing_that_carries_water_leaves_one_public_record_across_restarts() -> Result<()> {
+    let (mut f, mut wire, mut t) = setup_towns(3)?;
+    let crew = [f.resident, f.guest];
+    divert(&mut t);
+    advance(&mut t, crew, 18)?;
+    let joint = t.room.0.as_ref().unwrap().pump.joint;
+    let injury = joint.restoration.open.unwrap();
+    work_face(&mut t, true, 344);
+    let clear = Intent::ClearSill {
+        epoch: t.snapshot().epoch,
+        event: joint.events,
+        mineral: joint.mineral,
+    };
+    t.submit(true, clear, Outcome::SillCleared);
+    let work = t.snapshot().revision;
+    t.stand(false, district::water::native(orun::SITES[3].1));
+    t.submit(false, Intent::SetSluice { diverted: false }, Outcome::Closed);
+    advance(&mut t, crew, 3)?;
+    assert!(t.room.0.as_ref().unwrap().pump.joint.restoration.last.is_none());
+    t.stop();
+    let mut t = open_workshop(&mut f, &mut wire)?;
+    advance(&mut t, crew, 57)?;
+    let book = t.room.0.as_ref().unwrap().pump.joint.restoration;
+    let report = book.last.unwrap();
+    assert_eq!(report.start, injury);
+    assert_eq!(report.work.dredge, work);
+    assert_eq!(report.new_marks, 1);
+    assert_eq!(book.lessons, report.work);
+    assert!(book.open.is_none());
+    t.stop();
+    let mut t = open_workshop(&mut f, &mut wire)?;
+    advance(&mut t, crew, 6)?;
+    assert_eq!(t.room.0.as_ref().unwrap().pump.joint.restoration, book);
+    t.stop();
+    let row = f.db.query_one("SELECT h.incident,e.actor FROM orun_spring_restoration h
+        JOIN orun_edits e ON e.campaign=h.campaign AND e.revision=h.dredge
+        WHERE h.campaign=$1", &[&f.profile.campaign])?;
+    assert_eq!(row.get::<_, i64>(0), 1);
+    assert_eq!(row.get::<_, String>(1), f.resident.to_string());
     Ok(())
 }

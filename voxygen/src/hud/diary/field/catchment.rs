@@ -63,6 +63,8 @@ impl Reading {
     ) {
         let live = self.pulse.filter(|_| self.home);
         let alarm = live.and_then(|p| p.watch.current);
+        let care = live.map(|p| p.joint)
+            .filter(|j| j.restoration.open.is_some() || crate::scene::spring_call(*j));
         let mut rects = ids[..14].iter().copied();
         let mut rect = |x, y, w, h, color| {
             Rectangle::fill_with([w, h], color)
@@ -177,15 +179,19 @@ impl Reading {
                 );
             }
         } else {
-            let key = if !self.home {
-                "away"
-            } else if live.is_none() {
-                "wait"
+            if let Some(j) = care {
+                let wash = j.wash();
+                let readings = lang.get_msg_ctx("orun-sill-meter", &i18n::fluent_args! {
+                    "load" => i32::from(j.load), "peak" => i32::from(j.last_warning),
+                    "wash" => i32::from(wash.through), "vent" => i32::from(wash.vent),
+                });
+                line(510., 149., 618., 30, RUST, &msg("tend"));
+                line(510., 224., 618., 20, JADE, &readings);
             } else {
-                "quiet"
-            };
-            line(510., 149., 618., 30, INK, &msg(key));
-            line(510., 224., 618., 20, JADE, &msg(&format!("{key}-detail")));
+                let key = if !self.home { "away" } else if live.is_none() { "wait" } else { "quiet" };
+                line(510., 149., 618., 30, INK, &msg(key));
+                line(510., 224., 618., 20, JADE, &msg(&format!("{key}-detail")));
+            }
             if let Some(pulse) = live {
                 let direction = |target| self.position.map_or_else(String::new, |p| bearing(lang, target - p));
                 let steps = [
@@ -270,10 +276,54 @@ impl Reading {
                 bearing(lang, common::orun::crew::centre(outfall) - p)
             });
             format!("{}  {rate}/3   {to}", msg("outfall"))
+        } else if care.is_some() {
+            msg("wash-site")
         } else {
             msg("last")
         };
         line(510., 651., 618., 18, JADE, &label);
+        if let Some(p) = live {
+            let j = p.joint;
+            let book = j.restoration;
+            if crate::scene::spring_call(j) {
+                line(510., 691., 618., 23, RUST, &msg("early"));
+                let hint = if j.load > sill::LIMIT { "prop" } else { "gate" };
+                let target = if hint == "gate" { common::orun::feet(common::orun::BOARD) } else { sill::brush_target() };
+                let to = self.position.map_or_else(String::new, |pos| bearing(lang, target - pos));
+                line(510., 737., 618., 18, INK, &format!("{}    {}", msg(hint), to));
+                return;
+            }
+            if let Some(start) = book.open {
+                let task = match j {
+                    j if j.load > sill::LIMIT => "prop",
+                    j if j.exposed && j.mineral >= 4 => "brush",
+                    j if !j.rinsed => "gate",
+                    j if j.flex && j.wash().vent > 0 && j.exposed && j.bank.siphon == sill::Siphon::Empty => "prime",
+                    _ => "hold",
+                };
+                let title = if start.injured { "injury" } else { "prevent" };
+                let progress = format!("#{}    {}    {}/3", start.number, msg(title), j.wash().through);
+                line(510., 691., 618., 23, RUST, &progress);
+                line(510., 737., 618., 18, INK, &msg(task));
+                return;
+            }
+            if let Some(done) = book.last
+                && p.watch.last.is_none_or(|r| r.notice.cause == Cause::Wash || r.revision <= done.revision)
+            {
+                let title = if done.start.injured { "healed" } else { "avoided" };
+                let heading = format!("#{}    {}    {} {}/3", done.start.number, msg(title), msg("marks"), book.lessons.count());
+                line(510., 691., 618., 22, INK, &heading);
+                let mut causes = Vec::new();
+                let work = done.work;
+                for (revision, key) in [(work.support, "support"), (work.dredge, "dredge"), (work.siphon, "siphon")] {
+                    if revision > 0 { causes.push(msg(key)); }
+                }
+                if causes.is_empty() { causes.push(msg("natural")); }
+                if done.new_marks > 0 { causes.push(msg("learned")); }
+                line(510., 737., 618., 18, JADE, &causes.join("   /   "));
+                return;
+            }
+        }
         if let Some(r) = self.pulse.and_then(|p| p.watch.last) {
             let n = r.notice;
             let seconds = (r.observed_ms - n.opened_ms).max(0) / 1000;

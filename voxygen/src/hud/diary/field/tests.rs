@@ -36,7 +36,7 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
         use common_net::msg::orun::voyage::{
             self, Branch, Chart, Passage, Port, Site, Sounding, Walk, Yield,
         };
-        for (i, current) in PAGES.into_iter().chain([Page::Pleatwing; 34]).enumerate() {
+        for (i, current) in PAGES.into_iter().chain([Page::Pleatwing; 39]).enumerate() {
             let mode = i.saturating_sub(PAGES.len() - 1);
             let encounter = [1, 1, 3, 4, 4, 5][mode.min(5)];
             let mut chart = Chart::default();
@@ -144,7 +144,7 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
                 current,
                 notes: &notes,
                 home: mode != 31,
-                compass: (mode >= 25).then(|| {
+                compass: (25..=34).contains(&mode).then(|| {
                     use client::orun::{nell::vane::Trace, pump::{Pulse, survey::{Survey, Wake, WATCH}}};
                     let trace=match mode {
                         28 => Trace::Ring, 29 => Trace::Wake, 30 => Trace::LastWatch, 33 | 34 => Trace::Stair, _ => Trace::Nell,
@@ -251,7 +251,7 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
                         draft: None,
                     }
                 }),
-                catchment: (6..=14).contains(&mode).then(|| {
+                catchment: ((6..=14).contains(&mode) || mode >= 35).then(|| {
                     use common::orun::watch::{Cause::*, Notice, Recovery, Watch};
                     let (cause, initial, remaining) = match mode {
                         7 => (Ridge, 1, 1),
@@ -269,6 +269,32 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
                     };
                     catchment::Reading {
                         pulse: (mode != 13).then_some(client::orun::pump::Pulse {
+                            joint: {
+                                use common::orun::sill::recovery::{Incident, Outcome, Work};
+                                let mut j = common_net::msg::orun::pump::Joint::default();
+                                if mode >= 35 {
+                                    let start = Incident {
+                                        number: 1024, revision: 817, supplied: 90, through: 0,
+                                        load: 6, mineral: 1, irritation: 6, dry: true, injured: mode != 38,
+                                    };
+                                    j.exposed = true;
+                                    j.rinsed = mode != 39;
+                                    j.load = 3;
+                                    if mode == 35 || mode == 38 {
+                                        j.restoration.open = Some(start);
+                                        j.flex = start.injured;
+                                        j.irritation = 6;
+                                    } else {
+                                        let work = if mode == 37 { Work::default() }
+                                            else { Work { support: 818, dredge: 819, siphon: 821 } };
+                                        j.restoration.last = Some(Outcome {
+                                            start, revision: 821, supplied: 141, work, new_marks: work.count(),
+                                        });
+                                        j.restoration.lessons = work;
+                                    }
+                                }
+                                j
+                            },
                             river_saw: (6..=12).contains(&mode).then(|| {
                                 use common::orun::crew::caravan::{Gap, Leg, Run, Trail};
                                 let farm = Vec3::new(1148, 1149, 164);
@@ -414,6 +440,9 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
                                         && bb.max.x <= 1198
                                         && bb.max.y <= 838
                                 );
+                                if mode >= 35 && p.rect.left() > -100. && p.rect.top() < -210. {
+                                    assert!(bb.max.x < 1140 && bb.max.y < 775, "{locale} Spring Cut footer {mode}");
+                                }
                                 if (6..=16).contains(&mode) && p.rect.left() > 180. && p.rect.top() > 328. {
                                     assert!(bb.max.y < 108 && bb.max.x < 1172,
                                         "{locale} water forecast outside header");
@@ -450,11 +479,11 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
             if mode > 0 {
                 if let Some(dir) = std::env::var_os("ORUN_FIELD_DIR") {
                     image
-                        .save(std::path::Path::new(&dir).join(format!("{}-{mode}-{locale}.png", if mode>=25 {"vane"} else if mode>=17 {"nell"} else if (6..=14).contains(&mode) { "watch" } else { "log" })))
+                        .save(std::path::Path::new(&dir).join(format!("{}-{mode}-{locale}.png", if mode>=35 {"watch"} else if mode>=25 {"vane"} else if mode>=17 {"nell"} else if (6..=14).contains(&mode) { "watch" } else { "log" })))
                         .unwrap();
                 }
             }
-            if mode >= 17 {
+            if (17..=34).contains(&mode) {
                 let mut click = |x: f64, y: f64| {
                     ui.handle_event(Input::Motion(Motion::MouseCursor { x: x - 599., y: 419. - y }));
                     ui.handle_event(Input::Press(Mouse::Mouse(MouseButton::Left)));

@@ -1,4 +1,4 @@
-//! An ordinary log changes custody in a single transaction. The character
+//! A log or bundled board pair changes custody in a single transaction. The character
 //! writer asks the simulation for a bag only after locking the quote and
 //! ruling out a replay. The simulation never waits for PostgreSQL.
 use super::{
@@ -122,9 +122,13 @@ impl Request {
         {
             return refuse(Status::OutOfReach);
         }
-        let pack = matches!(vi.request.action, Action::Pack(_));
+        let (pack, timber) = match vi.request.action {
+            Action::Pack(_, t) => (true, t),
+            Action::Stow(_, t) => (false, t),
+            _ => return refuse(Status::Changed),
+        };
         let (bag, data) =
-            match crate::events::trade::stage_log(ecs, e, vi.actor, self.character, pack) {
+            match crate::events::trade::stage_timber(ecs, e, vi.actor, self.character, pack, timber) {
                 Ok(pair) => pair,
                 Err(reason) => return refuse(reason),
             };
@@ -195,11 +199,11 @@ impl Transfer {
                 Ok(data) => {
                     self.staged = true;
                     update = Some(data);
-                    Ok(if matches!(ticket.visit.request.action, Action::Pack(_)) {
-                        Status::Packed
-                    } else {
-                        Status::Stowed
-                    })
+                    match ticket.visit.request.action {
+                        Action::Pack(_, t) => Ok(Status::Packed(t)),
+                        Action::Stow(_, t) => Ok(Status::Stowed(t)),
+                        _ => Err("unexpected freight action".into()),
+                    }
                 },
                 Err(Status::Busy) => Err("inventory changed while quoting".into()),
                 Err(other) => Ok(other),
