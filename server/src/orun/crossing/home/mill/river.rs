@@ -199,7 +199,7 @@ fn a_farm_bank_loses_the_rinse_and_regrows_after_the_sluice_returns() -> Result<
     let sector = at.xy().map(|v| (v as i32).div_euclid(96));
     // A controlled terrain survey keeps food, weather and observers fixed.
     // Three grazers empty the bank on their first observed meal.
-    let frame = Survey {
+    let mut frame = Survey {
         visitors: vec![Visitor {
             id: f.resident,
             at: refuge,
@@ -218,6 +218,7 @@ fn a_farm_bank_loses_the_rinse_and_regrows_after_the_sluice_returns() -> Result<
         seen: (1..=3).map(|id| Sighting { id, at, health: 1. }).collect(),
         ..Default::default()
     };
+    frame.trace(|a, b| Some(a.distance(b).round() as u16));
     let sample = |f: &mut Home, t: &mut Trial, cursor: Option<u64>| -> Result<Herd> {
         let session = t.room.0.as_ref().unwrap();
         session.jobs.send(Job::Range(session.state.epoch, Batch {
@@ -241,18 +242,29 @@ fn a_farm_bank_loses_the_rinse_and_regrows_after_the_sluice_returns() -> Result<
     let mut herd = sample(&mut f, &mut t, None)?;
     let moisture = |h: &Herd| h.beds.iter().map(|p| p.moisture).collect::<Vec<_>>();
     assert_eq!(moisture(&herd), [5, 2, 2]);
+    // The same three mouths on a dry first beat have only two places.
+    // Let them eat on the wet bank before either resident diverts it.
+    let mut already_dry = herd.clone();
+    already_dry.advance(&frame);
+    assert_eq!(already_dry.meals, 2);
+    assert_eq!(already_dry.animals[2].goal, Goal::Migrate(high));
+    herd = sample(&mut f, &mut t, Some(0))?;
+    assert_eq!(herd.meals, 3);
+    assert_eq!(sample(&mut f, &mut t, Some(0))?, herd);
     t.load(gallery::key());
     t.load(district::water::native(orun::BOARD).xy().wpos_to_cpos());
     t.stand(true, district::water::native(orun::SITES[3].1));
     t.submit(true, Intent::SetSluice { diverted: true }, Outcome::Opened);
     advance(&mut t, crew, 1)?;
-    for beat in 0..7 {
+    for beat in 1..7 {
         herd = sample(&mut f, &mut t, Some(beat))?;
         assert_eq!(herd.beat, beat + 1);
         assert_eq!(moisture(&herd), [2, 2, 2]);
     }
     assert_eq!(herd.meals, 3);
     assert_eq!(herd.animals[0].goal, Goal::Migrate(high));
+    assert_eq!(herd.animals[1].goal, Goal::Migrate(high));
+    assert_eq!(herd.animals[2].goal, Goal::Migrate(refuge));
     t.stop();
     let mut t = open_workshop(&mut f, &mut wire)?;
     assert_eq!(sample(&mut f, &mut t, None)?, herd);

@@ -42,6 +42,52 @@ fn mend(t: &mut Trial, at: Vec3<i32>, actor: bool) -> i64 {
     t.snapshot().revision
 }
 
+// Hold the sighting one step off the trail. Read the repaired surface and
+// the pack's actual footprint from the same room as both keepers.
+fn bank_access(t: &Trial, feet: Vec3<i32>) -> (bool, bool) {
+    use crate::orun::range::{measure, trace_bank};
+    use common::{
+        orun::{
+            crew::{Ground, centre},
+            work::eaves,
+        },
+        weather::WeatherGrid,
+    };
+    use common_net::msg::orun::voyage::Port;
+    use rtsim::rule::orun::range::{Sighting, Survey};
+    let grid = t.state.terrain();
+    let weather = t.state.ecs().read_resource::<WeatherGrid>();
+    let roofs = eaves::Survey {
+        grid: &grid,
+        tile: |p| t.room.0.as_ref()?.work_tile(p),
+    };
+    let at = centre(feet);
+    let patch = measure(&roofs, &weather, at).unwrap();
+    let ground = Ground {
+        grid: &grid,
+        drips: &[],
+        actors: &[],
+    };
+    let x = Vec3::unit_x();
+    let y = Vec3::unit_y();
+    let start = [x, -x, y, -y]
+        .into_iter()
+        .map(|d| feet + d)
+        .find(|&p| ground.stands(p))
+        .expect("walkable verge");
+    let mut frame = Survey {
+        patches: vec![patch],
+        seen: vec![Sighting {
+            id: 1,
+            at: centre(start),
+            health: 1.,
+        }],
+        ..Default::default()
+    };
+    trace_bank(&mut frame, &grid, Some(&t.room), Port::Orun);
+    (patch.food > 0, frame.walks == [(1, at, 1)])
+}
+
 #[test]
 #[ignore = "needs disposable ORUN_TEST_DATABASE and native TCP"]
 fn a_second_resident_recovers_the_exact_wheel_log_across_restart() -> Result<()> {
@@ -50,6 +96,8 @@ fn a_second_resident_recovers_the_exact_wheel_log_across_restart() -> Result<()>
     prices::stock(&mut t, inspect(385, false));
     let initial = lots(&mut f)?;
     let (stopped, gap) = open(&mut f, &mut t, true, Outcome::Excavated)?;
+    let feet = stopped.feet.unwrap();
+    assert_eq!(bank_access(&t, feet), (false, false));
     t.stop();
     let mut t = open_workshop(&mut f, &mut wire)?;
     assert_eq!(animal(&mut t), Some(stopped));
@@ -62,9 +110,11 @@ fn a_second_resident_recovers_the_exact_wheel_log_across_restart() -> Result<()>
     assert_eq!(held.trail, Trail::Occupied);
     assert_eq!(held.cursor, stopped.cursor);
     assert_eq!(held.carrier, stopped.carrier);
+    assert_eq!(bank_access(&t, feet), (true, false));
     assert_eq!(quote(&mut t, false, inspect(385, true)).logs, 1);
     assert_eq!(quote(&mut t, true, inspect(385, false)).logs, 0);
     travel(&f, &mut t, |r| r.is_none())?;
+    assert_eq!(bank_access(&t, feet), (true, true));
     let row = f.db.query_one(
         "SELECT r.operation::text,r.damage,r.revision,r.lot::text,l.keeper::text
          FROM orun_spring_repair r JOIN orun_mill_lot l USING(campaign,lot,town,keeper)

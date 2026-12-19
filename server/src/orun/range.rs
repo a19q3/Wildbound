@@ -8,7 +8,10 @@ use common::{
         self, Alignment, CharacterState, Content, Health, Player, Pos, Vel, agent::Target,
         quadruped_small,
     },
-    orun::work::{Tile, eaves},
+    orun::{
+        crew::{self, Ground},
+        work::{Tile, eaves},
+    },
     resources::{Time, TimeOfDay},
     rtsim::NpcActivity,
     terrain::{BlockKind as K, TerrainGrid},
@@ -16,7 +19,9 @@ use common::{
     weather::WeatherGrid,
 };
 use common_net::msg::orun::voyage::Port;
-use rtsim::rule::orun::range::{Animal, Cover, Goal, Herd, Patch, Point, Sighting, Survey, Visitor};
+use rtsim::rule::orun::range::{
+    Animal, Cover, Goal, Herd, Patch, Point, Sighting, Survey, Visitor,
+};
 use specs::{Builder, Join, WorldExt};
 use std::{
     collections::{BTreeMap, HashMap},
@@ -44,9 +49,11 @@ pub(super) struct Projection {
 
 impl Room {
     pub(crate) fn range_member(&self, e: Entity) -> bool {
-        self.0
-            .as_ref()
-            .is_some_and(|r| r.ranges.iter().any(|range| range.actors.values().any(|&a| a == e)))
+        self.0.as_ref().is_some_and(|r| {
+            r.ranges
+                .iter()
+                .any(|range| range.actors.values().any(|&a| a == e))
+        })
     }
 }
 
@@ -62,6 +69,33 @@ fn clear(grid: &TerrainGrid, p: Vec3<i32>) -> bool {
         grid.get(p + Vec3::unit_z() * z)
             .is_ok_and(|b| b.kind() == K::Air && !b.is_solid())
     })
+}
+
+// Only the local pack animal's current footprint blocks a lane.
+// Its waybill and planned destination do not.
+pub(super) fn trace_bank(frame: &mut Survey, grid: &TerrainGrid, room: Option<&Room>, port: Port) {
+    let pack = room
+        .filter(|_| port == Port::Orun)
+        .and_then(|r| r.0.as_ref()?.pump.river_saw?.caravan?.feet)
+        .map(crew::centre);
+    trace(frame, &Ground {
+        grid,
+        drips: &[],
+        actors: pack.as_slice(),
+    });
+}
+
+// The path belongs to this observation, never to the ledger. Several
+// animals can share a start, especially at birth or after a handoff.
+fn trace(frame: &mut Survey, ground: &Ground<'_>) {
+    let feet = |at: Point| at.map(|v| v.floor() as i32);
+    let mut distances = HashMap::new();
+    frame.trace(|from, to| {
+        let pair = (feet(from), feet(to));
+        *distances
+            .entry(pair)
+            .or_insert_with(|| ground.walk_distance(pair.0, pair.1, 2048, 96))
+    });
 }
 
 fn grass(grid: &TerrainGrid, p: Vec3<i32>) -> Option<u8> {
@@ -190,7 +224,9 @@ fn observers(state: &State, port: Port) -> Vec<Visitor> {
     )
         .join()
         .filter(|(p, _, _, _, _, h, presence)| {
-            room.0.as_ref().is_some_and(|r| r.fleet.position(&r.chart, p.uuid()).0 == port)
+            room.0
+                .as_ref()
+                .is_some_and(|r| r.fleet.position(&r.chart, p.uuid()).0 == port)
                 && !h.is_dead
                 && !h.should_die()
                 && matches!(presence.kind, comp::PresenceKind::Character(_))
@@ -290,6 +326,7 @@ impl Projection {
                         });
                     }
                 }
+                trace_bank(&mut frame, &grid, room.as_deref(), port);
                 Some(herd.beat)
             } else {
                 frame.patches = discover(&eaves, &weather, port, at);
@@ -313,6 +350,8 @@ fn label(a: &Animal) -> Content {
         "trust"
     } else if a.keeper.is_some() {
         "friend"
+    } else if a.goal == Goal::CutOff {
+        "cut-off"
     } else if a.young() {
         "young"
     } else {
@@ -320,6 +359,7 @@ fn label(a: &Animal) -> Content {
             Goal::Stalk(_) => "hunt",
             Goal::Flee(_) => "flee",
             Goal::Migrate(_) => "move",
+            Goal::Graze(_) if !a.guild.hunter => "graze",
             _ if a.hunger >= 90 => "hungry",
             _ if a.guild.boldness >= 6 => "bold",
             _ => "timid",
@@ -433,7 +473,7 @@ impl Projection {
                 }
                 let go = |to, speed| Some(NpcActivity::Goto(to, speed));
                 agent.rtsim_controller.activity = match a.goal {
-                    Goal::Linger => {
+                    Goal::Linger | Goal::CutOff => {
                         agent.patrol_origin = Some(a.at);
                         None
                     },
@@ -497,7 +537,8 @@ pub(crate) fn tick(state: &mut State, dt: Duration) {
         let Some(r) = &mut room.0 else { return };
         (
             std::mem::take(&mut r.ranges),
-            [Port::Orun, Port::Pelagos, Port::Mordane].map(|p| (p, r.live() && r.fleet.live(&r.chart, p))),
+            [Port::Orun, Port::Pelagos, Port::Mordane]
+                .map(|p| (p, r.live() && r.fleet.live(&r.chart, p))),
             r.state.epoch,
             r.jobs.clone(),
         )
@@ -525,12 +566,104 @@ mod tests {
     use std::sync::Arc;
 
     #[test]
-    fn projecting_roofs_share_one_landing_with_the_forage_survey_across_chunks() {
-        use common::{orun::{self, crew::centre, work::Tile::*}, vol::WriteVol};
+    fn a_wall_detour_pack_and_reopened_stair_change_access_to_the_same_meal() {
+        use common::{
+            orun::{self, crew::centre, work::Tile::*},
+            vol::WriteVol,
+        };
         let mut grid = TerrainGrid::new(
             MapSizeLg::new(Vec2::new(7, 7)).unwrap(),
             Arc::new(TerrainChunk::water(orun::SEA)),
-        ).unwrap();
+        )
+        .unwrap();
+        let p = orun::world(Vec2::new(127, 385)).with_z(orun::SEA + 24);
+        let up = Vec3::unit_z();
+        let x = Vec3::unit_x();
+        let y = Vec3::unit_y();
+        let door = p + x;
+        let bank = p + x * 2;
+        let far = bank + x * 12;
+        for q in [p, door, bank, bank + x, far, far + x] {
+            let key = q.xy().wpos_to_cpos();
+            if !grid.contains_key_real(key) {
+                grid.insert(key, Arc::new(TerrainChunk::water(orun::SEA)));
+            }
+            grid.set(q - up, Fill.block()).unwrap();
+        }
+        grid.set(door, Stair.block()).unwrap();
+        grid.set(door + up, Post.block()).unwrap();
+        let weather = WeatherGrid::new(Vec2::broadcast(4));
+        let read = |grid: &TerrainGrid, actors: &[Point]| {
+            let roof = eaves::Survey {
+                grid,
+                tile: |_| None,
+            };
+            let mut survey = Survey {
+                patches: [bank, far]
+                    .map(|q| measure(&roof, &weather, centre(q)).unwrap())
+                    .to_vec(),
+                visitors: vec![Visitor {
+                    id: Uuid::from_u128(1),
+                    at: centre(far),
+                    quiet: true,
+                }],
+                seen: vec![Sighting {
+                    id: 1,
+                    at: centre(p),
+                    health: 1.,
+                }],
+                ..Default::default()
+            };
+            trace(&mut survey, &Ground {
+                grid,
+                drips: &[],
+                actors,
+            });
+            survey
+        };
+        let shut = read(&grid, &[]);
+        assert!(shut.walks.is_empty());
+        let mut herd = Herd::settle(
+            8,
+            shut.patches.clone(),
+            &crate::orun::ledger::range::fauna(Port::Orun)[..1],
+        )
+        .unwrap();
+        herd.advance(&shut);
+        assert_eq!(herd.animals[0].goal, Goal::CutOff);
+        for q in [p, door, bank] {
+            grid.set(q + y - up, Floor.block()).unwrap();
+        }
+        let around = read(&grid, &[]);
+        assert_eq!(around.walks, [(1, centre(bank), 4)]);
+        herd.advance(&around);
+        assert_eq!(herd.animals[0].goal, Goal::Graze(centre(bank)));
+        let pack = [centre(door + y)];
+        herd.advance(&read(&grid, &pack));
+        assert_eq!(herd.animals[0].goal, Goal::CutOff);
+        grid.set(door + up, Cut.block()).unwrap();
+        grid.set(p + up * 2, Roof.block()).unwrap();
+        assert!(read(&grid, &pack).walks.is_empty());
+        grid.set(p + up * 2, Cut.block()).unwrap();
+        let open = read(&grid, &pack);
+        assert_eq!(open.walks, [(1, centre(bank), 2)]);
+        assert_eq!(herd.meals, 0);
+        herd.advance(&open);
+        assert_eq!(herd.meals, 1);
+        assert_eq!(herd.animals[0].goal, Goal::Linger);
+    }
+
+    #[test]
+    fn projecting_roofs_share_one_landing_with_the_forage_survey_across_chunks() {
+        use common::{
+            orun::{self, crew::centre, work::Tile::*},
+            vol::WriteVol,
+        };
+        let mut grid = TerrainGrid::new(
+            MapSizeLg::new(Vec2::new(7, 7)).unwrap(),
+            Arc::new(TerrainChunk::water(orun::SEA)),
+        )
+        .unwrap();
         let mut weather = WeatherGrid::new(Vec2::broadcast(4));
         for (_, cell) in weather.iter_mut() {
             cell.rain = 0.7;
@@ -557,7 +690,10 @@ mod tests {
                     edits.insert(roof - d, Roof);
                 }
                 let read = |parts: &HashMap<_, _>| {
-                    let survey = eaves::Survey { grid: &grid, tile: |q| parts.get(&q).copied() };
+                    let survey = eaves::Survey {
+                        grid: &grid,
+                        tile: |q| parts.get(&q).copied(),
+                    };
                     let cover = |q| measure(&survey, &weather, centre(q)).unwrap().cover;
                     if !parts.contains_key(&(roof - up)) {
                         assert_eq!(cover(p), Cover::Eave);

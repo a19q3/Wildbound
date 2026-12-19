@@ -52,7 +52,10 @@ PY
  range)
     tests=(orun::range:: --nocapture)
     if [[ -n "${ORUN_TEST_DATABASE:-}" ]]; then
-      tests+=(orun::crossing::home::range:: --include-ignored)
+      tests+=(orun::crossing::home::range::
+        orun::crossing::home::mill::river::a_farm_bank
+        orun::crossing::home::mill::caravan::road::a_second_resident
+        --include-ignored)
     fi
     exec cargo test --locked -p wildbound-rtsim -p wildbound-server --lib -- "${tests[@]}" ;;
  colony)

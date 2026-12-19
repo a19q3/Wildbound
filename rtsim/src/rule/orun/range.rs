@@ -36,9 +36,7 @@ pub struct Patch {
 }
 
 impl Patch {
-    fn wet(self) -> bool {
-        self.cover == Cover::Drip || (self.rain && self.cover == Cover::Open)
-    }
+    fn wet(self) -> bool { self.cover == Cover::Drip || (self.rain && self.cover == Cover::Open) }
 
     fn limit(self) -> u8 {
         self.food
@@ -69,11 +67,36 @@ pub struct Survey {
     pub visitors: Vec<Visitor>,
     pub seen: Vec<Sighting>,
     pub obscured: Vec<(u32, Uuid)>,
+    /// Only complete walks from a live sighting to a sampled bed.
+    pub walks: Vec<(u32, Point, u16)>,
+}
+
+impl Survey {
+    pub fn trace(&mut self, mut distance: impl FnMut(Point, Point) -> Option<u16>) {
+        self.walks.clear();
+        for s in self.seen.iter().filter(|s| s.health > 0.) {
+            for bed in &self.patches {
+                if bed.limit() > 0
+                    && let Some(n) = distance(s.at, bed.at)
+                {
+                    self.walks.push((s.id, bed.at, n));
+                }
+            }
+        }
+    }
+
+    fn steps(&self, id: u32, at: Point) -> Option<u16> {
+        self.walks
+            .iter()
+            .find(|&&(who, to, _)| who == id && to == at)
+            .map(|w| w.2)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Goal {
     Linger,
+    CutOff,
     Graze(Point),
     Migrate(Point),
     Flee(Point),
@@ -127,6 +150,21 @@ fn draw(mut seed: u64) -> u32 {
     seed = (seed ^ (seed >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
     seed = (seed ^ (seed >> 27)).wrapping_mul(0x94d049bb133111eb);
     (seed ^ (seed >> 31)) as u32
+}
+
+/// Rebuilt from the committed goals on each observed beat. A place is not
+/// a withdrawal. A hungry grazer also holds a portion until it arrives.
+#[derive(Clone, Copy)]
+struct Places {
+    free: u8,
+    portions: u8,
+}
+
+struct Trip {
+    animal: usize,
+    danger: Option<Point>,
+    meal: bool,
+    held: Option<usize>,
 }
 
 impl Herd {
@@ -271,8 +309,15 @@ impl Herd {
         let live = self.animals.clone();
         let mut claimed: Vec<_> = live.iter().filter_map(|a| a.keeper).collect();
         let mut touched = vec![];
-        for a in &mut self.animals {
+        let mut trips = vec![];
+        for (i, a) in self.animals.iter_mut().enumerate() {
             if seen(a.id).is_none() {
+                if matches!(
+                    a.goal,
+                    Goal::Migrate(_) | Goal::Graze(_) | Goal::Flee(_) | Goal::CutOff
+                ) {
+                    a.goal = Goal::Linger;
+                }
                 continue;
             }
             let nearby = |b: &&Animal| b.id != a.id && seen(b.id).is_some();
@@ -321,12 +366,12 @@ impl Herd {
             });
             if let Some(danger) = threat {
                 a.approach = None;
-                let refuge = self
-                    .beds
-                    .iter()
-                    .filter(|b| b.shelter > 0)
-                    .max_by_key(|b| b.at.distance_squared(danger) as u32);
-                a.goal = Goal::Flee(refuge.map_or(a.at, |b| b.at));
+                trips.push(Trip {
+                    animal: i,
+                    danger: Some(danger),
+                    meal: false,
+                    held: None,
+                });
                 continue;
             }
             if let Some(v) = keeper {
@@ -371,55 +416,133 @@ impl Herd {
                 continue;
             }
             a.approach = None;
-            let patch = self
-                .beds
-                .iter()
-                .enumerate()
-                .filter(|(i, b)| {
-                    survey.patches.contains(b)
-                        && b.limit() > 0
-                        && (self.available[*i] > 0 || a.guild.hunter)
-                })
-                .min_by_key(|(i, b)| {
-                    // Only surveyed beds participate. Young grazers favour a
-                    // dry ledge until hunger or danger takes precedence.
-                    let penalty = if b.cover == Cover::Drip {
-                        45
-                    } else if b.wet() && (b.shelter < 4 || (a.young() && a.hunger < 75)) {
-                        30
-                    } else {
-                        0
-                    };
-                    (a.at.distance(b.at) as u32 + penalty)
-                        .saturating_sub(u32::from(self.available[*i]))
-                });
-            a.goal = match patch {
-                Some((i, b)) if a.near(b.at, 2.8) => {
-                    if !a.guild.hunter && a.hunger >= 50 {
-                        self.available[i] -= 1;
-                        a.hunger = 0;
-                        self.meals += 1;
-                    }
-                    Goal::Linger
-                },
-                Some((_, b)) if a.near(b.at, 10.) => Goal::Graze(b.at),
-                Some((_, b)) => Goal::Migrate(b.at),
-                None => Goal::Linger,
-            };
+            trips.push(Trip {
+                animal: i,
+                danger: None,
+                meal: !a.guild.hunter && a.hunger >= 50,
+                held: None,
+            });
         }
+        let spare = self.assign(survey, &mut trips);
         if self.beat % u64::from(SEASON) == 0 {
-            self.breed(survey);
+            self.breed(survey, &spare);
         }
     }
 
-    fn breed(&mut self, survey: &Survey) {
+    fn assign(&mut self, survey: &Survey, trips: &mut [Trip]) -> Vec<Places> {
+        let mut places: Vec<_> = self
+            .beds
+            .iter()
+            .zip(&self.available)
+            .map(|(b, &portions)| Places {
+                free: b.limit(),
+                portions,
+            })
+            .collect();
+        // Honour valid departures before admitting new travellers, even when
+        // the returning traveller sorts after the newcomer. A missing route,
+        // confirmed loss, hunt or change of intent releases the old booking.
+        for trip in trips.iter_mut() {
+            let a = &self.animals[trip.animal];
+            let to = match a.goal {
+                Goal::Graze(p) | Goal::Migrate(p) if trip.danger.is_none() => p,
+                Goal::Flee(p) if trip.danger.is_some() => p,
+                _ => continue,
+            };
+            if let Some(i) = self.beds.iter().position(|b| b.at == to)
+                && survey.steps(a.id, to).is_some()
+                && places[i].free > 0
+                && (!trip.meal || places[i].portions > 0)
+            {
+                trip.held = Some(i);
+                places[i].free -= 1;
+                places[i].portions -= u8::from(trip.meal);
+            }
+        }
+        for trip in trips {
+            let a = &mut self.animals[trip.animal];
+            if let Some(i) = trip.held {
+                places[i].free += 1;
+                places[i].portions += u8::from(trip.meal);
+            }
+            let mut reachable = false;
+            let best = self
+                .beds
+                .iter()
+                .enumerate()
+                .filter_map(|(i, b)| {
+                    let steps = survey.steps(a.id, b.at)?;
+                    reachable = true;
+                    if places[i].free == 0
+                        || (trip.meal && places[i].portions == 0)
+                        || (trip.danger.is_none() && !a.guild.hunter && self.available[i] == 0)
+                    {
+                        return None;
+                    }
+                    let score = if let Some(danger) = trip.danger {
+                        // A safe ledge must take the animal farther from danger.
+                        if b.at.distance_squared(danger) <= a.at.distance_squared(danger) {
+                            return None;
+                        }
+                        i32::from(steps) - 3 * b.at.distance(danger) as i32
+                    } else {
+                        let penalty = if b.cover == Cover::Drip {
+                            45
+                        } else if b.wet() && (b.shelter < 4 || (a.young() && a.hunger < 75)) {
+                            30
+                        } else {
+                            0
+                        };
+                        i32::from(steps) + penalty - i32::from(places[i].portions)
+                    };
+                    let cost = score - 2 * i32::from(trip.held == Some(i));
+                    let tie = draw(
+                        self.seed
+                            ^ self.beat.rotate_left(17)
+                            ^ (u64::from(a.id) << 32)
+                            ^ (u64::from(RULES) << 24)
+                            ^ i as u64,
+                    );
+                    Some((cost, tie, i, steps))
+                })
+                .min();
+            let Some((_, _, i, steps)) = best else {
+                a.goal = if !reachable && survey.patches.iter().any(|b| b.limit() > 0) {
+                    Goal::CutOff
+                } else {
+                    Goal::Linger
+                };
+                continue;
+            };
+            places[i].free -= 1;
+            places[i].portions -= u8::from(trip.meal);
+            let to = self.beds[i].at;
+            a.goal = if trip.danger.is_some() {
+                Goal::Flee(to)
+            } else if steps <= 2 && a.near(to, 2.8) {
+                if trip.meal {
+                    self.available[i] -= 1;
+                    a.hunger = 0;
+                    self.meals += 1;
+                }
+                Goal::Linger
+            } else if steps < 10 {
+                Goal::Graze(to)
+            } else {
+                Goal::Migrate(to)
+            };
+        }
+        places
+    }
+
+    fn breed(&mut self, survey: &Survey, spare: &[Places]) {
         // A roaming group still occupies space when it leaves its bed.
         let limit: usize = self.beds.iter().map(|p| usize::from(p.limit())).sum();
         if self.animals.len() >= limit {
             return;
         }
         for (i, bed) in self.beds.iter().enumerate() {
-            if self.available[i] < 2 || !survey.patches.contains(bed) {
+            if spare[i].free == 0 || spare[i].portions < 2 || !survey.patches.contains(bed) {
                 continue;
             }
             let here = |a: &&Animal| a.near(bed.at, 5.);
@@ -434,7 +557,8 @@ impl Herd {
                     && a.guild.nocturnal == survey.night
                     && a.health > 0.7
                     && a.hunger < 75
-                    && survey.seen.iter().any(|s| s.id == a.id)
+                    && survey.steps(a.id, bed.at).is_some_and(|n| n <= 5)
+                    && matches!(a.goal, Goal::Linger)
             };
             let mut adults = self.animals.iter().filter(ready);
             let Some((x, y)) = adults.clone().find_map(|x| {
@@ -500,7 +624,7 @@ mod tests {
             ..grazer
         }])
         .unwrap();
-        let survey = Survey {
+        let mut survey = Survey {
             patches: beds.to_vec(),
             visitors: vec![Visitor {
                 id: Uuid::from_u128(8),
@@ -518,6 +642,7 @@ mod tests {
                 .collect(),
             ..Default::default()
         };
+        survey.trace(|a, b| Some(a.distance(b).round() as u16));
         (herd, survey)
     }
 
@@ -572,6 +697,95 @@ mod tests {
         frame.visitors.clear();
         herd.advance(&frame);
         assert_eq!(herd, frozen);
+    }
+
+    #[test]
+    fn a_late_arrival_cannot_take_a_meal_held_across_restore_until_the_road_closes() {
+        let (mut herd, mut frame) = start();
+        herd.available = vec![0, 1, 1];
+        let bank = herd.beds[1].at;
+        let hill = herd.beds[2].at;
+        frame.seen.retain(|s| s.id == 2);
+        herd.advance(&frame);
+        assert_eq!(herd.animals[1].goal, Goal::Migrate(bank));
+        assert_eq!((herd.meals, herd.available[1]), (0, 1));
+        let mut saved: Herd =
+            rmp_serde::from_slice(&rmp_serde::to_vec_named(&herd).unwrap()).unwrap();
+        frame.seen.push(Sighting {
+            id: 1,
+            at: bank,
+            health: 1.,
+        });
+        frame.trace(|a, b| Some(a.distance(b).round() as u16));
+        for h in [&mut herd, &mut saved] {
+            h.advance(&frame);
+            assert_eq!(h.animals[0].goal, Goal::Migrate(hill));
+            assert_eq!(h.animals[1].goal, Goal::Migrate(bank));
+            assert_eq!((h.meals, h.available[1]), (0, 1));
+        }
+        assert_eq!(herd, saved);
+        frame.walks.retain(|&(id, p, _)| !(id == 2 && p == bank));
+        herd.advance(&frame);
+        assert_eq!(herd.animals[0].goal, Goal::Linger);
+        assert_eq!(herd.animals[1].goal, Goal::Migrate(hill));
+        assert_eq!((herd.meals, herd.available[1]), (1, 0));
+        frame.seen[0].at = hill;
+        frame.trace(|a, b| Some(a.distance(b).round() as u16));
+        herd.advance(&frame);
+        herd.advance(&frame);
+        assert_eq!((herd.meals, herd.available[2]), (2, 0));
+    }
+
+    #[test]
+    fn a_refuge_has_finite_space_and_a_missing_walk_is_not_a_flight_path() {
+        let (mut herd, mut frame) = start();
+        frame.seen.truncate(3);
+        frame.visitors[0].at = Point::zero();
+        frame.patches[1].shelter = 1;
+        let refuge = frame.patches[1].at;
+        frame.trace(|_, b| (b == refuge).then_some(12));
+        herd.advance(&frame);
+        assert_eq!(
+            herd.animals
+                .iter()
+                .filter(|a| a.goal == Goal::Flee(refuge))
+                .count(),
+            1
+        );
+        assert_eq!(herd.meals, 0);
+        frame.walks.clear();
+        herd.advance(&frame);
+        assert!(herd.animals[..3].iter().all(|a| a.goal == Goal::CutOff));
+        frame.seen.remove(0);
+        frame.trace(|_, b| (b == refuge).then_some(12));
+        herd.advance(&frame);
+        assert_eq!(herd.animals[0].goal, Goal::Linger);
+        assert_eq!(herd.animals[1].goal, Goal::Flee(refuge));
+    }
+
+    #[test]
+    fn the_nursery_cannot_spend_an_incoming_meal_or_use_a_parent_behind_a_wall() {
+        let (mut herd, mut frame) = start();
+        herd.beat = u64::from(SEASON - 1);
+        herd.available[0] = 2;
+        for a in &mut herd.animals[..2] {
+            a.hunger = 0;
+        }
+        frame.seen.truncate(3);
+        frame.seen[2].at = herd.beds[1].at;
+        frame.trace(|a, b| (b == Point::zero()).then_some(a.distance(b) as u16));
+        let mut control = herd.clone();
+        let mut separated = herd.clone();
+        herd.advance(&frame);
+        assert_eq!(herd.animals[2].goal, Goal::Migrate(Point::zero()));
+        assert_eq!((herd.births, herd.available[0]), (0, 2));
+        frame.seen.pop();
+        frame.trace(|a, b| (b == Point::zero()).then_some(a.distance(b) as u16));
+        control.advance(&frame);
+        assert_eq!((control.births, control.available[0]), (1, 0));
+        frame.walks.retain(|w| w.0 != 2);
+        separated.advance(&frame);
+        assert_eq!((separated.births, separated.available[0]), (0, 2));
     }
 
     #[test]

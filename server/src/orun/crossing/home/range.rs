@@ -47,6 +47,7 @@ fn a_shared_range_replays_neither_the_meal_nor_the_loss_after_restart() -> Resul
             health: 1.,
         })
         .collect();
+    frame.trace(|a, b| Some(a.distance(b).round() as u16));
     for _ in 0..7 {
         let beat = Some(herd.beat);
         herd = db.range(s.epoch, make(beat, frame.clone()))?.remove(0).1;

@@ -135,6 +135,52 @@ impl Ground<'_> {
         self.search(start, LoadAxis::Free, |p, _| goal(p), within)
     }
 
+    // The caller supplies a cardinal neighbour at the same height or one
+    // stair away. On a stair the lower column also needs room for the rise.
+    fn can_step(&self, p: Cell, q: Cell) -> bool {
+        let lower = if q.z < p.z { q } else { p };
+        !self.taken(q) && self.stands(q) && (p.z == q.z || self.clear(lower + Cell::unit_z() * 2))
+    }
+
+    /// Length of a complete unloaded walk. A partial A* result never grants
+    /// access to a resource. An animal can leave a newly occupied start.
+    pub fn walk_distance(&self, start: Cell, end: Cell, budget: usize, limit: u16) -> Option<u16> {
+        use crate::astar::{Astar, PathResult};
+        use std::hash::BuildHasherDefault;
+        let estimate = |p: &Cell| {
+            let horizontal = p.x.abs_diff(end.x) + p.y.abs_diff(end.y);
+            horizontal.max(p.z.abs_diff(end.z)) as f32
+        };
+        if estimate(&start) > f32::from(limit)
+            || !self.stands(start)
+            || self.taken(end)
+            || !self.stands(end)
+        {
+            return None;
+        }
+        let mut search = Astar::new(
+            budget,
+            start,
+            BuildHasherDefault::<fxhash::FxHasher64>::default(),
+        )
+        .with_max_cost(f32::from(limit));
+        let neighbours = |&p: &Cell| {
+            let x = Cell::unit_x();
+            let y = Cell::unit_y();
+            [x, y, -x, -y].into_iter().filter_map(move |dir| {
+                [0, 1, -1]
+                    .into_iter()
+                    .map(|rise| p + dir + Cell::unit_z() * rise)
+                    .find(|&q| self.can_step(p, q))
+                    .map(|q| (q, 1.0))
+            })
+        };
+        match search.poll(budget, estimate, neighbours, |p| *p == end) {
+            PathResult::Path(_, cost) if cost <= f32::from(limit) => Some(cost as u16),
+            _ => None,
+        }
+    }
+
     // The same corner can be reached with either end of a board facing
     // the opening. Visiting a cell on one axis must not close the other.
     fn search(
@@ -177,15 +223,7 @@ impl Ground<'_> {
                 }
                 for rise in [0, 1, -1] {
                     let q = p + dir + Cell::unit_z() * rise;
-                    if from.contains_key(&(q, next))
-                        || !within(q)
-                        || self.taken(q)
-                        || !self.stands(q)
-                    {
-                        continue;
-                    }
-                    let lower = if rise < 0 { q } else { p };
-                    if rise != 0 && !self.clear(lower + Cell::unit_z() * 2) {
+                    if from.contains_key(&(q, next)) || !within(q) || !self.can_step(p, q) {
                         continue;
                     }
                     from.insert((q, next), state);
