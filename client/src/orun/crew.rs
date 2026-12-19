@@ -37,6 +37,18 @@ impl Client {
         }
     }
 
+    pub fn wet_eaves(&self, near: vek::Vec3<i32>, radius: u32) -> Vec<common::orun::work::eaves::Drip> {
+        let grid = self.state().terrain();
+        let survey = common::orun::work::eaves::Survey {
+            grid: &grid,
+            tile: |p| self.installed_work(p),
+        };
+        let edits = self.orun_sync.installations().filter(|e| {
+            e.pos.x.abs_diff(near.x) <= radius && e.pos.y.abs_diff(near.y) <= radius
+        });
+        survey.wet(edits, &self.state().weather_grid())
+    }
+
     // Compare complete walks against static collision. A passing keeper can
     // pause the chosen job, but does not change which rack the chalk names.
     pub fn frame_order(&self, edit: Edit) -> Option<Order> {
@@ -50,7 +62,8 @@ impl Client {
             return None;
         }
         let grid = self.state().terrain();
-        let ground = Ground { grid: &grid, actors: &[] };
+        let drips = self.wet_eaves(yard.source, common::orun::crew::RADIUS as u32 + 1);
+        let ground = Ground { drips: &drips, grid: &grid, actors: &[] };
         self.orun_sync.racks(yard)
             .filter_map(|(p, product, n)| (product == common::orun::work::orders::Product::Boards).then_some((p, n > 0)))
             .filter(|&(rack, _)| self.can_dispatch(Order::Frame {rack,beam}))

@@ -1160,6 +1160,7 @@ pub(super) fn work_card(
             Some(j) => match j.pause {
                 Some(Pause::Supplies) => drawing::status(j),
                 Some(Pause::Rack) => "orun-haul-wait",
+                Some(Pause::Drip(_)) => "orun-haul-drip",
                 Some(Pause::Bearing) if frame.is_some() => "orun-frame-post",
                 Some(Pause::Obstacle) if frame.is_some() => "orun-frame-path",
                 Some(Pause::Obstacle) if j.freight.is_some() => "orun-haul-obstacle",
@@ -1249,6 +1250,12 @@ pub(super) fn work_card(
         i18n.get_msg_ctx("orun-eave-preview", &i18n::fluent_args! {
             "before" => i32::from(before), "after" => i32::from(after),
         }).to_string()
+    } else if let Some((edit, Ok(()))) = preview
+        && let Some((pos, wet)) = client.drip_preview(edit)
+    {
+        let at = local(pos.xy());
+        i18n.get_msg_ctx(if wet { "orun-eave-drop" } else { "orun-eave-divert" },
+            &i18n::fluent_args! { "east" => at.x, "south" => at.y }).to_string()
     } else { String::new() };
     let service_y = if reserve.is_empty() {120.} else {142.};
     let site_y = service_y + if service.is_empty() {0.} else {22.};

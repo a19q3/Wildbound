@@ -21,6 +21,7 @@ pub struct Trail {
 }
 
 pub struct Ground<'a> {
+    pub drips: &'a [work::eaves::Drip],
     pub grid: &'a TerrainGrid,
     pub actors: &'a [Vec3<f32>],
 }
@@ -51,6 +52,26 @@ impl Ground<'_> {
         avoid: impl Fn(Cell) -> bool,
     ) -> Option<Vec<Cell>> {
         self.walk(y.feet, goal, |q| y.contains(q) && !avoid(q))
+    }
+
+    pub fn wet(&self, p: Cell) -> bool {
+        self.drips.iter().any(|d| d.feet == p)
+    }
+
+    /// Take a dry detour with a load. A storm alone must never turn
+    /// a passable road into a paid repair or strand the last delivery.
+    pub fn haul(
+        &self,
+        start: Cell,
+        goal: impl Fn(Cell) -> bool,
+        within: impl Fn(Cell) -> bool,
+    ) -> Option<Vec<Cell>> {
+        if !self.drips.is_empty()
+            && let Some(dry) = self.walk(start, &goal, |p| within(p) && !self.wet(p))
+        {
+            return Some(dry);
+        }
+        self.walk(start, goal, within)
     }
 
     /// Reuse the same headroom, stair and occupancy rules beyond a flag's
@@ -104,8 +125,13 @@ impl Ground<'_> {
         None
     }
 
-    pub fn path(&self, y: Yard, goal: impl Fn(Cell) -> bool, target: Cell) -> Option<Cell> {
-        let route = self.find(y, goal, |q| q == target)?;
+    pub fn path(&self, y: Yard, goal: impl Fn(Cell) -> bool, target: Cell, loaded: bool) -> Option<Cell> {
+        let within = |q| y.contains(q) && q != target;
+        let route = if loaded {
+            self.haul(y.feet, goal, within)?
+        } else {
+            self.walk(y.feet, goal, within)?
+        };
         Some(route.get(1).copied().unwrap_or(y.feet))
     }
 
@@ -117,7 +143,7 @@ impl Ground<'_> {
             return None;
         }
         let loaded = match site {
-            Some(p) => self.find(y, |q| at_rack(q, p), avoid)?,
+            Some(p) => self.haul(y.feet, |q| at_rack(q, p), |q| y.contains(q) && !avoid(q))?,
             None => vec![y.feet],
         };
         let home = self.find(
@@ -159,7 +185,7 @@ impl Ground<'_> {
         let loaded = if returning {
             vec![pickup]
         } else {
-            self.find(Yard { feet: pickup, ..y }, |p| at_rack(p, beam), avoid)?
+            self.haul(pickup, |p| at_rack(p, beam), |q| y.contains(q) && !avoid(q))?
         };
         let home = self.find(
             Yard {
@@ -186,7 +212,7 @@ impl Ground<'_> {
             self.find(y, |p| at_rack(p, rack), avoid)?
         };
         let face = *approach.last()?;
-        let loaded = self.find(Yard { feet: face, ..y }, |q| q == y.source, avoid)?;
+        let loaded = self.haul(face, |q| q == y.source, |q| y.contains(q) && !avoid(q))?;
         Some(Trail {
             approach,
             loaded,

@@ -12,6 +12,12 @@ use specs::{Join, WorldExt};
 use vek::Vec3;
 
 type Cell = Vec3<i32>;
+
+/// Keep chalk and particles just outside the projecting face.
+pub(super) fn drip_lip(d: common::orun::work::eaves::Drip) -> Vec3<f32> {
+    let lip = centre(d.roof);
+    lip + (centre(d.feet) - lip).with_z(0.) * 0.54 + Vec3::unit_z() * 0.83
+}
 const OUT: [f32; 4] = [0.41, 0.96, 1., 1.];
 const BACK: [f32; 4] = [1., 0.73, 0.26, 1.];
 const HOME: [f32; 4] = [0.47, 1., 0.52, 1.];
@@ -22,6 +28,7 @@ pub(super) struct Route {
     flag: Cell,
     rack: Cell,
     beam: Option<Cell>,
+    drips: Vec<common::orun::work::eaves::Drip>,
     pub(super) trail: Result<Trail, Cell>,
 }
 
@@ -88,7 +95,9 @@ impl Chalk {
                     .chain(client.local_carrier().map(|d| d.pos))
                     .chain(dew.and_then(|d| d.family?.child).map(|c| c.pos))
                     .collect();
+                let drips = client.wet_eaves(y.source, common::orun::crew::RADIUS as u32 + 1);
                 let ground = Ground {
+                    drips: &drips,
                     grid: &terrain,
                     actors: &actors,
                 };
@@ -110,12 +119,13 @@ impl Chalk {
             let site = (a.remaining != 0 && j.carrying).then_some(j.target);
             let trail = ground
                 .assembly(y, site)
-                .filter(|_| j.pause.is_none() || site.is_none())
+                .filter(|_| matches!(j.pause, None | Some(common::orun::crew::Pause::Drip(_))) || site.is_none())
                 .ok_or(site.unwrap_or(y.feet));
             return Route {
                 flag: y.source,
                 rack: y.source,
                 beam: None,
+                drips: ground.drips.to_vec(),
                 trail,
             };
         }
@@ -135,6 +145,7 @@ impl Chalk {
         } else {
             route(&ground).ok_or_else(|| {
                 let empty = Ground {
+                    drips: ground.drips,
                     grid: ground.grid,
                     actors: &[],
                 };
@@ -167,6 +178,7 @@ impl Chalk {
             flag: y.source,
             rack,
             beam: site,
+            drips: ground.drips.to_vec(),
             trail,
         }
     }
@@ -183,6 +195,7 @@ impl Chalk {
             flag,
             rack,
             beam,
+            drips,
             trail,
         }) = &self.route
         else {
@@ -196,6 +209,14 @@ impl Chalk {
         let x = Vec3::unit_x() * 0.28;
         let y = Vec3::unit_y() * 0.28;
         let z = Vec3::unit_z() * 0.075;
+        for drip in drips {
+            let blue = [0.15, 0.60, 1.0, 1.0];
+            let base = centre(drip.feet) + z;
+            mark([drip_lip(*drip), base], blue);
+            for (a, b) in [(x, y), (y, -x), (-x, -y), (-y, x)] {
+                mark([base + a, base + b], blue);
+            }
+        }
         if let Some(p) = beam {
             let mid = centre(*p) + Vec3::unit_z() * 0.50;
             let color = if trail.is_ok() { BACK } else { STOP };

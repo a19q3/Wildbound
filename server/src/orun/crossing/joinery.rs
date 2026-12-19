@@ -31,7 +31,7 @@ pub(super) fn pulse(room: &mut Room, state: &State, crew: &[Uuid], seconds: u64)
     Ok(())
 }
 
-fn rain(t: &mut Trial, amount: f32) {
+pub(super) fn rain(t: &mut Trial, amount: f32) {
     let mut grid = common::weather::WeatherGrid::new(Vec2::broadcast(4));
     for (_, cell) in grid.iter_mut() {
         cell.rain = amount;

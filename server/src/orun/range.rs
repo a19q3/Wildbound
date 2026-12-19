@@ -8,6 +8,7 @@ use common::{
         self, Alignment, CharacterState, Content, Health, Player, Pos, Vel, agent::Target,
         quadruped_small,
     },
+    orun::work::{Tile, eaves},
     resources::{Time, TimeOfDay},
     rtsim::NpcActivity,
     terrain::{BlockKind as K, TerrainGrid},
@@ -15,7 +16,7 @@ use common::{
     weather::WeatherGrid,
 };
 use common_net::msg::orun::voyage::Port;
-use rtsim::rule::orun::range::{Animal, Goal, Herd, Patch, Point, Sighting, Survey, Visitor};
+use rtsim::rule::orun::range::{Animal, Cover, Goal, Herd, Patch, Point, Sighting, Survey, Visitor};
 use specs::{Builder, Join, WorldExt};
 use std::{
     collections::{BTreeMap, HashMap},
@@ -76,15 +77,27 @@ fn grass(grid: &TerrainGrid, p: Vec3<i32>) -> Option<u8> {
     })
 }
 
-fn measure(grid: &TerrainGrid, weather: &WeatherGrid, at: Point) -> Option<Patch> {
+pub(super) fn measure(
+    eaves: &eaves::Survey<'_, impl Fn(Vec3<i32>) -> Option<Tile>>,
+    weather: &WeatherGrid,
+    at: Point,
+) -> Option<Patch> {
+    let grid = eaves.grid;
     let p = at.map(|v| v.floor() as i32);
     let rain = weather.get_interpolated(at.xy()).rain >= 0.1;
+    let mut exposure = Cover::Open;
     let mut food = 0;
     let mut shelter = 0;
     let mut moisture = 0;
     grid.get(p).ok()?;
     if let Some(cover) = grass(grid, p) {
         moisture = cover + 1;
+        if eaves.covered(p) {
+            exposure = Cover::Eave;
+            shelter += 2;
+        } else if eaves.splashed(p, weather) {
+            exposure = Cover::Drip;
+        }
         for d in [
             Vec3::unit_x(),
             -Vec3::unit_x(),
@@ -113,12 +126,19 @@ fn measure(grid: &TerrainGrid, weather: &WeatherGrid, at: Point) -> Option<Patch
         shelter,
         moisture,
         rain,
+        cover: exposure,
     })
 }
 
 // Sample the loaded surface, including player edits. Keep three separated
 // sites on the same shelf. No station or quest coordinate participates.
-fn discover(grid: &TerrainGrid, weather: &WeatherGrid, port: Port, origin: Point) -> Vec<Patch> {
+fn discover(
+    eaves: &eaves::Survey<'_, impl Fn(Vec3<i32>) -> Option<Tile>>,
+    weather: &WeatherGrid,
+    port: Port,
+    origin: Point,
+) -> Vec<Patch> {
+    let grid = eaves.grid;
     let mut beds = Vec::<Patch>::new();
     for radius in [14., 21., 29., 35.] {
         for step in 0..24 {
@@ -139,7 +159,7 @@ fn discover(grid: &TerrainGrid, weather: &WeatherGrid, port: Port, origin: Point
             if beds.iter().any(|b| b.at.distance(at) < 9.) {
                 continue;
             }
-            if let Some(b) = measure(grid, weather, at)
+            if let Some(b) = measure(eaves, weather, at)
                 && b.shelter >= 3
                 && b.food >= 3
                 && [-1, 1]
@@ -204,6 +224,11 @@ impl Projection {
             .day_period()
             .is_dark();
         let grid = state.terrain();
+        let room = state.ecs().try_fetch::<Room>();
+        let eaves = eaves::Survey {
+            grid: &grid,
+            tile: |p| room.as_ref()?.0.as_ref()?.work_tile(p),
+        };
         for v in visitors {
             let key = sector(port, v.at);
             grouped.entry((key.x, key.y)).or_insert(v.at);
@@ -231,7 +256,7 @@ impl Projection {
                 frame.patches = herd
                     .beds
                     .iter()
-                    .filter_map(|b| measure(&grid, &weather, b.at))
+                    .filter_map(|b| measure(&eaves, &weather, b.at))
                     .collect();
                 for a in &herd.animals {
                     let Some(&e) = self.actors.get(&(key, a.id)) else {
@@ -267,7 +292,7 @@ impl Projection {
                 }
                 Some(herd.beat)
             } else {
-                frame.patches = discover(&grid, &weather, port, at);
+                frame.patches = discover(&eaves, &weather, port, at);
                 if frame.patches.len() < 2 {
                     continue;
                 }
@@ -498,6 +523,57 @@ mod tests {
         uuid::Uuid,
     };
     use std::sync::Arc;
+
+    #[test]
+    fn projecting_roofs_share_one_landing_with_the_forage_survey_across_chunks() {
+        use common::{orun::{self, crew::centre, work::Tile::*}, vol::WriteVol};
+        let mut grid = TerrainGrid::new(
+            MapSizeLg::new(Vec2::new(7, 7)).unwrap(),
+            Arc::new(TerrainChunk::water(orun::SEA)),
+        ).unwrap();
+        let mut weather = WeatherGrid::new(Vec2::broadcast(4));
+        for (_, cell) in weather.iter_mut() {
+            cell.rain = 0.7;
+        }
+        let p = orun::world(Vec2::new(127, 385)).with_z(orun::SEA + 24);
+        let up = Vec3::unit_z();
+        let x = Vec3::unit_x();
+        let y = Vec3::unit_y();
+        let roof = p + up * 2;
+        let dirs = [x, y, -x, -y];
+        for q in dirs.into_iter().map(|d| p + d).chain([p]) {
+            let key = q.xy().wpos_to_cpos();
+            if !grid.contains_key_real(key) {
+                grid.insert(key, Arc::new(TerrainChunk::water(orun::SEA)));
+            }
+            grid.set(q - up, Fill.block()).unwrap();
+        }
+        for (i, d) in dirs.into_iter().enumerate() {
+            let side = dirs[(i + 1) % 4];
+            for (tile, support) in [(Panel, Post), (Roof, Pier)] {
+                grid.set(roof, tile.block()).unwrap();
+                let mut edits = HashMap::from([(roof, tile), (roof - d - up, support)]);
+                if tile == Roof {
+                    edits.insert(roof - d, Roof);
+                }
+                let read = |parts: &HashMap<_, _>| {
+                    let survey = eaves::Survey { grid: &grid, tile: |q| parts.get(&q).copied() };
+                    let cover = |q| measure(&survey, &weather, centre(q)).unwrap().cover;
+                    if !parts.contains_key(&(roof - up)) {
+                        assert_eq!(cover(p), Cover::Eave);
+                    }
+                    (survey.outlet(roof).map(|drip| drip.feet), cover(p + d))
+                };
+                assert_eq!(read(&edits), (Some(p + d), Cover::Drip));
+                edits.insert(roof + side - up, Gutter);
+                assert_eq!(read(&edits), (None, Cover::Open));
+                edits.insert(roof + side, Floor);
+                assert_eq!(read(&edits), (Some(p + d), Cover::Drip));
+                edits.insert(roof - up, support);
+                assert_eq!(read(&edits).0, None);
+            }
+        }
+    }
 
     #[test]
     fn three_native_shores_produce_living_agents_with_one_handle_per_animal() {

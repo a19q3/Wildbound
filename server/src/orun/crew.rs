@@ -20,7 +20,8 @@ use vek::{Vec2, Vec3};
 // requests these chunks on behalf of the worker.
 pub(super) fn footprint(y: Yard, j: Haul) -> impl Iterator<Item = Vec2<i32>> {
     let radius = Vec2::broadcast(
-        orun::crew::RADIUS
+        // A drip on the last walkable cell may come from the next chunk.
+        orun::crew::RADIUS + 1
             + if j.assembly.is_some() && !j.carrying {
                 work::EXIT_RADIUS
             } else {
@@ -77,8 +78,8 @@ impl Session {
         &mut self, grid: &TerrainGrid, lo: Vec3<i32>, hi: Vec3<i32>,
     ) -> Option<TerrainGrid> {
         let mut surface = None;
-        let first = lo.xy().wpos_to_cpos();
-        let last = hi.xy().wpos_to_cpos();
+        let first = (lo.xy() - 1).wpos_to_cpos();
+        let last = (hi.xy() + 1).wpos_to_cpos();
         for x in first.x..=last.x {
             for y in first.y..=last.y {
                 let key = Vec2::new(x, y);
@@ -100,6 +101,34 @@ impl Session {
         surface
     }
 
+    fn wet_eaves(
+        &self, grid: &TerrainGrid, weather: &common::weather::WeatherGrid,
+        lo: Vec3<i32>, hi: Vec3<i32>,
+    ) -> Vec<work::eaves::Drip> {
+        use work::eaves::{FALL, Survey};
+        let survey = Survey { grid, tile: |p| self.work_tile(p) };
+        let first = lo - Vec3::new(1, 1, 0);
+        let last = hi + Vec3::new(1, 1, FALL);
+        let a = first.xy().wpos_to_cpos();
+        let b = last.xy().wpos_to_cpos();
+        let mut drips = Vec::new();
+        for x in a.x..=b.x {
+            for y in a.y..=b.y {
+                for band in first.z.div_euclid(4)..=last.z.div_euclid(4) {
+                    if let Some(patch) = self.works.get(&(Vec2::new(x, y), band)) {
+                        let edits = patch.edits().filter(|e| {
+                            (first.x..=last.x).contains(&e.pos.x)
+                                && (first.y..=last.y).contains(&e.pos.y)
+                                && (first.z..=last.z).contains(&e.pos.z)
+                        });
+                        drips.extend(survey.wet(edits, weather));
+                    }
+                }
+            }
+        }
+        drips
+    }
+
     pub(super) fn caravan_step(
         &mut self, state: &common_state::State,
     ) -> Option<rtsim::rule::orun::caravan::Proposal> {
@@ -119,10 +148,12 @@ impl Session {
             .chain(self.state.arch_run.map(|r| centre(r.feet))
                 .or_else(|| self.state.yard.map(|y| centre(y.feet))))
             .collect();
-        let ground = Ground { grid: surface.as_ref().unwrap_or(&grid), actors: &actors };
+        let grid = surface.as_ref().unwrap_or(&grid);
+        let drips = self.wet_eaves(grid, &state.weather_grid(), lo, hi);
+        let ground = Ground { drips: &drips, grid, actors: &actors };
         // A missing streamed chunk cannot open a road commission.
-        let first = lo.xy().wpos_to_cpos();
-        let last = hi.xy().wpos_to_cpos();
+        let first = (lo.xy() - 1).wpos_to_cpos();
+        let last = (hi.xy() + 1).wpos_to_cpos();
         for x in first.x..=last.x {
             for y in first.y..=last.y {
                 let key = Vec2::new(x, y);
@@ -147,6 +178,7 @@ impl Session {
             return Some(Outcome::Stale);
         }
         let ground = Ground {
+            drips: &[],
             grid,
             actors: keepers,
         };
@@ -260,8 +292,8 @@ impl Session {
                     feet: y.source,
                     ..y
                 };
-                (ground.path(y, |q| q == y.source, pos).is_none()
-                    || ground.path(fetched, |q| at_face(q, pos), pos).is_none())
+                (ground.path(y, |q| q == y.source, pos, false).is_none()
+                    || ground.path(fetched, |q| at_face(q, pos), pos, true).is_none())
                 .then_some(Outcome::NoApproach)
             },
             Order::Pack if self.state.yard.is_some_and(|y| y.job.is_some()) => {
@@ -315,6 +347,7 @@ impl Session {
                 let returning = freight.trips == 0;
                 let Some(path) = ground.frame(y, target, beam, j.carrying, returning) else {
                     let empty = Ground {
+                        drips: ground.drips,
                         grid: ground.grid,
                         actors: &[],
                     };
@@ -364,6 +397,7 @@ impl Session {
             }
             let Some(route) = ground.delivery(y, target, j.carrying) else {
                 let empty = Ground {
+                    drips: ground.drips,
                     grid: ground.grid,
                     actors: &[],
                 };
@@ -424,6 +458,7 @@ impl Session {
                     }
                 },
                 target,
+                j.carrying,
             )
             .map_or(Step::Wait(Pause::Obstacle), Step::Walk)
     }
@@ -455,10 +490,11 @@ impl Session {
         grid: &TerrainGrid,
         keepers: &[Vec3<f32>],
         visitors: &[Uuid],
+        weather: &common::weather::WeatherGrid,
     ) {
         let Some(y) = self.state.yard else { return };
         if let Some(trip) = self.state.arch_run {
-            self.walk_arch(grid, keepers, y, trip);
+            self.walk_arch(grid, keepers, y, trip, weather);
             return;
         }
         let Some(j) = y.job else { return };
@@ -489,15 +525,16 @@ impl Session {
             .collect();
         let surface = self.worksite(grid, y, j);
         let grid = surface.as_ref().unwrap_or(grid);
-        let step = self.step(
-            y,
-            j,
-            &Ground {
-                grid,
-                actors: &actors,
-            },
-            authorised,
-        );
+        let extent = Vec3::new(orun::crew::RADIUS, orun::crew::RADIUS, orun::crew::HEIGHT);
+        let drips = self.wet_eaves(grid, weather, y.source - extent, y.source + extent);
+        let ground = Ground { grid, actors: &actors, drips: &drips };
+        let step = match self.step(y, j, &ground, authorised) {
+            // Only a real loaded step into a drip costs a beat. Keep the
+            // coordinate in the saved pause so reconnect cannot restart it.
+            Step::Walk(p) if j.carrying && ground.wet(p) && j.pause != Some(Pause::Drip(p)) =>
+                Step::Wait(Pause::Drip(p)),
+            step => step,
+        };
         if matches!(step,Step::Wait(reason) if j.pause==Some(reason)) {
             return;
         }

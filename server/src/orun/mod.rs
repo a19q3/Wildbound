@@ -1468,7 +1468,7 @@ impl Room {
         if (r.state.arch_run.is_some() || r.state.yard.is_some_and(|y|y.job.is_some())) && r.crew_time >= Duration::from_millis(orun::crew::STEP_MS) {
             let (feet, actors): (Vec<_>, Vec<_>) = (&clients, &presences, &positions, &players)
                 .join().map(|(_, _, p, player)| (p.0, player.uuid())).unzip();
-            r.advance_crew(&terrain, &feet, &actors);
+            r.advance_crew(&terrain, &feet, &actors, &state.weather_grid());
         }
         r.jet_lane = r.dew.and_then(|d| d.family).and_then(|f| f.shoal.wheel.run)
             .map(|run| common_net::msg::orun::spray::Lane::sample(run.caller,

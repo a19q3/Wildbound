@@ -31,6 +31,7 @@ fn a_shared_range_replays_neither_the_meal_nor_the_loss_after_restart() -> Resul
                 moisture: 5,
                 shelter: 5,
                 rain: false,
+                cover: rtsim::rule::orun::range::Cover::Open,
             })
             .collect(),
         ..Default::default()

@@ -780,6 +780,24 @@ impl ParticleMgr {
                     });
                 }
             }
+            // Let a keeper read the wet shortcut even with the chalk put away.
+            let rate = self.scheduler.heartbeats(Duration::from_millis(110));
+            if rate > 0 && scene_data.client.orun.is_some()
+                && let Some(eye) = scene_data.client.position()
+            {
+                let now = scene_data.state.get_time();
+                let mut rng = rand::rng();
+                for d in scene_data.client.wet_eaves(eye.map(|n| n.floor() as i32), 24) {
+                    let from = super::freight::drip_lip(d);
+                    let foot = common::orun::crew::centre(d.feet);
+                    self.add_particles(scene_data.particles_chance, usize::from(rate), || {
+                        let to = foot + Vec3::new(rng.random_range(-0.14..0.14),
+                            rng.random_range(-0.14..0.14), 0.09);
+                        Particle::new_directed(Duration::from_millis(520), now,
+                            ParticleMode::WaterFoam, from, to, scene_data)
+                    });
+                }
+            }
             // Only the server's wet outlet runs. The stream stays local to
             // the kit and ends inside its basin, including during overflow.
             if let Some(tank) = scene_data.client.orun.and_then(|s| s.tank)

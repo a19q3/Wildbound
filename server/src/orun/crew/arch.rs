@@ -13,6 +13,7 @@ impl Session {
         keepers: &[Vec3<f32>],
         yard: Yard,
         trip: ArchRun,
+        weather: &common::weather::WeatherGrid,
     ) {
         if self.crew_pending || self.crew_time < Duration::from_millis(STEP_MS) || !self.live() {
             return;
@@ -33,7 +34,9 @@ impl Session {
             )
             .chain(self.dew.and_then(|d| d.family?.child).map(|y| y.pos))
             .collect();
+        let drips = self.wet_eaves(grid, weather, lo, hi);
         let g = Ground {
+            drips: &drips,
             grid,
             actors: &actors,
         };
@@ -65,14 +68,19 @@ impl Session {
                 ArchLeg::Loaded => Step::Wait(Pause::Obstacle),
             }
         } else {
-            g.walk(trip.feet, goal, |p| {
+            let within = |p: Vec3<i32>| {
                 (lo.x..=hi.x).contains(&p.x)
                     && (lo.y..=hi.y).contains(&p.y)
                     && (lo.z..=hi.z).contains(&p.z)
                     && !seats.contains(&p)
                     && p != trip.bench
-            })
-            .and_then(|route| route.get(1).copied())
+            };
+            let route = if trip.leg == ArchLeg::Loaded {
+                g.haul(trip.feet, goal, within)
+            } else {
+                g.walk(trip.feet, goal, within)
+            };
+            route.and_then(|route| route.get(1).copied())
             .map_or(Step::Wait(Pause::Obstacle), Step::Walk)
         };
         // A stalled worker still checks for revoked assignments and permits.

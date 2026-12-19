@@ -445,3 +445,142 @@ fn a_paid_pair_goes_straight_into_a_beam_and_the_worker_walks_home() -> Result<(
     }
     Ok(())
 }
+
+#[test]
+#[ignore = "requires a disposable ORUN_TEST_DATABASE"]
+fn a_loaded_pair_takes_the_dry_lane_until_the_gutter_goes_in() -> Result<()> {
+    wet_return(false)
+}
+
+#[test]
+#[ignore = "requires a disposable ORUN_TEST_DATABASE"]
+fn a_drip_on_the_flag_costs_one_beat_even_across_a_restart() -> Result<()> {
+    wet_return(true)
+}
+
+fn wet_return(flag_under_drip: bool) -> Result<()> {
+    use crate::orun::crossing::joinery::{prepare, rain};
+    let dsn = std::env::var("ORUN_TEST_DATABASE")?;
+    assert!(dsn.parse::<postgres::Config>()?.get_dbname().is_some_and(|s| s.starts_with("wildbound_test")));
+    let crew = [Uuid::new_v4(), Uuid::new_v4()];
+    let profile = common_net::msg::orun_profile(format!("drip-{}", crew[0]));
+    let mut wire = Wire::listen()?;
+    let start = |wire: &mut Wire| Trial::start(wire, &profile, &dsn, crew[0], crew[1]);
+    let mut t = start(&mut wire)?;
+    prepare(&mut t, crew, 0)?;
+    let up = Vec3::unit_z();
+    let rack = point(124, 385);
+    let wet = point(122, 385);
+    let flag = if flag_under_drip { wet } else { point(120, 385) };
+    let post = point(122, 387);
+    let roof = point(122, 386) + up * 2;
+    let drain = point(121, 386);
+    t.stand(true, point(123, 386));
+    t.submit(true, work(rack, Bench), Built);
+    t.submit(true, work(rack, Gutter), MadeGutters);
+    t.submit(true, work(post, Post), Built);
+    t.submit(true, work(post + up, Post), Built);
+    t.submit(true, work(roof, Panel), Built);
+    t.stand(true, point(120, 384));
+    t.order(true, Order::Pitch(flag));
+    let worker = t.yard().worker;
+    let pair = |t: &mut Trial| -> Result<()> {
+        t.stand(true, point(124, 387));
+        t.submit(true, Intent::Production(Request {
+            pos: rack, product: Product::Boards, action: Action::MakeTwo,
+        }), Queued);
+        advance(t, crew, 32)?;
+        t.order(true, Order::Supply { rack, product: Product::Boards });
+        let mut crossed = t.yard().feet == wet;
+        for _ in 0..10 {
+            t.step();
+            crossed |= t.yard().feet == wet;
+            if t.yard().job.unwrap().carrying { break; }
+        }
+        assert!(crossed, "empty approach should still take the short lane");
+        assert!(t.yard().job.unwrap().carrying);
+        assert_eq!(t.yard().feet, point(123, 385));
+        Ok(())
+    };
+    use rtsim::rule::orun::range::Cover;
+    let cover = |t: &Trial, p| {
+        let room = t.room.0.as_ref().unwrap();
+        let survey = common::orun::work::eaves::Survey {
+            grid: &t.state.terrain(),
+            tile: |cell| room.work_tile(cell),
+        };
+        crate::orun::range::measure(
+            &survey, &t.state.weather_grid(), common::orun::crew::centre(p),
+        ).unwrap().cover
+    };
+    let capture = |t: &Trial| (
+        t.snapshot(),
+        t.a.works.iter().flat_map(|p| p.edits()).collect::<Vec<_>>(),
+    );
+    rain(&mut t, 0.);
+    assert_eq!(cover(&t, wet), Cover::Open);
+    rain(&mut t, 0.8);
+    assert_eq!(cover(&t, wet), Cover::Drip);
+    assert_eq!(cover(&t, roof - up * 2), Cover::Eave);
+    pair(&mut t)?;
+    let loaded = t.yard().job.unwrap();
+    let pause = Some(common::orun::crew::Pause::Drip(wet));
+    if flag_under_drip {
+        t.step();
+        assert_eq!(t.yard().feet, point(123, 385));
+        assert_eq!(t.yard().job.unwrap().pause, pause);
+    }
+    assert_eq!(t.snapshot().joinery.boards, Some(1));
+    t.stop();
+
+    let mut t = start(&mut wire)?;
+    t.stand(true, point(124, 387));
+    rain(&mut t, 0.8);
+    assert_eq!(t.yard().worker, worker);
+    assert_eq!(t.yard().job.unwrap().id, loaded.id);
+    assert!(t.yard().job.unwrap().carrying);
+    assert_eq!(cover(&t, wet), Cover::Drip);
+    if flag_under_drip {
+        assert_eq!(t.yard().job.unwrap().pause, pause);
+        t.step();
+        assert_eq!(t.yard().feet, wet);
+        walk_until(&mut t, |y| y.job.is_none());
+        assert_eq!(t.snapshot().joinery.boards, Some(3));
+        t.stop();
+        return Ok(());
+    }
+    let mut frames = vec![capture(&t)];
+    let mut detour = Vec::new();
+    for _ in 0..12 {
+        if t.yard().job.is_none() { break; }
+        t.step();
+        assert_ne!(t.yard().feet, wet);
+        detour.push(t.yard().feet);
+    }
+    assert!(t.yard().job.is_none() && detour.len() > 4, "{detour:?}");
+    assert_eq!(t.snapshot().joinery.boards, Some(3));
+    pair(&mut t)?;
+    let second = t.yard().job.unwrap();
+    t.stand(true, point(120, 387));
+    t.submit(true, work(drain, Fill), Packed);
+    frames.push(capture(&t));
+    t.submit(true, work(drain + up, Gutter), Built);
+    assert_eq!(cover(&t, wet), Cover::Open);
+    assert_eq!(cover(&t, roof - up * 2), Cover::Eave);
+    frames.push(capture(&t));
+    t.stand(true, point(124, 387));
+    t.step();
+    assert_eq!(t.yard().feet, wet, "the gutter should reopen the short return");
+    assert_eq!(t.yard().job.unwrap().id, second.id);
+    walk_until(&mut t, |y| y.job.is_none());
+    assert_eq!(t.yard().worker, worker);
+    assert_eq!(t.snapshot().joinery.boards, Some(5));
+    assert_eq!(t.snapshot().logs, 0);
+    t.stop();
+    if let Some(dir) = std::env::var_os("ORUN_EAVE_DIR") {
+        let dir = std::path::PathBuf::from(dir);
+        std::fs::create_dir_all(&dir)?;
+        std::fs::write(dir.join("eaves.ron"), ron::to_string(&frames)?)?;
+    }
+    Ok(())
+}

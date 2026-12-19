@@ -831,6 +831,31 @@ fn photograph_frame() {
 }
 
 #[test]
+#[ignore = "requires Vulkan and the two-peer rain trace"]
+fn photograph_eaves() {
+    let dir = std::path::PathBuf::from(std::env::var_os("ORUN_EAVE_DIR").unwrap());
+    let trace: WorkshopTrace =
+        ron::from_str(&fs::read_to_string(dir.join("eaves.ron")).unwrap()).unwrap();
+    assert_eq!(trace.len(), 3);
+    let yard = |i: usize| trace[i].0.yard.unwrap();
+    let flag = yard(0).source;
+    for i in 0..3 {
+        assert!(yard(i).job.unwrap().carrying);
+        assert_eq!(yard(i).worker, yard(0).worker);
+        assert_eq!(yard(i).feet, yard(0).feet);
+    }
+    assert_eq!(yard(1).job.unwrap().id, yard(2).job.unwrap().id);
+    let views = ["01-detour", "02-footing", "03-gutter"].map(|name| {
+        (name, 0, false, Vec3::new(3.85, 6.6, 6.2), Vec3::new(2.5, -0.35, 0.72), None)
+    });
+    study(&dir, flag.xy().wpos_to_cpos(), flag.as_::<f32>(), &views, Subjects {
+        freight: Some(&trace),
+        eaves: true,
+        ..Default::default()
+    });
+}
+
+#[test]
 #[ignore = "requires Vulkan and the two-peer freight trace"]
 fn photograph_freight() {
     use common::orun::crew::{Pause, centre};
@@ -1573,6 +1598,7 @@ struct Subjects<'a> {
     work: &'a [WorkStep],
     crew: Option<&'a CrewTrace>,
     freight: Option<&'a WorkshopTrace>,
+    eaves: bool,
     drawing: Option<&'a WorkshopTrace>,
     refits: Option<&'a WorkshopTrace>,
     tanks: &'a [TankFrame],
@@ -1589,7 +1615,7 @@ fn study(
     key: Vec2<i32>,
     focus: Vec3<f32>,
     views: &[View],
-    Subjects { refuge, animals, colonies, work, crew, freight, drawing, refits, tanks, service, lofts, mills, plots, groves, surveys, distant, crossings }: Subjects<'_>,
+    Subjects { refuge, animals, colonies, work, crew, freight, eaves, drawing, refits, tanks, service, lofts, mills, plots, groves, surveys, distant, crossings }: Subjects<'_>,
 ) {
     fs::create_dir_all(dir).unwrap();
     let fixed_hour = std::env::var("ORUN_SURVEY_HOUR").ok().map(|s| {
@@ -2022,7 +2048,7 @@ fn study(
                             common::orun::work::Edit {pos:j.target,tile});
                         let mut chalk = crate::scene::freight::Chalk::default();
                         let rack = if j.freight.is_some() { j.target } else { y.source };
-                        let route = chalk.trace(y, rack, j.carrying, None, Ground {grid:&grid,actors:&[]});
+                        let route = chalk.trace(y, rack, j.carrying, None, Ground { drips: &[], grid:&grid,actors:&[]});
                         assert!(route.trail.is_ok());
                         chalk.draw(&mut marks, Some(route));
                         marks.maintain(r);
@@ -2099,9 +2125,26 @@ fn study(
             let y = state.yard.unwrap();
             if let Some(j) = y.job {
                 let actors = (j.pause == Some(Pause::Occupied)).then(|| centre(y.source));
-                let ground = Ground { grid: &grid, actors: actors.as_slice() };
+                let mut drips = Vec::new();
+                if eaves {
+                    let mut weather = common::weather::WeatherGrid::new(Vec2::broadcast(4));
+                    for (_, cell) in weather.iter_mut() {
+                        cell.rain = 0.8;
+                    }
+                    let survey = common::orun::work::eaves::Survey {
+                        grid: &grid,
+                        tile: |p| edits.iter().find(|e| e.pos == p).map(|e| e.tile),
+                    };
+                    drips = survey.wet(edits.iter().copied(), &weather);
+                    assert_eq!(drips.len(), usize::from(i < 2));
+                }
+                let ground = Ground { drips: &drips, grid: &grid, actors: actors.as_slice() };
                 let mut chalk = crate::scene::freight::Chalk::default();
                 let route = chalk.trace(y, j.target, j.carrying, j.freight.unwrap().beam, ground);
+                if eaves {
+                    let lane = y.source + Vec3::unit_x() * 2;
+                    assert_eq!(route.trail.as_ref().unwrap().loaded.contains(&lane), i == 2);
+                }
                 if actors.is_some() {
                     assert_eq!(route.trail, Err(y.source));
                 } else {

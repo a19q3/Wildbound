@@ -114,6 +114,8 @@ pub struct Grant {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Pause {
+    /// A loaded animal hesitates for one beat at an unavoidable drip.
+    Drip(Vec3<i32>),
     Permission,
     Unloaded,
     Obstacle,
@@ -294,6 +296,9 @@ impl Yard {
                     && j.route_revision >= 0
                     && j.taps <= TAPS
                     && (j.carrying || j.taps == 0)
+                    && !matches!(j.pause, Some(Pause::Drip(p)) if !j.carrying || !self.contains(p)
+                        || self.feet.z.abs_diff(p.z) > 1
+                        || self.feet.x.abs_diff(p.x) + self.feet.y.abs_diff(p.y) != 1)
                     && j.assembly.is_none_or(|a| {
                         if a.supply.is_some_and(|id| id.is_nil() || id == j.id) {
                             return false;

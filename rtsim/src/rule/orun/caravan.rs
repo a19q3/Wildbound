@@ -90,6 +90,7 @@ impl Proposal {
             return false;
         }
         let without_traffic = Ground {
+            drips: &[],
             grid: &copy,
             actors: &[],
         };
@@ -102,6 +103,7 @@ pub fn next(run: Run, ground: &Ground<'_>) -> Step {
     if step == Step::Hold
         && (ground.actors.is_empty()
             || path(run, &Ground {
+                drips: ground.drips,
                 grid: ground.grid,
                 actors: &[],
             }) == Step::Hold)
@@ -131,7 +133,7 @@ fn path(run: Run, ground: &Ground<'_>) -> Step {
             return Step::Handoff;
         }
         return ground
-            .walk(p, goal, within)
+            .haul(p, goal, within)
             .and_then(|v| v.get(1).copied())
             .map_or(Step::Hold, Step::Walk);
     }
@@ -146,7 +148,7 @@ fn path(run: Run, ground: &Ground<'_>) -> Step {
     .into_iter()
     .flat_map(|d| [run.farm + d, run.farm + d - Cell::unit_z()])
     .filter(|&p| within(p) && !ground.taken(p))
-    .filter_map(|p| ground.walk(p, goal, within).map(|path| (path.len(), p)))
+    .filter_map(|p| ground.haul(p, goal, within).map(|path| (path.len(), p)))
     .min_by_key(|&(distance, _)| distance)
     .map_or(Step::Hold, |(_, p)| Step::Walk(p))
 }
@@ -200,7 +202,29 @@ mod tests {
             surveyed: 3,
             trail: Trail::Clear,
         };
-        let step = |run, grid: &TerrainGrid| next(run, &Ground { grid, actors: &[] });
+        // The same consignment can bypass a wet short lane. Water
+        // alone cannot strand it on a one-plank road.
+        let p = farm + east;
+        let side = Cell::unit_y();
+        let mut bypass = grid.clone();
+        for x in 1..=3 {
+            let cell = floor(x) + side;
+            let key = cell.xy().wpos_to_cpos();
+            if !bypass.contains_key_real(key) {
+                bypass.insert(key, Arc::new(TerrainChunk::water(orun::SEA)));
+            }
+            bypass.set(cell, plank).unwrap();
+        }
+        let drip = orun::work::eaves::Drip {
+            feet: p + east,
+            roof: p + east - side + Cell::unit_z() * 2,
+        };
+        let loaded = Run { feet: Some(p), ..trip };
+        let road = Ground { grid: &bypass, actors: &[], drips: &[drip] };
+        assert_eq!(next(loaded, &road), Step::Walk(p + side));
+        assert_eq!(next(loaded, &Ground { grid: &grid, ..road }), Step::Walk(drip.feet));
+
+        let step = |run, grid: &TerrainGrid| next(run, &Ground { drips: &[], grid, actors: &[] });
         for (leg, start, end, dx) in [(Leg::Payment, 1, 95, 1), (Leg::Boards, 95, 1, -1)] {
             trip.leg = leg;
             if trip.feet.is_none() {
@@ -215,6 +239,7 @@ mod tests {
                     let bystander = [orun::crew::centre(gap + Cell::unit_z())];
                     let survey = |run, revision, grid: &TerrainGrid| {
                         Proposal::survey(run, revision, &Ground {
+                            drips: &[],
                             grid,
                             actors: &bystander,
                         })

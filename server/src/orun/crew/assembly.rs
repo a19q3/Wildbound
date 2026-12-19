@@ -25,6 +25,7 @@ fn route(y: Yard, site: Option<Vec3<i32>>, ground: &Ground<'_>) -> Result<Trail,
     }
     ground.assembly(y, site).ok_or_else(|| {
         let clear = Ground {
+            drips: ground.drips,
             grid: ground.grid,
             actors: &[],
         };

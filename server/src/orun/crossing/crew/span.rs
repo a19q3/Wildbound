@@ -153,6 +153,7 @@ fn change_the_spacing_to_clear_a_trench_and_finish_after_restart() -> Result<()>
         }
         assert_eq!(peer.view.get(pit - up).ok().copied(), Some(Block::empty()));
         let ground = Ground {
+            drips: &[],
             grid: &peer.view,
             actors: &[],
         };

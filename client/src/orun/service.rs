@@ -184,6 +184,37 @@ impl Clearance {
 }
 
 impl Client {
+    /// Compare the landing under a proposed eave, including the reverse
+    /// change when the keeper removes a gutter. No rain needs to be falling.
+    pub fn drip_preview(&self, edit: Edit) -> Option<(Cell, bool)> {
+        use common::orun::work::eaves::Survey;
+        let p = edit.pos;
+        let old = self.installed_work(p);
+        if !self.orun_sync.settled(&self.orun?)
+            || !matches!(edit.tile, Tile::Cut | Tile::Roof | Tile::Panel | Tile::Gutter)
+            || (edit.tile != Tile::Cut && old.is_some_and(|t| t != Tile::Cut))
+        {
+            return None;
+        }
+        let grid = self.state().terrain();
+        let before = Survey { grid: &grid, tile: |q| self.installed_work(q) };
+        let after = Survey {
+            grid: &grid,
+            tile: |q| if q == p { Some(edit.tile) } else { self.installed_work(q) },
+        };
+        let up = Cell::unit_z();
+        let x = Cell::unit_x();
+        let y = Cell::unit_y();
+        [p, p + up + x, p + up - x, p + up + y, p + up - y]
+            .into_iter()
+            .find_map(|q| {
+                let old = before.outlet(q);
+                let new = after.outlet(q);
+                if old == new { return None; }
+                Some((new.or(old)?.feet, new.is_some()))
+            })
+    }
+
     /// Show the change in measures per minute in light rain. Decline a
     /// speculative route if the current installation and gauge disagree.
     pub fn eave_preview(&self, edit: Edit) -> Option<(u8, u8)> {

@@ -41,7 +41,7 @@ This uses ordinary inventory ingredients, consumables and equipment. Unequip a t
 
 The server rechecks identity, coast, range, line of sight, item kind, components, quantity and wear. Leaving, disconnecting, changing an offered stack or running out of space ends the attempt without exchanging goods. Nothing sits in escrow. The server stages both bags and queues both character snapshots in one PostgreSQL transaction on official worlds or one SQLite transaction on local worlds before publishing the live swap. Only a successful database commit releases the completion notice. A crash before commit can roll the pair back. Pending invitations and offers end on restart.
 
-Room protocol 82 requires matching builds, a fresh database and a new campaign. Use a separate local data directory. No previous save or pending command is imported. Run `./wildbound/play barter` with a disposable `ORUN_TEST_DATABASE` for the post-admission TCP and save tests.
+Room protocol 83 requires matching builds, a fresh database and a new campaign. Use a separate local data directory. No previous save or pending command is imported. Run `./wildbound/play barter` with a disposable `ORUN_TEST_DATABASE` for the post-admission TCP and save tests.
 
 ## Nell's repairs
 
@@ -548,6 +548,20 @@ A downpour can fill the cistern while it stops an open drying rack. Use the same
 5. Left-click at the inlet to water the beds. A higher roof fills the tank without increasing the outlet head. An unbraced tank still stores three measures. A footing under the inlet raises that limit to four. The service can keeps its share of the four spaces. Excess rain runs out through the wash and counts as spill. Take down the gutter before draining a tank in a storm.
 
 Each side accepts a gutter just outside either middle rim cell, one to three steps above it. The roof must be exactly one step higher and share an edge in plan view. Only the common build feeds this kit. A private roof can cast shade. A saved partial measure resumes on the active workshop clock.
+
+### Keep a freight lane dry
+
+Try a second layout in the starter clearing, away from the cistern. Bring boards, cord, soil and two uncut logs. Set the crew flag at **120 east, 385 south** and put a bench at **124 east, 385 south**, both at **24 m**.
+
+1. Bind two gutter sections at the bench. Stack two wooden posts at **122 east, 387 south**. Project one reed panel north from the top post at **122 east, 386 south, 26 m**. Read the landing on the work card before building.
+2. In rain, queue two boards and send Wedgeknuckle to collect them. The empty animal can walk through the blue diamond at **122 east, 385 south**. The loaded animal prefers a dry side lane. If the only way through is wet, it hesitates one beat and carries on with the same load.
+3. Order a second pair. While the animal is carrying them, pack soil at **121 east, 386 south** and place a gutter on it at **25 m**. The falling stream disappears. The return trail now crosses the short lane. Reclaim the gutter to bring the drip back.
+
+Only an exposed projecting panel or a projecting roof tile sheds a stream. It lands one cell beyond the lip on a solid tread two to five steps below. A clear gutter one step down beside the panel takes the water. To store it, position the gutter over a valid cistern inlet as above. A roadside gutter alone adds nothing to stock.
+
+Look for a wild grazing patch under the ledge. Young grazers prefer nearby cover in rain until hunger takes priority. The sheltered patch loses its rain growth bonus. A drip makes an exposed patch less attractive even to adults. Building a roof does not spawn a family.
+
+Run `./wildbound/play eaves` with a disposable `ORUN_TEST_DATABASE` and Vulkan to compare the same pickup after a restart, with the new support, and with the gutter. Find the three views under `target/orun-evidence/orun/eaves/`.
 
 ## Gravity and fired pipe
 

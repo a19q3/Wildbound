@@ -207,6 +207,7 @@ fn a_farm_bank_loses_the_rinse_and_regrows_after_the_sluice_returns() -> Result<
                 moisture: 2,
                 shelter: 5,
                 rain: false,
+                cover: rtsim::rule::orun::range::Cover::Open,
             })
             .to_vec(),
         seen: (1..=3).map(|id| Sighting { id, at, health: 1. }).collect(),

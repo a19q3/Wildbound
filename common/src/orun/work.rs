@@ -1,6 +1,7 @@
 //! One hand-work unit occupies [p, p + 1). The palette is shared by the
 //! chalk preview, the authoritative room and the native chunk projection.
 pub mod clearance;
+pub mod eaves;
 mod joinery;
 pub mod loft;
 mod refit;

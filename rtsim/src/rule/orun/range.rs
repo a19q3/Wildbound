@@ -7,7 +7,7 @@ use vek::Vec3;
 pub type Point = Vec3<f32>;
 const MATURE: u32 = 90;
 const SEASON: u32 = 60;
-const RULES: u8 = 1;
+const RULES: u8 = 2;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Guild {
@@ -18,6 +18,13 @@ pub struct Guild {
     pub boldness: u8,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Cover {
+    Open,
+    Eave,
+    Drip,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Patch {
     pub at: Point,
@@ -25,13 +32,18 @@ pub struct Patch {
     pub moisture: u8,
     pub shelter: u8,
     pub rain: bool,
+    pub cover: Cover,
 }
 
 impl Patch {
+    fn wet(self) -> bool {
+        self.cover == Cover::Drip || (self.rain && self.cover == Cover::Open)
+    }
+
     fn limit(self) -> u8 {
         self.food
             .min(self.shelter)
-            .min(self.moisture.saturating_add(3 * u8::from(self.rain)))
+            .min(self.moisture.saturating_add(3 * u8::from(self.wet())))
     }
 }
 
@@ -213,7 +225,7 @@ impl Herd {
                 continue;
             };
             *bed = reading;
-            let interval = if bed.rain {
+            let interval = if bed.wet() {
                 5
             } else if bed.moisture >= 5 {
                 8
@@ -369,7 +381,15 @@ impl Herd {
                         && (self.available[*i] > 0 || a.guild.hunter)
                 })
                 .min_by_key(|(i, b)| {
-                    let penalty = if b.rain && b.shelter < 4 { 30 } else { 0 };
+                    // Only surveyed beds participate. Young grazers favour a
+                    // dry ledge until hunger or danger takes precedence.
+                    let penalty = if b.cover == Cover::Drip {
+                        45
+                    } else if b.wet() && (b.shelter < 4 || (a.young() && a.hunger < 75)) {
+                        30
+                    } else {
+                        0
+                    };
                     (a.at.distance(b.at) as u32 + penalty)
                         .saturating_sub(u32::from(self.available[*i]))
                 });
@@ -472,6 +492,7 @@ mod tests {
             moisture: 5,
             shelter: 6,
             rain: false,
+            cover: Cover::Open,
         });
         let herd = Herd::settle(5, beds.to_vec(), &[grazer, Guild {
             body: Species::Fox,
@@ -498,6 +519,40 @@ mod tests {
             ..Default::default()
         };
         (herd, survey)
+    }
+
+    #[test]
+    fn a_roof_shelters_the_young_but_rain_only_grows_the_exposed_bed() {
+        let (mut herd, mut frame) = start();
+        frame.seen.truncate(1);
+        frame.seen[0].at = frame.patches[0].at;
+        for patch in &mut frame.patches {
+            patch.rain = true;
+        }
+        frame.patches[1].cover = Cover::Eave;
+        herd.animals[0].age = 0;
+        herd.animals[0].hunger = 0;
+        herd.animals[0].guild.hunter = false;
+        herd.available.fill(1);
+        herd.beat = 4;
+        herd.advance(&frame);
+        let ledge = Goal::Migrate(frame.patches[1].at);
+        assert_eq!(herd.animals[0].goal, ledge);
+        assert_eq!(herd.available, [2, 1, 2]);
+
+        herd.animals[0].hunger = 75;
+        herd.advance(&frame);
+        assert_eq!(herd.animals[0].goal, Goal::Linger);
+        assert_eq!(herd.meals, 1);
+        herd.animals[0].age = MATURE;
+        herd.advance(&frame);
+        assert_eq!(herd.animals[0].goal, Goal::Linger);
+        frame.patches[0].cover = Cover::Drip;
+        herd.advance(&frame);
+        assert_eq!(herd.animals[0].goal, ledge);
+        frame.patches[0].cover = Cover::Open;
+        herd.advance(&frame);
+        assert_eq!(herd.animals[0].goal, Goal::Linger);
     }
 
     #[test]
