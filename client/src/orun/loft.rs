@@ -36,7 +36,7 @@ pub struct Mill {
 }
 
 impl Mill {
-    fn on_river(p: common_net::msg::orun::pump::Pulse) -> Option<Self> {
+    pub fn on_river(p: common_net::msg::orun::pump::Pulse) -> Option<Self> {
         use common::orun::sill::CYCLE_MS;
         let saw = p.river_saw?;
         let flow = saw.speed(p.joint);
@@ -46,17 +46,21 @@ impl Mill {
         // One turn per four units. A throttle changes the speed, not
         // the position of the crank. Never coast past a paid stop.
         let fraction = p.ms.rem_euclid(CYCLE_MS) as f32 / CYCLE_MS as f32;
-        let turn = (measured % 4) as f32 + (f32::from(flow) * fraction).min(remaining as f32);
+        let turn = saw.hand.map_or_else(
+            || (measured % 4) as f32 + (f32::from(flow) * fraction).min(remaining as f32),
+            |h| f32::from(h.quarter),
+        );
+        let by_hand = saw.hand.is_some_and(|h| h.seconds > 0);
         Some(Self {
             pos: saw.pos,
             turn: 1,
-            running: flow > 0,
+            running: flow > 0 || by_hand,
             charged: flow > 0,
-            dry: true,
+            dry: saw.hand.is_none_or(|h| h.sheltered),
             river: Some(RiverDrive {
                 flow,
                 phase: turn * std::f32::consts::FRAC_PI_2,
-                billet: remaining > 0,
+                billet: remaining > 0 || by_hand,
             }),
         })
     }
@@ -208,6 +212,7 @@ mod tests {
         use common_net::msg::orun::pump::{FarmNotice, Pulse, RiverSaw};
         let mut p = Pulse {
             river_saw: Some(RiverSaw {
+                hand: None,
                 outfall: Cell::unit_x(),
                 pos: Cell::zero(),
                 end: Some(12),
@@ -239,6 +244,22 @@ mod tests {
         assert!(!complete.billet && complete.flow == 0);
         p.joint.rinsed_units = 48_013;
         assert_eq!(drive(p).phase, complete.phase);
+
+        // Restored flow cannot take a hand cut back from the crew.
+        let saw = p.river_saw.as_mut().unwrap();
+        saw.end = None;
+        saw.hand = Some(common_net::msg::orun::pump::HandDrive {
+            quarter: 1, seconds: 12, sheltered: false,
+        });
+        let manual = Mill::on_river(p).unwrap();
+        assert!(manual.running && !manual.charged && !manual.dry);
+        assert_eq!(drive(p).phase, stopped.phase);
+        assert!(drive(p).billet);
+        p.ms += 12_000;
+        p.joint.rinsed_units += 9;
+        p.river_saw.as_mut().unwrap().hand.as_mut().unwrap().seconds = 0;
+        assert_eq!(drive(p).phase, stopped.phase);
+        assert!(!drive(p).billet && !Mill::on_river(p).unwrap().running);
     }
 
     #[test]

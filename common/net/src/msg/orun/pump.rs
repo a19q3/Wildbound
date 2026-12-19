@@ -122,6 +122,7 @@ pub struct Pulse {
 /// current stock, rights and a quote before dispatching an animal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum FarmNotice {
+    HandSaw,
     Collect,
     Purchase {
         price: orun::crew::caravan::Price,
@@ -130,12 +131,22 @@ pub enum FarmNotice {
     },
 }
 
+/// The disengaged wheel stays at its last quarter turn. Do not
+/// expose a locker, order or keeper identity in the district pulse.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HandDrive {
+    pub quarter: u8,
+    pub seconds: u8,
+    pub sheltered: bool,
+}
+
 /// One installed water wheel is visible to every observer of this district.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RiverSaw {
     /// One receiving bank, independent of the number of saws in town.
     pub outfall: Vec3<i32>,
     pub notice: Option<FarmNotice>,
+    pub hand: Option<HandDrive>,
     pub caravan: Option<orun::crew::caravan::Run>,
     pub pos: Vec3<i32>,
     pub end: Option<u64>,

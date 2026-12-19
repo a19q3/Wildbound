@@ -97,6 +97,9 @@ impl Journal {
                 m.last = Some((r.result, now));
             }
             if paid {
+                if r.result == Status::Uncoupled {
+                    m.selection = None;
+                }
                 m.last = Some((r.result, now));
                 m.check = None;
             }
@@ -271,6 +274,9 @@ impl Client {
             Button::Apply if matches!(selected, Action::Fulfil(old) if Some(old) != quote.commission) => {
                 return true;
             },
+            Button::Apply if matches!(selected, Action::FinishByHand(old) if Some(old) != quote.hand_cut()) => {
+                return true;
+            },
             Button::Apply if selected.caravan() && caravan != Some(selected) => return true,
             Button::Apply if selected.arch() && arch != Some(selected) => return true,
             Button::Apply if selected.character().is_some() && selected.character() != character => return true,
@@ -283,8 +289,9 @@ impl Client {
                     Action::Stock => caravan.unwrap_or(Action::Power),
                     Action::Charter(_) | Action::TurnBack(_) => Action::Power,
                     Action::Fulfil(_) => Action::Power,
+                    Action::Power if let Some(hand) = quote.hand_cut() => Action::FinishByHand(hand),
                     Action::Power if quote.reach.is_some_and(|r| r.wheel) => Action::RiverCut,
-                    Action::Power | Action::RiverCut => Action::Contribute,
+                    Action::Power | Action::RiverCut | Action::FinishByHand(_) => Action::Contribute,
                     Action::Contribute | Action::Stow(..) | Action::Pack(_, Timber::Log) =>
                         next_cargo.or(arch).unwrap_or(Action::Stock),
                     _ => Action::Stock,

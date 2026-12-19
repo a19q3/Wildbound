@@ -10,10 +10,7 @@ fn trade(t: &mut Trial, a: bool, req: Request) -> Request {
 pub(super) fn saw(f: &mut Home, t: &mut Trial, actor: bool, bin: Request) -> Result<()> {
     let start = accept(bin, quote(t, actor, bin), Cut);
     run(t, actor, start, Status::Started);
-    f.db.execute(
-        "UPDATE orun_mill_cut SET ready_at=now()-interval '1 second' WHERE campaign=$1 AND river_end IS NULL",
-        &[&f.profile.campaign],
-    )?;
+    relief::elapse(&mut f.db, &f.profile.campaign, 60_000)?;
     let take = accept(bin, quote(t, actor, bin), Collect);
     run(t, actor, take, Status::Delivered);
     Ok(())

@@ -66,7 +66,7 @@ To let residents place or salvage decks and operate chopping blocks and joiner's
 
 [Resident parcels](../wildbound/Orun.md#survey-a-home-parcel) work on listed worlds even without a workshop. The dedicated server installs the land tables in its world database. The server also migrates private station orders, the due-time index, batch receipts and in-transit timber. Keep the public workshop clear of existing parcels and their perimeter. Its grant cannot override registered land.
 
-Initialize the current issuer schema in a fresh database. Start a matching dedicated server and client on protocol 89. Each workshop update changes its grant ID. A withdrawal followed by a new grant cannot revive an old survey or harvest request.
+Initialize the current issuer schema in a fresh database. Start a matching dedicated server and client on protocol 90. Each workshop update changes its grant ID. A withdrawal followed by a new grant cannot revive an old survey or harvest request.
 
 At saws with commissioning, collection and contribution enabled together, the [local counter](../wildbound/Orun.md#settlement-saws) can exchange a private delivery against a surplus in the town bin. Disable contribution to withdraw these orders. Existing paid cuts retain their ownership. Public and private stocks are still separate from district import allowances.
 
@@ -107,11 +107,13 @@ RETURNING *;
 
 For [road repairs](../wildbound/Orun.md#restore-a-pack-trail), allow public construction on the trail and stock the **middle** town with an extra public log. One repair can earn that log per interrupted cut. Sealed cargo and the paid saw batch remain separate. Registering a route creates no goods.
 
-The downstream town offers one available public log for productive descaling while a river batch is unfinished. The worker receives it in their locker at that town. There is no reward when the farm bin is empty.
+At the wheel, enable commissioning and collection to let the paying locker switch a stopped cut to [hand sawing](../wildbound/Orun.md#finish-a-stalled-cut-by-hand). The original operation owns the log, the meter target and the board pair. The new receipt records who detached the drive. The settlement clock keeps running without residents. A later change to the roof or feed lane affects only the remaining work.
+
+The downstream town offers one available public log for productive descaling while a river batch still needs flow. The worker receives it in their locker at that town. There is no reward when the farm bin is empty.
 
 For [emergency freight](../wildbound/Orun.md#send-a-pack-animal-upstream), enable commissioning, collection and contribution on the farm and intake benches. Both must be in the authored district, within 96 cells on each horizontal axis and 16 vertically. Keep a walkable lane to a face of each bench. An open shipment pins the route even after wheel work ends. Withdrawing a bench right before exchange sends the animal back with the original payment. After exchange it delivers the purchased boards. The farm's pack animal belongs to the settlement and uses no personal work grant.
 
-For [routine wheel deliveries](../wildbound/Orun.md#bring-watermill-boards-to-the-farms), enable those same three rights at the watermill and the outfall. Keep the farm within the same carrying range of the wheel. Collection of a public flow-driven cut records its reach and lot in `orun_spring_batch`. A routine purchase requires one log beyond the quoted payment. The source receives the real payment at pickup.
+For [routine wheel deliveries](../wildbound/Orun.md#bring-watermill-boards-to-the-farms), enable those same three rights at the watermill and the outfall. Keep the farm within the same carrying range of the wheel. Collection of a public river cut, including one finished by hand, records its reach and lot in `orun_spring_batch`. A routine purchase requires one log beyond the quoted payment. The source receives the real payment at pickup.
 
 A farm purchase covers one pair across both routes. Enable the same rights on the farm saw for a private supplier. Both supply paths use the posted rate of one to three logs. No price grant adds material. The current schema records completed purchases in `orun_spring_sale` with the cut, the receiving town, the original pair and the settled price. Only a committed contribution of that pair affects the next ten minutes of demand. Use the database clock for this window.
 

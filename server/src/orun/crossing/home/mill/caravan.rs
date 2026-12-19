@@ -13,7 +13,9 @@ mod road;
 
 fn stalled() -> Result<(Home, Wire, Trial)> { harvest(0) }
 
-fn harvest(extra: u8) -> Result<(Home, Wire, Trial)> {
+fn harvest(extra: u8) -> Result<(Home, Wire, Trial)> { harvest_after(extra, 0) }
+
+fn harvest_after(extra: u8, flowing: u64) -> Result<(Home, Wire, Trial)> {
     let (mut f, wire, mut t) = setup_towns(3)?;
     let crew = [f.resident, f.guest];
     let p = point(387);
@@ -45,6 +47,7 @@ fn harvest(extra: u8) -> Result<(Home, Wire, Trial)> {
     let start = accept(mid, quote(&mut t, true, mid), RiverCut);
     run(&mut t, true, start, Status::Flowing);
     assert!(quote(&mut t, true, low).reach.unwrap().offer.is_none());
+    if flowing > 0 { advance(&mut t, crew, flowing)?; }
     river::divert(&mut t);
     advance(&mut t, crew, 3)?;
     assert!(

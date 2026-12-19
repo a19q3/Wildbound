@@ -22,7 +22,11 @@ impl Mills {
             }
             let powered = saw.charged && saw.dry;
             let phase = saw.river.map_or(if powered { seconds * 5.2 } else { 0. }, |r| r.phase);
-            let stroke = if powered || saw.river.is_some() {
+            // A hand saw moves the blade without turning the detached
+            // wheel or restoring the trough and spray.
+            let stroke = if saw.river.is_some() && saw.running && !saw.charged {
+                seconds * if saw.dry { 4.65 } else { 3.1 }
+            } else if powered || saw.river.is_some() {
                 phase
             } else if saw.running {
                 seconds * 3.1

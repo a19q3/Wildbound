@@ -5,7 +5,7 @@ use super::{Result, Site, Transaction, Uuid};
 use crate::orun::ledger::wash;
 use common_net::msg::orun::{
     mill::{Reach, WHEEL_UNITS},
-    pump::{FarmNotice, Joint, RiverSaw},
+    pump::{FarmNotice, HandDrive, Joint, RiverSaw},
 };
 use rtsim::rule::orun::seam::Seam;
 
@@ -65,14 +65,14 @@ fn read(
 ) -> Result<Option<(Gauge, RiverSaw)>> {
     let Some(row) = tx.query_opt(
         "SELECT r.intake,r.mill,r.farms,r.wheel IS NOT DISTINCT FROM \
-         $3::text::uuid,w.spring_sill,c.river_end,
+         $3::text::uuid,w.spring_sill,CASE WHEN c.cycle IS NULL THEN c.river_end END,
            NOT EXISTS(SELECT FROM orun_spring_relief a WHERE a.campaign=r.campaign AND \
          a.operation=c.operation)
            AND EXISTS(SELECT FROM orun_mill_lot l WHERE l.campaign=r.campaign AND l.town=r.farms
                AND l.keeper=$4::text::uuid AND NOT l.boards AND l.spent_by IS NULL),
            CASE WHEN c.keeper=$4::text::uuid THEN c.operation::text END,f.journey::text,
            s.x,s.y,s.z,b.x,b.y,b.z,s.collection,
-           b.commissioning AND b.collection AND b.contribution
+           b.commissioning AND b.collection AND b.contribution,c.stopped_at,c.cycle::text
          FROM orun_spring_route r JOIN orun_rooms w USING(campaign)
          JOIN orun_mill_site s ON s.campaign=r.campaign AND s.site=r.wheel
          JOIN orun_mill_site b ON b.campaign=r.campaign AND b.site=r.outfall
@@ -102,6 +102,17 @@ fn read(
         .get::<_, Option<&str>>(8)
         .map(serde_json::from_str)
         .transpose()?;
+    let hand = if let Some(stop) = row.get::<_,Option<i64>>(17) {
+        let cycle = super::saw::read(row.get(18))?;
+        let left = cycle.left_ms(super::saw::now(tx)?);
+        Some(HandDrive {
+            quarter: u8::try_from(stop % 4)?,
+            seconds: u8::try_from((left + 999) / 1000)?,
+            sheltered: cycle.sheltered,
+        })
+    } else {
+        None
+    };
     let stalled = joint.wash().through == 0 && end.is_some_and(|n| n > meter);
     let (market, purchase) = super::market::read(tx, id, public_cut, stalled, caravan.is_some())?;
     let mut g = Gauge {
@@ -127,6 +138,8 @@ fn read(
     }
     let notice = if caravan.is_some() {
         None
+    } else if public_cut.is_some() && let Some(drive) = hand && row.get(15) {
+        Some(if drive.seconds == 0 { FarmNotice::Collect } else { FarmNotice::HandSaw })
     } else if public_cut.is_some() && end.is_some_and(|n| n <= meter) && row.get(15) {
         Some(FarmNotice::Collect)
     } else if let Some(price) = market.bid
@@ -145,6 +158,7 @@ fn read(
         outfall: vek::Vec3::new(row.get(12), row.get(13), row.get(14)),
         caravan,
         end: end.map(u64::try_from).transpose()?,
+        hand,
         notice,
     };
     Ok(Some((g, view)))
@@ -168,7 +182,7 @@ pub(in crate::orun::ledger) fn settle(
          JOIN orun_mill_cut c ON c.campaign=r.campaign AND c.site=r.wheel
          JOIN orun_mill_bin b ON b.campaign=r.campaign AND b.town=r.farms AND \
          b.keeper=$3::text::uuid
-         WHERE r.campaign=$1 AND c.river_end>$2
+         WHERE r.campaign=$1 AND c.river_end>$2 AND c.cycle IS NULL
            AND NOT EXISTS(SELECT FROM orun_spring_relief a WHERE a.campaign=r.campaign AND \
          a.operation=c.operation)
          FOR UPDATE OF c,b",

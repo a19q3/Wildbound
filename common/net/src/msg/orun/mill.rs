@@ -21,6 +21,7 @@ pub enum Action {
     Repair(ArchOffer),
     RecallArch(Uuid),
     RiverCut,
+    FinishByHand(HandCut),
     Charter(Offer),
     TurnBack(Uuid),
     /// One log or one indivisible pair of boards from this character, or back into its bag.
@@ -104,7 +105,7 @@ impl Action {
     pub fn caravan(self) -> bool { matches!(self, Self::Charter(_) | Self::TurnBack(_)) }
 
     pub fn river_purchase(self) -> bool {
-        self.caravan()
+        self.caravan() || matches!(self, Self::FinishByHand(_))
             || matches!(
                 self,
                 Self::Fulfil(Commission {
@@ -168,7 +169,8 @@ pub struct Request {
 pub enum Rack {
     Empty,
     Cutting(i64),
-    River(u8),
+    River { cut: Uuid, left: u8 },
+    Finishing(i64),
     Ready,
     Reserved,
 }
@@ -195,6 +197,36 @@ pub struct Quote {
 /// One stream drives one wheel. Its output passes on to the farms. The
 /// quantity on a paid cut is measured in water passed, never in wall time.
 pub const WHEEL_UNITS: u8 = 12;
+
+/// A choice to uncouple one stopped wheel. A different cut or a changed
+/// head, shelter or remaining fraction requires a new decision.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct HandCut {
+    pub cut: Uuid,
+    pub left: u8,
+    pub sheltered: bool,
+}
+
+impl HandCut {
+    pub fn cycle(self, now: i64) -> common::orun::work::Cycle {
+        use common::orun::work::{Cycle, Tile};
+        let mut cycle = Cycle::start(Tile::Bench, now, self.sheltered);
+        let scale = i64::from(WHEEL_UNITS);
+        cycle.units = (cycle.units * i64::from(self.left) + scale - 1) / scale;
+        cycle
+    }
+}
+
+impl Quote {
+    pub fn hand_cut(self) -> Option<HandCut> {
+        let Rack::River { cut, left: left @ 1..=WHEEL_UNITS } = self.rack else {
+            return None;
+        };
+        (self.open && self.collect && self.reach.is_some_and(|r| {
+            r.wheel && r.through == 0 && r.remaining == left
+        })).then_some(HandCut { cut, left, sheltered: self.stamp.sheltered })
+    }
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct Market {
@@ -287,6 +319,7 @@ pub enum Result {
     Dispatched,
     Recalled,
     Flowing,
+    Uncoupled,
     Stowed(Timber),
     Packed(Timber),
     EmptyBag(Timber),
@@ -316,6 +349,27 @@ impl Request {
             land: None,
             result,
             replay: false,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn manual_finish_charges_only_the_unmetered_fraction() {
+        use common::orun::work::Tile;
+        for left in 1..=WHEEL_UNITS {
+            for (sheltered, duration) in [(false, 30_000_i64), (true, 20_000)] {
+                let hand = HandCut { cut: Uuid::nil(), left, sheltered };
+                let cycle = hand.cycle(7);
+                let ms = (duration * i64::from(left) + 11) / 12;
+                assert!(cycle.valid(Tile::Bench) && cycle.mill.is_none());
+                assert_eq!(cycle.left_ms(7), ms);
+                assert_eq!(cycle.left_ms(7 + ms - 1), 1);
+                assert_eq!(cycle.left_ms(7 + ms), 0);
+            }
         }
     }
 }

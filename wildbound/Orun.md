@@ -41,7 +41,7 @@ This uses ordinary inventory ingredients, consumables and equipment. Unequip a t
 
 The server rechecks identity, coast, range, line of sight, item kind, components, quantity and wear. Leaving, disconnecting, changing an offered stack or running out of space ends the attempt without exchanging goods. Nothing sits in escrow. The server stages both bags and queues both character snapshots in one PostgreSQL transaction on official worlds or one SQLite transaction on local worlds before publishing the live swap. Only a successful database commit releases the completion notice. A crash before commit can roll the pair back. Pending invitations and offers end on restart.
 
-Room protocol 89 requires matching builds, a fresh database and a new campaign. Use a separate local data directory. No previous save or pending command is imported. Run `./wildbound/play barter` with a disposable `ORUN_TEST_DATABASE` for the post-admission TCP and save tests.
+Room protocol 90 requires matching builds, a fresh database and a new campaign. Use a separate local data directory. No previous save or pending command is imported. Run `./wildbound/play barter` with a disposable `ORUN_TEST_DATABASE` for the post-admission TCP and save tests.
 
 ## Nell's repairs
 
@@ -335,7 +335,7 @@ Fit a bench below the spillway to turn a measured fall into a faster cut. The wh
 
 The tank records each wheel withdrawal separately from irrigation, firing, drainage and overflow. The metering box cannot return water to the source. Packing an empty tank leaves the paid charge on the current cut. A missing roof or a blocked lane stops the water feed and leaves the blade at hand speed. Restoring the work space resumes the charge. Any unused charge drains at the end of the cut.
 
-Run `./wildbound/play mill` with a disposable `ORUN_TEST_DATABASE` and a Vulkan display. Two post-admission peers exercise both layouts. Open `target/orun-evidence/orun/mill/index.html` to compare the five fixed-camera views of the interrupted cut and the repeat order.
+Run `./wildbound/play mill` with a disposable `ORUN_TEST_DATABASE` and a Vulkan display. Two post-admission peers exercise the cistern and river drives. Open `target/orun-evidence/orun/mill/index.html` to compare five fixed-camera views of the interrupted cistern cut and repeat order, then three views of a [stalled river cut](#finish-a-stalled-cut-by-hand) through collection.
 
 ### Build a reed loft
 
@@ -981,7 +981,7 @@ Run `./wildbound/play channel` with X11 and Vulkan to write a study to `target/o
 
 On listed worlds, residents can use the stop board, work the editable gallery and clear mineral from the exposed lip. A [registered route](../signin/README.md) links three existing town bins to a single river wheel. Bench cards identify the intake, wheel and farms, the three-unit wash and the mineral load. The three gauges read the same committed watercourse.
 
-At the middle saw, cycle to **River cut**. One real log buys a cut that needs 12 units through the joint. Full flow takes four three-second cycles. With less flow, the feed trough shallows and the falling stream narrows. A diversion or a flexed, obstructed joint can stop the blade. The log stays between the guides until work resumes. A dry cut and the paid cistern drive remain separate choices. The wheel uses the existing through-flow and leaves the irrigation budget intact. Collect the two boards at the paying bin.
+At the middle saw, cycle to **River cut**. One real log buys a cut that needs 12 units through the joint. Full flow takes four three-second cycles. With less flow, the feed trough shallows and the falling stream narrows. A diversion or a flexed, obstructed joint can stop the blade. The log stays between the guides. Restore the wash or [finish the same cut by hand](#finish-a-stalled-cut-by-hand). A dry cut and the paid cistern drive remain separate choices. The wheel uses the existing through-flow and leaves the irrigation budget intact. Collect the two boards at the paying bin.
 
 When scale restricts the opening during an unfinished cut, check the farm offer at any of the three benches. Brush the lip at D. Removing a real restriction can earn one available farm log in your private locker there, even if the wash is still dry. The first successful claim takes the original log. The same cutting order never pays twice. Close the diversion promptly. A dry exposed joint builds up new scale.
 
@@ -1040,11 +1040,21 @@ Look for damp ground on the low side of the bench. Within 24 m and up to four me
 
 At a narrow bank, watch what happens when the sluice shifts. Three grazers can feed together while the ground is wet. If only two places remain after diversion, the third animal looks for another reachable bank. Nursery pairs need room for a young animal and two portions left after incoming meals. Sheltering a bank from rain can change both the available space and the time it takes for grass to grow back.
 
+### Finish a stalled cut by hand
+
+Return to the middle saw when the wheel stops. Select the bin that paid for the log. Hold **Sneak** for your locker or release it for the public bin. Use **Roll** to find the hand saw. Read the time before pressing **Primary**. You need permission to start and collect work. If the flow returns or the terms change first, check the bench again.
+
+The hand saw takes over for this log only. It keeps every unit of progress. For example, after three of twelve units pass, the remaining nine take 22.5 seconds in the open or 15 seconds under cover. The counter rounds up. You can leave the bench. Restoring flow helps the joint but cannot drive this log a second time. The wheel holds its position while the blade moves. Collect both boards with **E**.
+
+A roof and a clear feed lane speed up work already in progress. A full bench cut takes 30 seconds in the open or 20 under cover. A sheltered cistern drive takes 15 seconds. If the roof comes off, the drive slows to the open rate and keeps its paid water charge. Repairing the roof restores the faster rate. The river wheel itself always measures water until you detach it.
+
+The switch closes the outstanding descaling reward and emergency bid for this cut. An animal already on the road keeps its order. **P → Water watch** shows public hand work and collection when no rescue or delivery takes priority.
+
 ### Bring watermill boards to the farms
 
-A stopped public cut gives you a choice. Pay for an [emergency shipment](#send-a-pack-animal-upstream) or restore the water so the middle town can supply the boards. The farm buys once against that cut. If an emergency order already arrived, the recovered boards stay available to the middle town for other work.
+A stopped public cut gives you a choice. Pay for an [emergency shipment](#send-a-pack-animal-upstream), restore the water or [finish by hand](#finish-a-stalled-cut-by-hand). The farm buys once against that cut. If an emergency order already arrived, the recovered boards stay available to the middle town for other work.
 
-1. Start a **public River cut**. If it stalls, close the diversion and clear scale at Spring Cut. Check **P → Water watch** for the bearing to the watermill when the pair is ready. Active rescue instructions take priority.
+1. Start a **public River cut**. If it stalls, close the diversion and clear scale at Spring Cut, or detach the wheel at the middle bench. Check **P → Water watch** for the bearing to the watermill when the pair is ready. Active rescue instructions take priority.
 2. At the wheel, release **Sneak** and press **E** to collect. When the farm lacks boards, the oldest eligible bundle appears by lot number on the three counters. Personal work, dry cuts and tank-powered cuts stay outside this route.
 3. Follow **Water watch** to the farm. The farm offers one log for two boards, or two logs after recent use of a purchased pair. It keeps one extra log in reserve. If the journal reports a shortfall, donate the missing logs at the farm bench.
 4. Release **Sneak** at the farm bench and use **Roll** to select freight. Check the price and lot, then press **Primary**. Alternatively, sell a pair from your own locker at the posted price. A local sale leaves the mill's bundle there and closes the same order.

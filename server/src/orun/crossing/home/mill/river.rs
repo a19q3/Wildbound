@@ -76,7 +76,7 @@ fn spring_cut_stops_a_paid_wheel_and_one_farm_log_pays_one_dredger() -> Result<(
             .code(),
         Some(&postgres::error::SqlState::FOREIGN_KEY_VIOLATION)
     );
-    assert_eq!(quote(&mut t, true, mid).rack, Rack::River(WHEEL_UNITS));
+    assert!(matches!(quote(&mut t, true, mid).rack, Rack::River { left: WHEEL_UNITS, .. }));
     let ready = accept(mid, quote(&mut t, true, mid), Collect);
     run(&mut t, true, ready, Status::Working);
 
@@ -97,10 +97,7 @@ fn spring_cut_stops_a_paid_wheel_and_one_farm_log_pays_one_dredger() -> Result<(
     }
     assert_eq!(reports, [WHEEL_UNITS; 3]);
     // Even a stale or manipulated wall clock cannot finish this order.
-    f.db.execute(
-        "UPDATE orun_mill_cut SET ready_at=now()-interval '1 hour' WHERE campaign=$1",
-        &[id],
-    )?;
+    assert_eq!(relief::elapse(&mut f.db, id, 60_000)?, 0);
     let unpaid = accept(mid, quote(&mut t, true, mid), Collect);
     run(&mut t, true, unpaid, Status::Working);
     t.stop();
@@ -109,7 +106,7 @@ fn spring_cut_stops_a_paid_wheel_and_one_farm_log_pays_one_dredger() -> Result<(
     t.load(gallery::key());
     t.load(district::water::native(orun::BOARD).xy().wpos_to_cpos());
     bank(&mut t, true);
-    assert_eq!(quote(&mut t, true, mid).rack, Rack::River(WHEEL_UNITS));
+    assert!(matches!(quote(&mut t, true, mid).rack, Rack::River { left: WHEEL_UNITS, .. }));
     work_face(&mut t, false, 344);
     let joint = t.room.0.as_ref().unwrap().pump.joint;
     assert_eq!(joint.restoration.open, Some(injury));

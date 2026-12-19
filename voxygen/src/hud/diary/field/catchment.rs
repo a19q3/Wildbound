@@ -240,6 +240,7 @@ impl Reading {
                     Some(p) => match p.river_saw {
                         Some(s) if s.caravan.is_some() => "mill-road",
                         Some(s) => match s.notice {
+                            Some(FarmNotice::HandSaw) => "mill-hand",
                             Some(FarmNotice::Collect) => "mill-finished",
                             Some(FarmNotice::Purchase { mill_pair: None, .. }) => "mill-urgent",
                             Some(FarmNotice::Purchase { .. }) => "mill-trade",
@@ -350,6 +351,17 @@ impl Reading {
         // stable again, show the next actual handoff and its bearing.
         if let Some((saw, notice, flow)) = bulletin {
             let (place, destination, title, instruction) = match notice {
+                FarmNotice::HandSaw => {
+                    let left = saw.hand.map_or(0, |d| i32::from(d.seconds));
+                    let title = lang.get_msg_ctx("orun-watch-mill-hand-time",
+                        &i18n::fluent_args! { "seconds" => left }).into_owned();
+                    let hint = if saw.hand.is_some_and(|d| d.sheltered) {
+                        "mill-hand-dry"
+                    } else {
+                        "mill-hand-open"
+                    };
+                    ("pack-mill", saw.pos, title, msg(hint))
+                },
                 FarmNotice::Collect => (
                     "pack-mill", saw.pos, msg("mill-ready"), msg("mill-collect"),
                 ),

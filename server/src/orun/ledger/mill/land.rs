@@ -128,7 +128,7 @@ fn read(
         };
     }
     q.capacity = capacity(tx, id, q.area)?;
-    let now = shop::now(tx)?;
+    let now = super::saw::now(tx)?;
     if shop.due_at(now) {
         if !lock {
             return read(tx, id, v, true);

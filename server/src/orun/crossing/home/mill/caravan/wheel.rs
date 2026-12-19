@@ -267,3 +267,238 @@ fn buying_upstream_then_restarting_the_wheel_never_sells_the_same_cut_twice() ->
     assert_eq!(n.get::<_, i64>(0), 1);
     Ok(())
 }
+
+#[test]
+#[ignore = "needs disposable ORUN_TEST_DATABASE and native TCP"]
+fn a_partly_driven_cut_finishes_by_hand_and_trades_as_the_original_batch() -> Result<()> {
+    let (mut f, mut wire, mut t) = harvest_after(0, 3)?;
+    let crew = [f.resident, f.guest];
+    let mid = inspect(385, false);
+    let low = inspect(386, false);
+    let rush = order(&mut t, true);
+    let Charter(offer) = rush.action else {
+        unreachable!()
+    };
+    let mut frames = Vec::new();
+    let gallery = std::env::var_os("ORUN_MILL_DIR");
+    let mut record = |t: &Trial| {
+        if gallery.is_some() {
+            let edits = t.a.works.iter().flat_map(|p| p.edits()).collect::<Vec<_>>();
+            frames.push((t.snapshot(), edits, t.room.0.as_ref().unwrap().pump));
+        }
+    };
+    record(&t);
+    let paused = quote(&mut t, true, mid);
+    let hand = paused.hand_cut().unwrap();
+    assert_eq!(hand.cut, offer.cut);
+    assert_eq!(hand.left, 9);
+    let wrong = inspect(385, true);
+    let other = quote(&mut t, false, wrong);
+    assert_eq!(other.rack, Rack::Reserved);
+    run(
+        &mut t,
+        false,
+        accept(wrong, other, FinishByHand(hand)),
+        Status::Changed,
+    );
+    let mut stale = hand;
+    stale.left = 1;
+    run(
+        &mut t,
+        true,
+        accept(mid, paused, FinishByHand(stale)),
+        Status::Changed,
+    );
+    let manual = accept(mid, paused, FinishByHand(hand));
+    let bought = run(&mut t, true, manual, Status::Uncoupled).quote.unwrap();
+    assert!(matches!(bought.rack, Rack::Finishing(1..=22500)));
+    assert_eq!(bought.logs, paused.logs);
+    assert!(bought.hand_cut().is_none());
+    assert!(!bought.reach.unwrap().bounty);
+    run(
+        &mut t,
+        false,
+        accept(mid, paused, FinishByHand(hand)),
+        Status::Changed,
+    );
+    run(&mut t, true, rush, Status::Changed);
+    advance(&mut t, crew, 1)?;
+    report(&mut t, Some(FarmNotice::HandSaw));
+    record(&t);
+    let saw = t.room.0.as_ref().unwrap().pump.river_saw.unwrap();
+    assert!(saw.hand.is_some() && saw.end.is_none());
+    assert!(market(&mut t).bid.is_none());
+    let unchanged = super::super::relief::clock(&mut f.db, &f.profile.campaign)?;
+    assert_eq!(unchanged.units, 45000);
+    t.stop();
+    let mut t = open_workshop(&mut f, &mut wire)?;
+    assert!(run(&mut t, true, manual, Status::Uncoupled).replay);
+    t.load(orun::gallery::key());
+    t.load(district::water::native(orun::BOARD).xy().wpos_to_cpos());
+    t.stand(false, district::water::native(orun::SITES[3].1));
+    t.submit(
+        false,
+        Intent::SetSluice { diverted: false },
+        Outcome::Closed,
+    );
+    advance(&mut t, crew, 60)?;
+    let pulse = t.room.0.as_ref().unwrap().pump;
+    assert!(pulse.joint.wash().through > 0);
+    assert_eq!(pulse.river_saw.unwrap().speed(pulse.joint), 0);
+    assert_eq!(
+        super::super::relief::clock(&mut f.db, &f.profile.campaign)?,
+        unchanged
+    );
+    assert!(matches!(quote(&mut t, true, mid).rack, Rack::Finishing(_)));
+    super::super::relief::elapsed(&mut f, 31000)?;
+    advance(&mut t, crew, 1)?;
+    report(&mut t, Some(FarmNotice::Collect));
+    record(&t);
+    if let Some(dir) = gallery {
+        std::fs::create_dir_all(&dir)?;
+        std::fs::write(std::path::Path::new(&dir).join("river.ron"), ron::to_string(&frames)?)?;
+    }
+    let take = accept(mid, quote(&mut t, true, mid), Collect);
+    run(&mut t, true, take, Status::Delivered);
+    assert!(run(&mut t, true, take, Status::Delivered).replay);
+    let bid = order(&mut t, true);
+    let Charter(local) = bid.action else {
+        unreachable!()
+    };
+    assert_eq!(local.cut, offer.cut);
+    assert_eq!(local.price, Price::One);
+    run(&mut t, true, bid, Status::Chartered);
+    travel(&f, &mut t, |r| r.is_none())?;
+    let delivered = quote(&mut t, true, low);
+    assert_eq!((delivered.logs, delivered.boards), (1, 2));
+    let paid = quote(&mut t, false, mid);
+    assert_eq!((paid.logs, paid.boards), (1, 0));
+    let bill = f.db.query_one(
+        "SELECT COUNT(*) FROM orun_spring_sale s JOIN orun_mill_lot b
+         ON b.campaign=s.campaign AND b.lot=s.boards JOIN orun_mill_receipt r
+         ON r.campaign=b.campaign AND r.lot=b.cut_from AND r.operation=s.cut
+         WHERE s.campaign=$1 AND r.log_delta=-1 AND s.cut=$2::text::uuid",
+        &[&f.profile.campaign, &hand.cut.to_string()],
+    )?;
+    assert_eq!(bill.get::<_, i64>(0), 1);
+    t.stop();
+    Ok(())
+}
+
+#[test]
+#[ignore = "needs disposable ORUN_TEST_DATABASE and native TCP"]
+fn a_hand_finish_honours_a_caravan_already_on_the_road() -> Result<()> {
+    let (mut f, _wire, mut t) = harvest(1)?;
+    prices::permit(&mut f)?;
+    let mid = inspect(385, false);
+    let farm = inspect(386, false);
+    let rush = order(&mut t, true);
+    let Charter(offer) = rush.action else {
+        unreachable!()
+    };
+    run(&mut t, true, rush, Status::Chartered);
+    let q = quote(&mut t, false, mid);
+    let hand = q.hand_cut().unwrap();
+    assert_eq!(hand.cut, offer.cut);
+    run(
+        &mut t,
+        false,
+        accept(mid, q, FinishByHand(hand)),
+        Status::Uncoupled,
+    );
+    super::super::relief::elapsed(&mut f, 31_000)?;
+    let collect = accept(mid, quote(&mut t, true, mid), Collect);
+    run(&mut t, true, collect, Status::Delivered);
+    let reach = quote(&mut t, true, farm).reach.unwrap();
+    assert!(reach.caravan.is_some() && reach.offer.is_none());
+    travel(&f, &mut t, |r| r.is_none())?;
+    assert_eq!(quote(&mut t, true, farm).boards, 2);
+    let use_pair = accept(farm, quote(&mut t, false, farm), Contribute);
+    run(&mut t, false, use_pair, Status::Contributed);
+    prices::stock(&mut t, farm);
+    prices::stock(&mut t, farm);
+    assert_eq!(quote(&mut t, false, mid).boards, 2);
+    let after = market(&mut t);
+    assert_eq!(after.last, Some(offer.price));
+    assert!(after.mill_pair.is_none() && after.bid.is_none());
+    assert_eq!(
+        f.db.query_one(
+            "SELECT count(*) FROM orun_spring_sale WHERE campaign=$1 AND cut=$2::text::uuid AND \
+             boards=$3::text::uuid",
+            &[
+                &f.profile.campaign,
+                &offer.cut.to_string(),
+                &offer.boards.to_string()
+            ],
+        )?
+        .get::<_, i64>(0),
+        1
+    );
+    t.stop();
+    Ok(())
+}
+
+#[test]
+#[ignore = "needs disposable ORUN_TEST_DATABASE and native TCP"]
+fn returning_water_cancels_a_preview_and_private_hand_work_never_supplies_the_farm() -> Result<()> {
+    let (mut f, _wire, mut t) = harvest(1)?;
+    let crew = [f.resident, f.guest];
+    let mid = inspect(385, false);
+    let old = quote(&mut t, true, mid);
+    let manual = accept(mid, old, FinishByHand(old.hand_cut().unwrap()));
+    t.stand(false, district::water::native(orun::SITES[3].1));
+    t.submit(
+        false,
+        Intent::SetSluice { diverted: false },
+        Outcome::Closed,
+    );
+    advance(&mut t, crew, 3)?;
+    let resumed = quote(&mut t, false, mid);
+    assert!(matches!(resumed.rack, Rack::River { .. }) && resumed.hand_cut().is_none());
+    run(&mut t, true, manual, Status::Changed);
+    advance(&mut t, crew, 60)?;
+    let collect = accept(mid, quote(&mut t, true, mid), Collect);
+    run(&mut t, true, collect, Status::Delivered);
+    let private = inspect(385, true);
+    f.db.execute(
+        "INSERT INTO orun_mill_bin(campaign,town,keeper,allowance) VALUES ($1,2,$2::text::uuid,1)",
+        &[&f.profile.campaign, &f.resident.to_string()],
+    )?;
+    prices::stock(&mut t, private);
+    let start = accept(private, quote(&mut t, true, private), RiverCut);
+    run(&mut t, true, start, Status::Flowing);
+    // The gallery is already open from the first stoppage.
+    t.stand(false, district::water::native(orun::SITES[3].1));
+    t.submit(false, Intent::SetSluice { diverted: true }, Outcome::Opened);
+    advance(&mut t, crew, 3)?;
+    let prior = market(&mut t);
+    let q = quote(&mut t, true, private);
+    let hand = q.hand_cut().unwrap();
+    let other = quote(&mut t, false, private);
+    assert!(other.hand_cut().is_none() && other.rack == Rack::Reserved);
+    run(
+        &mut t,
+        true,
+        accept(private, q, FinishByHand(hand)),
+        Status::Uncoupled,
+    );
+    advance(&mut t, crew, 1)?;
+    let saw = t.room.0.as_ref().unwrap().pump.river_saw.unwrap();
+    assert!(saw.hand.is_some() && !matches!(saw.notice, Some(FarmNotice::HandSaw)));
+    super::super::relief::elapsed(&mut f, 31_000)?;
+    let take = accept(private, quote(&mut t, true, private), Collect);
+    run(&mut t, true, take, Status::Delivered);
+    assert_eq!(quote(&mut t, true, private).boards, 2);
+    assert_eq!(quote(&mut t, false, private).boards, 0);
+    assert_eq!(market(&mut t), prior);
+    assert_eq!(
+        f.db.query_one(
+            "SELECT count(*) FROM orun_spring_batch WHERE campaign=$1 AND cut=$2::text::uuid",
+            &[&f.profile.campaign, &hand.cut.to_string()]
+        )?
+        .get::<_, i64>(0),
+        0
+    );
+    t.stop();
+    Ok(())
+}

@@ -6,6 +6,7 @@ mod cargo;
 mod caravan;
 mod parcel;
 mod river;
+mod relief;
 use super::*;
 use crate::orun::ledger::mill::Visit;
 use common::orun::work::Tile::Bench;
@@ -248,10 +249,7 @@ fn two_towns_cut_while_one_store_is_locked_and_two_saws_race_its_last_log() -> R
         "UPDATE orun_mill_site SET commissioning=false WHERE campaign=$1",
         &[&id],
     )?;
-    f.db.execute(
-        "UPDATE orun_mill_cut SET ready_at=now()-interval '1s' WHERE campaign=$1",
-        &[&id],
-    )?;
+    relief::elapse(&mut f.db, &id, 60_000)?;
     let done = quote(&mut t, true, b);
     assert_eq!((done.open, done.rack), (false, Rack::Ready));
     let collect = accept(b, done, Collect);
@@ -387,10 +385,23 @@ fn private_stock_and_shared_water_have_independent_limits() -> Result<()> {
     assert!(matches!(paid.rack, Rack::Cutting(1..=15000)));
     assert_eq!((paid.logs, paid.water), (0, 1));
     assert!(run(&mut t, true, power, Status::Powered).replay);
-    f.db.execute(
-        "UPDATE orun_mill_cut SET ready_at=now()-interval '1s' WHERE campaign=$1",
-        &[id],
-    )?;
+    relief::elapse(&mut f.db, id, 3_000)?;
+    let before = relief::clock(&mut f.db, id)?;
+    t.stand(true, p + Vec3::unit_x());
+    t.submit(true, work(p + up * 2, Tile::Cut), Outcome::Reclaimed);
+    let outside = relief::clock(&mut f.db, id)?;
+    assert_eq!(outside, before.advance(outside.at, false));
+    assert!(outside.mill.is_some() && outside.units <= 48_000);
+    assert!(!quote(&mut t, true, a).stamp.sheltered);
+    relief::elapse(&mut f.db, id, 2_000)?;
+    let exposed = relief::clock(&mut f.db, id)?;
+    t.stand(true, p + Vec3::unit_x());
+    t.submit(true, work(p + up * 2, Tile::Panel), Outcome::Built);
+    let inside = relief::clock(&mut f.db, id)?;
+    assert_eq!(inside, exposed.advance(inside.at, true));
+    assert_eq!(inside.mill, before.mill);
+    assert_eq!(quote(&mut t, true, a).water, 1);
+    relief::elapse(&mut f.db, id, 60_000)?;
     for req in [a, inspect(384, false)] {
         let view = quote(&mut t, false, req);
         assert_eq!((view.rack, view.logs, view.boards), (Rack::Reserved, 0, 0));
@@ -548,10 +559,7 @@ fn two_settlements_settle_once_at_32_64_and_128_connections() -> Result<()> {
         }
         sync(&mut room, &state, "active");
         if target == 128 {
-            f.db.execute(
-                "UPDATE orun_mill_cut SET ready_at=now()-interval '1s' WHERE campaign=$1",
-                &[&f.profile.campaign],
-            )?;
+            relief::elapse(&mut f.db, &f.profile.campaign, 60_000)?;
             for (idx, (req, offer)) in offers.iter_mut().enumerate() {
                 let peer = &mut peers[idx];
                 state
@@ -716,10 +724,7 @@ fn neighbors_survey_their_own_trees_then_prune_two_separate_logs_into_one_locker
             .quote
             .unwrap();
         assert_eq!(cut.logs, left);
-        f.db.execute(
-            "UPDATE orun_mill_cut SET ready_at=now()-interval '1 second' WHERE campaign=$1",
-            &[id],
-        )?;
+        relief::elapse(&mut f.db, id, 60_000)?;
         let finish = accept(saw, quote(&mut t, false, saw), Collect);
         run(&mut t, false, finish, Status::Delivered);
     }

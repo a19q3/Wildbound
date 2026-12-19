@@ -168,7 +168,7 @@ fn photograph_farm_bank() {
     let focus = farm.as_::<f32>();
     let eye = Vec3::new(5.5, -8., 6.8);
     let view = |name, outfall, rinsed| {
-        let saw = RiverSaw { pos: farm + Vec3::unit_y(), outfall, end: None, caravan: None, notice: None };
+        let saw = RiverSaw { hand: None, pos: farm + Vec3::unit_y(), outfall, end: None, caravan: None, notice: None };
         let pulse = Pulse {
             river_saw: Some(saw),
             joint: Joint { rinsed, ..Default::default() },
@@ -1231,6 +1231,45 @@ fn photograph_mill() {
         .map(|name| (name, 0, false, eye, look, None));
     study(&dir, p.xy().wpos_to_cpos(), p.as_(), &views, Subjects {
         tanks: &tanks, mills: &mills, service: &marks, ..Default::default()
+    });
+}
+
+#[test]
+#[ignore = "requires Vulkan and the two-peer river cut trial"]
+fn photograph_river_cut() {
+    use client::orun::loft::Mill;
+    use common::orun::{Snapshot, work::Edit};
+    use common_net::msg::orun::pump::FarmNotice;
+    let dir = std::path::PathBuf::from(std::env::var_os("ORUN_MILL_DIR").unwrap());
+    let trace: Vec<(Snapshot, Vec<Edit>, Pulse)> =
+        ron::from_str(&fs::read_to_string(dir.join("river.ron")).unwrap()).unwrap();
+    assert_eq!(trace.len(), 3);
+    let mut frames = Vec::new();
+    let mut mills = Vec::new();
+    for (i, (s, edits, pulse)) in trace.into_iter().enumerate() {
+        let saw = pulse.river_saw.unwrap();
+        let mill = Mill::on_river(pulse).unwrap();
+        let crank = mill.river.unwrap();
+        assert!(!mill.charged && crank.flow == 0);
+        assert_eq!((mill.running, crank.billet), (i == 1, i != 2));
+        if i == 1 {
+            assert_eq!(saw.notice, Some(FarmNotice::HandSaw));
+        } else if i == 2 {
+            assert!(pulse.joint.wash().through > 0);
+            assert_eq!(saw.notice, Some(FarmNotice::Collect));
+        }
+        frames.push((s, edits, None));
+        mills.push(mill);
+    }
+    let p = mills[0].pos;
+    let phase = mills[0].river.unwrap().phase;
+    assert!(mills.iter().all(|m| m.pos == p && m.river.unwrap().phase == phase));
+    let eye = Vec3::new(2.46, -1.48, 1.93);
+    let look = Vec3::new(0.5, 0.5, 1.13);
+    let views = ["river-stop", "river-hand", "river-ready"]
+        .map(|name| (name, 0, false, eye, look, None));
+    study(&dir, p.xy().wpos_to_cpos(), p.as_(), &views, Subjects {
+        tanks: &frames, mills: &mills, ..Default::default()
     });
 }
 

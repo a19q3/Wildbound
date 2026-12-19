@@ -810,8 +810,17 @@ CREATE TABLE IF NOT EXISTS orun_spring_route (
 CREATE UNIQUE INDEX IF NOT EXISTS orun_spring_site ON orun_spring_route(campaign,wheel);
 CREATE TABLE IF NOT EXISTS orun_mill_cut (
     campaign text NOT NULL, site uuid NOT NULL, town integer NOT NULL,
-    keeper uuid NOT NULL, operation uuid NOT NULL, ready_at timestamptz NOT NULL,
-    river_end bigint CHECK(river_end>0),
+    keeper uuid NOT NULL, operation uuid NOT NULL,
+    -- A meter drives the wheel until an explicit handoff. Its original
+    -- target stays attached to the paid batch through collection.
+    cycle jsonb, river_end bigint CHECK(river_end>0),
+    uncoupled_by uuid, stopped_at bigint,
+    CHECK((river_end IS NULL AND cycle IS NOT NULL AND uncoupled_by IS NULL)
+       OR (river_end IS NOT NULL AND ((cycle IS NULL) = (uncoupled_by IS NULL)))),
+    CHECK((uncoupled_by IS NULL) = (stopped_at IS NULL)),
+    CHECK(stopped_at IS NULL OR (stopped_at >= 0 AND stopped_at < river_end)),
+    FOREIGN KEY(campaign,uncoupled_by) REFERENCES orun_mill_receipt(campaign,operation)
+        DEFERRABLE INITIALLY DEFERRED,
     river_site uuid GENERATED ALWAYS AS (CASE WHEN river_end IS NOT NULL THEN site END) STORED,
     PRIMARY KEY(campaign,site),
     FOREIGN KEY(campaign,site) REFERENCES orun_mill_site,

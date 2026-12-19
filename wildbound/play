@@ -338,10 +338,12 @@ REPORT
     unset ORUN_DATABASE ORUN_HOST_ID ORUN_GUEST_IDS ORUN_TEST_DROP_GUEST
     python3 -B wildbound/foundry/mill.py --check
     export ORUN_MILL_DIR="$PWD/target/orun-evidence/orun/mill" WGPU_BACKEND=vulkan
-    cargo test --locked -p wildbound-server --lib -- --ignored --nocapture \
-      orun::crossing::joinery::a_mill_
+    cargo test --locked -p wildbound-server --lib -- --ignored --nocapture --test-threads=1 \
+      orun::crossing::joinery::a_mill_ orun::crossing::home::mill::caravan::wheel::a_partly_driven_cut_
     cargo test --locked -p wildbound-voxygen --no-default-features --features simd,singleplayer,shaderc-from-source \
       --lib scene::lod::survey::gallery::photograph_mill -- --exact --ignored --nocapture
+    cargo test --locked -p wildbound-voxygen --no-default-features --features simd,singleplayer,shaderc-from-source \
+      --lib scene::lod::survey::gallery::photograph_river_cut -- --exact --ignored --nocapture
     sed 's/data-field="gallery"/data-field="mill"/' wildbound/gallery.html >"$ORUN_MILL_DIR/index.html"
     echo "$ORUN_MILL_DIR/index.html" ;;
  loft)

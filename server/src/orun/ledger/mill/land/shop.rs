@@ -1,6 +1,7 @@
 //! Parcel work runs on absolute database time. Each rack has at most two
 //! pairs, one of which can still be in flight. There is no offline loop
 //! proportional to the duration of an absence.
+use super::super::saw::now;
 use super::{Bill, Result, S, StationSurvey, Transaction, Uuid, Vec3, View, Visit, works};
 use common::orun::work::{
     Cycle, Tile,
@@ -381,15 +382,6 @@ impl Shop {
             },
         })
     }
-}
-
-pub(super) fn now(tx: &mut Transaction<'_>) -> Result<i64> {
-    Ok(tx
-        .query_one(
-            "SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint",
-            &[],
-        )?
-        .get(0))
 }
 
 impl Shop {

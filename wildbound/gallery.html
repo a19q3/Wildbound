@@ -95,7 +95,7 @@ if(mill){
   document.title='Wildbound · The spillway saw'
   document.querySelector('h1').textContent='The spillway saw'
   document.querySelector('header small').textContent='ORUN  /  JOINERY  ·  WATER POWER'
-  document.querySelector('footer').textContent='Two clients share the same cut and the same tank. Voxygen renders each confirmed station clock with a fixed camera and fixed lighting.'
+  document.querySelector('footer').textContent='Two residents work the cistern bench and the river mill. Voxygen renders their confirmed cuts under fixed lighting, with one camera per bench.'
 }
 const loft=document.documentElement.dataset.field==='loft'
 if(loft){
@@ -200,7 +200,9 @@ const views=voyage?[
 ]:mill?[
   ['Lift the roof','mill-01','mill-02','Water wheel · 15 s','Hand cut · 20 s left','One log and one measure of water start the cut. Lift the roof five seconds later. The blade slows to hand speed. The metering box holds the unused water.'],
   ['Save the cut','mill-02','mill-03','Roof off · 20 s left','Dry again · 7 s left','Restart the room, work for six seconds by hand, then refit the panel. The same log goes back under water power. One measure is still in the cistern.'],
-  ['Choose the next draw','mill-04','mill-05','New order · 20 s','Four seconds in · 12 s left','The cyan spillway feeds a bench one level below the tank. A repeat order starts dry. Sneak + Primary sends the last measure to this log. The next pair will take twenty seconds.']
+  ['Choose the next draw','mill-04','mill-05','New order · 20 s','Four seconds in · 12 s left','The cyan spillway feeds a bench one level below the tank. A repeat order starts dry. Sneak + Primary sends the last measure to this log. The next pair will take twenty seconds.'],
+  ['Finish the same log','river-stop','river-hand','Wheel stopped · 3 of 12 units','Hand saw · 9 units left','The wheel stops after a quarter of the work. Switch to the hand saw. The crank holds its angle while the blade moves on the same log.'],
+  ['Water returns','river-hand','river-ready','Hand saw · in progress','Pair ready to collect','Reconnect to the world and close the diversion. Flow resumes through the joint. The wheel stays disengaged. The farm can buy this pair after collection.']
 ]:loft?[
   ['Catch the wind','loft-01','loft-02','No roof · 6 reeds in store','Drying · 3 reeds left','The order waits for shade without taking supplies. A single reed panel above the rack starts the first pair. Watch the pennant rise above the hanging reeds.'],
   ['Open a passage','loft-03','loft-04','East side closed · 12 s left','First pair ready','A post cuts off the draft eight seconds into the job. The wet reeds survive a restart. Recover the post and the pair takes the remaining twelve seconds. Two reeds set aside for hand work keep the next pair waiting.'],

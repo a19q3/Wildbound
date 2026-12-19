@@ -36,7 +36,7 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
         use common_net::msg::orun::voyage::{
             self, Branch, Chart, Passage, Port, Site, Sounding, Walk, Yield,
         };
-        for (i, current) in PAGES.into_iter().chain([Page::Pleatwing; 48]).enumerate() {
+        for (i, current) in PAGES.into_iter().chain([Page::Pleatwing; 50]).enumerate() {
             let mode = i.saturating_sub(PAGES.len() - 1);
             let turn = mode == 44;
             let bulletin = mode.checked_sub(45);
@@ -305,8 +305,8 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
                                 use common::orun::sill::recovery::{Incident, Outcome, Work};
                                 let mut j = common_net::msg::orun::pump::Joint::default();
                                 if let Some(i) = bulletin {
-                                    j.rinsed = i != 3;
-                                    j.rinsed_units = if i == 3 { 3 } else { 12 };
+                                    j.rinsed = i < 3;
+                                    j.rinsed_units = if i >= 3 { 3 } else { 12 };
                                     j.mineral = if i == 2 { 4 } else { 0 };
                                 }
                                 if mode >= 35 {
@@ -337,13 +337,20 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
                                 let farm = Vec3::new(1148, 1149, 164);
                                 let intake = farm + Vec3::unit_y() * 34;
                                 common_net::msg::orun::pump::RiverSaw {
+                                    hand: bulletin.filter(|&i| i >= 4).map(|i| common_net::msg::orun::pump::HandDrive {
+                                        quarter: 3,
+                                        seconds: if i == 4 { 23 } else { 15 },
+                                        sheltered: i == 5,
+                                    }),
                                     pos: farm + Vec3::unit_y() * 13,
                                     outfall: farm,
-                                    end: if bulletin.is_some_and(|i| i == 1 || i == 2) { None } else { Some(12) },
+                                    end: if bulletin.is_some_and(|i| i == 1 || i == 2 || i >= 4) { None } else { Some(12) },
                                     notice: bulletin.map(|i| {
                                         use common::orun::crew::caravan::Price;
                                         use common_net::msg::orun::pump::FarmNotice;
-                                        if i == 0 { FarmNotice::Collect } else {
+                                        if i == 0 { FarmNotice::Collect }
+                                        else if i >= 4 { FarmNotice::HandSaw }
+                                        else {
                                             FarmNotice::Purchase {
                                                 price: [Price::One, Price::One, Price::Two, Price::Three][i],
                                                 missing: if i == 2 { 2 } else { 0 },
@@ -547,7 +554,7 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
             if mode > 0 {
                 if let Some(dir) = std::env::var_os("ORUN_FIELD_DIR") {
                     image
-                        .save(std::path::Path::new(&dir).join(format!("{}-{mode}-{locale}.png", if let Some(i) = bulletin { ["ready", "offer", "short", "rush"][i] } else if turn {"watch-turn"} else if mode>=42 {"log"} else if mode>=35 {"watch"} else if mode>=25 {"vane"} else if mode>=17 {"nell"} else if (6..=14).contains(&mode) { "watch" } else { "log" })))
+                        .save(std::path::Path::new(&dir).join(format!("{}-{mode}-{locale}.png", if let Some(i) = bulletin { ["ready", "offer", "short", "rush", "hand-open", "hand-dry"][i] } else if turn {"watch-turn"} else if mode>=42 {"log"} else if mode>=35 {"watch"} else if mode>=25 {"vane"} else if mode>=17 {"nell"} else if (6..=14).contains(&mode) { "watch" } else { "log" })))
                         .unwrap();
                 }
             }

@@ -397,6 +397,7 @@ pub(super) fn after_tank(
     if survey.is_empty() {
         return Ok(());
     }
+    super::mill::saw::resurvey(tx, id, survey)?;
     // The rim extends three cells from the outlet. The longest feed
     // lane reaches another two cells in either horizontal direction.
     let local = nearby(tx, id, outlet, 5)?;
@@ -429,6 +430,7 @@ fn update_orders(
     outcome: Outcome,
 ) -> Result<()> {
     let p = edit.pos;
+    super::mill::saw::resurvey(tx, id, survey)?;
     let mut active = orders(tx, id, p, 2)?;
     let prior = active.iter().find(|v| v.0 == p).map(|v| v.1);
     if prior.is_some() {

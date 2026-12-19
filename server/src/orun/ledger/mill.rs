@@ -4,6 +4,7 @@ pub(super) mod surface;
 pub(in crate::orun) use surface::Surface;
 pub(in crate::orun::ledger) mod arch;
 mod commission;
+pub(super) mod saw;
 mod market;
 pub(in crate::orun::ledger) mod caravan;
 pub(in crate::orun::ledger) mod river;
@@ -149,24 +150,29 @@ impl Site {
         )?;
         let mut gauge = river::gauge(tx, id, self)?;
         let cut = tx.query_opt(
-            "SELECT keeper::text, CASE WHEN river_end IS NULL THEN
-             ceil(extract(epoch FROM ready_at-clock_timestamp())*1000)::bigint END, river_end
+            "SELECT keeper::text,cycle::text,river_end,operation::text
              FROM orun_mill_cut WHERE campaign=$1 AND site=$2::text::uuid",
             &[&id, &self.site],
         )?;
-        let rack = match cut {
+        let rack = match cut.as_ref() {
             None => Rack::Empty,
             Some(row) if row.get::<_, &str>(0) != self.keeper => Rack::Reserved,
-            Some(row) if let Some(end) = row.get::<_, Option<i64>>(2) => {
-                let gauge = gauge.ok_or("missing river gauge for paid cut")?;
-                match gauge.remaining(end)? {
-                    0 => Rack::Ready,
-                    n => Rack::River(n),
+            Some(row) if let Some(data) = row.get::<_,Option<&str>>(1) => {
+                let ms = saw::read(data)?.left_ms(saw::now(tx)?);
+                if ms == 0 {
+                    Rack::Ready
+                } else if row.get::<_, Option<i64>>(2).is_some() {
+                    Rack::Finishing(ms)
+                } else {
+                    Rack::Cutting(ms)
                 }
             },
-            Some(row) => match row.get::<_, i64>(1) {
-                ms if ms > 0 => Rack::Cutting(ms),
-                _ => Rack::Ready,
+            Some(row) => {
+                let gauge = gauge.ok_or("missing river gauge for paid cut")?;
+                match gauge.remaining(row.get(2))? {
+                    0 => Rack::Ready,
+                    left => Rack::River { cut: row.get::<_,&str>(3).parse()?, left },
+                }
             },
         };
         let logs = stock.get(0);
@@ -299,6 +305,16 @@ impl Site {
                 cost.log = 1;
                 Status::Stocked
             },
+            FinishByHand(hand) => {
+                if !q.open || !q.collect {
+                    return Ok(Status::Closed);
+                }
+                if q.hand_cut() != Some(hand) {
+                    return Ok(Status::Changed);
+                }
+                self.uncouple(tx, id, op, hand)?;
+                Status::Uncoupled
+            },
             Cut | Power | RiverCut => {
                 if !q.open {
                     return Ok(Status::Closed);
@@ -346,20 +362,14 @@ impl Site {
                 }
                 cost.lot = Some(self.spend(tx, id, op, false)?);
                 cost.log = -1;
+                let timed = if target.is_none() {
+                    cycle.at = saw::now(tx)?;
+                    Some(serde_json::to_string(&cycle)?)
+                } else { None };
                 tx.execute(
-                    "INSERT INTO orun_mill_cut(campaign,site,town,keeper,operation,ready_at,river_end)
-                    VALUES($1,$2::text::uuid,$3,$4::text::uuid,$5::text::uuid,
-                    CASE WHEN $7::bigint IS NULL THEN clock_timestamp()+$6::bigint*interval '1 millisecond'
-                    ELSE 'infinity'::timestamptz END,$7)",
-                    &[
-                        &id,
-                        &self.site,
-                        &self.town,
-                        &self.keeper,
-                        &op,
-                        &cycle.left_ms(0),
-                        &target,
-                    ],
+                    "INSERT INTO orun_mill_cut(campaign,site,town,keeper,operation,cycle,river_end)
+                    VALUES($1,$2::text::uuid,$3,$4::text::uuid,$5::text::uuid,$6::text::jsonb,$7)",
+                    &[&id, &self.site, &self.town, &self.keeper, &op, &timed, &target],
                 )?;
                 if target.is_some() {
                     Status::Flowing
@@ -374,17 +384,16 @@ impl Site {
                     return Ok(Status::Closed);
                 }
                 match q.rack {
-                    Rack::Cutting(_) | Rack::River(_) => return Ok(Status::Working),
+                    Rack::Cutting(_) | Rack::River { .. } | Rack::Finishing(_) => return Ok(Status::Working),
                     Rack::Reserved => return Ok(Status::Reserved),
                     Rack::Empty => return Ok(Status::Changed),
                     Rack::Ready => {},
                 }
+                // Site::read holds the site row through collection. A
+                // resurvey or handoff cannot replace the quoted ready cut.
                 let row = tx.query_one(
                     "DELETE FROM orun_mill_cut WHERE campaign=$1 AND site=$2::text::uuid
-                    AND town=$3 AND keeper=$4::text::uuid AND (
-                      (river_end IS NULL AND ready_at<=clock_timestamp()) OR
-                      river_end <= (SELECT (spring_sill::jsonb->>'rinsed_units')::bigint
-                                    FROM orun_rooms WHERE campaign=$1))
+                    AND town=$3 AND keeper=$4::text::uuid
                     RETURNING operation::text,river_end IS NOT NULL",
                     &[&id, &self.site, &self.town, &self.keeper],
                 )?;
@@ -599,7 +608,7 @@ pub(in crate::orun) fn in_transaction(
             // A roof or feed lane may have changed after the terrain survey
             // but before this worker obtained its lease guard.
             let mut v = v;
-            if v.sheltered && matches!(req.action, Action::Cut | Action::Power) {
+            if v.sheltered && matches!(req.action, Action::Cut | Action::Power | Action::FinishByHand(_)) {
                 let tiles = works::nearby(tx, id, p, 2)?;
                 v.sheltered = common::orun::work::sheltered(p, |cell| tiles.get(&cell).copied());
             }
@@ -610,7 +619,7 @@ pub(in crate::orun) fn in_transaction(
             } else {
                 site.execute(tx, id, v, quote, &op, held, &mut cost, bag)?
             };
-            if cost.board != 0 || cost.log != 0 || matches!(reply.result, Status::NoHead | Status::Recalled | Status::Returning) {
+            if cost.board != 0 || cost.log != 0 || matches!(reply.result, Status::NoHead | Status::Recalled | Status::Returning | Status::Uncoupled) {
                 let new = Site::read(tx, id, v)?.ok_or("missing mill")?;
                 reply.quote = Some(new.quote(tx, id, v)?);
             }
