@@ -5,14 +5,14 @@ use super::{Result, Site, Transaction, Uuid};
 use crate::orun::ledger::wash;
 use common_net::msg::orun::{
     mill::{Reach, WHEEL_UNITS},
-    pump::Joint,
+    pump::{FarmNotice, Joint, RiverSaw},
 };
 use rtsim::rule::orun::seam::Seam;
 
 #[derive(Clone, Copy)]
 pub(super) struct Gauge {
     pub reach: Reach,
-    pub public_cut: Option<Uuid>,
+    pub purchase: Option<Uuid>,
     meter: i64,
 }
 
@@ -46,18 +46,45 @@ fn obstruction(mut j: Joint) -> bool {
 }
 
 pub(super) fn gauge(tx: &mut Transaction<'_>, id: &str, site: &Site) -> Result<Option<Gauge>> {
+    Ok(read(tx, id, Some(site))?.map(|(g, _)| g))
+}
+
+pub(in crate::orun::ledger) fn wheel(
+    tx: &mut Transaction<'_>,
+    id: &str,
+) -> Result<Option<RiverSaw>> {
+    Ok(read(tx, id, None)?.map(|(_, view)| view))
+}
+
+// One reading for the three counters and the district journal. Only a
+// counter adds the authority to accept a particular offer.
+fn read(
+    tx: &mut Transaction<'_>,
+    id: &str,
+    site: Option<&Site>,
+) -> Result<Option<(Gauge, RiverSaw)>> {
     let Some(row) = tx.query_opt(
-        "SELECT r.intake,r.mill,r.farms,r.wheel=$3::text::uuid,w.spring_sill,c.river_end,
+        "SELECT r.intake,r.mill,r.farms,r.wheel IS NOT DISTINCT FROM \
+         $3::text::uuid,w.spring_sill,c.river_end,
            NOT EXISTS(SELECT FROM orun_spring_relief a WHERE a.campaign=r.campaign AND \
          a.operation=c.operation)
            AND EXISTS(SELECT FROM orun_mill_lot l WHERE l.campaign=r.campaign AND l.town=r.farms
                AND l.keeper=$4::text::uuid AND NOT l.boards AND l.spent_by IS NULL),
-           CASE WHEN c.keeper=$4::text::uuid THEN c.operation::text END,f.journey::text
+           CASE WHEN c.keeper=$4::text::uuid THEN c.operation::text END,f.journey::text,
+           s.x,s.y,s.z,b.x,b.y,b.z,s.collection,
+           b.commissioning AND b.collection AND b.contribution
          FROM orun_spring_route r JOIN orun_rooms w USING(campaign)
+         JOIN orun_mill_site s ON s.campaign=r.campaign AND s.site=r.wheel
+         JOIN orun_mill_site b ON b.campaign=r.campaign AND b.site=r.outfall
          LEFT JOIN orun_mill_cut c ON c.campaign=r.campaign AND c.site=r.wheel
          LEFT JOIN orun_spring_freight f ON f.campaign=r.campaign AND f.closed_ms IS NULL
-         WHERE r.campaign=$1 AND $2 IN (r.intake,r.mill,r.farms)",
-        &[&id, &site.town, &site.site, &Uuid::nil().to_string()],
+         WHERE r.campaign=$1 AND ($2::integer IS NULL OR $2 IN (r.intake,r.mill,r.farms))",
+        &[
+            &id,
+            &site.map(|s| s.town),
+            &site.map(|s| &s.site),
+            &Uuid::nil().to_string(),
+        ],
     )?
     else {
         return Ok(None);
@@ -71,10 +98,14 @@ pub(super) fn gauge(tx: &mut Transaction<'_>, id: &str, site: &Site) -> Result<O
     let public_cut = row.get::<_, Option<&str>>(7).map(str::parse).transpose()?;
     let meter = i64::try_from(joint.rinsed_units)?;
     let end = row.get::<_, Option<i64>>(5);
-    let caravan = row.get::<_, Option<&str>>(8).map(serde_json::from_str).transpose()?;
-    let stopped = caravan.is_none() && joint.wash().through == 0 && end.is_some_and(|n| n > meter);
+    let caravan = row
+        .get::<_, Option<&str>>(8)
+        .map(serde_json::from_str)
+        .transpose()?;
+    let stalled = joint.wash().through == 0 && end.is_some_and(|n| n > meter);
+    let (market, purchase) = super::market::read(tx, id, public_cut, stalled, caravan.is_some())?;
     let mut g = Gauge {
-        public_cut,
+        purchase,
         meter,
         reach: Reach {
             intake: row.get(0),
@@ -87,14 +118,36 @@ pub(super) fn gauge(tx: &mut Transaction<'_>, id: &str, site: &Site) -> Result<O
             bounty: false,
             offer: None,
             caravan,
-            market: super::market::read(tx, id, public_cut, stopped)?,
+            market,
         },
     };
     if let Some(end) = end {
         g.reach.remaining = g.remaining(end)?;
         g.reach.bounty = g.reach.remaining > 0 && obstruction(joint) && row.get(6);
     }
-    Ok(Some(g))
+    let notice = if caravan.is_some() {
+        None
+    } else if public_cut.is_some() && end.is_some_and(|n| n <= meter) && row.get(15) {
+        Some(FarmNotice::Collect)
+    } else if let Some(price) = market.bid
+        && row.get(16)
+    {
+        Some(FarmNotice::Purchase {
+            price,
+            missing: u8::try_from(market.shortfall())?,
+            mill_pair: market.mill_pair,
+        })
+    } else {
+        None
+    };
+    let view = RiverSaw {
+        pos: vek::Vec3::new(row.get(9), row.get(10), row.get(11)),
+        outfall: vek::Vec3::new(row.get(12), row.get(13), row.get(14)),
+        caravan,
+        end: end.map(u64::try_from).transpose()?,
+        notice,
+    };
+    Ok(Some((g, view)))
 }
 
 /// The public maintenance writer already holds the exclusive world lease.
@@ -159,34 +212,4 @@ pub(in crate::orun::ledger) fn settle(
         &[&id, &op, &revision, &player, &lot, &farms],
     )?;
     Ok(true)
-}
-
-pub(in crate::orun::ledger) fn wheel(
-    tx: &mut Transaction<'_>,
-    id: &str,
-) -> Result<Option<common_net::msg::orun::pump::RiverSaw>> {
-    tx.query_opt(
-        "SELECT s.x,s.y,s.z,c.river_end,f.journey::text,b.x,b.y,b.z FROM orun_spring_route r
-        JOIN orun_mill_site b ON b.campaign=r.campaign AND b.site=r.outfall
-        JOIN orun_mill_site s ON s.campaign=r.campaign AND s.site=r.wheel
-        LEFT JOIN orun_mill_cut c ON c.campaign=s.campaign AND c.site=s.site
-        LEFT JOIN orun_spring_freight f ON f.campaign=r.campaign AND f.closed_ms IS NULL
-        WHERE r.campaign=$1",
-        &[&id],
-    )?
-    .map(|row| {
-        Ok(common_net::msg::orun::pump::RiverSaw {
-            pos: vek::Vec3::new(row.get(0), row.get(1), row.get(2)),
-            outfall: vek::Vec3::new(row.get(5), row.get(6), row.get(7)),
-            caravan: row
-                .get::<_, Option<&str>>(4)
-                .map(serde_json::from_str)
-                .transpose()?,
-            end: row
-                .get::<_, Option<i64>>(3)
-                .map(u64::try_from)
-                .transpose()?,
-        })
-    })
-    .transpose()
 }

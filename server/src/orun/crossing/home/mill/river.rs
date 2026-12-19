@@ -145,7 +145,12 @@ fn spring_cut_stops_a_paid_wheel_and_one_farm_log_pays_one_dredger() -> Result<(
     assert_eq!((first.joint.mineral, wheel.speed(first.joint)), (4, 0));
     advance(&mut t, people, 6)?;
     let resumed = t.room.0.as_ref().unwrap().pump;
-    assert_eq!(resumed.river_saw, Some(wheel));
+    assert!(matches!(wheel.notice, Some(common_net::msg::orun::pump::FarmNotice::Purchase {
+        missing: 1, mill_pair: None, ..
+    })));
+    assert_eq!(resumed.river_saw, Some(common_net::msg::orun::pump::RiverSaw {
+        notice: None, ..wheel
+    }));
     assert!(wheel.speed(resumed.joint) > 0);
     advance(&mut t, people, 51)?;
     let book = t.room.0.as_ref().unwrap().pump.joint.restoration;

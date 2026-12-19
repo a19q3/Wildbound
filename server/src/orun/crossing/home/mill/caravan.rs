@@ -8,6 +8,7 @@ use common::orun::{
 };
 
 mod prices;
+mod wheel;
 mod road;
 
 fn stalled() -> Result<(Home, Wire, Trial)> { harvest(0) }

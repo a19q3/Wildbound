@@ -136,7 +136,7 @@ impl Session {
         use specs::{Join, WorldExt};
         use common::comp::{Player, Pos};
         let run = self.pump.river_saw?.caravan?;
-        if !self.live() || !caravan::served(run.farm, run.intake) { return None; }
+        if !self.live() || !caravan::served(run.farm, run.pickup) { return None; }
         let grid = state.terrain();
         let (lo, hi) = caravan::limits(run);
         let surface = self.haul_surface(&grid, lo, hi);

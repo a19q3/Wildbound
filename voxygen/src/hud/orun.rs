@@ -725,15 +725,19 @@ pub(super) fn work_card(
         let trip = q.reach.and_then(|r| r.caravan);
         let market = q.reach.filter(|_| q.grove.is_none()).map(|r| r.market);
         let price = trip.map(|r| r.price).or_else(|| market?.bid);
-        let missing = market.zip(price).map_or(0, |(m, p)| {
-            (i64::from(p.logs()) - m.farm_logs).max(0)
-        });
+        let missing = market.map_or(0, |m| m.shortfall());
+        let wheel_pair = market.and_then(|m| m.mill_pair);
+        let batch = trip.map(|run| run.boards)
+            .or(wheel_pair)
+            .or_else(|| q.reach?.offer.map(|o| o.boards))
+            .map(super::util::lot_mark).unwrap_or_default();
         let charter = preview.and_then(|(e, _)| client.caravan_order(e.pos, q)).filter(|_| !private);
         let arch = preview.and_then(|(e, _)| client.arch_order(e.pos, q));
         let shipment = client.selected_waybill(selected);
         let binding = match selected {
             Plan::Stow(_, _, Some(_)) if shipment.is_none() => "orun-waybill-gone",
             plan if plan.caravan() && Some(plan) != charter => "orun-depot-requote",
+            Plan::Charter(_) if wheel_pair.is_some() => "orun-caravan-mill",
             Plan::Charter(_) => "orun-caravan-charter",
             Plan::TurnBack(_) => "orun-caravan-cancel",
             plan if plan.arch() && Some(plan) != arch => "orun-depot-requote",
@@ -818,6 +822,7 @@ pub(super) fn work_card(
             _ if trip.is_some_and(|r| r.leg == Leg::Recall) => "orun-caravan-home",
             _ if trip.is_some_and(|r| r.leg == Leg::Boards) => "orun-caravan-boards",
             _ if trip.is_some_and(|r| r.feet.is_none()) => "orun-caravan-sealed",
+            _ if trip.is_some_and(|r| r.from_wheel) => "orun-caravan-wheel-out",
             _ if trip.is_some() => "orun-caravan-out",
             _ if missing > 0 && !private => "orun-market-unfunded",
             _ if q.reach.is_some_and(|r| r.offer.is_some()) => "orun-caravan-offer",
@@ -858,7 +863,7 @@ pub(super) fn work_card(
             "level" => trail.z - common::orun::SEA, "cart_east" => animal.x, "cart_south" => animal.y,
             "bid" => i32::from(price.map_or(0, |p| p.logs())),
             "ask" => q.commission.map_or(0, |c| i32::from(c.need.price().logs())),
-            "paid" => paid, "missing" => missing, "last" => last.as_str(),
+            "paid" => paid, "missing" => missing, "last" => last.as_str(), "batch" => batch.as_str(),
             "available" => market.map_or(0, |m| m.intake_pairs * 2),
             "timber" => market.map_or(0, |m| m.farm_logs),
             "stored" => market.map_or(0, |m| m.farm_pairs * 2),
@@ -909,6 +914,7 @@ pub(super) fn work_card(
         if let Some(m) = market {
             let label = match (trip, m.bid, m.recent_use) {
                 (Some(_), ..) => "orun-market-locked",
+                (_, Some(_), _) if m.mill_pair.is_some() => "orun-market-mill",
                 (_, Some(_), true) => "orun-market-repeat",
                 (_, Some(_), false) => "orun-market-bid",
                 _ => "orun-market-stock",
@@ -929,7 +935,7 @@ pub(super) fn work_card(
         ] {
             let text = match (id == ids.work_service, selected) {
                 (true, Plan::Stow(_, _, Some(_))) if let Some(seal) = shipment =>
-                    format!("{}   {}", super::util::lot_mark(seal), super::util::waybill_text(seal, i18n)).into(),
+                    format!("{}   {}", super::util::lot_mark(seal.lot), super::util::waybill_text(seal, i18n)).into(),
                 (true, Plan::Stow(_, _, None)) => i18n.get_msg("orun-waybill-loose"),
                 _ => i18n.get_msg_ctx(label,&args),
             };
@@ -2181,6 +2187,7 @@ fn town_orders_fit_the_chalk_card() {
                 "apply" => "Mouse 1", "locker" => "Left Ctrl", "ask" => logs,
                 "paid" => logs, "bid" => logs, "last" => "-", "available" => 254,
                 "timber" => 112, "stored" => 314, "missing" => 2, "intake" => 123,
+                "middle" => 124, "batch" => "#93B46A57",
                 "level" => 128, "cart_east" => 512, "cart_south" => 512, "farms" => 123,
             };
             for suffix in [
@@ -2190,13 +2197,14 @@ fn town_orders_fit_the_chalk_card() {
                 "depot-short-logs", "depot-sell-boards", "depot-sell-log", "depot-requote",
                 "depot-paid-logs", "depot-paid-boards", "market-locked", "market-repeat",
                 "market-bid", "market-stock", "market-unfunded", "caravan-charter", "caravan-cancel",
+                "market-mill", "caravan-mill", "caravan-wheel-out",
                 "caravan-sealed", "caravan-home", "caravan-out", "caravan-boards",
                 "caravan-blocked", "caravan-offer", "caravan-gap", "caravan-broken", "caravan-repair",
             ] {
                 let key = format!("orun-{suffix}");
                 let label = lang.get_msg_ctx(&key, &args);
                 assert!(label != key && !label.contains('{'), "{locale} {key}");
-                if matches!(suffix, "depot-sell-boards" | "depot-paid-logs" | "caravan-charter") {
+                if matches!(suffix, "depot-sell-boards" | "depot-paid-logs" | "caravan-charter" | "caravan-mill") {
                     assert!(label.contains(&logs.to_string()), "{locale} {label}");
                     if locale == "en" {
                         let unit = if logs == 1 { "log" } else { "logs" };
@@ -2204,7 +2212,7 @@ fn town_orders_fit_the_chalk_card() {
                     }
                 }
                 let action = suffix.starts_with("depot-sell") || suffix.ends_with("-pair")
-                    || matches!(suffix, "depot-requote" | "caravan-charter" | "caravan-cancel");
+                    || matches!(suffix, "depot-requote" | "caravan-charter" | "caravan-cancel" | "caravan-mill");
                 let scale = text::f32_pt_to_scale(face.scale(if action { 14 } else { 13 }) as f32);
                 for glyph in font.layout(&label, scale, text::rt::point(0., 0.)) {
                     assert_ne!(glyph.id().0, 0, "{locale} {label}");

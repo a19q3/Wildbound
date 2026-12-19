@@ -41,7 +41,7 @@ This uses ordinary inventory ingredients, consumables and equipment. Unequip a t
 
 The server rechecks identity, coast, range, line of sight, item kind, components, quantity and wear. Leaving, disconnecting, changing an offered stack or running out of space ends the attempt without exchanging goods. Nothing sits in escrow. The server stages both bags and queues both character snapshots in one PostgreSQL transaction on official worlds or one SQLite transaction on local worlds before publishing the live swap. Only a successful database commit releases the completion notice. A crash before commit can roll the pair back. Pending invitations and offers end on restart.
 
-Room protocol 86 requires matching builds, a fresh database and a new campaign. Use a separate local data directory. No previous save or pending command is imported. Run `./wildbound/play barter` with a disposable `ORUN_TEST_DATABASE` for the post-admission TCP and save tests.
+Room protocol 87 requires matching builds, a fresh database and a new campaign. Use a separate local data directory. No previous save or pending command is imported. Run `./wildbound/play barter` with a disposable `ORUN_TEST_DATABASE` for the post-admission TCP and save tests.
 
 ## Nell's repairs
 
@@ -261,7 +261,7 @@ At a saw, use **Roll** to choose an individual lot or loose stock. Confirm the n
 
 At another saw, hold **Sneak** to unload into your own locker. You can sell those boards against a shortage or pack them again. For a donation, release **Sneak**, check that the destination is town stock and confirm the donation. You can contribute the pair to common construction from that bin. Public stock cannot be packed into a bag. Neither private delivery nor donation uses the log allowance. A missing item, full bag or changed quote leaves both balances intact.
 
-**Supply a shortage.** At a saw that permits commissioning, collection and contributions, hold **Sneak** to view your locker. An ordinary town order offers two logs for two boards when it has at least three logs and no boards. A [stopped river wheel](#send-a-pack-animal-upstream) can change the farm offer. If it has at least four boards and no logs, give one log for two boards. Cut boards yourself or arrange a private harvest. Use **Roll** until the counter displays the exact offer and press **Primary**. Both sides exchange existing lots immediately. No delivery draws from the common building stock. An order disappears once supplied, even at another saw in the same town. If the stock changes, cycle to review a fresh quote. A competing delivery cannot spend your goods.
+**Supply a shortage.** At a saw that permits commissioning, collection and contributions, hold **Sneak** to view your locker. An ordinary town order offers two logs for two boards when it has at least three logs and no boards. A [wheel delivery](#bring-watermill-boards-to-the-farms) or a [stoppage](#send-a-pack-animal-upstream) can change the farm offer. If it has at least four boards and no logs, give one log for two boards. Cut boards yourself or arrange a private harvest. Use **Roll** until the counter displays the exact offer and press **Primary**. Both sides exchange existing lots immediately. No delivery draws from the common building stock. An order disappears once supplied, even at another saw in the same town. If the stock changes, cycle to review a fresh quote. A competing delivery cannot spend your goods.
 
 Run `./wildbound/play saw` with a disposable local PostgreSQL database named `wildbound_test...` in `ORUN_TEST_DATABASE`. One case registers two player-built cells through the chalk command. A second connection can accept a private harvest, cut both logs separately and recover the four boards after restart. A second test races simultaneous survey transactions over a shared bench. The remaining tests also cover operator sites. Two native peers build three benches, import real logs, hold one town and the room row locked during a cut in the other town, compete for a final log and recover a funded cut after restart. A second case restores a filled tank, revokes a draw, checks the reserve and tries to collect another resident's boards. The tests advance the rack deadline in PostgreSQL for collection. The TCP burst uses the same post-admission stream. Groups of 32 and 64 race a funded cut in each settlement. Then 128 peers split between the two racks to claim both pairs. Only busy requests retry, using their original ID. Check the printed counts against two spent logs, two delivered pairs and 226 durable receipts including the two imports. This measures contention after admission on loopback.
 
@@ -959,7 +959,7 @@ At the middle saw, cycle to **River cut**. One real log buys a cut that needs 12
 
 When scale restricts the opening during an unfinished cut, check the farm offer at any of the three benches. Brush the lip at D. Removing a real restriction can earn one available farm log in your private locker there, even if the wash is still dry. The first successful claim takes the original log. The same cutting order never pays twice. Close the diversion promptly. A dry exposed joint builds up new scale.
 
-At a timber workshop, two logs normally stay in reserve. With an idle repair crew in range and no boards for Broken Arch, the town can offer those last two logs for one pair. Packing the flag or fitting the step removes that need.
+An ordinary timber order spends two of at least three logs. With an idle repair crew in range and no boards for Broken Arch, the town can offer its last two logs for one pair. Packing the flag or fitting the step removes that need.
 
 ### Restore the living joint
 
@@ -1012,6 +1012,18 @@ Open **P → Water watch** between trips to find the receiving farm bench. The r
 
 Look for damp ground on the low side of the bench. Within 24 m and up to four metres below the outlet, the flow adds moisture to existing feeding grounds. With enough moisture, forage replenishes every eight observed wildlife beats instead of sixteen. Rain shortens that interval to five. Animals can move on when food runs out. Higher ground and distant patches still depend on their own conditions. The flow reading adds no water to a jug, tank or work order.
 
+### Bring watermill boards to the farms
+
+A stopped public cut gives you a choice. Pay for an [emergency shipment](#send-a-pack-animal-upstream) or restore the water so the middle town can supply the boards. The farm buys once against that cut. If an emergency order already arrived, the recovered boards stay available to the middle town for other work.
+
+1. Start a **public River cut**. If it stalls, close the diversion and clear scale at Spring Cut. Check **P → Water watch** for the bearing to the watermill when the pair is ready. Active rescue instructions take priority.
+2. At the wheel, release **Sneak** and press **E** to collect. When the farm lacks boards, the oldest eligible bundle appears by lot number on the three counters. Personal work, dry cuts and tank-powered cuts stay outside this route.
+3. Follow **Water watch** to the farm. The farm offers one log for two boards, or two logs after recent use of a purchased pair. It keeps one extra log in reserve. If the journal reports a shortfall, donate the missing logs at the farm bench.
+4. Release **Sneak** at the farm bench and use **Roll** to select freight. Check the price and lot, then press **Primary**. Alternatively, sell a pair from your own locker at the posted price. A local sale leaves the mill's bundle there and closes the same order.
+5. Follow the pack animal in **Water watch**. It brings the payment to the wheel, picks up the exact bundle and returns it to the farm. The middle town can spend the received log on its next cut as soon as the animal turns for home. At the farm, contribute the delivered pair to construction to raise the next bid for ten minutes.
+
+Before exchange, recall at the dispatch bench to recover the same loads. A new donation, another saw or a change in price cannot replace goods already in transit. If a quote changed before confirmation, cycle to read it again.
+
 ### Send a pack animal upstream
 
 When the middle wheel stops with an unfinished **public river cut** and the farm has no boards, inspect any of the three [settlement saws](#settlement-saws). The bottom line shows available upstream boards, unreserved farm logs, the last price paid and the current bid. Each price is the number of logs the farm will pay for **two boards**. The farm must have those logs before it can buy. Donate missing logs at the farm saw or restore flow to get the mill moving again.
@@ -1032,7 +1044,7 @@ The higher bid applies for ten minutes after a farm purchase goes into common co
 3. Before exchange, the dispatcher can cycle to recall at the same farm bench and confirm with **Primary**. A loaded animal must get home before either town can reuse the goods. Restoring the water alone keeps the order intact.
 4. At the intake, the agreed logs enter public stock and the animal turns back with the boards. Payment is final. On arrival at the farm, use **Roll** and **Primary** to contribute the pair to common construction.
 
-Only one trip can run on this reach at a time. Each stopped cut can fund one completed purchase. The wheel's own log and unfinished work remain in place. The last price changes only when the farm receives the boards.
+Only one trip can run on this reach at a time. A cut can fund one completed purchase across both routes. The wheel's own log and unfinished work remain in place. The last price changes only when the farm receives the boards.
 
 ### Restore a pack trail
 

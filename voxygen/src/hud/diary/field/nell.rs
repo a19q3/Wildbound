@@ -241,7 +241,7 @@ impl Page<'_> {
                     &i18n::fluent_args! {
                         "keeper" => credit.byline(),
                         "town" => seal.from.to_string(),
-                        "lot" => crate::hud::util::lot_mark(seal),
+                        "lot" => crate::hud::util::lot_mark(seal.lot),
                         "origin" => seal.origin.to_string(),
                         "revision" => credit.revision.to_string(),
                     },

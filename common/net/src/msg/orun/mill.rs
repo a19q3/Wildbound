@@ -35,6 +35,7 @@ pub struct Offer {
     pub price: Price,
     pub cut: Uuid,
     pub source: Uuid,
+    pub boards: Uuid,
     pub source_revision: i64,
     pub bin: i64,
 }
@@ -197,8 +198,18 @@ pub struct Market {
     pub farm_pairs: i64,
     pub recent_use: bool,
     pub last: Option<Price>,
-    /// Only an unfinished, stopped public batch can advertise an import.
+    /// A collected public river pair can supply the same farm after flow resumes.
+    /// The farm keeps one log in reserve on these routine runs.
+    pub mill_pair: Option<Uuid>,
     pub bid: Option<Price>,
+}
+
+impl Market {
+    pub fn shortfall(self) -> i64 {
+        self.bid.map_or(0, |p| {
+            (i64::from(p.logs()) + i64::from(self.mill_pair.is_some()) - self.farm_logs).max(0)
+        })
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]

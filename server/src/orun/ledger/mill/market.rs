@@ -16,8 +16,9 @@ pub(super) fn read(
     tx: &mut Transaction<'_>,
     id: &str,
     cut: Option<Uuid>,
-    stopped: bool,
-) -> Result<Market> {
+    stalled: bool,
+    in_transit: bool,
+) -> Result<(Market, Option<Uuid>)> {
     // Use the database clock for both the contribution and the window.
     // An idle wheel, a recall or a restart cannot create another sale.
     let row = tx.query_one(
@@ -51,21 +52,51 @@ pub(super) fn read(
         Some(3) => Some(Price::Three),
         _ => return Err("invalid settled farm price".into()),
     };
-    let wants_pair = cut.is_some() && stopped && farm_pairs == 0 && !row.get::<_, bool>(5);
-    Ok(Market {
-        intake_pairs,
-        farm_logs: row.get(1),
-        farm_pairs,
-        recent_use,
-        last,
-        bid: wants_pair.then(|| rate(intake_pairs, recent_use)),
-    })
+    // A payment promised against a stoppage belongs to that same cut even
+    // after collection. Only the first unused public batch can be quoted.
+    let mut mill_pair = None;
+    let mut order = None;
+    let mut bid = None;
+    if farm_pairs == 0 && !in_transit {
+        if stalled && cut.is_some() {
+            if !row.get::<_, bool>(5) {
+                order = cut;
+                bid = Some(rate(intake_pairs, recent_use));
+            }
+        } else if let Some(batch) = tx.query_opt(
+            "SELECT a.cut::text,a.boards::text FROM orun_spring_route r
+             JOIN orun_spring_batch a USING(campaign,wheel,intake,farms)
+             JOIN orun_mill_lot p ON p.campaign=a.campaign AND p.lot=a.boards
+             WHERE r.campaign=$1 AND p.town=r.mill AND p.boards AND p.keeper=$2::text::uuid
+               AND p.spent_by IS NULL AND NOT EXISTS (
+                   SELECT FROM orun_spring_sale s WHERE s.campaign=a.campaign AND s.cut=a.cut)
+             ORDER BY a.collected_at,a.cut LIMIT 1",
+            &[&id, &Uuid::nil().to_string()],
+        )? {
+            order = Some(batch.get::<_, &str>(0).parse()?);
+            mill_pair = Some(batch.get::<_, &str>(1).parse()?);
+            // One log replaces the input to the public wheel. The same
+            // witnessed construction premium applies on both routes.
+            bid = Some(if recent_use { Price::Two } else { Price::One });
+        }
+    }
+    Ok((
+        Market {
+            intake_pairs,
+            farm_logs: row.get(1),
+            farm_pairs,
+            recent_use,
+            last,
+            mill_pair,
+            bid,
+        },
+        order,
+    ))
 }
 
 pub(super) fn request(reach: Reach, cut: Option<Uuid>) -> Option<Need> {
     let price = reach.market.bid?;
-    (reach.market.farm_logs >= i64::from(price.logs()))
-        .then_some(Need::RiverBoards { cut: cut?, price })
+    (reach.market.shortfall() == 0).then_some(Need::RiverBoards { cut: cut?, price })
 }
 
 pub(super) fn deliver(

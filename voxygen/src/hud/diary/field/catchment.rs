@@ -4,7 +4,7 @@ use common::orun::{
     jug, sill,
     watch::{Cause, Notice},
 };
-use common_net::msg::orun::{pump, terrace::Spot};
+use common_net::msg::orun::{pump::{self, FarmNotice}, terrace::Spot};
 
 fn site(cause: Cause) -> (&'static str, Vec3<f32>) {
     match cause {
@@ -66,6 +66,10 @@ impl Reading {
         let alarm = live.and_then(|p| p.watch.current);
         let care = live.map(|p| p.joint)
             .filter(|j| j.restoration.open.is_some() || crate::scene::spring_call(*j));
+        let bulletin = live.filter(|_| care.is_none()).and_then(|p| {
+            let saw = p.river_saw?;
+            Some((saw, saw.notice?, p.joint.wash().through))
+        });
         let mut rects = ids[..48].iter().copied();
         let mut rect = |x, y, w, h, color| {
             Rectangle::fill_with([w, h], color)
@@ -108,6 +112,11 @@ impl Reading {
             for i in 0..6 {
                 let d = f64::from(i) * 2.;
                 rect(566. + d, 611. - d, 3., 4., JADE);
+            }
+        }
+        if let Some((_, _, flow)) = bulletin {
+            for i in 0..3 {
+                rect(1016. + f64::from(i) * 39., 657., 34., 8., if i < flow { JADE } else { LEAF });
             }
         }
         let mut words = ids[48..].iter().copied();
@@ -225,7 +234,20 @@ impl Reading {
                 line(510., 149., 618., 30, RUST, &msg("tend"));
                 line(510., 224., 618., 20, JADE, &readings);
             } else {
-                let key = if !self.home { "away" } else if live.is_none() { "wait" } else { "quiet" };
+                let key = match live {
+                    None if !self.home => "away",
+                    None => "wait",
+                    Some(p) => match p.river_saw {
+                        Some(s) if s.caravan.is_some() => "mill-road",
+                        Some(s) => match s.notice {
+                            Some(FarmNotice::Collect) => "mill-finished",
+                            Some(FarmNotice::Purchase { mill_pair: None, .. }) => "mill-urgent",
+                            Some(FarmNotice::Purchase { .. }) => "mill-trade",
+                            None => "quiet",
+                        },
+                        None => "quiet",
+                    },
+                };
                 line(510., 149., 618., 30, INK, &msg(key));
                 line(510., 224., 618., 20, JADE, &msg(&format!("{key}-detail")));
             }
@@ -282,6 +304,7 @@ impl Reading {
             };
             let stage = match run.leg {
                 Leg::Payment if run.feet.is_none() => "loading",
+                Leg::Payment if run.from_wheel => "wheel-logs",
                 Leg::Payment => "logs",
                 Leg::Boards => "boards",
                 Leg::Recall => "recall",
@@ -296,9 +319,10 @@ impl Reading {
             };
             let at = direction(run.mark());
             let to = direction(run.destination());
-            let heading = format!("{}    {}", msg(&format!("pack-{head}")), at);
+            let heading = format!("{}    {}    {}", msg(&format!("pack-{head}")), at,
+                crate::hud::util::lot_mark(run.boards));
             let target = if run.leg == Leg::Payment {
-                "pack-intake"
+                if run.from_wheel { "pack-mill" } else { "pack-intake" }
             } else {
                 "pack-farm"
             };
@@ -320,6 +344,36 @@ impl Reading {
                 &i18n::fluent_args! { "bid" => i32::from(run.price.logs()) });
             line(510., 691., 618., 23, INK, &load);
             line(510., 737., 618., 18, JADE, &address);
+            return;
+        }
+        // Leave urgent recovery instructions in place. Once the joint is
+        // stable again, show the next actual handoff and its bearing.
+        if let Some((saw, notice, flow)) = bulletin {
+            let (place, destination, title, instruction) = match notice {
+                FarmNotice::Collect => (
+                    "pack-mill", saw.pos, msg("mill-ready"), msg("mill-collect"),
+                ),
+                FarmNotice::Purchase { price, missing, mill_pair } => {
+                    let batch = mill_pair.map(crate::hud::util::lot_mark).unwrap_or_default();
+                    let args = i18n::fluent_args! {
+                        "price" => i32::from(price.logs()), "batch" => batch.as_str(),
+                        "missing" => i32::from(missing),
+                    };
+                    let headline = if mill_pair.is_some() { "mill-sale" } else { "mill-stopped" };
+                    let action = if missing > 0 { "mill-short" } else { "mill-supply" };
+                    let note = |s: &str| lang.get_msg_ctx(&format!("orun-watch-{s}"), &args).into_owned();
+                    ("pack-farm", saw.outfall, note(headline), note(action))
+                },
+            };
+            let to = self.position.map_or_else(String::new, |p| {
+                bearing(lang, common::orun::crew::centre(destination) - p)
+            });
+            let heading = format!("{}    {}", msg(place), to);
+            let gauge = format!("{}  {flow}/3", msg("mill-flow"));
+            line(510., 651., 386., 18, JADE, &heading);
+            line(906., 651., 111., 18, if flow == 0 { RUST } else { JADE }, &gauge);
+            line(510., 691., 618., 23, INK, &title);
+            line(510., 737., 618., 18, JADE, &instruction);
             return;
         }
         let bank = live.and_then(|p| Some((p.river_saw?.outfall, p.joint.wash().through)));

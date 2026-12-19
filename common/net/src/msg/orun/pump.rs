@@ -118,11 +118,24 @@ pub struct Pulse {
     pub survey: survey::Survey,
 }
 
+/// A public lead, never an authorisation to spend. Inspect the bench for
+/// current stock, rights and a quote before dispatching an animal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum FarmNotice {
+    Collect,
+    Purchase {
+        price: orun::crew::caravan::Price,
+        missing: u8,
+        mill_pair: Option<common::uuid::Uuid>,
+    },
+}
+
 /// One installed water wheel is visible to every observer of this district.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RiverSaw {
     /// One receiving bank, independent of the number of saws in town.
     pub outfall: Vec3<i32>,
+    pub notice: Option<FarmNotice>,
     pub caravan: Option<orun::crew::caravan::Run>,
     pub pos: Vec3<i32>,
     pub end: Option<u64>,

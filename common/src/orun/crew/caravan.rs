@@ -58,7 +58,9 @@ pub struct Run {
     pub carrier: Uuid,
     pub actor: Uuid,
     pub farm: Vec3<i32>,
-    pub intake: Vec3<i32>,
+    pub pickup: Vec3<i32>,
+    pub from_wheel: bool,
+    pub boards: Uuid,
     pub feet: Option<Vec3<i32>>,
     pub axis: super::LoadAxis,
     pub leg: Leg,
@@ -80,7 +82,7 @@ impl Run {
 
     pub fn destination(self) -> Vec3<i32> {
         if self.leg == Leg::Payment {
-            self.intake
+            self.pickup
         } else {
             self.farm
         }

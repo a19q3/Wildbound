@@ -804,13 +804,30 @@ CREATE TABLE IF NOT EXISTS orun_spring_relief (
     FOREIGN KEY(campaign,lot) REFERENCES orun_mill_lot
 );
 
--- A stopped public wheel permits an emergency purchase from upstream.
+-- A finished public river cut creates one sale opportunity for its exact pair.
+-- Keep the original reach even if operators later move the water right.
+CREATE TABLE IF NOT EXISTS orun_spring_batch (
+    campaign text NOT NULL, cut uuid NOT NULL, boards uuid NOT NULL,
+    intake integer NOT NULL, farms integer NOT NULL, wheel uuid NOT NULL,
+    collected_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    PRIMARY KEY(campaign,cut),
+    UNIQUE(campaign,boards),
+    FOREIGN KEY(campaign,cut) REFERENCES orun_mill_receipt(campaign,operation),
+    FOREIGN KEY(campaign,boards) REFERENCES orun_mill_lot,
+    FOREIGN KEY(campaign,intake) REFERENCES orun_settlement,
+    FOREIGN KEY(campaign,farms) REFERENCES orun_settlement,
+    FOREIGN KEY(campaign,wheel) REFERENCES orun_mill_site
+);
+CREATE INDEX IF NOT EXISTS orun_spring_ready ON orun_spring_batch
+    (campaign,wheel,intake,farms,collected_at,cut);
+
+-- The farm buys a finished pair at the wheel or an emergency pair upstream.
 -- One to three logs and a pair are sealed with the charter receipt until handoff.
 -- Only a live journey holds the route. A recall leaves the history intact.
 CREATE TABLE IF NOT EXISTS orun_spring_freight (
     campaign text NOT NULL, operation uuid NOT NULL, cut uuid NOT NULL,
     wheel uuid NOT NULL, intake integer NOT NULL, farms integer NOT NULL,
-    source uuid NOT NULL, destination uuid NOT NULL,
+    supplier integer NOT NULL, source uuid NOT NULL, destination uuid NOT NULL,
     log_a uuid NOT NULL, log_b uuid, log_c uuid, boards uuid NOT NULL,
     journey jsonb NOT NULL,
     booked_ms bigint NOT NULL, step_ms bigint NOT NULL,
@@ -826,7 +843,8 @@ CREATE TABLE IF NOT EXISTS orun_spring_freight (
     FOREIGN KEY(campaign,operation) REFERENCES orun_mill_receipt(campaign,operation) DEFERRABLE INITIALLY DEFERRED,
     FOREIGN KEY(campaign,cut) REFERENCES orun_mill_receipt(campaign,operation),
     FOREIGN KEY(campaign,live_wheel,intake,farms) REFERENCES orun_spring_route(campaign,wheel,intake,farms),
-    FOREIGN KEY(campaign,source,intake) REFERENCES orun_mill_site(campaign,site,town),
+    CHECK ((supplier=intake AND source<>wheel) OR (supplier<>intake AND source=wheel)),
+    FOREIGN KEY(campaign,source,supplier) REFERENCES orun_mill_site(campaign,site,town),
     FOREIGN KEY(campaign,destination,farms) REFERENCES orun_mill_site(campaign,site,town),
     FOREIGN KEY(campaign,log_a) REFERENCES orun_mill_lot,
     FOREIGN KEY(campaign,log_b) REFERENCES orun_mill_lot,
@@ -855,7 +873,7 @@ CREATE TABLE IF NOT EXISTS orun_spring_repair (
     FOREIGN KEY(campaign,lot) REFERENCES orun_mill_lot
 );
 
--- One completed emergency purchase per interrupted cut, whether a resident
+-- One purchase per cut across emergency and routine orders, whether a resident
 -- brought the boards or the settlement sent its carrier. Keep the actual
 -- pair so a later contribution can be distinguished from reserved stock.
 CREATE TABLE IF NOT EXISTS orun_spring_sale (

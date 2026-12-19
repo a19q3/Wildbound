@@ -205,9 +205,19 @@ mod tests {
 
     #[test]
     fn stopped_wheel_keeps_the_paid_log_and_freezes_the_crank() {
-        use common_net::msg::orun::pump::{Pulse, RiverSaw};
+        use common_net::msg::orun::pump::{FarmNotice, Pulse, RiverSaw};
         let mut p = Pulse {
-            river_saw: Some(RiverSaw { outfall: Cell::unit_x(), pos: Cell::zero(), end: Some(12), caravan: None }),
+            river_saw: Some(RiverSaw {
+                outfall: Cell::unit_x(),
+                pos: Cell::zero(),
+                end: Some(12),
+                caravan: None,
+                notice: Some(FarmNotice::Purchase {
+                    price: common::orun::crew::caravan::Price::Two,
+                    missing: 1,
+                    mill_pair: None,
+                }),
+            }),
             ..Pulse::default()
         };
         let drive = |pulse| Mill::on_river(pulse).unwrap().river.unwrap();
@@ -215,6 +225,7 @@ mod tests {
         let stopped = drive(p);
         assert!(stopped.billet && stopped.flow == 0);
         p.ms += 1_200;
+        p.river_saw.as_mut().unwrap().notice = None;
         assert_eq!(drive(p).phase, stopped.phase);
         p.joint.rinsed = true;
         p.joint.flex = true;

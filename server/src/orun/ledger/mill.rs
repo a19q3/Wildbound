@@ -181,17 +181,18 @@ impl Site {
         let trading = v.tile == Tile::Bench && self.open && self.collect && self.contribute;
         let inbound = gauge.is_some_and(|g| {
             g.reach.caravan.is_some_and(|run| {
-                g.reach.farms == self.town || (g.reach.intake == self.town
+                let supplier = if run.from_wheel { g.reach.mill } else { g.reach.intake };
+                g.reach.farms == self.town || (supplier == self.town
                     && run.leg == common::orun::crew::caravan::Leg::Payment)
             })
         });
         let farm = gauge.filter(|g| self.town == g.reach.farms && g.reach.market.bid.is_some());
-        let urgent = farm.and_then(|g| market::request(g.reach, g.public_cut));
+        let urgent = farm.and_then(|g| market::request(g.reach, g.purchase));
         if trading && !v.request.private && let Some(g) = &mut gauge
             && let Some(common_net::msg::orun::mill::Need::RiverBoards { cut, price }) = urgent
-            && g.reach.market.intake_pairs > 0
+            && (g.reach.market.mill_pair.is_some() || g.reach.market.intake_pairs > 0)
         {
-            g.reach.offer = caravan::offer(tx, id, g.reach.intake, cut, price, v.request.pos)?;
+            g.reach.offer = caravan::offer(tx, id, g.reach, cut, price, v.request.pos)?;
         }
         let commission = if !trading || inbound || (farm.is_some() && urgent.is_none()) {
             None
@@ -268,6 +269,7 @@ impl Site {
             None
         };
         let mut water = None;
+        let mut river_batch = None;
         let result = match req.action {
             Inspect => return Ok(Status::Quoted),
             Charter(offer) => return self.charter(tx, id, v, q, offer, op, cost),
@@ -383,9 +385,12 @@ impl Site {
                       (river_end IS NULL AND ready_at<=clock_timestamp()) OR
                       river_end <= (SELECT (spring_sill::jsonb->>'rinsed_units')::bigint
                                     FROM orun_rooms WHERE campaign=$1))
-                    RETURNING operation::text",
+                    RETURNING operation::text,river_end IS NOT NULL",
                     &[&id, &self.site, &self.town, &self.keeper],
                 )?;
+                if !req.private && row.get::<_, bool>(1) {
+                    river_batch = Some(row.get::<_, String>(0));
+                }
                 cost.lot = Some(row.get(0));
                 cost.board = 2;
                 Status::Delivered
@@ -418,6 +423,14 @@ impl Site {
                 VALUES($1,$2,$3::text::uuid,$4::text::uuid,$5,$4::text::uuid,$2,$6::text::uuid)",
                 &[&id, &self.town, &self.keeper, &op, &(cost.board > 0), &parent],
             )?;
+            if let Some(cut) = river_batch {
+                tx.query_one(
+                    "INSERT INTO orun_spring_batch(campaign,cut,boards,wheel,intake,farms)
+                     SELECT campaign,$2::text::uuid,$3::text::uuid,wheel,intake,farms
+                     FROM orun_spring_route WHERE campaign=$1 AND wheel=$4::text::uuid RETURNING 1",
+                    &[&id, &cut, &op, &self.site],
+                )?;
+            }
         }
         tx.query_one(
             "UPDATE orun_mill_bin SET allowance=allowance-$4 WHERE campaign=$1

@@ -1,4 +1,4 @@
-//! The farm pays upstream for an emergency pair when a public wheel stalls.
+//! The farm buys a public wheel batch or an emergency pair upstream.
 //! Reservation, both physical handoffs and the recovery cursor use the
 //! same fenced transaction as the saw command or the world heartbeat.
 use super::{Change, Quote, Result, Site, Status, Tile, Transaction, Uuid, Vec3, Visit, works};
@@ -6,7 +6,7 @@ use common::orun::crew::{
     LoadAxis, at_rack,
     caravan::{Leg, Price, Run, Trail},
 };
-use common_net::msg::orun::mill::Offer;
+use common_net::msg::orun::mill::{Offer, Reach};
 use rtsim::rule::orun::caravan::{Proposal, Step, served};
 
 mod road;
@@ -16,29 +16,41 @@ const LOADING_MS: i64 = 60_000;
 pub(super) fn offer(
     tx: &mut Transaction<'_>,
     id: &str,
-    intake: i32,
+    reach: Reach,
     cut: Uuid,
     price: Price,
     farm: Vec3<i32>,
 ) -> Result<Option<Offer>> {
+    let pair = reach.market.mill_pair.map(|p| p.to_string());
+    let supplier = if pair.is_some() {
+        reach.mill
+    } else {
+        reach.intake
+    };
     let sources = tx.query(
-        "SELECT s.site::text,s.revision,b.revision,s.x,s.y,s.z
+        "SELECT s.site::text,s.revision,b.revision,s.x,s.y,s.z,goods.lot::text
          FROM orun_mill_site s JOIN orun_mill_bin b USING(campaign,town)
+         JOIN orun_spring_route r USING(campaign)
+         CROSS JOIN LATERAL (
+            SELECT l.lot FROM orun_mill_lot l WHERE l.campaign=s.campaign
+            AND l.town=s.town AND l.keeper=b.keeper AND l.boards AND l.spent_by IS NULL
+            AND ($8::text IS NULL OR l.lot=$8::text::uuid) ORDER BY l.lot LIMIT 1
+         ) goods
          WHERE s.campaign=$1 AND s.town=$2 AND b.keeper=$3::text::uuid
            AND s.collection AND s.commissioning AND s.contribution
-           AND EXISTS (SELECT FROM orun_mill_lot l WHERE l.campaign=s.campaign
-              AND l.town=s.town AND l.keeper=b.keeper AND l.boards AND l.spent_by IS NULL)
+           AND ($8::text IS NULL OR s.site=r.wheel)
            AND NOT EXISTS (SELECT FROM orun_spring_sale WHERE campaign=$1
               AND cut=$4::text::uuid)
          ORDER BY abs(s.x-$5)+abs(s.y-$6)+abs(s.z-$7),s.site",
         &[
             &id,
-            &intake,
+            &supplier,
             &Uuid::nil().to_string(),
             &cut.to_string(),
             &farm.x,
             &farm.y,
             &farm.z,
+            &pair,
         ],
     )?;
     for r in sources {
@@ -50,6 +62,7 @@ pub(super) fn offer(
             cut,
             price,
             source: r.get::<_, &str>(0).parse()?,
+            boards: r.get::<_, &str>(6).parse()?,
             source_revision: r.get(1),
             bin: r.get(2),
         }));
@@ -81,9 +94,11 @@ impl Site {
             return Ok(Status::Changed);
         };
         let logs = accepted.price.logs();
+        let from_wheel = reach.market.mill_pair.is_some();
+        let supplier = if from_wheel { reach.mill } else { reach.intake };
         if v.request.private
             || self.town != reach.farms
-            || q.logs < i64::from(logs)
+            || q.logs < i64::from(logs) + i64::from(from_wheel)
             || q.boards != 0
         {
             return Ok(Status::Changed);
@@ -93,8 +108,8 @@ impl Site {
             "SELECT s.x,s.y,s.z,d.pack_animal::text,r.wheel::text,w.pulse_ms,w.revision
              FROM orun_spring_route r JOIN orun_rooms w USING(campaign)
              JOIN orun_settlement d ON d.campaign=r.campaign AND d.town=r.farms
-             JOIN orun_mill_site s ON s.campaign=r.campaign AND s.town=r.intake
-             JOIN orun_mill_bin b ON b.campaign=r.campaign AND b.town=r.intake
+             JOIN orun_mill_site s ON s.campaign=r.campaign AND s.town=$6
+             JOIN orun_mill_bin b ON b.campaign=r.campaign AND b.town=s.town
              WHERE r.campaign=$1 AND b.keeper=$2::text::uuid AND s.site=$3::text::uuid
              AND s.revision=$4 AND b.revision=$5 AND s.commissioning AND s.collection AND \
              s.contribution
@@ -105,6 +120,7 @@ impl Site {
                 &accepted.source.to_string(),
                 &accepted.source_revision,
                 &accepted.bin,
+                &supplier,
             ],
         )?
         else {
@@ -115,7 +131,9 @@ impl Site {
             carrier: r.get::<_, &str>(3).parse()?,
             actor: v.actor,
             farm: v.request.pos,
-            intake: Vec3::new(r.get(0), r.get(1), r.get(2)),
+            pickup: Vec3::new(r.get(0), r.get(1), r.get(2)),
+            from_wheel,
+            boards: accepted.boards,
             feet: None,
             leg: Leg::Payment,
             price: accepted.price,
@@ -131,24 +149,21 @@ impl Site {
         let c = (logs == 3)
             .then(|| self.spend(tx, id, op, false))
             .transpose()?;
-        let pair: String = tx
-            .query_one(
-                "UPDATE orun_mill_lot SET spent_by=$4::text::uuid WHERE campaign=$1 AND lot=(
-                SELECT lot FROM orun_mill_lot WHERE campaign=$1 AND town=$2
-                AND keeper=$3::text::uuid AND boards AND spent_by IS NULL ORDER BY lot LIMIT 1 FOR \
-                 UPDATE)
-             AND spent_by IS NULL RETURNING lot::text",
-                &[&id, &reach.intake, &public, &op],
-            )?
-            .get(0);
+        let pair = accepted.boards.to_string();
+        tx.query_one(
+            "UPDATE orun_mill_lot SET spent_by=$4::text::uuid
+             WHERE campaign=$1 AND town=$2 AND keeper=$3::text::uuid AND boards
+               AND lot=$5::text::uuid AND spent_by IS NULL RETURNING 1",
+            &[&id, &supplier, &public, &op, &pair],
+        )?;
         tx.execute(
             "INSERT INTO orun_spring_freight
             (campaign,operation,cut,wheel,intake,farms,source,destination,
-             log_a,log_b,log_c,boards,journey,booked_ms,step_ms) VALUES
+             log_a,log_b,log_c,boards,journey,booked_ms,step_ms,supplier) VALUES
             ($1,$2::text::uuid,$3::text::uuid,$4::text::uuid,$5,$6,$7::text::uuid,$8::text::uuid,
              \
              $9::text::uuid,$10::text::uuid,$11::text::uuid,$12::text::uuid,$13::text::jsonb,$14,\
-             $14)",
+             $14,$15)",
             &[
                 &id,
                 &op,
@@ -164,10 +179,11 @@ impl Site {
                 &pair,
                 &serde_json::to_string(&run)?,
                 &r.get::<_, i64>(5),
+                &supplier,
             ],
         )?;
         touch(tx, id, self.town)?;
-        touch(tx, id, reach.intake)?;
+        touch(tx, id, supplier)?;
         cost.lot = Some(pair);
         cost.log = -i16::from(logs);
         Ok(Status::Chartered)
@@ -233,7 +249,7 @@ pub(in crate::orun::ledger) fn advance(
         return Ok(());
     }
     let Some(row) = tx.query_opt(
-        "SELECT f.journey::text, f.intake,f.farms,f.booked_ms,
+        "SELECT f.journey::text, f.supplier,f.farms,f.booked_ms,
            a.commissioning AND a.collection AND a.contribution AND
            b.commissioning AND b.collection AND b.contribution,f.cut::text,f.boards::text
          FROM orun_spring_freight f
@@ -250,7 +266,7 @@ pub(in crate::orun::ledger) fn advance(
     if run != proposal.run {
         return Ok(());
     }
-    let intake: i32 = row.get(1);
+    let supplier: i32 = row.get(1);
     let farms: i32 = row.get(2);
     let due = ms - row.get::<_, i64>(3) >= LOADING_MS;
     let mut close = false;
@@ -285,12 +301,12 @@ pub(in crate::orun::ledger) fn advance(
                 };
                 match run.leg {
                     Leg::Payment => {
-                        release(tx, id, &op, Some(run.price), farms, intake)?;
-                        run.axis = LoadAxis::along(run.intake, feet);
+                        release(tx, id, &op, Some(run.price), farms, supplier)?;
+                        run.axis = LoadAxis::along(run.pickup, feet);
                         run.leg = Leg::Boards;
                     },
                     Leg::Boards => {
-                        release(tx, id, &op, None, intake, farms)?;
+                        release(tx, id, &op, None, supplier, farms)?;
                         super::market::deliver(tx, id, row.get(5), &op, row.get(6), run.price)?;
                         close = true;
                     },
@@ -300,7 +316,7 @@ pub(in crate::orun::ledger) fn advance(
         }
     }
     if run.leg == Leg::Recall && (close || run.feet.is_none()) {
-        release(tx, id, &op, None, intake, intake)?;
+        release(tx, id, &op, None, supplier, supplier)?;
         release(tx, id, &op, Some(run.price), farms, farms)?;
         close = true;
     }

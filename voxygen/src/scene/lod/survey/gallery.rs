@@ -168,7 +168,7 @@ fn photograph_farm_bank() {
     let focus = farm.as_::<f32>();
     let eye = Vec3::new(5.5, -8., 6.8);
     let view = |name, outfall, rinsed| {
-        let saw = RiverSaw { pos: farm + Vec3::unit_y(), outfall, end: None, caravan: None };
+        let saw = RiverSaw { pos: farm + Vec3::unit_y(), outfall, end: None, caravan: None, notice: None };
         let pulse = Pulse {
             river_saw: Some(saw),
             joint: Joint { rinsed, ..Default::default() },

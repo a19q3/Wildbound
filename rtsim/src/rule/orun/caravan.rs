@@ -28,8 +28,8 @@ pub fn served(farm: Cell, intake: Cell) -> bool {
 pub fn limits(run: Run) -> (Cell, Cell) {
     let margin = Vec3::broadcast(12);
     (
-        run.farm.map2(run.intake, i32::min) - margin,
-        run.farm.map2(run.intake, i32::max) + margin,
+        run.farm.map2(run.pickup, i32::min) - margin,
+        run.farm.map2(run.pickup, i32::max) + margin,
     )
 }
 
@@ -108,7 +108,7 @@ pub fn next(run: Run, ground: &Ground<'_>) -> Step {
     let (lo, hi) = limits(run);
     let within = |p: Cell| {
         p != run.farm
-            && p != run.intake
+            && p != run.pickup
             && orun::inside(orun::local(p.xy()))
             && (lo.x..=hi.x).contains(&p.x)
             && (lo.y..=hi.y).contains(&p.y)
@@ -190,7 +190,9 @@ mod tests {
             carrier: Uuid::new_v4(),
             actor: Uuid::new_v4(),
             farm,
-            intake,
+            pickup: intake,
+            from_wheel: false,
+            boards: Uuid::new_v4(),
             feet: None,
             leg: Leg::Payment,
             price: orun::crew::caravan::Price::Two,
@@ -344,7 +346,9 @@ mod tests {
             carrier: Uuid::new_v4(),
             actor: Uuid::new_v4(),
             farm,
-            intake,
+            pickup: intake,
+            from_wheel: false,
+            boards: Uuid::new_v4(),
             leg: Leg::Payment,
             price: orun::crew::caravan::Price::One,
             feet: None,

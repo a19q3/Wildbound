@@ -36,10 +36,11 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
         use common_net::msg::orun::voyage::{
             self, Branch, Chart, Passage, Port, Site, Sounding, Walk, Yield,
         };
-        for (i, current) in PAGES.into_iter().chain([Page::Pleatwing; 44]).enumerate() {
+        for (i, current) in PAGES.into_iter().chain([Page::Pleatwing; 48]).enumerate() {
             let mode = i.saturating_sub(PAGES.len() - 1);
             let turn = mode == 44;
-            let mode = if turn { 11 } else { mode };
+            let bulletin = mode.checked_sub(45);
+            let mode = if turn { 11 } else if bulletin.is_some() { 6 } else { mode };
             let encounter = [1, 1, 3, 4, 4, 5][mode.min(5)];
             let mut chart = Chart::default();
             if (2..=5).contains(&mode) {
@@ -303,6 +304,11 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
                             joint: {
                                 use common::orun::sill::recovery::{Incident, Outcome, Work};
                                 let mut j = common_net::msg::orun::pump::Joint::default();
+                                if let Some(i) = bulletin {
+                                    j.rinsed = i != 3;
+                                    j.rinsed_units = if i == 3 { 3 } else { 12 };
+                                    j.mineral = if i == 2 { 4 } else { 0 };
+                                }
                                 if mode >= 35 {
                                     let start = Incident {
                                         number: 1024, revision: 817, supplied: 90, through: 0,
@@ -333,13 +339,28 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
                                 common_net::msg::orun::pump::RiverSaw {
                                     pos: farm + Vec3::unit_y() * 13,
                                     outfall: farm,
-                                    end: Some(12),
+                                    end: if bulletin.is_some_and(|i| i == 1 || i == 2) { None } else { Some(12) },
+                                    notice: bulletin.map(|i| {
+                                        use common::orun::crew::caravan::Price;
+                                        use common_net::msg::orun::pump::FarmNotice;
+                                        if i == 0 { FarmNotice::Collect } else {
+                                            FarmNotice::Purchase {
+                                                price: [Price::One, Price::One, Price::Two, Price::Three][i],
+                                                missing: if i == 2 { 2 } else { 0 },
+                                                mill_pair: (i != 3).then_some(common::uuid::Uuid::from_u128(0x93b46a57 << 96)),
+                                            }
+                                        }
+                                    }),
                                     caravan: (mode != 6).then(|| Run {
                                         order: common::uuid::Uuid::new_v4(),
                                         carrier: common::uuid::Uuid::new_v4(),
                                         actor: common::uuid::Uuid::new_v4(),
-                                        farm, intake,
-                                        price: common::orun::crew::caravan::Price::Three,
+                                        farm,
+                                        pickup: if mode == 7 { farm + Vec3::unit_y() * 13 } else { intake },
+                                        from_wheel: mode == 7,
+                                        boards: common::uuid::Uuid::from_u128(0x93b46a57 << 96),
+                                        price: if mode == 7 { common::orun::crew::caravan::Price::One }
+                                            else { common::orun::crew::caravan::Price::Three },
                                         feet: (mode != 7).then_some(farm + Vec3::unit_y() * 6),
                                         leg: match mode {
                                             9 | 11 => Leg::Boards,
@@ -486,7 +507,8 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
                                 if mode >= 42 && p.rect.left() > 162. && p.rect.top() > 342. {
                                     assert!(bb.max.x < 1135 && bb.max.y < 78, "{locale} refuge label {mode}");
                                 }
-                                if (35..=41).contains(&mode) && p.rect.left() > -100. && p.rect.top() < -210. {
+                                if (bulletin.is_some() || (35..=41).contains(&mode))
+                                    && p.rect.left() > -100. && p.rect.top() < -210. {
                                     assert!(bb.max.x < 1140 && bb.max.y < 775, "{locale} Spring Cut footer {mode}");
                                 }
                                 if (6..=16).contains(&mode) && p.rect.left() > 180. && p.rect.top() > 328. {
@@ -525,7 +547,7 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
             if mode > 0 {
                 if let Some(dir) = std::env::var_os("ORUN_FIELD_DIR") {
                     image
-                        .save(std::path::Path::new(&dir).join(format!("{}-{mode}-{locale}.png", if turn {"watch-turn"} else if mode>=42 {"log"} else if mode>=35 {"watch"} else if mode>=25 {"vane"} else if mode>=17 {"nell"} else if (6..=14).contains(&mode) { "watch" } else { "log" })))
+                        .save(std::path::Path::new(&dir).join(format!("{}-{mode}-{locale}.png", if let Some(i) = bulletin { ["ready", "offer", "short", "rush"][i] } else if turn {"watch-turn"} else if mode>=42 {"log"} else if mode>=35 {"watch"} else if mode>=25 {"vane"} else if mode>=17 {"nell"} else if (6..=14).contains(&mode) { "watch" } else { "log" })))
                         .unwrap();
                 }
             }

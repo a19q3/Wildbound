@@ -191,7 +191,7 @@ fn a_low_loft_cancels_the_road_bounty_but_keeps_the_original_load_across_restart
     travel(&f, &mut t, |r| r.is_some_and(|r| r.leg == Leg::Boards))?;
     let back = animal(&mut t).unwrap();
     assert_eq!((back.order, back.carrier), (held.order, held.carrier));
-    assert_eq!(back.axis, LoadAxis::along(back.intake, back.feet.unwrap()));
+    assert_eq!(back.axis, LoadAxis::along(back.pickup, back.feet.unwrap()));
     travel(&f, &mut t, |r| r.is_none())?;
     assert_eq!(quote(&mut t, true, inspect(386, false)).boards, 2);
     assert_eq!(
