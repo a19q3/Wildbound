@@ -698,6 +698,13 @@ pub(super) fn work_card(
         };
         let feedback = match result {
             Some(Status::Changed) => "orun-depot-change",
+            Some(Status::Registered) => "orun-grove-registered",
+            Some(Status::Harvested) => "orun-grove-stored",
+            Some(Status::Regrowing) => "orun-grove-time",
+            Some(Status::NoShare) => "orun-grove-public",
+            Some(Status::ShareOpened) => "orun-grove-open",
+            Some(Status::ShareClosed) => "orun-grove-public",
+            Some(Status::SurveyChanged) => "orun-grove-stale",
             Some(Status::Stocked) => "orun-depot-stocked",
             Some(Status::Started) => "orun-depot-started",
             Some(Status::Powered) => "orun-depot-powered",
@@ -712,13 +719,19 @@ pub(super) fn work_card(
             Some(Status::Closed) => "orun-depot-closed",
             Some(Status::Reserved) => "orun-depot-reserved",
             Some(Status::Conflict) => "orun-depot-conflict",
+            _ if q.stamp.survey.is_some() => "orun-grove-scope",
+            _ if q.grove.is_some() => "orun-grove-hint",
             _ => "orun-depot-source",
         };
         use common::orun::work::{Cycle, Tile as Station};
         let dry = Cycle::start(Station::Bench, 0, q.stamp.sheltered);
         let mut powered = Cycle::start(Station::Bench, 0, true);
         powered.mill = Some(0);
+        let bench = q.grove.map(|g| local(g.bench.xy())).unwrap_or_default();
         let args = i18n::fluent_args! {
+            "east" => bench.x, "south" => bench.y,
+            "yield" => q.grove.map_or(0, |g| g.logs as i32),
+            "grow" => q.grove.map_or(0, |g| (g.left_ms+999)/1000),
             "dry" => dry.left_ms(0) / 1000, "wheel" => powered.left_ms(0) / 1000,
             "town" => q.town, "logs" => q.logs, "boards" => q.boards,
             "allowance" => q.allowance, "water" => q.water, "floor" => q.floor,
@@ -728,17 +741,40 @@ pub(super) fn work_card(
         };
         let accent = Color::Rgba(0.03, 0.38, 0.33, 1.);
         let title = if private {"orun-depot-locker"} else {"orun-depot-town"};
+        let (title, count, rack, binding, meter, controls) = if let Some(g) = q.grove {
+            let clock = if g.left_ms>0 {"orun-grove-time"} else {"orun-grove-ripe"};
+            if q.stamp.survey.is_some() {
+                ("orun-grove-survey","orun-grove-address",clock,"orun-grove-register",
+                 "orun-grove-budget","orun-grove-back")
+            } else {
+                let pick = match (q.open,private,g.private_once) {
+                    (false,_,_) => "orun-depot-closed",
+                    (true,true,false) => "orun-grove-public",
+                    (true,true,true) => "orun-grove-mine",
+                    (true,false,_) => "orun-grove-town",
+                };
+                let grant = match (g.steward && !private && q.open,g.private_once) {
+                    (true,true) => "orun-grove-close",
+                    (true,false) => "orun-grove-share",
+                    (false,true) => "orun-grove-open",
+                    (false,false) => "orun-grove-public",
+                };
+                (title,"orun-depot-count",clock,pick,"orun-grove-address",grant)
+            }
+        } else {
+            (title,"orun-depot-count",rack,binding,"orun-depot-meter","orun-depot-controls")
+        };
         Rectangle::fill([462., 176.]).rgba(0.96,0.92,0.81,0.98)
             .mid_top_with_margin_on(ui.window,24.).set(ids.orchard_paper,ui);
         Rectangle::fill([5.,176.]).color(accent).top_left_of(ids.orchard_paper)
             .graphics_for(ids.orchard_paper).set(ids.orchard_tab,ui);
         for (id,label,y,size,color) in [
             (ids.orchard_stock,title,8.,16,ink),
-            (ids.orchard_route,"orun-depot-count",33.,14,ink),
+            (ids.orchard_route,count,33.,14,ink),
             (ids.orchard_water,rack,56.,14,accent),
             (ids.orchard_prompt,binding,79.,14,ink),
-            (ids.work_service,"orun-depot-meter",102.,13,ink),
-            (ids.pump_action,"orun-depot-controls",125.,13,ink),
+            (ids.work_service,meter,102.,13,ink),
+            (ids.pump_action,controls,125.,13,ink),
             (ids.orchard_feedback,feedback,148.,13,accent),
         ] {
             let text = i18n.get_msg_ctx(label,&args);
@@ -947,6 +983,7 @@ pub(super) fn work_card(
         Tile::Sleeve => "orun-fire-pressure",
         Tile::Bench => "orun-join-feed",
         Tile::DryingRack => "orun-loft-guide",
+        Tile::Coppice if processing && workshop.is_some_and(|w| w.timber) => "orun-grove-link",
         Tile::Coppice | Tile::ReedBed => "orun-join-regrow",
         Tile::SplitBlock | Tile::Twister => "orun-mason-use",
         Tile::Post | Tile::Panel => "orun-join-support",

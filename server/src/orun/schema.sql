@@ -509,11 +509,20 @@ CREATE TABLE IF NOT EXISTS orun_salt (
     FOREIGN KEY(campaign, revision) REFERENCES orun_edits ON DELETE CASCADE
 );
 
+-- Stable addresses and parent rows for settlement inventory. Opening a
+-- personal bin must never request a key-share lock on the whole world.
+CREATE TABLE IF NOT EXISTS orun_settlement (
+    campaign text NOT NULL REFERENCES orun_rooms,
+    town integer NOT NULL CHECK (town>0),
+    settlement uuid NOT NULL UNIQUE DEFAULT gen_random_uuid(),
+    PRIMARY KEY(campaign,town)
+);
+
 -- Registered saws occupy a particular installed bench. A district may
 -- operate multiple sites drawing on the same town depot. No registration
 -- creates goods. The nil owner is the common bin for this settlement.
 CREATE TABLE IF NOT EXISTS orun_mill_site (
-    campaign text NOT NULL REFERENCES orun_rooms,
+    campaign text NOT NULL,
     site uuid NOT NULL DEFAULT gen_random_uuid(),
     town integer NOT NULL CHECK (town > 0),
     x integer NOT NULL, y integer NOT NULL, z integer NOT NULL,
@@ -525,17 +534,40 @@ CREATE TABLE IF NOT EXISTS orun_mill_site (
     draws integer NOT NULL DEFAULT 0 CHECK (draws >= 0),
     reserve integer NOT NULL DEFAULT 1 CHECK (reserve >= 0),
     PRIMARY KEY(campaign,site),
-    UNIQUE(campaign,x,y,z)
+    UNIQUE(campaign,x,y,z),
+    FOREIGN KEY(campaign,town) REFERENCES orun_settlement
 );
 ALTER TABLE orun_mill_site ADD COLUMN IF NOT EXISTS draw_until timestamptz;
 CREATE TABLE IF NOT EXISTS orun_mill_bin (
-    campaign text NOT NULL REFERENCES orun_rooms,
+    campaign text NOT NULL,
     town integer NOT NULL CHECK (town > 0),
     keeper uuid NOT NULL DEFAULT '00000000-0000-0000-0000-000000000000',
     revision bigint NOT NULL DEFAULT 0,
     allowance integer NOT NULL DEFAULT 0 CHECK (allowance >= 0),
-    PRIMARY KEY(campaign,town,keeper)
+    PRIMARY KEY(campaign,town,keeper),
+    FOREIGN KEY(campaign,town) REFERENCES orun_settlement
 );
+-- Protocol 61 allowed an operator to provision stores ahead of stations.
+DO $$ BEGIN
+    IF EXISTS (SELECT FROM pg_constraint WHERE conrelid='orun_mill_bin'::regclass
+               AND conname='orun_mill_bin_campaign_fkey') THEN
+        INSERT INTO orun_settlement(campaign,town)
+            SELECT campaign,town FROM orun_mill_site UNION SELECT campaign,town FROM orun_mill_bin
+            ON CONFLICT DO NOTHING;
+        ALTER TABLE orun_mill_bin DROP CONSTRAINT orun_mill_bin_campaign_fkey,
+            ADD FOREIGN KEY (campaign,town) REFERENCES orun_settlement;
+        ALTER TABLE orun_mill_site DROP CONSTRAINT orun_mill_site_campaign_fkey,
+            ADD FOREIGN KEY (campaign,town) REFERENCES orun_settlement;
+    END IF;
+END $$;
+CREATE OR REPLACE FUNCTION orun_register_settlement() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    INSERT INTO orun_settlement(campaign,town) VALUES(NEW.campaign,NEW.town) ON CONFLICT DO NOTHING;
+    RETURN NEW;
+END $$;
+CREATE OR REPLACE TRIGGER orun_register_settlement BEFORE INSERT ON orun_mill_site
+    FOR EACH ROW EXECUTE FUNCTION orun_register_settlement();
+
 -- A changed grant must invalidate outstanding quotes, even if a later
 -- operator edit restores the same values.
 CREATE OR REPLACE FUNCTION orun_mill_revision() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -573,9 +605,11 @@ CREATE TABLE IF NOT EXISTS orun_mill_receipt (
 CREATE TABLE IF NOT EXISTS orun_mill_lot (
     campaign text NOT NULL, town integer NOT NULL, keeper uuid NOT NULL,
     lot uuid NOT NULL, boards boolean NOT NULL, spent_by uuid,
+    origin uuid NOT NULL, piece smallint NOT NULL DEFAULT 0 CHECK(piece >= 0),
     PRIMARY KEY(campaign,lot),
+    UNIQUE(campaign,origin,piece),
     FOREIGN KEY(campaign,town,keeper) REFERENCES orun_mill_bin,
-    FOREIGN KEY(campaign,lot) REFERENCES orun_mill_receipt(campaign,operation) DEFERRABLE INITIALLY DEFERRED,
+    FOREIGN KEY(campaign,origin) REFERENCES orun_mill_receipt(campaign,operation) DEFERRABLE INITIALLY DEFERRED,
     FOREIGN KEY(campaign,spent_by) REFERENCES orun_mill_receipt(campaign,operation) DEFERRABLE INITIALLY DEFERRED
 );
 CREATE INDEX IF NOT EXISTS orun_mill_available ON orun_mill_lot(campaign,town,keeper,boards,lot)
@@ -589,4 +623,38 @@ CREATE TABLE IF NOT EXISTS orun_mill_cut (
     FOREIGN KEY(campaign,site) REFERENCES orun_mill_site,
     FOREIGN KEY(campaign,town,keeper) REFERENCES orun_mill_bin,
     FOREIGN KEY(campaign,operation) REFERENCES orun_mill_receipt(campaign,operation) DEFERRABLE INITIALLY DEFERRED
+);
+
+-- Prior imports and deliveries issued one lot per operation. Give that
+-- lot piece zero and retain every existing spend reference during upgrade.
+DO $$ BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid='orun_mill_lot'::regclass
+                   AND attname='origin' AND NOT attisdropped) THEN
+        ALTER TABLE orun_mill_lot ADD COLUMN origin uuid,
+            ADD COLUMN piece smallint NOT NULL DEFAULT 0 CHECK (piece >= 0);
+        UPDATE orun_mill_lot SET origin=lot;
+        ALTER TABLE orun_mill_lot ALTER COLUMN origin SET NOT NULL,
+            ADD UNIQUE (campaign,origin,piece),
+            ADD FOREIGN KEY (campaign,origin) REFERENCES orun_mill_receipt(campaign,operation)
+                DEFERRABLE INITIALLY DEFERRED,
+            DROP CONSTRAINT orun_mill_lot_campaign_lot_fkey;
+    END IF;
+END $$;
+
+-- A timber plot grants use of two existing installations only. The saw
+-- owns the station and bin revisions. The tree has a single growth clock.
+CREATE TABLE IF NOT EXISTS orun_timber_plot (
+    campaign text NOT NULL,
+    site uuid NOT NULL,
+    x integer NOT NULL, y integer NOT NULL, z integer NOT NULL,
+    east integer NOT NULL, south integer NOT NULL, level integer NOT NULL,
+    steward uuid NOT NULL,
+    registered uuid NOT NULL,
+    ready_at timestamptz NOT NULL,
+    private_grant uuid,
+    PRIMARY KEY(campaign,site),
+    UNIQUE(campaign,x,y,z),
+    FOREIGN KEY(campaign,site) REFERENCES orun_mill_site,
+    FOREIGN KEY(campaign,registered) REFERENCES orun_mill_receipt(campaign,operation)
+        DEFERRABLE INITIALLY DEFERRED
 );

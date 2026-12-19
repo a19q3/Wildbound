@@ -754,6 +754,19 @@ impl PlayState for SessionState {
                     }
                 }
                 self.scene.set_drawing((!marks.is_empty()).then_some(&marks));
+            } else if let Some(edit) = hand
+                && let Some((q, _, _, _)) = client.mill_card(edit)
+                && let Some(grove) = q.grove
+            {
+                use client::orun::drawing::Ink;
+                let tone = if q.stamp.survey.is_none() && !q.open {
+                    Ink::Blocked
+                } else if grove.left_ms > 0 {
+                    Ink::Waiting
+                } else {
+                    Ink::Ready
+                };
+                self.scene.set_drawing(Some(&[(edit.pos, tone), (grove.bench, Ink::Source)]));
             } else if hand.is_some_and(|e| e.tile == common::orun::work::Tile::Bench)
                 && let Some(tank) = client.orun.and_then(|s| s.tank)
             {

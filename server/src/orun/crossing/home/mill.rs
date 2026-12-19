@@ -121,6 +121,16 @@ fn two_towns_cut_while_one_store_is_locked_and_two_saws_race_its_last_log() -> R
     assert_eq!(t.snapshot().logs, before.logs);
     let load = accept(a, quote(&mut t, true, a), Stock);
     let qa = run(&mut t, true, load, Status::Stocked).quote.unwrap();
+    // A reply lost while upgrading from protocol 61 must not import again.
+    assert_eq!(
+        f.db.execute(
+            "UPDATE orun_mill_receipt
+        SET request=request #- '{accepted,survey}' #- '{accepted,grant}'
+        WHERE campaign=$1 AND command_id=$2::text::uuid",
+            &[&id, &load.id.to_string()]
+        )?,
+        1
+    );
     assert!(run(&mut t, true, load, Status::Stocked).replay);
     run(
         &mut t,
@@ -206,6 +216,8 @@ fn two_towns_cut_while_one_store_is_locked_and_two_saws_race_its_last_log() -> R
     db.heartbeat(false, 1)?;
     let visit = |actor, request| Visit {
         actor,
+        tile: Bench,
+        clock: 0,
         request,
         sheltered: false,
         denial: None,
@@ -525,6 +537,252 @@ fn two_settlements_settle_once_at_32_64_and_128_connections() -> Result<()> {
     room.stop(60);
     for p in peers {
         p.disconnect(&mut state);
+    }
+    Ok(())
+}
+
+fn pair() -> Result<(Home, Wire, Trial)> {
+    use common::orun::work::Tile::Coppice;
+    let (f, w, mut t) = public_workshop()?;
+    crate::orun::crossing::joinery::prepare(&mut t, [f.resident, f.guest], 0)?;
+    t.stand(true, point(383) + Vec3::unit_x());
+    t.submit(
+        true,
+        work(point(383) - Vec3::unit_z(), common::orun::work::Tile::Fill),
+        Outcome::Packed,
+    );
+    for (y, tile) in [(385, Coppice), (384, Bench), (383, Coppice)] {
+        t.stand(true, point(y) + Vec3::unit_x());
+        t.submit(true, work(point(y), tile), Outcome::Built);
+    }
+    Ok((f, w, t))
+}
+
+#[test]
+#[ignore = "needs a disposable ORUN_TEST_DATABASE"]
+fn neighbors_survey_their_own_trees_then_prune_two_separate_logs_into_one_locker() -> Result<()> {
+    use common::orun::work::Tile::{Coppice, Cut as Dig};
+    let (mut f, _wire, mut t) = pair()?;
+    let id = &f.profile.campaign;
+    let tree = inspect(385, true);
+    let shared = inspect(385, false);
+    let saw = inspect(384, true);
+    let other = inspect(383, true);
+    let offer = quote(&mut t, true, tree);
+    assert_eq!(offer.grove.unwrap().bench, saw.pos);
+    assert!(offer.grove.unwrap().left_ms > 0);
+    let rival = accept(other, quote(&mut t, true, other), Register);
+    run(&mut t, false, tree, Status::Unlisted);
+    let register = accept(tree, offer, Register);
+    run(&mut t, false, register, Status::SurveyChanged);
+    let baseline = t.snapshot();
+    let installed = run(&mut t, true, register, Status::Registered)
+        .quote
+        .unwrap();
+    assert!(run(&mut t, true, register, Status::Registered).replay);
+    run(&mut t, true, rival, Status::SurveyChanged);
+    assert_eq!(
+        (installed.logs, installed.allowance, installed.water),
+        (0, 0, 0)
+    );
+    assert_eq!(t.snapshot(), baseline);
+    let public = quote(&mut t, false, shared);
+    run(
+        &mut t,
+        false,
+        accept(shared, public, Harvest),
+        Status::Regrowing,
+    );
+    run(
+        &mut t,
+        false,
+        accept(shared, public, ToggleShare),
+        Status::Closed,
+    );
+    let personal = quote(&mut t, false, tree);
+    run(
+        &mut t,
+        false,
+        accept(tree, personal, Harvest),
+        Status::NoShare,
+    );
+    let start = accept(shared, quote(&mut t, true, shared), ToggleShare);
+    run(&mut t, true, start, Status::ShareOpened);
+    assert!(run(&mut t, true, start, Status::ShareOpened).replay);
+    let open = quote(&mut t, false, tree);
+    assert!(open.grove.unwrap().private_once);
+    let mature = |db: &mut Pg| {
+        db.execute(
+            "UPDATE orun_timber_plot SET ready_at=now()-interval '1 second' WHERE campaign=$1",
+            &[id],
+        )
+    };
+    mature(&mut f.db)?;
+    let a = accept(shared, quote(&mut t, true, shared), Harvest);
+    let b = accept(tree, open, Harvest);
+    let mut lock = f.db.transaction()?;
+    lock.query_one("SELECT 1 FROM orun_rooms WHERE campaign=$1 FOR UPDATE", &[
+        id,
+    ])?;
+    let private = run(&mut t, false, b, Status::Harvested).quote.unwrap();
+    lock.rollback()?;
+    assert_eq!((private.logs, private.allowance), (2, 0));
+    assert!(!private.grove.unwrap().private_once);
+    assert!(run(&mut t, false, b, Status::Harvested).replay);
+    run(&mut t, true, a, Status::Changed);
+    assert_eq!(quote(&mut t, true, tree).logs, 0);
+    assert_eq!(quote(&mut t, true, shared).logs, 0);
+    assert_eq!(t.snapshot(), baseline);
+    for left in [1, 0] {
+        let q = quote(&mut t, false, saw);
+        let cut = run(&mut t, false, accept(saw, q, Cut), Status::Started)
+            .quote
+            .unwrap();
+        assert_eq!(cut.logs, left);
+        f.db.execute(
+            "UPDATE orun_mill_cut SET ready_at=now()-interval '1 second' WHERE campaign=$1",
+            &[id],
+        )?;
+        let finish = accept(saw, quote(&mut t, false, saw), Collect);
+        run(&mut t, false, finish, Status::Delivered);
+    }
+    assert_eq!(quote(&mut t, false, saw).boards, 4);
+    assert_eq!(quote(&mut t, true, saw).boards, 0);
+    assert_eq!(t.snapshot(), baseline);
+    let batch = f.db.query_one(
+        "SELECT count(*),count(distinct spent_by),count(distinct origin)
+      FROM orun_mill_lot WHERE campaign=$1 AND NOT boards",
+        &[id],
+    )?;
+    assert_eq!(
+        (
+            batch.get::<_, i64>(0),
+            batch.get::<_, i64>(1),
+            batch.get::<_, i64>(2)
+        ),
+        (2, 2, 1)
+    );
+    mature(&mut f.db)?;
+    let view = quote(&mut t, false, tree);
+    run(&mut t, false, accept(tree, view, Harvest), Status::NoShare);
+    let offer = accept(shared, quote(&mut t, true, shared), ToggleShare);
+    run(&mut t, true, offer, Status::ShareOpened);
+    let req = accept(shared, quote(&mut t, true, shared), Harvest);
+    f.db.execute("UPDATE wb_workshop SET timber=false WHERE campaign=$1", &[
+        id,
+    ])?;
+    run(&mut t, true, req, Status::Closed);
+    f.db.execute("UPDATE wb_workshop SET timber=true WHERE campaign=$1", &[
+        id,
+    ])?;
+    assert!(run(&mut t, true, req, Status::Closed).replay);
+    let reset = quote(&mut t, false, tree);
+    assert!(!reset.grove.unwrap().private_once);
+    run(&mut t, false, accept(tree, reset, Harvest), Status::NoShare);
+    run(
+        &mut t,
+        true,
+        Request {
+            id: Uuid::new_v4(),
+            ..req
+        },
+        Status::Changed,
+    );
+    let fresh = accept(shared, quote(&mut t, true, shared), Harvest);
+    run(&mut t, true, fresh, Status::Harvested);
+    assert_eq!(quote(&mut t, false, inspect(384, false)).logs, 2);
+    assert_eq!(t.snapshot(), baseline);
+    t.stand(true, tree.pos + Vec3::unit_x());
+    t.submit(true, work(tree.pos, Coppice), Outcome::Reserved);
+    t.submit(true, work(tree.pos, Dig), Outcome::Reserved);
+    t.stop();
+    let instance = f.reserve()?;
+    let (mut db, _) = Ledger::hosted(&f.dsn, &f.profile, f.admin, instance)?;
+    db.heartbeat(false, 1)?;
+    let probe = |request| Visit {
+        actor: f.guest,
+        tile: Coppice,
+        request,
+        clock: 0,
+        sheltered: false,
+        denial: None,
+    };
+    assert!(db.mill(probe(b))?.0.replay);
+    let restored = db.mill(probe(tree))?.0.quote.unwrap();
+    assert_eq!((restored.logs, restored.boards), (0, 4));
+    assert!(restored.grove.unwrap().left_ms > 0);
+    db.close(2)?;
+    Ok(())
+}
+
+#[test]
+#[ignore = "needs a disposable ORUN_TEST_DATABASE"]
+fn simultaneous_surveys_share_one_bench_and_grants_do_not_resurrect() -> Result<()> {
+    use common::orun::work::Tile::Coppice;
+    let (mut f, _wire, mut t) = pair()?;
+    let id = &f.profile.campaign;
+    let a = inspect(385, true);
+    let b = inspect(383, true);
+    let early = accept(a, quote(&mut t, true, a), Register);
+    f.db.execute("UPDATE wb_workshop SET timber=false WHERE campaign=$1", &[
+        id,
+    ])?;
+    f.db.execute("UPDATE wb_workshop SET timber=true WHERE campaign=$1", &[
+        id,
+    ])?;
+    run(&mut t, true, early, Status::SurveyChanged);
+    let claims = [a, b].map(|req| accept(req, quote(&mut t, true, req), Register));
+    let r = t.room.0.as_ref().unwrap();
+    let h = r.home.as_ref().unwrap();
+    let (instance, generation, clock, actor) = (h.instance, h.generation, r.pump.ms, f.resident);
+    let both = std::sync::Barrier::new(2);
+    let dbs = [Pg::connect(&f.dsn, NoTls)?, Pg::connect(&f.dsn, NoTls)?];
+    let outcomes = std::thread::scope(|scope| {
+        let work = &both;
+        let jobs: Vec<_> = dbs
+            .into_iter()
+            .zip(claims)
+            .map(|(mut db, request)| {
+                scope.spawn(move || {
+                    work.wait();
+                    crate::orun::ledger::mill::apply(
+                        &mut db,
+                        id,
+                        instance,
+                        generation,
+                        Visit {
+                            actor,
+                            tile: Coppice,
+                            clock,
+                            request,
+                            sheltered: false,
+                            denial: None,
+                        },
+                        false,
+                    )
+                    .unwrap()
+                    .0
+                    .result
+                })
+            })
+            .collect();
+        jobs.into_iter()
+            .map(|j| j.join().unwrap())
+            .collect::<Vec<_>>()
+    });
+    assert!(
+        outcomes.contains(&Status::Registered) && outcomes.contains(&Status::SurveyChanged),
+        "{outcomes:?}"
+    );
+    let row = f.db.query_one(
+        "SELECT count(*),count(distinct settlement) FROM orun_timber_plot
+        JOIN orun_mill_site USING(campaign,site) JOIN orun_settlement USING(campaign,town) WHERE \
+         campaign=$1",
+        &[id],
+    )?;
+    assert_eq!((row.get::<_, i64>(0), row.get::<_, i64>(1)), (1, 1));
+    for (req, status) in claims.into_iter().zip(outcomes) {
+        assert!(run(&mut t, true, req, status).replay);
     }
     Ok(())
 }

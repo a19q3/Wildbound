@@ -8,7 +8,11 @@ use super::{
     worker::Job,
 };
 use crate::client::Client;
-use common::{orun::work::orders, terrain::TerrainGrid, uuid::Uuid};
+use common::{
+    orun::work::{Bill, Edit, Tile, orders},
+    terrain::TerrainGrid,
+    uuid::Uuid,
+};
 use common_net::msg::{
     ServerGeneral,
     orun::mill::{Reply, Request, Result as Status},
@@ -138,7 +142,22 @@ impl Room {
             product: orders::Product::Boards,
             action: orders::Action::MakeTwo,
         };
-        let denial = if !fit || r.production_denial(req, grid, feet).is_some() {
+        let tile = r.work_tile(pos).unwrap_or(Tile::Cut);
+        let accessible = match tile {
+            Tile::Bench => r.production_denial(req, grid, feet).is_none(),
+            Tile::Coppice => Edit { pos, tile }
+                .check(
+                    grid,
+                    feet,
+                    Bill::default(),
+                    r.work_clock(pos),
+                    |p| r.work_tile(p),
+                    |p| r.checks.iter().any(|c| c.covers(p)),
+                )
+                .is_ok(),
+            _ => false,
+        };
+        let denial = if !fit || !accessible {
             Some(Status::OutOfReach)
         } else if r.state.yard.is_some_and(|y| y.held(pos))
             || r.state.tank.is_some_and(|t| t.plan.holds(pos))
@@ -147,13 +166,16 @@ impl Room {
         } else {
             None
         };
-        let sheltered = denial.is_none()
+        let sheltered = tile == Tile::Bench
+            && denial.is_none()
             && r.survey_stations(req.site(), grid)
                 .get(&pos)
                 .copied()
                 .unwrap_or(false);
         let visit = Visit {
             actor,
+            tile,
+            clock: r.pump.ms,
             request,
             denial,
             sheltered,

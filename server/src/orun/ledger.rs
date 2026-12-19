@@ -867,7 +867,7 @@ impl Ledger {
                     ack.outcome = Outcome::Stale;
                     None
                 },
-                Intent::Work(edit) if works::installed(&mut tx,id,edit.pos)? == Some(orun::work::Tile::Bench)
+                Intent::Work(edit) if matches!(works::installed(&mut tx,id,edit.pos)?,Some(orun::work::Tile::Bench | orun::work::Tile::Coppice))
                     && mill::registered(&mut tx,id,edit.pos)? => {
                     ack.outcome = Outcome::Reserved;
                     None

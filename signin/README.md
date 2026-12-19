@@ -64,7 +64,13 @@ To let residents place or salvage decks and operate chopping blocks and joiner's
 
 ### Settlement saws
 
-A registered saw is a separate facility grant on a listed world. The settlement number groups bins within that world. All its registered residents can use the town bin, even without construction rights. A personal bin is selected by the authenticated player's UUID. Neither registration nor a quota transfers materials. Only grant common log imports when the shared store can spare them.
+Start the issuer with the updated schema before upgrading the dedicated server and client to protocol 62. Each workshop update changes its grant ID. A withdrawal followed by a new grant cannot revive an old survey or harvest request.
+
+The game schema imports each old town number once, including bins provisioned before a station existed. The old lot ID remains the origin for single-piece deliveries. Spent lots, paid cuts, rack deadlines and allowances keep their existing values. Reapplying the schema preserves the assigned settlement UUIDs.
+
+In a workshop with timber rights, a resident can [survey their own coppice and adjacent bench](../wildbound/Orun.md#survey-a-timber-plot) with chalk. No manual site or locker insert is needed. Registration assigns an address and a common bin. The first permitted personal harvest opens the keeper's locker with no common stock allowance. A harvest goes to a single destination and closes any outstanding private offer. The original roof, lane and water rules still govern the saw. Set `wb_workshop.timber=false` to pause harvesting on plots that originated there. Use the individual station grants below to stop new cuts.
+
+An operator can also register a standalone saw. A registered saw is a separate facility grant on a listed world. The settlement number groups bins within that world. All its registered residents can use the town bin, even without construction rights. A personal bin is selected by the authenticated player's UUID. Neither registration nor a quota transfers materials. Only grant common log imports when the shared store can spare them.
 
 After the server has installed the game schema, use `psql` on the same database. Set `campaign` to the directory ID and `town` to a positive integer. Find a built bench and set `x`, `y`, `z` to its **native** coordinates from this query. Avoid sites held by a crew or a tank footprint.
 
@@ -83,7 +89,7 @@ VALUES (:'campaign',:town,2) ON CONFLICT DO NOTHING;
 COMMIT;
 ```
 
-Repeat for another bench with the same town to share its bin, or a different town for a separate bin. An outstanding workshop cycle must finish before registration takes effect. A registered station cannot be dismantled by a normal work command. Leave existing cuts in place when changing rights.
+Repeat for another bench with the same town to share its bin, or a different town for a separate bin. Each station uses an address in `orun_settlement`. Check its existing town numbers before allocating a new one. Never provision a personal bin under an unrelated town. An outstanding workshop cycle must finish before registration takes effect. A registered station cannot be dismantled by a normal work command. Leave existing cuts in place when changing rights.
 
 To allow one personal import, set `player` to a permanent resident UUID. To grant two metered draws, set `unit` to the active tank's unit ID from `orun_tanks`. These two grants are optional and independent.
 

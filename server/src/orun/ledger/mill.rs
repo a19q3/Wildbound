@@ -1,5 +1,6 @@
 //! Settlement jobs use a shared writer guard, one site and one bin.
 //! Only imports, contributions and a metered draw touch the common ledger.
+mod grove;
 use super::{Ledger, Result, record_edit, snapshot, tank, works};
 use common::{
     orun::{
@@ -15,6 +16,8 @@ use vek::Vec3;
 #[derive(Clone, Copy)]
 pub(in crate::orun) struct Visit {
     pub actor: Uuid,
+    pub tile: Tile,
+    pub clock: i64,
     pub request: Request,
     pub sheltered: bool,
     pub denial: Option<Status>,
@@ -23,6 +26,15 @@ pub(in crate::orun) struct Visit {
 pub(in crate::orun) type Response = (Reply, Option<Snapshot>);
 
 pub(super) fn registered(tx: &mut Transaction<'_>, id: &str, p: Vec3<i32>) -> Result<bool> {
+    if tx
+        .query_opt(
+            "SELECT 1 FROM orun_timber_plot WHERE campaign=$1 AND x=$2 AND y=$3 AND z=$4 FOR SHARE",
+            &[&id, &p.x, &p.y, &p.z],
+        )?
+        .is_some()
+    {
+        return Ok(true);
+    }
     Ok(tx
         .query_opt(
             "SELECT 1 FROM orun_mill_site s WHERE campaign=$1 AND x=$2 AND y=$3 AND z=$4
@@ -131,6 +143,8 @@ impl Site {
                 bin: grant.as_ref().map_or(-1, |r| r.get(0)),
                 outlet: self.outlet,
                 sheltered: v.sheltered,
+                survey: None,
+                grant: None,
             },
             town: self.town,
             logs: stock.get(0),
@@ -142,6 +156,7 @@ impl Site {
             open: self.open,
             collect: self.collect,
             contribute: self.contribute,
+            grove: None,
         })
     }
 }
@@ -187,6 +202,7 @@ impl Site {
         let mut water = None;
         let result = match req.action {
             Inspect => return Ok(Status::Quoted),
+            Register | Harvest | ToggleShare => return Ok(Status::Changed),
             Stock => {
                 if !q.open {
                     return Ok(Status::Closed);
@@ -294,8 +310,8 @@ impl Site {
         };
         if cost.log > 0 || cost.board > 0 {
             tx.execute(
-                "INSERT INTO orun_mill_lot(campaign,town,keeper,lot,boards)
-                VALUES($1,$2,$3::text::uuid,$4::text::uuid,$5)",
+                "INSERT INTO orun_mill_lot(campaign,town,keeper,lot,boards,origin)
+                VALUES($1,$2,$3::text::uuid,$4::text::uuid,$5,$4::text::uuid)",
                 &[&id, &self.town, &self.keeper, &op, &(cost.board > 0)],
             )?;
         }
@@ -381,7 +397,8 @@ pub(in crate::orun) fn apply(
             &format!("{id}/{actor}/{key}"),
         ])?;
         if let Some(row) = tx.query_opt(
-            "SELECT request=$4::text::jsonb,result::text FROM orun_mill_receipt
+            "SELECT jsonb_strip_nulls(request)=jsonb_strip_nulls($4::text::jsonb),result::text
+             FROM orun_mill_receipt
             WHERE campaign=$1 AND actor=$2::text::uuid AND command_id=$3::text::uuid",
             &[&id, &actor, &key, &encoded],
         )? {
@@ -407,6 +424,8 @@ pub(in crate::orun) fn apply(
     let op = Uuid::new_v4().to_string();
     if let Some(reason) = v.denial {
         reply.result = reason;
+    } else if v.tile == Tile::Coppice {
+        reply = grove::visit(&mut tx, id, v, &op, &mut cost)?;
     } else if let Some(site) = Site::read(&mut tx, id, v)? {
         let p = req.pos;
         if works::installed(&mut tx, id, p)? != Some(Tile::Bench)

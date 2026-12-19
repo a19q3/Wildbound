@@ -87,8 +87,8 @@ impl Client {
     pub fn inspect_mill(&mut self, edit: Option<Edit>, private: bool) {
         let target = edit
             .filter(|e| {
-                e.tile == Tile::Bench
-                    && self.installed_work(e.pos) == Some(Tile::Bench)
+                matches!(e.tile, Tile::Bench | Tile::Coppice)
+                    && self.installed_work(e.pos) == Some(e.tile)
                     && self.in_reach(e.target())
             })
             .map(|e| (e.pos, private));
@@ -125,7 +125,13 @@ impl Client {
     pub fn mill_card(&self, e: Edit) -> Option<(Quote, bool, Action, Option<Status>)> {
         let m = &self.orun_journal.as_ref()?.mill;
         let (p, private) = m.target?;
-        if e.pos != p || e.tile != Tile::Bench {
+        let quote = m.visible?;
+        let tile = if quote.grove.is_some() {
+            Tile::Coppice
+        } else {
+            Tile::Bench
+        };
+        if e.pos != p || e.tile != tile {
             return None;
         }
         let feedback = if m.pending.is_some() {
@@ -136,7 +142,7 @@ impl Client {
                 .map(|(s, _)| s)
         };
         Some((
-            m.visible?,
+            quote,
             private,
             m.selection.unwrap_or(Action::Stock),
             feedback,
@@ -152,6 +158,13 @@ impl Client {
             return true;
         }
         let action = match button {
+            Button::Order if quote.stamp.survey.is_some() && private => Action::Register,
+            _ if quote.stamp.survey.is_some() => return true,
+            Button::Order if quote.grove.is_some() => Action::Harvest,
+            Button::Change if quote.grove.is_some_and(|g| g.steward) && !private => {
+                Action::ToggleShare
+            },
+            _ if quote.grove.is_some() => return true,
             Button::Order => {
                 if quote.rack == Rack::Empty {
                     Action::Cut
@@ -216,9 +229,19 @@ mod tests {
                 bin: 5,
                 outlet: Some(Uuid::new_v4()),
                 sheltered: true,
+                survey: None,
+                grant: None,
             }),
         };
-        open(payer).save_mill(request, now).unwrap();
+        let mut journal = open(payer);
+        journal.save_mill(request, now).unwrap();
+        // A protocol 61 journal does not contain the new plot fields.
+        let path = journal.path.with_extension("mill.pending");
+        let mut old: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        let stamp = old[1]["accepted"].as_object_mut().unwrap();
+        stamp.remove("survey");
+        stamp.remove("grant");
+        fs::write(path, serde_json::to_vec(&old).unwrap()).unwrap();
         assert!(open(Uuid::new_v4()).mill.pending.is_none());
         let mut retry = open(payer);
         assert_eq!(retry.mill.pending.unwrap().0, request);

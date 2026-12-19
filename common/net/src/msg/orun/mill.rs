@@ -12,6 +12,9 @@ pub enum Action {
     Power,
     Collect,
     Contribute,
+    Register,
+    Harvest,
+    ToggleShare,
 }
 
 impl Action {
@@ -21,12 +24,33 @@ impl Action {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct Survey {
+    pub bench: Vec3<i32>,
+    pub bench_revision: i64,
+    pub tree_revision: i64,
+    pub workshop: Vec3<i32>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct Grove {
+    pub bench: Vec3<i32>,
+    pub steward: bool,
+    pub private_once: bool,
+    pub left_ms: i64,
+    pub logs: i16,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct Stamp {
     pub site: Uuid,
     pub revision: i64,
     pub bin: i64,
     pub outlet: Option<Uuid>,
     pub sheltered: bool,
+    #[serde(default)]
+    pub survey: Option<Survey>,
+    #[serde(default)]
+    pub grant: Option<Uuid>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -59,6 +83,7 @@ pub struct Quote {
     pub open: bool,
     pub collect: bool,
     pub contribute: bool,
+    pub grove: Option<Grove>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -82,6 +107,13 @@ pub enum Result {
     Contributed,
     Conflict,
     Busy,
+    Registered,
+    Harvested,
+    Regrowing,
+    NoShare,
+    ShareOpened,
+    ShareClosed,
+    SurveyChanged,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]

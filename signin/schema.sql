@@ -110,6 +110,15 @@ CREATE TABLE IF NOT EXISTS wb_workshop (
     level integer NOT NULL CHECK (level BETWEEN -1164 AND 3955)
 );
 ALTER TABLE wb_workshop ADD COLUMN IF NOT EXISTS timber boolean NOT NULL DEFAULT false;
+-- Old offers must not become valid again after a withdrawal and regrant.
+ALTER TABLE wb_workshop ADD COLUMN IF NOT EXISTS grant_id uuid NOT NULL DEFAULT gen_random_uuid();
+CREATE OR REPLACE FUNCTION wb_refresh_workshop_grant() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    NEW.grant_id := gen_random_uuid();
+    RETURN NEW;
+END $$;
+CREATE OR REPLACE TRIGGER wb_refresh_workshop_grant BEFORE UPDATE ON wb_workshop
+    FOR EACH ROW EXECUTE FUNCTION wb_refresh_workshop_grant();
 CREATE TABLE IF NOT EXISTS wb_origin (
     asset uuid PRIMARY KEY,
     kind text NOT NULL CHECK(kind IN ('day','mist','egg','young','builder','ledge','wing','temper')),

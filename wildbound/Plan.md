@@ -8,7 +8,9 @@ Develop and push on `main`. Spend at least 60% of development effort on gameplay
 
 **World migration (v0.38 §18.7).** The first independent production path is a [registered saw](Orun.md#settlement-saws). A listed world can run several saws per settlement. Each uses its own rack and either a settlement bin or the authenticated keeper's locker. A funded cut has an absolute delivery time. Local cuts and collections share a generation guard and do not advance the room revision. Imports from shared stock, contributions back to builders and metered water still use the common writer. Existing stations with outstanding orders finish through the original ledger.
 
-Continue with direct deposits from harvesting, parcel grants, other facilities and carrier reservations. Keep funded work and its destination through restarts and permission changes. Then separate district leases, travel parties and locations. A town number on a saw does not partition the world simulation, land, travel or the remaining campaign inventory.
+[Timber plots](Orun.md#survey-a-timber-plot) let a resident register a coppice and adjacent saw that they built on a surveyed public site. The two cells stay public. The registering resident can offer one harvest for private storage. Every log has its own lot and a link to the original harvest. The first personal deposit, subsequent saw cuts and collection take no room row lock. Changing or withdrawing the workshop survey invalidates old offers. Settlement IDs and their bins outlive a process restart.
+
+Continue with general land surveys, grants on additional facilities and carrier reservations. Keep funded work and its destination through restarts and permission changes. Then separate district leases, travel parties and locations. A town number on a saw does not partition the world simulation, land, travel or the remaining campaign inventory.
 
 | Area | Working path | Boundary |
 | --- | --- | --- |
