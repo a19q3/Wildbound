@@ -179,6 +179,11 @@ impl Log<'_> {
             rect(at - 7., y + 11., 14., 14., plum);
             rect(at - 4., y + 14., 8., 8., sun);
         }
+        if let Some(run) = &chart.relay {
+            let (x, y) = on_sheet(run.position(self.now));
+            rect(x - 9., y - 9., 18., 18., INK);
+            rect(x - 6., y - 6., 12., 12., Color::Rgba(0.25, 0.83, 0.96, 1.));
+        }
         // Hide the live marker outside this small survey, including while
         // waiting for destination prediction to move a returning character.
         if away && let Some(p) = self.location {
@@ -263,13 +268,26 @@ impl Log<'_> {
         if jaw.is_some() {
             line(663., 135., 171., 16, INK, &lang.get_msg("orun-salt-log"));
         }
-        line(510., 429., 608., 19, INK, &lang.get_msg(next));
+        if let Some((label, eta)) = client::orun::VoyageCard::relay_status(chart, self.now) {
+            let args = i18n::fluent_args! {
+                "relay" => eta,
+                "flow" => (chart.latch_until.unwrap_or(self.now) - self.now + 999).max(0) / 1000,
+            };
+            let status = lang.get_msg_ctx(label, &args);
+            let colour = if chart.sample.is_none() && chart.pour_due().is_none() { RUST } else { JADE };
+            line(510., 429., 608., 18, colour, &status);
+        } else {
+            line(510., 429., 608., 19, INK, &lang.get_msg(next));
+        }
         let tide = self.tide_note(lang);
         if let Some(label) = &tide {
             line(510., 461., 610., 17, if self.pressure { JADE } else { RUST }, label);
+        } else if chart.relay.is_some() {
+            line(510., 461., 610., 17, INK, &lang.get_msg("orun-relay-key"));
         }
         if let Some(key) = self.tool_key() {
-            line(510., if tide.is_some() { 482. } else { 473. }, 610., 16, JADE, &lang.get_msg(key));
+            let note = tide.is_some() || chart.relay.is_some();
+            line(510., if note { 482. } else { 473. }, 610., 16, JADE, &lang.get_msg(key));
         }
         line(510., 521., 610., 18, RUST, &lang.get_msg("orun-log-screen"));
         if let Some(s) = &self.source {

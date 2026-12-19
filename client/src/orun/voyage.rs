@@ -23,6 +23,7 @@ pub struct VoyageCard {
     pub next: i64,
     pub flow: i64,
     pub trail: i64,
+    pub relay: i64,
     pub packed: usize,
     pub total: usize,
     pub soil: i64,
@@ -50,6 +51,38 @@ fn stamp(chart: &Chart) -> Option<String> {
 }
 
 impl VoyageCard {
+    // The server validates the whole new route. Show the two supported
+    // feet of the current step as occupied in the build preview as well.
+    fn under_carrier(chart: &Chart, now: i64, cell: Vec3<i32>) -> bool {
+        let Some(run) = &chart.relay else { return false };
+        let (a, b, _) = run.stride(now);
+        [a, b].into_iter().any(|i| run.feet.get(i).is_some_and(|p| {
+            voyage::CENTRE + p.xy().as_::<i32>() == cell.xy()
+        }))
+    }
+
+    /// Shared by the brass rail and the expedition map, including when
+    /// the keeper is following the animal away from any station.
+    pub fn relay_status(chart: &Chart, now: i64) -> Option<(&'static str, i64)> {
+        let run = chart.relay.as_ref()?;
+        if run.delivered.is_some() {
+            return Some(("orun-relay-delivered", 0));
+        }
+        if chart.sample.is_some() || now >= chart.passage.as_ref()?.closes() {
+            return None;
+        }
+        let label = if !chart.flowing(now) {
+            "orun-relay-wait"
+        } else if chart.pour_due().is_none() {
+            "orun-relay-short"
+        } else if run.south() {
+            "orun-relay-south"
+        } else {
+            "orun-relay-cross"
+        };
+        Some((label, seconds(run.due() - now)))
+    }
+
     fn public_rail(&mut self, board: common_net::msg::orun::SailingBoard, captain: bool, signed: bool, sneak: bool) {
         use common_net::msg::orun::Berth;
         if !signed && self.station == Some(Station::Board) {
@@ -117,6 +150,7 @@ impl VoyageCard {
             next: contact.next,
             flow: seconds(chart.latch_until.unwrap_or(now) - now),
             trail: 0,
+            relay: 0,
             packed: trip.map_or(0, |t| t.crew.iter().filter(|s| s.kit.is_some()).count()),
             total: trip.map_or(0, |t| t.crew.len()),
             soil,
@@ -176,7 +210,8 @@ impl VoyageCard {
                         tile: Tile::Cut,
                     }
                 };
-                let ready = near
+                let busy = TreadPlan::cells().into_iter().any(|p| Self::under_carrier(chart, now, p));
+                let ready = near && !busy
                     && chart.can_work(now, install)
                     && !TreadPlan::cells()
                         .into_iter()
@@ -185,7 +220,9 @@ impl VoyageCard {
                 card.action = ready.then_some(Action::FitDeck(install));
                 card.route = "orun-sail-kit";
                 card.notes = "orun-sail-cost";
-                card.hint = if !ready {
+                card.hint = if busy {
+                    "orun-relay-clear"
+                } else if !ready {
                     "orun-sail-step"
                 } else if install {
                     "orun-sail-fit"
@@ -411,6 +448,21 @@ impl VoyageCard {
                 Some(Station::Ferry) => ("orun-sail-return", Some(Action::Return)),
                 _ => ("orun-sail-walk", None),
             };
+            if station == Some(Station::Latch) && chart.can_send(owner, now) {
+                card.notes = "orun-relay-offer";
+                if sneak {
+                    card.action = Some(Action::SendCarrier);
+                    card.hint = "orun-relay-send";
+                }
+            }
+            if let Some((label, eta)) = Self::relay_status(chart, now) {
+                card.relay = eta;
+                if rescued {
+                    card.notes = label;
+                } else {
+                    card.route = label;
+                }
+            }
         } else if station == Some(Station::Locker) {
             if !host
                 && trip
@@ -802,6 +854,13 @@ mod tests {
             tool(&chart, Station::Pier, 0, 0, true).action,
             Some(Action::FitDeck(false))
         );
+        chart.relay = Some(voyage::relay::Relay {
+            started: 0, opened: 0, delivered: None,
+            feet: (13..=17).map(|x| Vec3::new(x, 18, 2)).collect(),
+        });
+        let blocked = tool(&chart, Station::Pier, 0, 0, true);
+        assert_eq!((blocked.action, blocked.hint), (None, "orun-relay-clear"));
+        assert_eq!(tool(&chart, Station::Pier, 5000, 0, true).action, Some(Action::FitDeck(false)));
         assert_eq!(
             tool(&chart, Station::Pier, voyage::CONTACT, 0, true).action,
             None
@@ -845,6 +904,44 @@ mod tests {
         assert_eq!(card(&c, Station::East, 9000).action, None);
         assert_eq!(card(&c, Station::Nursery, 9000).action, Some(Action::Sample));
         assert_eq!(card(&c, Station::East, voyage::CONTACT).action, None);
+    }
+
+    #[test]
+    fn the_sling_keeper_can_dispatch_without_taking_away_the_normal_sluice() {
+        let who = Uuid::new_v4();
+        let mut c = Chart {
+            port: Port::Pelagos,
+            passage: Some(Passage {
+                id: Uuid::new_v4(), encounter: 1, opens: 0, packages: [[0; 32], voyage::package()],
+                crew: vec![Seat {
+                    keeper: who, kit: Some(Kit::Sling(Uuid::new_v4())), cargo: Some(Uuid::new_v4()),
+                }],
+                deck: None, span: None, flooded: false,
+            }),
+            ..Chart::default()
+        };
+        let gate = |c: &Chart, actor, now, sneak| VoyageCard::preview(
+            c, now, actor, false, false, Station::Latch.pos(), stores(0, 0), false, None, sneak, None,
+        ).unwrap();
+        assert_eq!(gate(&c, who, 0, false).action, Some(Action::Latch));
+        assert_eq!(gate(&c, who, 0, false).notes, "orun-relay-offer");
+        assert_eq!(gate(&c, who, 0, true).action, Some(Action::SendCarrier));
+        assert_eq!(gate(&c, Uuid::new_v4(), 0, true).action, Some(Action::Latch));
+        c.latch_until = Some(voyage::FLOW);
+        assert_eq!(gate(&c, who, 1000, true).action, Some(Action::SendCarrier));
+        c.relay = Some(voyage::relay::Relay {
+            started: 0, opened: 0, delivered: None,
+            feet: (2..=22).map(|x| Vec3::new(x, 17, 2)).collect(),
+        });
+        let moving = gate(&c, who, 3000, true);
+        assert_eq!(moving.route, "orun-relay-cross");
+        assert_eq!((moving.action, moving.relay, moving.flow), (None, 25, 42));
+        c.latch_until = Some(27_500);
+        assert_eq!(gate(&c, who, 3000, false).route, "orun-relay-short");
+        let dry = gate(&c, who, 27_500, false);
+        assert_eq!(dry.route, "orun-relay-wait");
+        assert_eq!(dry.action, Some(Action::Latch));
+        assert_eq!(gate(&c, who, voyage::CONTACT, true).action, None);
     }
 
     #[test]

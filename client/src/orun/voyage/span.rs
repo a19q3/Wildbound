@@ -117,7 +117,8 @@ impl Dock {
             return;
         }
         let install = chart.site == Site::Empty;
-        let ready = chart.can_work(now, install)
+        let busy = layout.parts.iter().any(|e| VoyageCard::under_carrier(chart, now, e.pos));
+        let ready = !busy && chart.can_work(now, install)
             && (pos + Vec3::unit_z())
                 .distance(Crossing::centre().as_::<f32>() + Vec3::broadcast(0.5))
                 <= orun::REACH
@@ -133,7 +134,9 @@ impl Dock {
             "orun-cross-remove"
         };
         card.notes = "orun-cross-terms";
-        card.hint = if !ready {
+        card.hint = if busy {
+            "orun-relay-clear"
+        } else if !ready {
             "orun-sail-step"
         } else if install {
             "orun-cross-fit"

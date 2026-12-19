@@ -1875,3 +1875,13 @@ orun-quay-rising = 涨潮 · 铜边踏板正向阁楼升起。
 orun-quay-crest = 满潮 · 沿铜边踏板登上阁楼。
 orun-quay-spill = 水压不足 · 改走南侧纤道，检查水箱和泉切口。
 orun-quay-falling = 退潮 · 踏板正在落下，南侧纤道仍可通行。
+
+orun-relay-clear = 等露囊兽走下桥板再施工。
+orun-relay-key = 蓝点是露囊兽，白点是你的位置。
+orun-relay-offer = { $sneak } + { $key } · 让露囊兽去浇灌育幼床。
+orun-relay-send = { $key } · 派露囊兽去育幼床
+orun-relay-wait = 水渠已干 · 请重新开闸。
+orun-relay-short = 还需 { $relay } 秒 · 水流剩 { $flow } 秒 · 先取样本或稍后补开闸。
+orun-relay-south = 绕行南岸 · 还需 { $relay } 秒 · 水流剩 { $flow } 秒
+orun-relay-cross = 走近路 · 还需 { $relay } 秒 · 水流剩 { $flow } 秒
+orun-relay-delivered = 露囊兽已收好芦苇样本。

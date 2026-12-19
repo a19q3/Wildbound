@@ -20,6 +20,7 @@ pub const CENTRE: Vec2<i32> = Vec2::new(496, 496);
 pub const RADIUS: i32 = 64;
 
 pub mod refuge;
+pub mod relay;
 pub mod tide;
 pub mod span;
 pub use span::Crossing;
@@ -179,6 +180,8 @@ pub fn package() -> [u8; 32] {
             .chain_update(include_bytes!("voyage.rs"))
             .chain_update(include_bytes!("voyage/span.rs"))
             .chain_update(include_bytes!("voyage/refuge.rs"))
+            .chain_update(include_bytes!("voyage/relay.rs"))
+            .chain_update(include_bytes!("../../../../../world/src/pelagos/relay.rs"))
             .chain_update(include_bytes!("../../../../src/orun/work/plan/span.rs"))
             .finalize()
             .into()
@@ -323,6 +326,7 @@ pub struct Chart {
     pub latch_until: Option<i64>,
     /// Serial of the case holding the reed cutting.
     pub sample: Option<Uuid>,
+    pub relay: Option<relay::Relay>,
     pub filter: bool,
     pub first_landing: Option<i64>,
     pub plan: Option<TreadPlan>,
@@ -542,6 +546,7 @@ pub enum Action {
     Depart,
     Cancel,
     Latch,
+    SendCarrier,
     Sample,
     Return,
     LoadDeck(bool),
@@ -560,7 +565,7 @@ impl Action {
     pub fn station(self, port: Port) -> Station {
         match self {
             Self::Pack(Kit::Bank) => Station::Locker,
-            Self::Latch => Station::Latch,
+            Self::Latch | Self::SendCarrier => Station::Latch,
             Self::Sample => Station::Nursery,
             Self::Return if port == Port::Mordane => Station::Jetty,
             Self::Return => Station::Ferry,

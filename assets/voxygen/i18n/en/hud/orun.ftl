@@ -1905,3 +1905,13 @@ orun-quay-rising = Rising water · The brass steps lift towards the loft.
 orun-quay-crest = High water · Follow the brass steps up to the loft.
 orun-quay-spill = Low pressure · Go south. Check the tank and Spring Cut.
 orun-quay-falling = Falling water · The steps settle. The south path stays open.
+
+orun-relay-clear = Wait for Dewgullet to clear the boards.
+orun-relay-key = Blue marks Dewgullet. White marks your position.
+orun-relay-offer = { $sneak } + { $key } · Send your Dewgullet to water the bed.
+orun-relay-send = { $key } · Send Dewgullet with the sling case
+orun-relay-wait = Dry channel · Reopen the gate for Dewgullet.
+orun-relay-short = Need { $relay }s · Flow { $flow }s · Take a cutting or reopen.
+orun-relay-south = South detour · Done in { $relay }s · Flow { $flow }s
+orun-relay-cross = Short crossing · Done in { $relay }s · Flow { $flow }s
+orun-relay-delivered = Dewgullet secured the cutting in the sling case.

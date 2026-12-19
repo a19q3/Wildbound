@@ -303,6 +303,10 @@ const views=voyage?[
   ['Waterline','04-wash','05-drained','Flooded trail','After diversion','Dig one row north of the passage to expose the shallow trough. Adjust D to drain it with the old trail. Rising water stays below the passage.'],
   ['Backfill','02-passage','06-backfill','Passage clear','Stone restored','Leave the lower tunnel. Sneak, aim at a solid face beside the opening and interact to replace the stone. The server refuses while anyone remains below.']
 ]
+if(voyage && document.documentElement.dataset.relay==='yes'){
+  views.splice(views.findIndex(view=>view[2]==='05-rescue')+1,0,
+    ['Nursery relay','35-haul','36-pour','Carrying water','At the nursery','The sling keeper sent Dewgullet from the orange sluice. Both poses use the route and clock received by two residents. The cutting goes into the sling case after a full pour.'])
+}
 if(voyage && document.documentElement.dataset.crossing==='yes'){
   views.splice(views.findIndex(view=>view[2]==='07-crossing')+1,0,
     ['Cut to fit','32-plan','33-timber','Five-metre copy','Installed deck','The crew trimmed a nine-metre drawing to five at the brass rail. Five boards form the deck. Two boards and two soil carry the middle support down to sand.'],

@@ -86,13 +86,19 @@ REPORT
         --lib scene::lod::survey::gallery::photograph_tide_span -- --exact --ignored --nocapture
       crossing=yes
     fi
+    relay=no
+    if [[ -s "$ORUN_VOYAGE_DIR/relay.ron" ]]; then
+      cargo test --locked -p wildbound-voxygen --no-default-features --features simd,singleplayer,shaderc-from-source \
+        --lib scene::lod::survey::gallery::photograph_nursery_relay -- --exact --ignored --nocapture
+      relay=yes
+    fi
     inlet=no
     if [[ -s "$ORUN_VOYAGE_DIR/inlet.ron" ]]; then
       cargo test --locked -p wildbound-voxygen --no-default-features --features simd,singleplayer,shaderc-from-source \
         --lib scene::lod::survey::gallery::photograph_inlet -- --exact --ignored --nocapture
       inlet=yes
     fi
-    sed "s/data-field=\"gallery\"/data-field=\"voyage\" data-inlet=\"$inlet\" data-crossing=\"$crossing\"/" wildbound/gallery.html >"$ORUN_VOYAGE_DIR/index.html"
+    sed "s/data-field=\"gallery\"/data-field=\"voyage\" data-inlet=\"$inlet\" data-crossing=\"$crossing\" data-relay=\"$relay\"/" wildbound/gallery.html >"$ORUN_VOYAGE_DIR/index.html"
     ;;
  voyage)
     export ORUN_VOYAGE_DIR="$PWD/target/orun-evidence/orun/voyage"

@@ -367,15 +367,17 @@ impl Client {
             return None;
         }
         let mut d = track.current;
-        use common_net::msg::orun::voyage::{Port, delta};
+        use common_net::msg::orun::voyage::Port;
         if self.orun_chart.port != Port::Orun {
             if self.orun_chart.passage.as_ref()?.pet()? != d.individual { return None; }
-            d.pos = if self.orun_chart.port == Port::Mordane {
-                common_net::msg::orun::voyage::furnace::furnace(-1, 12)
-            } else { delta(if self.orun_chart.sample.is_some() { 22 } else { 2 }, 17) };
             d.family = None;
             d.service = None;
             d.route_blocked = false;
+            if self.orun_chart.port == Port::Mordane {
+                d.pos = common_net::msg::orun::voyage::furnace::furnace(-1, 12);
+            } else {
+                self.orun_chart.delta_carrier(&mut d, self.orun_pulse()?.ms);
+            }
             return Some(d);
         }
         let t = (track.received.elapsed().as_secs_f32() / track.blend_seconds).min(1.);
@@ -1187,9 +1189,9 @@ mod tests {
         let profile = orun_profile("pool".into());
         let mut old = Profile::new("pool".into());
         // Pin the current protocol and reject an old build even with the right package.
-        let original = "2bd35bb7216dc49e11815381e991ca1bc524ac3280c2c7ea7e66a2e917d58f77";
+        let original = "ae073e051810a2479aa22272e340aca598cd58c2dce94c3f2d9cc653a7ef8ae5";
         assert_eq!(profile.package.map(|b| format!("{b:02x}")).concat(), original);
-        old.protocol = 14;
+        old.protocol = 80;
         assert_eq!(old.package, profile.package);
         assert_ne!(old.protocol, profile.protocol);
         assert!(check_profile(Some(&old), "pool", None).is_err());

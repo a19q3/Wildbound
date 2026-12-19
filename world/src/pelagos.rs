@@ -10,6 +10,7 @@ use common::{
 };
 use common_net::msg::orun::voyage::{Branch, CENTRE, Crossing, Intake, Port, TreadPlan, Walk};
 
+pub mod relay;
 #[cfg(test)] mod tests;
 use vek::{Rgb, Vec2, Vec3};
 

@@ -248,3 +248,109 @@ fn every_exported_span_rests_on_the_bed_and_steps_down_to_the_other_bank() {
     }
     assert_eq!(seen, 105);
 }
+
+#[test]
+fn a_sling_follows_the_loaded_deck_and_can_change_course_between_strides() {
+    use common::{orun::work::plan::Span, uuid::Uuid};
+    use common_net::msg::orun::voyage::{
+        self, Chart, Kit, Passage, Seat, Site,
+        relay::{Relay, STEP_MS},
+    };
+    let id = Uuid::from_u128(1);
+    let mut chart = Chart {
+        port: Port::Pelagos,
+        latch_until: Some(voyage::FLOW),
+        passage: Some(Passage {
+            id,
+            encounter: 1,
+            opens: 0,
+            packages: [[0; 32], voyage::package()],
+            crew: vec![Seat {
+                keeper: id,
+                kit: Some(Kit::Sling(Uuid::from_u128(2))),
+                cargo: Some(Uuid::from_u128(3)),
+            }],
+            flooded: false,
+            deck: None,
+            span: None,
+        }),
+        ..Chart::default()
+    };
+    let trace = |chart: &Chart| {
+        let feet = relay::route(chart, 0).unwrap();
+        let mut chunks = std::collections::HashMap::new();
+        for foot in &feet {
+            let p = voyage::relay::foothold(*foot).as_::<i32>();
+            assert_eq!(p, (CENTRE + foot.xy().as_::<i32>()).with_z(SEA + i32::from(foot.z)));
+            let key = p.xy().wpos_to_cpos();
+            let chunk = chunks.entry(key).or_insert_with(|| {
+                let mut chunk = generate(key);
+                restore_crossing(key, &mut chunk, chart.walk(), chart.installed_span());
+                chunk
+            });
+            let local = p - key.cpos_to_wpos().with_z(0);
+            assert!(chunk.get(local - Vec3::unit_z()).unwrap().is_solid());
+            for z in 0..2 {
+                assert_eq!(
+                    chunk.get(local + Vec3::unit_z() * z).unwrap().kind(),
+                    K::Air
+                );
+            }
+        }
+        let run = Relay {
+            started: 0,
+            opened: 0,
+            feet,
+            delivered: None,
+        };
+        assert!(relay::valid(chart, &run, 0));
+        run
+    };
+    assert_eq!(trace(&chart).due(), 27_500);
+    chart.passage.as_mut().unwrap().flooded = true;
+    let detour = trace(&chart);
+    assert!(detour.south());
+    assert_eq!(detour.due(), 47_500);
+    chart.site = Site::Installed;
+    chart.passage.as_mut().unwrap().deck = Some(TreadPlan {
+        author: id,
+        revision: 1,
+        version: 1,
+    });
+    let short = trace(&chart);
+    assert_eq!(short.due(), 30_000);
+    let now = 4260;
+    let p = detour.position(now);
+    chart.relay = Some(detour);
+    let feet = relay::route(&chart, now).unwrap();
+    assert_eq!(feet, short.feet);
+    chart.relay.as_mut().unwrap().feet = feet;
+    assert_eq!(chart.relay.as_ref().unwrap().position(now), p);
+    let first = short.feet.iter().position(|f| f.x == 14).unwrap() as i64 * STEP_MS;
+    chart.site = Site::Salvaged;
+    assert!(relay::route(&chart, first - 1).is_none());
+    assert!(relay::route(&chart, first + 2 * STEP_MS).is_none());
+    assert!(!relay::valid(&chart, &short, first));
+    assert!(relay::valid(&chart, &short, first + 3 * STEP_MS));
+    let revised = relay::route(&chart, now).unwrap();
+    assert_eq!(revised, relay::route(&chart, now).unwrap());
+    assert!(revised.len() > short.feet.len());
+    chart.relay = None;
+    chart.site = Site::Installed;
+    let t = chart.passage.as_mut().unwrap();
+    t.deck = None;
+    t.span = Some(Crossing {
+        author: id,
+        source: Span {
+            length: Span::MAX,
+            rise: Span::MAX_RISE,
+            spacing: 2,
+            footings: true,
+        },
+        length: Span::MAX,
+    });
+    let stairs = trace(&chart);
+    assert!(stairs.feet.iter().any(|f| f.z > 2));
+    assert!(!stairs.south());
+    assert!(stairs.due() < voyage::FLOW);
+}

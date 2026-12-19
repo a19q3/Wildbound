@@ -441,9 +441,7 @@ fn the_survey_credits_the_operator_and_pump_rights_end_with_residency() -> Resul
     Ok(())
 }
 
-#[test]
-#[ignore = "needs disposable ORUN_TEST_DATABASE"]
-fn recover_a_sealed_fleet_manifest_and_keep_the_late_packet_and_sling() -> Result<()> {
+fn sailing_with_dew() -> Result<(Home, Ledger, Instant)> {
     let mut h = Home::new()?;
     let (mut db, _, dew) = stable::founder(&mut h)?;
     db.close(2)?;
@@ -465,6 +463,13 @@ fn recover_a_sealed_fleet_manifest_and_keep_the_late_packet_and_sling() -> Resul
     db.heartbeat_at(true, 2, at)?;
     let req = request(&db, h.resident, Depart);
     assert!(db.sail(h.resident, &crew, at, Some(req))?.is_some());
+    Ok((h, db, at))
+}
+
+#[test]
+#[ignore = "needs disposable ORUN_TEST_DATABASE"]
+fn recover_a_sealed_fleet_manifest_and_keep_the_late_packet_and_sling() -> Result<()> {
+    let (mut h, mut db, _) = sailing_with_dew()?;
     let sealed = db.fleet.view(&db.chart, h.guest).passage.clone().unwrap();
     db.close(3)?;
     drop(db);
@@ -640,4 +645,180 @@ fn two_captains_keep_their_seats_through_32_64_and_128_arrivals() -> Result<()> 
     }
     t.stop();
     Ok(())
+}
+
+#[test]
+#[ignore = "needs disposable ORUN_TEST_DATABASE"]
+fn nursery_relay_survives_a_dry_gate_and_restart_and_uses_the_handlers_case_once() -> Result<()> {
+    let (mut h, mut db, at) = sailing_with_dew()?;
+    let crew = [h.resident, h.guest];
+    let coast = |db: &Ledger| db.fleet.view(&db.chart, crew[1]).into_owned();
+    let case = coast(&db).handler().unwrap().cargo.unwrap();
+    let refused = request(&db, crew[0], SendCarrier);
+    assert!(db.sail(crew[0], &crew, at, Some(refused))?.is_none());
+    let open = request(&db, crew[0], Latch);
+    assert!(db.sail(crew[0], &crew, at, Some(open))?.is_some());
+    let end = coast(&db).latch_until;
+    let start = at + Duration::from_secs(30);
+    let req = request(&db, crew[1], SendCarrier);
+    assert!(db.sail(crew[1], &crew, start, Some(req.clone()))?.is_some());
+    assert!(db.sail(crew[1], &crew, start, Some(req))?.is_none());
+    let run = coast(&db).relay.unwrap();
+    assert_eq!(coast(&db).latch_until, end);
+    assert_eq!(coast(&db).pour_due(), None);
+    assert!(db.chart.relay.is_none());
+    db.heartbeat_at(true, 3, start + Duration::from_secs(10))?;
+    db.close(4)?;
+    drop(db);
+
+    let (mut db, _) = resume(&mut h)?;
+    assert_eq!(coast(&db).relay.as_ref(), Some(&run));
+    let dry = Instant::now() + Duration::from_secs(25);
+    db.heartbeat_at(true, 2, dry)?;
+    assert!(coast(&db).sample.is_none());
+    let reopen = request(&db, crew[0], Latch);
+    assert!(db.sail(crew[0], &crew, dry, Some(reopen))?.is_some());
+    let due = coast(&db).pour_due().unwrap();
+    assert!(due > run.due());
+    db.heartbeat_at(true, 3, dry + Duration::from_millis(2499))?;
+    assert!(coast(&db).sample.is_none());
+    let end = dry + Duration::from_millis(2500);
+    let (_, _, changed, _) = db.heartbeat_with_feet(true, 4, end, Default::default(), None)?;
+    assert!(changed);
+    assert_eq!(coast(&db).sample, Some(case));
+    assert_eq!(coast(&db).relay.unwrap().delivered, Some(due));
+    assert_eq!(db.fleet.view(&db.chart, crew[0]).sample, Some(case));
+    assert_eq!(db.chart.sample, None);
+    db.close(5)?;
+    drop(db);
+
+    let (mut db, _) = resume(&mut h)?;
+    let now = Instant::now();
+    assert_eq!(coast(&db).sample, Some(case));
+    for action in [Sample, SendCarrier] {
+        let req = request(&db, crew[1], action);
+        assert!(db.sail(crew[1], &crew, now, Some(req))?.is_none());
+    }
+    let ret = request(&db, crew[0], Return);
+    assert!(db.sail(crew[0], &crew, now, Some(ret))?.is_some());
+    assert_eq!(db.chart.screen.unwrap().case, case);
+    assert!(db.chart.relay.is_none() && !db.fleet.carrier_away());
+    let count: i64 =
+        h.db.query_one(
+            "SELECT count(*) FROM orun_edits WHERE campaign=$1 AND resource='orun.voyage.pour'",
+            &[&h.profile.campaign],
+        )?
+        .get(0);
+    assert_eq!(count, 1);
+    db.close(2)
+}
+
+#[test]
+#[ignore = "needs disposable ORUN_TEST_DATABASE"]
+fn nursery_relay_does_not_replace_a_cutting_taken_by_hand() -> Result<()> {
+    let (mut h, mut db, at) = sailing_with_dew()?;
+    let crew = [h.resident, h.guest];
+    let req = request(&db, h.guest, SendCarrier);
+    assert!(db.sail(h.guest, &crew, at, Some(req))?.is_some());
+    let req = request(&db, h.resident, Sample);
+    assert!(
+        db.sail(h.resident, &crew, at + Duration::from_secs(5), Some(req))?
+            .is_some()
+    );
+    db.heartbeat_at(true, 3, at + Duration::from_secs(70))?;
+    let chart = db.fleet.view(&db.chart, h.guest);
+    assert!(chart.relay.as_ref().unwrap().delivered.is_none());
+    assert_ne!(chart.sample, chart.handler().unwrap().cargo);
+    let case = chart.sample.unwrap();
+    db.close(4)?;
+    drop(db);
+    let (mut db, _) = resume(&mut h)?;
+    let ret = request(&db, crew[0], Return);
+    assert!(
+        db.sail(crew[0], &crew, Instant::now(), Some(ret))?
+            .is_some()
+    );
+    assert_eq!(db.chart.screen.unwrap().case, case);
+    db.close(2)
+}
+
+#[test]
+#[ignore = "needs disposable ORUN_TEST_DATABASE"]
+fn nursery_relay_reaches_both_peers_and_the_loaded_channel() -> Result<()> {
+    use common_net::msg::orun::dew::Action as Pose;
+    let (mut h, mut db, _) = sailing_with_dew()?;
+    db.close(3)?;
+    drop(db);
+    h.db.execute("INSERT INTO wb_workshop VALUES($1,128,385,24,true)", &[&h
+        .profile
+        .campaign])?;
+    let mut wire = Wire::listen()?;
+    let mut t = open_workshop(&mut h, &mut wire)?;
+    load_ports(&mut t);
+    let crew = [h.resident, h.guest];
+    let case = t.b.chart.handler().unwrap().cargo;
+    assert!(case.is_some());
+    input(&t, &t.b, &crew, SendCarrier)?;
+    publish(&mut t, &mut [], 1);
+    let chart = &t.b.chart;
+    let run = chart.relay.as_ref().unwrap();
+    assert_eq!(t.a.chart.relay.as_ref(), Some(run));
+    let mut animal = t.b.dew.unwrap();
+    assert_eq!(
+        Some(animal.individual),
+        chart.passage.as_ref().unwrap().pet()
+    );
+    assert_eq!(animal.owner, Some(crew[1]));
+    if let Some(out) = std::env::var_os("ORUN_VOYAGE_DIR") {
+        let dir = std::path::Path::new(&out);
+        std::fs::create_dir_all(dir)?;
+        std::fs::write(dir.join("relay.ron"), ron::to_string(&(chart, animal))?)?;
+    }
+    chart.delta_carrier(&mut animal, run.started + 12_500);
+    assert_eq!((animal.action, animal.pouch), (Pose::Haul, 1));
+    let post = voyage::delta(12, 16);
+    assert_eq!(animal.pos.x, post.x);
+    assert!((1.4..1.5).contains(&(animal.pos.y - post.y)));
+    chart.delta_carrier(&mut animal, run.arrival() + 1);
+    assert_eq!((animal.action, animal.pouch), (Pose::Pour, 1));
+    assert_eq!(animal.pos, voyage::delta(22, 17));
+    let due = run.due();
+    let before = t.snapshot().revision;
+    forecast(&mut t, &crew)?;
+    assert_eq!(t.snapshot().revision, before + 1);
+    publish(&mut t, &mut [], 0);
+    for p in [&t.a, &t.b] {
+        assert_eq!(p.chart.sample, case);
+        assert_eq!(p.chart.relay.as_ref().unwrap().delivered, Some(due));
+        p.chart.delta_carrier(&mut animal, due + 1);
+        assert_eq!((animal.action, animal.pouch), (Pose::Home, 0));
+    }
+    let grid = t.state.terrain();
+    for (pos, block) in world::pelagos::channel(true, true) {
+        assert_eq!(grid.get(pos).ok(), Some(&block), "{pos:?}");
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "needs disposable ORUN_TEST_DATABASE"]
+fn nursery_relay_wins_the_exact_pour_boundary_even_before_the_next_heartbeat() -> Result<()> {
+    let (h, mut db, at) = sailing_with_dew()?;
+    let crew = [h.resident, h.guest];
+    let start = request(&db, h.guest, SendCarrier);
+    assert!(db.sail(h.guest, &crew, at, Some(start))?.is_some());
+    let chart = db.fleet.view(&db.chart, h.resident);
+    let case = chart.handler().unwrap().cargo;
+    let run = chart.relay.as_ref().unwrap();
+    let finish = at + Duration::from_millis((run.due() - run.started) as u64);
+    let take = request(&db, h.resident, Sample);
+    assert!(db.sail(h.resident, &crew, finish, Some(take))?.is_none());
+    let back = request(&db, h.resident, Return);
+    db.interrupt_settlement = true;
+    assert!(db.sail(h.resident, &crew, finish, Some(back)).is_err());
+    assert!(db.chart.screen.is_none() && db.fleet.carrier_away());
+    assert!(db.sail(h.resident, &crew, finish, Some(back))?.is_some());
+    assert_eq!(Some(db.chart.screen.unwrap().case), case);
+    assert!(db.fleet.boats.is_empty() && !db.fleet.carrier_away());
+    db.close(3)
 }

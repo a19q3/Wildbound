@@ -749,7 +749,9 @@ impl ParticleMgr {
                 let now = scene_data.state.get_time();
                 let dir = Vec3::new(-d.yaw.sin(), d.yaw.cos(), 0.);
                 let mut rng = rand::rng();
-                if d.action == Sulk && self.dew_spill != Some(d.sequence) {
+                use common_net::msg::orun::voyage::{Port, Station};
+                let port = scene_data.client.expedition_chart().port;
+                if port == Port::Orun && d.action == Sulk && self.dew_spill != Some(d.sequence) {
                     self.dew_spill = Some(d.sequence);
                     let origin = d.pos + dir * 0.57 + Vec3::unit_z() * 0.63;
                     self.add_particles(scene_data.particles_chance, 26, || {
@@ -758,10 +760,14 @@ impl ParticleMgr {
                         Particle::new_directed(Duration::from_millis(420), now,
                             ParticleMode::WaterFoam, origin, origin+drop, scene_data)
                     });
-                } else if d.action == Drink || (d.action == Pour && scene_data.client.orun.is_some_and(|s|
-                    s.jug.watered + s.jug.carried < common::orun::jug::ROWS)) {
+                } else if (port == Port::Pelagos && d.action == Pour)
+                    || (port == Port::Orun && (d.action == Drink || (d.action == Pour
+                        && scene_data.client.orun.is_some_and(|s|
+                            s.jug.watered + s.jug.carried < common::orun::jug::ROWS))))
+                {
                     let origin = d.pos + dir * 0.8 + Vec3::unit_z() * 0.4;
-                    let target = if d.action == Pour { common::orun::jug::bed() }
+                    let target = if port == Port::Pelagos { Station::Nursery.pos() }
+                        else if d.action == Pour { common::orun::jug::bed() }
                         else { common::orun::jug::pool() };
                     let rate = self.scheduler.heartbeats(Duration::from_millis(26));
                     self.add_particles(scene_data.particles_chance, usize::from(rate), || {

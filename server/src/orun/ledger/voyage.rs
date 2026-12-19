@@ -1,6 +1,7 @@
 //! A manifest belongs to a crew. Before sailing it is revocable.
 //! After sailing both shores read the same immutable passage and kit IDs.
 use crate::orun::fleet::{Fleet, Sailing};
+use voyage::relay::Relay;
 use super::{Ledger, Result, Snapshot, Uuid, dew::Carrier, home, record_edit, snapshot, works};
 use common_net::msg::orun::voyage::{
     self, Action, Branch, Chart, Kit, Passage, Port, Request, Screen, Seat, Site, Sounding,
@@ -28,6 +29,51 @@ fn persist(tx: &mut Transaction<'_>, id: &str, chart: &mut Chart, dew: &Carrier)
         ],
     )?;
     Ok(())
+}
+
+/// A returning group may leave between the last two heartbeats. The
+/// scheduled delivery wins at its active-time boundary even in that case.
+fn pour(chart: &mut Chart, now: i64) -> Option<Uuid> {
+    let at = chart.pour_due().filter(|&at| at <= now)?;
+    let seat = *chart.handler()?;
+    chart.sample = seat.cargo;
+    chart.relay.as_mut()?.delivered = Some(at);
+    Some(seat.keeper)
+}
+
+/// The room lock, case allocation and published chart advance together.
+/// No per-frame writes are needed for a walk in progress.
+pub(super) fn settle_relay(
+    tx: &mut Transaction<'_>, id: &str, home: &Chart, fleet: &Fleet, dew: &Carrier, now: i64,
+) -> Result<Option<(Chart, Fleet)>> {
+    let coast = fleet.coast(home, Port::Pelagos);
+    if !coast.pour_due().is_some_and(|at| at <= now) { return Ok(None); }
+    let mut chart = coast.into_owned();
+    let keeper = pour(&mut chart, now).ok_or("missing relay handler")?;
+    let trip = chart.passage.as_ref().ok_or("missing relay manifest")?;
+    if dew.passage != Some(trip.id) || !trip.pet().is_some_and(|pet| dew.can_board(pet, keeper)) {
+        return Err("nursery passenger changed".into());
+    }
+    let row = tx.query_one("SELECT chart,epoch,revision FROM orun_rooms WHERE campaign=$1", &[&id])?;
+    if serde_json::from_str::<Chart>(row.get(0))? != *home {
+        return Err("nursery chart changed outside its writer".into());
+    }
+    let mut next = fleet.clone();
+    if fleet.listed {
+        let row = tx.query_one("SELECT sailing FROM orun_sailings WHERE campaign=$1
+            AND destination='pelagos' FOR UPDATE", &[&id])?;
+        if Some(&serde_json::from_str::<Sailing>(row.get(0))?) != fleet.boat(Port::Pelagos) {
+            return Err("nursery sailing changed outside its writer".into());
+        }
+        let seq = home.sequence.checked_add(1).ok_or("chart sequence exhausted")?;
+        next.split(&mut chart, Port::Pelagos, seq);
+        write_boat(tx, id, next.boat(Port::Pelagos).ok_or("missing nursery sailing")?)?;
+        chart.sequence = home.sequence;
+    }
+    record_edit(tx, id, &keeper.to_string(), row.get(1), row.get(2),
+        "orun.voyage.pour", &format!("chart:{}", home.sequence))?;
+    persist(tx, id, &mut chart, dew)?;
+    Ok(Some((chart, next)))
 }
 
 fn release(tx: &mut Transaction<'_>, id: &str, chart: &mut Chart, dew: &mut Carrier) -> Result<()> {
@@ -267,7 +313,8 @@ pub(super) fn restore(
         .map(serde_json::from_str)
         .transpose()?
         .unwrap_or_default();
-    if chart.port != Port::Orun && chart.passage.is_none()
+    if (chart.relay.is_some() && (listed || chart.port != Port::Pelagos))
+        || chart.port != Port::Orun && chart.passage.is_none()
         || chart.port == Port::Mordane && (chart.sample.is_some() || chart.latch_until.is_some())
         || (chart.port == Port::Orun && (chart.sample.is_some() || chart.latch_until.is_some()))
         || chart.sequence < 0
@@ -383,6 +430,12 @@ pub(super) fn restore(
 
 fn verify_trip(tx: &mut Transaction<'_>, id: &str, package: [u8; 32], dew: &mut Carrier,
     state: &mut Snapshot, chart: &mut Chart, owner: &str, listed: bool) -> Result<()> {
+    if let Some(run) = &chart.relay {
+        let ms = tx.query_one("SELECT pulse_ms FROM orun_rooms WHERE campaign=$1", &[&id])?.get(0);
+        if !world::pelagos::relay::valid(chart, run, ms) {
+            return Err("invalid nursery relay".into());
+        }
+    }
     let Some(trip) = chart.passage.as_ref() else {
         if dew.passage.is_some() {
             return Err("missing passenger manifest".into());
@@ -897,6 +950,12 @@ impl Ledger {
                 } else {
                     Site::Salvaged
                 };
+                if chart.relay.is_some() {
+                    let Some(feet) = world::pelagos::relay::route(&chart, now) else {
+                        return Ok(None);
+                    };
+                    chart.relay.as_mut().unwrap().feet = feet;
+                }
                 if install { "fit" } else { "salvage" }
             },
             Action::FollowInk if chart.shore(now) == Some(Shore::West) => {
@@ -914,10 +973,10 @@ impl Ledger {
                 });
                 "read"
             },
-            Action::Latch | Action::EastLatch
-                if (action == Action::Latch || chart.shore(now) == Some(Shore::Learned))
+            Action::Latch | Action::EastLatch | Action::SendCarrier
+                if (action != Action::EastLatch || chart.shore(now) == Some(Shore::Learned))
                     && chart.port == Port::Pelagos
-                    && !chart.flowing(now)
+                    && (if action == Action::SendCarrier { chart.can_send(actor, now) } else { !chart.flowing(now) })
                     && chart.passage.as_ref().is_some_and(|t| now < t.closes()) =>
             {
                 let t = chart.passage.as_ref().unwrap();
@@ -925,8 +984,23 @@ impl Ledger {
                     || chart
                         .sounding
                         .is_some_and(|s| s.voyage == t.id && s.branch == Branch::Fish);
-                chart.latch_until = Some(now + if long { 2 * voyage::FLOW } else { voyage::FLOW });
-                if action == Action::EastLatch { "east" } else { "latch" }
+                if !chart.flowing(now) {
+                    if chart.pour_due().is_none() && let Some(r) = &mut chart.relay {
+                        r.opened = now;
+                    }
+                    chart.latch_until = Some(now + if long { 2 * voyage::FLOW } else { voyage::FLOW });
+                }
+                if action == Action::SendCarrier {
+                    if dew.passage != Some(t.id) || !t.pet().is_some_and(|pet| dew.can_board(pet, actor))
+                    {
+                        return Ok(None);
+                    }
+                    let Some(feet) = world::pelagos::relay::route(&chart, now) else {
+                        return Ok(None);
+                    };
+                    chart.relay = Some(Relay { started: now, opened: now, feet, delivered: None });
+                    "send"
+                } else if action == Action::EastLatch { "east" } else { "latch" }
             },
             Action::Scrape(choice) if chart.can_scrape(now, choice) => {
                 let t = chart.passage.as_ref().unwrap();
@@ -975,6 +1049,7 @@ impl Ledger {
                 if chart.port == Port::Pelagos
                     && chart.flowing(now)
                     && chart.sample.is_none()
+                    && chart.pour_due().is_none_or(|at| at > now)
                     && chart.passage.as_ref().is_some_and(|t| now < t.closes()) =>
             {
                 let Some(case) = chart
@@ -991,6 +1066,7 @@ impl Ledger {
             Action::Return
                 if chart.port != Port::Orun && (actor == captain || !people.contains(&captain)) =>
             {
+                pour(&mut chart, now);
                 let t = chart.passage.as_ref().ok_or("missing return ticket")?;
                 if (t.closes()..t.closes() + voyage::PACKET).contains(&now)
                     || !world::pelagos::ready(Port::Orun)
@@ -1116,6 +1192,7 @@ impl Ledger {
                 chart.screen = first_screen(&mut tx, id)?;
                 chart.site = Site::Empty;
                 chart.passage = None;
+                chart.relay = None;
             }
         }
         let mut fleet = self.fleet.clone();

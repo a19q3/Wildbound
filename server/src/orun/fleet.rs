@@ -17,6 +17,7 @@ pub(super) struct Sailing {
     pub away: bool,
     latch_until: Option<i64>,
     sample: Option<Uuid>,
+    relay: Option<common_net::msg::orun::voyage::relay::Relay>,
     site: Site,
 }
 
@@ -37,6 +38,7 @@ impl Sailing {
             },
             passage: Some(self.trip.clone()),
             sample: self.sample,
+            relay: self.relay.clone(),
             latch_until: self.latch_until,
             site: self.site,
             ..home.clone()
@@ -136,6 +138,7 @@ impl Fleet {
                 away: chart.port != Port::Orun,
                 latch_until: chart.latch_until.take(),
                 sample: chart.sample.take(),
+                relay: chart.relay.take(),
                 site: std::mem::take(&mut chart.site),
             });
         }

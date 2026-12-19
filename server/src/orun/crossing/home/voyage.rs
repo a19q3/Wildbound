@@ -1194,3 +1194,55 @@ fn ink_left_midway_never_teaches_the_eastern_pull() -> Result<()> {
 
 mod salt;
 mod mordane;
+
+#[test]
+#[ignore = "needs disposable ORUN_TEST_DATABASE"]
+fn nursery_relay_uses_a_new_crossing_and_protects_the_board_under_load() -> Result<()> {
+    let mut h = Home::new()?;
+    let (mut db, mut s, animal) = stable::founder(&mut h)?;
+    let at = second_contact(&mut db, &mut s, h.admin)?;
+    let crew = [h.admin, h.guest];
+    for (actor, action) in [
+        (h.admin, Open),
+        (h.admin, Pack(Kit::Pot)),
+        (h.guest, Pack(Kit::Sling(animal.individual))),
+        (h.admin, LoadDeck(true)),
+        (h.admin, Depart),
+        (h.guest, SendCarrier),
+    ] {
+        assert!(op(&mut db, &mut s, &crew, actor, at, action)?, "{action:?}");
+    }
+    let detour = db.chart.relay.as_ref().unwrap().clone();
+    assert!(detour.south());
+    assert!(db.chart.pour_due().is_none());
+    let fit = at + Duration::from_millis(4260);
+    db.interrupt_settlement = true;
+    assert!(op(&mut db, &mut s, &crew, h.admin, fit, FitDeck(true)).is_err());
+    assert_eq!(db.chart.relay.as_ref(), Some(&detour));
+    assert!(op(&mut db, &mut s, &crew, h.admin, fit, FitDeck(true))?);
+    let run = db.chart.relay.as_ref().unwrap().clone();
+    assert_eq!(
+        run.position(run.started + 4260),
+        detour.position(run.started + 4260)
+    );
+    assert_eq!(db.chart.pour_due(), Some(run.started + 30_000));
+    let mid = at + Duration::from_secs(18);
+    assert!(!op(&mut db, &mut s, &crew, h.admin, mid, FitDeck(false))?);
+    assert_eq!(db.chart.walk(), Walk::Bridged);
+    assert_eq!(db.chart.relay.as_ref(), Some(&run));
+    let clear = at + Duration::from_secs(24);
+    assert!(op(&mut db, &mut s, &crew, h.admin, clear, FitDeck(false))?);
+    assert_eq!(db.chart.walk(), Walk::Flooded);
+    db.close(4)?;
+    drop(db);
+    let (mut db, _) = resume(&mut h)?;
+    assert_eq!(db.chart.relay.as_ref(), Some(&run));
+    let end = Instant::now() + Duration::from_secs(7);
+    db.heartbeat_at(true, 2, end)?;
+    assert_eq!(db.chart.relay.as_ref().unwrap().delivered, Some(run.due()));
+    assert_eq!(db.chart.sample, db.chart.handler().unwrap().cargo);
+    let mut s = db.resumed_garden()?.0;
+    assert!(op(&mut db, &mut s, &crew, h.admin, end, Return)?);
+    assert_eq!((s.fill, s.logs), (2, 1));
+    db.close(3)
+}

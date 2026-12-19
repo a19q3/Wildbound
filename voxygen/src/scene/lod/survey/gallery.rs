@@ -1491,6 +1491,44 @@ fn photograph_voyage() {
 }
 
 #[test]
+#[ignore = "requires X11, Vulkan and the two-resident nursery relay"]
+fn photograph_nursery_relay() {
+    use common_net::msg::orun::voyage::{Chart, Port};
+    let output = std::env::var_os("ORUN_VOYAGE_DIR").unwrap();
+    let dir = Path::new(&output);
+    let (chart, passenger): (Chart, Dew) =
+        ron::from_str(&fs::read_to_string(dir.join("relay.ron")).unwrap()).unwrap();
+    let run = chart.relay.as_ref().unwrap();
+    assert_eq!(chart.port, Port::Pelagos);
+    assert_eq!(chart.passage.as_ref().unwrap().pet(), Some(passenger.individual));
+    assert_eq!(chart.pour_due(), Some(run.due()));
+    let frames = [(run.started + run.arrival()) / 2, run.arrival() + 800].map(|now| {
+        let mut animal = passenger;
+        chart.delta_carrier(&mut animal, now);
+        StudyFrame {
+            focus: animal.pos.floor(),
+            animal,
+            edits: vec![],
+            ground: Overlay::default(),
+            hour: 9.75 * 3600.,
+        }
+    });
+    assert_eq!(frames[0].animal.action, Action::Haul);
+    assert_eq!(frames[1].animal.action, Action::Pour);
+    // Keep the lens inside the rail at midspan. The blue post at (12,16)
+    // hides the passenger from the southern approach.
+    let look = Vec3::new(0.5, 0.5, 0.66);
+    let views = [
+        ("35-haul", 0, true, Vec3::new(3.12, -0.24, 1.72), look, None),
+        ("36-pour", 0, true, Vec3::new(2.35, -2.25, 1.54), look, None),
+    ];
+    let focus = frames[0].focus;
+    study(dir, focus.xy().as_::<i32>().wpos_to_cpos(), focus, &views, Subjects {
+        animals: &frames, crossings: &[chart.clone(), chart], ..Default::default()
+    });
+}
+
+#[test]
 #[ignore = "requires an X11 Vulkan display and the four-keeper workshop voyage"]
 fn photograph_tide_span() {
     use common_net::msg::orun::voyage::{Chart, Crossing, Port, Site};
@@ -1937,7 +1975,7 @@ fn study(
             marks.set_context(id, [0.; 4], [1.; 4], [0., 0., 0., 1.]);
             marks.maintain(r);
         }
-        if i == 0 && let Some(chart) = crossings.first() {
+        if name == "32-plan" && let Some(chart) = crossings.get(i) {
             let layout = chart.passage.as_ref().unwrap().span.unwrap().layout().unwrap();
             let lines = client::orun::VoyageCard::crossing_marks(&layout.parts, true, true);
             let id = marks.add_shape(crate::scene::DebugShape::Drawing(lines));

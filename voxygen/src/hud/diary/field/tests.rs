@@ -71,6 +71,18 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
                     },
                 });
                 chart.latch_until = Some(5000);
+                if mode == 2 {
+                    chart.latch_until = Some(voyage::FLOW);
+                    chart.passage.as_mut().unwrap().crew.push(voyage::Seat {
+                        keeper: common::uuid::Uuid::from_u128(1),
+                        kit: Some(voyage::Kit::Sling(common::uuid::Uuid::from_u128(2))),
+                        cargo: Some(case),
+                    });
+                    chart.relay = Some(voyage::relay::Relay {
+                        started: 0, opened: 0, delivered: None,
+                        feet: (2..=22).map(|x| Vec3::new(x, 17, 2)).collect(),
+                    });
+                }
                 if matches!(mode, 3 | 4) {
                     chart.latch_until = None;
                     chart.ink = Some(voyage::Ink {
@@ -379,7 +391,7 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
                         }
                         kiln
                     },
-                    now: match mode { 3 => 8000, 4 => 13000, 15 | 16 => 2310, _ => 123 },
+                    now: match mode { 2 => 13000, 3 => 8000, 4 => 13000, 15 | 16 => 2310, _ => 123 },
                     location: Some(if mode >= 42 { voyage::refuge::landing() + Vec3::new(5820., -4960., 0.) } else if mode >= 15 { voyage::furnace::furnace(-9, 16) } else { voyage::delta(9, 8) }),
                     source: (mode >= 2).then(|| "P1 · 102s · #9acc08a2".to_owned()),
                 }),

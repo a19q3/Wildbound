@@ -667,7 +667,16 @@ impl Ledger {
         }
         wash::record(&mut tx, &self.id, self.sill, sill)?;
         let river_saw = mill::river::wheel(&mut tx, &self.id)?;
+        let arrival = if phase == Phase::Active {
+            voyage::settle_relay(&mut tx, &self.id, &self.chart, &self.fleet,
+                pending.as_ref().unwrap_or(&self.dew), ms)?
+        } else { None };
         tx.commit()?;
+        if let Some((chart, fleet)) = arrival {
+            self.chart = chart;
+            self.fleet = fleet;
+            delivered = true;
+        }
         self.director = director;
         self.pump.river_saw = river_saw;
         self.pump.watch = director.watch;

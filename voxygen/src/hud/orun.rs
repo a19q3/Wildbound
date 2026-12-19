@@ -1281,6 +1281,7 @@ pub(super) fn voyage_card(
         "length" => i32::from(card.span.length), "rise" => i32::from(card.span.rise), "legs" => card.span.legs,
         "boards" => card.span.boards, "earth" => card.span.soil, "available" => card.span.available,
         "seconds" => card.seconds, "next" => card.next, "flow" => card.flow, "trail" => card.trail,
+        "relay" => card.relay,
         "packed" => card.packed as i32, "total" => card.total as i32, "soil" => card.soil,
         "east" => card.east, "north" => card.north, "beat" => card.beat
     };
