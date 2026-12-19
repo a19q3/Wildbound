@@ -708,7 +708,8 @@ impl Ledger {
         let before = state.jug;
         let event = if let Some((actor, request)) = talk {
             use common_net::msg::orun::{nursery::Care, temper::Task, voyage::Port};
-            if self.chart.port != Port::Orun && !matches!(request.care, Some(Care::Temper(Task::Bond { .. }))) {
+            let chart = self.fleet.view(&self.chart, actor);
+            if chart.port != Port::Orun && !matches!(request.care, Some(Care::Temper(Task::Bond { .. }))) {
                 return Ok(None);
             }
             if request.install.is_some() {
@@ -721,11 +722,11 @@ impl Ledger {
             } else if let Some(common_net::msg::orun::nursery::Care::Wing(task)) = request.care {
                 next.visit(&self.id, actor, request, &mut state, task)
             } else if let Some(Care::Temper(task)) = request.care {
-                next.temper(&self.id, actor, request, &state, task, &self.chart,
+                next.temper(&self.id, actor, request, &state, task, &chart,
                     self.pump_time(std::time::Instant::now()), self.pump.joint)
             } else if let Some(care) = request.care {
                 if care == common_net::msg::orun::nursery::Care::Skim
-                    && (self.chart.lesson.is_none() || self.chart.port != common_net::msg::orun::voyage::Port::Orun)
+                    && (chart.lesson.is_none() || chart.port != common_net::msg::orun::voyage::Port::Orun)
                 { return Ok(None); }
                 next.care(actor, request, &mut state, care)
             } else {

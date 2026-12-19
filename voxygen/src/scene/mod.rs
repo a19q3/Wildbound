@@ -1056,7 +1056,7 @@ impl Scene {
                 shadows.push(Shadow::new(p, 1.1));
             }
         }
-        if let Some(dew) = scene_data.client.dewgullet()
+        if let Some(dew) = scene_data.client.local_carrier()
             && dew.pos.distance(viewpoint_pos) < SHADOW_MAX_DIST
         {
             shadows.push(Shadow::new(dew.pos, 1.42));
@@ -1215,7 +1215,7 @@ impl Scene {
 
         // Maintain the figures.
         self.dew_visible = false;
-        if let Some(animal) = scene_data.client.dewgullet()
+        if let Some(animal) = scene_data.client.local_carrier()
             && animal.pos.distance(self.camera.get_focus_pos()) <= 125.
             && scene_data
                 .state

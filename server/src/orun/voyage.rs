@@ -91,12 +91,13 @@ impl Room {
         req: Request,
     ) -> bool {
         let Some(r) = &self.0 else { return false };
-        let station = req.action.station(r.chart.port);
+        let chart = r.fleet.view(&r.chart, actor);
+        let station = req.action.station(chart.port);
         if matches!(req.action, Action::Chip | Action::Finish(_)) {
             let anchor = station.pos().floor().as_::<i32>();
-            if r.chart.port != Port::Mordane || (pos.z - station.pos().z).abs() > 0.8
+            if chart.port != Port::Mordane || (pos.z - station.pos().z).abs() > 0.8
                 || !grid.get(anchor - Vec3::unit_z()).is_ok_and(|b| b.is_solid())
-                || world::mordane::face_cells(r.chart.face())
+                || world::mordane::face_cells(chart.face())
                     .filter(|(p, _)| (p.x - anchor.x).abs() <= 1)
                     .any(|(p,b)| !grid.contains_key_real(p.xy().wpos_to_cpos()) || grid.get(p).ok() != Some(&b))
             {
@@ -132,7 +133,7 @@ impl Room {
         if let Action::Scrape(choice) = req.action {
             use common_net::msg::orun::voyage::CENTRE;
             let cell = |y| (CENTRE + Vec2::new(7, y)).with_z(orun::SEA + 1);
-            if !r.chart.can_scrape(r.pump.ms, choice) || (pos.z - station.pos().z).abs() > 0.8
+            if !chart.can_scrape(r.pump.ms, choice) || (pos.z - station.pos().z).abs() > 0.8
                 || !grid.contains_key_real(cell(22).xy().wpos_to_cpos())
                 || !grid.get(cell(20)).is_ok_and(|b| b.is_solid())
                 || !grid.get(cell(22)).is_ok_and(|b| b.kind() == common::terrain::BlockKind::Water)
@@ -142,11 +143,11 @@ impl Room {
             }
         }
         if let Action::FitDeck(install) = req.action {
-            let crossing = r.chart.passage.as_ref().and_then(|t| t.span);
+            let crossing = chart.passage.as_ref().and_then(|t| t.span);
             let winch = if crossing.is_some() { Crossing::centre() } else { TreadPlan::pier() };
-            if !r.chart.can_work(r.pump.ms, install)
+            if !chart.can_work(r.pump.ms, install)
                 || eye.distance(winch.as_::<f32>() + Vec3::broadcast(0.5)) > orun::REACH
-                || !clear_span(&r.chart, grid, keepers, pos)
+                || !clear_span(&chart, grid, keepers, pos)
             {
                 return false;
             }
@@ -154,8 +155,8 @@ impl Room {
         if r.live()
             && self.admitted(actor)
             && r.state.epoch == req.epoch
-            && r.chart.sequence == req.sequence
-            && r.chart.at(pos) == Some(station)
+            && chart.sequence == req.sequence
+            && chart.at(pos) == Some(station)
             && grid.contains_key_real(target.xy().map(|a| a.floor() as i32).wpos_to_cpos())
             && grid
                 .get(target.map(|a| a.floor() as i32))
@@ -166,8 +167,9 @@ impl Room {
                     Ok(None)
                 ))
         {
+            let party = r.fleet.present(actor, req.action, crew);
             r.jobs
-                .try_send(Job::Voyage(actor, crew.to_vec(), req, Instant::now()))
+                .try_send(Job::Voyage(actor, party, req, Instant::now()))
                 .is_ok()
         } else {
             false
@@ -184,26 +186,29 @@ impl Session {
         }
     }
 
-    pub(super) fn project_chart(&mut self, chart: Chart, state: &State) {
+    pub(super) fn project_chart(&mut self, (home, fleet): super::fleet::Dispatch, state: &State) {
+        let chart = fleet.coast(&home, Port::Pelagos);
+        let old_delta = self.fleet.coast(&self.chart, Port::Pelagos);
         if self.chart.tools != chart.tools && state.terrain().contains_key_real(key()) {
             for (p, block) in caps(&chart) {
                 state.set_block(p, block);
             }
         }
-        if self.chart.face() != chart.face() {
+        let face = fleet.coast(&home, Port::Mordane).face();
+        if self.fleet.coast(&self.chart, Port::Mordane).face() != face {
             let grid = state.terrain();
-            for (p, b) in world::mordane::face_cells(chart.face()) {
+            for (p, b) in world::mordane::face_cells(face) {
                 if grid.contains_key_real(p.xy().wpos_to_cpos()) {
                     state.set_block(p, b);
                 }
             }
         }
-        if self.chart.walk() != chart.walk() || self.chart.installed_span() != chart.installed_span() {
+        if old_delta.walk() != chart.walk() || old_delta.installed_span() != chart.installed_span() {
             let grid = state.terrain();
             // Compare committed overlays. Two changes may be queued in a
             // single frame before the terrain grid has caught up.
             for ((p, b), (old, previous)) in world::pelagos::crossing_cells(chart.walk(), chart.installed_span())
-                .zip(world::pelagos::crossing_cells(self.chart.walk(), self.chart.installed_span()))
+                .zip(world::pelagos::crossing_cells(old_delta.walk(), old_delta.installed_span()))
             {
                 debug_assert_eq!(p, old);
                 if b != previous && grid.contains_key_real(p.xy().wpos_to_cpos()) {
@@ -211,10 +216,10 @@ impl Session {
                 }
             }
         }
-        if self.chart.intake() != chart.intake() {
+        if old_delta.intake() != chart.intake() {
             let grid = state.terrain();
             for ((p, b), (old, previous)) in world::pelagos::intake_cells(chart.intake())
-                .zip(world::pelagos::intake_cells(self.chart.intake()))
+                .zip(world::pelagos::intake_cells(old_delta.intake()))
             {
                 debug_assert_eq!(p, old);
                 if b != previous && grid.contains_key_real(p.xy().wpos_to_cpos()) {
@@ -222,10 +227,10 @@ impl Session {
                 }
             }
         }
-        if self.chart.latch_until != chart.latch_until || self.chart.sample != chart.sample {
+        if old_delta.latch_until != chart.latch_until || old_delta.sample != chart.sample {
             self.project_channel(&chart, self.pump.ms, state);
         }
-        if chart.port != Port::Orun && self.chart.port != chart.port {
+        if !fleet.listed && chart.port != Port::Orun && self.chart.port != chart.port {
             let ecs = state.ecs();
             for (e, p) in (&ecs.entities(), &ecs.read_storage::<Player>()).join() {
                 if !chart.allowed(p.uuid()) {
@@ -236,6 +241,7 @@ impl Session {
                 }
             }
         }
-        self.chart = chart;
+        self.chart = home;
+        self.fleet = fleet;
     }
 }

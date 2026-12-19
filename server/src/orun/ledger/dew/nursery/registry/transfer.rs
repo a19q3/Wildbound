@@ -260,7 +260,7 @@ impl Ledger {
                     )?
                     .is_some();
             if !allowed
-                || matches!(body, Portable::Temper { .. }) && self.chart.port != common_net::msg::orun::voyage::Port::Orun
+                || matches!(body, Portable::Temper { .. }) && self.fleet.position(&self.chart, keeper).0 != common_net::msg::orun::voyage::Port::Orun
                 || !next.receive(
                     Claim {
                         asset,

@@ -741,7 +741,7 @@ impl ParticleMgr {
             self.particles
                 .retain(|p| p.alive_until > scene_data.state.get_time());
 
-            if let Some(d) = scene_data.client.dewgullet()
+            if let Some(d) = scene_data.client.local_carrier()
                 && !d.sleeping
                 && scene_data.client.position().is_some_and(|p| p.distance(d.pos) < 42.)
             {

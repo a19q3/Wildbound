@@ -85,7 +85,7 @@ impl Chalk {
                 let actors: Vec<_> = (&positions, &players)
                     .join()
                     .map(|(p, _)| p.0)
-                    .chain(dew.map(|d| d.pos))
+                    .chain(client.local_carrier().map(|d| d.pos))
                     .chain(dew.and_then(|d| d.family?.child).map(|c| c.pos))
                     .collect();
                 let ground = Ground {

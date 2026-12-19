@@ -407,6 +407,17 @@ CREATE TABLE IF NOT EXISTS orun_kits (
     PRIMARY KEY(campaign,keeper),
     CHECK(held IS NULL OR place='orun')
 );
+-- One physical site per destination. Only active manifests live here.
+-- Committed legs and individual cargo serials outlive these rows.
+CREATE TABLE IF NOT EXISTS orun_sailings (
+    campaign text NOT NULL REFERENCES orun_rooms ON DELETE CASCADE,
+    destination text NOT NULL CHECK (destination IN ('pelagos','mordane')),
+    voyage text NOT NULL,
+    sailing text NOT NULL,
+    PRIMARY KEY(campaign,destination),
+    UNIQUE(campaign,voyage)
+);
+
 CREATE TABLE IF NOT EXISTS orun_passages (
     campaign text NOT NULL,
     voyage text NOT NULL,

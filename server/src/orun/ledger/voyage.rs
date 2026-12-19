@@ -1,5 +1,6 @@
-//! A manifest lives in the campaign row. Before sailing it is revocable.
+//! A manifest belongs to a crew. Before sailing it is revocable.
 //! After sailing both shores read the same immutable passage and kit IDs.
+use crate::orun::fleet::{Fleet, Sailing};
 use super::{Ledger, Result, Snapshot, Uuid, dew::Carrier, home, record_edit, snapshot, works};
 use common_net::msg::orun::voyage::{
     self, Action, Branch, Chart, Kit, Passage, Port, Request, Screen, Seat, Site, Sounding,
@@ -211,13 +212,53 @@ fn furnace_log(tx: &mut Transaction<'_>, id: &str, chart: &Chart) -> Result<(Opt
     Ok((last, tools))
 }
 
+fn write_boat(tx: &mut Transaction<'_>, id: &str, boat: &Sailing) -> Result<()> {
+    tx.query_one(
+        "INSERT INTO orun_sailings(campaign,destination,voyage,sailing) VALUES($1,$2,$3,$4)
+         ON CONFLICT(campaign,destination) DO UPDATE SET sailing=excluded.sailing
+         WHERE orun_sailings.voyage=excluded.voyage RETURNING voyage",
+        &[&id,&destination(&boat.trip),&boat.trip.id.to_string(),&serde_json::to_string(boat)?],
+    )?;
+    Ok(())
+}
+
+fn read_fleet(tx: &mut Transaction<'_>, id: &str, listed: bool, seq: i64) -> Result<Fleet> {
+    let mut fleet = Fleet {listed, ..Default::default()};
+    for row in tx.query(
+        "SELECT destination,voyage,sailing FROM orun_sailings WHERE campaign=$1", &[&id],
+    )? {
+        let b: Sailing = serde_json::from_str(row.get(2))?;
+        if !listed || b.sequence <= 0 || b.sequence > seq
+            || destination(&b.trip) != row.get::<_, &str>(0)
+            || b.trip.id.to_string() != row.get::<_, &str>(1)
+            || b.trip.crew.is_empty() || b.trip.crew.len() > 4
+            || b.trip.crew[0].kit == Some(Kit::Bank)
+            || b.trip.crew.iter().enumerate().any(|(i,s)| {
+                b.trip.crew[..i].iter().any(|p| p.keeper == s.keeper)
+                    || s.kit != Some(Kit::Bank) && fleet.ticket(s.keeper).is_some()
+            })
+        {
+            return Err("inconsistent sailing roster".into());
+        }
+        fleet.boats.push(b);
+    }
+    Ok(fleet)
+}
+
+fn remove_boat(tx: &mut Transaction<'_>, id: &str, voyage: Uuid) -> Result<()> {
+    tx.query_one("DELETE FROM orun_sailings WHERE campaign=$1 AND voyage=$2 RETURNING voyage",
+        &[&id, &voyage.to_string()])?;
+    Ok(())
+}
+
 pub(super) fn restore(
     tx: &mut Transaction<'_>,
     id: &str,
     package: [u8; 32],
     dew: &mut Carrier,
     state: &mut Snapshot,
-) -> Result<Chart> {
+    listed: bool,
+) -> Result<(Chart, Fleet)> {
     let row = tx.query_one("SELECT chart,host FROM orun_rooms WHERE campaign=$1", &[
         &id,
     ])?;
@@ -234,6 +275,45 @@ pub(super) fn restore(
     {
         return Err("inconsistent district checkpoint".into());
     }
+    let mut fleet = read_fleet(tx, id, listed, chart.sequence)?;
+    // Import an existing crossing in the same transaction as clearing the
+    // singleton. Never replay the outbound fare or rewrite a sealed manifest.
+    if listed && let Some(t) = chart.passage.as_ref() {
+        if !fleet.boats.is_empty() || t.crew.is_empty() || t.crew.len() > 4 {
+            return Err("ambiguous legacy expedition".into());
+        }
+        let coast = t.destination();
+        let seq = chart.sequence;
+        fleet.split(&mut chart, coast, seq);
+        write_boat(tx, id, fleet.boat(coast).unwrap())?;
+        persist(tx, id, &mut chart, dew)?;
+    }
+    if listed {
+        let pets: Vec<_> = fleet.boats.iter().filter(|b| b.trip.pet().is_some()).map(|b| b.trip.id).collect();
+        if pets.len() > 1 || pets.first().copied() != dew.passage {
+            return Err("inconsistent expedition passenger".into());
+        }
+        // An unsigned departure never inherits consent across publishers.
+        for boat in fleet.boats.iter().filter(|b| !b.away) {
+            let mut draft = fleet.coast(&chart, boat.trip.destination()).into_owned();
+            state.revision = record_edit(tx, id, &boat.trip.crew[0].keeper.to_string(),
+                state.epoch, state.revision, "orun.voyage.cancel", &format!("cancel:{}", boat.trip.id))?;
+            release(tx, id, &mut draft, dew)?;
+            remove_boat(tx, id, boat.trip.id)?;
+            persist(tx, id, &mut chart, dew)?;
+        }
+        fleet.boats.retain(|b| b.away);
+        let open = tx.query("SELECT p.voyage FROM orun_passages p WHERE p.campaign=$1 AND p.origin='orun'
+            AND NOT EXISTS (SELECT FROM orun_passages r WHERE r.campaign=p.campaign
+                AND r.voyage=p.voyage AND r.destination='orun')", &[&id])?;
+        if open.len() != fleet.boats.len() || open.iter().any(|r|
+            !fleet.boats.iter().any(|b| b.trip.id.to_string() == r.get::<_, &str>(0)))
+        {
+            return Err("missing return manifest".into());
+        }
+    }
+    let pelagos = fleet.coast(&chart, Port::Pelagos);
+    let mordane = fleet.coast(&chart, Port::Mordane);
     // Upgrade historical chart JSON from committed legs, without treating
     // an abandoned invitation as the first visit.
     let first = tx
@@ -260,8 +340,8 @@ pub(super) fn restore(
                 || s.keeper.to_string() != r.get::<_, &str>(2)
                 || event != r.get::<_, &str>(3)
                 || (s.result == Yield::Aboard
-                    && (chart.port != Port::Pelagos
-                        || chart
+                    && (pelagos.port != Port::Pelagos
+                        || pelagos
                             .passage
                             .as_ref()
                             .is_none_or(|p| p.id != s.voyage || p.encounter != s.encounter)))
@@ -275,9 +355,9 @@ pub(super) fn restore(
         || chart.screen.is_some() && chart.screen != screen
         || chart.filter != screen.is_some()
         || chart.sounding != sounding
-        || chart.ink != shore(tx, id, &chart)?
+        || chart.ink != shore(tx, id, &pelagos)?
         || (chart.salt, chart.lesson) != salt_marks(tx, id)?
-        || (chart.strike, chart.tools) != furnace_log(tx, id, &chart)?
+        || (chart.strike, chart.tools) != furnace_log(tx, id, &mordane)?
         || chart.plan.is_some() && chart.plan != plan(tx, id)?
     {
         return Err("voyage journal mismatch".into());
@@ -287,9 +367,10 @@ pub(super) fn restore(
         chart.screen = screen;
         persist(tx, id, &mut chart, dew)?;
     }
-    let loaded = chart.port == Port::Pelagos && chart.passage.as_ref().is_some_and(Passage::packed);
+    let pelagos = fleet.coast(&chart, Port::Pelagos);
+    let loaded = pelagos.port == Port::Pelagos && pelagos.passage.as_ref().is_some_and(Passage::packed);
     let reserved = if loaded {
-        chart.passage.as_ref().and_then(Passage::cargo_bill).ok_or("invalid deck cargo")?.fill
+        pelagos.passage.as_ref().and_then(Passage::cargo_bill).ok_or("invalid deck cargo")?.fill
     } else { 0 };
     let hold: i64 = tx
         .query_opt(
@@ -298,17 +379,33 @@ pub(super) fn restore(
         )?
         .map_or(0, |r| r.get(0));
     if hold != reserved
-        || (!loaded && chart.site != Site::Empty)
+        || (!loaded && pelagos.site != Site::Empty)
     {
         return Err("inconsistent deck cargo".into());
     }
+    if listed {
+        for b in &fleet.boats {
+            let mut view = fleet.coast(&chart, b.trip.destination()).into_owned();
+            if view.port == Port::Mordane && (view.sample.is_some() || view.latch_until.is_some() || view.site != Site::Empty) {
+                return Err("unexpected deck at Mordane".into());
+            }
+            verify_trip(tx, id, package, dew, state, &mut view, row.get(1), true)?;
+        }
+    } else {
+        verify_trip(tx, id, package, dew, state, &mut chart, row.get(1), false)?;
+    }
+    Ok((chart, fleet))
+}
+
+fn verify_trip(tx: &mut Transaction<'_>, id: &str, package: [u8; 32], dew: &mut Carrier,
+    state: &mut Snapshot, chart: &mut Chart, owner: &str, listed: bool) -> Result<()> {
     let Some(trip) = chart.passage.as_ref() else {
         if dew.passage.is_some() {
             return Err("missing passenger manifest".into());
         }
-        return Ok(chart);
+        return Ok(());
     };
-    if trip.pet().map(|_| trip.id) != dew.passage || trip.crew.is_empty() || trip.crew.len() > 4 {
+    if (!listed && trip.pet().map(|_| trip.id) != dew.passage) || trip.crew.is_empty() || trip.crew.len() > 4 {
         return Err("inconsistent expedition".into());
     }
     match chart.port {
@@ -317,16 +414,17 @@ pub(super) fn restore(
             state.revision = record_edit(
                 tx,
                 id,
-                row.get(1),
+                owner,
                 state.epoch,
                 state.revision,
                 "orun.voyage.cancel",
                 &format!("cancel:{}", trip.id),
             )?;
-            release(tx, id, &mut chart, dew)?;
-            persist(tx, id, &mut chart, dew)?;
+            release(tx, id, chart, dew)?;
+            persist(tx, id, chart, dew)?;
         },
         Port::Pelagos | Port::Mordane => {
+            let loaded = chart.port == Port::Pelagos && trip.packed();
             let legacy = trip.packages == [package, voyage::ORIGINAL];
             if trip.packages[0] != package || !voyage::supported(trip.packages[1])
                 || chart.port != trip.destination()
@@ -391,7 +489,7 @@ pub(super) fn restore(
             }
         },
     }
-    Ok(chart)
+    Ok(())
 }
 
 fn roster(trip: &Passage, people: &[Uuid]) -> bool {
@@ -494,6 +592,16 @@ impl Ledger {
         present: &[Uuid],
         sent: Instant,
     ) -> Result<bool> {
+        if self.fleet.listed {
+            let expired: Vec<_> = self.fleet.boats.iter().filter(|b| !b.away && (
+                self.active_at.is_none() || self.pump_time(sent) >= b.trip.closes()
+                || b.trip.crew.iter().any(|s| !present.contains(&s.keeper))
+            )).map(|b| b.trip.crew[0].keeper).collect();
+            for captain in &expired {
+                self.sail(*captain, present, sent, None)?;
+            }
+            return Ok(!expired.is_empty());
+        }
         if self.chart.port == Port::Orun
             && let Some(t) = &self.chart.passage
             && (!roster(t, present)
@@ -516,7 +624,8 @@ impl Ledger {
         command: Option<Request>,
     ) -> Result<Option<(Snapshot, Chart)>> {
         let now = self.pump_time(sent);
-        let mut chart = self.chart.clone();
+        let listed = self.fleet.listed;
+        let mut chart = self.fleet.view(&self.chart, actor).into_owned();
         let action = if let Some(req) = command {
             if self.active_at.is_none()
                 || req.epoch != self.epoch
@@ -531,6 +640,24 @@ impl Ledger {
         } else {
             Action::Cancel
         };
+        // A board press means opening or opting into the displayed departure.
+        // An existing seat can never open or join another crossing.
+        let opening = matches!(action, Action::Open | Action::OpenMordane);
+        let coast = if opening {
+            if chart.passage.is_some() { return Ok(None); }
+            if action == Action::OpenMordane { Port::Mordane } else { Port::Pelagos }
+        } else if let Some(t) = &chart.passage {
+            t.destination()
+        } else { return Ok(None) };
+        if listed && opening {
+            chart = self.fleet.coast(&self.chart, coast).into_owned();
+            if chart.port != Port::Orun { return Ok(None); }
+        }
+        let participants;
+        let people = if listed {
+            participants = self.fleet.present(actor, action, people);
+            &participants[..]
+        } else { people };
         // A voyage can commit on a new beat before the next heartbeat.
         // Recovery validates both simulations against this exact clock.
         let colony = self.colony_at(now)?;
@@ -542,14 +669,21 @@ impl Ledger {
             FROM orun_rooms WHERE campaign=$1 AND epoch=$2 AND publisher=$3 FOR UPDATE",
             &[id, &self.epoch, &self.publisher.to_string()],
         )?;
-        let host: Uuid = row.get::<_, &str>(0).parse()?;
+        let owner: Uuid = row.get::<_, &str>(0).parse()?;
+        let captain = if listed {
+            chart.passage.as_ref().map_or(actor, |t| t.crew[0].keeper)
+        } else { owner };
         if command.is_some()
             && (!row.get::<_, bool>(2)
                 || self.home.as_ref().is_some_and(|h| {
-                    (actor != host && !h.members.contains(&actor))
+                    if listed {
+                        return !h.residents.contains(&actor)
+                            || (action == Action::Depart && people.iter().any(|p| !h.residents.contains(p)));
+                    }
+                    (actor != owner && !h.members.contains(&actor))
                         || (chart.port == Port::Orun
                             && action != Action::Cancel
-                            && people.iter().any(|p| *p != host && !h.members.contains(p)))
+                            && people.iter().any(|p| *p != owner && !h.members.contains(p)))
                 }))
         {
             return Ok(None);
@@ -559,15 +693,49 @@ impl Ledger {
             .map(serde_json::from_str)
             .transpose()?
             .unwrap_or_default();
-        if saved != chart {
+        if saved != self.chart {
             return Err("chart changed outside its writer".into());
+        }
+        if listed {
+            let row = tx.query_opt(
+                "SELECT sailing FROM orun_sailings WHERE campaign=$1 AND destination=$2 FOR UPDATE",
+                &[id, &if coast == Port::Pelagos { "pelagos" } else { "mordane" }],
+            )?;
+            let saved: Option<Sailing> = row.map(|r| serde_json::from_str(r.get(0))).transpose()?;
+            if saved.as_ref() != self.fleet.boat(coast) {
+                return Err("sailing changed outside its writer".into());
+            }
         }
         let s = snapshot(&mut tx, id)?;
         let mut dew = self.dew.clone();
         let mut mine_case = None;
         let name = match action {
+            Action::Open | Action::OpenMordane if listed && chart.passage.is_some() => {
+                let t = chart.passage.as_mut().unwrap();
+                if t.crew.len() >= 4 || t.seat(actor).is_some() || now >= t.closes()
+                    || !people.contains(&captain)
+                {
+                    return Ok(None);
+                }
+                t.crew.push(Seat { keeper: actor, kit: None, cargo: None });
+                "join"
+            },
+            Action::Pack(Kit::Bank) if listed && actor != captain && chart.port == Port::Orun => {
+                let Some(t) = chart.passage.as_mut() else { return Ok(None) };
+                let Some(seat) = t.seat(actor) else { return Ok(None) };
+                if let Some(case) = seat.cargo {
+                    tx.query_one(
+                        "UPDATE orun_kits SET held=NULL WHERE campaign=$1 AND keeper=$2
+                         AND serial=$3 AND held=$4 AND place='orun' RETURNING serial",
+                        &[id,&actor.to_string(),&case.to_string(),&t.id.to_string()],
+                    )?;
+                }
+                if matches!(seat.kit, Some(Kit::Sling(_))) { dew.embark(None)?; }
+                t.crew.retain(|s| s.keeper != actor);
+                "leave"
+            },
             Action::Open | Action::OpenMordane
-                if actor == host
+                if actor == captain
                     && chart.port == Port::Orun
                     && chart.passage.is_none()
                     && (1..=4).contains(&people.len()) =>
@@ -576,7 +744,7 @@ impl Ledger {
                 crew.sort_unstable();
                 crew.dedup();
                 // The captain is always seat zero, followed by stable UUID order.
-                crew.sort_by_key(|p| *p != host);
+                crew.sort_by_key(|p| *p != captain);
                 if crew.len() != people.len() {
                     return Ok(None);
                 }
@@ -604,7 +772,7 @@ impl Ledger {
                 if action == Action::OpenMordane { "mordane" } else { "open" }
             },
             Action::Cancel
-                if actor == host && chart.port == Port::Orun && chart.passage.is_some() =>
+                if actor == captain && chart.port == Port::Orun && chart.passage.is_some() =>
             {
                 release(&mut tx, id, &mut chart, &mut dew)?;
                 "cancel"
@@ -613,7 +781,7 @@ impl Ledger {
                 let Some(t) = chart.passage.as_mut() else {
                     return Ok(None);
                 };
-                if now >= t.closes() || !roster(t, people) || (actor == host && kit == Kit::Bank) {
+                if now >= t.closes() || !roster(t, people) || (actor == captain && kit == Kit::Bank) {
                     return Ok(None);
                 }
                 let Some(seat) = t
@@ -646,7 +814,7 @@ impl Ledger {
                 seat.kit = Some(kit);
                 "pack"
             },
-            Action::LoadSpan(span) if actor == host && chart.port == Port::Orun => {
+            Action::LoadSpan(span) if actor == captain && chart.port == Port::Orun => {
                 let Some(t) = chart.passage.as_mut() else { return Ok(None) };
                 if t.packed() || !t.flooded || now >= t.closes() || !span.current(s.joinery.drawing) {
                     return Ok(None);
@@ -657,7 +825,7 @@ impl Ledger {
                 }
                 "load"
             },
-            Action::LoadDeck(load) if actor == host && chart.port == Port::Orun => {
+            Action::LoadDeck(load) if actor == captain && chart.port == Port::Orun => {
                 let Some(t) = chart.passage.as_mut() else {
                     return Ok(None);
                 };
@@ -677,7 +845,7 @@ impl Ledger {
                 t.span = None;
                 if load { "load" } else { "unload" }
             },
-            Action::Depart if actor == host && chart.port == Port::Orun => {
+            Action::Depart if actor == captain && chart.port == Port::Orun => {
                 let Some(t) = chart.passage.as_ref() else {
                     return Ok(None);
                 };
@@ -832,7 +1000,7 @@ impl Ledger {
                 "sample"
             },
             Action::Return
-                if chart.port != Port::Orun && (actor == host || !people.contains(&host)) =>
+                if chart.port != Port::Orun && (actor == captain || !people.contains(&captain)) =>
             {
                 let t = chart.passage.as_ref().ok_or("missing return ticket")?;
                 if (t.closes()..t.closes() + voyage::PACKET).contains(&now)
@@ -873,7 +1041,7 @@ impl Ledger {
                     .map(|s| s.keeper)
                     .collect();
                 chart.port = Port::Orun;
-                chart.ink = chart.ink.filter(|i| i.reading.is_some());
+                if coast == Port::Pelagos { chart.ink = chart.ink.filter(|i| i.reading.is_some()); }
                 chart.latch_until = None;
                 "return"
             },
@@ -886,7 +1054,7 @@ impl Ledger {
             s.epoch,
             s.revision,
             &format!("orun.voyage.{name}"),
-            &format!("chart:{}", chart.sequence),
+            &format!("chart:{}", self.chart.sequence),
         )?;
         if action == Action::Chip {
             let s = chart.strike.unwrap();
@@ -961,6 +1129,17 @@ impl Ledger {
                 chart.passage = None;
             }
         }
+        let mut fleet = self.fleet.clone();
+        if listed {
+            let next = self.chart.sequence.checked_add(1).ok_or("chart sequence exhausted")?;
+            fleet.split(&mut chart, coast, next);
+            if let Some(boat) = fleet.boat(coast) {
+                write_boat(&mut tx, id, boat)?;
+            } else {
+                remove_boat(&mut tx, id, self.fleet.boat(coast).ok_or("missing sailing")?.trip.id)?;
+            }
+            chart.sequence = self.chart.sequence;
+        }
         persist(&mut tx, id, &mut chart, &dew)?;
         tx.execute(
             "UPDATE orun_rooms SET pulse_ms=$2,habitat=$3,spring_sill=$4 WHERE campaign=$1",
@@ -985,6 +1164,7 @@ impl Ledger {
         self.pump.ms = now;
         self.pump.survey.wake = wake;
         self.active_at = self.active_at.map(|at| at.max(sent));
+        self.fleet = fleet;
         self.chart = chart.clone();
         self.dew = dew;
         Ok(Some((state, chart)))

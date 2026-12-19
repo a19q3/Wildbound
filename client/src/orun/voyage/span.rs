@@ -168,7 +168,7 @@ impl Client {
         let Some(t) = self.orun_chart.passage.as_ref() else {
             return;
         };
-        if !self.orun_is_host
+        if !self.crew_player().is_some_and(|actor| self.commands_boat(actor))
             || !t.flooded
             || t.packed()
             || self.position().and_then(|p| self.orun_chart.at(p)) != Some(Station::Board)

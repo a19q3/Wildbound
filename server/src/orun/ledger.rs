@@ -135,6 +135,7 @@ pub struct Ledger {
     pub(super) weather: Option<common::weather::WeatherGrid>,
     pub(super) pump: Pulse,
     director: rtsim::rule::orun::director::Director,
+    pub(super) fleet: super::fleet::Fleet,
     pub(super) chart: common_net::msg::orun::voyage::Chart,
     sill: rtsim::rule::orun::seam::Seam,
     dew: dew::Carrier,
@@ -436,7 +437,8 @@ impl Ledger {
             state = snapshot(&mut tx, &id)?;
         }
         // Keep the origin recorded in a voyage, including an in-flight return.
-        let chart = voyage::restore(&mut tx, &id, saved_package, &mut dew, &mut state)?;
+        let (chart, fleet) = voyage::restore(&mut tx, &id, saved_package, &mut dew, &mut state,
+            home.as_ref().is_some_and(|h| h.world))?;
         dew.checkpoint(&mut tx, &id)?;
         dew::registry::builder(&mut tx, &id)?;
         let colony = ecology::read(saved.get(2), pump.ms)?;
@@ -458,6 +460,7 @@ impl Ledger {
                 pump,
                 director,
                 chart,
+                fleet,
                 sill,
                 dew,
                 route_dirty: true,
@@ -907,7 +910,7 @@ impl Ledger {
                 {
                     let rev = current.checked_add(1).ok_or("room revision overflow")?;
                     if task.west() {
-                        if self.chart.port != common_net::msg::orun::voyage::Port::Orun {
+                        if self.fleet.position(&self.chart, actor_id).0 != common_net::msg::orun::voyage::Port::Orun {
                             None
                         } else {
                             use orun::sill::Task;

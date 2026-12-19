@@ -2007,7 +2007,7 @@ impl Hud {
                             sounding::draw(ui_widgets, &self.ids, self.fonts.cyri.conrod_id,
                                 self.fonts.cyri.scale(14), i18n, strike);
                         }
-                    } else if let Some(d) = client.dewgullet() && let Some(pos) = client.position() {
+                    } else if let Some(d) = client.local_carrier() && let Some(pos) = client.position() {
                         let close = client.handle_dew(d);
                         handling = client.at_cistern() || (close && !d.working);
                         let binding = global_state.settings.controls.get_binding(GameInput::Interact)

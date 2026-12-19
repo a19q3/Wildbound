@@ -154,7 +154,7 @@ impl Room {
         if !r.live()
             || !self.admitted(actor)
             || !r.always_on()
-            || r.chart.port != common_net::msg::orun::voyage::Port::Orun
+            || r.fleet.position(&r.chart, actor).0 != common_net::msg::orun::voyage::Port::Orun
         {
             return reject(Status::Unavailable);
         }

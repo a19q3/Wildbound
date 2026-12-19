@@ -2031,7 +2031,7 @@ impl PlayState for SessionState {
             {
                 use client::orun::pump;
                 let client = self.client.borrow();
-                if let Some(d) = client.dewgullet()
+                if let Some(d) = client.local_carrier()
                     && !d.sleeping && self.dew_voice != Some(d.sequence)
                 {
                     use client::orun::DewAction::*;

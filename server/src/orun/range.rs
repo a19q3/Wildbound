@@ -45,7 +45,7 @@ impl Room {
     pub(crate) fn range_member(&self, e: Entity) -> bool {
         self.0
             .as_ref()
-            .is_some_and(|r| r.ranges.actors.values().any(|&a| a == e))
+            .is_some_and(|r| r.ranges.iter().any(|range| range.actors.values().any(|&a| a == e)))
     }
 }
 
@@ -156,8 +156,9 @@ fn discover(grid: &TerrainGrid, weather: &WeatherGrid, port: Port, origin: Point
     beds
 }
 
-fn observers(state: &State) -> Vec<Visitor> {
+fn observers(state: &State, port: Port) -> Vec<Visitor> {
     let ecs = state.ecs();
+    let room = ecs.read_resource::<Room>();
     let mut visitors = (
         &ecs.read_storage::<Player>(),
         &ecs.read_storage::<Client>(),
@@ -168,8 +169,9 @@ fn observers(state: &State) -> Vec<Visitor> {
         &ecs.read_storage::<comp::Presence>(),
     )
         .join()
-        .filter(|(_, _, _, _, _, h, presence)| {
-            !h.is_dead
+        .filter(|(p, _, _, _, _, h, presence)| {
+            room.0.as_ref().is_some_and(|r| r.fleet.position(&r.chart, p.uuid()).0 == port)
+                && !h.is_dead
                 && !h.should_die()
                 && matches!(presence.kind, comp::PresenceKind::Character(_))
         })
@@ -448,13 +450,13 @@ impl Projection {
         }
         self.elapsed += dt;
         if let Some(updates) = self.updates.take() {
-            self.apply(state, updates, &observers(state));
+            self.apply(state, updates, &observers(state, port));
         }
         if self.pending || self.elapsed < Duration::from_secs(1) {
             return;
         }
         self.elapsed = Duration::ZERO;
-        let visitors = observers(state);
+        let visitors = observers(state, port);
         if visitors.is_empty() {
             self.clear(state);
             return;
@@ -465,24 +467,25 @@ impl Projection {
 }
 
 pub(crate) fn tick(state: &mut State, dt: Duration) {
-    let (mut projection, active, epoch, port, jobs) = {
+    let (mut projections, live, epoch, jobs) = {
         let mut room = state.ecs().write_resource::<Room>();
         let Some(r) = &mut room.0 else { return };
         (
             std::mem::take(&mut r.ranges),
-            r.live(),
+            [Port::Orun, Port::Pelagos, Port::Mordane].map(|p| (p, r.live() && r.fleet.live(&r.chart, p))),
             r.state.epoch,
-            r.chart.port,
             r.jobs.clone(),
         )
     };
-    if active {
-        projection.run(state, dt, epoch, port, &jobs);
-    } else {
-        projection.clear(state);
+    for (projection, (port, active)) in projections.iter_mut().zip(live) {
+        if active {
+            projection.run(state, dt, epoch, port, &jobs);
+        } else if projection.port.is_some() || !projection.actors.is_empty() {
+            projection.clear(state);
+        }
     }
     if let Some(r) = &mut state.ecs().write_resource::<Room>().0 {
-        r.ranges = projection;
+        r.ranges = projections;
     }
 }
 

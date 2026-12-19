@@ -18,6 +18,22 @@ pub mod work;
 pub mod mill;
 pub mod parcel;
 pub mod voyage;
+
+/// Only availability is public. The manifest travels on the crew's own chart.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Berth {
+    Open,
+    Recruiting,
+    Full,
+    Away,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SailingBoard {
+    pub pelagos: Berth,
+    pub mordane: Berth,
+    pub carrier_away: bool,
+}
 use common::{
     orun::{self, Snapshot, gallery, jug},
     terrain::{Block, CoordinateConversions, TerrainChunk},

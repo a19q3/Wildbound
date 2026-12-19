@@ -453,6 +453,7 @@ fn an_original_manifest_keeps_its_old_landing_until_return() -> Result<()> {
 fn three_sockets_share_a_fish_run_across_the_chunk_seam() -> Result<()> { sockets(3, None) }
 
 mod span;
+mod fleet;
 
 fn sockets(count: usize, choice: Option<voyage::furnace::Choice>) -> Result<()> {
     socket_trial(count, choice, false)

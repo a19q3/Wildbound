@@ -417,7 +417,7 @@ impl Session {
         let actors: Vec<_> = keepers
             .iter()
             .copied()
-            .chain(self.dew.map(|d| d.pos))
+            .chain(self.dew.filter(|_| !self.fleet.carrier_away()).map(|d| d.pos))
             .chain(self.dew.and_then(|d| d.family?.child).map(|y| y.pos))
             .collect();
         let surface = self.worksite(grid, y, j);

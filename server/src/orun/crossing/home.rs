@@ -172,13 +172,21 @@ fn official_workshop_grant_stops_at_the_survey_marks_and_revokes_in_flight() -> 
 }
 
 fn public_workshop() -> Result<(Home, Wire, Trial)> {
+    workshop_with(&[])
+}
+
+fn workshop_with(extra: &[Uuid]) -> Result<(Home, Wire, Trial)> {
     let mut f = Home::new()?;
     let id = f.profile.campaign.clone();
     f.db.execute(
         "INSERT INTO wb_world(campaign,issuer,title,endpoint)
          VALUES($1,'https://studio.example.test',$1,'studio.invalid:24114')", &[&id],
     )?;
-    for player in [f.resident, f.guest] {
+    for player in extra {
+        f.db.execute("INSERT INTO wb_player(id,network,account_lock)
+            VALUES($1::text::uuid,'testnet',uuid_send($1::text::uuid))", &[&player.to_string()])?;
+    }
+    for player in [f.resident, f.guest].into_iter().chain(extra.iter().copied()) {
         f.db.execute(
             "INSERT INTO wb_world_resident(campaign,player) VALUES($1,$2::text::uuid)",
             &[&id, &player.to_string()],

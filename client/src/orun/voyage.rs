@@ -50,6 +50,30 @@ fn stamp(chart: &Chart) -> Option<String> {
 }
 
 impl VoyageCard {
+    fn public_rail(&mut self, board: common_net::msg::orun::SailingBoard, captain: bool, signed: bool, sneak: bool) {
+        use common_net::msg::orun::Berth;
+        if !signed && self.station == Some(Station::Board) {
+            self.notes = "orun-sail-plan";
+            let berth = if sneak { board.mordane } else { board.pelagos };
+            if matches!(berth, Berth::Full | Berth::Away) {
+                self.action = None;
+            }
+            self.hint = match (sneak, berth) {
+                (false, Berth::Open) => "orun-fleet-pelagos",
+                (true, Berth::Open) => "orun-fleet-mordane",
+                (false, Berth::Recruiting) => "orun-fleet-join-pelagos",
+                (true, Berth::Recruiting) => "orun-fleet-join-mordane",
+                (_, Berth::Full) => "orun-fleet-full",
+                (_, Berth::Away) => "orun-fleet-away",
+            };
+        } else if signed && !captain && self.station == Some(Station::Locker) {
+            self.action = Some(Action::Pack(Kit::Bank));
+            self.hint = "orun-fleet-leave";
+        } else if self.hint == "orun-sail-wait" || self.hint == "orun-sail-captain" {
+            self.hint = "orun-fleet-wait";
+        }
+    }
+
     fn preview(
         chart: &Chart,
         now: i64,
@@ -474,10 +498,15 @@ impl VoyageCard {
 }
 
 impl Client {
+    fn commands_boat(&self, actor: Uuid) -> bool {
+        if self.orun_sailings.is_none() { return self.orun_is_host; }
+        self.orun_chart.passage.as_ref().is_none_or(|t| t.crew.first().is_some_and(|s| s.keeper == actor))
+    }
+
     fn passage_preview(&self, sneak: bool, chalk: bool) -> Option<VoyageCard> {
         let actor = self.player_list.get(&self.uid()?)?.uuid;
         let pet = self
-            .dewgullet()
+            .local_carrier()
             .filter(|d| {
                 d.owner == Some(actor)
                     && d.action == DewAction::Home
@@ -505,7 +534,7 @@ impl Client {
             &self.orun_chart,
             now,
             actor,
-            self.orun_is_host,
+            self.commands_boat(actor),
             captain_away,
             self.position()?,
             Dock {stock:common::orun::work::Bill::available(stock,self.orun_builder.is_some()),current,cuts},
@@ -538,6 +567,9 @@ impl Client {
                     }
                 }
             }
+        }
+        if let Some(board) = self.orun_sailings {
+            card.public_rail(board, self.commands_boat(actor), self.orun_chart.passage.is_some(), sneak);
         }
         Some(card)
     }
@@ -589,6 +621,27 @@ mod tests {
     fn stores(fill:i64, logs:i64) -> Dock {
         Dock { stock: common::orun::work::Bill::new(fill, logs, 0, 0), ..Default::default() }
     }
+    #[test]
+    fn a_resident_can_join_one_coast_while_the_other_is_at_sea() {
+        use common_net::msg::orun::{Berth, SailingBoard};
+        let board = SailingBoard {
+            pelagos: Berth::Recruiting,
+            mordane: Berth::Away,
+            carrier_away: true,
+        };
+        let who = Uuid::new_v4();
+        let preview = |sneak| {
+            let mut card = VoyageCard::preview(&Chart::default(), 0, who, true, false,
+                Station::Board.pos(), stores(1,0), false, None, sneak, None).unwrap();
+            card.public_rail(board, true, false, sneak);
+            card
+        };
+        assert_eq!(preview(false).hint, "orun-fleet-join-pelagos");
+        assert_eq!(preview(false).action, Some(Action::Open));
+        assert_eq!(preview(true).hint, "orun-fleet-away");
+        assert_eq!(preview(true).action, None);
+    }
+
     #[test]
     fn the_vent_opens_on_three_and_both_branches_show_the_return() {
         let who = Uuid::new_v4();

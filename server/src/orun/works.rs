@@ -207,7 +207,7 @@ impl Session {
         // list only covers keepers, including when placing by hand.
         for actor in keepers.iter().copied()
             .chain(self.state.yard.map(|y| common::orun::crew::centre(y.feet)))
-            .chain(self.dew.map(|d| d.pos))
+            .chain(self.dew.filter(|_| !self.fleet.carrier_away()).map(|d| d.pos))
             .chain(self.dew.and_then(|d| d.family?.child).map(|y| y.pos))
         {
             if work::occupied(edit.pos, actor) {

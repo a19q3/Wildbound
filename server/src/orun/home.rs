@@ -19,6 +19,8 @@ pub(super) struct Lease {
     pub residents: HashSet<Uuid>,
     /// Public simulation has an operator lease even with no observers.
     pub always_on: bool,
+    /// A maintenance lease still opens the same manifests when temporarily unlisted.
+    pub world: bool,
     workshop: Option<Workshop>,
     pub draining: bool,
 }
@@ -39,7 +41,8 @@ pub(super) fn administrator(dsn: &str, id: &str, instance: Uuid) -> Result<Uuid>
 fn read(tx: &mut Transaction<'_>, id: &str, instance: Uuid) -> Result<Lease> {
     let row = tx.query_one(
         "SELECT generation,roster,resident_seq,resident_ready,
-                NOT settling AND EXISTS (SELECT 1 FROM wb_world WHERE campaign=$1 AND listed)
+                NOT settling AND EXISTS (SELECT 1 FROM wb_world WHERE campaign=$1 AND listed),
+                EXISTS (SELECT 1 FROM wb_world WHERE campaign=$1)
          FROM wb_home WHERE campaign=$1
          AND instance=$2::text::uuid AND lease_until>clock_timestamp()
          AND phase IN ('starting','ready','active','grace') FOR UPDATE",
@@ -55,6 +58,7 @@ fn read(tx: &mut Transaction<'_>, id: &str, instance: Uuid) -> Result<Lease> {
         resident_seq: row.get(2),
         resident_ready: row.get(3),
         always_on: row.get(4),
+        world: row.get(5),
         instance,
         generation: row.get(0),
         roster: row.get(1),

@@ -72,12 +72,12 @@ pub(super) enum Completion {
         works: Option<Works>,
         progress: Clocks,
         pump: Pulse,
-        chart: common_net::msg::orun::voyage::Chart,
+        chart: super::fleet::Dispatch,
     },
     Dew(Snapshot, Dew),
     Talk(Entity, Uuid, Reply, Option<(Snapshot, Dew)>, Option<common_net::msg::orun::pump::Observation>, Option<common_net::msg::orun::pump::Joint>),
     Pump(Snapshot, Pulse),
-    Voyage(Snapshot, common_net::msg::orun::voyage::Chart, Option<Dew>, Pulse),
+    Voyage(Snapshot, super::fleet::Dispatch, Option<Dew>, Pulse),
     Builder(Snapshot, Option<Uuid>, Option<Entity>),
     Step(Option<(Snapshot, Option<Change>)>),
     Unavailable,
@@ -142,8 +142,14 @@ impl Worker {
     fn handle(&mut self, job: Job) -> Result<Option<Completion>> {
         // A home input may still be queued directly behind a departure.
         // Worker ticks and committed labour keep running, player edits do not.
-        if matches!(job, Job::Pump(..) | Job::Assign(..) | Job::Action(..))
-            && self.store.as_ref().is_some_and(|s|s.chart.port != common_net::msg::orun::voyage::Port::Orun)
+        let at_home = match &job {
+            Job::Pump(..) | Job::Assign(..) => Some(self.host),
+            Job::Action(_, actor, ..) => Some(*actor),
+            Job::Mill(_, v, _) => Some(v.actor),
+            _ => None,
+        };
+        if let (Some(actor), Some(store)) = (at_home, &self.store)
+            && store.fleet.position(&store.chart, actor).0 != common_net::msg::orun::voyage::Port::Orun
         {
             return Ok(None);
         }
@@ -223,7 +229,7 @@ impl Worker {
                     works: if restored.is_some() { Some((store.works()?,store.cycles(None)?)) } else { None },
                     restored,
                     pump: store.pump,
-                    chart: store.chart.clone(),
+                    chart: (store.chart.clone(), store.fleet.clone()),
                 }))
             },
             Job::Talk(epoch, entity, actor, request, eligible, pos) => {
@@ -316,7 +322,7 @@ impl Worker {
                 }
                 let store = self.store.as_mut().unwrap();
                 Ok(store.sail(actor, &crew, sent, Some(req))?
-                    .map(|(s, chart)| Completion::Voyage(s, chart, store.voyage_carrier(s), store.pump)))
+                    .map(|(s, chart)| Completion::Voyage(s, (chart, store.fleet.clone()), store.voyage_carrier(s), store.pump)))
             },
             Job::Pump(request, sent) => {
                 if self.active_epoch != Some(request.epoch)
@@ -465,7 +471,7 @@ pub(super) fn run(
     instance: Option<Uuid>,
     jobs: Receiver<Job>,
     done: SyncSender<Completion>,
-    init: SyncSender<std::result::Result<(Snapshot, Works, Option<super::home::Lease>, common_net::msg::orun::voyage::Chart), String>>,
+    init: SyncSender<std::result::Result<(Snapshot, Works, Option<super::home::Lease>, super::fleet::Dispatch), String>>,
 ) {
     let (mut worker, state) = match Worker::start(dsn, profile, host, instance) {
         Ok(pair) => pair,
@@ -483,7 +489,8 @@ pub(super) fn run(
         },
     };
     let home = worker.store.as_ref().unwrap().home.clone();
-    let chart = worker.store.as_ref().unwrap().chart.clone();
+    let store = worker.store.as_ref().unwrap();
+    let chart = (store.chart.clone(), store.fleet.clone());
     if init.send(Ok((state, works, home, chart))).is_err() {
         return;
     }

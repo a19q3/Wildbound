@@ -277,6 +277,7 @@ pub struct Client {
     pub orun_workshop: Option<common::orun::work::Workshop>,
     pub orun_builder: Option<common::uuid::Uuid>,
     orun_chart: common_net::msg::orun::voyage::Chart,
+    orun_sailings: Option<common_net::msg::orun::SailingBoard>,
     orun_span: Option<orun::CutList>,
     orun_dew: Option<orun::Carrier>,
     flower_visit: Option<orun::pollen::Approach>,
@@ -930,6 +931,7 @@ impl Client {
             orun_builder: None,
             orun_pump: None,
             orun_chart: Default::default(),
+            orun_sailings: None,
             orun_span: None,
             orun_dew: None,
             flower_visit: None,
@@ -2917,7 +2919,7 @@ impl Client {
                 }
                 self.receive_dew(dew);
             },
-            ServerGeneral::OrunChart(chart) => {
+            ServerGeneral::OrunChart(chart, board) => {
                 use common_net::msg::orun::voyage;
                 if chart.passage.as_ref().is_some_and(|t| !voyage::supported(t.packages[1]))
                     || (chart.port != voyage::Port::Orun && chart.passage.as_ref().is_none_or(|t| t.destination() != chart.port))
@@ -2925,6 +2927,7 @@ impl Client {
                     return Err(Error::OrunMismatch);
                 }
                 self.orun_chart = chart;
+                self.orun_sailings = board;
             },
             ServerGeneral::OrunPulse(pump) => self.orun_pump = Some((pump, Instant::now())),
             ServerGeneral::OrunBuilder(builder) => self.orun_builder = builder,
@@ -3275,6 +3278,7 @@ impl Client {
         self.orun_builder = None;
         self.orun_pump = None;
         self.orun_chart = Default::default();
+        self.orun_sailings = None;
         self.orun_dew = None;
         self.flower_visit = None;
         self.orun_sync = Default::default();

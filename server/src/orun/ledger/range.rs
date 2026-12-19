@@ -33,7 +33,7 @@ pub(in crate::orun) fn fauna(port: Port) -> &'static [Guild] {
 
 impl Ledger {
     pub(in crate::orun) fn range(&mut self, epoch: i64, batch: Batch) -> Result<Vec<Reading>> {
-        if self.chart.port != batch.port || self.epoch != epoch {
+        if !self.fleet.live(&self.chart, batch.port) || self.epoch != epoch {
             return Ok(vec![]);
         }
         let mut tx = home::write(&mut self.db, &self.id, self.home.as_ref())?;
@@ -44,10 +44,11 @@ impl Ledger {
             &[&self.id, &epoch, &self.publisher.to_string()],
         )?;
         // Bank moisture is a reading, never another withdrawal or a food item.
+        let chart = self.fleet.coast(&self.chart, batch.port);
         let edge = match batch.port {
             Port::Orun => Some((common::orun::jug::bed(), row.get::<_, i16>(0) as u8)),
-            Port::Pelagos if self.chart.flowing(self.pump.ms) => Some((Station::Nursery.pos(), 2)),
-            Port::Mordane if self.chart.face() == Face::Cut(Choice::Vent) => {
+            Port::Pelagos if chart.flowing(self.pump.ms) => Some((Station::Nursery.pos(), 2)),
+            Port::Mordane if chart.face() == Face::Cut(Choice::Vent) => {
                 Some((Station::Vent.pos(), 2))
             },
             _ => None,

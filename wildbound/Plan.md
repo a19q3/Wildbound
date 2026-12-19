@@ -14,7 +14,9 @@ Develop and push on `main`. Spend at least 60% of development effort on gameplay
 
 [Parcel workshops](Orun.md#run-a-parcel-workshop) run independent timber orders. One paid pair occupies each active saw. Unfunded orders can wait for a harvest or delivery. The owner can protect the last log, grant one cut to a specific donor and revoke that shift during production. The parcel keeps its rack and the carrier retains a single in-transit log through disconnects. A bounded clock worker services due plots under the current lease, including when the population is zero.
 
-Continue with settlement depots, named construction grants, carrier reservations and delivery into drawings. Separate district leases, travel parties and locations. The current lots do not provide tenancies, watershed allocation, public route guidance or independent terrain writers.
+[Resident expeditions](Orun.md#resident-expeditions) give each destination one physical worksite and an independent crew of up to four. The server derives each keeper's shore from their sealed ticket. Both expeditions and Orun can run together. The contact clock, seam, discoveries, fare stock and deck materials remain shared. Sailing still commits through the campaign writer.
+
+Continue with settlement depots, named construction grants, carrier reservations and delivery into drawings. Separate district leases and support more crews at the same destination. The current lots do not provide tenancies, watershed allocation, public route guidance or independent terrain writers.
 
 | Area | Working path | Boundary |
 | --- | --- | --- |
@@ -25,7 +27,7 @@ Continue with settlement depots, named construction grants, carrier reservations
 | Nursery | One day parent, one night parent, a timed cross, a short daytime run, a teachable night worker and two seed varieties | One child slot per home. Hosted parents and offspring can move independently through the global stable. Local campaigns stay isolated. |
 | Ecology | RTSim catchment, six capturable ledge founders and one wild Pleatwing, overflow migration, delayed return and a living seam at Spring Cut | The seam reacts to local digging, wash and support. Food and shelter use a controlled fixture. The wild group is separate from the companion. |
 | Spring Cut | [The warning](Orun.md#the-warning) links the survey plate to a three-tap call, a choice of structural support or water recovery and an entry on page 002 | [Rescue the wild clutch](Orun.md#rescue-the-wild-clutch) by carrying it, building a flume or diverting the spill. The family teaches the room to reopen the sill without a shock. |
-| Travel | [Mordane](Orun.md#the-mordane-whistle) caldera, shared ore or vent decision, Tempertoe capture, Global Stable transfers, fired seals for pump repair, Spring Cut tools, Pelagos contact, flooded span, deck, packet, reed screen, twin intake, Shellscript, Saltspoon and shared voyage log | One shared expedition at a time. Either destination can be first. |
+| Travel | [Mordane](Orun.md#the-mordane-whistle) caldera, shared ore or vent decision, Tempertoe capture, Global Stable transfers, fired seals for pump repair, Spring Cut tools, Pelagos contact, flooded span, deck, packet, reed screen, twin intake, Shellscript, Saltspoon and shared voyage log | Listed worlds support one simultaneous crew per destination. Local and private sessions share one expedition. |
 | Presentation | Voxygen, Foundry voxel parts, pose studies, in-world terrain changes and bilingual guidance | Captures use the renderer offline. The first full journal and scalable art workflow still need work. |
 
 ## Arrival on Orun
@@ -130,7 +132,7 @@ Follow the construction and working settlement sections of the architecture, §1
 
 ## Implementation order
 
-**Server work takes priority over additional facilities.** The public workshop scopes production and crew requests by survey, facility and requester. Listed worlds stay active at zero residents. [Concurrent edits](Orun.md#concurrent-workshop-edits) exercise the post-admission protocol at 32, 64 and 128 connections. Measure the full server under sustained load separately. Move the remaining facility orders and crew reservations to settlement ledgers. Partition expeditions by party and separate district writers with durable handoff receipts. The simulation track covers wildlife populations, Ancient health, conflict and recovery without restoring environmental habits.
+**Server work takes priority over additional facilities.** The public workshop scopes production and crew requests by survey, facility and requester. Listed worlds stay active at zero residents. [Concurrent edits](Orun.md#concurrent-workshop-edits) exercise the post-admission protocol at 32, 64 and 128 connections. Measure the full server under sustained load separately. Move the remaining facility orders and crew reservations to settlement ledgers. Give district writers durable handoff receipts for travelling crews. The simulation track covers wildlife populations, Ancient health, conflict and recovery without restoring environmental habits.
 
 ### Gameplay tracks
 

@@ -387,8 +387,19 @@ impl Client {
         Some(d)
     }
 
+    // Nursery and pipe readings still arrive while the carrier is at sea.
+    pub fn local_carrier(&self) -> Option<Dew> {
+        if self.orun_chart.port == common_net::msg::orun::voyage::Port::Orun
+            && self.orun_sailings.is_some_and(|b| b.carrier_away)
+        {
+            return None;
+        }
+        self.dewgullet()
+    }
+
     pub fn handle_dew(&self, animal: Dew) -> bool {
         if self.orun_chart.port != common_net::msg::orun::voyage::Port::Orun
+            || self.orun_sailings.is_some_and(|b| b.carrier_away)
             || self.orun_chart.passage.as_ref().and_then(|t| t.pet()) == Some(animal.individual)
         { return false; }
         // An idle carrier may be standing on the only watering prompt.
@@ -708,8 +719,8 @@ impl Client {
         edit.check(&self.state().terrain(), self.position().ok_or(Outcome::Unavailable)?,
             orun::work::Bill::available(room, self.orun_builder.is_some()),
             cycle, |p| self.orun_sync.tile(p), |p| self.orun_sync.protected(p))?;
-        if self.dewgullet().is_some_and(|dew| orun::work::occupied(edit.pos, dew.pos)
-            || dew.family.and_then(|f| f.child).is_some_and(|y| orun::work::occupied(edit.pos, y.pos))) {
+        if self.local_carrier().is_some_and(|dew| orun::work::occupied(edit.pos, dew.pos))
+            || self.dewgullet().and_then(|d| d.family?.child).is_some_and(|y| orun::work::occupied(edit.pos, y.pos)) {
             return Err(Outcome::WorkOccupied);
         }
         Ok(())
