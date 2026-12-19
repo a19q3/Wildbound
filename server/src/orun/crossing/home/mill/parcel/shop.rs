@@ -1,3 +1,4 @@
+mod depot;
 use super::*;
 use crate::orun::{crossing::joinery::advance, ledger::mill::pulse};
 use common_net::msg::orun::parcel::Command::{

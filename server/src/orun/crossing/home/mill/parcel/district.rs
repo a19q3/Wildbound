@@ -6,7 +6,7 @@ fn stance(p: Vec3<i32>) -> Vec3<f32> { orun::crew::centre(p + Vec3::unit_x() + V
 
 // Visit two chunks per 64m district. Leave a full border between
 // plots and verify a stance for every cut before issuing a survey.
-fn sites(t: &mut Trial) -> Vec<Vec3<i32>> {
+pub(super) fn sites(t: &mut Trial, count: usize) -> Vec<Vec3<i32>> {
     let mut sites = vec![];
     for y in (32..512).step_by(64).rev() {
         for x in (0..512).step_by(32) {
@@ -48,7 +48,7 @@ fn sites(t: &mut Trial) -> Vec<Vec3<i32>> {
                             .is_none()
                     }) {
                         sites.push(p);
-                        if sites.len() == 128 {
+                        if sites.len() == count {
                             return sites;
                         }
                         if sites.len() - start == 10 {
@@ -66,7 +66,7 @@ fn sites(t: &mut Trial) -> Vec<Vec3<i32>> {
 #[ignore = "needs a disposable ORUN_TEST_DATABASE and loopback TCP"]
 fn separate_plots_excavate_at_32_64_and_128_connections() -> Result<()> {
     let (mut f, mut wire, mut t) = public_workshop()?;
-    let sites = sites(&mut t);
+    let sites = sites(&mut t, 128);
     let revision = t.snapshot().revision;
     let Trial {
         mut room,

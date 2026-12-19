@@ -44,6 +44,21 @@ pub fn marks(q: View, task: Task) -> Vec<(Vec3<i32>, Ink)> {
             }
         }
     }
+    if let Some(route) = q.route {
+        let pick = route.order.stage != parcel::Stage::InTransit;
+        marks.push(if pick {
+            (
+                route.from,
+                if route.order.stage == parcel::Stage::Ready && route.order.current {
+                    Ink::Source
+                } else {
+                    Ink::Waiting
+                },
+            )
+        } else {
+            (route.home + Vec3::unit_z(), Ink::Source)
+        });
+    }
     marks
 }
 
@@ -80,6 +95,59 @@ fn choices(desk: Desk, owner: bool, cargo: Option<Uuid>) -> Vec<Command> {
     list
 }
 
+fn menu(desk: Desk, q: View, pos: Vec3<i32>) -> Vec<Command> {
+    use parcel::{Stage::*, Timber, Transfer::*};
+    let travelling = q.route.is_some_and(|r| r.order.stage == InTransit);
+    let mut list = choices(desk, q.owner, q.cargo);
+    if travelling {
+        list.retain(|c| *c != Command::Take);
+    }
+    let mut add = |action| list.push(Command::Supply(action));
+    if let Some(route) = q.route {
+        let order = route.order;
+        if order.stage == InTransit && q.owner && order.town == q.town {
+            add(Unload(order.ticket));
+        } else if route.from == pos {
+            if order.stage == Ready && order.current && q.cargo.is_none() {
+                add(PickUp(order.ticket));
+            }
+            add(if order.stage == InTransit {
+                Recall(order.ticket)
+            } else {
+                Cancel(order.ticket)
+            });
+        }
+    } else if desk.may_ask {
+        add(Ask(Timber::Log));
+        add(Ask(Timber::Pair));
+    }
+    for order in desk.orders.into_iter().flatten() {
+        if order.stage == Requested && order.current {
+            add(Fund(order.ticket));
+        }
+        add(if order.stage == InTransit {
+            Recall(order.ticket)
+        } else {
+            Cancel(order.ticket)
+        });
+    }
+    list
+}
+
+// Never silently replace a reviewed dispatch with the next ticket or
+// turn an expired pickup into a cancellation during a survey refresh.
+fn selected(list: &[Command], choice: Option<Command>) -> Task {
+    match choice {
+        Some(c) if list.contains(&c) => Task::Shop(c),
+        Some(_) => Task::Look,
+        None => match list.first() {
+            Some(Command::Supply(parcel::Transfer::Cancel(_) | parcel::Transfer::Recall(_)))
+            | None => Task::Look,
+            Some(c) => Task::Shop(*c),
+        },
+    }
+}
+
 impl Client {
     pub fn surveying(&self) -> bool {
         self.orun_land_registry && self.orun_journal.as_ref().is_some_and(|j| j.mill.surveying)
@@ -113,14 +181,7 @@ impl Client {
             && edit.tile.saw()
             && self.installed_work(edit.pos) == Some(edit.tile)
         {
-            let list = choices(desk, q.owner, q.cargo);
-            if let Some(cmd) = m
-                .shop_choice
-                .filter(|c| list.contains(c))
-                .or_else(|| list.first().copied())
-            {
-                return Some((q, Task::Shop(cmd)));
-            }
+            return Some((q, selected(&menu(desk, q, edit.pos), m.shop_choice)));
         }
         let task = match (q.town, q.owner, m.plan) {
             (0, ..) => Task::Claim,
@@ -152,6 +213,16 @@ impl Client {
                 .is_ok_and(|s| s.edits(b.site).any(|part| part.pos == e.pos))
         }) {
             return Err(S::Pinned);
+        }
+        if e.tile == Tile::Cut
+            && q.desk.is_some_and(|d| {
+                d.orders
+                    .iter()
+                    .flatten()
+                    .any(|o| o.stage != parcel::Stage::Requested)
+            })
+        {
+            return Err(S::DepotInUse);
         }
         if q.desk.is_some_and(Desk::occupied) && (e.tile == Tile::Cut || e.tile.saw()) {
             return Err(S::Busy);
@@ -209,14 +280,20 @@ impl Client {
             command
         } else {
             match button {
-                Button::Change if let (Some(desk), Task::Shop(selected)) = (q.desk, plan) => {
-                    let list = choices(desk, q.owner, q.cargo);
-                    if let Some(idx) = list.iter().position(|c| *c == selected) {
-                        j.mill.shop_choice = Some(list[(idx + 1) % list.len()]);
-                        j.mill.last = None;
-                    }
+                Button::Change
+                    if let Some(desk) = q.desk
+                        && matches!(plan, Task::Shop(_) | Task::Look) =>
+                {
+                    let list = menu(desk, q, edit.pos);
+                    let idx = list
+                        .iter()
+                        .position(|c| Task::Shop(*c) == plan)
+                        .map_or(0, |i| i + 1);
+                    j.mill.shop_choice = list.get(idx).or_else(|| list.first()).copied();
+                    j.mill.last = None;
                     return;
                 },
+                Button::Order if plan == Task::Look => return,
                 Button::Order if matches!(plan, Task::Shop(_)) => plan,
                 Button::Change if q.owner => {
                     j.mill.plan = (j.mill.plan + 1) % 3;
@@ -277,6 +354,26 @@ mod tests {
         let orders = choices(repeated, true, None);
         assert!(orders.contains(&Command::Stop) && orders.contains(&Command::Collect));
         assert!(!orders.contains(&Command::KeepFour));
+    }
+
+    #[test]
+    fn a_dispatch_cannot_inherit_the_next_recipients_confirmation() {
+        use parcel::{Command::Supply, Transfer::*};
+        let first = Uuid::new_v4();
+        let other = Uuid::new_v4();
+        let queue = [Supply(Fund(other)), Supply(Cancel(other))];
+        assert_eq!(selected(&queue, Some(Supply(Fund(first)))), Task::Look);
+        assert_eq!(
+            selected(&queue, Some(Supply(Fund(other)))),
+            Task::Shop(Supply(Fund(other)))
+        );
+        let funded = [Supply(PickUp(first)), Supply(Cancel(first))];
+        assert_eq!(selected(&funded, None), Task::Shop(Supply(PickUp(first))));
+        assert_eq!(
+            selected(&funded[1..], Some(Supply(PickUp(first)))),
+            Task::Look
+        );
+        assert_eq!(selected(&[Supply(Recall(first))], None), Task::Look);
     }
 
     #[test]

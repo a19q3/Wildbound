@@ -1,5 +1,6 @@
 //! Spatial ownership, private terrain and workshop stock on listed worlds.
 mod bridge;
+mod depot;
 mod shop;
 use super::{
     super::super::works::StationSurvey, Reply, Result, Stamp, Status as Code, Visit, surface, works,
@@ -7,7 +8,7 @@ use super::{
 use common::{
     orun::{
         self, Outcome,
-        work::{Bill, Edit},
+        work::{Bill, Edit, Tile},
     },
     uuid::Uuid,
 };
@@ -79,6 +80,7 @@ fn read(
         status: S::Available,
         desk: None,
         cargo: None,
+        route: None,
         bridge: None,
         stamp: Stamp {
             site: Uuid::nil(),
@@ -97,7 +99,7 @@ fn read(
         WHERE campaign=$1 AND c.x=$2 AND c.y=$3"
         .to_owned();
     if lock {
-        sql.push_str(" FOR UPDATE OF a")
+        sql.push_str(" FOR NO KEY UPDATE OF a")
     }
     if let Some(row) = tx.query_opt(&sql, &[&id, &p.x, &p.y])? {
         q.area = Area {
@@ -341,6 +343,9 @@ fn act(
                     | S::Revoked
                     | S::HeldBack
                     | S::Released
+                    | S::Earmarked
+                    | S::Unloaded
+                    | S::Refunded
             ) {
                 return Ok(status);
             }
@@ -386,6 +391,9 @@ fn act(
             }
             if let Some(Code::Land(reason)) = v.denial {
                 return Ok(reason);
+            }
+            if tile == Tile::Cut && depot::in_use(tx, id, p)? {
+                return Ok(S::DepotInUse);
             }
             if shop.occupied(p) {
                 return Ok(S::Busy);
@@ -457,6 +465,14 @@ fn act(
     }
     q.stamp.revision = shop.save(tx, id, q.stamp.site, &mut q.stock, now)?;
     if let (Action::Work(tile) | Action::Fit(tile, _), S::Applied(outcome)) = (task, result) {
+        if tile == Tile::Cut {
+            // Unfunded requests cannot prevent the owner removing a saw.
+            tx.execute(
+                "UPDATE orun_depot_order SET closed=$5::text::uuid WHERE campaign=$1
+                AND x=$2 AND y=$3 AND z=$4 AND funding IS NULL AND closed IS NULL",
+                &[&id, &p.x, &p.y, &p.z, &op],
+            )?;
+        }
         surface::record(tx, id, q, Edit { pos: p, tile }, outcome, v.clock, survey)?;
     }
     Ok(result)
@@ -498,6 +514,10 @@ pub(super) fn visit(
                 &serde_json::to_string(&delta)?,
             ],
         )?;
+    }
+    // Requests, cancellations before funding and pickups move only the
+    // ticket. They cannot invalidate an unrelated accepted building bill.
+    if old != q.stamp || matches!(status, S::Asked | S::Dropped | S::Loading) {
         q = read(tx, id, v, false)?.0;
     }
     if task == Action::Look {

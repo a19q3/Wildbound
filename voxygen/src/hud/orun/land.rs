@@ -5,7 +5,7 @@ use super::{
 };
 use client::orun::mill::{
     Status,
-    parcel::{self, Action, Command, Status as S},
+    parcel::{self, Action, Command, Stage, Status as S, Timber, Transfer},
 };
 use common::orun::{
     local,
@@ -40,6 +40,16 @@ fn message(s: S) -> &'static str {
         S::Depot => "orun-bridge-depot",
         S::Pinned => "orun-bridge-pinned",
         S::Copied => "orun-bridge-copied",
+        S::Asked => "orun-shipment-asked",
+        S::Earmarked => "orun-shipment-funded",
+        S::Loading => "orun-shipment-loaded",
+        S::Unloaded => "orun-shipment-unloaded",
+        S::Refunded => "orun-shipment-refunded",
+        S::Dropped => "orun-shipment-dropped",
+        S::NoHolding => "orun-shipment-holding",
+        S::DepotFull => "orun-shipment-full",
+        S::ReservedLog => "orun-shipment-reserve",
+        S::DepotInUse => "orun-shipment-in-use",
         S::Requested => "orun-shop-requested",
         S::Stocking => "orun-shop-stocking",
         S::Stopped => "orun-shop-stopped",
@@ -114,6 +124,30 @@ pub(super) fn card(
         args.set("yardEast", yard.x);
         args.set("yardSouth", yard.y);
         args.set("secs", seconds.unwrap_or_default());
+        let name = |item| {
+            i18n.get_msg(match item {
+                Timber::Log => "orun-shipment-log",
+                Timber::Pair => "orun-shipment-pair",
+            })
+            .into_owned()
+        };
+        let route = q.route.map(|route| {
+            let o = route.order;
+            let dest = local(if o.stage == Stage::InTransit {
+                route.home.xy()
+            } else {
+                route.from.xy()
+            });
+            args.set("destE", dest.x);
+            args.set("destS", dest.y);
+            args.set("load", name(o.timber));
+            match o.stage {
+                Stage::InTransit => "orun-shipment-heading",
+                _ if !o.current => "orun-shipment-expired",
+                Stage::Requested => "orun-shipment-pending",
+                Stage::Ready => "orun-shipment-ready",
+            }
+        });
         if client.bridge_mode()
             && let Some(b) = q.bridge
         {
@@ -219,7 +253,7 @@ pub(super) fn card(
                     "orun-land-move"
                 },
                 "orun-land-exit",
-                feedback.unwrap_or(if q.cargo.is_some() {
+                feedback.or(route).unwrap_or(if q.cargo.is_some() {
                     "orun-shop-carrying"
                 } else {
                     message(q.status)
@@ -240,6 +274,9 @@ pub(super) fn card(
             args.set("floor", i32::from(d.reserve));
             args.set("time", (d.left_ms.unwrap_or_default() + 999) / 1000);
             args.set("duration", if d.sheltered { 20 } else { 30 });
+            let count = d.orders.iter().flatten().count();
+            args.set("requests", count as i32);
+            let mut recipient = None;
             let plan = match task {
                 Action::Shop(cmd) => match cmd {
                     Command::MakeTwo => "orun-shop-make",
@@ -253,7 +290,43 @@ pub(super) fn card(
                     Command::Revoke => "orun-shop-revoke",
                     Command::Reserve if d.reserve => "orun-shop-release",
                     Command::Reserve => "orun-shop-reserve",
+                    Command::Supply(action) => {
+                        use Transfer::*;
+                        let order = d
+                            .orders
+                            .iter()
+                            .flatten()
+                            .copied()
+                            .chain(q.route.map(|r| r.order))
+                            .find(|o| Some(o.ticket) == action.ticket());
+                        if let Some(o) = order {
+                            args.set("shipment", name(o.timber));
+                            args.set("to", o.town);
+                            args.set("recipient", tag(Some(o.keeper)));
+                            recipient = Some(if !o.current && o.stage != Stage::InTransit {
+                                "orun-shipment-stale"
+                            } else {
+                                "orun-shipment-recipient"
+                            });
+                        }
+                        match action {
+                            Ask(item) => {
+                                args.set("shipment", name(item));
+                                "orun-shipment-ask"
+                            },
+                            Fund(_) => "orun-shipment-fund",
+                            PickUp(_) => "orun-shipment-pickup",
+                            Unload(_) => "orun-shipment-unload",
+                            Cancel(_) if order.is_some_and(|o| o.stage == Stage::Ready) => {
+                                "orun-shipment-refund"
+                            },
+                            Cancel(_) => "orun-shipment-cancel",
+                            Recall(_) if q.owner => "orun-shipment-recall",
+                            Recall(_) => "orun-shipment-return",
+                        }
+                    },
                 },
+                _ if route.is_some() => "orun-shipment-options",
                 _ => "orun-shop-visitor",
             };
             let next = if d.manual {
@@ -293,13 +366,17 @@ pub(super) fn card(
                 },
                 next,
                 plan,
-                if d.operator.is_some() || d.donor.is_some() {
+                recipient.unwrap_or(if d.operator.is_some() || d.donor.is_some() {
                     "orun-shop-crew"
                 } else {
                     "orun-shop-log"
-                },
+                }),
                 "orun-shop-keys",
-                feedback.unwrap_or(note),
+                feedback.or(route).unwrap_or(if count > 0 {
+                    "orun-shipment-queue"
+                } else {
+                    note
+                }),
             ]
         } else {
             let plan = match task {
@@ -347,7 +424,7 @@ pub(super) fn card(
                 } else {
                     "orun-land-visit-keys"
                 },
-                feedback.unwrap_or(if q.cargo.is_some() {
+                feedback.or(route).unwrap_or(if q.cargo.is_some() {
                     "orun-shop-carrying"
                 } else {
                     message(preview)
@@ -394,5 +471,61 @@ pub(super) fn card(
             .top_left_with_margins_on(ids.orchard_paper, 8. + i as f64 * 23., 16.)
             .graphics_for(ids.orchard_paper)
             .set(id, ui);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ui::ice::RawFont;
+    use common::assets::AssetExt;
+    use conrod_core::text;
+
+    #[test]
+    fn timber_routes_and_dispatch_prices_fit_the_survey_card() {
+        for locale in ["en", "zh-Hans"] {
+            let handle = i18n::LocalizationHandle::load_expect(locale);
+            let lang = handle.read();
+            let face = &lang.fonts()["cyri"];
+            let raw = RawFont::load(&face.asset_key).unwrap().cloned();
+            let font = text::Font::from_bytes(raw.0).unwrap();
+            let scale = text::f32_pt_to_scale(face.scale(13) as f32);
+            for item in ["orun-shipment-log", "orun-shipment-pair"] {
+                let args = i18n::fluent_args! {
+                    "order"=>"E","next"=>"Roll","shipment"=>lang.get_msg(item).into_owned(),
+                    "to"=>12345,"recipient"=>"#abcdef01","load"=>lang.get_msg(item).into_owned(),
+                    "destE"=> -1024,"destS"=> -1024, "requests"=> 4,
+                };
+                for key in [
+                    "orun-shipment-ask",
+                    "orun-shipment-fund",
+                    "orun-shipment-pickup",
+                    "orun-shipment-unload",
+                    "orun-shipment-return",
+                    "orun-shipment-refund",
+                    "orun-shipment-cancel",
+                    "orun-shipment-recall",
+                    "orun-shipment-recipient",
+                    "orun-shipment-pending",
+                    "orun-shipment-heading",
+                    "orun-shipment-ready",
+                    "orun-shipment-expired",
+                    "orun-shipment-queue",
+                    message(S::DepotInUse),
+                    message(S::Earmarked),
+                    message(S::ReservedLog),
+                    message(S::Unloaded),
+                ] {
+                    let label = lang.get_msg_ctx(key, &args);
+                    assert!(label != key && !label.contains('{'), "{locale} {label}");
+                    for g in font.layout(&label, scale, text::rt::point(0., 0.)) {
+                        assert_ne!(g.id().0, 0, "{locale} {label}");
+                        if let Some(bounds) = g.pixel_bounding_box() {
+                            assert!(bounds.max.x <= 452, "{locale} {label} {bounds:?}");
+                        }
+                    }
+                }
+            }
+        }
     }
 }

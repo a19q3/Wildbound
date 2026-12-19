@@ -14,11 +14,13 @@ Develop and push on `main`. Spend at least 60% of development effort on gameplay
 
 [Parcel workshops](Orun.md#run-a-parcel-workshop) run independent timber orders. One paid pair occupies each active saw. Unfunded orders can wait for a harvest or delivery. The owner can protect the last log, grant one cut to a specific donor and revoke that shift during production. The parcel keeps its rack and the carrier retains a single in-transit log through disconnects. A bounded clock worker services due plots under the current lease, including when the population is zero.
 
+[Workshop deliveries](Orun.md#request-timber-from-another-holding) connect independent holdings. One source saw admits four named orders. Each paid lot contains one log or two boards, uses the same carrying slot as other loads and can settle at its destination or return once. Source and destination share neither inventory nor machine rights.
+
 [Resident expeditions](Orun.md#resident-expeditions) give each destination one physical worksite and an independent crew of up to four. The server derives each keeper's shore from their sealed ticket. Both expeditions and Orun can run together. The contact clock, seam, discoveries, fare stock and deck materials remain shared. Sailing still commits through the campaign writer.
 
 [Parcel bridges](Orun.md#build-a-neighbours-bridge) separate a public design from each plot's paid parts, builder and delivery receipts. The holder can dismiss a builder mid-trip. Returned or recalled parts stay prepaid. An identical span on a neighbouring plot can use different supports and proceed independently. One active drawing and one part in transit per plot are supported. The design clipboard lasts for the client session. Pinned drawings survive server replacement.
 
-Continue with settlement depots shared across plots, additional drawing types and independent construction crews. Separate district leases and support more crews at the same destination. Tenancies, watershed allocation, public route guidance and live handoff between district servers remain open.
+Connect more workshops to funded local orders and add independent construction crews. Separate district leases and support more crews at the same destination. Tenancies, watershed allocation, public route guidance and live handoff between district servers remain open.
 
 | Area | Working path | Boundary |
 | --- | --- | --- |

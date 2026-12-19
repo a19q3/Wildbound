@@ -210,6 +210,7 @@ mod tests {
             status: S::Closed,
             desk: None,
             cargo: None,
+            route: None,
             bridge: Some(Bridge {
                 site: Site { anchor, turn: 3 },
                 span: Span {

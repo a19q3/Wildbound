@@ -760,3 +760,30 @@ CREATE OR REPLACE VIEW orun_visible_work AS
         AND c.x=w.x AND c.y=w.y AND c.z=w.z)
     UNION ALL
     SELECT campaign,x,y,z,tile,revision,parcel FROM orun_parcel_cell;
+
+-- A request names one receiving holding. Only funding moves stock into
+-- escrow. The ticket also identifies the project in the shared load slot.
+CREATE TABLE IF NOT EXISTS orun_depot_order (
+    campaign text NOT NULL, ticket uuid NOT NULL,
+    source uuid NOT NULL, x integer NOT NULL, y integer NOT NULL, z integer NOT NULL,
+    destination uuid NOT NULL, keeper uuid NOT NULL, enrollment bigint NOT NULL,
+    timber text NOT NULL CHECK(timber IN ('log','pair')),
+    funding uuid, pickup uuid, closed uuid, delivered boolean NOT NULL DEFAULT false,
+    PRIMARY KEY(campaign,ticket),
+    FOREIGN KEY(campaign,source) REFERENCES orun_parcel,
+    FOREIGN KEY(campaign,destination) REFERENCES orun_parcel,
+    FOREIGN KEY(campaign,ticket) REFERENCES orun_mill_receipt(campaign,operation)
+        DEFERRABLE INITIALLY DEFERRED,
+    FOREIGN KEY(campaign,funding) REFERENCES orun_mill_receipt(campaign,operation)
+        DEFERRABLE INITIALLY DEFERRED,
+    FOREIGN KEY(campaign,pickup) REFERENCES orun_parcel_load(campaign,pickup),
+    FOREIGN KEY(campaign,closed) REFERENCES orun_mill_receipt(campaign,operation)
+        DEFERRABLE INITIALLY DEFERRED,
+    CHECK(source<>destination),
+    CHECK(pickup IS NULL OR funding IS NOT NULL),
+    CHECK(NOT delivered OR (pickup IS NOT NULL AND closed IS NOT NULL))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS orun_depot_inbound
+    ON orun_depot_order(campaign,keeper) WHERE closed IS NULL;
+CREATE INDEX IF NOT EXISTS orun_depot_saw
+    ON orun_depot_order(campaign,x,y,z) WHERE closed IS NULL;

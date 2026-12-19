@@ -24,7 +24,7 @@ pub(super) struct Shop {
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct Permit {
     pub(super) actor: Uuid,
-    enrollment: i64,
+    pub(super) enrollment: i64,
 }
 
 pub(super) fn resident(tx: &mut Transaction<'_>, id: &str, actor: Uuid) -> Result<Option<Permit>> {
@@ -177,6 +177,7 @@ impl Shop {
             )?
             .map(|r| r.get::<_, &str>(0).parse())
             .transpose()?;
+        q.route = super::depot::route(tx, id, v.actor)?;
         if q.town == 0
             || !q.area.covers(p)
             || !v.tile.saw()
@@ -196,6 +197,8 @@ impl Shop {
         };
         let manual = super::surface::cycle(tx, id, p)?.is_some();
         q.desk = Some(Desk {
+            orders: Default::default(),
+            may_ask: false,
             manual,
             donor: station.and_then(|s| s.donor).map(label),
             operator: grant.map(|g| label(g.actor)),
@@ -209,7 +212,7 @@ impl Shop {
             reserve: self.reserve,
             sheltered: station.map_or(v.sheltered, |s| s.sheltered),
         });
-        Ok(())
+        super::depot::describe(tx, id, v, q)
     }
 
     pub(super) fn command(
@@ -227,6 +230,9 @@ impl Shop {
         let Some(desk) = q.desk else {
             return Ok(S::Station);
         };
+        if let Supply(action) = cmd {
+            return super::depot::act(tx, id, v, q, action, op, delta);
+        }
         if !q.owner && !matches!(cmd, Deliver(_) | MakeTwo | Collect) {
             return Ok(S::Closed);
         }
@@ -369,7 +375,7 @@ impl Shop {
                 }
                 S::Collected
             },
-            Take | Reserve => unreachable!(),
+            Take | Reserve | Supply(_) => unreachable!(),
         })
     }
 }

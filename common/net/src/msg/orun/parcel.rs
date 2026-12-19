@@ -119,6 +119,16 @@ pub enum Status {
     Depot,
     Pinned,
     Copied,
+    Asked,
+    Earmarked,
+    Loading,
+    Unloaded,
+    Refunded,
+    Dropped,
+    NoHolding,
+    DepotFull,
+    ReservedLog,
+    DepotInUse,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -135,6 +145,8 @@ pub struct View {
     pub desk: Option<Desk>,
     /// Token identifying this resident's single in-transit log.
     pub cargo: Option<Uuid>,
+    /// Visible to the requesting resident even when away from either saw.
+    pub route: Option<Route>,
     pub bridge: Option<Bridge>,
 }
 
@@ -193,11 +205,82 @@ pub enum Command {
     Grant,
     Revoke,
     Reserve,
+    Supply(Transfer),
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub enum Timber {
+    Log,
+    Pair,
+}
+
+impl Timber {
+    pub fn bill(self) -> Bill {
+        match self {
+            Self::Log => Bill {
+                logs: 1,
+                ..Bill::default()
+            },
+            Self::Pair => Bill {
+                boards: 2,
+                ..Bill::default()
+            },
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub enum Transfer {
+    Ask(Timber),
+    Fund(Uuid),
+    PickUp(Uuid),
+    Unload(Uuid),
+    Cancel(Uuid),
+    Recall(Uuid),
+}
+
+impl Transfer {
+    pub fn ticket(self) -> Option<Uuid> {
+        use Transfer::*;
+        match self {
+            Ask(_) => None,
+            PickUp(k) | Fund(k) | Cancel(k) | Unload(k) | Recall(k) => Some(k),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub enum Stage {
+    Requested,
+    Ready,
+    InTransit,
+}
+
+pub const SLOTS: usize = 4;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct Order {
+    pub ticket: Uuid,
+    pub town: i32,
+    pub keeper: u32,
+    pub timber: Timber,
+    pub stage: Stage,
+    pub current: bool,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct Route {
+    pub order: Order,
+    pub from: Vec3<i32>,
+    pub home: Vec3<i32>,
 }
 
 /// Only public keeper labels leave the ledger. They never confer authority.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Desk {
+    /// Only the source holder sees the request list.
+    pub orders: [Option<Order>; SLOTS],
+    pub may_ask: bool,
     pub donor: Option<u32>,
     pub operator: Option<u32>,
     pub requester: Option<u32>,
