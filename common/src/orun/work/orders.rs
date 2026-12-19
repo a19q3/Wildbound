@@ -257,11 +257,7 @@ impl Request {
         installed: impl Fn(Vec3<i32>) -> Option<Tile>,
         protected: impl Fn(Vec3<i32>) -> bool,
     ) -> Result<(), Outcome> {
-        if installed(self.pos) != Some(self.product.station()) {
-            return Err(Outcome::Stale);
-        }
-        self.site()
-            .inspect(terrain, feet, super::Action::Order, cycle, installed, protected)
+        self.site().check_station(terrain, feet, cycle, installed, protected)
     }
 
     /// Charge the bench's wheel once. No draw is implicit in a repeat order.

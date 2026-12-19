@@ -190,7 +190,7 @@ impl Room {
         };
         let mut stations = super::works::StationSurvey::new();
         let denial = if let common_net::msg::orun::mill::Action::Land(task) = request.action {
-            use common_net::msg::orun::parcel::{Action::*, Area, Status as Land};
+            use common_net::msg::orun::parcel::{Action::*, Area, Status as Land, SupplyItem};
             let range = (feet + Vec3::unit_z()).distance(pos.as_::<f32>() + Vec3::broadcast(0.5));
             if !fit || !range.is_finite() || range > common::orun::REACH {
                 Some(Status::OutOfReach)
@@ -229,14 +229,10 @@ impl Room {
                             .err()
                             .map(Land::Refused)
                     },
-                    Shop(_) if tile.saw() => Edit { pos, tile }
-                        .check(
+                    Shop(_) if !SupplyItem::offered_at(tile).is_empty() => Edit { pos, tile }
+                        .check_station(
                             grid,
                             feet,
-                            Bill {
-                                logs: 1,
-                                ..Default::default()
-                            },
                             r.work_clock(pos),
                             |p| r.work_tile(p),
                             |p| r.checks.iter().any(|c| c.covers(p)),

@@ -623,6 +623,20 @@ impl Edit {
         self.inspect(terrain, feet, Action::Hand(stock), cycle, installed, protected)
     }
 
+    pub fn check_station(
+        self,
+        terrain: &TerrainGrid,
+        feet: Vec3<f32>,
+        cycle: Option<Cycle>,
+        installed: impl Fn(Vec3<i32>) -> Option<Tile>,
+        protected: impl Fn(Vec3<i32>) -> bool,
+    ) -> Result<(), Outcome> {
+        if installed(self.pos) != Some(self.tile) {
+            return Err(Outcome::Stale);
+        }
+        self.inspect(terrain, feet, Action::Order, cycle, installed, protected)
+    }
+
     // An order only needs access to an existing surface. Its next bill
     // is checked under the stock lock when the machine actually starts.
     fn inspect(

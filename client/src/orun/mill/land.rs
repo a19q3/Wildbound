@@ -44,6 +44,9 @@ pub fn marks(q: View, task: Task) -> Vec<(Vec3<i32>, Ink)> {
             }
         }
     }
+    if let Some(demand) = q.demand {
+        marks.push((demand.station, Ink::Waiting));
+    }
     if let Some(route) = q.route {
         let pick = route.order.stage != parcel::Stage::InTransit;
         marks.push(if pick {
@@ -95,10 +98,14 @@ fn choices(desk: Desk, owner: bool, cargo: Option<Uuid>) -> Vec<Command> {
     list
 }
 
-fn menu(desk: Desk, q: View, pos: Vec3<i32>) -> Vec<Command> {
-    use parcel::{Stage::*, Timber, Transfer::*};
+fn menu(desk: Desk, q: View, edit: Edit) -> Vec<Command> {
+    use parcel::{Stage::*, SupplyItem, Transfer::*};
     let travelling = q.route.is_some_and(|r| r.order.stage == InTransit);
-    let mut list = choices(desk, q.owner, q.cargo);
+    let mut list = if edit.tile.saw() {
+        choices(desk, q.owner, q.cargo)
+    } else {
+        Vec::new()
+    };
     if travelling {
         list.retain(|c| *c != Command::Take);
     }
@@ -107,7 +114,7 @@ fn menu(desk: Desk, q: View, pos: Vec3<i32>) -> Vec<Command> {
         let order = route.order;
         if order.stage == InTransit && q.owner && order.town == q.town {
             add(Unload(order.ticket));
-        } else if route.from == pos {
+        } else if route.from == edit.pos {
             if order.stage == Ready && order.current && q.cargo.is_none() {
                 add(PickUp(order.ticket));
             }
@@ -118,12 +125,20 @@ fn menu(desk: Desk, q: View, pos: Vec3<i32>) -> Vec<Command> {
             });
         }
     } else if desk.may_ask {
-        add(Ask(Timber::Log));
-        add(Ask(Timber::Pair));
+        for &item in SupplyItem::offered_at(edit.tile) {
+            add(Ask(item));
+        }
     }
     for order in desk.orders.into_iter().flatten() {
         if order.stage == Requested && order.current {
-            add(Fund(order.ticket));
+            if order.item == SupplyItem::Cord {
+                if q.stock.cord > 0 {
+                    add(Fund(order.ticket));
+                }
+                add(Twist(order.ticket));
+            } else {
+                add(Fund(order.ticket));
+            }
         }
         add(if order.stage == InTransit {
             Recall(order.ticket)
@@ -178,10 +193,10 @@ impl Client {
             return Some((q, m.bridge.selected(q)));
         }
         if let Some(desk) = q.desk
-            && edit.tile.saw()
+            && !parcel::SupplyItem::offered_at(edit.tile).is_empty()
             && self.installed_work(edit.pos) == Some(edit.tile)
         {
-            return Some((q, selected(&menu(desk, q, edit.pos), m.shop_choice)));
+            return Some((q, selected(&menu(desk, q, edit), m.shop_choice)));
         }
         let task = match (q.town, q.owner, m.plan) {
             (0, ..) => Task::Claim,
@@ -284,7 +299,7 @@ impl Client {
                     if let Some(desk) = q.desk
                         && matches!(plan, Task::Shop(_) | Task::Look) =>
                 {
-                    let list = menu(desk, q, edit.pos);
+                    let list = menu(desk, q, edit);
                     let idx = list
                         .iter()
                         .position(|c| Task::Shop(*c) == plan)
@@ -354,6 +369,78 @@ mod tests {
         let orders = choices(repeated, true, None);
         assert!(orders.contains(&Command::Stop) && orders.contains(&Command::Collect));
         assert!(!orders.contains(&Command::KeepFour));
+    }
+
+    #[test]
+    fn the_peg_separates_requests_existing_stock_and_a_fresh_twist() {
+        use common_net::msg::orun::mill::Stamp;
+        use parcel::{Command::Supply, Order, Stage, SupplyItem::*, Transfer::*};
+        let pos = Vec3::zero();
+        let edit = Edit {
+            pos,
+            tile: Tile::Twister,
+        };
+        let mut desk = Desk {
+            may_ask: true,
+            ..Desk::default()
+        };
+        let mut plot = View {
+            stamp: Stamp {
+                site: Uuid::new_v4(),
+                revision: 1,
+                bin: 0,
+                outlet: None,
+                sheltered: false,
+                survey: None,
+                grant: None,
+            },
+            area: parcel::Area::new(pos),
+            town: 2,
+            owner: false,
+            helpers: 0,
+            stock: Default::default(),
+            capacity: 0,
+            common: None,
+            status: S::Closed,
+            desk: Some(desk),
+            cargo: None,
+            route: None,
+            demand: None,
+            bridge: None,
+        };
+        assert_eq!(menu(desk, plot, edit), [
+            Supply(Ask(Cord)),
+            Supply(Ask(Reeds))
+        ]);
+        plot.owner = true;
+        desk.may_ask = false;
+        let k = Uuid::new_v4();
+        desk.orders[0] = Some(Order {
+            ticket: k,
+            town: 1,
+            keeper: 3,
+            item: Cord,
+            stage: Stage::Requested,
+            current: true,
+        });
+        plot.demand = Some(parcel::Demand {
+            station: pos,
+            item: Cord,
+        });
+        assert!(marks(plot, Task::Look).contains(&(pos, Ink::Waiting)));
+        let make = Supply(Twist(k));
+        let stop = Supply(Cancel(k));
+        let stock = Supply(Fund(k));
+        assert_eq!(menu(desk, plot, edit), [make, stop]);
+        plot.stock.cord = 1;
+        assert_eq!(menu(desk, plot, edit), [stock, make, stop]);
+        desk.orders[0].as_mut().unwrap().item = Reeds;
+        let list = menu(desk, plot, edit);
+        assert_eq!(list, [stock, stop]);
+        assert_eq!(selected(&list, Some(make)), Task::Look);
+        desk.orders[0].as_mut().unwrap().current = false;
+        assert_eq!(menu(desk, plot, edit), [stop]);
+        assert_eq!(selected(&[stop], None), Task::Look);
     }
 
     #[test]

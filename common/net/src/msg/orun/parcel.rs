@@ -121,6 +121,7 @@ pub enum Status {
     Copied,
     Asked,
     Earmarked,
+    TwistedToOrder,
     Loading,
     Unloaded,
     Refunded,
@@ -145,8 +146,10 @@ pub struct View {
     pub desk: Option<Desk>,
     /// Token identifying this resident's single in-transit log.
     pub cargo: Option<Uuid>,
-    /// Visible to the requesting resident even when away from either saw.
+    /// Visible to the requesting resident even when away from either workshop.
     pub route: Option<Route>,
+    /// Oldest unfunded request, shown only on the supplier's own plot.
+    pub demand: Option<Demand>,
     pub bridge: Option<Bridge>,
 }
 
@@ -225,9 +228,31 @@ impl Timber {
     pub fn matches(self, item: &common::comp::Item) -> bool {
         item.item_definition_id().itemdef_id() == Some(self.asset())
     }
+}
+
+/// A plot delivery occupies a single carrying slot. Bag timber keeps its
+/// separate item identity and cannot be used to create a parcel delivery.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub enum SupplyItem {
+    Log,
+    Pair,
+    Reeds,
+    Cord,
+}
+
+impl SupplyItem {
+    pub fn offered_at(tile: Tile) -> &'static [Self] {
+        match tile {
+            Tile::Twister => &[Self::Cord, Self::Reeds],
+            t if t.saw() => &[Self::Log, Self::Pair],
+            _ => &[],
+        }
+    }
 
     pub fn bill(self) -> Bill {
         match self {
+            Self::Reeds => Tile::Twister.recipe().unwrap().1.input,
+            Self::Cord => Tile::Twister.recipe().unwrap().1.output,
             Self::Log => Bill {
                 logs: 1,
                 ..Bill::default()
@@ -242,7 +267,8 @@ impl Timber {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub enum Transfer {
-    Ask(Timber),
+    Ask(SupplyItem),
+    Twist(Uuid),
     Fund(Uuid),
     PickUp(Uuid),
     Unload(Uuid),
@@ -255,7 +281,7 @@ impl Transfer {
         use Transfer::*;
         match self {
             Ask(_) => None,
-            PickUp(k) | Fund(k) | Cancel(k) | Unload(k) | Recall(k) => Some(k),
+            PickUp(k) | Fund(k) | Twist(k) | Cancel(k) | Unload(k) | Recall(k) => Some(k),
         }
     }
 }
@@ -270,11 +296,17 @@ pub enum Stage {
 pub const SLOTS: usize = 4;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct Demand {
+    pub station: Vec3<i32>,
+    pub item: SupplyItem,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct Order {
     pub ticket: Uuid,
     pub town: i32,
     pub keeper: u32,
-    pub timber: Timber,
+    pub item: SupplyItem,
     pub stage: Stage,
     pub current: bool,
 }

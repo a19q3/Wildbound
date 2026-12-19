@@ -1,5 +1,5 @@
 use super::*;
-use common_net::msg::orun::parcel::{Command::Supply, Stage, Timber::*, Transfer::*};
+use common_net::msg::orun::parcel::{Command::Supply, Stage, SupplyItem::*, Transfer::*};
 
 #[test]
 #[ignore = "needs a disposable ORUN_TEST_DATABASE and loopback TCP"]
@@ -49,7 +49,12 @@ fn a_sealed_log_crosses_a_restart_and_pays_one_waiting_saw() -> Result<()> {
     let mut t = open_workshop(&mut f, &mut wire)?;
     assert_eq!(t.room.coverage(), Coverage::EastRibs);
     for p in [&t.a, &t.b] {
-        assert!(p.events.borrow().iter().any(|e| e["update"]["coverage"] == "EastRibs"));
+        assert!(
+            p.events
+                .borrow()
+                .iter()
+                .any(|e| e["update"]["coverage"] == "EastRibs")
+        );
     }
     t.load(a.xy().wpos_to_cpos());
     t.load(b.xy().wpos_to_cpos());
@@ -178,6 +183,19 @@ fn stale_enrollment_cannot_claim_an_earmarked_lot_or_repeat_a_refund() -> Result
     issue(&mut t, true, a, Supply(Cancel(k)), S::Changed);
     assert!(look(&mut t, false, b).route.is_none());
     assert_eq!(look(&mut t, true, a).stock.logs, 2);
+    // A later unfunded request also belongs to one enrollment. It leaves
+    // the chalk notice on expiry, but remains cancellable at the counter.
+    let unpaid = issue(&mut t, false, a, Supply(Ask(Pair)), S::Asked);
+    let k = unpaid.route.unwrap().order.ticket;
+    assert_eq!(look(&mut t, true, tree).demand.unwrap().item, Pair);
+    f.db.execute(
+        "UPDATE wb_world_resident SET enrollment=enrollment+1 WHERE campaign=$1 AND \
+         player=$2::text::uuid",
+        &[&f.profile.campaign, &f.guest.to_string()],
+    )?;
+    assert!(look(&mut t, true, tree).demand.is_none());
+    issue(&mut t, true, a, Supply(Fund(k)), S::Changed);
+    issue(&mut t, true, a, Supply(Cancel(k)), S::Dropped);
     t.stop();
     Ok(())
 }
@@ -282,8 +300,10 @@ fn five_holders_compete_for_four_slots_without_stalling_the_suppliers_own_work()
     // A pre-existing private command remains current after four visitors ask.
     let q = issue_at(&mut a, Task::Shop(Reserve), before, S::HeldBack);
     assert_eq!(q.desk.unwrap().orders.iter().flatten().count(), 4);
+    assert_eq!(q.demand.unwrap().station, source);
     let (carrier, k) = tickets[0];
     let q = issue_at(&mut a, Task::Shop(Supply(Fund(k))), q, S::Earmarked);
+    assert_eq!(q.demand.unwrap().item, Log);
     issue_at(
         &mut clients[tickets[1].0],
         Task::Shop(Supply(PickUp(k))),
@@ -300,7 +320,12 @@ fn five_holders_compete_for_four_slots_without_stalling_the_suppliers_own_work()
     assert_eq!(q.stock.logs, 2);
     // Removing the saw closes only the unfunded applications. They cannot
     // pin someone else's station indefinitely.
-    issue_at(&mut a, Task::Work(Tile::Cut), q, S::Applied(Outcome::Reclaimed));
+    issue_at(
+        &mut a,
+        Task::Work(Tile::Cut),
+        q,
+        S::Applied(Outcome::Reclaimed),
+    );
     let open: i64 =
         f.db.query_one(
             "SELECT count(*) FROM orun_depot_order WHERE campaign=$1 AND closed IS NULL",
@@ -312,5 +337,160 @@ fn five_holders_compete_for_four_slots_without_stalling_the_suppliers_own_work()
     for peer in clients.into_iter().chain([a]) {
         peer.disconnect(&mut state);
     }
+    Ok(())
+}
+
+#[test]
+#[ignore = "needs a disposable ORUN_TEST_DATABASE and loopback TCP"]
+fn a_neighbours_reeds_become_a_paid_cord_and_finish_a_bench_after_restart() -> Result<()> {
+    let (mut f, mut wire, mut t) = public_workshop()?;
+    let (bed, peg) = start_plot(&mut t, true, 144, Tile::ReedBed, Tile::Twister);
+    let (tree, saw) = stand_up(&mut t, false, 208);
+    issue(&mut t, true, peg, MakeTwo, S::Closed);
+    issue(&mut t, false, peg, Supply(Ask(Log)), S::Closed);
+    issue(&mut t, true, saw, Supply(Ask(Cord)), S::Closed);
+    let asked = issue(&mut t, false, peg, Supply(Ask(Cord)), S::Asked);
+    let ticket = asked.route.unwrap().order.ticket;
+    assert_eq!(asked.route.unwrap().order.item, Cord);
+    assert!(asked.demand.is_none());
+    let notice = look(&mut t, true, bed).demand.unwrap();
+    assert_eq!((notice.station, notice.item), (peg, Cord));
+    assert!(look(&mut t, false, bed).demand.is_none());
+    issue(&mut t, false, peg, Supply(Twist(ticket)), S::Closed);
+    issue(
+        &mut t,
+        true,
+        peg,
+        Supply(Fund(ticket)),
+        S::Refused(Outcome::NeedCord),
+    );
+    issue(
+        &mut t,
+        true,
+        peg,
+        Supply(Twist(ticket)),
+        S::Refused(Outcome::NeedReeds),
+    );
+    let crew = [f.resident, f.guest];
+    advance(&mut t, crew, 46)?;
+    harvest(&mut t, false, tree);
+    let cutting = issue(&mut t, false, saw, MakeTwo, S::Requested);
+    elapsed(&mut f, cutting.town, 31000)?;
+    let cut = issue(&mut t, false, saw, Collect, S::Collected);
+    assert_eq!(cut.stock.boards, 2);
+    let plot = place(&mut t, false, tree, cut, Tile::Cut, Outcome::Reclaimed);
+    act(
+        &mut t,
+        false,
+        tree,
+        plot,
+        Task::Work(Tile::Bench),
+        S::Refused(Outcome::NeedCord),
+    );
+    let q = look(&mut t, true, bed);
+    let crop = place(&mut t, true, bed, q, Tile::ReedBed, Outcome::HarvestReeds);
+    assert_eq!(crop.stock.reeds, 3);
+    let twist = req(peg, Task::Shop(Supply(Twist(ticket))), Some(crop));
+    let done = run(&mut t, true, twist, Status::Land(S::TwistedToOrder))
+        .land
+        .unwrap();
+    assert_eq!((done.stock.reeds, done.stock.cord), (1, 0));
+    assert!(done.demand.is_none());
+    assert!(run(&mut t, true, twist, Status::Land(S::TwistedToOrder)).replay);
+    issue(&mut t, true, peg, Supply(Twist(ticket)), S::Closed);
+    act(
+        &mut t,
+        true,
+        peg,
+        done,
+        Task::Work(Tile::Cut),
+        S::DepotInUse,
+    );
+    let pickup = issue(&mut t, false, peg, Supply(PickUp(ticket)), S::Loading);
+    assert_eq!(pickup.stock, Default::default());
+    t.stop();
+    let mut t = open_workshop(&mut f, &mut wire)?;
+    t.load(peg.xy().wpos_to_cpos());
+    t.load(saw.xy().wpos_to_cpos());
+    let home = look(&mut t, false, saw);
+    assert_eq!(home.route, pickup.route);
+    let unload = req(saw, Task::Shop(Supply(Unload(ticket))), Some(home));
+    let received = run(&mut t, false, unload, Status::Land(S::Unloaded))
+        .land
+        .unwrap();
+    assert_eq!((received.stock.cord, received.stock.boards), (1, 2));
+    let built = place(&mut t, false, tree, received, Tile::Bench, Outcome::Built);
+    assert_eq!((built.stock.cord, built.stock.boards), (0, 0));
+    assert!(run(&mut t, false, unload, Status::Land(S::Unloaded)).replay);
+    assert_eq!(look(&mut t, false, tree).stock.cord, 0);
+    issue(&mut t, true, peg, Supply(Recall(ticket)), S::Changed);
+    let origin = look(&mut t, true, peg);
+    assert_eq!((origin.stock.reeds, origin.stock.cord), (1, 0));
+    let row = f.db.query_one(
+        "SELECT (s.delta->>'reeds')::int, (r.delta->>'cord')::int
+         FROM orun_depot_order d JOIN orun_parcel_event s ON
+         (s.campaign,s.parcel,s.operation)=(d.campaign,d.source,d.funding)
+         JOIN orun_parcel_event r ON
+         (r.campaign,r.parcel,r.operation)=(d.campaign,d.destination,d.closed)
+         WHERE d.campaign=$1 AND d.ticket=$2::text::uuid AND d.item='cord' AND d.delivered",
+        &[&f.profile.campaign, &ticket.to_string()],
+    )?;
+    assert_eq!((row.get::<_, i32>(0), row.get::<_, i32>(1)), (-2, 1));
+    t.stop();
+    Ok(())
+}
+
+#[test]
+#[ignore = "needs a disposable ORUN_TEST_DATABASE and loopback TCP"]
+fn a_cancelled_twist_returns_cord_and_raw_reeds_can_be_finished_at_home() -> Result<()> {
+    let (f, _wire, mut t) = public_workshop()?;
+    let (bed, source) = start_plot(&mut t, true, 144, Tile::ReedBed, Tile::Twister);
+    let (_, home) = start_plot(&mut t, false, 208, Tile::Coppice, Tile::Twister);
+    let crew = [f.resident, f.guest];
+    advance(&mut t, crew, 31)?;
+    let q = look(&mut t, true, bed);
+    place(&mut t, true, bed, q, Tile::ReedBed, Outcome::HarvestReeds);
+    let order = issue(&mut t, false, source, Supply(Ask(Cord)), S::Asked);
+    let k = order.route.unwrap().order.ticket;
+    issue(&mut t, true, source, Supply(Twist(k)), S::TwistedToOrder);
+    issue(&mut t, false, source, Supply(Cancel(k)), S::Refunded);
+    let store = look(&mut t, true, source);
+    assert_eq!((store.stock.reeds, store.stock.cord), (1, 1));
+    let order = issue(&mut t, false, source, Supply(Ask(Cord)), S::Asked);
+    let k = order.route.unwrap().order.ticket;
+    let packed = issue(&mut t, true, source, Supply(Fund(k)), S::Earmarked);
+    assert_eq!((packed.stock.reeds, packed.stock.cord), (1, 0));
+    issue(&mut t, false, source, Supply(PickUp(k)), S::Loading);
+    let back = issue(&mut t, true, source, Supply(Recall(k)), S::Refunded);
+    assert_eq!(back.stock.cord, 1);
+    issue(&mut t, false, home, Supply(Unload(k)), S::Changed);
+    let raw = issue(&mut t, false, source, Supply(Ask(Reeds)), S::Asked);
+    let k = raw.route.unwrap().order.ticket;
+    issue(&mut t, true, source, Supply(Twist(k)), S::Closed);
+    issue(
+        &mut t,
+        true,
+        source,
+        Supply(Fund(k)),
+        S::Refused(Outcome::NeedReeds),
+    );
+    advance(&mut t, crew, 31)?;
+    let q = look(&mut t, true, bed);
+    place(&mut t, true, bed, q, Tile::ReedBed, Outcome::HarvestReeds);
+    let packed = issue(&mut t, true, source, Supply(Fund(k)), S::Earmarked);
+    assert_eq!((packed.stock.reeds, packed.stock.cord), (2, 1));
+    issue(&mut t, false, source, Supply(PickUp(k)), S::Loading);
+    let delivery = issue(&mut t, false, home, Supply(Unload(k)), S::Unloaded);
+    assert_eq!((delivery.stock.reeds, delivery.stock.cord), (2, 0));
+    let done = place(
+        &mut t,
+        false,
+        home,
+        delivery,
+        Tile::Twister,
+        Outcome::Twisted,
+    );
+    assert_eq!((done.stock.reeds, done.stock.cord), (0, 1));
+    t.stop();
     Ok(())
 }

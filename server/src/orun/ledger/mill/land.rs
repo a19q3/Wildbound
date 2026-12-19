@@ -81,6 +81,7 @@ fn read(
         desk: None,
         cargo: None,
         route: None,
+        demand: None,
         bridge: None,
         stamp: Stamp {
             site: Uuid::nil(),
@@ -131,6 +132,9 @@ fn read(
             return read(tx, id, v, true);
         }
         q.stamp.revision = shop.save(tx, id, q.stamp.site, &mut q.stock, now)?;
+    }
+    if q.owner {
+        q.demand = depot::demand(tx, id, q.stamp.site)?;
     }
     shop.describe(tx, id, v, &mut q, now)?;
     if let Some(b) = &shop.bridge {
@@ -344,6 +348,7 @@ fn act(
                     | S::HeldBack
                     | S::Released
                     | S::Earmarked
+                    | S::TwistedToOrder
                     | S::Unloaded
                     | S::Refunded
             ) {

@@ -694,7 +694,7 @@ CREATE TABLE IF NOT EXISTS orun_depot_order (
     campaign text NOT NULL, ticket uuid NOT NULL,
     source uuid NOT NULL, x integer NOT NULL, y integer NOT NULL, z integer NOT NULL,
     destination uuid NOT NULL, keeper uuid NOT NULL, enrollment bigint NOT NULL,
-    timber text NOT NULL CHECK(timber IN ('log','pair')),
+    item text NOT NULL CHECK(item IN ('log','pair','reeds','cord')),
     funding uuid, pickup uuid, closed uuid, delivered boolean NOT NULL DEFAULT false,
     PRIMARY KEY(campaign,ticket),
     FOREIGN KEY(campaign,source) REFERENCES orun_parcel,
@@ -710,9 +710,11 @@ CREATE TABLE IF NOT EXISTS orun_depot_order (
     CHECK(pickup IS NULL OR funding IS NOT NULL),
     CHECK(NOT delivered OR (pickup IS NOT NULL AND closed IS NOT NULL))
 );
+CREATE INDEX IF NOT EXISTS orun_depot_demand
+    ON orun_depot_order(campaign,source) WHERE closed IS NULL AND funding IS NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS orun_depot_inbound
     ON orun_depot_order(campaign,keeper) WHERE closed IS NULL;
-CREATE INDEX IF NOT EXISTS orun_depot_saw
+CREATE INDEX IF NOT EXISTS orun_depot_station
     ON orun_depot_order(campaign,x,y,z) WHERE closed IS NULL;
 
 -- Every world publishes its initial extent and current package together.

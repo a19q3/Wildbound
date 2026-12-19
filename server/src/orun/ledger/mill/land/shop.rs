@@ -6,7 +6,7 @@ use common::orun::work::{
     Cycle, Tile,
     orders::{CAPACITY, Product},
 };
-use common_net::msg::orun::parcel::{Command, Desk};
+use common_net::msg::orun::parcel::{Command, Desk, SupplyItem};
 use serde::{Deserialize, Serialize};
 
 type Cell = Vec3<i32>;
@@ -180,10 +180,14 @@ impl Shop {
         q.route = super::depot::route(tx, id, v.actor)?;
         if q.town == 0
             || !q.area.covers(p)
-            || !v.tile.saw()
+            || SupplyItem::offered_at(v.tile).is_empty()
             || works::installed(tx, id, p)? != Some(v.tile)
         {
             return Ok(());
+        }
+        if v.tile == Tile::Twister {
+            q.desk = Some(Desk::default());
+            return super::depot::describe(tx, id, v, q);
         }
         let station = self.stations.iter().find(|s| s.p == p);
         let job = station.and_then(|s| s.job.as_ref());
@@ -233,7 +237,7 @@ impl Shop {
         if let Supply(action) = cmd {
             return super::depot::act(tx, id, v, q, action, op, delta);
         }
-        if !q.owner && !matches!(cmd, Deliver(_) | MakeTwo | Collect) {
+        if !v.tile.saw() || !q.owner && !matches!(cmd, Deliver(_) | MakeTwo | Collect) {
             return Ok(S::Closed);
         }
         let actor = v.actor.to_string();

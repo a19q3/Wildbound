@@ -6,6 +6,16 @@ use common_net::msg::orun::parcel::Command::{
 };
 
 fn stand_up(t: &mut Trial, first: bool, x: i32) -> (Vec3<i32>, Vec3<i32>) {
+    start_plot(t, first, x, Tile::Coppice, Tile::SplitBlock)
+}
+
+fn start_plot(
+    t: &mut Trial,
+    first: bool,
+    x: i32,
+    crop: Tile,
+    station: Tile,
+) -> (Vec3<i32>, Vec3<i32>) {
     let p = meadow(t, x);
     let y = Vec3::unit_y();
     let z = Vec3::unit_z();
@@ -20,8 +30,8 @@ fn stand_up(t: &mut Trial, first: bool, x: i32) -> (Vec3<i32>, Vec3<i32>) {
         Tile::Cut,
         Outcome::Excavated,
     );
-    let q = place(t, first, p + z, q, Tile::Coppice, Outcome::Built);
-    place(t, first, p + y + z, q, Tile::SplitBlock, Outcome::Built);
+    let q = place(t, first, p + z, q, crop, Outcome::Built);
+    place(t, first, p + y + z, q, station, Outcome::Built);
     (p + z, p + y + z)
 }
 fn harvest(t: &mut Trial, first: bool, p: Vec3<i32>) -> View {

@@ -41,7 +41,7 @@ This uses ordinary inventory ingredients, consumables and equipment. Unequip a t
 
 The server rechecks identity, coast, range, line of sight, item kind, components, quantity and wear. Leaving, disconnecting, changing an offered stack or running out of space ends the attempt without exchanging goods. Nothing sits in escrow. The server stages both bags and queues both character snapshots in one PostgreSQL transaction on official worlds or one SQLite transaction on local worlds before publishing the live swap. Only a successful database commit releases the completion notice. A crash before commit can roll the pair back. Pending invitations and offers end on restart.
 
-Room protocol 87 requires matching builds, a fresh database and a new campaign. Use a separate local data directory. No previous save or pending command is imported. Run `./wildbound/play barter` with a disposable `ORUN_TEST_DATABASE` for the post-admission TCP and save tests.
+Room protocol 88 requires matching builds, a fresh database and a new campaign. Use a separate local data directory. No previous save or pending command is imported. Run `./wildbound/play barter` with a disposable `ORUN_TEST_DATABASE` for the post-admission TCP and save tests.
 
 ## Nell's repairs
 
@@ -224,14 +224,25 @@ The station card shows the rack, countdown, missing material, requester and gran
 
 Run `./wildbound/play land` to include two independently funded plots, revocation before and after payment, stale delivery tokens, a new lease and one real 30-second cut with both keepers disconnected.
 
+#### Finish a bench with a neighbour's cord
+
+A joiner's bench needs two boards and one cord. Keep the boards from your first cut. If your plot lacks reeds, take a walk to a neighbour's rope peg. You can receive the finished cord at your chopping block before building a peg of your own.
+
+1. In survey mode, use **Secondary** to select the rope peg. Aim at the neighbour's installed peg and press **Roll** to choose one cord or two reed bundles. Confirm with **E**.
+2. The supplier can survey their own plot to see the oldest outstanding request and its station marked in chalk. At the peg, check the receiving holding and keeper. For a cord order, **Roll** offers stored cord when available or a fresh twist costing two reeds. Press **E** to set the load aside. **Primary** still twists a cord into your own stock.
+3. As the requester, return to the same peg. Choose **Carry** and walk home. Unload at your chopping block, joiner's bench or rope peg. If you chose raw reeds, use **Primary** on your own peg to twist them. Aim the bench tool at a clear site and build with the boards and cord.
+4. If a fresh twist is cancelled or recalled, the supplier gets one finished cord back. The two reeds have already been used. Repeating the pickup or delivery does not create another load.
+
+Each peg has four slots. The saw and peg share the same limit of one incoming request per resident. Only the supplier sees the work list. A notice disappears once its materials have been set aside, the request is cancelled or the requester's enrollment expires.
+
 #### Request timber from another holding
 
 1. Claim a plot and build a chopping block or bench. If your saw has no log, queue **Order two**. Walk to a neighbour's saw. In survey mode, aim the matching tool at it and use **Roll** to choose one log or two boards. Confirm with **E**. The game identifies your receiving plot. A request costs nothing.
 2. The supplier uses **Roll** at that same saw, checks the requested load, keeper label and destination, then confirms **Set aside**. The materials leave local stock once. Protecting the last log also protects it from dispatch. Each saw lists up to four requests. Each resident can have one inbound request at a time.
-3. At the source, choose **Carry**. The shipment uses the same carrying slot as a donated log or a bridge part. The survey shows the route to the receiving plot. Walk home and **Unload** at either kind of saw. The waiting cut can now start. A pair of boards can instead pay for an extension or building parts. No warehouse or machine permission transfers.
+3. At the source, choose **Carry**. The shipment uses the same carrying slot as a donated log or a bridge part. The survey shows the route to the receiving plot. Walk home and **Unload** at a chopping block, bench or rope peg. The waiting cut can now start. A pair of boards can instead pay for an extension or building parts. No warehouse or machine permission transfers.
 4. Cancel an uncollected order at the source. After pickup, the carrier can bring it back or the supplier can recall it there. If delivery and recall race, only the first committed operation credits a store. A replacement server restores the ticket. Renewing residency cannot revive a previous pickup grant. An unpaid request never blocks dismantling. Finish or refund a funded order first.
 
-Run `./wildbound/play land` with a disposable `ORUN_TEST_DATABASE`. The [delivery cases](../server/src/orun/crossing/home/mill/parcel/shop/depot.rs) exercise five simultaneous applicants for four places, a dormant saw receiving a log after restart, replayed commands, changed enrolment, and concurrent recall and unloading of the same boards. Supply is voluntary. No currency changes hands.
+Run `./wildbound/play land` with a disposable `ORUN_TEST_DATABASE`. The [delivery cases](../server/src/orun/crossing/home/mill/parcel/shop/depot.rs) exercise two ways to supply a cord, a bench built after restart, five simultaneous applicants for four places, a dormant saw receiving a log after restart, replayed commands, changed enrolment, and concurrent recall and unloading of the same boards. Supply is voluntary. No currency changes hands.
 
 ### Survey a timber plot
 

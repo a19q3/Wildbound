@@ -1,13 +1,14 @@
-//! A saw's outgoing loads belong to the supplying plot until a named
+//! A workshop's outgoing loads belong to the supplying plot until a named
 //! recipient unloads at home. Each command locks one plot and one ticket.
 use super::{
     Bill, Result, S, Transaction, Uuid, Vec3, View, Visit,
     shop::{label, resident},
 };
-use common_net::msg::orun::parcel::{Order, Route, Stage, Timber, Transfer};
+use common::orun::{Outcome, work::Tile};
+use common_net::msg::orun::parcel::{Demand, Order, Route, Stage, SupplyItem, Transfer};
 
 const OPEN: &str = "SELECT d.ticket::text,d.keeper::text,d.source::text,d.destination::text,
-    d.x,d.y,d.z,d.timber,d.funding IS NOT NULL,d.pickup IS NOT NULL,
+    d.x,d.y,d.z,d.item,d.funding IS NOT NULL,d.pickup IS NOT NULL,
     a.town,a.x,a.y,a.z,d.enrollment,coalesce(r.enrollment=d.enrollment,false)
     FROM orun_depot_order d
     JOIN orun_parcel a ON (a.campaign,a.parcel)=(d.campaign,d.destination)
@@ -29,9 +30,11 @@ impl Lot {
             ticket: row.get::<_, &str>(0).parse()?,
             town: row.get(10),
             keeper: label(keeper),
-            timber: match row.get::<_, &str>(7) {
-                "log" => Timber::Log,
-                "pair" => Timber::Pair,
+            item: match row.get::<_, &str>(7) {
+                "log" => SupplyItem::Log,
+                "pair" => SupplyItem::Pair,
+                "reeds" => SupplyItem::Reeds,
+                "cord" => SupplyItem::Cord,
                 _ => return Err("unknown depot cargo".into()),
             },
             stage: if row.get(9) {
@@ -66,6 +69,24 @@ pub(super) fn route(tx: &mut Transaction<'_>, id: &str, actor: Uuid) -> Result<O
         .map(Lot::read)
         .transpose()?
         .map(|l| l.route))
+}
+
+// These rows only draw a chalk mark. Funding still requires the exact
+// ticket, a current enrollment and a fresh visit to the named station.
+pub(super) fn demand(tx: &mut Transaction<'_>, id: &str, plot: Uuid) -> Result<Option<Demand>> {
+    let first = tx.query_opt(
+        &format!(
+            "{OPEN} AND d.source=$2::text::uuid AND d.funding IS NULL
+          AND r.enrollment=d.enrollment
+          ORDER BY (SELECT committed_at FROM orun_mill_receipt
+              WHERE campaign=d.campaign AND operation=d.ticket),d.ticket LIMIT 1"
+        ),
+        &[&id, &plot.to_string()],
+    )?;
+    Ok(first.map(Lot::read).transpose()?.map(|lot| Demand {
+        station: lot.route.from,
+        item: lot.route.order.item,
+    }))
 }
 
 pub(super) fn in_use(tx: &mut Transaction<'_>, id: &str, p: Vec3<i32>) -> Result<bool> {
@@ -108,10 +129,10 @@ fn request(
     id: &str,
     v: Visit,
     q: &View,
-    timber: Timber,
+    item: SupplyItem,
     op: &str,
 ) -> Result<S> {
-    if q.owner {
+    if q.owner || !SupplyItem::offered_at(v.tile).contains(&item) {
         return Ok(S::Closed);
     }
     if q.route.is_some() {
@@ -133,13 +154,15 @@ fn request(
     if count >= common_net::msg::orun::parcel::SLOTS as i64 {
         return Ok(S::DepotFull);
     }
-    let kind = match timber {
-        Timber::Log => "log",
-        Timber::Pair => "pair",
+    let kind = match item {
+        SupplyItem::Log => "log",
+        SupplyItem::Pair => "pair",
+        SupplyItem::Reeds => "reeds",
+        SupplyItem::Cord => "cord",
     };
     let inserted = tx.execute(
         "INSERT INTO \
-         orun_depot_order(campaign,ticket,source,x,y,z,destination,keeper,enrollment,timber)
+         orun_depot_order(campaign,ticket,source,x,y,z,destination,keeper,enrollment,item)
          SELECT $1,$2::text::uuid,$3::text::uuid,$4,$5,$6,a.parcel,a.keeper,r.enrollment,$8
          FROM orun_parcel a JOIN wb_world_resident r ON (r.campaign,r.player)=(a.campaign,a.keeper)
          WHERE a.campaign=$1 AND a.keeper=$7::text::uuid ON CONFLICT DO NOTHING",
@@ -168,8 +191,8 @@ pub(super) fn act(
 ) -> Result<S> {
     use Transfer::*;
     let key = match action {
-        Ask(timber) => return request(tx, id, v, q, timber, op),
-        PickUp(k) | Fund(k) | Cancel(k) | Unload(k) | Recall(k) => k.to_string(),
+        Ask(item) => return request(tx, id, v, q, item, op),
+        PickUp(k) | Fund(k) | Twist(k) | Cancel(k) | Unload(k) | Recall(k) => k.to_string(),
     };
     // Returns at the supplier and deliveries at the receiving plot can
     // race. Lock the common ticket before touching the carrier or stock.
@@ -188,22 +211,39 @@ pub(super) fn act(
     if !(source && (q.owner || receiver) || home && matches!(action, Unload(_))) {
         return Ok(S::Closed);
     }
-    let bill = order.timber.bill();
+    let bill = order.item.bill();
     let args: &[&(dyn postgres::types::ToSql + Sync)] = &[&id, &key, &op];
     match action {
-        Fund(_) if source && q.owner && order.stage == Stage::Requested => {
+        Fund(_) | Twist(_) if source && q.owner && order.stage == Stage::Requested => {
             if resident(tx, id, lot.keeper)?
                 .is_none_or(|permit| permit.enrollment != lot.enrollment)
             {
                 return Ok(S::Changed);
             }
-            if q.stock.boards < bill.boards {
+            // Deliver the finished cord directly into escrow. Cancellation
+            // returns the cord, even if it was twisted for this order.
+            let twist = matches!(action, Twist(_));
+            let input = if twist {
+                if v.tile != Tile::Twister || order.item != SupplyItem::Cord {
+                    return Ok(S::Closed);
+                }
+                SupplyItem::Reeds.bill()
+            } else {
+                bill
+            };
+            if q.stock.reeds < input.reeds {
+                return Ok(S::Refused(Outcome::NeedReeds));
+            }
+            if q.stock.cord < input.cord {
+                return Ok(S::Refused(Outcome::NeedCord));
+            }
+            if q.stock.boards < input.boards {
                 return Ok(S::NeedBoards);
             }
-            if q.stock.logs < bill.logs {
+            if q.stock.logs < input.logs {
                 return Ok(S::NoLog);
             }
-            if bill.logs > 0 && q.desk.unwrap().reserve && q.stock.logs == 1 {
+            if input.logs > 0 && q.desk.unwrap().reserve && q.stock.logs == 1 {
                 return Ok(S::ReservedLog);
             }
             tx.execute(
@@ -211,8 +251,12 @@ pub(super) fn act(
                  ticket=$2::text::uuid",
                 args,
             )?;
-            *delta = -bill;
-            Ok(S::Earmarked)
+            *delta = -input;
+            Ok(if twist {
+                S::TwistedToOrder
+            } else {
+                S::Earmarked
+            })
         },
         PickUp(_) if receiver && source && order.stage == Stage::Ready => {
             if !order.current {
