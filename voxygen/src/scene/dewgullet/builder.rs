@@ -13,6 +13,12 @@ pub struct Builder {
 }
 
 impl Builder {
+    pub(crate) fn select_detail(&mut self, view: View) {
+        if let Some(model) = &mut self.cached {
+            model.select_detail(view);
+        }
+    }
+
     pub fn visible(&self) -> impl Iterator<Item = &Carrier> {
         self.cached.iter().filter(|_| self.sample.is_some())
     }
@@ -34,11 +40,12 @@ impl Builder {
                 .map(|i| Segment::from_vox_model_index(&vox.0, i, None))
                 .chain((0..5).map(|i| Segment::from_vox_model_index(&cargo.0, i, None)))
                 .collect();
-            Carrier::from_segments(
+            Carrier::build_mesh(
                 renderer,
                 parts,
                 48,
                 "wildbound:wedgeknuckle".parse().unwrap(),
+                true,
             )
         });
         let old = self
@@ -56,6 +63,7 @@ impl Builder {
         let t = ((time - self.moved) / interval).clamp(0., 1.);
         let delta = dest - self.from;
         let pos = self.from + delta * t;
+        model.framing = Some((pos, 1.5));
         let stride = if delta != Vec3::zero() && t < 1. {
             (t * std::f32::consts::TAU).sin()
         } else {

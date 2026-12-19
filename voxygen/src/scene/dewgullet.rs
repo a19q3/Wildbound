@@ -29,6 +29,8 @@ pub(crate) mod quay;
 mod ride;
 pub(crate) use ride::Rides;
 mod builder;
+mod detail;
+pub(crate) use detail::View;
 pub(crate) mod loft;
 pub(crate) mod mill;
 mod warning;
@@ -68,7 +70,9 @@ struct Pose {
 }
 
 pub struct Carrier {
-    model: std::sync::Arc<FigureModelEntry<1>>,
+    model: std::sync::Arc<FigureModelEntry<3>>,
+    detail: usize,
+    framing: Option<(Vec3<f32>, f32)>,
     locals: BoundLocals,
     pitch: f32,
     yaw: f32,
@@ -107,20 +111,19 @@ impl Carrier {
             parts[13] = left;
             parts.push(right);
         }
-        Self::from_segments(renderer, parts, grid, definition.id)
+        Self::build_mesh(renderer, parts, grid, definition.id, true)
     }
 
     fn from_segments(renderer: &mut Renderer, parts: Vec<Segment>, grid: u32, species: species::Id) -> Self {
+        Self::build_mesh(renderer, parts, grid, species, false)
+    }
+
+    fn build_mesh(renderer: &mut Renderer, parts: Vec<Segment>, grid: u32, species: species::Id, simplify: bool) -> Self {
         let mut greedy = FigureModel::make_greedy();
         let mut mesh = Mesh::<TerrainVertex>::new();
         let size = grid as f32;
         let offset = Vec3::new(-size * 0.5, -size * 0.5, 0.);
-        for (bone, segment) in parts.iter().enumerate() {
-            let _ = generate_mesh_base_vol_figure(
-                segment,
-                (&mut greedy, &mut mesh, offset, Vec3::one(), bone as u8),
-            );
-        }
+        let ranges = detail::ranges(&parts, offset, &mut greedy, &mut mesh, simplify);
         let (texture, extent) = greedy.finalize();
         let n = mesh.vertices().len() as u32;
         let bounds = Aabb {
@@ -129,7 +132,7 @@ impl Carrier {
         };
         let model =
             FigureAtlas::new(renderer)
-                .create_figure(renderer, texture, extent, (mesh, bounds), [0..n]);
+                .create_figure(renderer, texture, extent, (mesh, bounds), ranges);
         let locals = renderer.create_figure_bound_locals(
             &[FigureLocals::default()],
             &[FigureBoneData::default(); 16],
@@ -144,6 +147,8 @@ impl Carrier {
             grid,
             last: None,
             stride: 0.,
+            detail: 0,
+            framing: None,
         }
     }
 
@@ -204,6 +209,8 @@ impl Carrier {
             yaw: 0.,
             last: None,
             stride: 0.,
+            detail: 0,
+            framing: None,
         }
     }
 
@@ -235,6 +242,7 @@ impl Carrier {
             self.pitch = 0.;
         }
         self.last = Some((d.pos, time));
+        self.framing = Some((d.pos, d.size * 1.25));
         let sleepy = d.sleeping;
         let angry = d.action == Sulk && !sleepy;
         let swing = if walking { self.stride.sin() } else { 0. };
@@ -369,13 +377,13 @@ impl Carrier {
     }
 
     pub fn shadow<'a>(&'a self, drawer: &mut crate::render::FigureShadowDrawer<'_, 'a>) {
-        if let Some(mesh) = self.model.lod_model(0) {
+        if let Some(mesh) = self.model.lod_model(self.detail) {
             drawer.draw(mesh, &self.locals);
         }
     }
 
     pub fn draw<'a>(&'a self, drawer: &mut FigureDrawer<'_, 'a>) {
-        if let Some(mesh) = self.model.lod_model(0) {
+        if let Some(mesh) = self.model.lod_model(self.detail) {
             drawer.draw(mesh, &self.locals, self.model.atlas_textures());
         }
     }
@@ -708,18 +716,23 @@ impl FamilyFigures {
         for (i, entry) in [Some((Look::resolve(1), adult)), young].into_iter().chain(runners).enumerate() {
             let Some((look, pose)) = entry else { continue };
             if !visible(pose.pos) { continue; }
-            let slot = &mut self.slots[i];
-            if slot.as_ref().is_none_or(|(id, _)| *id != look) {
+            if self.slots[i].as_ref().is_none_or(|(id, _)| *id != look) {
                 let definition = species::registry().and_then(|r| r.get(species::DEWGULLET))
                     .expect("validated family");
                 let paint = if look.supported() { look } else {
                     tracing::warn!(?look, "Unknown coat, using the base rig");
                     Look::resolve(0)
                 };
-                *slot = Some((look, Carrier::painted(renderer, definition, paint)));
+                // The same coat and rig can share all three meshes. Bone
+                // buffers, motion and the detail band belong to the individual.
+                let body = match self.slots.iter().flatten().find(|(id, _)| *id == look) {
+                    Some((_, prior)) => prior.instance(renderer),
+                    None => Carrier::painted(renderer, definition, paint),
+                };
+                self.slots[i] = Some((look, body));
             }
             let lean = i.checked_sub(2).map_or(0., |slot| rides.lean(slot));
-            slot.as_mut().unwrap().1.animate(renderer, pose, time + 1.27, false, lean);
+            self.slots[i].as_mut().unwrap().1.animate(renderer, pose, time + 1.27, false, lean);
             self.mask |= 1 << i;
         }
     }

@@ -74,48 +74,23 @@ vec3 hsv2rgb(vec3 c) {
     return c.z * mix(K.xxx, clamp(p - K.xxx, 0.0, 1.0), c.y);
 }
 
-vec3 _illuminate(float max_light, vec3 view_dir, vec3 emitted, vec3 reflected) {
-    const float gamma = 1.0;
-    vec3 color = emitted + reflected;
-    
-    float lum = rel_luminance(color);
-    float sky_light = lum;
-
-    // Tone mapped value.
-    // const float NIGHT_EXPOSURE = 10.0;
-    // const float DUSK_EXPOSURE = 2.0;
-    // const float DAY_EXPOSURE = 1.0;
-    // float alpha = mix(
-    //     mix(
-    //         DUSK_EXPOSURE,
-    //         NIGHT_EXPOSURE,
-    //         max(sun_dir.z, 0)
-    //     ),
-    //     DAY_EXPOSURE,
-    //     max(-sun_dir.z, 0)
-    // );
-    float alpha = sky_light > 0.0 && max_light > 0.0 ? mix(1.0 / log(1.0 + max_light / (0.0 + sky_light)), 1.0, clamp(max_light - sky_light, 0.0, 1.0)) : 1.0;
-
-    vec3 col_adjusted = lum == 0.0 ? vec3(0.0) : color / lum;
-
-    float T = 1.0 - exp(-alpha * lum);
-
-    // Heuristic desaturation
-    // const float DAY_SATURATION = 1.0;
-    // const float DUSK_SATURATION = 0.6;
-    // const float NIGHT_SATURATION = 0.1;
-    // float s = mix(
-    //     mix(
-    //         DUSK_SATURATION,
-    //         NIGHT_SATURATION,
-    //         max(sun_dir.z, 0)
-    //     ),
-    //     DAY_SATURATION,
-    //     max(-sun_dir.z, 0)
-    // );
-    float s = 1.0;
-
-    return pow(col_adjusted, vec3(s)) * T;
+// Scene-referred RGB in, linear display RGB out. The swapchain handles
+// the transfer function. Keep the journal and other UI outside this pass.
+vec3 coast_tone(vec3 radiance) {
+    vec3 light = max(radiance, vec3(0.0)) * max(0.01, 1.0 + gamma_exposure.y);
+    // Ease bright primaries toward neutral before a sigmoid in log exposure.
+    // The extended shoulder leaves room above foam and sunlit ceramics.
+    float peak = max(light.r, max(light.g, light.b));
+    float shoulder = smoothstep(0.8, 5.0, peak);
+    light = mix(light, vec3(dot(light, vec3(0.2126, 0.7152, 0.0722))), 0.16 * shoulder);
+    vec3 stops = log2(max(light, vec3(1e-7)));
+    vec3 display = 1.0 / (1.0 + exp2(-1.31 * (stops + 0.10)));
+    // Keep the user's contrast adjustment independent of the display encoding.
+    float contrast = max(gamma_exposure.x, 0.05);
+    #ifdef EXPERIMENTAL_CINEMATIC
+        contrast += 0.2;
+    #endif
+    return pow(display, vec3(contrast));
 }
 
 #ifdef EXPERIMENTAL_SOBEL
@@ -207,18 +182,8 @@ void main() {
         aa_color = mix(aa_color, bloom, BLOOM_FACTOR);
     #endif
 
-    // Tonemapping
-    float exposure_offset = 1.0;
-    // Adding an in-code offset to gamma and exposure let us have more precise control over the game's look
-    #ifdef EXPERIMENTAL_CINEMATIC
-        float gamma_offset = 0.5;
-    #else
-        float gamma_offset = 0.3;
-    #endif
-    aa_color.rgb = vec3(1.0) - exp(-aa_color.rgb * (gamma_exposure.y + exposure_offset));
-    // gamma correction
-    aa_color.rgb = pow(aa_color.rgb, vec3(gamma_exposure.x + gamma_offset));
-    
+    aa_color.rgb = coast_tone(aa_color.rgb);
+
     #ifdef EXPERIMENTAL_COLORQUANTIZATION
         const int QUANT_STEPS = 10;
         vec3 quant_color = pow(aa_color.rgb, vec3(0.25)) * QUANT_STEPS;
@@ -257,7 +222,13 @@ void main() {
             // on the bounds when using triangle distribution
             noise = 2.0 * norm2tri(noise) - 1.0;
         #endif
-        final_color.rgb = srgb_to_linear(linear_to_srgb(final_color.rgb) + noise / 255.0);
+        // Width of a display code in linear light, from the inverse
+        // sRGB slope. Do not encode and decode the scene for dithering.
+        vec3 linear = max(final_color.rgb, vec3(0.0));
+        vec3 step_width = mix(vec3(1.0 / 12.92),
+            (2.4 / 1.055) * pow(linear, vec3(7.0 / 12.0)),
+            greaterThan(linear, vec3(0.0031308)));
+        final_color.rgb = linear + step_width * (noise / 255.0);
     #else
         // NOTE: GPU will clamp value
         final_color.rgb = final_color.rgb - noise / 255.0;

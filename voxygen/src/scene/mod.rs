@@ -1,6 +1,7 @@
 pub mod camera;
 pub mod debug;
 mod dewgullet;
+mod exposure;
 pub(crate) use dewgullet::{post_impact, field_portrait, portrait as dewgullet_portrait};
 pub mod figure;
 mod freight;
@@ -162,6 +163,7 @@ pub struct Scene {
 
     pub screen_fade: f32,
     pub screen_fade_tgt: f32,
+    shelter: exposure::Shelter,
 
     pub debug_vectors_enabled: bool,
 }
@@ -430,6 +432,7 @@ impl Scene {
             // Keep the screen entirely black for a while, to give the scene time to sort itself out
             screen_fade: -0.5,
             screen_fade_tgt: 1.0,
+            shelter: Default::default(),
             debug_vectors_enabled: false,
         }
     }
@@ -1146,6 +1149,11 @@ impl Scene {
                 0.0
             };
 
+        let exposure = self.shelter.update(
+            scene_data.exposure, dt, scene_data.flashing_lights_enabled, cam_pos + focus_off,
+            |p| scene_data.state.get_block(p).is_some_and(|block| block.is_opaque()),
+        );
+
         // Update global constants.
         renderer.update_consts(&mut self.data.globals, &[Globals::new(
             view_mat,
@@ -1175,7 +1183,7 @@ impl Scene {
                 .unwrap_or(BlockKind::Air),
             self.select_pos.map(|e| e - focus_off.map(|e| e as i32)),
             scene_data.gamma,
-            scene_data.exposure,
+            exposure,
             self.last_lightning.unwrap_or((Vec3::zero(), -1000.0)),
             self.wind_vel,
             scene_data.ambiance,
@@ -1352,6 +1360,15 @@ impl Scene {
             self.colony.respond(renderer, base, pulse, scene_data.state.get_time() as f32, shoal,
                 scene_data.flashing_lights_enabled);
         }
+        let detail = dewgullet::View::new(
+            cam_pos + focus_off, viewpoint_pos, renderer.resolution().y as f32, self.camera.get_effective_fov(),
+        );
+        if let Some(model) = &mut self.dew {
+            model.select_detail(detail);
+        }
+        self.family.select_detail(detail);
+        self.builder.select_detail(detail);
+        self.colony.select_detail(detail);
         let _figure_bounds = self.figure_mgr.maintain(
             renderer,
             &mut self.trail_mgr,
