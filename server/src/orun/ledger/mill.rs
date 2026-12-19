@@ -9,6 +9,7 @@ mod market;
 pub(in crate::orun::ledger) mod caravan;
 pub(in crate::orun::ledger) mod river;
 mod grove;
+mod pact;
 mod cargo;
 mod land;
 use super::{Ledger, Result, record_edit, snapshot, tank, works};
@@ -283,7 +284,7 @@ impl Site {
             Fulfil(order) => self.supply(tx, id, q, order, op, cost)?,
             Repair(permit) => self.dispatch(tx, id, v, q, permit, op, cost)?,
             RecallArch(order) => return self.recall(tx, id, v, order),
-            Register | Harvest | ToggleShare | Land(_) => return Ok(Status::Changed),
+            Register | Harvest | ToggleShare | SignRiver(_) | Land(_) => return Ok(Status::Changed),
             Stow(..) | Pack(..) => {
                 let status = self.cargo(tx, id, req, q, op, cost, bag.ok_or("missing bag writer")?)?;
                 if !matches!(status, Status::Packed(_) | Status::Stowed(_)) {
@@ -542,7 +543,7 @@ pub(in crate::orun) fn in_transaction(
         AND h.lease_until>clock_timestamp() AND NOT h.settling AND w.listed AND \
                      r.player=$4::text::uuid"
         .to_owned();
-    if req.action.uses_common_store() || req.action.river_purchase() {
+    if req.action.uses_common_store() || req.action.changes_river_order() {
         guard.push_str(" FOR UPDATE OF h FOR SHARE OF w,r");
     } else {
         guard.push_str(" FOR SHARE OF h,w,r");

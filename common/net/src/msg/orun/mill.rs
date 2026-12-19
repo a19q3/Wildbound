@@ -16,6 +16,7 @@ pub enum Action {
     Register,
     Harvest,
     ToggleShare,
+    SignRiver(RiverChange),
     Land(super::parcel::Action),
     Fulfil(Commission),
     Repair(ArchOffer),
@@ -104,8 +105,8 @@ impl Action {
 
     pub fn caravan(self) -> bool { matches!(self, Self::Charter(_) | Self::TurnBack(_)) }
 
-    pub fn river_purchase(self) -> bool {
-        self.caravan() || matches!(self, Self::FinishByHand(_))
+    pub fn changes_river_order(self) -> bool {
+        self.caravan() || matches!(self, Self::FinishByHand(_) | Self::SignRiver(_))
             || matches!(
                 self,
                 Self::Fulfil(Commission {
@@ -137,10 +138,58 @@ pub struct Survey {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub enum Bank {
+    Intake,
+    Wheel,
+    Farm,
+}
+
+impl Bank {
+    pub const ALL: [Self; 3] = [Self::Intake, Self::Wheel, Self::Farm];
+}
+
+/// A signature names a town and its public consent, never its player's identity.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct Signature {
+    pub town: i32,
+    pub receipt: Uuid,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+pub struct RiverBoard {
+    pub banks: [Option<Signature>; 3],
+    pub live: bool,
+    pub pinned: bool,
+}
+
+/// Pin all three signatures, so withdrawing and signing again cannot revive a preview.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct RiverChange {
+    pub before: [Option<Uuid>; 3],
+    pub sign: Option<Bank>,
+}
+
+impl RiverBoard {
+    pub fn change(self, town: i32, sign: Option<Bank>) -> Option<RiverChange> {
+        let signed = self.banks.iter().flatten().any(|s| s.town == town);
+        match sign {
+            Some(bank) if !self.live && !signed && self.banks[bank as usize].is_none() => {},
+            None if signed && !self.pinned => {},
+            _ => return None,
+        }
+        Some(RiverChange {
+            before: self.banks.map(|s| s.map(|s| s.receipt)),
+            sign,
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct Grove {
     pub bench: Vec3<i32>,
     pub steward: bool,
     pub private_once: bool,
+    pub river: Option<RiverBoard>,
     pub left_ms: i64,
     pub logs: i16,
 }
@@ -313,6 +362,12 @@ pub enum Result {
     NoShare,
     ShareOpened,
     ShareClosed,
+    RiverSigned,
+    RiverOpened,
+    RiverWithdrew,
+    RiverClosed,
+    RiverPinned,
+    RiverTooFar,
     SurveyChanged,
     Land(super::parcel::Status),
     Supplied(Reward),

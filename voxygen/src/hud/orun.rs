@@ -692,6 +692,57 @@ fn order_hint_identifies_which_manual_job_is_holding_fuel() {
     assert_eq!(order_supply(Copper, Some(stock), r), "orun-order-ore");
 }
 
+/// An unfunded common-store transfer does not prevent local production.
+/// Give the town's next useful job only while the public bench is idle.
+fn river_work(r: common_net::msg::orun::mill::Reach, town: i32, logs: i64) -> Option<&'static str> {
+    let m = r.market;
+    if r.caravan.is_some() || r.offer.is_some() || r.bounty {
+        return None;
+    }
+    if town == r.farms {
+        return match (m.farm_pairs, m.bid, m.farm_logs) {
+            (1.., _, _) => Some("orun-pact-use"),
+            (0, None, 0..=1) => Some("orun-pact-save"),
+            _ => None,
+        };
+    }
+    if town == r.intake && m.intake_pairs == 0 && m.mill_pair.is_none() {
+        return Some(if logs > 0 { "orun-pact-backup" } else { "orun-pact-prune" });
+    }
+    if r.wheel && m.mill_pair.is_none() && m.bid.is_none() {
+        return Some(if logs == 0 { "orun-pact-prune" }
+            else if r.through == 0 { "orun-river-dry" }
+            else { "orun-pact-start" });
+    }
+    None
+}
+
+#[test]
+fn public_river_prompts_follow_the_available_stock_and_water() {
+    use common_net::msg::orun::mill::{Market, Reach};
+    let mut r = Reach {
+        intake: 1, mill: 2, farms: 3, wheel: false, through: 3, mineral: 0, remaining: 0,
+        bounty: false, offer: None, caravan: None,
+        market: Market {
+            intake_pairs: 0, farm_logs: 0, farm_pairs: 0, recent_use: false, last: None,
+            mill_pair: None, bid: None,
+        },
+    };
+    assert_eq!(river_work(r, 1, 0), Some("orun-pact-prune"));
+    assert_eq!(river_work(r, 1, 2), Some("orun-pact-backup"));
+    r.market.intake_pairs = 1;
+    assert_eq!(river_work(r, 1, 1), None);
+    assert_eq!(river_work(r, 3, 0), Some("orun-pact-save"));
+    r.market.farm_pairs = 1;
+    assert_eq!(river_work(r, 3, 0), Some("orun-pact-use"));
+    r.wheel = true;
+    assert_eq!(river_work(r, 2, 1), Some("orun-pact-start"));
+    r.through = 0;
+    assert_eq!(river_work(r, 2, 1), Some("orun-river-dry"));
+    r.bounty = true;
+    assert_eq!(river_work(r, 2, 1), None);
+}
+
 pub(super) fn work_card(
     ui: &mut UiCell<'_>, ids: &super::Ids, fonts: &super::Fonts, i18n: &i18n::Localization,
     room: common::orun::Snapshot, tile: common::orun::work::Tile,
@@ -720,7 +771,7 @@ pub(super) fn work_card(
         return land::card(ui, ids, fonts, i18n, client, preview.map(|(edit, _)| edit), key);
     }
     if let Some((q,private,selected,result)) = preview.and_then(|(e,_)| client.mill_card(e)) {
-        use client::orun::mill::{Action as Plan, Need, Rack, Reward, Status, parcel::Timber};
+        use client::orun::mill::{Action as Plan, Bank, Need, Rack, Reward, Status, parcel::Timber};
         use common::orun::crew::caravan::{Leg, Trail};
         let trip = q.reach.and_then(|r| r.caravan);
         let market = q.reach.filter(|_| q.grove.is_none()).map(|r| r.market);
@@ -734,7 +785,17 @@ pub(super) fn work_card(
         let charter = preview.and_then(|(e, _)| client.caravan_order(e.pos, q)).filter(|_| !private);
         let arch = preview.and_then(|(e, _)| client.arch_order(e.pos, q));
         let shipment = client.selected_waybill(selected);
+        let river = q.grove.and_then(|g| g.river);
         let binding = match selected {
+            Plan::SignRiver(c) if river.and_then(|b| b.change(q.town, c.sign)) != Some(c)
+                || c.sign.is_some() && !(q.open && q.collect && q.contribute) => "orun-pact-stale",
+            Plan::SignRiver(c) => match c.sign {
+                Some(Bank::Intake) => "orun-pact-intake",
+                Some(Bank::Wheel) => "orun-pact-wheel",
+                Some(Bank::Farm) => "orun-pact-farm",
+                None if river.is_some_and(|b| b.live) => "orun-pact-close",
+                None => "orun-pact-leave",
+            },
             Plan::Stow(_, _, Some(_)) if shipment.is_none() => "orun-waybill-gone",
             plan if plan.caravan() && Some(plan) != charter => "orun-depot-requote",
             Plan::Charter(_) if wheel_pair.is_some() => "orun-caravan-mill",
@@ -764,6 +825,7 @@ pub(super) fn work_card(
             Plan::Contribute if q.contribute => "orun-depot-send",
             Plan::Contribute => "orun-depot-closed",
             _ if !q.open => "orun-depot-closed",
+            _ if q.allowance == 0 && q.reach.is_some() && !private => "orun-pact-local",
             _ if q.allowance == 0 => "orun-depot-limit",
             _ => "orun-depot-stock",
         };
@@ -781,7 +843,14 @@ pub(super) fn work_card(
             Rack::Ready => "orun-depot-take",
         };
         let feedback = match result {
+            Some(Status::Changed) if q.grove.is_some() => "orun-pact-stale",
             Some(Status::Changed) => "orun-depot-change",
+            Some(Status::RiverSigned) => "orun-pact-signed",
+            Some(Status::RiverOpened) => "orun-pact-opened",
+            Some(Status::RiverWithdrew) => "orun-pact-withdrew",
+            Some(Status::RiverClosed) => "orun-pact-closed",
+            Some(Status::RiverPinned) => "orun-pact-busy",
+            Some(Status::RiverTooFar) => "orun-pact-far",
             Some(Status::Registered) => "orun-grove-registered",
             Some(Status::Harvested) => "orun-grove-stored",
             Some(Status::Regrowing) => "orun-grove-time",
@@ -838,7 +907,13 @@ pub(super) fn work_card(
             _ if q.reach.is_some_and(|r| r.bounty) => "orun-river-bounty",
             _ if q.commission.is_some_and(|c| matches!(c.need,Need::ArchBoards{..})) => "orun-depot-arch-short",
             _ if q.stamp.survey.is_some() => "orun-grove-scope",
+            _ if river.is_some_and(|b| b.pinned) => "orun-pact-busy",
+            _ if river.is_some_and(|b| b.live) => "orun-pact-live",
+            _ if river.is_some() && q.grove.is_some_and(|g| g.steward) && q.open =>
+                if private { "orun-pact-window" } else { "orun-pact-hint" },
             _ if q.grove.is_some() => "orun-grove-hint",
+            _ if !private && q.open && q.collect && q.contribute && q.rack == Rack::Empty
+                && let Some(hint) = q.reach.and_then(|r| river_work(r, q.town, q.logs)) => hint,
             _ if !private && let Some(run) = room.arch_run => run.hint(),
             _ if !private && q.arch.is_some() => "orun-depot-arch-open",
             _ if !private && !room.planked && room.yard.is_none() && q.contribute => "orun-depot-flag",
@@ -861,8 +936,11 @@ pub(super) fn work_card(
         let trail = trip.map(|r| r.mark()).unwrap_or_default();
         let animal = local(trail.xy());
         let bench = q.grove.map(|g| local(g.bench.xy())).unwrap_or_default();
+        let [source, wheel_town, farm] = river.unwrap_or_default().banks.map(|s|
+            s.map_or_else(|| "—".to_owned(), |p| p.town.to_string()));
         let args = i18n::fluent_args! {
             "east" => bench.x, "south" => bench.y,
+            "source" => source.as_str(), "wheel_town" => wheel_town.as_str(), "farm" => farm.as_str(),
             "yield" => q.grove.map_or(0, |g| g.logs as i32),
             "grow" => q.grove.map_or(0, |g| (g.left_ms+999)/1000),
             "dry" => dry.left_ms(0) / 1000, "wheel" => powered.left_ms(0) / 1000,
@@ -906,7 +984,15 @@ pub(super) fn work_card(
                     (false,true) => "orun-grove-open",
                     (false,false) => "orun-grove-public",
                 };
-                (title,"orun-depot-count",clock,pick,"orun-grove-address",grant)
+                let controls = match river {
+                    Some(_) if private && g.steward && matches!(selected, Plan::SignRiver(_)) => binding,
+                    Some(b) if private && g.steward && !b.pinned && (
+                        b.banks.iter().flatten().any(|s| s.town == q.town)
+                        || !b.live && q.open && q.collect && q.contribute
+                    ) => "orun-pact-cycle",
+                    _ => grant,
+                };
+                (title,"orun-depot-count",clock,pick,"orun-grove-address",controls)
             }
         } else {
             let gauge = if q.reach.is_some() && selected != Plan::Power {
@@ -914,19 +1000,19 @@ pub(super) fn work_card(
             } else { "orun-depot-meter" };
             (title,"orun-depot-count",rack,binding,gauge,"orun-depot-controls")
         };
-        let height = if market.is_some() { 200. } else { 176. };
+        let height = if market.is_some() || river.is_some() { 200. } else { 176. };
         Rectangle::fill([462., height]).rgba(0.96,0.92,0.81,0.98)
             .mid_top_with_margin_on(ui.window,24.).set(ids.orchard_paper,ui);
         Rectangle::fill([5.,height]).color(accent).top_left_of(ids.orchard_paper)
             .graphics_for(ids.orchard_paper).set(ids.orchard_tab,ui);
-        if let Some(m) = market {
-            let label = match (trip, m.bid, m.recent_use) {
+        let footer = market.map(|m| match (trip, m.bid, m.recent_use) {
                 (Some(_), ..) => "orun-market-locked",
                 (_, Some(_), _) if m.mill_pair.is_some() => "orun-market-mill",
                 (_, Some(_), true) => "orun-market-repeat",
                 (_, Some(_), false) => "orun-market-bid",
                 _ => "orun-market-stock",
-            };
+            }).or_else(|| river.map(|_| "orun-pact-banks"));
+        if let Some(label) = footer {
             let text = i18n.get_msg_ctx(label, &args);
             Text::new(text.as_ref()).font_id(fonts.cyri.conrod_id).font_size(fonts.cyri.scale(13))
                 .color(ink).top_left_with_margins_on(ids.orchard_paper,171.,16.)

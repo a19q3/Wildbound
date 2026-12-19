@@ -7,7 +7,7 @@ use common::orun::{
     work::{Edit, Tile},
 };
 pub use common_net::msg::orun::{
-    mill::{Action, Need, Quote, Rack, Reply, Request, Result as Status, Reward},
+    mill::{Action, Bank, Need, Quote, Rack, Reply, Request, Result as Status, Reward, RiverBoard},
     parcel,
 };
 use std::{
@@ -21,6 +21,17 @@ pub enum Button {
     Order,
     Change,
     Apply,
+}
+
+// Cycle past the last choice to cancel. A changed roster never silently
+// substitutes a different station or turns a pledge into a withdrawal.
+fn next_bank(board: RiverBoard, town: i32, selected: Action) -> Option<Action> {
+    let mut choices = Bank::ALL.into_iter().map(Some).chain([None])
+        .filter_map(|bank| board.change(town, bank).map(Action::SignRiver));
+    if matches!(selected, Action::SignRiver(_)) && !choices.any(|a| a == selected) {
+        return None;
+    }
+    choices.next()
 }
 
 #[derive(Default)]
@@ -97,7 +108,7 @@ impl Journal {
                 m.last = Some((r.result, now));
             }
             if paid {
-                if r.result == Status::Uncoupled {
+                if r.result == Status::Uncoupled || matches!(m.selection, Some(Action::SignRiver(_))) {
                     m.selection = None;
                 }
                 m.last = Some((r.result, now));
@@ -258,6 +269,21 @@ impl Client {
             Button::Order if quote.stamp.survey.is_some() && private => Action::Register,
             _ if quote.stamp.survey.is_some() => return true,
             Button::Order if quote.grove.is_some() => Action::Harvest,
+            Button::Change if private && quote.grove.is_some_and(|g| g.steward) => {
+                j.mill.selection = quote.grove.and_then(|g| g.river)
+                    .filter(|b| b.live || quote.open && quote.collect && quote.contribute)
+                    .and_then(|b| next_bank(b, quote.town, selected));
+                return true;
+            },
+            Button::Apply if let Action::SignRiver(change) = selected => {
+                if !private || quote.grove.filter(|g| g.steward).and_then(|g| g.river)
+                    .and_then(|b| b.change(quote.town, change.sign)) != Some(change)
+                    || change.sign.is_some() && !(quote.open && quote.collect && quote.contribute)
+                {
+                    return true;
+                }
+                selected
+            },
             Button::Change if quote.grove.is_some_and(|g| g.steward) && !private => {
                 Action::ToggleShare
             },
@@ -327,6 +353,24 @@ impl Client {
 mod tests {
     use super::*;
     use common_net::msg::{orun::mill::Stamp, orun_profile};
+
+    #[test]
+    fn selecting_a_bank_skips_taken_roles_and_requires_a_fresh_preview() {
+        use common_net::msg::orun::mill::Signature;
+        let mut b = RiverBoard::default();
+        b.banks[1] = Some(Signature {town: 2, receipt: Uuid::new_v4()});
+        let intake = next_bank(b, 1, Action::Stock).unwrap();
+        assert_eq!(intake, Action::SignRiver(b.change(1, Some(Bank::Intake)).unwrap()));
+        let farm = next_bank(b, 1, intake).unwrap();
+        assert_eq!(farm, Action::SignRiver(b.change(1, Some(Bank::Farm)).unwrap()));
+        assert_eq!(next_bank(b, 1, farm), None);
+        assert_eq!(next_bank(b, 2, Action::Stock), b.change(2, None).map(Action::SignRiver));
+        b.banks[1].as_mut().unwrap().receipt = Uuid::new_v4();
+        assert_eq!(next_bank(b, 1, intake), None);
+        b.live = true;
+        b.pinned = true;
+        assert_eq!(next_bank(b, 2, Action::Stock), None);
+    }
 
     #[test]
     fn a_donation_retry_keeps_the_exact_carrier_load_and_receiving_plot() {

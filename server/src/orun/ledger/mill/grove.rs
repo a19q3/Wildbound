@@ -128,6 +128,7 @@ fn offer(tx: &mut Transaction<'_>, id: &str, v: Visit) -> Result<Option<Quote>> 
                 bench,
                 steward: true,
                 private_once: false,
+                river: None,
                 left_ms: clock.left_ms(v.clock),
                 logs: yield_logs()?,
             }),
@@ -205,6 +206,7 @@ fn quote(tx: &mut Transaction<'_>, id: &str, v: Visit, bench: Vec3<i32>) -> Resu
     q.grove = Some(Grove {
         bench,
         steward: tree.get::<_, &str>(3) == v.actor.to_string(),
+        river: pact::board(tx, id, q.stamp.grant)?,
         private_once: q.open
             && q.stamp
                 .grant
@@ -309,6 +311,9 @@ pub(super) fn visit(
     reply.result = match req.action {
         Inspect => Status::Quoted,
         Register => Status::SurveyChanged,
+        SignRiver(_) if !req.private || !grove.steward => Status::Closed,
+        SignRiver(_) if req.accepted != Some(q.stamp) => Status::Changed,
+        SignRiver(change) => pact::apply(tx, id, q, change, op)?,
         _ if !q.open => Status::Closed,
         _ if req.accepted != Some(q.stamp) => Status::Changed,
         ToggleShare if !grove.steward => Status::Closed,
@@ -334,7 +339,8 @@ pub(super) fn visit(
     };
     if matches!(
         reply.result,
-        Status::Harvested | Status::ShareClosed | Status::ShareOpened
+        Status::Harvested | Status::ShareClosed | Status::ShareOpened |
+        Status::RiverSigned | Status::RiverOpened | Status::RiverWithdrew | Status::RiverClosed
     ) {
         tx.query_one(
             "UPDATE orun_mill_site SET revision=revision+1

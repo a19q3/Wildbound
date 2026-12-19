@@ -806,8 +806,24 @@ CREATE TABLE IF NOT EXISTS orun_spring_route (
     FOREIGN KEY(campaign,wheel,mill) REFERENCES orun_mill_site(campaign,site,town),
     FOREIGN KEY(campaign,outfall,farms) REFERENCES orun_mill_site(campaign,site,town)
 );
--- Collect the active batch before changing the right.
 CREATE UNIQUE INDEX IF NOT EXISTS orun_spring_site ON orun_spring_route(campaign,wheel);
+-- Draft seats expire with their survey grant or after ten minutes. Once
+-- all three stewards sign, closing the resident route clears its seats.
+-- Operator routes have no live signatures.
+CREATE TABLE IF NOT EXISTS orun_spring_signature (
+    campaign text NOT NULL, bank smallint NOT NULL CHECK(bank BETWEEN 0 AND 2),
+    site uuid NOT NULL, operation uuid NOT NULL, grant_id uuid NOT NULL,
+    expires_at timestamptz NOT NULL DEFAULT (clock_timestamp() + interval '10 minutes'),
+    live_wheel uuid,
+    PRIMARY KEY(campaign,bank),
+    UNIQUE(campaign,site),
+    UNIQUE(campaign,operation),
+    FOREIGN KEY(campaign,site) REFERENCES orun_timber_plot,
+    FOREIGN KEY(campaign,operation) REFERENCES orun_mill_receipt(campaign,operation)
+        DEFERRABLE INITIALLY DEFERRED,
+    FOREIGN KEY(campaign,live_wheel) REFERENCES orun_spring_route(campaign,wheel) ON DELETE CASCADE
+);
+-- Collect the active batch before changing the right.
 CREATE TABLE IF NOT EXISTS orun_mill_cut (
     campaign text NOT NULL, site uuid NOT NULL, town integer NOT NULL,
     keeper uuid NOT NULL, operation uuid NOT NULL,

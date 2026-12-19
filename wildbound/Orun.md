@@ -41,7 +41,7 @@ This uses ordinary inventory ingredients, consumables and equipment. Unequip a t
 
 The server rechecks identity, coast, range, line of sight, item kind, components, quantity and wear. Leaving, disconnecting, changing an offered stack or running out of space ends the attempt without exchanging goods. Nothing sits in escrow. The server stages both bags and queues both character snapshots in one PostgreSQL transaction on official worlds or one SQLite transaction on local worlds before publishing the live swap. Only a successful database commit releases the completion notice. A crash before commit can roll the pair back. Pending invitations and offers end on restart.
 
-Room protocol 90 requires matching builds, a fresh database and a new campaign. Use a separate local data directory. No previous save or pending command is imported. Run `./wildbound/play barter` with a disposable `ORUN_TEST_DATABASE` for the post-admission TCP and save tests.
+Room protocol 91 requires matching builds, a fresh database and a new campaign. Use a separate local data directory. No previous save or pending command is imported. Run `./wildbound/play barter` with a disposable `ORUN_TEST_DATABASE` for the post-admission TCP and save tests.
 
 ## Nell's repairs
 
@@ -267,6 +267,17 @@ On a listed world, build both a coppice and a joiner's bench within a [public wo
 4. At the tree, the registering resident can use **Roll** in the public view to allow or withdraw one private harvest. Any resident can then hold **Sneak** and press **E** to send both logs to their locker. A shared harvest also ends the offer. Look at the saw while holding **Sneak** to work with those logs. Each log makes one pair of boards. Contribute a pair if the shared building crew needs it.
 
 A competing survey or a changed grant invalidates the displayed offer. Refresh the view before confirming. Removing the workshop's timber permission pauses harvesting and cancels any unused private offer. Stored logs, paid cuts and finished boards survive. The plot remains registered across restarts.
+
+### Open a three-town river route
+
+A listed world has one Spring Cut water right. Start with three [registered timber plots](#survey-a-timber-plot) under the current public timber grant. One resident can build several plots. Give each saw and tree an open side to work from and leave room for the loaded animal to turn. A line of alternating trees and benches with a clear lane on each side works in the starter workshop.
+
+1. At a registered coppice, select its tool with the chalk. The last row shows the three towns. A dash marks an opening. The resident who registered that plot can hold **Sneak**, cycle with **Roll** and press **Primary** to offer one role. Release **Sneak** to cancel a preview. **E** still harvests the tree. **Roll** without **Sneak** still controls a private harvest.
+2. Choose **upstream supply** to sell emergency boards, **watermill** to use measured flow, or **farm** to receive the outfall and buy boards. Each offer lasts ten minutes. Use the same controls to withdraw yours. If another town signs, cycle to review the new lineup. The third signature opens the route. It spends no materials.
+3. Release **Sneak** at each tree. Harvest for the town. At the upstream bench make a dry pair for emergencies. At the middle bench select **River cut** and confirm. At the farm save both logs for the first purchase. A routine delivery pays one log and leaves one in reserve. [Follow the animal](#bring-watermill-boards-to-the-farms) or [respond to a stoppage](#finish-a-stalled-cut-by-hand).
+4. Any signing steward can close the shared route from their own tree with **Sneak**, **Roll**, then **Primary**. First collect the river cut and let any shipment finish or return. Closing clears all three roles. Each settlement keeps its remaining stock and its history. Reopening requires fresh signatures.
+
+The roles describe the supply chain. Signing does not excavate a channel or move a station. The outfall uses the [live farm bank](#follow-the-farm-bank). Ordinary cuts, personal lockers and harvesting work independently. An operator-managed route uses the same water right and cannot be replaced at a tree.
 
 ### Settlement saws
 
@@ -979,7 +990,7 @@ Run `./wildbound/play channel` with X11 and Vulkan to write a study to `target/o
 
 ## Spring Cut and three settlements
 
-On listed worlds, residents can use the stop board, work the editable gallery and clear mineral from the exposed lip. A [registered route](../signin/README.md) links three existing town bins to a single river wheel. Bench cards identify the intake, wheel and farms, the three-unit wash and the mineral load. The three gauges read the same committed watercourse.
+On listed worlds, residents can use the stop board, work the editable gallery and clear mineral from the exposed lip. A [resident route](#open-a-three-town-river-route) or [operator registration](../signin/README.md#settlement-saws) links three existing town bins to a single river wheel. Bench cards identify the intake, wheel and farms, the three-unit wash and the mineral load. The three gauges read the same committed watercourse.
 
 At the middle saw, cycle to **River cut**. One real log buys a cut that needs 12 units through the joint. Full flow takes four three-second cycles. With less flow, the feed trough shallows and the falling stream narrows. A diversion or a flexed, obstructed joint can stop the blade. The log stays between the guides. Restore the wash or [finish the same cut by hand](#finish-a-stalled-cut-by-hand). A dry cut and the paid cistern drive remain separate choices. The wheel uses the existing through-flow and leaves the irrigation budget intact. Collect the two boards at the paying bin.
 
