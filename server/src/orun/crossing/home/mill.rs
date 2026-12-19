@@ -1,5 +1,6 @@
 //! Native peers commission installed saws. No operator or test path mints
 //! timber.
+mod commission;
 mod parcel;
 use super::*;
 use crate::orun::ledger::mill::Visit;

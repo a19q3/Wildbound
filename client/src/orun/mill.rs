@@ -6,7 +6,7 @@ use common::orun::{
     work::{Edit, Tile},
 };
 pub use common_net::msg::orun::{
-    mill::{Action, Quote, Rack, Reply, Request, Result as Status},
+    mill::{Action, Need, Quote, Rack, Reply, Request, Result as Status},
     parcel,
 };
 use std::{
@@ -203,10 +203,19 @@ impl Client {
                     Action::Collect
                 }
             },
+            // A refresh must not silently reprice a selected commission
+            // or turn its confirmation into a common stock withdrawal.
+            Button::Apply if matches!(selected, Action::Fulfil(old) if Some(old) != quote.commission) => {
+                return true;
+            },
             Button::Apply => selected,
             Button::Change => {
                 j.mill.selection = Some(match selected {
+                    Action::Stock if private && quote.stamp.bin >= 0 => {
+                        quote.commission.map_or(Action::Power, Action::Fulfil)
+                    },
                     Action::Stock => Action::Power,
+                    Action::Fulfil(_) => Action::Power,
                     Action::Power => Action::Contribute,
                     _ => Action::Stock,
                 });

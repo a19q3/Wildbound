@@ -16,6 +16,23 @@ pub enum Action {
     Harvest,
     ToggleShare,
     Land(super::parcel::Action),
+    Fulfil(Commission),
+}
+
+/// A log and a finished pair are indivisible lots. These two prices
+/// are part of the wire protocol, never supplied by a resident.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub enum Need {
+    /// One log for two boards.
+    Log,
+    /// Two boards for two logs.
+    Boards,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct Commission {
+    pub need: Need,
+    pub revision: i64,
 }
 
 impl Action {
@@ -92,6 +109,7 @@ pub struct Quote {
     pub collect: bool,
     pub contribute: bool,
     pub grove: Option<Grove>,
+    pub commission: Option<Commission>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -123,6 +141,7 @@ pub enum Result {
     ShareClosed,
     SurveyChanged,
     Land(super::parcel::Status),
+    Supplied { paid: Uuid, extra: Option<Uuid> },
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]

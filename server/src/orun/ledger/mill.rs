@@ -2,6 +2,7 @@
 //! Parcel work publishes its own projection independently of the public stock.
 pub(super) mod surface;
 pub(in crate::orun) use surface::Surface;
+mod commission;
 mod grove;
 mod land;
 use super::{Ledger, Result, record_edit, snapshot, tank, works};
@@ -12,7 +13,7 @@ use common::{
     },
     uuid::Uuid,
 };
-use common_net::msg::orun::mill::{Action, Quote, Rack, Reply, Request, Result as Status, Stamp};
+use common_net::msg::orun::mill::{Action, Commission, Quote, Rack, Reply, Request, Result as Status, Stamp};
 pub(in crate::orun) use land::{intersects,pulse};
 use postgres::{Client, Transaction};
 use vek::Vec3;
@@ -154,19 +155,29 @@ impl Site {
                 _ => Rack::Ready,
             },
         };
+        let logs = stock.get(0);
+        let pairs = stock.get(1);
+        let revision = grant.as_ref().map_or(-1, |r| r.get(0));
+        let commission = if v.tile != Tile::Bench || !self.open || !self.collect || !self.contribute {
+            None
+        } else if v.request.private {
+            self.commission(tx, id, matches!(v.request.action, Action::Fulfil(_)))?
+        } else {
+            commission::demand(logs, pairs).map(|need| Commission { need, revision })
+        };
         Ok(Quote {
             stamp: Stamp {
                 site: self.site.parse()?,
                 revision: self.revision,
-                bin: grant.as_ref().map_or(-1, |r| r.get(0)),
+                bin: revision,
                 outlet: self.outlet,
                 sheltered: v.sheltered,
                 survey: None,
                 grant: None,
             },
             town: self.town,
-            logs: stock.get(0),
-            boards: 2 * stock.get::<_, i64>(1),
+            logs,
+            boards: 2 * pairs,
             allowance: grant.map_or(0, |r| r.get(1)),
             water: self.draws,
             floor: self.floor,
@@ -175,6 +186,7 @@ impl Site {
             collect: self.collect,
             contribute: self.contribute,
             grove: None,
+            commission,
         })
     }
 }
@@ -220,6 +232,7 @@ impl Site {
         let mut water = None;
         let result = match req.action {
             Inspect => return Ok(Status::Quoted),
+            Fulfil(order) => self.supply(tx, id, q, order, cost)?,
             Register | Harvest | ToggleShare | Land(_) => return Ok(Status::Changed),
             Stock => {
                 if !q.open {
@@ -326,7 +339,7 @@ impl Site {
                 Status::Contributed
             },
         };
-        if cost.log > 0 || cost.board > 0 {
+        if (cost.log > 0 || cost.board > 0) && !matches!(result, Status::Supplied { .. }) {
             tx.execute(
                 "INSERT INTO orun_mill_lot(campaign,town,keeper,lot,boards,origin)
                 VALUES($1,$2,$3::text::uuid,$4::text::uuid,$5,$4::text::uuid)",

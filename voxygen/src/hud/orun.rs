@@ -681,8 +681,11 @@ pub(super) fn work_card(
         return land::card(ui, ids, fonts, i18n, client, preview.map(|(edit, _)| edit), key);
     }
     if let Some((q,private,selected,result)) = preview.and_then(|(e,_)| client.mill_card(e)) {
-        use client::orun::mill::{Action as Plan, Rack, Status};
+        use client::orun::mill::{Action as Plan, Need, Rack, Status};
         let binding = match selected {
+            Plan::Fulfil(old) if q.commission != Some(old) => "orun-depot-requote",
+            Plan::Fulfil(order) if order.need == Need::Boards => "orun-depot-sell-boards",
+            Plan::Fulfil(_) => "orun-depot-sell-log",
             Plan::Power if !q.open => "orun-depot-closed",
             Plan::Power if q.water == 0 || !q.stamp.sheltered || q.stamp.outlet.is_none() => "orun-depot-head",
             Plan::Power => "orun-depot-power",
@@ -709,6 +712,8 @@ pub(super) fn work_card(
             Some(Status::ShareOpened) => "orun-grove-open",
             Some(Status::ShareClosed) => "orun-grove-public",
             Some(Status::SurveyChanged) => "orun-grove-stale",
+            Some(Status::Supplied { extra: Some(_), .. }) => "orun-depot-paid-logs",
+            Some(Status::Supplied { .. }) => "orun-depot-paid-boards",
             Some(Status::Stocked) => "orun-depot-stocked",
             Some(Status::Started) => "orun-depot-started",
             Some(Status::Powered) => "orun-depot-powered",
@@ -725,6 +730,11 @@ pub(super) fn work_card(
             Some(Status::Conflict) => "orun-depot-conflict",
             _ if q.stamp.survey.is_some() => "orun-grove-scope",
             _ if q.grove.is_some() => "orun-grove-hint",
+            _ if q.commission.is_some() && private && q.stamp.bin < 0 => "orun-depot-first-harvest",
+            _ if !private && q.commission.is_some_and(|c| c.need == Need::Boards) => "orun-depot-public-boards",
+            _ if !private && q.commission.is_some() => "orun-depot-public-log",
+            _ if q.commission.is_some_and(|c| c.need == Need::Boards) => "orun-depot-short-boards",
+            _ if q.commission.is_some() => "orun-depot-short-logs",
             _ => "orun-depot-source",
         };
         use common::orun::work::{Cycle, Tile as Station};
@@ -1933,5 +1943,36 @@ pub(super) fn wing_card(
         let text = i18n.get_msg_ctx(name,&args);
         Text::new(&text).font_id(fonts.cyri.conrod_id).font_size(fonts.cyri.scale(size))
             .color(color).mid_top_with_margin_on(paper,top).graphics_for(paper).set(id,ui);
+    }
+}
+
+#[test]
+fn town_orders_fit_the_chalk_card() {
+    use crate::ui::ice::RawFont;
+    use common::assets::AssetExt;
+    use conrod_core::text;
+
+    let args = i18n::fluent_args! { "apply" => "Mouse 1", "locker" => "Left Ctrl" };
+    for locale in ["en", "zh-Hans"] {
+        let handle = i18n::LocalizationHandle::load_expect(locale);
+        let lang = handle.read();
+        let face = &lang.fonts()["cyri"];
+        let font = text::Font::from_bytes(RawFont::load(&face.asset_key).unwrap().cloned().0).unwrap();
+        for suffix in [
+            "public-boards", "public-log", "first-harvest", "short-boards", "short-logs",
+            "sell-boards", "sell-log", "requote", "paid-logs", "paid-boards",
+        ] {
+            let key = format!("orun-depot-{suffix}");
+            let label = lang.get_msg_ctx(&key, &args);
+            assert!(label != key && !label.contains('{'), "{locale} {key}");
+            let action = suffix.starts_with("sell") || suffix == "requote";
+            let scale = text::f32_pt_to_scale(face.scale(if action { 14 } else { 13 }) as f32);
+            for glyph in font.layout(&label, scale, text::rt::point(0., 0.)) {
+                assert_ne!(glyph.id().0, 0, "{locale} {label}");
+                if let Some(bounds) = glyph.pixel_bounding_box() {
+                    assert!(bounds.max.x <= 430, "{locale} {label} {bounds:?}");
+                }
+            }
+        }
     }
 }

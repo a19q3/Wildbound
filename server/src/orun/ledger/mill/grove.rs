@@ -121,6 +121,7 @@ fn offer(tx: &mut Transaction<'_>, id: &str, v: Visit) -> Result<Option<Quote>> 
             open: false,
             collect: false,
             contribute: false,
+            commission: None,
             grove: Some(Grove {
                 bench,
                 steward: true,
