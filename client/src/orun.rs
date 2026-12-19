@@ -482,8 +482,16 @@ impl Client {
     /// A stalled stream cannot keep playing beats indefinitely.
     pub fn orun_pulse(&self) -> Option<pump::Pulse> {
         let (mut pulse, at) = self.orun_pump?;
-        if self.orun.is_none() || self.orun_status != OrunStatus::Active {
+        let revision = self.orun.as_ref()?.revision;
+        if self.orun_status != OrunStatus::Active {
             return None;
+        }
+        // Terrain edits can arrive before the next traffic survey. Retire
+        // the old forecast from both the field book and the chalk together.
+        if let Some(saw) = &mut pulse.river_saw
+            && saw.caravan.is_none_or(|run| run.surveyed != revision)
+        {
+            saw.road = None;
         }
         pulse.ms = pulse.ms.saturating_add(at.elapsed().as_millis().min(1500) as i64);
         Some(pulse)
@@ -1193,9 +1201,9 @@ mod tests {
         let profile = orun_profile("pool".into());
         let mut old = Profile::new("pool".into());
         // Pin the current protocol and reject an old build even with the right package.
-        let original = "60ed4522a6308abaebeae06458035c3c86ef4fc5b76f7daa65634c6024c21a22";
+        let original = "a8dbb795034aec3ab43f4cda4d271a24534b0b145256dc81b121dd2bef974381";
         assert_eq!(profile.package.map(|b| format!("{b:02x}")).concat(), original);
-        old.protocol = 91;
+        old.protocol = 92;
         assert_eq!(old.package, profile.package);
         assert_ne!(old.protocol, profile.protocol);
         assert!(check_profile(Some(&old), "pool", None).is_err());

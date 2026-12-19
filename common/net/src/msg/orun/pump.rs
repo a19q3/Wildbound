@@ -3,6 +3,8 @@ use common::orun;
 use serde::{Deserialize, Serialize};
 use vek::Vec3;
 
+mod road;
+pub use road::PackRoad;
 pub mod survey;
 
 pub const REACH: f32 = 3.0;
@@ -148,6 +150,8 @@ pub struct RiverSaw {
     pub notice: Option<FarmNotice>,
     pub hand: Option<HandDrive>,
     pub caravan: Option<orun::crew::caravan::Run>,
+    /// The loaded walk after this pulse, replaced at each new survey.
+    pub road: Option<PackRoad>,
     pub pos: Vec3<i32>,
     pub end: Option<u64>,
 }

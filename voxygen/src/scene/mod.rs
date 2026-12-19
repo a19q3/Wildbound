@@ -116,6 +116,7 @@ pub struct Scene {
     terrain: Terrain<TerrainChunk>,
     pub debug: Debug,
     freight: freight::Chalk,
+    pub(crate) pack_chalk: bool,
     drawing: Option<DebugShapeId>,
     drawing_open: bool,
     frame_preview: bool,
@@ -400,6 +401,7 @@ impl Scene {
             terrain,
             debug: Debug::new(),
             freight: freight::Chalk::default(),
+            pack_chalk: false,
             drawing: None,
             drawing_open: false,
             frame_preview: false,
@@ -1231,7 +1233,7 @@ impl Scene {
         self.tether_mgr.maintain(renderer, client, focus_pos);
 
         let aim = self.select_pos.filter(|_| self.work_mode.is_some() && self.tank_turn.is_none());
-        self.freight.update(&mut self.debug, scene_data, aim, self.frame_preview, self.drawing_open);
+        self.freight.update(&mut self.debug, scene_data, aim, self.frame_preview, self.drawing_open, self.pack_chalk);
         self.debug.maintain(renderer);
 
         // Maintain the terrain.

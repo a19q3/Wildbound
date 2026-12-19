@@ -851,6 +851,8 @@ impl PlayState for SessionState {
             }
             self.client.borrow_mut().inspect_mill(hand, self.inputs_state.contains(&GameInput::Sneak));
 
+            // Looking up from a chalk mark must not hide the pack trail.
+            self.scene.pack_chalk = false;
             // Set break_block_pos based on currently selected block
             self.inputs.break_block_pos = if self.hud.chalk.is_some() {
                 if let Some(card) = self.client.borrow().voyage_chalk() {
@@ -869,6 +871,7 @@ impl PlayState for SessionState {
                     });
                 } else {
                     let client = self.client.borrow();
+                    self.scene.pack_chalk = !client.surveying();
                     self.scene.set_work_target(self.hud.chalk_target.map(|edit| {
                         let valid = if client.surveying() {
                             client.survey_preview(edit).is_ok()

@@ -297,7 +297,10 @@ impl Reading {
         }
         // Keep the live water alarm and both remedies visible. Use the
         // recovery footer for bearings only while a shipment is open.
-        if let Some(run) = live.and_then(|p| p.river_saw?.caravan) {
+        if let Some((run, road)) = live.and_then(|p| {
+            let saw = p.river_saw?;
+            Some((saw.caravan?, saw.road))
+        }) {
             use common::orun::crew::{caravan::{Leg, Trail}, centre};
             let direction = |cell| {
                 self.position
@@ -331,6 +334,11 @@ impl Reading {
                 Trail::Gap(gap) if gap.log.is_some() => msg("pack-terms"),
                 Trail::Turn(p) => lang.get_msg_ctx("orun-watch-pack-clearance",
                     &i18n::fluent_args! { "height" => p.z - common::orun::SEA }).into_owned(),
+                Trail::Clear if let Some(path) = road => {
+                    let distance = lang.get_msg_ctx("orun-watch-pack-steps",
+                        &i18n::fluent_args! { "steps" => i64::from(path.steps()) });
+                    format!("{}    {}    {}", msg(target), to, distance)
+                },
                 _ => format!("{}    {}", msg(target), to),
             };
             line(

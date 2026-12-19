@@ -168,7 +168,7 @@ fn photograph_farm_bank() {
     let focus = farm.as_::<f32>();
     let eye = Vec3::new(5.5, -8., 6.8);
     let view = |name, outfall, rinsed| {
-        let saw = RiverSaw { hand: None, pos: farm + Vec3::unit_y(), outfall, end: None, caravan: None, notice: None };
+        let saw = RiverSaw { hand: None, pos: farm + Vec3::unit_y(), outfall, end: None, caravan: None, road: None, notice: None };
         let pulse = Pulse {
             river_saw: Some(saw),
             joint: Joint { rinsed, ..Default::default() },
@@ -862,6 +862,36 @@ type PublicTurn = (
     Option<common::orun::crew::caravan::Run>,
     Vec<common::orun::work::Edit>,
 );
+
+#[test]
+#[ignore = "requires Vulkan and the native cross-district pack trace"]
+fn photograph_pack_road() {
+    use common::orun::crew::{caravan::Leg, centre};
+    use common_net::msg::orun::pump::PackRoad;
+    let dir = std::path::PathBuf::from(std::env::var_os("ORUN_ROAD_DIR").unwrap());
+    let trace: Vec<(_, _, _, PackRoad)> =
+        ron::from_str(&fs::read_to_string(dir.join("pack.ron")).unwrap()).unwrap();
+    let (turns, paths): (Vec<PublicTurn>, Vec<_>) = trace.into_iter()
+        .map(|(state, run, edits, path)| ((state, run, edits), path)).unzip();
+    let [out, back, recalled] = [0, 1, 2].map(|i| turns[i].1.unwrap());
+    assert_eq!((out.order, out.carrier, out.boards), (back.order, back.carrier, back.boards));
+    assert_eq!((out.leg, back.leg), (Leg::Payment, Leg::Boards));
+    assert_eq!((recalled.leg, recalled.boards), (Leg::Recall, out.boards));
+    assert_ne!(recalled.order, out.order);
+    let feet = [out, back, recalled].map(|r| centre(r.feet.unwrap()));
+    let focus = (feet[0] + feet[1]) * 0.5;
+    let views = [
+        ("01-payment", 0, Vec3::new(2.4, -4.2, 7.7), Vec3::new(-1.7, -0.25, 0.35)),
+        ("02-boards", 1, Vec3::new(-1.4, 4.1, 7.8), Vec3::new(2.35, 0.1, 0.38)),
+        ("03-recall", 2, Vec3::new(-2.2, 3.6, 7.4), Vec3::new(1.25, -1.25, 0.45)),
+    ].map(|(name, i, eye, look)| {
+        let offset = feet[i] - focus;
+        (name, 0, false, offset + eye, offset + look, None)
+    });
+    study(&dir, focus.xy().as_::<i32>().wpos_to_cpos(), focus, &views, Subjects {
+        public_turns: &turns, roads: &paths, ..Default::default()
+    });
+}
 
 #[test]
 #[ignore = "requires Vulkan and both public freight traces"]
@@ -1696,6 +1726,7 @@ struct Subjects<'a> {
     crew: Option<&'a CrewTrace>,
     freight: Option<&'a WorkshopTrace>,
     public_turns: &'a [PublicTurn],
+    roads: &'a [common_net::msg::orun::pump::PackRoad],
     eaves: bool,
     turn: &'a [f32],
     drawing: Option<&'a WorkshopTrace>,
@@ -1714,7 +1745,7 @@ fn study(
     key: Vec2<i32>,
     focus: Vec3<f32>,
     views: &[View],
-    Subjects { refuge, animals, colonies, work, crew, freight, public_turns, eaves, turn, drawing, refits, tanks, service, lofts, mills, plots, groves, surveys, distant, crossings }: Subjects<'_>,
+    Subjects { refuge, animals, colonies, work, crew, freight, public_turns, roads, eaves, turn, drawing, refits, tanks, service, lofts, mills, plots, groves, surveys, distant, crossings }: Subjects<'_>,
 ) {
     fs::create_dir_all(dir).unwrap();
     let fixed_hour = std::env::var("ORUN_SURVEY_HOUR").ok().map(|s| {
@@ -2229,8 +2260,16 @@ fn study(
                 let arch = state.arch_run.unwrap();
                 (arch.feet, arch.mark())
             };
-            assert!(edits.iter().any(|e| e.pos == low && e.tile == common::orun::work::Tile::Floor));
-            Chalk::default().draw(&mut marks, Some(Chalk::low_corner(low)));
+            if let Some(&road) = roads.get(i) {
+                let run = run.unwrap();
+                assert_eq!(run.surveyed, state.revision);
+                let trail = crate::scene::freight::pack_marks(run, road, &grid, focus + eye);
+                assert!(trail.is_some());
+                Chalk::default().draw_pack(&mut marks, trail);
+            } else {
+                assert!(edits.iter().any(|e| e.pos == low && e.tile == common::orun::work::Tile::Floor));
+                Chalk::default().draw(&mut marks, Some(Chalk::low_corner(low)));
+            }
             marks.maintain(r);
             r.update_consts(&mut data.shadows, &[Shadow::new(centre(feet), 1.1)]);
             shadows = 1;

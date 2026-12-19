@@ -667,11 +667,18 @@ impl Ledger {
             h.draining = h.renew(&mut tx, &self.id, phase)?;
             pending.as_ref().unwrap_or(&self.dew).checkpoint(&mut tx, &self.id)?;
         }
-        if phase == Phase::Active && let Some(leg) = caravan {
-            mill::caravan::advance(&mut tx, &self.id, ms, row.get(4), leg)?;
-        }
+        let road = if phase == Phase::Active && let Some(leg) = caravan {
+            mill::caravan::advance(&mut tx, &self.id, ms, row.get(4), leg)?
+        } else { None };
         wash::record(&mut tx, &self.id, self.sill, sill)?;
-        let river_saw = mill::river::wheel(&mut tx, &self.id)?;
+        let mut river_saw = mill::river::wheel(&mut tx, &self.id)?;
+        // A route belongs to one committed step. A restart, obstruction or
+        // handoff leaves the board blank until the next successful walk.
+        if let (Some(saw), Some((run, path))) = (&mut river_saw, road)
+            && saw.caravan == Some(run)
+        {
+            saw.road = Some(path);
+        }
         let arrival = if phase == Phase::Active {
             voyage::settle_relay(&mut tx, &self.id, &self.chart, &self.fleet,
                 pending.as_ref().unwrap_or(&self.dew), ms)?

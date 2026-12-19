@@ -10,6 +10,8 @@ use vek::*;
 #[derive(Debug, PartialEq)]
 pub enum DebugShape {
     Drawing(Vec<(Vec3<i32>, client::orun::drawing::Ink)>),
+    /// Draw the carrier's changing chalk marks as a single mesh.
+    PackTrail(Vec<[Vec3<f32>; 2]>, [f32; 4]),
     /// [Start, End], width
     Line([Vec3<f32>; 2], f32),
     Cylinder {
@@ -218,6 +220,13 @@ impl DebugShape {
                             stroke(Vec3::new(0.,0.,0.64),Vec3::new(sign*0.24,0.,0.86));
                         }
                     }
+                }
+            },
+            DebugShape::PackTrail(strokes, color) => {
+                for &[start, end] in strokes {
+                    let line = LineSegment3 { start, end };
+                    box_along_line(line, 0.112, 0.022, [0.009, 0.018, 0.024, 1.], &mut mesh);
+                    box_along_line(line, 0.069, 0.036, *color, &mut mesh);
                 }
             },
             DebugShape::Line([a, b], width) => {

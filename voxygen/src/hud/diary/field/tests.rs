@@ -358,6 +358,10 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
                                             }
                                         }
                                     }),
+                                    road: (mode == 10).then(|| {
+                                        let cells = (1..=6).rev().map(|i| farm + Vec3::unit_y() * i).collect::<Vec<_>>();
+                                        common_net::msg::orun::pump::PackRoad::from_path(&cells).unwrap()
+                                    }),
                                     caravan: (mode != 6).then(|| Run {
                                         order: common::uuid::Uuid::new_v4(),
                                         carrier: common::uuid::Uuid::new_v4(),

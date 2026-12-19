@@ -157,6 +157,7 @@ fn read(
         pos: vek::Vec3::new(row.get(9), row.get(10), row.get(11)),
         outfall: vek::Vec3::new(row.get(12), row.get(13), row.get(14)),
         caravan,
+        road: None,
         end: end.map(u64::try_from).transpose()?,
         hand,
         notice,

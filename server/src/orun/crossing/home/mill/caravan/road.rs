@@ -8,10 +8,12 @@ fn open(f: &mut Home, t: &mut Trial, available: bool, cut: Outcome) -> Result<(R
     run(t, true, charter, Status::Chartered);
     travel(f, t, |r| r.is_some_and(|r| r.cursor == 1))?;
     let loaded = animal(t).unwrap();
+    assert!(t.a.pump.unwrap().river_saw.unwrap().road.is_some());
     let feet = loaded.feet.unwrap();
     t.stand(false, feet);
     advance(t, [f.resident, f.guest], 1)?;
     assert_eq!(animal(t).unwrap().trail, Trail::Occupied);
+    assert!(t.a.pump.unwrap().river_saw.unwrap().road.is_none());
     assert_eq!(
         quote(t, true, inspect(385, false)).logs,
         i64::from(available)
@@ -27,6 +29,7 @@ fn open(f: &mut Home, t: &mut Trial, available: bool, cut: Outcome) -> Result<(R
         panic!("{stopped:?}")
     };
     assert_eq!((gap.pos, gap.damage), (pos, damage));
+    assert!(t.b.pump.unwrap().river_saw.unwrap().road.is_none());
     assert_eq!(gap.log.is_some(), available);
     assert_eq!(stopped.feet, loaded.feet);
     assert_eq!(stopped.cursor, loaded.cursor);

@@ -46,6 +46,8 @@ pub struct Proposal {
     pub run: Run,
     pub revision: i64,
     pub step: Step,
+    /// The chosen dock-to-dock search, starting at the last surveyed feet.
+    path: Vec<Cell>,
     // Only produced on a new interruption, or to verify an advertised repair.
     // Chunks are shared until the counterfactual write.
     surface: Option<Box<TerrainGrid>>,
@@ -53,7 +55,7 @@ pub struct Proposal {
 
 impl Proposal {
     pub fn survey(run: Run, revision: i64, ground: &Ground<'_>) -> Self {
-        let step = next(run, ground);
+        let (step, path) = route(run, ground);
         let inspect = run.feet.is_some()
             && run.leg != Leg::Recall
             && match run.trail {
@@ -67,8 +69,17 @@ impl Proposal {
             run,
             revision,
             step,
+            path,
             surface: inspect.then(|| Box::new(ground.grid.clone())),
         }
+    }
+
+    /// The writer may publish this suffix only after accepting the step.
+    /// The loading face is itself the first step of a new trip.
+    pub fn after_walk(&self) -> Option<&[Cell]> {
+        let Step::Walk(feet) = self.step else { return None };
+        let rest = self.path.get(usize::from(self.run.feet.is_some())..)?;
+        (rest.first() == Some(&feet)).then_some(rest)
     }
 
     pub fn inspecting(&self) -> bool { self.surface.is_some() }
@@ -104,7 +115,9 @@ impl Proposal {
     }
 }
 
-pub fn next(run: Run, ground: &Ground<'_>) -> Step {
+pub fn next(run: Run, ground: &Ground<'_>) -> Step { route(run, ground).0 }
+
+fn route(run: Run, ground: &Ground<'_>) -> (Step, Vec<Cell>) {
     let (lo, hi) = limits(run);
     let within = |p: Cell| {
         p != run.farm
@@ -118,10 +131,10 @@ pub fn next(run: Run, ground: &Ground<'_>) -> Step {
     let dock = |p| at_rack(p, rack).then(|| LoadAxis::along(p, rack));
     if let Some(p) = run.feet {
         return match ground.transport(p, run.axis, dock, within) {
-            Ok(route) => route.get(1).copied().map_or(Step::Handoff, Step::Walk),
-            Err(Pause::Turn(c)) => Step::Turn(c),
-            Err(Pause::Occupied) => Step::Hold,
-            Err(_) => Step::Broken,
+            Ok(path) => (path.get(1).copied().map_or(Step::Handoff, Step::Walk), path),
+            Err(Pause::Turn(c)) => (Step::Turn(c), vec![]),
+            Err(Pause::Occupied) => (Step::Hold, vec![]),
+            Err(_) => (Step::Broken, vec![]),
         };
     }
     // Only an unladen animal can choose another loading face. A face
@@ -138,15 +151,15 @@ pub fn next(run: Run, ground: &Ground<'_>) -> Step {
     .filter(|&p| within(p))
     .filter_map(|p| {
         match ground.transport(p, LoadAxis::along(run.farm, p), dock, within) {
-            Ok(path) => return Some((path.len(), p)),
+            Ok(path) => return Some((p, path)),
             Err(Pause::Occupied) => blocked = Step::Hold,
             Err(Pause::Turn(c)) if blocked == Step::Broken => blocked = Step::Turn(c),
             _ => {},
         }
         None
     })
-    .min_by_key(|&(distance, _)| distance)
-    .map_or(blocked, |(_, p)| Step::Walk(p))
+    .min_by_key(|(_, path)| path.len())
+    .map_or_else(|| (blocked, vec![]), |(p, path)| (Step::Walk(p), path))
 }
 
 #[cfg(test)]
@@ -228,7 +241,12 @@ mod tests {
             actors: &[],
             drips: &[drip],
         };
-        assert_eq!(next(loaded, &road), Step::Walk(p + side));
+        let dry = Proposal::survey(loaded, 4, &road);
+        assert_eq!(dry.step, Step::Walk(p + side));
+        let path = dry.after_walk().unwrap();
+        assert_eq!(path.first(), Some(&(p + side)));
+        assert_eq!(path.last(), Some(&(intake - east)));
+        assert!(!path.contains(&drip.feet));
         assert_eq!(
             next(loaded, &Ground {
                 grid: &grid,
@@ -266,6 +284,7 @@ mod tests {
                     };
                     let traffic = survey(trip, 4, &grid);
                     assert_eq!(traffic.step, Step::Hold);
+                    assert!(traffic.after_walk().is_none());
                     assert!(!traffic.inspecting());
                     grid.set(gap, Tile::Cut.block()).unwrap();
                     let blocked = survey(trip, 5, &grid);

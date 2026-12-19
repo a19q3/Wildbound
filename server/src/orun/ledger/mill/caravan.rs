@@ -6,7 +6,7 @@ use common::orun::crew::{
     LoadAxis, at_rack,
     caravan::{Leg, Price, Run, Trail},
 };
-use common_net::msg::orun::mill::{Offer, Reach};
+use common_net::msg::orun::{mill::{Offer, Reach}, pump::PackRoad};
 use rtsim::rule::orun::caravan::{Proposal, Step, served};
 
 mod road;
@@ -243,10 +243,10 @@ pub(in crate::orun::ledger) fn advance(
     ms: i64,
     revision: i64,
     proposal: Proposal,
-) -> Result<()> {
+) -> Result<Option<(Run, PackRoad)>> {
     let op = proposal.run.order.to_string();
     if revision != proposal.revision {
-        return Ok(());
+        return Ok(None);
     }
     let Some(row) = tx.query_opt(
         "SELECT f.journey::text, f.supplier,f.farms,f.booked_ms,
@@ -260,16 +260,17 @@ pub(in crate::orun::ledger) fn advance(
         &[&id, &op, &ms],
     )?
     else {
-        return Ok(());
+        return Ok(None);
     };
     let mut run: Run = serde_json::from_str(row.get(0))?;
     if run != proposal.run {
-        return Ok(());
+        return Ok(None);
     }
     let supplier: i32 = row.get(1);
     let farms: i32 = row.get(2);
     let due = ms - row.get::<_, i64>(3) >= LOADING_MS;
     let mut close = false;
+    let mut road = None;
     if run.leg == Leg::Payment && (!row.get::<_, bool>(4) || run.feet.is_none() && due) {
         // An issued cargo has to walk back. An unclaimed load is still at the rack.
         road::cancel(tx, id, &mut run)?;
@@ -290,6 +291,7 @@ pub(in crate::orun::ledger) fn advance(
                 }
                 run.axis = LoadAxis::along(run.feet.unwrap_or(run.farm), p);
                 run.feet = Some(p);
+                road = proposal.after_walk().and_then(PackRoad::from_path);
                 run.cursor = run
                     .cursor
                     .checked_add(1)
@@ -336,5 +338,5 @@ pub(in crate::orun::ledger) fn advance(
             &close,
         ],
     )?;
-    Ok(())
+    Ok(road.map(|path| (run, path)))
 }

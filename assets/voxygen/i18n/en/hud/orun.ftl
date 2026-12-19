@@ -1935,7 +1935,12 @@ orun-watch-mill-finished-detail = Collect the boards at the watermill. A farm sh
 orun-watch-mill-trade = Boards for the farms
 orun-watch-mill-trade-detail = Payment can supply the next cut. The farm keeps one log in reserve when it buys this pair.
 orun-watch-mill-road = A delivery on the river road
-orun-watch-mill-road-detail = Follow the carrier below. Its pack needs extra clearance at a turn.
+orun-watch-mill-road-detail = Raise the chalk to see the route. Leave room at turns.
+orun-watch-pack-steps = { $steps ->
+    [0] At the bench
+    [one] One step left
+   *[other] { $steps } steps left
+}
 orun-watch-mill-ready = Two boards are ready at the wheel
 orun-watch-mill-collect = Select the public bench and collect the pair.
 orun-watch-mill-sale = Mill { $batch } · Farm offers { $price ->

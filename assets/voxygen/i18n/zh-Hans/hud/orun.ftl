@@ -1899,7 +1899,11 @@ orun-watch-mill-finished-detail = 去中游水锯收板。农场缺板时，可�
 orun-watch-mill-trade = 给农场送木板
 orun-watch-mill-trade-detail = 这笔货款能让水锯再开一轮。农场会留一根原木备用。
 orun-watch-mill-road = 沿河送货
-orun-watch-mill-road-detail = 页面下方标出了楔拳兽的位置。转弯时，记得给它背上的货物留出高度。
+orun-watch-mill-road-detail = 举起粉笔看驮运路线。转弯处要留足高度。
+orun-watch-pack-steps = { $steps ->
+    [0] 已抵达锯台
+   *[other] 还要走 { $steps } 步
+}
 orun-watch-mill-ready = 水锯已锯好两块木板
 orun-watch-mill-collect = 在锯台选择公共仓，收取这捆木板。
 orun-watch-mill-sale = 水锯 { $batch } · 农场出价 { $price } 根原木

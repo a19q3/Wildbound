@@ -256,6 +256,8 @@ fn a_changed_grant_invalidates_the_offer_and_recalls_only_unsold_goods() -> Resu
     else {
         panic!("expected a route from the farm");
     };
+    let before = t.a.pump.unwrap().river_saw.unwrap().road.unwrap();
+    assert_eq!(before.cells(first.feet.unwrap()).nth(1), Some(blocked));
     // A resident stands on the intended next cell. Walk around them.
     t.stand(true, blocked);
     let crew = [f.resident, f.guest];
@@ -264,10 +266,13 @@ fn a_changed_grant_invalidates_the_offer_and_recalls_only_unsold_goods() -> Resu
     assert_ne!(detour.feet, Some(blocked));
     assert_eq!(detour.cursor, first.cursor + 1, "{detour:?}");
     assert_eq!(detour.carrier, first.carrier);
+    let after = t.a.pump.unwrap().river_saw.unwrap().road.unwrap();
+    assert!(!after.cells(detour.feet.unwrap()).any(|p| p == blocked));
     grant(&mut f, false)?;
     advance(&mut t, crew, 1)?;
     let returning = animal(&mut t).unwrap();
     assert_eq!((returning.leg, returning.feet), (Leg::Recall, detour.feet));
+    assert!(t.a.pump.unwrap().river_saw.unwrap().road.is_none());
     assert!(lots(&mut f)?.iter().all(|r| r.3));
     travel(&f, &mut t, |r| r.is_none())?;
     assert_eq!(lots(&mut f)?, original);

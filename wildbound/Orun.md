@@ -41,7 +41,7 @@ This uses ordinary inventory ingredients, consumables and equipment. Unequip a t
 
 The server rechecks identity, coast, range, line of sight, item kind, components, quantity and wear. Leaving, disconnecting, changing an offered stack or running out of space ends the attempt without exchanging goods. Nothing sits in escrow. The server stages both bags and queues both character snapshots in one PostgreSQL transaction on official worlds or one SQLite transaction on local worlds before publishing the live swap. Only a successful database commit releases the completion notice. A crash before commit can roll the pair back. Pending invitations and offers end on restart.
 
-Room protocol 92 requires matching builds, a fresh database and a new campaign. Use a separate local data directory. No previous save or pending command is imported. Run `./wildbound/play barter` with a disposable `ORUN_TEST_DATABASE` for the post-admission TCP and save tests.
+Room protocol 93 requires matching builds, a fresh database and a new campaign. Use a separate local data directory. No previous save or pending command is imported. Run `./wildbound/play barter` with a disposable `ORUN_TEST_DATABASE` for the post-admission TCP and save tests.
 
 ## Nell's repairs
 
@@ -1090,11 +1090,21 @@ The higher bid applies for ten minutes after a farm purchase goes into common co
 **Use the upstream saw.** An upstream pair and a registered route are required for this option.
 
 1. Release **Sneak** at the farm bench. From stocking, press **Roll** to see the upstream town and the price. Press **Primary** to charter the farm's Wedgeknuckle. The agreed logs and boards leave available stock together. A new upstream harvest or an expiring premium cannot change the price in transit.
-2. Open **P → Water watch** to get separate bearings to Wedgeknuckle and its destination. During the trip these replace the last recovery at the foot of the page. Check any participating bench for progress. If the trail closes, use the reported east and south coordinates to clear the way. The animal can detour around a resident or wait with its load. An order still waiting to load after 60 seconds releases both reservations.
+2. Open **P → Water watch** to get separate bearings to Wedgeknuckle and its destination. [Raise the chalk](#follow-a-loaded-animal) to see the chosen path. During the trip these replace the last recovery at the foot of the page. Check any participating bench for progress. If the trail closes, use the reported east and south coordinates to clear the way. The animal can detour around a resident or wait with its load. An order still waiting to load after 60 seconds releases both reservations.
 3. Before exchange, the dispatcher can cycle to recall at the same farm bench and confirm with **Primary**. A loaded animal must get home before either town can reuse the goods. Restoring the water alone keeps the order intact.
 4. At the intake, the agreed logs enter public stock and the animal turns back with the boards. Payment is final. On arrival at the farm, use **Roll** and **Primary** to contribute the pair to common construction.
 
 Only one trip can run on this reach at a time. A cut can fund one completed purchase across both routes. The wheel's own log and unfinished work remain in place. The last price changes only when the farm receives the boards.
+
+### Follow a loaded animal
+
+On Orun, take out the chalk with **Z** during a farm shipment. Look at the road near the carrier. Ordinary chalk shows the current leg, even when you look up from a work surface. Put it away to clear the arrows. A local workshop preview takes priority.
+
+* **Single gold chevrons** follow the logs to the supplier. **Double green chevrons** follow the boards back to the farm. **Blue arrows with a stem** show a recalled payment going home. A diamond marks the unloading face beside the bench.
+* **P → Water watch** shows steps left on the current leg. This counts actual terrain steps. A new route around rain or a bystander can change the distance. The marks show up to 256 steps ahead on loaded ground within 42 metres of you.
+* When the carrier stops, the arrows clear. Give it room or look for the red box at a missing tread or a low turn. A handoff or writer restart also clears the line until the animal walks again.
+
+Run `./wildbound/play pack-road` with a disposable `ORUN_TEST_DATABASE` and a Vulkan display. It records a mid-route recall and both legs of a new order in the two-peer river trial. Voxygen renders all three sets of marks with the terrain and carrier meshes. The captures and trace are under `target/orun-evidence/orun/pack/`.
 
 ### Restore a pack trail
 

@@ -217,6 +217,7 @@ mod tests {
                 pos: Cell::zero(),
                 end: Some(12),
                 caravan: None,
+                road: None,
                 notice: Some(FarmNotice::Purchase {
                     price: common::orun::crew::caravan::Price::Two,
                     missing: 1,

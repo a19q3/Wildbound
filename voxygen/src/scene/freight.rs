@@ -8,6 +8,8 @@ use common::{
         work::{Edit, Tile},
     },
 };
+use common::orun::crew::caravan::{Leg, Run, Trail as PackTrail};
+use common_net::msg::orun::pump::PackRoad;
 use specs::{Join, WorldExt};
 use vek::Vec3;
 
@@ -36,6 +38,7 @@ pub(super) struct Route {
 #[derive(Default)]
 pub(super) struct Chalk {
     marks: Vec<DebugShapeId>,
+    pack: Option<DebugShapeId>,
     route: Option<Route>,
 }
 
@@ -47,6 +50,7 @@ impl Chalk {
         aim: Option<Cell>,
         frame: bool,
         drawing: bool,
+        pack_chalk: bool,
     ) {
         let active = scene
             .client
@@ -104,25 +108,57 @@ impl Chalk {
                 };
                 Some(self.trace(y, rack, loaded, freight, ground))
             });
+        let client = scene.client;
+        let saw = client.orun_pulse().and_then(|pulse| pulse.river_saw);
+        let trip = saw.and_then(|s| s.caravan);
+        let forecast = (|| {
+            if !pack_chalk || next.is_some() {
+                return None;
+            }
+            pack_marks(trip?, saw?.road?, &scene.state.terrain(), client.position()?)
+        })();
+        self.draw_pack(debug, forecast);
+
         // An explicit yard preview takes precedence. Otherwise show the
         // nearest confirmed public obstruction, even before pickup.
         let next = next.or_else(|| {
-            let client = scene.client;
             let eye = client.position()?;
             let bridge = client.orun?.arch_run.and_then(|r| match r.pause {
                 Some(Pause::Turn(p)) => Some(p),
                 _ => None,
             });
-            let pack = client.orun_pulse().and_then(|pulse| match pulse.river_saw?.caravan?.trail {
-                common::orun::crew::caravan::Trail::Turn(p) => Some(p),
+            let pack = trip.and_then(|run| match run.trail {
+                PackTrail::Turn(p) => Some((p, false)),
+                PackTrail::Gap(g) if pack_chalk => Some((g.pos, true)),
                 _ => None,
             });
-            let p = [bridge, pack].into_iter().flatten()
-                .filter(|&p| centre(p).distance(eye) <= 42.)
-                .min_by(|&a, &b| centre(a).distance(eye).total_cmp(&centre(b).distance(eye)))?;
-            Some(Self::low_corner(p))
+            let (p, gap) = [bridge.map(|p| (p, false)), pack].into_iter().flatten()
+                .filter(|&(p, _)| centre(p).distance(eye) <= 42.)
+                .min_by(|&(a, _), &(b, _)| centre(a).distance(eye).total_cmp(&centre(b).distance(eye)))?;
+            Some(if gap {
+                Route {
+                    flag: p, rack: p, beam: Some(p), turn: None,
+                    drips: Vec::new(), trail: Err(p + Cell::unit_z()),
+                }
+            } else {
+                Self::low_corner(p)
+            })
         });
         self.draw(debug, next);
+    }
+
+    pub(crate) fn draw_pack(&mut self, debug: &mut Debug, trail: Option<DebugShape>) {
+        if self.pack.and_then(|id| debug.get_shape(id)) == trail.as_ref() {
+            return;
+        }
+        if let Some(id) = self.pack.take() {
+            debug.remove_shape(id);
+        }
+        if let Some(shape) = trail {
+            let id = debug.add_shape(shape);
+            debug.set_context(id, [0.; 4], [1.; 4], [0., 0., 0., 1.]);
+            self.pack = Some(id);
+        }
     }
 
     pub(super) fn low_corner(p: Cell) -> Route {
@@ -305,6 +341,60 @@ impl Chalk {
     }
 }
 
+/// Keep the server's choices, including its approach face and wet-weather
+/// detours. Draw only the part visible on streamed, supported terrain.
+pub(crate) fn pack_marks(
+    run: Run,
+    road: PackRoad,
+    grid: &common::terrain::TerrainGrid,
+    eye: Vec3<f32>,
+) -> Option<DebugShape> {
+    if run.trail != PackTrail::Clear {
+        return None;
+    }
+    let feet = run.feet?;
+    let ground = Ground { grid, actors: &[], drips: &[] };
+    let mut strokes = Vec::new();
+    let mut prev = feet;
+    for p in road.cells(feet).skip(1) {
+        let from = std::mem::replace(&mut prev, p);
+        if centre(from).distance_squared(eye) > 42. * 42.
+            || !ground.stands(from) || !ground.stands(p)
+        {
+            continue;
+        }
+        // Keep the leg readable in hard sunlight and without colour.
+        let head = chevron(from, p);
+        let d = (p - from).with_z(0).as_::<f32>();
+        strokes.extend(head);
+        match run.leg {
+            Leg::Payment => {},
+            Leg::Boards => strokes.extend(head.map(|line| line.map(|v| v - d * 0.285))),
+            Leg::Recall => {
+                let tip = head[0][1];
+                strokes.push([tip, tip - d * 0.62]);
+            },
+        }
+    }
+    if common::orun::crew::at_rack(prev, run.destination())
+        && ground.stands(prev) && centre(prev).distance_squared(eye) <= 42. * 42.
+    {
+        let dock = centre(prev) + Vec3::unit_z() * 0.075;
+        let x = Vec3::unit_x() * 0.33;
+        let y = Vec3::unit_y() * 0.33;
+        for (a, b) in [(x, y), (y, -x), (-x, -y), (-y, x)] {
+            strokes.push([dock + a, dock + b]);
+        }
+    }
+    // Batched vertex colours go to the shader in linear space.
+    let color = match run.leg {
+        Leg::Payment => [0.95, 0.29, 0.012, 1.],
+        Leg::Boards => [0.018, 0.61, 0.18, 1.],
+        Leg::Recall => [0.015, 0.37, 0.97, 1.],
+    };
+    (!strokes.is_empty()).then_some(DebugShape::PackTrail(strokes, color))
+}
+
 // Draw on the tread, including when the next step is higher. The
 // right-hand offset keeps opposing arrows apart in a single-cell lane.
 fn chevron(start: Cell, end: Cell) -> [[Vec3<f32>; 2]; 2] {
@@ -330,4 +420,71 @@ fn return_marks_use_the_opposite_lane_and_stay_above_the_tread() {
             assert!(p.z > 4. && p.z < 4.1 && p.y > 8.5);
         }
     }
+}
+
+#[test]
+fn pack_marks_need_streamed_treads_and_clear_loads_on_both_sides_of_a_seam() {
+    use common::{
+        orun::{self, crew::{LoadAxis, caravan::Price}},
+        terrain::{CoordinateConversions, MapSizeLg, TerrainChunk, TerrainGrid},
+        uuid::Uuid,
+        vol::WriteVol,
+    };
+    use std::sync::Arc;
+    use vek::Vec2;
+    let feet = orun::world(Vec2::new(127, 385)).with_z(orun::SEA + 1);
+    let eye = centre(feet);
+    let east = Cell::unit_x();
+    let dock = feet + east;
+    let cart = Run {
+        order: Uuid::new_v4(),
+        carrier: Uuid::new_v4(),
+        actor: Uuid::new_v4(),
+        boards: Uuid::new_v4(),
+        farm: dock + east,
+        pickup: feet - east,
+        from_wheel: true,
+        feet: Some(feet),
+        axis: LoadAxis::X,
+        leg: Leg::Boards,
+        price: Price::One,
+        cursor: 5,
+        surveyed: 11,
+        trail: PackTrail::Clear,
+    };
+    let path = PackRoad::from_path(&[feet, dock]).unwrap();
+    let mut grid = TerrainGrid::new(
+        MapSizeLg::new(Vec2::new(7, 7)).unwrap(),
+        Arc::new(TerrainChunk::water(orun::SEA)),
+    ).unwrap();
+    for p in [feet, dock] {
+        assert!(pack_marks(cart, path, &grid, eye).is_none());
+        grid.insert(p.xy().wpos_to_cpos(), Arc::new(TerrainChunk::water(orun::SEA)));
+        grid.set(p - Cell::unit_z(), Tile::Footing.block()).unwrap();
+    }
+    let shape = pack_marks(cart, path, &grid, eye).unwrap();
+    let DebugShape::PackTrail(strokes, color) = &shape else { panic!("expected one pack trail") };
+    assert_eq!(strokes.len(), 4 + 4);
+    for (leg, count) in [(Leg::Payment, 2), (Leg::Recall, 3)] {
+        let run = Run { leg, pickup: cart.farm, ..cart };
+        let Some(DebugShape::PackTrail(lines, tint)) = pack_marks(run, path, &grid, eye)
+        else { panic!("missing {leg:?} trail") };
+        assert_ne!(tint, *color);
+        assert_eq!(lines.len(), count + 4);
+        assert_eq!(&lines[count..], &strokes[4..]);
+    }
+    assert!(shape.mesh().iter().all(|v| v.pos.into_iter().chain(v.normal).all(f32::is_finite)));
+    let mut chalk = Chalk::default();
+    let mut debug = Debug::new();
+    chalk.draw_pack(&mut debug, Some(shape));
+    let first = chalk.pack.unwrap();
+    chalk.draw_pack(&mut debug, pack_marks(cart, path, &grid, eye));
+    assert_eq!(chalk.pack, Some(first));
+    for trail in [PackTrail::Broken, PackTrail::Occupied, PackTrail::Turn(feet + Cell::unit_z() * 2)] {
+        assert!(pack_marks(Run { trail, ..cart }, path, &grid, eye).is_none());
+    }
+    assert!(pack_marks(cart, path, &grid, eye + Vec3::unit_y() * 44.).is_none());
+    grid.set(dock - Cell::unit_z(), Tile::Cut.block()).unwrap();
+    chalk.draw_pack(&mut debug, pack_marks(cart, path, &grid, eye));
+    assert!(chalk.pack.is_none());
 }
