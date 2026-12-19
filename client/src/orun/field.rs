@@ -35,11 +35,12 @@ pub enum Page {
     Beadwalker,
     Moonseam,
     Palesleeve,
+    Moltbag,
 }
 
 use Page::*;
 
-pub const PAGES: [Page; 12] = [
+pub const PAGES: [Page; 13] = [
     Dewgullet,
     Wedgeknuckle,
     Pleatwing,
@@ -52,6 +53,7 @@ pub const PAGES: [Page; 12] = [
     Beadwalker,
     Moonseam,
     Palesleeve,
+    Moltbag,
 ];
 
 impl Page {
@@ -69,6 +71,7 @@ impl Page {
             Beadwalker => "026",
             Moonseam => "033",
             Palesleeve => "034",
+            Moltbag => "055",
         }
     }
 }
@@ -111,6 +114,9 @@ pub enum Sign {
     Windbreak,
     Sounding,
     Shore,
+    Shed,
+    Intervention,
+    Bond,
 }
 
 impl Sign {
@@ -129,6 +135,7 @@ impl Sign {
             Decant | Store => Beadwalker,
             Wake => Moonseam,
             Lens | Sight => Palesleeve,
+            Shed | Intervention | Bond => Moltbag,
         }
     }
 
@@ -229,8 +236,9 @@ impl Sign {
     }
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Note {
+    pub observed: Vec<Sign>,
     pub individual: Option<Uuid>,
     pub first: i64,
     pub last: i64,
@@ -283,10 +291,14 @@ impl Book {
             first: now,
             last: now,
             visits: 0,
+            observed: Vec::new(),
             sign,
             individual,
             revision,
         });
+        if !note.observed.contains(&sign) {
+            note.observed.push(sign);
+        }
         note.sign = sign;
         note.last = now;
         note.visits = note.visits.saturating_add(1);
@@ -296,6 +308,18 @@ impl Book {
             && let Err(e) = self.save(path)
         {
             tracing::warn!(?e, "Could not save the local field notes");
+        }
+    }
+
+    fn range(&mut self, path: &Path, note: common_net::msg::orun::RangeNote) {
+        use common_net::msg::orun::RangeSign;
+        let sign = match note.sign {
+            RangeSign::Shed => Sign::Shed,
+            RangeSign::Intervention => Sign::Intervention,
+            RangeSign::Bond => Sign::Bond,
+        };
+        if let Ok(beat) = i64::try_from(note.beat) {
+            self.record(path, sign, Some(note.individual), beat);
         }
     }
 
@@ -323,6 +347,12 @@ impl Journal {
 }
 
 impl Client {
+    pub(crate) fn note_range(&mut self, note: common_net::msg::orun::RangeNote) {
+        if let Some(journal) = &mut self.orun_journal {
+            journal.book.range(&journal.path, note);
+        }
+    }
+
     /// Shared chart entries come from the room, never the personal note cache.
     pub fn expedition_chart(&self) -> &Chart { &self.orun_chart }
 
@@ -335,6 +365,19 @@ impl Client {
     /// Straight-line bearing to the current working site. Never project
     /// a home coordinate onto the Pelagos delta.
     pub fn field_bearing(&self, page: Page) -> Option<Vec3<f32>> {
+        if page == Moltbag {
+            use common::comp::{Body, Pos, quadruped_small};
+            use specs::Join;
+            let here = self.position()?;
+            return (&self.state.read_storage::<Body>(), &self.state.read_storage::<Pos>())
+                .join()
+                .filter_map(|(body, at)| match body {
+                    Body::QuadrupedSmall(b) if b.species == quadruped_small::Species::Moltbag => Some(at.0 - here),
+                    _ => None,
+                })
+                .filter(|d| d.magnitude_squared() <= 64. * 64.)
+                .min_by(|a, b| a.magnitude_squared().total_cmp(&b.magnitude_squared()));
+        }
         if self.orun_chart.port != Port::Orun {
             return None;
         }
@@ -390,6 +433,7 @@ impl Client {
             Sighstep => Find::Listen(f.survey.stops).point(),
             Moonseam if f.survey.swim > 0 => spring::bank(),
             Moonseam => spring::shore(),
+            Moltbag => return None,
             Palesleeve => match f.survey.glass {
                 Glass::Fog => spring::lens(),
                 Glass::Clear => spring::sight(),
@@ -405,6 +449,34 @@ mod tests {
     use super::*;
     use crate::orun::{Reply, orun_profile};
     use std::time::Instant;
+
+    #[test]
+    fn moltbag_signs_share_one_individual_across_reconnect_and_ignore_replay() {
+        use common_net::msg::orun::{RangeNote, RangeSign};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("wild");
+        let mut book = Book::load(&path);
+        let mut entry = RangeNote { individual: Uuid::new_v4(), beat: 8, sign: RangeSign::Shed };
+        book.range(&path, entry);
+        let old = entry;
+        entry.beat += 1;
+        entry.sign = RangeSign::Intervention;
+        book.range(&path, entry);
+        let mut book = Book::load(&path);
+        assert_eq!(book.notes[0].sign, Sign::Intervention);
+        entry.beat += 3;
+        entry.sign = RangeSign::Bond;
+        book.range(&path, entry);
+        book.range(&path, entry);
+        book.range(&path, old);
+        let notes = Book::load(&path).notes;
+        assert_eq!(notes.len(), 1);
+        assert_eq!(notes[0].visits, 3);
+        assert_eq!(notes[0].individual, Some(old.individual));
+        assert_eq!(notes[0].observed, [Sign::Shed, Sign::Intervention, Sign::Bond]);
+        assert_eq!(notes[0].sign, Sign::Bond);
+        assert_eq!(notes[0].sign.page().number(), "055");
+    }
 
     #[test]
     fn a_personal_page_survives_reconnect_without_counting_a_receipt_twice() {
@@ -451,7 +523,7 @@ mod tests {
             replay: false,
         })
         .unwrap();
-        let entry = open(actor).book.notes[0];
+        let entry = open(actor).book.notes.remove(0);
         assert_eq!(
             (entry.first, entry.visits, entry.sign, entry.individual),
             (first, 2, Sign::Open, Some(talk.individual))

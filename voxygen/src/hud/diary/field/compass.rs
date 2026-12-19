@@ -273,7 +273,7 @@ impl Page<'_> {
             246.,
             23,
             JADE,
-            &format!("{}     {found} / 12", msg("orun-field")),
+            &format!("{}     {found} / {}", msg("orun-field"), client::orun::field::PAGES.len()),
         );
         line(ui, 510., 46., 420., 27, INK, &msg("orun-vane-title"));
         let Some(p) = self.pulse else {

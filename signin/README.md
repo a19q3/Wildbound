@@ -82,7 +82,7 @@ To let residents place or salvage decks and operate chopping blocks and joiner's
 
 [Resident parcels](../wildbound/Orun.md#survey-a-home-parcel) work on listed worlds even without a workshop. The dedicated server installs the land tables in its world database. The server also migrates private station orders, the due-time index, batch receipts and in-transit timber. Keep the public workshop clear of existing parcels and their perimeter. Its grant cannot override registered land.
 
-Initialize the current issuer schema in a fresh database. Start a matching dedicated server and client on protocol 94. Each workshop update changes its grant ID. A withdrawal followed by a new grant cannot revive an old survey or harvest request.
+Initialize the current issuer schema in a fresh database. Start a matching dedicated server and client on protocol 95. Each workshop update changes its grant ID. A withdrawal followed by a new grant cannot revive an old survey or harvest request.
 
 At saws with commissioning, collection and contribution enabled together, the [local counter](../wildbound/Orun.md#settlement-saws) can exchange a private delivery against a surplus in the town bin. Disable contribution to withdraw these orders. Existing paid cuts retain their ownership. Public and private stocks are still separate from district import allowances.
 

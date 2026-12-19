@@ -4,7 +4,7 @@ Develop and push on `main`. Use only the current protocol and storage format dur
 
 ## v0.42 delivery plan
 
-Crossing Song is on hold. Continue the river, public works and live rendering tracks independently.
+Crossing Song is on hold. Prioritize field exploration, encounters, bonds and RPG progression across the three accessible shores. Keep timber and hydraulics in maintenance.
 
 The [architecture](https://app.notion.com/4392a9ae85ee81c39e5ac51abe3c6e1a) uses Broken Arch as its shared example in §8. Follow one paid repair from a carpenter's bench to a crossing seen from the other bank. Work on each row can ship independently. A fixture, an offline study and a live server feature are different kinds of evidence.
 
@@ -22,7 +22,14 @@ The [architecture](https://app.notion.com/4392a9ae85ee81c39e5ac51abe3c6e1a) uses
 
 ### Next deliveries
 
-Keep the current 67.11 km² open. Use the existing Spring Cut, mill and lower farms to test one connected economy before extending the frontier.
+Keep the current 67.11 km² open. Spend the next rounds on places worth visiting, readable combat, creature capture and consequences that carry into the next outing.
+
+1. **Read a hunt.** [Moltbag 055](Orun.md#a-false-trail) now lives in the feeding ranges of Orun, Pelagos and Mordane. Protocol 95 carries private field notes. The same animal can evade a fox, accept a quiet approach or a rescuer, and cover other prey. Its cast, recovery and bond live in the committed herd. These range bonds stay local.
+2. **Explore a habitat.** Follow tracks from the open shore to a distinct shelter on each island. Let sight lines, cover and active prey determine which encounter is possible. Give players a reason to leave the landing even when no order is active.
+3. **Fight or evade.** Give predators a readable preparation, a dodge opportunity and a recovery window using the native attack controller. Let companion intervention and nonlethal escape resolve the same encounter.
+4. **Build a field career.** Let residents request sightings, rescues and escorts based on the current population. Settle rewards from confirmed events and track earned field skills separately from local journal entries.
+
+### Deferred river and public works
 
 1. **Follow the water.** Read sediment, head and bypass flow from the live joint. A constrained reach should change wheel work, demand for a dry cut or dredging, and the downstream nursery. Keep stored water separate from instantaneous flow. Show lost head and recovery at the saw and in the channel.
 2. **Follow the materials.** Take one identified lot from harvest to processing, carriage, public consumption and recovery. Bind procurement to the missing part and to available payment. Use the same atomic bag and stock operation for additional materials as for ordinary logs. Give merchants a real route, finite cargo and a reason to detour. Keep Freeport separate.
@@ -176,7 +183,7 @@ The first five [Water watch](Orun.md#water-watch) observations link the living s
 
 Prioritize the three existing islands. Next, extend the body adapters to working companions, carry identified animals between ranges and connect player-directed pair selection to the same trait record. Keep transfer authority in Global Stable. Record a kill only from live combat. Compare herd size and available food before extending migration into unattended districts.
 
-[The wet boot](Orun.md#the-wet-boot) connects the spawn circle to Broken Arch. Clear the jet to reverse the vanes, follow a runner to its ledge or risk a stored drop on the reed screen. [Pump House runners](Orun.md#call-a-ledge-runner) support a shared call, a defensive recoil, a timed approach, guest ownership and a one-drop relay. A captured slot stays out of the wild population after a transfer. [Wild Pleatwing](Orun.md#the-south-bell) responds to a still hand downwind. An early touch scatters it. The keeper chooses a donor and the gardener trades a wet row for a high-yield or drought crop. Its first flower, deliveries and unspent pollen travel with it. [Field notes](Orun.md#field-notes) record personal observations for all twelve species. The diary can pin a live worksite or the next survey stop. Next, link expedition returns to those observations and support sharing a survey without giving away an animal.
+[The wet boot](Orun.md#the-wet-boot) connects the spawn circle to Broken Arch. Clear the jet to reverse the vanes, follow a runner to its ledge or risk a stored drop on the reed screen. [Pump House runners](Orun.md#call-a-ledge-runner) support a shared call, a defensive recoil, a timed approach, guest ownership and a one-drop relay. A captured slot stays out of the wild population after a transfer. [Wild Pleatwing](Orun.md#the-south-bell) responds to a still hand downwind. An early touch scatters it. The keeper chooses a donor and the gardener trades a wet row for a high-yield or drought crop. Its first flower, deliveries and unspent pollen travel with it. [Field notes](Orun.md#field-notes) record personal observations for all thirteen species. The diary can pin a live worksite or the next survey stop. Next, link expedition returns to those observations and support sharing a survey without giving away an animal.
 
 ## The missing shift
 

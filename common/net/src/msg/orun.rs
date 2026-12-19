@@ -19,6 +19,22 @@ pub mod mill;
 pub mod parcel;
 pub mod voyage;
 
+/// Private field notes about one range animal. The ID is local to the
+/// campaign. It cannot authorize a Stable operation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RangeSign {
+    Shed,
+    Intervention,
+    Bond,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RangeNote {
+    pub individual: common::uuid::Uuid,
+    pub beat: u64,
+    pub sign: RangeSign,
+}
+
 /// Only availability is public. The manifest travels on the crew's own chart.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Berth {

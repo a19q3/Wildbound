@@ -6284,3 +6284,76 @@ fn orun_board_bundle_has_one_model_in_the_bag_and_on_the_ground() {
         assert!(!lang.get_content(&desc).is_empty());
     }
 }
+
+pub(crate) fn moltbag_parts() -> [BoneMeshes; 7] {
+    let species = QSSpecies::Moltbag;
+    let body_type = QSBodyType::Female;
+    let spec = quadruped_small::Body::load_spec().unwrap();
+    let spec = spec.read();
+    let core = &spec.central.read().0;
+    let legs = &spec.lateral.read().0;
+    [
+        core.mesh_chest(species, body_type),
+        core.mesh_head(species, body_type),
+        core.mesh_tail(species, body_type),
+        legs.mesh_foot_fl(species, body_type),
+        legs.mesh_foot_fr(species, body_type),
+        legs.mesh_foot_bl(species, body_type),
+        legs.mesh_foot_br(species, body_type),
+    ]
+}
+
+/// Assemble a field portrait at the native idle pivots, before world scaling.
+pub(crate) fn moltbag_pose() -> Segment {
+    use anim::{Animation, quadruped_small::{IdleAnimation, SkeletonAttr}};
+    let attr = SkeletonAttr::from(&quadruped_small::Body {
+        species: QSSpecies::Moltbag,
+        body_type: QSBodyType::Female,
+    });
+    let idle = IdleAnimation::update_skeleton(&Default::default(), 0., 0., &mut 1., &attr);
+    let pivots = [Vec3::zero(), idle.head.position, idle.tail.position, idle.leg_fl.position,
+        idle.leg_fr.position, idle.leg_bl.position, idle.leg_br.position];
+    moltbag_parts().into_iter().zip(pivots).fold(DynaUnionizer::new(), |pose, ((part, offset), pivot)| {
+        pose.add(part, (offset + pivot).map(|v| v.floor() as i32))
+    }).unify().0
+}
+
+#[cfg(test)]
+pub(crate) fn molt_husk() -> BoneMeshes {
+    let spec = object::Body::load_spec().unwrap();
+    spec.read().central.read().0.mesh_bone0(&object::Body::MoltHusk)
+}
+
+#[test]
+fn orun_moltbag_loads_every_joint_and_cast_skin_on_both_body_types() {
+    let figure = quadruped_small::Body::load_spec().unwrap();
+    let figure = figure.read();
+    let objects = object::Body::load_spec().unwrap();
+    let objects = objects.read();
+    let check = |asset: &str, name: &str| {
+        assert_eq!(asset, format!("npc.moltbag.{name}"));
+        let vox = load_segment(asset);
+        assert!(vox.full_pos_iter().filter(|&p| vox.get(p).unwrap().is_filled()).count() > 50, "{name}");
+    };
+    for sex in quadruped_small::ALL_BODY_TYPES {
+        let key = (quadruped_small::Species::Moltbag, sex);
+        let core = &figure.central.read().0.0[&key];
+        let legs = &figure.lateral.read().0.0[&key];
+        check(&core.head.central.0, "head");
+        check(&core.chest.central.0, "chest");
+        check(&core.tail.central.0, "tail");
+        check(&legs.left_front.lateral.0, "front");
+        check(&legs.right_front.lateral.0, "front");
+        check(&legs.left_back.lateral.0, "back");
+        check(&legs.right_back.lateral.0, "back");
+    }
+    check(&objects.central.read().0.0[&object::Body::MoltHusk].bone0.central.0, "husk");
+    for locale in ["en", "zh-Hans"] {
+        let handle = i18n::LocalizationHandle::load_expect(locale);
+        let lang = handle.read();
+        for key in ["orun-field-055", "orun-field-guide-055", "orun-field-range",
+            "orun-field-sign-bond", "orun-field-sign-intervention", "orun-field-sign-shed", "orun-roam-moltbag"] {
+            assert_ne!(lang.get_msg(key), key);
+        }
+    }
+}

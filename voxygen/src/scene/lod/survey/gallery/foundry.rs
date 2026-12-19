@@ -16,6 +16,7 @@ use common_net::msg::orun::{pump::Joint, species};
 #[derive(Default)]
 pub(super) struct Stage {
     carrier: Option<Carrier>,
+    moltbag: Option<Carrier>,
     builder: Builder,
     channel: ChannelFigures,
     pollinator: Pollinator,
@@ -94,6 +95,7 @@ impl Stage {
                 self.builder.update(r, Some(yard), 1.85);
                 self.builder.visible().next().unwrap()
             },
+            "055" => self.moltbag.insert(Carrier::moltbag_guide(r, pos, yaw, work)),
             "003" => self.pollinator.pose_for_guide(r, pos, yaw, work),
             "022" | "033" | "034" => self.guides.pose(r, id, pos, yaw, work),
             "004" | "013" | "026" => self.garden.pose(r, id, pos, yaw, work),
@@ -143,10 +145,12 @@ fn photograph_cast() {
     let focus = mark().as_::<f32>();
     let look = Vec3::new(0.5, 0.5, 0.765);
     let mut names = Vec::new();
-    for id in ["001", "002", "003", "004", "005", "007", "008", "013", "022", "026", "033", "034"] {
+    for id in ["001", "002", "003", "004", "005", "007", "008", "013", "022", "026", "033", "034", "055"] {
         for pose in ["front", "side", "back", "work"] {
             let offset = if id=="013" && pose=="work" {
                 Vec3::new(2.65, -2.9, 1.15)
+            } else if id == "055" && pose == "work" {
+                Vec3::new(2.35, -2.35, 0.98)
             } else if pose == "work" {
                 Vec3::new(1.66, -1.50, 0.55)
             } else {

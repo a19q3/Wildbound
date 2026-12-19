@@ -230,7 +230,9 @@ impl<'a> From<&'a Body> for Psyche {
                     quadruped_small::Species::Raccoon => 0.4,
                     quadruped_small::Species::Hyena => 0.1,
                     quadruped_small::Species::Dog => 0.8,
-                    quadruped_small::Species::Rabbit | quadruped_small::Species::Jackalope => 0.25,
+                    quadruped_small::Species::Rabbit
+                    | quadruped_small::Species::Moltbag
+                    | quadruped_small::Species::Jackalope => 0.25,
                     quadruped_small::Species::Truffler => 0.08,
                     quadruped_small::Species::Hare => 0.3,
                     quadruped_small::Species::Goat => 0.3,

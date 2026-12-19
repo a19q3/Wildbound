@@ -2913,6 +2913,7 @@ impl Client {
                 }
                 self.orun_sync.install(checks)?;
             },
+            ServerGeneral::OrunRange(note) => self.note_range(note),
             ServerGeneral::OrunMill(reply) => self.receive_mill(reply),
             ServerGeneral::Barter(update) => match update {
                 common::trade::Update::Open(trade) => {

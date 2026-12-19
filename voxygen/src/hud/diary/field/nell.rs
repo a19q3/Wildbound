@@ -66,7 +66,7 @@ impl Page<'_> {
             246.,
             23,
             JADE,
-            &format!("{}     {found} / 12", lang.get_msg("orun-field")),
+            &format!("{}     {found} / {}", lang.get_msg("orun-field"), client::orun::field::PAGES.len()),
         );
         if button(
             ui,

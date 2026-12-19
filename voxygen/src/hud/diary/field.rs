@@ -1,4 +1,4 @@
-//! Personal observations and live bearings for the twelve Orun encounters.
+//! Personal observations and live bearings for the local encounters.
 use super::{Diary, Event, FieldView};
 use client::orun::field::{PAGES, Page};
 use conrod_core::{
@@ -206,7 +206,7 @@ impl Sheet<'_> {
                 ui,
                 id(),
                 48.,
-                105. + 53. * i as f64,
+                105. + 49. * i as f64,
                 394.,
                 &row,
                 compass.is_none() && nell.is_none() && expedition.is_none() && catchment.is_none() && p == current,
@@ -287,7 +287,7 @@ impl Sheet<'_> {
             246.,
             23,
             JADE,
-            &format!("{}     {found} / 12", lang.get_msg("orun-field")),
+            &format!("{}     {found} / {}", lang.get_msg("orun-field"), client::orun::field::PAGES.len()),
         );
         line(
             512.,
@@ -295,11 +295,11 @@ impl Sheet<'_> {
             608.,
             19,
             RUST,
-            &format!("ORUN     /     {}", current.number()),
+            &format!("{}     /     {}", if current == Page::Moltbag { "WILDBOUND" } else { "ORUN" }, current.number()),
         );
         line(512., 101., 608., 37, INK, &name(lang, current));
         let location = delta.map_or_else(
-            || lang.get_msg("orun-field-home").into_owned(),
+            || lang.get_msg(if current == Page::Moltbag { "orun-field-range" } else { "orun-field-home" }).into_owned(),
             |d| bearing(lang, d),
         );
         line(512., 165., 608., 21, JADE, &location);
@@ -322,6 +322,19 @@ impl Sheet<'_> {
         if let Some(note) = records.get(index) {
             let key = format!("orun-field-sign-{:?}", note.sign).to_ascii_lowercase();
             line(512., 423., 608., 22, INK, &lang.get_msg(&key));
+            if current == Page::Moltbag {
+                use client::orun::field::Sign;
+                for (x, sign, key) in [
+                    (512., Sign::Shed, "orun-field-cast"),
+                    (710., Sign::Intervention, "orun-field-help"),
+                    (908., Sign::Bond, "orun-field-pair"),
+                ] {
+                    let done = note.observed.contains(&sign);
+                    let mark = if done { "[+]" } else { "[ ]" };
+                    line(x, 464., 190., 18, if done { JADE } else { RUST },
+                        &format!("{mark}  {}", lang.get_msg(key)));
+                }
+            }
             let who = note.individual.map_or_else(
                 || lang.get_msg("orun-field-site").into_owned(),
                 |u| format!("#{}", &u.simple().to_string()[..8]),

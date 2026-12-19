@@ -1053,4 +1053,40 @@
             lateral: ("armor.empty"),
         ),
     ),
+    (Moltbag, Male): (
+        left_front: (
+            offset: (-2.5, -2.5, -5.0),
+            lateral: ("npc.moltbag.front"),
+        ),
+        right_front: (
+            offset: (-2.5, -2.5, -5.0),
+            lateral: ("npc.moltbag.front"),
+        ),
+        left_back: (
+            offset: (-2.5, -2.5, -5.0),
+            lateral: ("npc.moltbag.back"),
+        ),
+        right_back: (
+            offset: (-2.5, -2.5, -5.0),
+            lateral: ("npc.moltbag.back"),
+        ),
+    ),
+    (Moltbag, Female): (
+        left_front: (
+            offset: (-2.5, -2.5, -5.0),
+            lateral: ("npc.moltbag.front"),
+        ),
+        right_front: (
+            offset: (-2.5, -2.5, -5.0),
+            lateral: ("npc.moltbag.front"),
+        ),
+        left_back: (
+            offset: (-2.5, -2.5, -5.0),
+            lateral: ("npc.moltbag.back"),
+        ),
+        right_back: (
+            offset: (-2.5, -2.5, -5.0),
+            lateral: ("npc.moltbag.back"),
+        ),
+    ),
 })

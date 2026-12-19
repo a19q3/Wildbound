@@ -18,7 +18,7 @@ use common::{
     vol::ReadVol,
     weather::WeatherGrid,
 };
-use common_net::msg::orun::voyage::Port;
+use common_net::msg::orun::{RangeNote, RangeSign, voyage::Port};
 use rtsim::rule::orun::range::{
     Animal, Cover, Goal, Herd, Patch, Point, Sighting, Survey, Visitor,
 };
@@ -45,6 +45,8 @@ pub(super) struct Projection {
     updates: Option<Vec<Reading>>,
     herds: HashMap<Sector, Herd>,
     actors: HashMap<(Sector, u32), Entity>,
+    husks: HashMap<(Sector, u32), Entity>,
+    fatal: HashMap<Entity, (Point, common::uid::Uid)>,
 }
 
 impl Room {
@@ -54,6 +56,33 @@ impl Room {
                 .iter()
                 .any(|range| range.actors.values().any(|&a| a == e))
         })
+    }
+}
+
+fn attacker(h: &Health) -> Option<common::uid::Uid> {
+    let hit = h.last_change;
+    if hit.amount < 0. && matches!(hit.cause, Some(common::DamageSource::Attack(_))) {
+        return Some(hit.damage_by()?.uid());
+    }
+    None
+}
+
+// A lethal blow may remove the NPC before the next one-second survey.
+// Keep its final position and attacker only until that loss is committed.
+pub(crate) fn last_hit(state: &State, entity: Entity) {
+    let ecs = state.ecs();
+    if let Some(h) = ecs.read_storage::<Health>().get(entity)
+        && (h.should_die() || h.is_dead)
+        && let Some(uid) = attacker(h)
+        && let Some(p) = ecs.read_storage::<Pos>().get(entity)
+        && let Some(mut room) = ecs.try_fetch_mut::<Room>()
+        && let Some(session) = &mut room.0
+        && let Some(range) = session
+            .ranges
+            .iter_mut()
+            .find(|r| r.actors.values().any(|&e| e == entity))
+    {
+        range.fatal.insert(entity, (p.0, uid));
     }
 }
 
@@ -280,6 +309,8 @@ impl Projection {
         }
         let positions = state.ecs().read_storage::<Pos>();
         let health = state.ecs().read_storage::<Health>();
+        let players = state.ecs().read_storage::<Player>();
+        let ids = state.ecs().read_resource::<common::uid::IdMaps>();
         let mut frames = vec![];
         for ((x, y), at) in grouped {
             let key = Sector::new(x, y);
@@ -298,7 +329,12 @@ impl Projection {
                     let Some(&e) = self.actors.get(&(key, a.id)) else {
                         continue;
                     };
-                    let pos = positions.get(e).map_or(a.at, |p| p.0);
+                    let fatal = self.fatal.get(&e);
+                    let pos = positions
+                        .get(e)
+                        .map(|p| p.0)
+                        .or_else(|| fatal.map(|f| f.0))
+                        .unwrap_or(a.at);
                     // Live actors have no chunk anchor. Only this projection
                     // unloads them, removing the handle before deletion.
                     let hp = health
@@ -318,6 +354,16 @@ impl Projection {
                             }) {
                                 frame.obscured.push((a.id, v.id));
                             }
+                        }
+                        if hp < a.health
+                            && let Some(uid) = health
+                                .get(e)
+                                .and_then(attacker)
+                                .or_else(|| fatal.map(|f| f.1))
+                            && let Some(source) = ids.uid_entity(uid)
+                            && let Some(player) = players.get(source)
+                        {
+                            frame.strikes.push((a.id, player.uuid()));
                         }
                         frame.seen.push(Sighting {
                             id: a.id,
@@ -345,17 +391,66 @@ impl Projection {
     }
 }
 
-fn label(a: &Animal) -> Content {
+fn field_sign(before: &Animal, now: &Animal, v: &Visitor, grid: &TerrainGrid) -> Option<RangeSign> {
+    if now.keeper == Some(v.id) && before.keeper.is_none() {
+        return Some(RangeSign::Bond);
+    }
+    if now.rescuer() == Some(v.id) && before.rescuer().is_none() {
+        return Some(RangeSign::Intervention);
+    }
+    if now.molt_ready > before.molt_ready && now.at.distance(v.at) <= 18. {
+        let eye = v.at + Vec3::unit_z() * 1.1;
+        let line = now.at + Vec3::unit_z() * 0.6 - eye;
+        if (0..=72).all(|k| {
+            let p = (eye + line * (k as f32 / 72.)).map(|n| n.floor() as i32);
+            grid.get(p).is_ok_and(|b| !b.is_solid())
+        }) {
+            return Some(RangeSign::Shed);
+        }
+    }
+    None
+}
+
+fn field_id(port: Port, key: Sector, animal: u32) -> common::uuid::Uuid {
+    // The local book already scopes notes to a campaign. Keep the sector
+    // and birth serial separate from any account or transferable pet ID.
+    let mut bytes = [0; 16];
+    bytes[..3].copy_from_slice(b"MBG");
+    bytes[3] = port as u8;
+    bytes[4..8].copy_from_slice(&key.x.to_le_bytes());
+    bytes[8..12].copy_from_slice(&key.y.to_le_bytes());
+    bytes[12..].copy_from_slice(&animal.to_le_bytes());
+    // The book prints the first eight hex digits, so mix all fields first.
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::digest(bytes);
+    common::uuid::Uuid::from_bytes(digest[..16].try_into().unwrap())
+}
+
+fn label(a: &Animal, herd: &Herd) -> Content {
     let state = if a.approach.is_some() {
         "trust"
     } else if a.keeper.is_some() {
         "friend"
+    } else if a.rescuer().is_some() {
+        "saved"
+    } else if a.scent().is_some() {
+        "scent"
+    } else if a.guild.hunter && a.chase.is_some() {
+        "repelled"
     } else if a.goal == Goal::CutOff {
         "cut-off"
     } else if a.young() {
         "young"
     } else {
         match a.goal {
+            Goal::Stalk(id)
+                if herd
+                    .animals
+                    .iter()
+                    .any(|b| b.id == id && b.guild.body == quadruped_small::Species::Moltbag) =>
+            {
+                "chase"
+            },
             Goal::Stalk(_) => "hunt",
             Goal::Flee(_) => "flee",
             Goal::Migrate(_) => "move",
@@ -374,7 +469,7 @@ fn label(a: &Animal) -> Content {
         .with_arg("need", u64::from(a.trust()))
 }
 
-fn spawn(state: &mut State, a: &Animal) -> Entity {
+fn spawn(state: &mut State, a: &Animal, herd: &Herd) -> Entity {
     let body: comp::Body = quadruped_small::Body {
         species: a.guild.body,
         body_type: quadruped_small::ALL_BODY_TYPES[a.id as usize % 2],
@@ -390,7 +485,7 @@ fn spawn(state: &mut State, a: &Animal) -> Entity {
         .create_npc(
             Pos(a.at),
             comp::Ori::default(),
-            comp::Stats::new(label(a), body),
+            comp::Stats::new(label(a, herd), body),
             comp::SkillSet::default(),
             Some(health),
             comp::Poise::new(body),
@@ -405,7 +500,7 @@ fn spawn(state: &mut State, a: &Animal) -> Entity {
 
 impl Projection {
     fn clear(&mut self, state: &mut State) {
-        for (_, e) in self.actors.drain() {
+        for (_, e) in self.actors.drain().chain(self.husks.drain()) {
             let _ = state.delete_entity_recorded(e);
         }
         *self = Self::default();
@@ -413,8 +508,22 @@ impl Projection {
 
     fn apply(&mut self, state: &mut State, updates: Vec<Reading>, visitors: &[Visitor]) {
         let mut current = HashMap::new();
+        let mut husks = HashMap::new();
         for (key, herd) in &updates {
             for a in &herd.animals {
+                if let Some(at) = a.scent()
+                    && visitors.iter().any(|p| p.at.distance(at) <= 64.)
+                {
+                    // A cast skin has no collider, inventory, AI or health.
+                    let id = (*key, a.id);
+                    let e = self.husks.remove(&id).unwrap_or_else(|| {
+                        state
+                            .create_empty(Pos(at))
+                            .with(comp::Body::Object(comp::object::Body::MoltHusk))
+                            .build()
+                    });
+                    husks.insert(id, e);
+                }
                 if !visitors.iter().any(|p| p.at.distance(a.at) <= 64.) {
                     continue;
                 }
@@ -424,19 +533,24 @@ impl Projection {
                     // death arrived while this older snapshot was in flight.
                     current.insert(id, e);
                 } else if clear(&state.terrain(), a.at.map(|n| n.floor() as i32)) {
-                    current.insert(id, spawn(state, a));
+                    current.insert(id, spawn(state, a, herd));
                 }
             }
         }
-        for (_, e) in self.actors.drain() {
+        for (_, e) in self.actors.drain().chain(self.husks.drain()) {
             let _ = state.delete_entity_recorded(e);
         }
+        self.fatal
+            .retain(|e, _| current.values().any(|actor| actor == e));
         self.actors = current;
+        self.husks = husks;
         let ecs = state.ecs();
         let now = ecs.read_resource::<Time>().0;
         let mut agents = ecs.write_storage::<comp::Agent>();
         let mut stats = ecs.write_storage::<comp::Stats>();
         let mut scales = ecs.write_storage::<comp::Scale>();
+        let players = ecs.read_storage::<Player>();
+        let clients = ecs.read_storage::<Client>();
         for (key, herd) in updates {
             for a in &herd.animals {
                 let Some(&entity) = self.actors.get(&(key, a.id)) else {
@@ -449,6 +563,25 @@ impl Projection {
                     .herds
                     .get(&key)
                     .and_then(|h| h.animals.iter().find(|b| b.id == a.id));
+                if a.guild.body == quadruped_small::Species::Moltbag
+                    && let Some(before) = old
+                    && let Some((_, port)) = self.port
+                    && (before.keeper != a.keeper
+                        || before.chase != a.chase
+                        || before.molt_ready != a.molt_ready)
+                {
+                    for (player, client) in (&players, &clients).join() {
+                        if let Some(v) = visitors.iter().find(|v| v.id == player.uuid())
+                            && let Some(sign) = field_sign(before, a, v, &state.terrain())
+                        {
+                            client.send_fallible(super::ServerGeneral::OrunRange(RangeNote {
+                                individual: field_id(port, key, a.id),
+                                beat: herd.beat,
+                                sign,
+                            }));
+                        }
+                    }
+                }
                 if old.is_some_and(|b| b.young() != a.young())
                     && let Some(mut s) = scales.get_mut(entity)
                 {
@@ -456,13 +589,14 @@ impl Projection {
                 }
                 if old.is_none_or(|b| {
                     b.goal != a.goal
+                        || b.chase != a.chase
                         || b.approach != a.approach
                         || b.keeper != a.keeper
                         || b.young() != a.young()
                         || (b.hunger >= 90) != (a.hunger >= 90)
                 }) && let Some(mut info) = stats.get_mut(entity)
                 {
-                    info.name = label(a);
+                    info.name = label(a, &herd);
                 }
                 // Keep the native attack timer while following the same prey.
                 if let Some(t) = &agent.target
@@ -564,6 +698,20 @@ mod tests {
         uuid::Uuid,
     };
     use std::sync::Arc;
+
+    #[test]
+    fn field_tags_distinguish_shores_sectors_and_births_on_the_page() {
+        let key = Sector::new(1, -2);
+        let first = field_id(Port::Orun, key, 8);
+        assert_eq!(first, field_id(Port::Orun, key, 8));
+        for other in [
+            field_id(Port::Pelagos, key, 8),
+            field_id(Port::Orun, key + Sector::unit_y(), 8),
+            field_id(Port::Orun, key, 9),
+        ] {
+            assert_ne!(&first.as_bytes()[..4], &other.as_bytes()[..4]);
+        }
+    }
 
     #[test]
     fn a_wall_detour_pack_and_reopened_stair_change_access_to_the_same_meal() {

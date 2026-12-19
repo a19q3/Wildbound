@@ -136,7 +136,7 @@ impl Reading {
             246.,
             23,
             JADE,
-            &format!("{}     {found} / 12", lang.get_msg("orun-field")),
+            &format!("{}     {found} / {}", lang.get_msg("orun-field"), client::orun::field::PAGES.len()),
         );
         if let Some(signal) = live.and_then(|p| p.refuge()) {
             use common_net::msg::orun::voyage::refuge::{self, Signal};

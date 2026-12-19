@@ -11,11 +11,12 @@ use conrod_core::{
 use image::{Rgb, RgbImage};
 
 #[test]
-fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
+fn bilingual_pages_click_through_and_show_real_glyphs() {
     let notes = serde_json::from_str::<Vec<client::orun::field::Note>>(r#"[
-        {"sign":"Open","individual":"a315feea-093a-4b17-9acc-f462fde03dea","first":1797500000,"last":1797590000,"visits":3,"revision":25},
-        {"sign":"Cross","individual":null,"first":1797500000,"last":1797580000,"visits":2,"revision":20},
-        {"sign":"Whistle","individual":"b8de736e-545b-4501-9471-ee7e8a9aac12","first":1797500000,"last":1797500000,"visits":1,"revision":2}
+        {"observed":["Shed","Intervention","Bond"],"sign":"Bond","individual":"884991bd-9052-4877-a19e-7a19eb4bfa23","first":1797500000,"last":1797590000,"visits":3,"revision":23},
+        {"observed":["Open"],"sign":"Open","individual":"a315feea-093a-4b17-9acc-f462fde03dea","first":1797500000,"last":1797590000,"visits":3,"revision":25},
+        {"observed":["Cross"],"sign":"Cross","individual":null,"first":1797500000,"last":1797580000,"visits":2,"revision":20},
+        {"observed":["Whistle"],"sign":"Whistle","individual":"b8de736e-545b-4501-9471-ee7e8a9aac12","first":1797500000,"last":1797500000,"visits":1,"revision":2}
     ]"#).unwrap();
     for locale in ["en", "zh-Hans"] {
         let handle = i18n::LocalizationHandle::load_expect(locale);
@@ -558,6 +559,9 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
                 && let Some(dir) = std::env::var_os("ORUN_FIELD_DIR")
             {
                 std::fs::create_dir_all(&dir).unwrap();
+                if current == Page::Moltbag {
+                    image.save(std::path::Path::new(&dir).join("055-page.png")).unwrap();
+                }
                 portrait
                     .save(std::path::Path::new(&dir).join(format!("{}.png", current.number())))
                     .unwrap();

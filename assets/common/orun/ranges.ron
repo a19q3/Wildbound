@@ -5,15 +5,18 @@
         (body: Rabbit, hunter: false, nocturnal: false, appetite: 3, boldness: 2),
         (body: Sheep, hunter: false, nocturnal: true, appetite: 4, boldness: 4),
         (body: Fox, hunter: true, nocturnal: true, appetite: 1, boldness: 5),
+        (body: Moltbag, hunter: false, nocturnal: false, appetite: 2, boldness: 4),
     ],
     pelagos: [
         (body: Hare, hunter: false, nocturnal: false, appetite: 2, boldness: 3),
         (body: Rabbit, hunter: false, nocturnal: true, appetite: 3, boldness: 2),
         (body: Fox, hunter: true, nocturnal: true, appetite: 2, boldness: 3),
+        (body: Moltbag, hunter: false, nocturnal: false, appetite: 2, boldness: 4),
     ],
     mordane: [
         (body: Goat, hunter: false, nocturnal: false, appetite: 2, boldness: 5),
         (body: Hare, hunter: false, nocturnal: true, appetite: 2, boldness: 2),
         (body: Hyena, hunter: true, nocturnal: true, appetite: 2, boldness: 6),
+        (body: Moltbag, hunter: false, nocturnal: false, appetite: 2, boldness: 4),
     ],
 )

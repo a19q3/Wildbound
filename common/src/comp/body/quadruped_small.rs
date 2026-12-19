@@ -78,6 +78,7 @@ enum_iter! {
         Seal = 26,
         TreantSapling = 27,
         MossySnail = 28,
+        Moltbag = 29,
     }
 }
 
@@ -113,6 +114,7 @@ pub struct AllSpecies<SpeciesMeta> {
     pub seal: SpeciesMeta,
     pub treant_sapling: SpeciesMeta,
     pub mossy_snail: SpeciesMeta,
+    pub moltbag: SpeciesMeta,
 }
 
 impl<'a, SpeciesMeta> core::ops::Index<&'a Species> for AllSpecies<SpeciesMeta> {
@@ -150,6 +152,7 @@ impl<'a, SpeciesMeta> core::ops::Index<&'a Species> for AllSpecies<SpeciesMeta> 
             Species::Seal => &self.seal,
             Species::TreantSapling => &self.treant_sapling,
             Species::MossySnail => &self.mossy_snail,
+            Species::Moltbag => &self.moltbag,
         }
     }
 }

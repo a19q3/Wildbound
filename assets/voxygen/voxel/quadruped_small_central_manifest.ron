@@ -815,4 +815,32 @@
             central: ("armor.empty"),
         ),
     ),
+    (Moltbag, Male): (
+        head: (
+            offset: (-6.5, -4.5, -4.5),
+            central: ("npc.moltbag.head"),
+        ),
+        chest: (
+            offset: (-7.5, -8.5, -5.5),
+            central: ("npc.moltbag.chest"),
+        ),
+        tail: (
+            offset: (-2.5, -8.5, -4.5),
+            central: ("npc.moltbag.tail"),
+        ),
+    ),
+    (Moltbag, Female): (
+        head: (
+            offset: (-6.5, -4.5, -4.5),
+            central: ("npc.moltbag.head"),
+        ),
+        chest: (
+            offset: (-7.5, -8.5, -5.5),
+            central: ("npc.moltbag.chest"),
+        ),
+        tail: (
+            offset: (-2.5, -8.5, -4.5),
+            central: ("npc.moltbag.tail"),
+        ),
+    ),
 })

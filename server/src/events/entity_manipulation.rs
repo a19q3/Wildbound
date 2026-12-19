@@ -161,6 +161,7 @@ event_emitters! {
 }
 
 pub fn handle_delete(server: &mut Server, DeleteEvent(entity): DeleteEvent) {
+    crate::orun::range::last_hit(server.state(), entity);
     let _ = server
         .state_mut()
         .delete_entity_recorded(entity)

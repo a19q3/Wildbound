@@ -527,6 +527,7 @@ impl Body {
                 quadruped_small::Species::Seal => 15.0,
                 quadruped_small::Species::TreantSapling => 80.0,
                 quadruped_small::Species::MossySnail => 5.0,
+                quadruped_small::Species::Moltbag => 16.0,
             },
             Body::Theropod(body) => match body.species {
                 // for reference, elephants are in the range of 2.6-6.9 tons
@@ -719,6 +720,7 @@ impl Body {
                 quadruped_small::Species::Hyena => Vec3::new(1.2, 1.4, 1.3),
                 quadruped_small::Species::Truffler => Vec3::new(1.2, 1.8, 2.2),
                 quadruped_small::Species::MossySnail => Vec3::new(1.4, 1.4, 1.2),
+                quadruped_small::Species::Moltbag => Vec3::new(1.3, 1.65, 1.25),
                 quadruped_small::Species::Gecko => Vec3::new(1.2, 1.2, 0.5),
                 // TODO: doublecheck, derived from default
                 quadruped_small::Species::Pig => Vec3::new(1.2, 1.2, 1.0),
@@ -972,6 +974,7 @@ impl Body {
                 quadruped_small::Species::Holladon => 25,
                 quadruped_small::Species::Jackalope => 30,
                 quadruped_small::Species::MossySnail => 15,
+                quadruped_small::Species::Moltbag => 45,
                 quadruped_small::Species::Porcupine => 25,
                 quadruped_small::Species::Sheep => 30,
                 quadruped_small::Species::TreantSapling => 20,
@@ -1645,6 +1648,7 @@ impl Body {
                 (quadruped_small::Species::Seal, _) => (0.0, -0.14, 0.54),
                 (quadruped_small::Species::TreantSapling, _) => (0.0, -0.2, 1.03),
                 (quadruped_small::Species::MossySnail, _) => (0.0, -0.34, 0.96),
+                (quadruped_small::Species::Moltbag, _) => (0.0, -0.2, 1.0),
             },
             Body::QuadrupedMedium(b) => match (b.species, b.body_type) {
                 (quadruped_medium::Species::Grolgar, _) => (0.0, 0.4, 1.98),

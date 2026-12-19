@@ -230,6 +230,7 @@ pub enum ServerGeneral {
     OrunInvite(super::OrunInvite, super::OrunInviteResult),
     OrunStatus(super::OrunStatus),
     OrunMill(super::orun::mill::Reply),
+    OrunRange(super::orun::RangeNote),
     Barter(common::trade::Update),
     OrunChecks(Vec<super::orun::Check>),
     OrunWork(super::orun::work::Patch),
@@ -373,6 +374,7 @@ impl ServerMsg {
                         | ServerGeneral::OrunInvite(_, _)
                         | ServerGeneral::OrunStatus(_)
                         | ServerGeneral::OrunMill(_)
+                        | ServerGeneral::OrunRange(_)
                         | ServerGeneral::Barter(_)
                         | ServerGeneral::OrunBuilder(_)
                         | ServerGeneral::OrunChart(..)

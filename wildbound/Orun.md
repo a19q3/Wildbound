@@ -41,7 +41,7 @@ This uses ordinary inventory ingredients, consumables and equipment. Unequip a t
 
 The server rechecks identity, coast, range, line of sight, item kind, components, quantity and wear. Leaving, disconnecting, changing an offered stack or running out of space ends the attempt without exchanging goods. Nothing sits in escrow. The server stages both bags and queues both character snapshots in one PostgreSQL transaction on official worlds or one SQLite transaction on local worlds before publishing the live swap. Only a successful database commit releases the completion notice. A crash before commit can roll the pair back. Pending invitations and offers end on restart.
 
-Room protocol 94 requires matching builds, a fresh database and a new campaign. Use a separate local data directory. No previous save or pending command is imported. Run `./wildbound/play barter` with a disposable `ORUN_TEST_DATABASE` for the post-admission TCP and save tests.
+Room protocol 95 requires matching builds, a fresh database and a new campaign. Use a separate local data directory. No previous save or pending command is imported. Run `./wildbound/play barter` with a disposable `ORUN_TEST_DATABASE` for the post-admission TCP and save tests.
 
 ## Nell's repairs
 
@@ -64,14 +64,14 @@ Local annotations, the fitted vane, keeper pins, first inspections, slip visibil
 
 ## Field notes
 
-Open the diary with **P**. In Orun it opens your field notes. Choose one of twelve species. **Track this species** adds a compass bearing and horizontal distance to the HUD when you close the diary. Open it again to change targets or stop tracking. Skill shortcuts still open their own trees.
+Open the diary with **P**. In Orun it opens your field notes. Choose one of thirteen species. **Track this species** adds a compass bearing and horizontal distance to the HUD when you close the diary. Open it again to change targets or stop tracking. Skill shortcuts still open their own trees.
 
 - Select **Voyage log** below the species to see the crew's shared route, high-water gap, fitted deck and old intake. On the delta the white square follows you within the chart. The lower half links the first reed screen to its case and the latest valve setting to its keeper and outcome. The contact number and time use the active campaign clock. Select any species to return to your personal notes.
 - For a first outing, track Pleatwing. The bearing picks the sun cup when both rows are wet and the violet when water is scarce. Choose either flower freely. Once a courier carries pollen, the marker returns to the south bell.
 - At the Night Garden, Sighstep advances one stop per hollow note. Palesleeve leads from the lens to the sighting ring and then to the bank. Moonseam starts on the shore. Follow its ridge at night.
 - Once you align the ring at G, pin Wedgeknuckle to find the west post at D. An active work pile takes priority outside the west landing. Thimbleroot follows the next planting hole. The Spring Cut helpers share the work face. Bring a keeper with permission for the action you want to try.
 
-The bearing is a straight line. Check the terrain and the local prompt for safe footing and available actions. Bearings pause on either expedition. A pin lasts for the current play session.
+The bearing is a straight line. Check the terrain and the local prompt for safe footing and available actions. Orun worksite bearings pause on expeditions. The Moltbag pin follows the closest loaded animal within 64 metres on the current shore. A pin lasts for the current play session.
 
 A green row records a confirmed action from this player on this continent. For individual encounters, **Next record** cycles through the animals you met. A site record covers a shared helper without its own ID in the action receipt. The notebook records the first and last local observation times in UTC, action count and latest observation. A frightened animal can teach you something even if you never bring it home. Orders record the request once accepted. A worker can still be interrupted later.
 
@@ -806,6 +806,17 @@ Enter the east door of the pump house and stand beside the copper rim at east 10
 The empty assembly weighs two units. A full tank loads a single rib to six, above its local limit of five. The plate tips and the three units in the indoor buffer move to the south groove. A second rib brings the load down to three per rib, so the buffer refills even with the tank full. Draining also restores the plate. All four configurations keep seven units in the circuit. The apparatus is a closed hydraulic test with prototype weights. It has no connection to the spring, crop flow or portable jug.
 
 The room saves tank and support positions with the chunk revision. On recovery or streaming it reconstructs the same cells. Run `./wildbound/play plate` with X11 and Vulkan for six fixed views at `target/orun-evidence/orun/plate/index.html`.
+
+## A false trail
+
+Open **P**, select **055 Moltbag** and pin it. Look for the curled skins above a green pouch. Search open feeding grounds away from the landing on Orun, Pelagos or Mordane. If the pin goes quiet, move to another bank. The bearing follows a live body and does not reveal an unloaded herd.
+
+* **Watch.** A fox or hyena may stalk a Moltbag. At a fork with two reachable feeding grounds, an adult within 13 metres of the hunter can drop a scented skin. Its pursuer leaves the animal and heads for that spot for eight observed seconds. Watch within 18 metres with a clear view to record the cast. A new skin takes 32 observed seconds to grow.
+* **Intervene.** Hit the pursuing animal from within 16 metres while it is stalking the Moltbag or following its skin. A direct blow can stop the chase, including a finishing blow. Spare the Moltbag. The rescuer gets 12 observed seconds to sneak up and hold still for two readings. Someone else cannot take that opportunity. An intervening wound cancels it.
+* **Approach quietly.** You can also find a healthy adult outside a hunt. Sneak within five metres and stand still in sight of the one you want. The nearest eligible animal gets your attention. A rescue takes priority over closer animals. Trust requires more than half health and an open line of sight. Each keeper can bond with one animal per range.
+* **Protect the herd.** Stay within 12 metres of your bonded companion. When an animal within nine metres comes under pursuit, the Moltbag can cast for it at a connected fork. The hunter can return once the scent fades. The companion follows inside its home range. It cannot travel in Global Stable.
+
+The book keeps a count, the latest sign and all three discovery marks per individual on this device. Rescue and bond notes are private. A skin is a temporary visual cue and has no inventory value. Rebuild the six shared voxel assets with `python3 -B wildbound/foundry/moltbag.py` or check them with `--check`.
 
 ## Free-roaming wildlife
 

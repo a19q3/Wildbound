@@ -19,7 +19,7 @@ fn a_shared_range_replays_neither_the_meal_nor_the_loss_after_restart() -> Resul
             .into_iter()
             .map(|id| Visitor {
                 id,
-                at: Vec3::zero(),
+                at: -Vec3::unit_x() * 0.8,
                 quiet: true,
             })
             .collect(),
@@ -88,8 +88,17 @@ fn a_shared_range_replays_neither_the_meal_nor_the_loss_after_restart() -> Resul
 #[test]
 #[ignore = "needs disposable ORUN_TEST_DATABASE"]
 fn two_connected_keepers_share_native_actors_and_a_guest_can_win_trust() -> Result<()> {
-    use crate::orun::{range::tick, worker::Job};
+    encounter(false)?;
+    encounter(true)
+}
+
+fn encounter(rescue: bool) -> Result<()> {
+    use crate::{
+        orun::{range::tick, worker::Job},
+        state_ext::StateExt,
+    };
     use common::comp::{Agent, Body, CharacterState, Health, Vel, quadruped_small};
+    use common_net::msg::orun::RangeSign;
     let (mut h, _wire, mut t) = garden_trial()?;
     t.state.ecs_mut().register::<common::rtsim::ActorId>();
     t.state.ecs_mut().insert(common::region::RegionMap::new());
@@ -143,7 +152,94 @@ fn two_connected_keepers_share_native_actors_and_a_guest_can_win_trust() -> Resu
             .collect::<Vec<_>>()
     };
     let first = actors(&t);
-    assert_eq!(first.len(), 7);
+    assert_eq!(first.len(), 8);
+    let (moltbag, at) = first
+        .iter()
+        .copied()
+        .find(|(e, _)| {
+            matches!(
+                t.state.ecs().read_storage::<Body>().get(*e),
+                Some(Body::QuadrupedSmall(b)) if b.species == quadruped_small::Species::Moltbag
+            )
+        })
+        .expect("wild Moltbag on the bank");
+    let mut beat = 12;
+    if rescue {
+        let hunter = first
+            .iter()
+            .find(|(e, _)| {
+                matches!(
+                    t.state.ecs().read_storage::<Body>().get(*e),
+                    Some(Body::QuadrupedSmall(b)) if b.species == quadruped_small::Species::Fox
+                )
+            })
+            .unwrap()
+            .0;
+        // Put the native fox by the fork, then wait for hunger and the AI
+        // to choose its prey. No goal or ledger state is assigned here.
+        let guest = t.b.entity;
+        let uid = t
+            .state
+            .ecs()
+            .write_resource::<common::uid::IdMaps>()
+            .allocate(guest);
+        t.state
+            .ecs()
+            .write_storage::<Pos>()
+            .insert(hunter, Pos(at + Vec3::unit_y() * 2.))?;
+        let target = |t: &Trial| {
+            t.state
+                .ecs()
+                .read_storage::<Agent>()
+                .get(hunter)
+                .unwrap()
+                .target
+                .map(|s| s.target)
+        };
+        while target(&t) != Some(moltbag) && beat < 44 {
+            beat += 1;
+            advance(&mut t, beat)?;
+        }
+        assert_eq!(target(&t), Some(moltbag));
+        t.state
+            .ecs()
+            .write_storage::<Pos>()
+            .insert(guest, Pos(at + Vec3::unit_x() * 6.))?;
+        beat += 1;
+        advance(&mut t, beat)?;
+        assert_eq!(target(&t), None);
+        let husk = (
+            &t.state.ecs().entities(),
+            &t.state.ecs().read_storage::<Body>(),
+        )
+            .join()
+            .find(|(_, b)| **b == Body::Object(common::comp::object::Body::MoltHusk))
+            .expect("decoy appears on the server")
+            .0;
+        assert!(!t.room.range_member(husk));
+        t.state
+            .ecs()
+            .write_storage::<Health>()
+            .get_mut(hunter)
+            .unwrap()
+            .change_by(common::comp::HealthChange {
+                amount: -1000.,
+                by: Some(common::combat::DamageContributor::Solo(uid)),
+                cause: Some(common::DamageSource::Attack(
+                    common::combat::AttackSource::Projectile,
+                )),
+                time: common::resources::Time(beat as f64),
+                precise: false,
+                instance: 11,
+            });
+        t.state.ecs_mut().insert(std::mem::take(&mut t.room));
+        crate::orun::range::last_hit(&t.state, hunter);
+        t.room = t.state.ecs_mut().remove::<Room>().unwrap();
+        t.state.delete_entity_recorded(hunter)?;
+        beat += 1;
+        advance(&mut t, beat)?;
+        assert!(!t.state.ecs().is_alive(husk));
+    }
     let mut idle = common::states::idle::Data::default();
     idle.is_sneaking = true;
     t.state
@@ -153,11 +249,14 @@ fn two_connected_keepers_share_native_actors_and_a_guest_can_win_trust() -> Resu
     t.state
         .ecs()
         .write_storage::<Pos>()
-        .insert(t.b.entity, Pos(first[0].1))?;
-    for beat in 13..=20 {
+        .insert(t.b.entity, Pos(at))?;
+    for _ in 0..if rescue { 2 } else { 8 } {
+        beat += 1;
         advance(&mut t, beat)?;
     }
-    assert_eq!(first, actors(&t));
+    let remaining = actors(&t);
+    assert_eq!(first.len() - remaining.len(), usize::from(rescue));
+    assert!(remaining.iter().all(|p| first.contains(p)));
     let row =
         h.db.query_one("SELECT herd FROM orun_range WHERE campaign=$1", &[&h
             .profile
@@ -171,6 +270,30 @@ fn two_connected_keepers_share_native_actors_and_a_guest_can_win_trust() -> Resu
         1
     );
     assert!(herd.animals.iter().all(|a| a.keeper != Some(h.admin)));
+    assert!(t.state.ecs().is_alive(moltbag));
+    assert!(herd.animals.iter().any(|a| a.guild.body == quadruped_small::Species::Moltbag && a.keeper == Some(h.guest)));
+    let mut intervention = None;
+    let note = wait_for("private bond note", || {
+        while let Some(msg) = t.b.game.try_recv::<ServerGeneral>().unwrap() {
+            if let ServerGeneral::OrunRange(note) = msg {
+                match note.sign {
+                    RangeSign::Bond => return Some(note),
+                    RangeSign::Intervention => intervention = Some(note.individual),
+                    RangeSign::Shed => {},
+                }
+                continue;
+            }
+            t.b.receive(msg);
+        }
+        None
+    });
+    assert_eq!(intervention, rescue.then_some(note.individual));
+    assert!(!note.individual.is_nil());
+    while let Some(msg) = t.a.game.try_recv::<ServerGeneral>().unwrap() {
+        if let ServerGeneral::OrunRange(note) = msg {
+            assert_eq!(note.sign, RangeSign::Shed);
+        }
+    }
     t.stop();
     Ok(())
 }

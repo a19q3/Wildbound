@@ -186,6 +186,48 @@ impl Carrier {
         );
     }
 
+    /// Foundry uses the native meshes, joint offsets and idle/run poses.
+    #[cfg(test)]
+    pub(crate) fn moltbag_guide(r: &mut Renderer, pos: Vec3<f32>, yaw: f32, work: bool) -> Self {
+        use super::figure::load::{molt_husk, moltbag_parts};
+        use anim::quadruped_small::IdleAnimation;
+        use common::comp::quadruped_small::{Body, BodyType, Species};
+        let attr = SkeletonAttr::from(&Body { species: Species::Moltbag, body_type: BodyType::Female });
+        let pose = if work {
+            RunAnimation::update_skeleton(&Default::default(),
+                (6., Vec3::unit_y(), Vec3::unit_y(), 0., Vec3::unit_y() * 6., 2.),
+                0.35, &mut 1., &attr)
+        } else {
+            IdleAnimation::update_skeleton(&Default::default(), 0., 0., &mut 1., &attr)
+        };
+        let grid = 32;
+        let radius = grid as f32 / 2.;
+        let root = Mat4::<f32>::rotation_z(yaw);
+        let scale = Mat4::scaling_3d(Vec3::broadcast(0.74 / 11.));
+        let chest = Mat4::from(pose.chest);
+        let shift = Mat4::translation_3d;
+        let base = root * shift(Vec3::unit_y() * if work { 0.48 } else { 0. }) * scale * chest;
+        let mut transforms = vec![base];
+        for joint in [pose.head, pose.tail, pose.leg_fl, pose.leg_fr, pose.leg_bl, pose.leg_br] {
+            transforms.push(base * Mat4::from(joint));
+        }
+        let mut parts = Vec::from(moltbag_parts());
+        if work {
+            parts.push(molt_husk());
+            transforms.push(root * shift(Vec3::unit_y() * -0.82) * Mat4::scaling_3d(Vec3::broadcast(1. / 11.)));
+        }
+        // Undo the atlas centering and 2/grid transform before applying local pivots.
+        let mut bones = [Mat4::identity(); 16];
+        for (i, ((_, offset), joint)) in parts.iter().zip(transforms).enumerate() {
+            bones[i] = joint * shift(*offset + Vec3::new(radius, radius, 0.))
+                * Mat4::scaling_3d(Vec3::broadcast(radius));
+        }
+        let mut actor = Self::from_segments(r, parts.into_iter().map(|part| part.0).collect(),
+            grid, "wildbound:moltbag".parse().unwrap());
+        actor.upload(r, pos, root, bones);
+        actor
+    }
+
     #[cfg(test)]
     pub(crate) fn pose_for_guide(&mut self, r: &mut Renderer, pos: Vec3<f32>, yaw: f32, work: bool) {
         // Still frames are independent. Live yaw interpolation would keep
@@ -503,6 +545,7 @@ pub(crate) fn field_portrait(page: client::orun::field::Page) -> image::RgbaImag
     use client::orun::field::Page::*;
     let (name, count, zoom, lift) = match page {
         Dewgullet => return portrait(1),
+        Moltbag => return paint_portrait(&[super::figure::load::moltbag_pose()], 0.99, 0., 2.35),
         Wedgeknuckle => ("wedgeknuckle", 8, 0.90, 3.),
         Pleatwing => ("pleatwing", 8, 0.94, 10.),
         Thimbleroot => ("thimbleroot", 4, 0.98, 6.),

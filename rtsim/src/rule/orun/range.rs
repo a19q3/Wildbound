@@ -7,7 +7,10 @@ use vek::Vec3;
 pub type Point = Vec3<f32>;
 const MATURE: u32 = 90;
 const SEASON: u32 = 60;
-const RULES: u8 = 2;
+const RULES: u8 = 3;
+
+mod molt;
+pub use molt::Chase;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Guild {
@@ -66,6 +69,8 @@ pub struct Survey {
     pub patches: Vec<Patch>,
     pub visitors: Vec<Visitor>,
     pub seen: Vec<Sighting>,
+    /// Direct player attacks sampled from the native combat system.
+    pub strikes: Vec<(u32, Uuid)>,
     pub obscured: Vec<(u32, Uuid)>,
     /// Only complete walks from a live sighting to a sampled bed.
     pub walks: Vec<(u32, Point, u16)>,
@@ -115,13 +120,21 @@ pub struct Animal {
     pub at: Point,
     pub goal: Goal,
     pub keeper: Option<Uuid>,
+    pub chase: Option<Chase>,
+    pub molt_ready: u64,
     pub approach: Option<(Uuid, u8)>,
 }
 
 impl Animal {
     pub fn young(&self) -> bool { self.age < MATURE }
 
-    pub fn trust(&self) -> u8 { 7 - self.guild.boldness / 2 }
+    pub fn trust(&self) -> u8 {
+        if self.rescuer().is_some() {
+            2
+        } else {
+            7 - self.guild.boldness / 2
+        }
+    }
 
     pub fn scale(&self) -> f32 {
         let adult = 0.88 + f32::from(self.guild.appetite) * 0.045;
@@ -197,6 +210,8 @@ impl Herd {
             let bed = herd.beds[sites[i % sites.len()]];
             let n = if guild.hunter {
                 u8::from(herd.founders >= 3)
+            } else if guild.body == Species::Moltbag {
+                bed.limit().min(1)
             } else {
                 bed.limit().min(3)
             };
@@ -213,10 +228,16 @@ impl Herd {
                     health: 1.,
                     age: MATURE,
                     hunger: if guild.hunter { 34 } else { 50 },
-                    at: bed.at + Vec3::unit_x() * (f32::from(j) - 1.) * 0.8,
+                    at: if guild.body == Species::Moltbag {
+                        bed.at + Vec3::unit_y() * 0.8
+                    } else {
+                        bed.at + Vec3::unit_x() * (f32::from(j) - 1.) * 0.8
+                    },
                     goal: Goal::Linger,
                     keeper: None,
                     approach: None,
+                    chase: None,
+                    molt_ready: 0,
                 });
             }
         }
@@ -240,6 +261,7 @@ impl Herd {
                     && a.health > 0.
                     && a.health <= 1.
                     && a.guild.boldness <= 10
+                    && a.valid_chase(self.beat)
                     && a.parents.is_none_or(|[x, y]| x > 0 && x < y && y < a.id)
                     && a.keeper.is_none_or(|k| {
                         !k.is_nil()
@@ -274,6 +296,7 @@ impl Herd {
                 (self.available[i] + u8::from(self.beat % interval == 0)).min(bed.food);
         }
         let seen = |id| survey.seen.iter().find(|s| s.id == id);
+        self.resolve_chases(survey);
         let mut fed = Vec::new();
         self.animals.retain_mut(|a| {
             let Some(s) = seen(a.id) else {
@@ -307,8 +330,8 @@ impl Herd {
             }
         }
         let live = self.animals.clone();
-        let mut claimed: Vec<_> = live.iter().filter_map(|a| a.keeper).collect();
-        let mut touched = vec![];
+        let claimed: Vec<_> = live.iter().filter_map(|a| a.keeper).collect();
+        let focus = Self::focus(&live, survey, &claimed);
         let mut trips = vec![];
         for (i, a) in self.animals.iter_mut().enumerate() {
             if seen(a.id).is_none() {
@@ -318,6 +341,11 @@ impl Herd {
                 ) {
                     a.goal = Goal::Linger;
                 }
+                continue;
+            }
+            if a.diverted() {
+                a.approach = None;
+                a.goal = a.scent().map_or(Goal::Linger, Goal::Migrate);
                 continue;
             }
             let nearby = |b: &&Animal| b.id != a.id && seen(b.id).is_some();
@@ -337,6 +365,7 @@ impl Herd {
                 .filter(nearby)
                 .filter(|b| {
                     b.guild.hunter
+                        && !b.diverted()
                         && b.hunger >= 60
                         && b.keeper.is_none()
                         && a.near(b.at, 13. - f32::from(a.guild.boldness) * 0.6)
@@ -349,9 +378,17 @@ impl Herd {
                 .visitors
                 .iter()
                 .filter(|v| a.near(v.at, 5.) && !survey.obscured.contains(&(a.id, v.id)))
-                .min_by_key(|v| ((a.at.distance_squared(v.at) * 100.) as u32, v.id));
+                .min_by_key(|v| {
+                    (
+                        a.rescuer() != Some(v.id),
+                        (a.at.distance_squared(v.at) * 100.) as u32,
+                        v.id,
+                    )
+                });
             let threat = if !a.guild.hunter {
-                predator.map(|p| p.at)
+                predator
+                    .map(|p| p.at)
+                    .or_else(|| live.iter().find_map(|b| b.fresh_trail(a.id, self.beat)))
             } else {
                 None
             }
@@ -359,6 +396,7 @@ impl Herd {
                 human
                     .filter(|v| {
                         !v.quiet
+                            && a.rescuer() != Some(v.id)
                             && a.keeper.is_none()
                             && a.near(v.at, 5. - f32::from(a.guild.boldness) * 0.32)
                     })
@@ -393,20 +431,11 @@ impl Herd {
                 continue;
             }
             // Only settled, unclaimed adults accept a quiet approach.
-            if let Some(v) = human.filter(|v| {
-                v.quiet
-                    && a.hunger < 90
-                    && a.health > 0.5
-                    && !a.young()
-                    && a.keeper.is_none()
-                    && !claimed.contains(&v.id)
-                    && !touched.contains(&v.id)
-            }) {
-                touched.push(v.id);
+            if let Some(v) = human.filter(|v| focus.contains(&(a.id, v.id))) {
                 let count = a.approach.filter(|p| p.0 == v.id).map_or(1, |p| p.1 + 1);
                 if count >= a.trust() {
                     a.keeper = Some(v.id);
-                    claimed.push(v.id);
+                    a.chase = None;
                     a.approach = None;
                     a.goal = Goal::Follow(v.id);
                 } else {
@@ -589,6 +618,8 @@ impl Herd {
                 at: x.at,
                 keeper: None,
                 approach: None,
+                chase: None,
+                molt_ready: 0,
                 goal: Goal::Linger,
             };
             self.available[i] -= 2;
@@ -602,7 +633,7 @@ impl Herd {
 mod tests {
     use super::*;
 
-    fn start() -> (Herd, Survey) {
+    pub(super) fn start() -> (Herd, Survey) {
         let grazer = Guild {
             body: Species::Hare,
             hunter: false,
@@ -809,7 +840,7 @@ mod tests {
     #[test]
     fn a_disturbance_interrupts_approach_and_one_keeper_cannot_claim_the_whole_group() {
         let (mut herd, mut frame) = start();
-        frame.visitors[0].at = Vec3::zero();
+        frame.visitors[0].at = herd.animals[0].at;
         frame.visitors[0].quiet = true;
         frame
             .obscured

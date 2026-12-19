@@ -90,6 +90,7 @@ enum_iter! {
         NapalmShot = 73,
         NapalmPool = 74,
         ThornStake = 75,
+        MoltHusk = 76,
     }
 }
 
@@ -185,6 +186,7 @@ impl Body {
             Body::NapalmShot => "napalm_shot",
             Body::NapalmPool => "napalm_pool",
             Body::ThornStake => "thorn_stake",
+            Body::MoltHusk => "molt_husk",
         }
     }
 
@@ -209,6 +211,7 @@ impl Body {
             | Body::BorealTrap
             | Body::BloodBomb
             | Body::ArrowHeavy
+            | Body::MoltHusk
             | Body::ThornStake => 500.0,
             Body::Bomb | Body::Mine | Body::SurpriseEgg => 2000.0, /* I have no idea what it's */
             // supposed to be
@@ -248,6 +251,7 @@ impl Body {
             | Body::PyroclasmBolt
             | Body::NapalmShot
             | Body::ThornStake => 1.0,
+            Body::MoltHusk => 0.2,
             Body::SpitPoison => 100.0,
             Body::Bomb
             | Body::DagonBomb
@@ -337,6 +341,7 @@ impl Body {
             Body::Pebble => Vec3::new(0.4, 0.4, 0.4),
             Body::MinotaurAxe => Vec3::new(5.0, 5.0, 5.0),
             Body::Crux => Vec3::new(2.0, 2.0, 2.0),
+            Body::MoltHusk => Vec3::new(0.9, 1.1, 0.45),
             Body::ArrowHeavy | Body::ThornStake => Vec3::new(0.1, 0.9, 0.1),
             // FIXME: this *must* be exhaustive match
             _ => Vec3::broadcast(0.5),

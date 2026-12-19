@@ -163,6 +163,7 @@ impl<'a> From<&'a Body> for SkeletonAttr {
                 (Seal, _) => (4.0, 2.5),
                 (TreantSapling, _) => (5.0, -2.0),
                 (MossySnail, _) => (2.0, 2.0),
+                (Moltbag, _) => (7.0, 3.0),
             },
             chest: match (body.species, body.body_type) {
                 (Pig, _) => (0.0, 6.0),
@@ -195,6 +196,7 @@ impl<'a> From<&'a Body> for SkeletonAttr {
                 (Seal, _) => (-2.0, 4.0),
                 (TreantSapling, _) => (1.0, 13.0),
                 (MossySnail, _) => (-2.0, 4.5),
+                (Moltbag, _) => (0.0, 9.0),
             },
             feet_f: match (body.species, body.body_type) {
                 (Pig, _) => (4.5, 3.5, -1.0),
@@ -227,6 +229,7 @@ impl<'a> From<&'a Body> for SkeletonAttr {
                 (Seal, _) => (6.5, 3.0, -2.0),
                 (TreantSapling, _) => (5.0, 4.0, -10.0),
                 (MossySnail, _) => (4.5, 6.5, 0.0),
+                (Moltbag, _) => (4.0, 4.0, -4.0),
             },
             feet_b: match (body.species, body.body_type) {
                 (Pig, _) => (3.5, -2.0, 0.0),
@@ -259,6 +262,7 @@ impl<'a> From<&'a Body> for SkeletonAttr {
                 (Seal, _) => (4.5, -6.0, -0.5),
                 (TreantSapling, _) => (5.5, -4.0, -10.0),
                 (MossySnail, _) => (5.0, -3.5, 0.0),
+                (Moltbag, _) => (4.0, -4.0, -4.0),
             },
             tail: match (body.species, body.body_type) {
                 (Pig, _) => (-4.5, 2.5),
@@ -291,6 +295,7 @@ impl<'a> From<&'a Body> for SkeletonAttr {
                 (Seal, _) => (-1.0, 4.0),
                 (TreantSapling, _) => (-6.0, -2.0),
                 (MossySnail, _) => (0.0, -0.0),
+                (Moltbag, _) => (-7.0, 0.0),
             },
             scaler: match (body.species, body.body_type) {
                 (Pig, _) => 0.72,
@@ -313,6 +318,7 @@ impl<'a> From<&'a Body> for SkeletonAttr {
                 (Hare, _) => 0.65,
                 (Seal, _) => 0.9,
                 (MossySnail, _) => 1.0,
+                (Moltbag, _) => 0.74,
                 (Hyena, _) => 0.95,
                 _ => 0.8,
             },
@@ -334,6 +340,7 @@ impl<'a> From<&'a Body> for SkeletonAttr {
                 (Seal, _) => 2.5,
                 (TreantSapling, _) => 3.0,
                 (MossySnail, _) => 0.5,
+                (Moltbag, _) => 1.06,
                 _ => 1.0,
             },
             maximize: match (body.species, body.body_type) {
@@ -470,6 +477,7 @@ pub fn mount_transform(
         (Seal, _) => (0.0, 0.0, 3.0),
         (TreantSapling, _) => (0.0, -4.0, 1.5),
         (MossySnail, _) => (0.0, -2.0, 6.5),
+        (Moltbag, _) => (0.0, -2.0, 7.0),
     }
     .into();
 
