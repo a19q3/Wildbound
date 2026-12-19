@@ -6,6 +6,7 @@ use common_net::msg::orun::voyage::{Branch, Chart, Intake, Port, SaltUse, Shore,
 pub(super) struct Log<'a> {
     pub chart: &'a Chart,
     pub signal: Option<Signal>,
+    pub pressure: bool,
     pub now: i64,
     pub location: Option<Vec3<f32>>,
     pub source: Option<String>,
@@ -263,8 +264,12 @@ impl Log<'_> {
             line(663., 135., 171., 16, INK, &lang.get_msg("orun-salt-log"));
         }
         line(510., 429., 608., 19, INK, &lang.get_msg(next));
+        let tide = self.tide_note(lang);
+        if let Some(label) = &tide {
+            line(510., 461., 610., 17, if self.pressure { JADE } else { RUST }, label);
+        }
         if let Some(key) = self.tool_key() {
-            line(510., 473., 610., 16, JADE, &lang.get_msg(key));
+            line(510., if tide.is_some() { 482. } else { 473. }, 610., 16, JADE, &lang.get_msg(key));
         }
         line(510., 521., 610., 18, RUST, &lang.get_msg("orun-log-screen"));
         if let Some(s) = &self.source {
@@ -331,6 +336,26 @@ impl Log<'_> {
         } else {
             self.kiln.spare.then(|| lang.get_msg("orun-temper-stock").into_owned())
         }
+    }
+
+    fn tide_note(&self, lang: &Localization) -> Option<String> {
+        use common_net::msg::orun::voyage::tide::Tide;
+        if self.chart.port != Port::Orun || self.chart.first.is_none() {
+            return None;
+        }
+        let key = match self.chart.tide(self.now) {
+            Tide::Low => {
+                let seconds = (self.chart.window(self.now).1 - self.now + 999) / 1000;
+                return Some(lang.get_msg_ctx("orun-quay-low", &i18n::fluent_args! {
+                    "seconds" => seconds
+                }).into_owned());
+            },
+            Tide::Falling(_) => "orun-quay-falling",
+            _ if !self.pressure => "orun-quay-spill",
+            Tide::High => "orun-quay-crest",
+            Tide::Rising(_) => "orun-quay-rising",
+        };
+        Some(lang.get_msg(key).into_owned())
     }
 
     fn tool_key(&self) -> Option<&'static str> {
@@ -406,6 +431,9 @@ impl Log<'_> {
         line(52.,54.,246.,23,JADE,&format!("{}     {found} / 12", lang.get_msg("orun-field")));
         line(510.,47.,606.,18,RUST,&format!("{}    /    M{contact}", lang.get_msg("orun-kiln-title")));
         line(510.,78.,622.,28,INK,&lang.get_msg("orun-kiln-caves"));
+        if let Some(label) = self.tide_note(lang) {
+            line(510.,114.,610.,17,if self.pressure { JADE } else { RUST },&label);
+        }
         for (x,key) in [(539.,"orun-kiln-west"),(760.,"orun-kiln-middle"),(986.,"orun-kiln-east")] {
             line(x,158.,140.,17,INK,&lang.get_msg(key));
         }

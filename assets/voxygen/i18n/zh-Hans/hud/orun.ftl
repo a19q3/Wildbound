@@ -1869,3 +1869,9 @@ orun-refuge-low = 避难所 · 下层登船
 orun-log-loft = 青灯亮起 · 两处都能登船去佩拉戈斯，潜行互动去莫尔丹。
 orun-refuge-rail = 下层登船处
 orun-log-low = 琥珀灯亮起 · 扶平承重板，恢复泉水切口满流后，高台重开。
+
+orun-quay-low = 低潮 · 可走南侧纤道。距下次满潮还有 { $seconds } 秒。
+orun-quay-rising = 涨潮 · 铜边踏板正向阁楼升起。
+orun-quay-crest = 满潮 · 沿铜边踏板登上阁楼。
+orun-quay-spill = 水压不足 · 改走南侧纤道，检查水箱和泉切口。
+orun-quay-falling = 退潮 · 踏板正在落下，南侧纤道仍可通行。

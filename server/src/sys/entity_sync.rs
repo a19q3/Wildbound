@@ -267,7 +267,7 @@ impl<'a> System<'a> for Sys {
                                 is_rider,
                                 &editable_settings,
                             )
-                        } else if matches!(collider, Some(Collider::Voxel { .. })) {
+                        } else if collider.is_some_and(Collider::is_voxel) {
                             // Things with a voxel collider (airships, etc.) need to have very
                             // stable physics so we always send updated
                             // for these where we can.

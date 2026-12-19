@@ -121,6 +121,10 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
                 });
                 chart.tools.collar = true;
             }
+            if mode >= 42 {
+                chart.first = Some(100);
+                chart.tools.collar = true;
+            }
             if (28..=30).contains(&mode) {
                 chart.first=Some(100_000);
                 chart.first_landing=Some(1);
@@ -354,6 +358,7 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
                     }
                 }),
                 expedition: ((1..=5).contains(&mode) || (15..=16).contains(&mode) || mode >= 42).then(|| expedition::Log {
+                    pressure: mode == 42,
                     signal: match mode {
                         42 => Some(voyage::refuge::Signal::High),
                         43 => Some(voyage::refuge::Signal::Low),

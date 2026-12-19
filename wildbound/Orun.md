@@ -953,7 +953,13 @@ Find the tiled roof west of the blue locker, east 99, south 406. The north and s
 
 On a listed world try filling the unbraced tank while a neighbour is on the loft. They can come down to drain the tank or brace it to keep the four units. Each operation records its own keeper. A stale request at the upper rail cannot reserve a seat after the tilt.
 
-Run `./wildbound/play refuge` with a disposable `ORUN_TEST_DATABASE` and an X11 Vulkan display. Two automated residents recover the spring, restart, fill the tank, brace it and share one manifest. The renderer reads the three recorded patches of terrain and lamp states from `target/orun-evidence/orun/refuge`. The fixed camera uses 19:00 by default. Set `ORUN_SURVEY_HOUR` for a different light study.
+#### Ride the tide steps
+
+From the brass rail, head south to the strip of timber between the two posts. Walk west along its copper edges towards the loft. The first sailing to either port starts the shared clock. **P → Voyage log** shows the tide. In the final five seconds before contact, watch foam run along the narrow basin beside the boards. At full flow three level treads rise together to form a staircase. The west end meets the second stair two metres above the yard. Cross on foot or leave a load on the boards while they rise.
+
+The basin still fills if the lift loses pressure. Brace or empty the tank, clear Spring Cut and let the joint settle. The steps catch up with the current tide. They settle over five seconds at the end of the twenty-minute contact. Follow the dry path one pace south of the timber at any tide. Both fixed stairways stay open. There is no extra boarding requirement.
+
+Run `./wildbound/play refuge` with a disposable `ORUN_TEST_DATABASE` and an X11 Vulkan display. Two automated residents recover the spring, restart, fill the tank, brace it and share one manifest. The first three views record the lamp changes. The last two, `04-sill` and `05-crest`, use a second fixed camera to compare the actual deck volumes and basin before and after contact. Find the records and images in `target/orun-evidence/orun/refuge`. Set `ORUN_SURVEY_HOUR` to change the default 19:00 light.
 
 ### Follow the farm bank
 

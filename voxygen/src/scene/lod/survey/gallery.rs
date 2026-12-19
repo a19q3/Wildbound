@@ -77,32 +77,70 @@ fn photograph_plate() {
     ]);
 }
 
-type RefugeReading = (Pulse, Vec<(Vec3<i32>, common::terrain::Block)>);
+type QuayDeck = (Vec3<f32>, common::comp::ship::figuredata::VoxelCollider);
+type RefugeReading = (Pulse, Vec<(Vec3<i32>, common::terrain::Block)>, Vec<QuayDeck>);
+
+// Draw the synced volumes from the server capture with the terrain-figure
+// mesher. Copying them into the chunk would round off the fractional steps.
+fn tread(r: &mut Renderer, (pos, volume): &QuayDeck) -> (
+    crate::scene::figure::FigureModelEntry<1>, crate::render::pipelines::figure::BoundLocals,
+) {
+    use crate::{
+        mesh::segment::generate_mesh_base_vol_terrain,
+        render::{FigureBoneData, FigureLocals, FigureModel, Mesh, TerrainVertex},
+        scene::figure::FigureAtlas,
+    };
+    let mut greedy = FigureModel::make_greedy();
+    let mut mesh = Mesh::<TerrainVertex>::new();
+    let (_, _, _, bounds) = generate_mesh_base_vol_terrain(
+        volume.volume(), (&mut greedy, &mut mesh, volume.translation, Vec3::one(), 0),
+    );
+    let (texture, extent) = greedy.finalize();
+    let end = mesh.vertices().len() as u32;
+    let model = FigureAtlas::new(r).create_figure(r, texture, extent, (mesh, bounds), [0..end]);
+    let locals = r.create_figure_bound_locals(
+        &[FigureLocals::new(Mat4::identity(), Rgb::one(), *pos, Vec2::zero(),
+            false, 1., (Vec3::zero(), 0.))],
+        &[FigureBoneData::new(Mat4::identity(), Mat4::identity()); 16],
+    );
+    (model, locals)
+}
 
 #[test]
 #[ignore = "requires Vulkan and ORUN_REFUGE_DIR from the two-resident crossing"]
 fn photograph_refuge() {
     use common_net::msg::orun::voyage::refuge::{Signal, landing};
     let dir = std::path::PathBuf::from(std::env::var_os("ORUN_REFUGE_DIR").unwrap());
-    let names = ["01-return", "02-lower", "03-braced"];
+    let names = ["01-return", "02-lower", "03-braced", "04-sill", "05-crest"];
     let refuge = names.map(|name| {
         ron::from_str::<RefugeReading>(&fs::read_to_string(dir.join(format!("{name}.ron"))).unwrap()).unwrap()
     });
-    assert_eq!(refuge.each_ref().map(|(p, _)| p.refuge().unwrap()),
-        [Signal::High, Signal::Low, Signal::High]);
+    assert_eq!(refuge.each_ref().map(|(p, _, _)| p.refuge().unwrap()),
+        [Signal::High, Signal::Low, Signal::High, Signal::High, Signal::High]);
+    for i in [3, 4] { assert_eq!(refuge[i].2.len(), 3); }
+    assert!((refuge[4].2[0].0.z - refuge[3].2[0].0.z - 1.96).abs() < 0.01);
     assert_eq!(refuge[0].1, refuge[2].1);
     let eye = Vec3::new(10.4, -2.7, -1.3);
     let look = Vec3::new(0.4, 0., 0.9);
-    let views = names.map(|name| (name, 0, false, eye, look, None));
+    let views = names.map(|name| {
+        if matches!(name, "04-sill" | "05-crest") {
+            (name, 0, false, Vec3::new(9.5, -9.5, 6.7), Vec3::new(5.3, -1.3, -1.9), None)
+        } else {
+            (name, 0, false, eye, look, None)
+        }
+    });
     study(&dir, landing().xy().as_::<i32>().wpos_to_cpos(), landing(), &views,
         Subjects { refuge: &refuge, ..Default::default() });
-    let [first, low, restored] = names.map(|name| {
+    let [first, low, restored, sill, crest] = names.map(|name| {
         image::open(dir.join(format!("{name}.png"))).unwrap().into_rgb8()
     });
     let changed = |frame: &image::RgbImage| {
         assert_eq!(first.dimensions(), frame.dimensions());
         first.pixels().zip(frame.pixels()).filter(|(a,b)| a != b).count()
     };
+    let lifted = sill.pixels().zip(crest.pixels()).filter(|(a,b)| a != b).count();
+    println!("Contact changed {lifted} pixels");
+    assert!(lifted > 1000);
     let change = changed(&low);
     let drift = changed(&restored);
     println!("Lower rail changed {change} pixels, return to upper rail changed {drift}");
@@ -1606,7 +1644,7 @@ fn study(
             shadows = 1;
         }
         let mut lights = 0;
-        if let Some((p, _)) = refuge.get(i) {
+        if let Some((p, _, _)) = refuge.get(i) {
             let glow = crate::scene::refuge_lights(p.refuge().unwrap());
             lights = glow.len();
             r.update_consts(&mut data.lights, &glow);
@@ -1816,7 +1854,9 @@ fn study(
         // Replay only confirmed work from the two-peer test. The failed
         // attempt to dislodge a bearing must leave both blocks in place.
         use common::{orun::{Outcome, work::Tile}, vol::WriteVol};
-        if let Some((_, cells)) = refuge.get(i) {
+        let treads = refuge.get(i).into_iter().flat_map(|(_, _, decks)| decks)
+            .map(|deck| tread(r, deck)).collect::<Vec<_>>();
+        if let Some((_, cells, _)) = refuge.get(i) {
             for &(pos, block) in cells {
                 grid.set(pos, block).unwrap();
             }
@@ -2149,6 +2189,10 @@ fn study(
                     for (model, _, textures, locals, indices) in &models {
                         terrain.draw(model, textures, locals, indices, CullingMode::None);
                     }
+                }
+                for (model, locals) in &treads {
+                    use crate::scene::figure::ModelEntry;
+                    pass.draw_figures().draw(model.lod_model(0).unwrap(), locals, model.atlas_textures());
                 }
                 if let Some(animal) = animal.as_ref().or(portrait) {
                     animal.draw(&mut pass.draw_figures());

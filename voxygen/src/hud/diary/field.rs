@@ -76,6 +76,7 @@ fn date(seconds: i64) -> String {
 
 pub(super) fn draw(ui: &mut UiCell<'_>, root: Id, ids: &[Id], diary: Diary<'_>) -> Option<Event> {
     let current = diary.show.diary_fields.selected;
+    let pulse = diary.client.orun_pulse();
     Sheet {
         lang: diary.localized_strings,
         portrait: diary.field_look,
@@ -85,7 +86,7 @@ pub(super) fn draw(ui: &mut UiCell<'_>, root: Id, ids: &[Id], diary: Diary<'_>) 
             FieldView::Compass(trace) => Some(compass::Page {
                 trace,
                 chart: diary.client.expedition_chart(),
-                pulse: diary.client.orun_pulse(),
+                pulse,
                 position: diary.client.position(),
                 fitted: diary.client.sighting_vane(),
                 pinned: diary.show.vane_pin,
@@ -100,15 +101,16 @@ pub(super) fn draw(ui: &mut UiCell<'_>, root: Id, ids: &[Id], diary: Diary<'_>) 
         home: diary.client.expedition_chart().port == common_net::msg::orun::voyage::Port::Orun,
         catchment: (diary.show.diary_fields.view == FieldView::Catchment).then(|| catchment::Reading {
             reed: diary.client.pressed_reed().map(|(r, on)| (r.clone(), on)),
-            pulse: diary.client.orun_pulse(),
+            pulse,
             forecast: diary.client.night_plan(),
             position: diary.client.position(),
             home: diary.client.expedition_chart().port == common_net::msg::orun::voyage::Port::Orun,
         }),
         expedition: (diary.show.diary_fields.view == FieldView::Expedition).then(|| expedition::Log {
             chart: diary.client.expedition_chart(),
-            signal: diary.client.orun_pulse().and_then(|p| p.refuge()),
-            now: diary.client.orun_pulse().map_or(0, |p| p.ms),
+            pressure: pulse.is_some_and(|p| p.lift_ready()),
+            signal: pulse.and_then(|p| p.refuge()),
+            now: pulse.map_or(0, |p| p.ms),
             location: diary.client.position(),
             source: diary.client.reed_stamp(),
             kiln: diary.client.kiln().unwrap_or_default(),

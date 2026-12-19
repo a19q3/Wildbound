@@ -1899,3 +1899,9 @@ orun-refuge-low = Loft · Board below
 orun-log-loft = Teal lamps · Both rails serve Pelagos. Sneak for Mordane.
 orun-refuge-rail = Lower rail
 orun-log-low = Amber lamps · Level the plate and restore full flow at Spring Cut.
+
+orun-quay-low = Low water · Take the south path. Next crest in { $seconds }s.
+orun-quay-rising = Rising water · The brass steps lift towards the loft.
+orun-quay-crest = High water · Follow the brass steps up to the loft.
+orun-quay-spill = Low pressure · Go south. Check the tank and Spring Cut.
+orun-quay-falling = Falling water · The steps settle. The south path stays open.

@@ -58,7 +58,9 @@ The world transaction records the public outcome, personal grants and the start 
 
 **Harbour access.** Three distinct effective methods reveal the [loft refuge](Orun.md#board-from-the-loft-refuge). The same joint and tank reading sets the map label, lamp blocks, Voxygen light and permission to use the upper rail. The deck stays in place. Both rails use one crew manifest. The server checks the local approach and the writer checks the water again when a request leaves the queue. Listed residents can use the plate, bowl and ring under their own identities. The soil-consuming branch retains its separate restriction.
 
-**Next river work.** Test the approach from both banks with a carrier still on the trail. Bind the moving ramp and swell to the passage clock while keeping both escape routes clear. Compare the side vent, wheel and downstream ground under rain, cloud and moving shadow at dawn and dusk. Extend incident credit to commissioned helpers once the assigned keeper and their portion of the deficit are present in the work record.
+**Tidal quay.** The [passage clock](../common/net/src/msg/orun/voyage/tide.rs) fills a four-cell basin to grade and sets the stroke of [three level treads](../server/src/orun/tide.rs). Only a sound, fully supplied joint lifts the steps. The ordinary towpath, fixed stairs and boarding rules survive a pressure loss. Walking tests cover the approach in both directions beside a load, a standing keeper and cargo under a changing deck, the upper side wall and the return of a streamed volume. The two-resident exercise checks the passage and basin on the running world. The Vulkan study draws the recorded collision volumes at their original fractional positions.
+
+**Next river work.** Test the approach from both banks with a working carrier still on the trail. Compare the side vent, wheel and downstream ground under rain, cloud and moving shadow at dawn and dusk. Extend incident credit to commissioned helpers once the assigned keeper and their portion of the deficit are present in the work record.
 
 ### Three settlement prices
 

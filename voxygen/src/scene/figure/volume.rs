@@ -74,7 +74,7 @@ impl BodySpec for VolumeKey {
         [
             Some((
                 collider.volume().clone(),
-                -collider.volume().sz.map(|e| e as f32) / 2.0,
+                collider.translation,
             )),
             None,
             None,

@@ -30,6 +30,11 @@ pub(super) fn mark(k: Vec2<i32>, chunk: &mut TerrainChunk, chart: &Chart, pulse:
     if k != key() {
         return;
     }
+    for (p, block) in chart.basin(pulse.ms) {
+        let local = p - k.cpos_to_wpos().with_z(0);
+        chunk.set(local - Vec3::unit_z(), Block::new(common::terrain::BlockKind::Rock, Rgb::new(55, 112, 122))).expect("basin tiles");
+        chunk.set(local, block).expect("basin water");
+    }
     refuge::build(|p, block| {
         chunk.set(p - k.cpos_to_wpos().with_z(0), block).expect("refuge deck");
     });

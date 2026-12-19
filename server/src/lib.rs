@@ -897,6 +897,7 @@ impl Server {
         // in sys/terrain.rs
         let mut state_tick_metrics = Default::default();
         let server_constants = (*self.state.ecs().read_resource::<ServerConstants>()).clone();
+        orun::tide::tick(&mut self.state, dt);
         self.state.tick(
             dt,
             false,

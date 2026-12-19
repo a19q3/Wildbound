@@ -28,6 +28,7 @@ pub(super) fn box_voxel_collision<T: BaseVol<Vox = Block> + ReadVol>(
     physics_state: &mut PhysicsState,
     dt: &DeltaTime,
     was_on_ground: bool,
+    level_volume: bool,
     block_snap: bool,
     climbing: bool,
     mut land_on_ground: impl FnMut(Entity, Vel, Vec3<f32>),
@@ -226,8 +227,12 @@ pub(super) fn box_voxel_collision<T: BaseVol<Vox = Block> + ReadVol>(
                     vel.0,
                 )
             }
-            // ...and there is a collision with a block beneath our current hitbox...
-            && {
+            // An upright moving volume can be a single step. Its approach
+            // may be supported by the shore or a different volume. Keep
+            // the same one-block limit from the original contact height.
+            && ((level_volume && was_on_ground
+                && block_aabb.max.z - old_pos.z <= 1.001)
+            || {
                 //prof_span!("collision beneath");
                 collision_with(
                     pos.0 + resolve_dir - Vec3::unit_z() * 1.25,
@@ -237,7 +242,7 @@ pub(super) fn box_voxel_collision<T: BaseVol<Vox = Block> + ReadVol>(
                     z_range.clone(),
                     vel.0,
                 )
-            } {
+            }) {
                 // ...block-hop!
                 pos.0.z = pos.0.z.max(block_aabb.max.z);
 
@@ -296,6 +301,17 @@ pub(super) fn box_voxel_collision<T: BaseVol<Vox = Block> + ReadVol>(
             //prof_span!("snap check");
             collision_with(
                 pos.0 - Vec3::unit_z() * 1.1,
+                &terrain,
+                near_aabb,
+                radius,
+                z_range.clone(),
+                vel.0,
+            )
+            // Only the surface we were standing on may snap us down.
+            // Otherwise a shore under a gangway pulls feet through it
+            // before the moving-ground pass can resolve the step.
+            && collision_with(
+                old_pos - Vec3::unit_z() * 0.05,
                 &terrain,
                 near_aabb,
                 radius,

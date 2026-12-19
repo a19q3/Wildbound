@@ -774,6 +774,28 @@ impl ParticleMgr {
                     });
                 }
             }
+            // A short run of foam crosses the stilling basin as the bore
+            // arrives. Read the same passage clock as the water cells.
+            if let Some(pulse) = scene_data.client.orun_pulse()
+                && let chart = scene_data.client.expedition_chart()
+                && matches!(chart.tide(pulse.ms), common_net::msg::orun::voyage::tide::Tide::Rising(_))
+                && let Some(eye) = scene_data.client.position()
+            {
+                let level = chart.tide(pulse.ms).level();
+                let lip = chart.basin(pulse.ms)[0].0.as_::<f32>()
+                    + Vec3::new(0.25 + 3.5 * level, 0.5, if level < 0.5 { 0.05 } else { 1.0 });
+                if eye.distance(lip) < 42.0 {
+                    let rate = self.scheduler.heartbeats(Duration::from_millis(24));
+                    let now = scene_data.state.get_time();
+                    let mut rng = rand::rng();
+                    self.add_particles(scene_data.particles_chance, usize::from(rate), || {
+                        let from = lip + Vec3::unit_y() * rng.random_range(-0.3..0.3);
+                        let to = from + Vec3::new(0.15, 0., rng.random_range(0.18..0.55));
+                        Particle::new_directed(Duration::from_millis(350), now,
+                            ParticleMode::WaterFoam, from, to, scene_data)
+                    });
+                }
+            }
             // The wash bowl only lifts once per observed response. Reopening
             // the room on an already warm bowl cannot replay the splash.
             if let Some(pulse) = scene_data.client.orun_pulse()

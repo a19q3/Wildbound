@@ -24,23 +24,21 @@ pub fn lamps() -> [Vec3<i32>; 2] {
 }
 
 impl Pulse {
-    pub fn refuge(&self) -> Option<Signal> {
+    /// The shared hydraulic feed is physical, even before the crew has
+    /// learned enough to operate the loft's second boarding rail.
+    pub fn lift_ready(&self) -> bool {
         let j = &self.joint;
-        if j.restoration.lessons.count() != 3 {
-            return None;
-        }
-        Some(
-            if !self.plate.tilted()
-                && j.restoration.open.is_none()
-                && j.load <= sill::LIMIT
-                && !j.flex
-                && j.wash().through == sill::FEED
-            {
-                Signal::High
-            } else {
-                Signal::Low
-            },
-        )
+        !self.plate.tilted()
+            && j.restoration.open.is_none()
+            && j.load <= sill::LIMIT
+            && !j.flex
+            && j.wash().through == sill::FEED
+    }
+
+    pub fn refuge(&self) -> Option<Signal> {
+        (self.joint.restoration.lessons.count() == 3).then(|| {
+            if self.lift_ready() { Signal::High } else { Signal::Low }
+        })
     }
 }
 

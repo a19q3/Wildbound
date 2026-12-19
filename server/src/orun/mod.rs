@@ -17,6 +17,7 @@ mod roster;
 pub(crate) mod solo;
 #[cfg(test)] mod streaming;
 mod tank;
+pub(crate) mod tide;
 mod travel;
 mod voyage;
 mod fleet;
@@ -129,12 +130,14 @@ struct Session {
     connection: Option<Entity>,
     builder: Option<Uuid>,
     pump: Pulse,
+    pump_sampled: Instant,
     dew: Option<Dew>,
     dew_dt: Duration,
     jet_lane: common_net::msg::orun::spray::Lane,
     flower_watch: pollen::Watch,
     step_watch: footing::Watch,
     ranges: [range::Projection; 3],
+    ramp: Option<tide::Ramp>,
     sun: Option<ledger::dew::away::Sun>,
     ground_sent: Option<(i64, i64)>,
     crew_time: Duration,
@@ -197,10 +200,12 @@ impl Session {
             connection: None,
             builder: None,
             pump: Pulse::default(),
+            pump_sampled: now,
             dew: None,
             dew_dt: Duration::ZERO,
             jet_lane: Default::default(),
             ranges: Default::default(),
+            ramp: None,
             flower_watch: Default::default(),
             step_watch: Default::default(),
             sun: None,
@@ -336,6 +341,13 @@ impl Session {
 
     fn project_pump(&mut self, pump: Pulse, state: &State) {
         self.project_ridge(pump.joint.bank.ridge, state);
+        if state.terrain().contains_key_real(voyage::key())
+            && self.chart.basin(self.pump.ms) != self.chart.basin(pump.ms)
+        {
+            for (pos, block) in self.chart.basin(pump.ms) {
+                state.set_block(pos, block);
+            }
+        }
         if self.pump.refuge() != pump.refuge() && state.terrain().contains_key_real(voyage::key()) {
             for (pos, lamp) in voyage::lanterns(pump) {
                 state.set_block(pos, lamp);
@@ -357,6 +369,9 @@ impl Session {
         let delta = self.fleet.coast(&self.chart, Port::Pelagos);
         if delta.flowing(self.pump.ms) != delta.flowing(pump.ms) {
             self.project_channel(&delta, pump.ms, state);
+        }
+        if pump.ms != self.pump.ms {
+            self.pump_sampled = Instant::now();
         }
         self.pump = pump;
     }
@@ -1145,8 +1160,7 @@ impl Room {
                 Ok(Completion::Talk(entity,actor,reply,changed,colony,joint)) => {
                     if let Some((snapshot,dew)) = changed && snapshot.epoch == r.state.epoch {
                         if let Some(joint) = joint {
-                            r.project_ridge(joint.bank.ridge, state);
-                            r.pump.joint = joint;
+                            r.project_pump(Pulse { joint, ..r.pump }, state);
                         }
                         if let Some(mut c) = colony {
                             c.live = r.pump.colony.live & (c.banks[0] | c.banks[1] | c.moving);

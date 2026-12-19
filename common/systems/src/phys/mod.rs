@@ -1027,6 +1027,7 @@ impl PhysicsData<'_> {
                                     physics_state,
                                     &read.dt,
                                     was_on_ground,
+                                    false,
                                     block_snap,
                                     climbing,
                                     |entity, vel, surface_normal| {
@@ -1062,6 +1063,7 @@ impl PhysicsData<'_> {
                                     physics_state,
                                     &read.dt,
                                     was_on_ground,
+                                    false,
                                     block_snap,
                                     climbing,
                                     |entity, vel, surface_normal| {
@@ -1268,7 +1270,12 @@ impl PhysicsData<'_> {
                                                 &mut physics_state_delta,
                                                 &read.dt,
                                                 was_on_ground,
-                                                block_snap,
+                                                matches!(collider_other, Collider::Volume(_))
+                                                    && ori_other.up().z > 0.999,
+                                                // A lower overlapping tread must not snap
+                                                // feet through a support already resolved
+                                                // by the terrain or an adjacent volume.
+                                                block_snap && physics_state.on_ground.is_none(),
                                                 climbing,
                                                 |entity, vel, surface_normal| {
                                                     land_on_ground = Some((

@@ -20,6 +20,7 @@ pub const CENTRE: Vec2<i32> = Vec2::new(496, 496);
 pub const RADIUS: i32 = 64;
 
 pub mod refuge;
+pub mod tide;
 pub mod span;
 pub use span::Crossing;
 pub mod furnace;

@@ -104,14 +104,25 @@ pub(in crate::orun::crossing::home) fn shared_board(t: &mut Trial, crew: &[Uuid]
             // Include the actual lower rail and locker as well as the loft.
             for x in 98..=111 {
                 for y in 402..=409 {
-                    for z in 24..=32 {
+                    for z in 22..=32 {
                         let p = orun::world(Vec2::new(x, y)).with_z(orun::SEA + z);
                         let block = *grid.get(p).unwrap();
-                        if !block.kind().is_air() { cells.push((p, block)); }
+                        cells.push((p, block));
                     }
                 }
             }
-            std::fs::write(dir.join(format!("{name}.ron")), ron::to_string(&(pulse, cells))?)?;
+            let mut treads = Vec::new();
+            if let Some(ramp) = t.room.0.as_ref().unwrap().ramp {
+                let positions = t.state.ecs().read_storage::<common::comp::Pos>();
+                let volumes = t.state.ecs().read_storage::<common::comp::Collider>();
+                for e in ramp.treads {
+                    let Some(common::comp::Collider::Volume(deck)) = volumes.get(e) else {
+                        panic!("missing quay tread");
+                    };
+                    treads.push((positions.get(e).unwrap().0, Arc::clone(deck)));
+                }
+            }
+            std::fs::write(dir.join(format!("{name}.ron")), ron::to_string(&(pulse, cells, treads))?)?;
         }
         Ok(())
     };
@@ -154,6 +165,35 @@ pub(in crate::orun::crossing::home) fn shared_board(t: &mut Trial, crew: &[Uuid]
     let trip = t.a.chart.passage.as_ref().unwrap();
     assert_eq!(t.b.chart.passage.as_ref(), Some(trip));
     assert_eq!(trip.crew.len(), 2);
+    let opens = trip.opens;
+    let manifest = trip.id;
+    let mut ramp = None;
+    for (seconds, high) in [(0, false), (62, true)] {
+        if seconds > 0 {
+            crate::orun::crossing::joinery::advance(t, [crew[0], crew[1]], seconds)?;
+        }
+        let r = t.room.0.as_ref().unwrap();
+        assert_eq!(r.chart.first, Some(opens));
+        for p in [&mut t.a, &mut t.b] {
+            while p.pump != Some(r.pump) { p.next(); }
+            assert_eq!(p.chart.first, Some(opens));
+            assert_eq!(p.chart.passage.as_ref().unwrap().id, manifest);
+            assert_eq!(p.chart.lift(&p.pump.unwrap()), if high { 1. } else { 0. });
+        }
+        for (pos, block) in r.chart.basin(r.pump.ms) {
+            assert_eq!(block.kind().is_air(), !high);
+            assert_eq!(t.state.terrain().get(pos).copied().ok(), Some(block));
+        }
+        t.state.ecs_mut().insert(std::mem::take(&mut t.room));
+        for _ in 0..102 {
+            crate::orun::tide::tick(&mut t.state, Duration::from_millis(50));
+        }
+        t.room = t.state.ecs_mut().remove::<Room>().unwrap();
+        let current = t.room.0.as_ref().unwrap().ramp.unwrap();
+        assert_eq!(current.lift, if high { 1. } else { 0. });
+        assert_eq!(*ramp.get_or_insert(current.treads), current.treads);
+        lamps(t, Signal::High, if high { "05-crest" } else { "04-sill" })?;
+    }
     Ok(())
 }
 
