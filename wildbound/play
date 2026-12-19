@@ -32,7 +32,17 @@ case "${1:-}" in
     export WILDBOUND_STARTUP_TRACE=1
     exec cargo test --locked -p wildbound-world --lib sim::ancient:: -- --nocapture ;;
  frontier)
+    export ORUN_FRONTIER_DIR="${ORUN_FRONTIER_DIR:-$PWD/target/orun-evidence/frontier}"
     cargo test --locked -p wildbound-world --lib -- --nocapture east_ribs_uses nine_coasts
+    python3 - "$ORUN_FRONTIER_DIR" <<'PY'
+import sys
+from pathlib import Path
+out = Path(sys.argv[1])
+template = Path("wildbound/frontier.html").read_text()
+data = (out / "survey.json").read_text().replace("<", r"\u003c")
+(out / "index.html").write_text(template.replace("/*SURVEY*/[]", data))
+print(out / "index.html")
+PY
     if [[ -n "${ORUN_EXPANSION_COPY:-}" ]]; then
       cargo test --locked -p wildbound-server --lib rehearse_saved_campaigns_on_a_copy -- --ignored --nocapture
     fi

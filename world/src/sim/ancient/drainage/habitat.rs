@@ -338,6 +338,8 @@ impl Habitat {
         )
     }
 
+    pub fn ocean(&self, i: Cell) -> bool { self.survey.cells[i as usize].ground == Ground::Ocean }
+
     pub fn dry(&self, i: Cell) -> bool { self.survey.cells[i as usize].ground == Ground::Dry }
 
     pub fn step(&self, a: Cell, b: Cell) -> bool {

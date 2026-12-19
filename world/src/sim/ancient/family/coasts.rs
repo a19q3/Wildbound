@@ -89,7 +89,7 @@ impl Coast {
     }
 }
 
-#[derive(Debug, Eq, PartialEq)]
+#[derive(Debug, Eq, PartialEq, serde::Serialize)]
 pub struct Crossing {
     pub springs: Link,
     pub residents: [u8; 2],
@@ -156,6 +156,46 @@ mod tests {
     use super::*;
     use std::{collections::BTreeSet, fs};
 
+    /// Export only measured fields and generated paths. The viewer has
+    /// no random draws, movement rules or separate model of the coast.
+    fn sample(
+        body: Specimen,
+        h: &Habitat,
+        site: &Crossing,
+        alternate: &Crossing,
+    ) -> io::Result<serde_json::Value> {
+        use super::super::super::drainage::habitat::xy;
+        let mut heights = Vec::new();
+        let mut cover = Vec::new();
+        let mut flow = Vec::new();
+        for cell in 0..=u16::MAX {
+            // Zero for sea, negative for inland water. Offset land and
+            // water by one so the shoreline at datum stays unambiguous.
+            let z = 1 + h.height_cm(cell).max(0) / 100;
+            heights.push(if h.ocean(cell) {
+                0
+            } else if h.fresh_water(cell) {
+                -z
+            } else {
+                z
+            });
+            cover.push(h.cover(cell));
+            let [x, y] = xy(cell);
+            flow.push(
+                h.drainage()
+                    .runoff(vek::Vec2::new(x as i32, y as i32))
+                    .unwrap(),
+            );
+        }
+        Ok(serde_json::json!({
+            "name":body.name(), "anatomy":body.body(), "moisture":body.moisture(),
+            "seeds":body.seeds(), "height":heights, "cover":cover, "flow":flow,
+            "springs":h.patches().keys().collect::<Vec<_>>(),
+            "corridors":h.corridors().len(), "site":site, "alternate":alternate,
+            "lost":settle(h, body.seeds().settlement, Some(site.springs.0[0]))?,
+        }))
+    }
+
     #[test]
     fn nine_coasts_and_a_child_find_water_and_a_second_road() -> io::Result<()> {
         let pool = rayon::ThreadPoolBuilder::new()
@@ -168,6 +208,8 @@ mod tests {
         assert_ne!(child.seeds(), forge.seeds());
         let mut pins = BTreeSet::new();
         let mut bodies = BTreeSet::new();
+        let output = std::env::var_os("ORUN_FRONTIER_DIR").map(std::path::PathBuf::from);
+        let mut atlas = Vec::new();
         let mut rerouted = 0;
         for body in Specimen::FOUNDERS.into_iter().chain([child]) {
             assert!(body.body().valid());
@@ -206,7 +248,11 @@ mod tests {
             if body == child {
                 frozen.verify(restored, &pool, &dir, relief)?;
             }
-            if settle(&h, seed.wrapping_add(1), None)?.unwrap().springs != site.springs {
+            let alternate = settle(&h, seed.wrapping_add(1), None)?.unwrap();
+            if output.is_some() {
+                atlas.push(sample(body, &h, &site, &alternate)?);
+            }
+            if alternate.springs != site.springs {
                 rerouted += 1;
             }
             println!(
@@ -223,6 +269,10 @@ mod tests {
             fs::remove_dir_all(dir)?;
         }
         assert!(rerouted > 0);
+        if let Some(output) = output {
+            fs::create_dir_all(&output)?;
+            fs::write(output.join("survey.json"), serde_json::to_vec(&atlas)?)?;
+        }
         Ok(())
     }
 }

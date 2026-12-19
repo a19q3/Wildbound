@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Coasts and crossings · Wildbound</title>
+<style>
+:root{--paper:#f6f3e8;--ink:#193e3a;--soft:#55685c;--hair:#bfc5b1;--rust:#a64023;--ocean:#163e4e}
+*{box-sizing:border-box}
+body{background:var(--paper);color:var(--ink);font:15px/1.45 system-ui,sans-serif;margin:0}
+main{width:min(1152px,94%);margin:22px auto 40px}
+h1,h2,p,figure{margin:0}
+h1,h2{font:normal 38px/1.15 Georgia,serif}
+h2{font-size:34px}
+small,output,footer{font:12px/1.6 ui-monospace,monospace;color:var(--soft)}
+small{letter-spacing:1.7px;text-transform:uppercase;font-weight:600}
+header,.line,.tools,figcaption,footer{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{padding-bottom:14px;border-bottom:2px solid;align-items:end}
+header p{font-size:14px;max-width:400px;color:var(--soft)}
+nav{display:grid;grid-template-columns:repeat(10,1fr);gap:10px;margin:18px 0}
+button{color:inherit;cursor:pointer;background:none;border:0;font:inherit;padding:0}
+button:focus-visible{outline:3px solid #df803b;outline-offset:3px}
+button:hover{color:var(--rust)}
+nav button{border-bottom:3px solid transparent;padding-bottom:4px;font-size:14px;font-weight:600}
+nav canvas{width:100%;height:auto;display:block;margin-bottom:5px}
+nav button[aria-pressed=true]{color:var(--rust);border-color:currentColor}
+.tools{border-top:1px solid var(--hair);padding:10px 0}
+.group{display:flex;gap:4px;flex-wrap:wrap}
+.group button{padding:6px 13px;font-size:14px}
+.group button[aria-pressed=true]{background:var(--ink);color:white}
+section{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(322px,1fr);gap:28px}
+#terrain,#detail{display:block;width:100%;background:var(--ocean)}
+#terrain{cursor:crosshair}
+figcaption{margin:6px 0;gap:6px}
+aside{border-top:2px solid;padding-top:10px;min-width:0}
+aside p{color:var(--soft);margin:8px 0}
+#traits{font-size:14px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);border-block:1px solid var(--hair);padding:10px 0;margin:14px 0;color:var(--soft);font-size:13px}
+b{font-size:23px;display:block;color:var(--ink);font-variant-numeric:tabular-nums}
+select{border:1px solid var(--hair);padding:7px 9px;background:var(--paper);font:inherit;color:inherit}
+#detail{margin:12px 0 9px}
+label{cursor:pointer;font-size:14px}
+input{accent-color:var(--rust)}
+#explain{font-size:14px;min-height:3em}
+footer{border-top:1px solid var(--hair);margin-top:12px;padding-top:12px}
+@media(max-width:810px){nav{grid-template-columns:repeat(5,1fr);gap:5px}section{grid-template-columns:1fr;gap:14px}h1{font-size:32px}nav button{font-size:12px}.tools{gap:8px}.group button{padding:5px 7px}header p{max-width:none}}
+</style>
+<main>
+<header>
+<div><small>Wildbound &nbsp; / &nbsp; Field survey &nbsp; 01</small><h1>Coasts and crossings</h1></div>
+<p>Compare nine founders under the same field seeds. The tenth coast inherits Mordane’s spine and Pelagos’s shell, with a new set of seeds.</p>
+</header>
+<nav aria-label="Select a coast"></nav>
+<div class="tools">
+<div class="group" aria-label="Map layer">
+<button data-layer="relief">Relief</button><button data-layer="flow">Runoff</button><button data-layer="cover">Canopy</button>
+</div>
+<label><input type="checkbox" id="springs"> Spring candidates</label>
+<small>North up &nbsp; / &nbsp; 8.192 km square</small>
+</div>
+<section>
+<figure>
+<canvas id="terrain" width="1024" height="1024" aria-label="Survey area with selected crossing"></canvas>
+<figcaption><output id="point"></output><output id="key"></output></figcaption>
+</figure>
+<aside>
+<div class="line"><h2 id="name"></h2><small id="role"></small></div>
+<p id="traits"></p>
+<div class="stats">
+<div><b id="ribs"></b>Ribs</div><div><b id="water"></b>Intakes</div><div><b id="links"></b>Corridors</div>
+</div>
+<div class="line"><label for="scenario">Siting trial</label>
+<select id="scenario">
+<option value="site">First proposal</option>
+<option value="alternate">Change settlement seed</option>
+<option value="lost">Close intake A</option>
+</select></div>
+<canvas id="detail" width="800" height="424" aria-label="Freight path between proposed banks A and B"></canvas>
+<div class="line"><label><input type="checkbox" id="cut"> Block the middle crossing</label><strong id="length"></strong></div>
+<p id="explain" aria-live="polite"></p>
+<small>Survey coordinates &nbsp; / &nbsp; 32 m cells</small>
+<p id="banks"></p>
+<output id="seed"></output>
+</aside>
+</section>
+<footer><span>Generated studies only. The live Orun inlet keeps its own coordinates and settlements.</span><span>WorldSim · 256 × 256 cells</span></footer>
+</main>
+<script>
+const surveys=/*SURVEY*/[];
+const $=id=>document.getElementById(id);
+let current=0,layer="relief";
+const xy=i=>[i%256,255-(i>>8)];
+const coords=i=>"("+i%256+", "+(i>>8)+")";
+const title=s=>s.name==="offspring"?"Offspring":s.name[0].toUpperCase()+s.name.slice(1);
+const mix=(a,b,v)=>a.map((x,i)=>x+(b[i]-x)*Math.min(1,Math.max(0,v)));
+function raster(s,mode){
+  const c=document.createElement("canvas"); c.width=c.height=256;
+  const ctx=c.getContext("2d"),image=ctx.createImageData(256,256);
+  const alt=i=>Math.abs(s.height[i]||0);
+  for(let i=0;i<65536;i++){
+    const [x,y]=xy(i),h=s.height[i],z=alt(i);
+    const light=Math.min(32,Math.max(-32,(alt(i+1)-alt(i-1)+alt(i-256)-alt(i+256))*.59));
+    let rgb;
+    if(!h)rgb=[22,62,78];
+    else if(h<0)rgb=[86,192,204];
+    else if(mode==="flow")rgb=mix([53,83,75],[116,244,244],(Math.log2(1+s.flow[i])-4)/8);
+    else if(mode==="cover")rgb=mix([225,204,154],[18,82,60],s.cover[i]/205);
+    else if(z<80)rgb=mix([185,201,153],[88,144,116],z/80);
+    else if(z<220)rgb=mix([88,144,116],[203,175,123],(z-80)/140);
+    else rgb=mix([203,175,123],[250,246,221],(z-220)/190);
+    const offset=(256*y+x)*4;
+    for(let k=0;k<3;k++)image.data[offset+k]=rgb[k]+(h>0?light:0);
+    image.data[offset+3]=255;
+  }
+  ctx.putImageData(image,0,0);return c;
+}
+const relief=surveys.map(s=>raster(s,"relief"));
+surveys.forEach((s,index)=>{
+  const button=document.createElement("button"),thumb=document.createElement("canvas");
+  thumb.width=160;thumb.height=107;
+  thumb.getContext("2d").drawImage(relief[index],0,0,256,256,27,0,106,107);
+  thumb.style.background="var(--ocean)";
+  button.append(thumb,title(s));button.onclick=()=>{current=index;draw()};document.querySelector("nav").append(button);
+});
+function surveyPoint(i){
+  const s=surveys[current],z=s.height[i];
+  $("point").textContent=coords(i)+"  ·  "+(z?(Math.abs(z)-1)+" m  ·  "+s.flow[i]+" runoff units  ·  "+Math.round(s.cover[i]/2.55)+"% canopy":"Ocean");
+}
+function paintRoute(ctx,route,scale,dx,dy,blocked){
+  function path(cells,color,width,dashes=[]){
+    ctx.beginPath();ctx.setLineDash(dashes);
+    for(const cell of cells){
+      const [x,y]=xy(cell);ctx.lineTo((x+.5)*scale+dx,(y+.5)*scale+dy);
+    }
+    ctx.lineWidth=width;ctx.strokeStyle=color;ctx.stroke();ctx.setLineDash([]);
+  }
+  ctx.lineJoin=ctx.lineCap="round";
+  if(blocked)path(route.freight,"#fff4db",5,[9,10]);
+  const road=blocked?route.detour:route.freight;
+  path(road,"#153532",13);path(road,"#ffce6d",7);
+  function badge(i,label,fill){
+    const [x,y]=xy(i),cx=(x+.5)*scale+dx,cy=(y+.5)*scale+dy;
+    ctx.beginPath();ctx.arc(cx,cy,21,0,Math.PI*2);ctx.fillStyle=fill;ctx.fill();
+    ctx.fillStyle="#fff";ctx.textAlign="center";ctx.font="bold 25px system-ui";ctx.fillText(label,cx,cy+9);
+  }
+  if(blocked)badge(route.freight[route.freight.length>>1],"×","#aa3c20");
+  badge(road[0],"A","#173b38");badge(road.at(-1),"B","#173b38");
+}
+function draw(){
+  const s=surveys[current],which=$("scenario").value,r=s[which],blocked=$("cut").checked;
+  document.querySelectorAll("nav button").forEach((b,i)=>b.setAttribute("aria-pressed",i===current));
+  document.querySelectorAll("[data-layer]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.layer===layer));
+  $("name").textContent=title(s);$("role").textContent=s.name==="offspring"?"Mordane × Pelagos":"Founder";
+  $("ribs").textContent=s.anatomy.shell.ribs;$("water").textContent=s.springs.length;$("links").textContent=s.corridors;
+  $("traits").textContent="Spine length "+s.anatomy.spine.length.toFixed(2)+"  ·  Shell strength "+s.anatomy.shell.strength.toFixed(2)+"  ·  Heat "+s.anatomy.shell.heat.toFixed(2);
+  $("key").textContent={relief:"Lowland → crest",flow:"Bright blue · higher runoff",cover:"Deep green · denser cover"}[layer];
+  $("seed").textContent="Settlement seed "+((s.seeds.settlement+(which==="alternate"?1:0))>>>0);
+  const map=layer==="relief"?relief[current]:raster(s,layer),ctx=$("terrain").getContext("2d");
+  ctx.imageSmoothingEnabled=false;ctx.drawImage(map,0,0,1024,1024);
+  if($("springs").checked)for(const spring of s.springs){
+    const [x,y]=xy(spring);ctx.fillStyle="#193b39";ctx.fillRect(x*4-2,y*4-2,8,8);
+    ctx.fillStyle="#85efff";ctx.fillRect(x*4,y*4,4,4);
+  }
+  const detail=$("detail").getContext("2d");detail.imageSmoothingEnabled=false;
+  detail.fillStyle="#163e4e";detail.fillRect(0,0,800,424);
+  if(!r){
+    $("explain").textContent="No viable second site. Supply water before founding.";
+    for(const id of ["length","banks","point"])$(id).textContent="";
+    return;
+  }
+  const points=[...r.freight,...r.detour].map(xy);
+  const bounds=[0,1].map(k=>[Math.min(...points.map(p=>p[k])),Math.max(...points.map(p=>p[k]))]);
+  const [[west,east],[north,south]]=bounds,scale=Math.min(800/(east-west+5),424/(south-north+5),48);
+  const x=(west+east+1)/2,y=(north+south+1)/2;
+  const dx=400-x*scale,dy=212-y*scale;
+  detail.drawImage(map,dx,dy,256*scale,256*scale);
+  detail.lineWidth=1;detail.strokeStyle="rgba(255,255,240,.20)";
+  for(let gx=dx%scale;gx<800;gx+=scale){detail.beginPath();detail.moveTo(gx,0);detail.lineTo(gx,424);detail.stroke()}
+  for(let gy=dy%scale;gy<424;gy+=scale){detail.beginPath();detail.moveTo(0,gy);detail.lineTo(800,gy);detail.stroke()}
+  paintRoute(detail,r,scale,dx,dy,blocked);
+  ctx.strokeStyle="#fff4db";ctx.lineWidth=4;ctx.strokeRect(x*4-1600/scale,y*4-848/scale,3200/scale,1696/scale);
+  ctx.fillStyle="#ffd36f";ctx.beginPath();ctx.arc(x*4,y*4,8,0,Math.PI*2);ctx.fill();
+  const path=blocked?r.detour:r.freight;
+  $("length").textContent=(path.length-1)*32+" m";
+  $("banks").textContent="A "+coords(path[0])+"  ·  B "+coords(path.at(-1))+"  ·  Support "+r.residents.join(" / ");
+  $("explain").textContent=blocked?"Gold follows the bypass. The dashed line marks the original route through the closed cell.":which==="lost"?"Intake A is unavailable. The survey seeks a new pair before construction. Occupied homes stay in place.":which==="alternate"?"Only the settlement seed changed. The springs and landforms stay fixed.":"Two banks on separate joints have water, forage, cover and a second route.";
+  surveyPoint(path[0]);
+}
+$("terrain").onpointermove=e=>{
+  const rect=e.target.getBoundingClientRect();
+  const cell=v=>Math.min(255,Math.max(0,Math.floor(v*256)));
+  surveyPoint(cell((e.clientX-rect.left)/rect.width)+256*(255-cell((e.clientY-rect.top)/rect.height)));
+};
+document.querySelectorAll("[data-layer]").forEach(b=>b.onclick=()=>{layer=b.dataset.layer;draw()});
+for(const id of ["scenario","cut","springs"])$(id).onchange=draw;
+if(surveys.length)draw();
+</script>
+</html>
