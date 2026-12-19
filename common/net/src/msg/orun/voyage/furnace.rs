@@ -21,6 +21,7 @@ pub fn package() -> [u8; 32] {
             .chain_update(include_bytes!("../../../../../../world/src/mordane.rs"))
             .chain_update(include_bytes!("furnace.rs"))
             .chain_update(include_bytes!("../voyage.rs"))
+            .chain_update(include_bytes!("refuge.rs"))
             .finalize()
             .into()
     })

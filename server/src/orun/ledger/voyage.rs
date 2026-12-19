@@ -569,6 +569,12 @@ fn log_leg(
 }
 
 impl Ledger {
+    pub(in crate::orun) fn loft_open(&self, sent: Instant) -> bool {
+        let mut pulse = self.pump;
+        pulse.joint = super::wash::view(self.sill_at(self.pump_time(sent)));
+        pulse.refuge() == Some(voyage::refuge::Signal::High)
+    }
+
     pub(in crate::orun) fn reconcile_crew(
         &mut self,
         host: Uuid,

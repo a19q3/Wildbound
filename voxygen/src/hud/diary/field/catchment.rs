@@ -129,7 +129,22 @@ impl Reading {
             JADE,
             &format!("{}     {found} / 12", lang.get_msg("orun-field")),
         );
-        line(510., 55., 279., 21, JADE, &msg("heading"));
+        if let Some(signal) = live.and_then(|p| p.refuge()) {
+            use common_net::msg::orun::voyage::refuge::{self, Signal};
+            let (key, ink) = match signal {
+                Signal::High => ("orun-refuge-high", JADE),
+                Signal::Low => ("orun-refuge-low", RUST),
+            };
+            let mut label = lang.get_msg(key).into_owned();
+            if let Some(p) = self.position {
+                label.push_str("  /  ");
+                label.push_str(&bearing(lang, refuge::landing() - p));
+            }
+            line(510., 41., 279., 20, JADE, &msg("heading"));
+            line(510., 71., 274., 14, ink, &label);
+        } else {
+            line(510., 55., 279., 21, JADE, &msg("heading"));
+        }
         if let Some(plan) = self.forecast.filter(|_| live.is_some()) {
             line(
                 800.,

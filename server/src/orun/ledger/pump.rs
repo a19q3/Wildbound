@@ -108,11 +108,13 @@ impl Ledger {
 
     pub(in crate::orun) fn operate(
         &mut self,
-        host: Uuid,
+        operator: Uuid,
         request: Operate,
         sent: Instant,
     ) -> Result<Option<(Snapshot, Pulse)>> {
-        if self.active_at.is_none() || self.chart.port != common_net::msg::orun::voyage::Port::Orun {
+        if self.active_at.is_none()
+            || self.fleet.position(&self.chart, operator).0 != common_net::msg::orun::voyage::Port::Orun
+        {
             return Ok(None);
         }
         let mut next = Pulse { ms: self.pump_time(sent), ..self.pump };
@@ -132,12 +134,17 @@ impl Ledger {
         super::ecology::supply(next.plate)?;
         next.colony = super::ecology::view(colony);
         let mut tx = crate::orun::home::write(&mut self.db, &self.id, self.home.as_ref())?;
-        let actor = host.to_string();
+        let actor = operator.to_string();
         let id = &self.id;
+        // The branch can spend shared soil. The public plate, bowl and
+        // sighting controls have no claim on that stock.
+        let shared = !request.control.branch() && self.fleet.listed
+            && self.home.as_ref().is_some_and(|h| h.residents.contains(&operator))
+            && super::home::public_resident(&mut tx, id, &actor)?;
         if tx
             .query_opt(
                 "SELECT 1 FROM orun_rooms WHERE campaign=$1 AND epoch=$2 AND publisher=$3
-             AND host=$4 AND revision=$5 AND state='active'
+             AND (host=$4 OR $6) AND revision=$5 AND state='active'
              AND heartbeat>now()-interval '8 s' FOR UPDATE",
                 &[
                     id,
@@ -145,6 +152,7 @@ impl Ledger {
                     &self.publisher.to_string(),
                     &actor,
                     &request.expected,
+                    &shared,
                 ],
             )?
             .is_none()
@@ -198,7 +206,7 @@ impl Ledger {
         )?;
         if request.control == Control::Sight {
             next.sight = Some(revision);
-            next.survey.observer = Some(host);
+            next.survey.observer = Some(operator);
             next.survey.sight_ms = Some(next.ms);
         }
         if next.answered() && !self.pump.answered() {

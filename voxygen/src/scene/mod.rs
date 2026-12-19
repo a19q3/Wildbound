@@ -339,6 +339,18 @@ fn compute_warping_parameter_perspective<F: Float + FloatConst>(
     )
 }
 
+fn refuge_lights(signal: common_net::msg::orun::voyage::refuge::Signal) -> [Light; 2] {
+    use common_net::msg::orun::voyage::refuge::{self, Signal};
+    let colour = match signal {
+        Signal::High => Rgb::new(0.18, 0.97, 0.78),
+        Signal::Low => Rgb::new(1., 0.5, 0.13),
+    };
+    // Throw steady light from the outer face, clear of the post.
+    refuge::lamps().map(|lamp| {
+        Light::new(lamp.as_::<f32>() + Vec3::new(1.18, 0.5, 0.5), colour, 3.4)
+    })
+}
+
 impl Scene {
     /// Create a new `Scene` with default parameters.
     pub fn new(
@@ -1012,6 +1024,12 @@ impl Scene {
             && dewgullet::Drummer::feet(p).distance_squared(viewpoint_pos) < max_light_dist
         {
             lights.extend(dewgullet::Drummer::lights(p));
+        }
+        if client.expedition_chart().port == common_net::msg::orun::voyage::Port::Orun
+            && let Some(signal) = client.orun_pulse().and_then(|pulse| pulse.refuge())
+        {
+            lights.extend(refuge_lights(signal).into_iter()
+                .filter(|l| l.get_pos().distance_squared(viewpoint_pos) < max_light_dist));
         }
         let tapping = scene_data.client.orun_pulse().and_then(|pulse|
             dewgullet::Tapping::resident(scene_data.client.expedition_chart(), pulse.ms,

@@ -89,7 +89,7 @@ impl VoyageCard {
     ) -> Option<Self> {
         let soil = dock.stock.fill;
         let logs = dock.stock.logs;
-        let station = chart.at(pos);
+        let station = chart.rail(pos, dock.signal).map(|(s, _)| s);
         let delta = chart.port == Port::Pelagos;
         let away = chart.port != Port::Orun;
         if !away && station.is_none() {
@@ -526,7 +526,8 @@ impl Client {
                     .values()
                     .any(|p| p.uuid == c.keeper && p.is_online && p.character.is_some())
             });
-        let now = self.orun_pulse()?.ms;
+        let pulse = self.orun_pulse()?;
+        let now = pulse.ms;
         let stock = self.orun?;
         let current = stock.joinery.drawing.and_then(Crossing::from_sheet);
         let cuts = current.zip(self.orun_chart.passage.as_ref()).map(|(c,t)| CutList::new(t.id,c,self.orun_span));
@@ -537,7 +538,10 @@ impl Client {
             self.commands_boat(actor),
             captain_away,
             self.position()?,
-            Dock {stock:common::orun::work::Bill::available(stock,self.orun_builder.is_some()),current,cuts},
+            Dock {
+                stock: common::orun::work::Bill::available(stock, self.orun_builder.is_some()),
+                current, cuts, signal: pulse.refuge(),
+            },
             chalk,
             pet,
             sneak,
@@ -640,6 +644,29 @@ mod tests {
         assert_eq!(preview(false).action, Some(Action::Open));
         assert_eq!(preview(true).hint, "orun-fleet-away");
         assert_eq!(preview(true).action, None);
+    }
+
+    #[test]
+    fn loft_boarding_follows_the_pressure_and_the_same_public_seat_limit() {
+        use common_net::msg::orun::{Berth, SailingBoard, voyage::refuge::{self, Signal}};
+        let who = Uuid::new_v4();
+        let preview = |signal, pos, sneak| {
+            VoyageCard::preview(&Chart::default(), 0, who, true, false, pos,
+                Dock { signal, ..stores(1, 0) }, false, None, sneak, None)
+        };
+        for signal in [None, Some(Signal::Low)] {
+            assert!(preview(signal, refuge::landing(), false).is_none());
+            assert_eq!(preview(signal, Station::Board.pos(), false).unwrap().action, Some(Action::Open));
+        }
+        let high = Some(Signal::High);
+        let mut card = preview(high, refuge::landing(), false).unwrap();
+        assert_eq!(card.action, Some(Action::Open));
+        let board = SailingBoard {
+            pelagos: Berth::Full, mordane: Berth::Open, carrier_away: false,
+        };
+        card.public_rail(board, true, false, false);
+        assert_eq!(card.action, None);
+        assert_eq!(preview(high, refuge::landing(), true).unwrap().action, Some(Action::OpenMordane));
     }
 
     #[test]

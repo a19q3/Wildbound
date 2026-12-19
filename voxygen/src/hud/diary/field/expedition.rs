@@ -1,9 +1,11 @@
 //! The brass rail, inlet and diary all read the same campaign chart.
 use super::*;
+use common_net::msg::orun::voyage::refuge::{self, Signal};
 use common_net::msg::orun::voyage::{Branch, Chart, Intake, Port, SaltUse, Shore, Station, TRAIL_MS, Walk, Yield};
 
 pub(super) struct Log<'a> {
     pub chart: &'a Chart,
+    pub signal: Option<Signal>,
     pub now: i64,
     pub location: Option<Vec3<f32>>,
     pub source: Option<String>,
@@ -58,7 +60,11 @@ impl Log<'_> {
         let shore = chart.shore(self.now);
         let jaw = chart.jaw(self.now);
         let next = if !away {
-            "orun-log-home"
+            match self.signal {
+                Some(Signal::High) => "orun-log-loft",
+                Some(Signal::Low) => "orun-log-low",
+                None => "orun-log-home",
+            }
         } else if chart.sample.is_some() || !open {
             "orun-log-return"
         } else if matches!(shore, Some(Shore::Crossing(_) | Shore::East)) {
@@ -207,11 +213,20 @@ impl Log<'_> {
             606.,
             18,
             RUST,
-            &format!(
-                "PELAGOS    /    P{contact}     ·     {}",
-                lang.get_msg("orun-log-room")
-            ),
+            &if !away && self.signal.is_some() {
+                format!("PELAGOS    /    P{contact}")
+            } else {
+                format!("PELAGOS    /    P{contact}     ·     {}", lang.get_msg("orun-log-room"))
+            },
         );
+        if !away && let Some(signal) = self.signal && let Some(p) = self.location {
+            let (key, colour, destination) = match signal {
+                Signal::High => ("orun-refuge-high", JADE, refuge::landing()),
+                Signal::Low => ("orun-refuge-rail", RUST, Port::Orun.berth()),
+            };
+            let label = format!("{}    /    {}", lang.get_msg(key), bearing(lang, destination - p));
+            line(774., 47., 354., 16, colour, &label);
+        }
         line(510., 78., 622., 28, INK, &lang.get_msg(route));
         line(555., 144., 190., 17, INK, &lang.get_msg("orun-log-orange"));
         line(935., 144., 178., 17, INK, &lang.get_msg("orun-log-yellow"));

@@ -77,6 +77,49 @@ fn photograph_plate() {
     ]);
 }
 
+type RefugeReading = (Pulse, Vec<(Vec3<i32>, common::terrain::Block)>);
+
+#[test]
+#[ignore = "requires Vulkan and ORUN_REFUGE_DIR from the two-resident crossing"]
+fn photograph_refuge() {
+    use common_net::msg::orun::voyage::refuge::{Signal, landing};
+    let dir = std::path::PathBuf::from(std::env::var_os("ORUN_REFUGE_DIR").unwrap());
+    let names = ["01-return", "02-lower", "03-braced"];
+    let refuge = names.map(|name| {
+        ron::from_str::<RefugeReading>(&fs::read_to_string(dir.join(format!("{name}.ron"))).unwrap()).unwrap()
+    });
+    assert_eq!(refuge.each_ref().map(|(p, _)| p.refuge().unwrap()),
+        [Signal::High, Signal::Low, Signal::High]);
+    assert_eq!(refuge[0].1, refuge[2].1);
+    let eye = Vec3::new(10.4, -2.7, -1.3);
+    let look = Vec3::new(0.4, 0., 0.9);
+    let views = names.map(|name| (name, 0, false, eye, look, None));
+    study(&dir, landing().xy().as_::<i32>().wpos_to_cpos(), landing(), &views,
+        Subjects { refuge: &refuge, ..Default::default() });
+    let [first, low, restored] = names.map(|name| {
+        image::open(dir.join(format!("{name}.png"))).unwrap().into_rgb8()
+    });
+    let changed = |frame: &image::RgbImage| {
+        assert_eq!(first.dimensions(), frame.dimensions());
+        first.pixels().zip(frame.pixels()).filter(|(a,b)| a != b).count()
+    };
+    let change = changed(&low);
+    let drift = changed(&restored);
+    println!("Lower rail changed {change} pixels, return to upper rail changed {drift}");
+    assert!(change > 200 && drift < change / 10);
+    // Sample the two lantern faces in this fixed 4:3 view. Spill on the
+    // nearby roof alone must not pass when a post is hidden.
+    for (x, y) in [(51, 31), (69, 34)] {
+        let contrast = |frame: &image::RgbImage| {
+            let x = frame.width() * x / 100;
+            let y = frame.height() * y / 100;
+            let [red, _, blue] = frame.get_pixel(x, y).0;
+            i32::from(blue) - i32::from(red)
+        };
+        assert!(contrast(&first) > 15 && contrast(&low) < -15 && contrast(&restored) > 15);
+    }
+}
+
 #[test]
 #[ignore = "requires Vulkan and ORUN_BANK_DIR"]
 fn photograph_farm_bank() {
@@ -1435,6 +1478,7 @@ fn photograph_tide_span() {
 
 #[derive(Default)]
 struct Subjects<'a> {
+    refuge: &'a [RefugeReading],
     crossings: &'a [common_net::msg::orun::voyage::Chart],
     distant: &'a [Pulse],
     animals: &'a [StudyFrame],
@@ -1458,7 +1502,7 @@ fn study(
     key: Vec2<i32>,
     focus: Vec3<f32>,
     views: &[View],
-    Subjects { animals, colonies, work, crew, freight, drawing, refits, tanks, service, lofts, mills, plots, groves, surveys, distant, crossings }: Subjects<'_>,
+    Subjects { refuge, animals, colonies, work, crew, freight, drawing, refits, tanks, service, lofts, mills, plots, groves, surveys, distant, crossings }: Subjects<'_>,
 ) {
     fs::create_dir_all(dir).unwrap();
     let fixed_hour = std::env::var("ORUN_SURVEY_HOUR").ok().map(|s| {
@@ -1562,6 +1606,11 @@ fn study(
             shadows = 1;
         }
         let mut lights = 0;
+        if let Some((p, _)) = refuge.get(i) {
+            let glow = crate::scene::refuge_lights(p.refuge().unwrap());
+            lights = glow.len();
+            r.update_consts(&mut data.lights, &glow);
+        }
         let relatives = frame.and_then(|f| f.animal.family);
         // A contact sheet reuses the same timestamp for unrelated poses.
         // Start each still at its recorded yaw and keep motion across film frames.
@@ -1767,6 +1816,11 @@ fn study(
         // Replay only confirmed work from the two-peer test. The failed
         // attempt to dislodge a bearing must leave both blocks in place.
         use common::{orun::{Outcome, work::Tile}, vol::WriteVol};
+        if let Some((_, cells)) = refuge.get(i) {
+            for &(pos, block) in cells {
+                grid.set(pos, block).unwrap();
+            }
+        }
         if i > 0 && let Some(&(edit, result)) = work.get(i - 1)
             && result != Outcome::Bearing
         {

@@ -36,7 +36,7 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
         use common_net::msg::orun::voyage::{
             self, Branch, Chart, Passage, Port, Site, Sounding, Walk, Yield,
         };
-        for (i, current) in PAGES.into_iter().chain([Page::Pleatwing; 41]).enumerate() {
+        for (i, current) in PAGES.into_iter().chain([Page::Pleatwing; 43]).enumerate() {
             let mode = i.saturating_sub(PAGES.len() - 1);
             let encounter = [1, 1, 3, 4, 4, 5][mode.min(5)];
             let mut chart = Chart::default();
@@ -251,7 +251,7 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
                         draft: None,
                     }
                 }),
-                catchment: ((6..=14).contains(&mode) || mode >= 35).then(|| {
+                catchment: ((6..=14).contains(&mode) || (35..=41).contains(&mode)).then(|| {
                     use common::orun::watch::{Cause::*, Notice, Recovery, Watch};
                     let (cause, initial, remaining) = match mode {
                         7 => (Ridge, 1, 1),
@@ -353,7 +353,12 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
                         position: Some(common::orun::feet(common::orun::SITES[0].1)),
                     }
                 }),
-                expedition: ((1..=5).contains(&mode) || (15..=16).contains(&mode)).then(|| expedition::Log {
+                expedition: ((1..=5).contains(&mode) || (15..=16).contains(&mode) || mode >= 42).then(|| expedition::Log {
+                    signal: match mode {
+                        42 => Some(voyage::refuge::Signal::High),
+                        43 => Some(voyage::refuge::Signal::Low),
+                        _ => None,
+                    },
                     chart: &chart,
                     kiln: {
                         use common_net::msg::orun::temper::{Kiln, Smith};
@@ -370,7 +375,7 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
                         kiln
                     },
                     now: match mode { 3 => 8000, 4 => 13000, 15 | 16 => 2310, _ => 123 },
-                    location: Some(if mode >= 15 { voyage::furnace::furnace(-9, 16) } else { voyage::delta(9, 8) }),
+                    location: Some(if mode >= 42 { voyage::refuge::landing() + Vec3::new(5820., -4960., 0.) } else if mode >= 15 { voyage::furnace::furnace(-9, 16) } else { voyage::delta(9, 8) }),
                     source: (mode >= 2).then(|| "P1 · 102s · #9acc08a2".to_owned()),
                 }),
                 delta: Some(Vec3::new(15., -14., 0.)),
@@ -445,7 +450,14 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
                                         && bb.max.x <= 1198
                                         && bb.max.y <= 838
                                 );
-                                if mode >= 35 && p.rect.left() > -100. && p.rect.top() < -210. {
+                                if (35..=41).contains(&mode) && p.rect.left() > -95. && p.rect.left() < 0.
+                                    && (p.rect.top() - 348.).abs() < 1. {
+                                    assert!(bb.max.x < 791 && bb.max.y < 104, "{locale} refuge bearing {mode}");
+                                }
+                                if mode >= 42 && p.rect.left() > 162. && p.rect.top() > 342. {
+                                    assert!(bb.max.x < 1135 && bb.max.y < 78, "{locale} refuge label {mode}");
+                                }
+                                if (35..=41).contains(&mode) && p.rect.left() > -100. && p.rect.top() < -210. {
                                     assert!(bb.max.x < 1140 && bb.max.y < 775, "{locale} Spring Cut footer {mode}");
                                 }
                                 if (6..=16).contains(&mode) && p.rect.left() > 180. && p.rect.top() > 328. {
@@ -484,7 +496,7 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
             if mode > 0 {
                 if let Some(dir) = std::env::var_os("ORUN_FIELD_DIR") {
                     image
-                        .save(std::path::Path::new(&dir).join(format!("{}-{mode}-{locale}.png", if mode>=35 {"watch"} else if mode>=25 {"vane"} else if mode>=17 {"nell"} else if (6..=14).contains(&mode) { "watch" } else { "log" })))
+                        .save(std::path::Path::new(&dir).join(format!("{}-{mode}-{locale}.png", if mode>=42 {"log"} else if mode>=35 {"watch"} else if mode>=25 {"vane"} else if mode>=17 {"nell"} else if (6..=14).contains(&mode) { "watch" } else { "log" })))
                         .unwrap();
                 }
             }

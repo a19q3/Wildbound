@@ -19,6 +19,7 @@ pub const PACKET: i64 = 30_000;
 pub const CENTRE: Vec2<i32> = Vec2::new(496, 496);
 pub const RADIUS: i32 = 64;
 
+pub mod refuge;
 pub mod span;
 pub use span::Crossing;
 pub mod furnace;
@@ -176,6 +177,7 @@ pub fn package() -> [u8; 32] {
             .chain_update(include_bytes!("../../../../../world/src/pelagos.rs"))
             .chain_update(include_bytes!("voyage.rs"))
             .chain_update(include_bytes!("voyage/span.rs"))
+            .chain_update(include_bytes!("voyage/refuge.rs"))
             .chain_update(include_bytes!("../../../../src/orun/work/plan/span.rs"))
             .finalize()
             .into()

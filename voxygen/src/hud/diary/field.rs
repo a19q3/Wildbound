@@ -107,6 +107,7 @@ pub(super) fn draw(ui: &mut UiCell<'_>, root: Id, ids: &[Id], diary: Diary<'_>) 
         }),
         expedition: (diary.show.diary_fields.view == FieldView::Expedition).then(|| expedition::Log {
             chart: diary.client.expedition_chart(),
+            signal: diary.client.orun_pulse().and_then(|p| p.refuge()),
             now: diary.client.orun_pulse().map_or(0, |p| p.ms),
             location: diary.client.position(),
             source: diary.client.reed_stamp(),

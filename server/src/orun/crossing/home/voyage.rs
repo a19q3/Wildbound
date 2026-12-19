@@ -443,6 +443,7 @@ fn three_sockets_share_a_fish_run_across_the_chunk_seam() -> Result<()> { socket
 
 mod span;
 mod fleet;
+pub(super) use fleet::shared_board;
 
 fn sockets(count: usize, choice: Option<voyage::furnace::Choice>) -> Result<()> {
     socket_trial(count, choice, false)

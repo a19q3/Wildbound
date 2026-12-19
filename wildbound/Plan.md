@@ -2,7 +2,9 @@
 
 Develop and push on `main`. Use only the current protocol and storage format during pre-release development. Never import old saves or add compatibility readers. Spend at least 60% of development effort on gameplay, content and art. Keep the world playable as the district grows. Use focused tests and captures when useful. Further work can proceed independently of reviews, recordings, live sessions and full regression runs. The [Orun guide](Orun.md) describes what is playable today and how to repeat a run.
 
-## v0.41 delivery plan
+## v0.42 delivery plan
+
+Crossing Song is on hold. Continue the river, public works and live rendering tracks independently.
 
 The [architecture](https://app.notion.com/4392a9ae85ee81c39e5ac51abe3c6e1a) uses Broken Arch as its shared example in §8. Follow one paid repair from a carpenter's bench to a crossing seen from the other bank. Work on each row can ship independently. A fixture, an offline study and a live server feature are different kinds of evidence.
 
@@ -54,7 +56,9 @@ The first successful intervention unlocks the next public pressure warning. The 
 
 The world transaction records the public outcome, personal grants and the start of any new week together. The [character writer](../server/src/persistence/character/official/recognition.rs) imports XP in batches of 32 on restore or during play. A server-only receipt cursor protects older character snapshots. The [private delivery](../server/src/persistence/character_updater/reeds.rs) checks the current keeper again before touching the live skill set. Water watch shows the latest personal stamp. The ledger retains earlier grants. Expired responses are ignored immediately and collected in bounded batches on later settlements. Time away consumes the same week. Only a new rescue after expiry starts another. No grant changes mining shock, movement, trading or ownership.
 
-**Next river work.** Use the three public methods to open the refuge survey and harbour call. Test the approach from both banks with a carrier still on the trail. Compare the side vent, wheel and downstream ground under rain, cloud and moving shadow at dawn and dusk. Extend incident credit to commissioned helpers once the assigned keeper and their portion of the deficit are present in the work record.
+**Harbour access.** Three distinct effective methods reveal the [loft refuge](Orun.md#board-from-the-loft-refuge). The same joint and tank reading sets the map label, lamp blocks, Voxygen light and permission to use the upper rail. The deck stays in place. Both rails use one crew manifest. The server checks the local approach and the writer checks the water again when a request leaves the queue. Listed residents can use the plate, bowl and ring under their own identities. The soil-consuming branch retains its separate restriction.
+
+**Next river work.** Test the approach from both banks with a carrier still on the trail. Bind the moving ramp and swell to the passage clock while keeping both escape routes clear. Compare the side vent, wheel and downstream ground under rain, cloud and moving shadow at dawn and dusk. Extend incident credit to commissioned helpers once the assigned keeper and their portion of the deficit are present in the work record.
 
 ### Three settlement prices
 
@@ -72,7 +76,7 @@ Run `./wildbound/play bank` with X11 and Vulkan to compare the same terrain and 
 
 ### Visual baseline for the crossing
 
-Both water paths trace the Spring Cut pocket from joint flow, spill and scale. The exposed bank responds to rain and incident daylight. The offshore shelf, crown and jaw cast a soft, approximate shadow from the current course and head lift. Local journal replays leave the shared shadow alone. The far sea keeps its own colour under grazing reflections. The harbour ramp and lights still need a passage connection.
+Both water paths trace the Spring Cut pocket from joint flow, spill and scale. The exposed bank responds to rain and incident daylight. The offshore shelf, crown and jaw cast a soft, approximate shadow from the current course and head lift. Local journal replays leave the shared shadow alone. The far sea keeps its own colour under grazing reflections. The two refuge lights report local pressure. The offshore course and the tidal ramp still need a shared contact clock.
 
 Use `ORUN_SURVEY_HOUR=8` or `21` on the same offline study to compare lighting. `ORUN_SURVEY_FLUID=low`, `medium` and `high` select the water path. Run each Vulkan study in its own process.
 

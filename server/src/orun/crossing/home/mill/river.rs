@@ -572,7 +572,7 @@ fn self_repair_never_pays_and_a_second_rescue_does_not_renew_the_week() -> Resul
 fn an_earlier_prop_beats_a_later_siphon_but_both_survive_in_the_public_report() -> Result<()> {
     use common_net::msg::orun::pump::Service;
     for brace in [false, true] {
-        let (f, _wire, mut t) = setup_towns(3)?;
+        let (mut f, mut wire, mut t) = setup_towns(3)?;
         let crew = [f.resident, f.guest];
         let (_store, _d, [alice, _]) = super::super::barter::provision(&mut t)?;
         let (_, mut reader) = t.room.keeper_scope().unwrap().open()?;
@@ -636,6 +636,25 @@ fn an_earlier_prop_beats_a_later_siphon_but_both_survive_in_the_public_report() 
                 Service::Siphon
             }
         );
+        assert_eq!(t.room.0.as_ref().unwrap().pump.refuge(), None);
+        if brace {
+            use common_net::msg::orun::voyage::refuge::Signal;
+            clean_again(&mut t, crew, true)?;
+            assert_eq!(t.room.0.as_ref().unwrap().pump.refuge(), Some(Signal::High));
+            drop(_d);
+            t.stop();
+            t = open_workshop(&mut f, &mut wire)?;
+            advance(&mut t, crew, 6)?;
+            assert_eq!(t.room.0.as_ref().unwrap().pump.refuge(), Some(Signal::High));
+            super::super::voyage::shared_board(&mut t, &crew)?;
+            for (action, keeper) in [("fill", f.guest), ("brace", f.resident)] {
+                let row = f.db.query_one(
+                    "SELECT actor FROM orun_edits WHERE campaign=$1 AND resource=$2",
+                    &[&f.profile.campaign, &format!("orun.a.pump.{action}")],
+                )?;
+                assert_eq!(row.get::<_, &str>(0), keeper.to_string());
+            }
+        }
         t.stop();
     }
     Ok(())

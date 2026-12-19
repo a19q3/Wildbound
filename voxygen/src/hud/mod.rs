@@ -1796,7 +1796,7 @@ impl Hud {
                         .map(|key| key.display_string()).unwrap_or_default();
                     orun::sight::draw(ui_widgets, &self.ids, &self.fonts, i18n, pulse,
                         global_state.settings.graphics.render_mode.flashing_lights_enabled,
-                        client.orun_is_host, Some(offset), &key);
+                        client.can_tend_pump(), Some(offset), &key);
                 } else if !self.show.map && !self.show.bag
                     && let Some(card) = client.voyage_card()
                 {
@@ -1875,11 +1875,11 @@ impl Hud {
                         .map(|key| key.display_string()).unwrap_or_default();
                     orun::instrument(ui_widgets, &self.ids, &self.fonts, i18n, pulse,
                         global_state.settings.graphics.render_mode.flashing_lights_enabled,
-                        client.orun_is_host, client.at_plate(), &binding);
+                        client.can_tend_pump(), client.at_plate(), &binding);
                     if !client.at_plate() && !self.show.diary {
                         orun::sight::draw(ui_widgets, &self.ids, &self.fonts, i18n, pulse,
                             global_state.settings.graphics.render_mode.flashing_lights_enabled,
-                            client.orun_is_host, None, &binding);
+                            client.can_tend_pump(), None, &binding);
                     }
                 } else if let Some(stock) = client.orun
                     && !self.show.map

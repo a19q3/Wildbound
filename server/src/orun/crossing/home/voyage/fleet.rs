@@ -2,7 +2,7 @@
 use super::*;
 use crate::orun::worker::Job;
 use common::comp::{ForceUpdate, Vel};
-use common_net::msg::orun::Berth;
+use common_net::msg::orun::{Berth, pump};
 
 fn load_ports(t: &mut Trial) {
     let rail = crate::orun::voyage::key();
@@ -30,7 +30,10 @@ fn load_ports(t: &mut Trial) {
 }
 
 fn input(t: &Trial, p: &Peer, crew: &[Uuid], action: Action) -> Result<Request> {
-    let pos = action.station(p.chart.port).pos();
+    input_at(t, p, crew, action, action.station(p.chart.port).pos())
+}
+
+fn input_at(t: &Trial, p: &Peer, crew: &[Uuid], action: Action, pos: Vec3<f32>) -> Result<Request> {
     let ecs = t.state.ecs();
     ecs.write_storage::<Pos>().get_mut(p.entity).unwrap().0 = pos;
     let actor = ecs.read_storage::<Player>().get(p.entity).unwrap().uuid();
@@ -53,6 +56,105 @@ fn input(t: &Trial, p: &Peer, crew: &[Uuid], action: Action) -> Result<Request> 
         "{action:?}"
     );
     Ok(req)
+}
+
+fn public_plate(t: &mut Trial, who: Uuid, first: bool, control: pump::Control) -> Result<()> {
+    let peer = if first { &t.a } else { &t.b };
+    let op = pump::Operate {
+        epoch: t.snapshot().epoch,
+        expected: t.snapshot().revision,
+        control,
+    };
+    let pos = orun::feet(Vec3::new(105, 395, 24));
+    t.state.ecs().write_storage::<Pos>().get_mut(peer.entity).unwrap().0 = pos;
+    peer.game.send(ClientGeneral::OrunPump(op))?;
+    let mut clients = t.state.ecs().write_storage::<Client>();
+    let client = clients.get_mut(peer.entity).unwrap();
+    let ClientGeneral::OrunPump(request) = wait_for("plate", || client.recv(2).unwrap()) else {
+        panic!("unexpected plate request");
+    };
+    drop(clients);
+    for _ in 0..2 {
+        t.room.operate_pump(who, pos, &t.state.terrain(), request);
+    }
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    t.room.0.as_ref().unwrap().jobs.send(Job::Flush(tx))?;
+    rx.recv_timeout(Duration::from_secs(5))?;
+    t.room.drain(&t.state, 10);
+    t.sync();
+    assert_eq!(t.snapshot().revision, op.expected + 1);
+    assert_eq!(t.a.pump.unwrap().plate, t.b.pump.unwrap().plate);
+    Ok(())
+}
+
+pub(in crate::orun::crossing::home) fn shared_board(t: &mut Trial, crew: &[Uuid]) -> Result<()> {
+    use crate::orun::voyage::lanterns;
+    use voyage::refuge::{Signal, landing};
+    let lamps = |t: &Trial, signal, name: &str| -> Result<()> {
+        let pulse = t.room.0.as_ref().unwrap().pump;
+        assert_eq!(pulse.refuge(), Some(signal));
+        for (p, expected) in lanterns(pulse) {
+            assert_eq!(t.state.terrain().get(p).copied().ok(), Some(expected));
+        }
+        if let Some(dir) = std::env::var_os("ORUN_REFUGE_DIR") {
+            let dir = std::path::PathBuf::from(dir);
+            std::fs::create_dir_all(&dir)?;
+            let mut cells = Vec::new();
+            let grid = t.state.terrain();
+            // Include the actual lower rail and locker as well as the loft.
+            for x in 98..=111 {
+                for y in 402..=409 {
+                    for z in 24..=32 {
+                        let p = orun::world(Vec2::new(x, y)).with_z(orun::SEA + z);
+                        let block = *grid.get(p).unwrap();
+                        if !block.kind().is_air() { cells.push((p, block)); }
+                    }
+                }
+            }
+            std::fs::write(dir.join(format!("{name}.ron")), ron::to_string(&(pulse, cells))?)?;
+        }
+        Ok(())
+    };
+    load_ports(t);
+    lamps(t, Signal::High, "01-return")?;
+    let req = Request {
+        epoch: t.snapshot().epoch,
+        sequence: t.a.chart.sequence,
+        action: Open,
+        package: voyage::package(),
+    };
+    public_plate(t, crew[1], false, pump::Control::Transfer)?;
+    lamps(t, Signal::Low, "02-lower")?;
+    let before = t.snapshot().revision;
+    assert!(!t.room.voyage(crew[0], landing(), &t.state.terrain(), crew, &[], req));
+    // A request already admitted by the scene may still be in the queue.
+    let jobs = &t.room.0.as_ref().unwrap().jobs;
+    jobs.send(Job::Voyage {
+        actor: crew[0], crew: crew.to_vec(), req, sent: Instant::now(), loft: true,
+    })?;
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    jobs.send(Job::Flush(tx))?;
+    rx.recv_timeout(Duration::from_secs(5))?;
+    t.room.drain(&t.state, 10);
+    t.sync();
+    assert_eq!(t.snapshot().revision, before);
+    assert!(t.a.chart.passage.is_none());
+    public_plate(t, crew[0], true, pump::Control::Brace)?;
+    assert!(t.room.0.as_ref().unwrap().pump.plate.full);
+    lamps(t, Signal::High, "03-braced")?;
+    for p in [&mut t.a, &mut t.b] {
+        p.synced(&t.room);
+        t.state.ecs().write_storage::<Vel>().insert(p.entity, Vel::zero()).unwrap();
+        t.state.ecs().write_storage::<ForceUpdate>().insert(p.entity, ForceUpdate::default()).unwrap();
+    }
+    input_at(t, &t.a, crew, Open, voyage::refuge::landing())?;
+    publish(t, &mut [], 1);
+    input(t, &t.b, crew, Open)?;
+    publish(t, &mut [], 1);
+    let trip = t.a.chart.passage.as_ref().unwrap();
+    assert_eq!(t.b.chart.passage.as_ref(), Some(trip));
+    assert_eq!(trip.crew.len(), 2);
+    Ok(())
 }
 
 fn publish(t: &mut Trial, others: &mut [&mut Peer], edits: i64) {
@@ -264,6 +366,38 @@ fn list_home(h: &mut Home) -> Result<()> {
             &[id, &p.to_string()],
         )?;
     }
+    Ok(())
+}
+
+#[test]
+#[ignore = "needs disposable ORUN_TEST_DATABASE"]
+fn the_survey_credits_the_operator_and_pump_rights_end_with_residency() -> Result<()> {
+    use pump::Control::{Bowl, FitBranch, Sight, Transfer};
+    let mut h = Home::new()?;
+    list_home(&mut h)?;
+    let (mut db, s) = resume(&mut h)?;
+    let op = |s: Snapshot, control| pump::Operate {
+        epoch: s.epoch, expected: s.revision, control,
+    };
+    let now = Instant::now();
+    let (s, sight) = db.operate(h.guest, op(s, Sight), now)?.unwrap();
+    assert_eq!(sight.survey.observer, Some(h.guest));
+    assert!(db.operate(h.guest, op(s, FitBranch), now)?.is_none());
+    let (s, bowl) = db.operate(h.resident, op(s, Bowl), now)?.unwrap();
+    assert_eq!(bowl.stage, pump::Stage::Still);
+    h.db.execute(
+        "DELETE FROM wb_world_resident WHERE campaign=$1 AND player=$2::text::uuid",
+        &[&h.profile.campaign, &h.guest.to_string()],
+    )?;
+    let pending = op(s, Transfer);
+    assert!(db.operate(h.guest, pending, now)?.is_none());
+    assert!(db.operate(h.resident, pending, now)?.is_some());
+    db.close(2)?;
+    drop(db);
+    let (mut db, _) = resume(&mut h)?;
+    assert_eq!(db.pump.survey.observer, Some(h.guest));
+    assert!(db.pump.plate.full);
+    db.close(2)?;
     Ok(())
 }
 

@@ -1,6 +1,6 @@
 use super::*;
 use common::vol::WriteVol;
-use common_net::msg::orun::voyage::{Action, Chart, Crossing, Port, Request, TreadPlan};
+use common_net::msg::orun::voyage::{Action, Chart, Crossing, Port, Request, TreadPlan, refuge};
 use vek::{Rgb, Vec2};
 
 pub(super) fn key() -> Vec2<i32> { orun::world(Vec2::new(110, 405)).wpos_to_cpos() }
@@ -15,10 +15,26 @@ pub(super) fn caps(chart: &Chart) -> [(Vec3<i32>, Block); 2] {
     [lamp(109, chart.tools.timing, [61,226,201]), lamp(111, chart.tools.collar, [255,108,21])]
 }
 
+pub(super) fn lanterns(pulse: Pulse) -> [(Vec3<i32>, Block); 2] {
+    use common::terrain::BlockKind::{GlowingRock, Misc};
+    let lamp = match pulse.refuge() {
+        None => Block::new(Misc, Rgb::new(215, 146, 68)),
+        Some(refuge::Signal::High) => Block::new(GlowingRock, Rgb::new(70, 237, 198)),
+        Some(refuge::Signal::Low) => Block::new(GlowingRock, Rgb::new(255, 161, 51)),
+    };
+    refuge::lamps().map(|p| (p, lamp))
+}
+
 // The brass chart rail and blue locker sit in the protected forecourt.
-pub(super) fn mark(k: Vec2<i32>, chunk: &mut TerrainChunk, chart: &Chart) {
+pub(super) fn mark(k: Vec2<i32>, chunk: &mut TerrainChunk, chart: &Chart, pulse: Pulse) {
     if k != key() {
         return;
+    }
+    refuge::build(|p, block| {
+        chunk.set(p - k.cpos_to_wpos().with_z(0), block).expect("refuge deck");
+    });
+    for (p, block) in lanterns(pulse) {
+        chunk.set(p - k.cpos_to_wpos().with_z(0), block).expect("refuge light");
     }
     for (x, ink) in [(110, [225, 154, 69]), (103, [62, 153, 164])] {
         for dx in -1..=1 {
@@ -104,7 +120,20 @@ impl Room {
                 return false;
             }
         }
-        let target = station.pos() + Vec3::unit_z();
+        let Some((here, rail)) = chart.rail(pos, r.pump.refuge()) else { return false };
+        if here != station { return false; }
+        let loft = rail == refuge::landing();
+        if loft {
+            let feet = pos.floor().as_::<i32>();
+            if !grid.contains_key_real(feet.xy().wpos_to_cpos())
+                || !grid.get(feet - Vec3::unit_z()).is_ok_and(|b| b.is_solid())
+                || !grid.get(feet).is_ok_and(|b| b.kind().is_air())
+                || !grid.get(feet + Vec3::unit_z()).is_ok_and(|b| b.kind().is_air())
+            {
+                return false;
+            }
+        }
+        let target = rail + Vec3::unit_z();
         let eye = pos + Vec3::unit_z();
         if matches!(req.action, Action::FollowInk | Action::ReadInk | Action::EastLatch) {
             use common_net::msg::orun::voyage::{CENTRE, SHORE_DROP, SHORE_SPAN};
@@ -156,7 +185,6 @@ impl Room {
             && self.admitted(actor)
             && r.state.epoch == req.epoch
             && chart.sequence == req.sequence
-            && chart.at(pos) == Some(station)
             && grid.contains_key_real(target.xy().map(|a| a.floor() as i32).wpos_to_cpos())
             && grid
                 .get(target.map(|a| a.floor() as i32))
@@ -169,7 +197,7 @@ impl Room {
         {
             let party = r.fleet.present(actor, req.action, crew);
             r.jobs
-                .try_send(Job::Voyage(actor, party, req, Instant::now()))
+                .try_send(Job::Voyage { actor, crew: party, req, sent: Instant::now(), loft })
                 .is_ok()
         } else {
             false

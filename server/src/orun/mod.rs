@@ -256,7 +256,7 @@ impl Session {
         }
         self.restore_work(key, chunk);
         world::orun_sill::restore_ridge(key, chunk, self.pump.joint.bank.ridge);
-        voyage::mark(key, chunk, &self.chart);
+        voyage::mark(key, chunk, &self.chart, self.pump);
         tank::restore(key, chunk, self.state.tank);
         let shaded = self.dew.and_then(|d| d.family).is_some_and(|f| f.shaded);
         world::orun_nursery::restore(key, chunk, shaded);
@@ -336,6 +336,11 @@ impl Session {
 
     fn project_pump(&mut self, pump: Pulse, state: &State) {
         self.project_ridge(pump.joint.bank.ridge, state);
+        if self.pump.refuge() != pump.refuge() && state.terrain().contains_key_real(voyage::key()) {
+            for (pos, lamp) in voyage::lanterns(pump) {
+                state.set_block(pos, lamp);
+            }
+        }
         if self.pump.plate != pump.plate
             || self.pump.colony.moving != pump.colony.moving
             || self.pump.colony.southbound != pump.colony.southbound
@@ -805,14 +810,17 @@ impl Room {
         let eye = pos + Vec3::unit_z();
         let target = request.control.target();
         let range = eye.distance(target);
-        if r.live() && actor == r.host && r.chart.port == common_net::msg::orun::voyage::Port::Orun
+        let shared = !request.control.branch() && r.fleet.listed
+            && r.home.as_ref().is_some_and(|home| home.residents.contains(&actor));
+        if r.live() && (actor == r.host || shared) && self.admitted(actor)
+            && r.fleet.position(&r.chart, actor).0 == Port::Orun
             && request.epoch == r.state.epoch && request.expected == r.state.revision
             && (request.control != pump::Control::Sight || pump::aligned(pos))
             && range.is_finite() && range <= request.control.reach()
             && terrain.contains_key_real(target.xy().map(|v| v.floor() as i32).wpos_to_cpos())
             && matches!(terrain.ray(eye, target).until(Block::is_solid).cast().1, Ok(None))
         {
-            let _ = r.jobs.try_send(Job::Pump(request, Instant::now()));
+            let _ = r.jobs.try_send(Job::Pump(actor, request, Instant::now()));
         }
     }
 

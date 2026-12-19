@@ -358,7 +358,7 @@ impl Client {
             },
             delta: self.field_bearing(Page::Pleatwing)?,
         };
-        let observer = (!self.orun_is_host).then_some(if self.orun_land_registry {
+        let observer = (!self.can_tend_pump()).then_some(if self.orun_land_registry {
             "shared"
         } else {
             "guest"
@@ -400,7 +400,7 @@ impl Client {
                         lines[Wheel as usize] = ink(false, "track", spray::mark());
                         Some(Wheel)
                     },
-                    Some(Keepsake::Compass) if pulse.sight.is_none() && self.orun_is_host => {
+                    Some(Keepsake::Compass) if pulse.sight.is_none() && self.can_tend_pump() => {
                         Some(Ring)
                     },
                     Some(Keepsake::Whistle) if count == 0 => {

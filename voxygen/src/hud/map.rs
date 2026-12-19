@@ -839,9 +839,21 @@ impl Widget for Map<'_> {
             });
         }
 
+        use common_net::msg::orun::voyage::refuge::{self, Signal};
+        let loft = self.client.orun_pulse().and_then(|p| p.refuge()).map(|signal| {
+            let label = match signal {
+                Signal::High => "orun-refuge-high",
+                Signal::Low => "orun-refuge-low",
+            };
+            Marker::at(refuge::landing().xy())
+                .with_id("orun.refuge")
+                .with_kind(MarkerKind::Town)
+                .with_label(common::comp::Content::Plain(i18n.get_msg(label).into_owned()))
+        });
         let markers = self
             .client
             .markers()
+            .chain(loft.iter())
             .chain(self.extra_markers.iter().map(|em| &em.marker))
             .collect::<Vec<_>>();
 

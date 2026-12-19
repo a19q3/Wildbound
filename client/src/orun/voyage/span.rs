@@ -38,6 +38,7 @@ impl CutList {
 
 #[derive(Default)]
 pub(super) struct Dock {
+    pub signal: Option<common_net::msg::orun::voyage::refuge::Signal>,
     pub stock: Bill,
     pub current: Option<Crossing>,
     pub cuts: Option<CutList>,
@@ -171,7 +172,7 @@ impl Client {
         if !self.crew_player().is_some_and(|actor| self.commands_boat(actor))
             || !t.flooded
             || t.packed()
-            || self.position().and_then(|p| self.orun_chart.at(p)) != Some(Station::Board)
+            || self.position().and_then(|p| self.orun_chart.rail(p, self.orun_pulse()?.refuge()).map(|(s, _)| s)) != Some(Station::Board)
         {
             return;
         }
@@ -245,6 +246,7 @@ mod tests {
                 },
                 current,
                 cuts: Some(cuts),
+                signal: None,
             };
             let station = if chart.port == Port::Orun {
                 Station::Board

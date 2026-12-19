@@ -49,8 +49,14 @@ pub(super) enum Job {
     Talk(i64, Entity, Uuid, Talk, bool, vek::Vec3<f32>),
     Assign(OrunTread),
     Step(Snapshot, super::crew::Step, super::works::StationSurvey),
-    Pump(Operate, Instant),
-    Voyage(Uuid, Vec<Uuid>, common_net::msg::orun::voyage::Request, Instant),
+    Pump(Uuid, Operate, Instant),
+    Voyage {
+        actor: Uuid,
+        crew: Vec<Uuid>,
+        req: common_net::msg::orun::voyage::Request,
+        sent: Instant,
+        loft: bool,
+    },
     #[cfg(test)]
     Flush(SyncSender<()>),
     #[cfg(test)]
@@ -144,7 +150,8 @@ impl Worker {
         // A home input may still be queued directly behind a departure.
         // Worker ticks and committed labour keep running, player edits do not.
         let at_home = match &job {
-            Job::Pump(..) | Job::Assign(..) => Some(self.host),
+            Job::Assign(..) => Some(self.host),
+            Job::Pump(actor, ..) => Some(*actor),
             Job::Action(_, actor, ..) => Some(*actor),
             Job::Mill(_, v, _) => Some(v.actor),
             _ => None,
@@ -305,7 +312,7 @@ impl Worker {
                 Ok(store.run_carrier(self.committed, dt, night, nearest)?
                     .map(|(state, dew)| Completion::Dew(state, dew)))
             },
-            Job::Voyage(actor, crew, req, sent) => {
+            Job::Voyage { actor, crew, req, sent, loft } => {
                 if self.active_epoch != Some(req.epoch)
                     || self.last_pulse.is_none_or(|at| at.elapsed() >= LEASE)
                     || sent.elapsed() >= LEASE
@@ -313,10 +320,12 @@ impl Worker {
                     return Ok(None);
                 }
                 let store = self.store.as_mut().unwrap();
+                // A sluice edit can have won the queue without changing the chart.
+                if loft && !store.loft_open(sent) { return Ok(None); }
                 Ok(store.sail(actor, &crew, sent, Some(req))?
                     .map(|(s, chart)| Completion::Voyage(s, (chart, store.fleet.clone()), store.voyage_carrier(s), store.pump)))
             },
-            Job::Pump(request, sent) => {
+            Job::Pump(actor, request, sent) => {
                 if self.active_epoch != Some(request.epoch)
                     || self.last_pulse.is_none_or(|at| at.elapsed() >= LEASE)
                     || sent.elapsed() >= LEASE
@@ -327,7 +336,7 @@ impl Worker {
                     .store
                     .as_mut()
                     .unwrap()
-                    .operate(self.host, request, sent)?
+                    .operate(actor, request, sent)?
                     .map(|(state, pump)| Completion::Pump(state, pump)))
             },
             Job::Assign(request) => {
@@ -674,7 +683,7 @@ mod tests {
                 control: common_net::msg::orun::pump::Control::Bowl,
             };
             let Some(Completion::Pump(state, pump)) =
-                worker.process(Job::Pump(request, start + Duration::from_millis(ms)))
+                worker.process(Job::Pump(host, request, start + Duration::from_millis(ms)))
             else {
                 panic!("missing pump action")
             };
@@ -689,12 +698,12 @@ mod tests {
         ] {
             let action = Operate { epoch, expected: revision, control };
             let Some(Completion::Pump(state, pump)) =
-                worker.process(Job::Pump(action, start + Duration::from_millis(3200)))
+                worker.process(Job::Pump(host, action, start + Duration::from_millis(3200)))
             else { panic!("missing load response") };
             assert_eq!((pump.plate.load(), pump.plate.tilted()), (load, tilted));
             assert_eq!((state.logs, state.jug.watered, state.crop_flow, pump.notes), (0, 2, 2, 1));
             assert_eq!(pump.plate.cells().filter(|(_, wet)| *wet).count(), 7);
-            assert!(worker.process(Job::Pump(action, start + Duration::from_millis(3201))).is_none());
+            assert!(worker.process(Job::Pump(host, action, start + Duration::from_millis(3201))).is_none());
             revision = state.revision;
         }
         assert_eq!(revision, 24);

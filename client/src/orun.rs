@@ -425,6 +425,11 @@ impl Client {
         (delta.magnitude() < 8.).then_some(delta)
     }
 
+    pub fn can_tend_pump(&self) -> bool {
+        (self.orun_is_host || self.orun_land_registry)
+            && self.orun_chart.port == common_net::msg::orun::voyage::Port::Orun
+    }
+
     pub fn at_pump(&self) -> bool {
         self.orun.is_some() && self.position().is_some_and(|p| {
             (p + Vec3::unit_z()).distance(pump::trough()) <= pump::REACH
@@ -880,7 +885,7 @@ impl Client {
             }
             Intent::Gallery(edit)
         } else if self.ring_offset().is_some() && self.position().is_some_and(pump::aligned) {
-            if self.orun_is_host && self.orun_pulse().is_some_and(|p| p.sight.is_none()) {
+            if self.can_tend_pump() && self.orun_pulse().is_some_and(|p| p.sight.is_none()) {
                 let _ = self.send_msg_err(ClientGeneral::OrunPump(pump::Operate {
                     expected: snapshot.revision,
                     epoch: snapshot.epoch,
@@ -890,7 +895,7 @@ impl Client {
             }
             return false;
         } else if self.at_pump() || self.at_plate() {
-            if self.orun_is_host && self.orun_pulse().is_some()
+            if self.can_tend_pump() && self.orun_pulse().is_some()
                 && matches!(self.orun_feedback(), None | Some(Feedback::Result(_)))
             {
                 let sneak = self.current::<CharacterState>().is_some_and(|s| s.is_stealthy());
