@@ -79,7 +79,7 @@ use world::orun as district;
 struct Published {
     bands: HashMap<works::Band, u64>,
     window: Option<(vek::Vec2<i32>, u32)>,
-    workshop: Option<orun::work::Workshop>,
+    workshops: Vec<orun::work::Workshop>,
     state: Option<Snapshot>,
     status: Option<OrunStatus>,
     builder: Option<Option<Uuid>>,
@@ -888,7 +888,7 @@ impl Room {
                 is_host: actor == r.host,
                 land_registry: r.always_on(),
                 coverage: r.coverage,
-                workshop: r.home.as_ref().and_then(|h| h.workshop(actor)),
+                workshops: r.home.as_ref().map_or_else(Vec::new, |h| h.workshops(actor).to_vec()),
                 receipt: Some(Receipt {
                     id: request.id,
                     revision: r.state.revision,
@@ -975,7 +975,7 @@ impl Room {
                 Intent::Reclaim(part) if part.tile == orun::work::Tile::Cut
                     || r.work_tile(part.pos) != Some(part.tile) => Some(Outcome::Stale),
                 Intent::Reclaim(part) if actor != r.host
-                    && !r.home.as_ref().and_then(|h| h.workshop(actor)).is_some_and(|w| w.permits(part)) =>
+                    && !r.home.as_ref().is_some_and(|h| h.permits(actor, |w| w.permits(part))) =>
                     Some(Outcome::HostOnly),
                 Intent::Reclaim(part) => r.work_denial(part.removal(), terrain, position, keepers),
                 Intent::Refit(op) => r.refit_denial(actor, op, terrain, position, keepers),
@@ -985,7 +985,7 @@ impl Room {
                         .and_then(|patch| patch.tile(e.pos)).is_some_and(|t| t != orun::work::Tile::Cut) =>
                     Some(Outcome::Stale),
                 Intent::Work(e) | Intent::FitPart(e) if actor != r.host
-                    && !r.home.as_ref().and_then(|h| h.workshop(actor)).is_some_and(|site| site.permits(e))
+                    && !r.home.as_ref().is_some_and(|h| h.permits(actor, |site| site.permits(e)))
                     && !r.state.yard.is_some_and(|y|y.permits(actor,e)) =>
                     Some(Outcome::HostOnly),
                 Intent::Work(_) | Intent::FitPart(_) if request.expected != r.state.revision => Some(Outcome::Stale),
@@ -1529,7 +1529,7 @@ impl Room {
             {
                 last.pump = Some(r.pump);
             }
-            let workshop = r.home.as_ref().and_then(|h| h.workshop(p.uuid()));
+            let workshops = r.home.as_ref().map_or(&[][..], |h| h.workshops(p.uuid()));
             if status != OrunStatus::Recovering {
                 if last.state.is_none()
                     && c.send(ServerGeneral::OrunChecks(r.checks.clone())).is_err()
@@ -1547,20 +1547,20 @@ impl Room {
                     continue;
                 }
             }
-            if status != OrunStatus::Recovering && (last.state != Some(r.state) || last.workshop != workshop) {
+            if status != OrunStatus::Recovering && (last.state != Some(r.state) || last.workshops != workshops) {
                 let update = Update {
                     state: r.state,
                     is_host: p.uuid() == r.host,
                     land_registry,
                     coverage,
-                    workshop,
+                    workshops: workshops.to_vec(),
                     receipt: None,
                 };
                 if c.send(ServerGeneral::Orun(update)).is_err() {
                     continue;
                 }
                 last.state = Some(r.state);
-                last.workshop = workshop;
+                last.workshops = workshops.to_vec();
             }
             let builder = r.builder.filter(|id| p.uuid() == r.host || p.uuid() == *id);
             if last.builder != Some(builder) && c.send(ServerGeneral::OrunBuilder(builder)).is_ok() {
@@ -1609,7 +1609,7 @@ impl Room {
                         is_host: actor == r.host,
                         land_registry,
                         coverage,
-                        workshop: r.home.as_ref().and_then(|h| h.workshop(actor)),
+                        workshops: r.home.as_ref().map_or_else(Vec::new, |h| h.workshops(actor).to_vec()),
                         receipt: Some(ack),
                     }))
                     .is_ok()

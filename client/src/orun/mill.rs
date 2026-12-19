@@ -358,7 +358,7 @@ mod tests {
     fn selecting_a_bank_skips_taken_roles_and_requires_a_fresh_preview() {
         use common_net::msg::orun::mill::Signature;
         let mut b = RiverBoard::default();
-        b.banks[1] = Some(Signature {town: 2, receipt: Uuid::new_v4()});
+        b.banks[1] = Some(Signature {town: 2, bench: Vec3::zero(), receipt: Uuid::new_v4()});
         let intake = next_bank(b, 1, Action::Stock).unwrap();
         assert_eq!(intake, Action::SignRiver(b.change(1, Some(Bank::Intake)).unwrap()));
         let farm = next_bank(b, 1, intake).unwrap();

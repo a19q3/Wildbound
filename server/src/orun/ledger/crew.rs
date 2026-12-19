@@ -154,8 +154,7 @@ pub(super) fn order(
     let host = actor.to_string() == owner;
     let workshop = match home.filter(|_| !host) {
         Some(h) => h
-            .verified_workshop(tx, id, actor)?
-            .filter(|site| site.permits_crew(&s, actor, order)),
+            .verified_workshop(tx, id, actor, |site| site.permits_crew(&s, actor, order))?,
         None => None,
     };
     let dispatcher = host || workshop.is_some();
@@ -514,7 +513,7 @@ impl Ledger {
         // check and this transaction. Pause in place, retaining paid cargo.
         let step = if j.workshop.is_some() {
             let current = match &self.home {
-                Some(h) => h.verified_workshop(&mut tx, id, j.actor)?,
+                Some(h) => h.verified_workshop(&mut tx, id, j.actor, |w| w.permits_flag(y.source))?,
                 None => None,
             };
             if current.is_some_and(|site| {

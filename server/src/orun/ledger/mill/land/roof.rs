@@ -28,7 +28,7 @@ fn shortage(tx: &mut Transaction<'_>, id: &str, s: Snapshot, now: i64) -> Result
     {
         return Ok(None);
     }
-    let Some((site, _)) = super::super::grove::workshop(tx, id)? else {
+    let Some((site, _)) = super::super::grove::workshop(tx, id, y.source)? else {
         return Ok(None);
     };
     if !site.permits_flag(y.source)

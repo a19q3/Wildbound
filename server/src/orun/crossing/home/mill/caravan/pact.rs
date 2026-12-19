@@ -3,6 +3,8 @@
 use super::*;
 use common_net::msg::orun::mill::{Bank, RiverBoard, RiverChange};
 
+mod district;
+
 const INTAKE: i32 = 384;
 const MILL: i32 = 386;
 const FARM: i32 = 388;

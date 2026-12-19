@@ -363,9 +363,17 @@ impl Workshop {
         self.covers(edit.pos)
     }
 
+    /// Dismantling timber must use the same grant as the cut.
+    pub fn permits_change(self, edit: Edit, installed: Option<Tile>) -> bool {
+        self.permits(edit)
+            && !(edit.tile == Tile::Sleeve && installed == Some(Tile::Kiln))
+            && !(edit.tile == Tile::Cut && !self.timber
+                && matches!(installed, Some(Tile::Deck | Tile::Kiln)))
+    }
+
     /// Survey geometry alone. A protected path can be used for access,
     /// while building on that same path still requires permits().
-    pub(super) fn covers(self, pos: Vec3<i32>) -> bool {
+    pub fn covers(self, pos: Vec3<i32>) -> bool {
         let p = local(pos.xy());
         in_bounds(pos) && p.x.abs_diff(self.east) <= 5
             && p.y.abs_diff(self.south) <= 5

@@ -277,7 +277,7 @@ pub struct Client {
     pub orun_is_host: bool,
     pub orun_land_registry: bool,
     pub orun_coverage: common::terrain::exploration::Coverage,
-    pub orun_workshop: Option<common::orun::work::Workshop>,
+    pub orun_workshops: Vec<common::orun::work::Workshop>,
     pub orun_builder: Option<common::uuid::Uuid>,
     orun_chart: common_net::msg::orun::voyage::Chart,
     orun_sailings: Option<common_net::msg::orun::SailingBoard>,
@@ -934,7 +934,7 @@ impl Client {
             orun_is_host: false,
             orun_land_registry: false,
             orun_coverage: Default::default(),
-            orun_workshop: None,
+            orun_workshops: Vec::new(),
             orun_builder: None,
             orun_pump: None,
             orun_reed: None,
@@ -3303,7 +3303,7 @@ impl Client {
         self.orun_is_host = false;
         self.orun_land_registry = false;
         self.orun_coverage = Default::default();
-        self.orun_workshop = None;
+        self.orun_workshops.clear();
         self.orun_builder = None;
         self.orun_pump = None;
         self.orun_reed = None;

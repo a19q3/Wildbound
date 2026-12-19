@@ -60,8 +60,8 @@ impl Session {
         keepers: &[Vec3<f32>],
     ) -> Option<Outcome> {
         use Outcome::*;
-        let site = self.home.as_ref().and_then(|h| h.workshop(actor));
-        if actor != self.host && site.is_none() {
+        let sites = self.home.as_ref().map_or(&[][..], |h| h.workshops(actor));
+        if actor != self.host && sites.is_empty() {
             return Some(HostOnly);
         }
         if epoch != self.state.epoch {
@@ -86,7 +86,7 @@ impl Session {
                 _ => return Some(Stale),
             },
         };
-        if actor != self.host && !site.is_some_and(|w| plan.permitted(w)) {
+        if actor != self.host && !sites.iter().any(|&w| plan.permitted(w)) {
             return Some(HostOnly);
         }
         let eye = feet + Vec3::unit_z();

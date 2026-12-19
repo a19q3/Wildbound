@@ -11,12 +11,12 @@ impl Client {
     }
 
     pub fn can_dispatch(&self, order: Order) -> bool {
-        self.orun_is_host || self.orun_workshop.zip(self.crew_player()).is_some_and(|(site, actor)|
-            self.orun.as_ref().is_some_and(|s| site.permits_crew(s, actor, order)))
+        self.orun_is_host || self.crew_player().zip(self.orun.as_ref()).is_some_and(|(actor, s)|
+            self.orun_workshops.iter().any(|site| site.permits_crew(s, actor, order)))
     }
 
     pub fn crew_member(&self) -> bool {
-        self.orun_is_host || self.orun_workshop.is_some()
+        self.orun_is_host || !self.orun_workshops.is_empty()
             || self
                 .orun
                 .and_then(|s| s.yard?.grant)
@@ -101,7 +101,7 @@ impl Client {
             .current::<CharacterState>()
             .is_some_and(|s| s.is_stealthy());
         let Some(y) = self.orun.and_then(|s| s.yard) else {
-            return if (host || self.orun_workshop.is_some()) && tile == Tile::Cut {
+            return if (host || !self.orun_workshops.is_empty()) && tile == Tile::Cut {
                 (
                     "orun-crew-pitch",
                     edit.and_then(|e| {
@@ -170,7 +170,7 @@ impl Client {
         if matches!(tile, Tile::Footing | Tile::Beam) && edit.is_some_and(|e| !y.contains(e.pos)) {
             return ("orun-crew-limits", None);
         }
-        if (host || self.orun_workshop.is_some()) && tile == Tile::Beam {
+        if (host || !self.orun_workshops.is_empty()) && tile == Tile::Beam {
             let order = edit.and_then(|e| self.frame_order(e));
             return (if order.is_some() { "orun-frame-send" } else { "orun-frame-setup" }, order);
         }

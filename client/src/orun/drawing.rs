@@ -237,7 +237,7 @@ impl Tool {
         let mut v = View {
             revision: room.revision,
             saved: saved.is_some(),
-            manage: client.orun_is_host || client.orun_workshop.is_some(),
+            manage: client.orun_is_host || !client.orun_workshops.is_empty(),
             ..View::default()
         };
         let near = |p: Cell| {
@@ -246,8 +246,8 @@ impl Tool {
             })
         };
         let at = |p| client.orun_sync.tile(p);
-        let permitted =
-            |e: Edit| client.orun_is_host || client.orun_workshop.is_some_and(|w| w.permits(e));
+        let permitted = |sheet: Sheet, site: Site| client.orun_is_host
+            || client.orun_workshops.iter().any(|w| sheet.edits(site).all(|e| w.permits(e)));
         let protected =
             |p| client.orun_sync.protected(p) || room.tank.is_some_and(|t| t.plan.holds(p));
         // A live pin from another builder always takes precedence over a
@@ -310,7 +310,7 @@ impl Tool {
                 if let Some((_, face)) = aim {
                     edits.sort_by_key(|e| (e.pos - face).magnitude_squared());
                 }
-                v.manage &= edits.iter().all(|&e| permitted(e));
+                v.manage &= permitted(sheet, site);
                 if v.phase == Phase::Build {
                     let job = room.yard.and_then(|y| y.job);
                     if let Some(j) = job.filter(|j| j.assembly.is_some()) {
@@ -435,11 +435,11 @@ impl Tool {
                         v.total = sheet.len();
                         v.bill = plan::bill(sheet.edits(site));
                         v.marks.clear();
+                        if !permitted(sheet, site) {
+                            v.issue = Some(Outcome::HostOnly);
+                        }
                         for edit in sheet.edits(site) {
                             v.marks.push((edit.pos, Ink::Source));
-                            if !permitted(edit) {
-                                v.issue = Some(Outcome::HostOnly);
-                            }
                             if protected(edit.pos) {
                                 v.issue = Some(Outcome::Protected);
                             }

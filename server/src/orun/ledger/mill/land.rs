@@ -62,14 +62,6 @@ fn read(
     lock: bool,
 ) -> Result<(View, shop::Shop, i64)> {
     let p = v.request.pos;
-    let yard = tx
-        .query_opt(
-            "SELECT east,south,level FROM wb_workshop WHERE campaign=$1 FOR SHARE",
-            &[&id],
-        )?
-        .map(|r| {
-            orun::world(vek::Vec2::new(r.get(0), r.get(1))).with_z(orun::SEA + r.get::<_, i32>(2))
-        });
     let mut q = View {
         area: Area::new(p),
         town: 0,
@@ -77,7 +69,7 @@ fn read(
         helpers: 0,
         stock: Bill::default(),
         capacity: 0,
-        common: yard,
+        common: None,
         status: S::Available,
         desk: None,
         cargo: None,
@@ -127,6 +119,17 @@ fn read(
             S::Closed
         };
     }
+    // The nearest square in Chebyshev distance suffices for the intersection
+    // check, even on expansion. Use the recorded lot centre, not the cursor.
+    let center = orun::local(q.area.ground.xy());
+    q.common = tx.query_opt(
+        "SELECT east,south,level FROM wb_workshop WHERE campaign=$1
+         ORDER BY greatest(abs(east-$2::integer),abs(south-$3::integer)),east,south
+         LIMIT 1 FOR SHARE",
+        &[&id, &center.x, &center.y],
+    )?.map(|r| {
+        orun::world(vek::Vec2::new(r.get(0), r.get(1))).with_z(orun::SEA + r.get::<_, i32>(2))
+    });
     q.capacity = capacity(tx, id, q.area)?;
     let now = super::saw::now(tx)?;
     if shop.due_at(now) {

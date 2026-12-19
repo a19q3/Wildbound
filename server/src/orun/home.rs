@@ -21,7 +21,7 @@ pub(super) struct Lease {
     pub always_on: bool,
     /// A maintenance lease still opens the same manifests when temporarily unlisted.
     pub world: bool,
-    workshop: Option<Workshop>,
+    workshops: Vec<Workshop>,
     pub draining: bool,
 }
 
@@ -61,13 +61,15 @@ fn read(tx: &mut Transaction<'_>, id: &str, instance: Uuid) -> Result<Lease> {
          AND phase IN ('starting','ready','active','grace') FOR UPDATE",
         &[&id, &instance.to_string()],
     )?;
-    let workshop = tx.query_opt(
+    let workshops = tx.query(
         "SELECT east,south,level,timber FROM wb_workshop JOIN wb_world USING(campaign)
-         WHERE campaign=$1 AND listed",
+         WHERE campaign=$1 AND listed ORDER BY east,south,level",
         &[&id],
-    )?.map(|r| Workshop { east: r.get(0), south: r.get(1), level: r.get(2), timber: r.get(3) });
+    )?.iter().map(|r| Workshop {
+        east: r.get(0), south: r.get(1), level: r.get(2), timber: r.get(3),
+    }).collect();
     let mut home = Lease {
-        workshop,
+        workshops,
         resident_seq: row.get(2),
         resident_ready: row.get(3),
         always_on: row.get(4),
@@ -170,22 +172,23 @@ impl Lease {
         self.always_on || present.iter().any(|p| self.residents.contains(p))
     }
 
-    pub(super) fn workshop(&self, actor: Uuid) -> Option<Workshop> {
-        self.workshop.filter(|_| self.residents.contains(&actor))
+    pub(super) fn workshops(&self, actor: Uuid) -> &[Workshop] {
+        if self.residents.contains(&actor) { &self.workshops } else { &[] }
     }
 
-    // A sign can move while a preview or a command is in flight. Recheck
-    // both membership and the address under the same lock as the bill.
-    pub(super) fn can_build(
-        &self, tx: &mut Transaction<'_>, id: &str, actor: Uuid, edit: common::orun::work::Edit,
-    ) -> Result<bool> {
-        Ok(self.verified_workshop(tx, id, actor)?.is_some_and(|site| site.permits(edit)))
+    pub(super) fn permits(&self, actor: Uuid, check: impl Fn(Workshop) -> bool) -> bool {
+        self.workshops(actor).iter().copied().any(check)
     }
 
+    // Find one grant covering the whole operation. A sign can move between
+    // preview and payment, so lock the address and membership with the bill.
     pub(super) fn verified_workshop(
         &self, tx: &mut Transaction<'_>, id: &str, actor: Uuid,
+        check: impl Fn(Workshop) -> bool,
     ) -> Result<Option<Workshop>> {
-        let Some(site) = self.workshop(actor) else { return Ok(None) };
+        let Some(&site) = self.workshops(actor).iter().find(|&&w| check(w)) else {
+            return Ok(None);
+        };
         Ok(tx.query_opt(
             "SELECT 1 FROM wb_workshop s JOIN wb_world w USING(campaign)
              JOIN wb_world_resident r USING(campaign)

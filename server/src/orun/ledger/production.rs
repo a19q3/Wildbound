@@ -195,14 +195,14 @@ pub(super) fn tick(
         // repeat order can debit the stores on a withdrawn survey.
         let order = c.order.unwrap();
         if let Some((player, origin)) = order.requested_by {
-            let grant = match verified.entry(player) {
+            let grant = match verified.entry((player, origin.east, origin.south, origin.level)) {
                 std::collections::hash_map::Entry::Occupied(entry) => *entry.get(),
                 std::collections::hash_map::Entry::Vacant(entry) => *entry.insert(match home {
-                    Some(h) => h.verified_workshop(tx, id, player)?,
+                    Some(h) => h.verified_workshop(tx, id, player, |w| w.same_plot(origin))?,
                     None => None,
                 }),
             };
-            if !grant.is_some_and(|site| site.same_plot(origin) && site.permits_station(pos, order.product)) {
+            if !grant.is_some_and(|site| site.permits_station(pos, order.product)) {
                 free = Bill::default();
             }
         }

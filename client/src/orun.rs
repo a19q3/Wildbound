@@ -613,9 +613,9 @@ impl Client {
     // An order can remain unfunded. Interaction only requires access to the
     // actual station. The ordinary hand tool still requires a payable bill.
     pub fn can_operate(&self, req: orun::work::orders::Request) -> bool {
-        self.orun_is_host || self.orun_workshop.zip(self.crew_player()).is_some_and(|(site, actor)| {
+        self.orun_is_host || self.crew_player().is_some_and(|actor| {
             let prior = self.orun_sync.patch(req.pos).and_then(|p| p.cycle(req.pos)).and_then(|c| c.order);
-            req.permitted(site, actor, prior)
+            self.orun_workshops.iter().any(|&site| req.permitted(site, actor, prior))
         })
     }
 
@@ -625,7 +625,7 @@ impl Client {
         let Some(product) = self.orun_sync.tile(edit.pos)
             .and_then(|t| Product::select(edit.tile, t)) else { return false };
         let cycle = self.orun_sync.patch(edit.pos).and_then(|p| p.cycle(edit.pos));
-        if (!self.orun_is_host && !self.orun_workshop.is_some_and(|site| site.permits_station(edit.pos, product)))
+        if (!self.orun_is_host && !self.orun_workshops.iter().copied().any(|site| site.permits_station(edit.pos, product)))
             || !matches!(self.orun_feedback(), None | Some(Feedback::Result(_)))
             || room.tank.is_some_and(|t| t.plan.holds(edit.pos))
         { return !adjust; }
@@ -697,18 +697,22 @@ impl Client {
         Some(Request {pos: edit.pos, product, action})
     }
 
+    /// Show the sign nearest the chalk mark, falling back to the keeper.
+    pub fn nearest_workshop(&self, mark: Option<Vec3<i32>>) -> Option<orun::work::Workshop> {
+        let pos = mark.or_else(|| self.position().map(|p| p.floor().as_::<i32>()))?;
+        let p = orun::local(pos.xy());
+        self.orun_workshops.iter().copied().min_by_key(|w| {
+            p.x.abs_diff(w.east).max(p.y.abs_diff(w.south))
+        })
+    }
+
     pub fn work_preview(&self, edit: orun::work::Edit) -> Result<(), Outcome> {
         if !self.orun_coverage.includes(edit.pos) {
             return Err(Outcome::OutOfReach);
         }
         let room = self.orun.ok_or(Outcome::Unavailable)?;
-        use orun::work::Tile;
         let site = self.orun_sync.tile(edit.pos);
-        let shared = self.orun_workshop.is_some_and(|site| site.permits(edit))
-            && !(edit.tile == Tile::Sleeve && site == Some(Tile::Kiln))
-            && !(edit.tile == orun::work::Tile::Cut
-                && !self.orun_workshop.is_some_and(|site| site.timber)
-                && matches!(site, Some(Tile::Deck | Tile::Kiln)));
+        let shared = self.orun_workshops.iter().any(|w| w.permits_change(edit, site));
         if !self.orun_is_host && !shared {
             let Some(y) = room.yard else {return Err(Outcome::HostOnly)};
             if !y.contains(edit.pos) { return Err(Outcome::OutsideYard); }
@@ -990,7 +994,7 @@ impl Client {
             self.orun_is_host = update.is_host;
             self.orun_land_registry = update.land_registry;
             self.orun_coverage = update.coverage;
-            self.orun_workshop = update.workshop;
+            self.orun_workshops = update.workshops;
         }
         if let Some(receipt) = update.receipt
             && let Some(journal) = &mut self.orun_journal
@@ -1189,9 +1193,9 @@ mod tests {
         let profile = orun_profile("pool".into());
         let mut old = Profile::new("pool".into());
         // Pin the current protocol and reject an old build even with the right package.
-        let original = "29f418410734e61212a103078fd27ffa8a9cddc5026599f974b4dcaeb8fc2442";
+        let original = "60ed4522a6308abaebeae06458035c3c86ef4fc5b76f7daa65634c6024c21a22";
         assert_eq!(profile.package.map(|b| format!("{b:02x}")).concat(), original);
-        old.protocol = 90;
+        old.protocol = 91;
         assert_eq!(old.package, profile.package);
         assert_ne!(old.protocol, profile.protocol);
         assert!(check_profile(Some(&old), "pool", None).is_err());

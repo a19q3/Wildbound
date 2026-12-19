@@ -1,13 +1,12 @@
 //! Stewards can connect three public saws without an operator editing stock.
 //! All changes share the river writer guard with charters and the joint clock.
-use super::{Quote, Result, Status, Tile, Transaction, Uuid, Vec3, works};
+use super::{Quote, Result, Status, Tile, Transaction, Vec3, works};
 use common_net::msg::orun::mill::{Bank, RiverBoard, RiverChange, Signature};
 use rtsim::rule::orun::caravan::served;
 
 pub(super) fn board(
     tx: &mut Transaction<'_>,
     id: &str,
-    grant: Option<Uuid>,
 ) -> Result<Option<RiverBoard>> {
     let mut board = RiverBoard::default();
     if let Some(r) = tx.query_opt(
@@ -26,15 +25,19 @@ pub(super) fn board(
         board.pinned = r.get(1);
     }
     for row in tx.query(
-        "SELECT p.bank,s.town,p.operation::text FROM orun_spring_signature p
+        "SELECT p.bank,s.town,p.operation::text,s.x,s.y,s.z FROM orun_spring_signature p
          JOIN orun_mill_site s USING(campaign,site) WHERE p.campaign=$1
-         AND ((p.live_wheel IS NOT NULL AND $3) OR (NOT $3 AND p.live_wheel IS NULL
-           AND p.grant_id=$2::text::uuid AND p.expires_at>transaction_timestamp()))",
-        &[&id, &grant.map(|g| g.to_string()), &board.live],
+         AND ((p.live_wheel IS NOT NULL AND $2) OR (NOT $2 AND p.live_wheel IS NULL
+           AND p.expires_at>transaction_timestamp() AND EXISTS (
+               SELECT FROM orun_timber_plot t JOIN wb_workshop w USING(campaign,east,south,level)
+               WHERE t.campaign=p.campaign AND t.site=p.site AND w.timber AND w.grant_id=p.grant_id
+               FOR SHARE OF w)))",
+        &[&id, &board.live],
     )? {
         let bank = usize::try_from(row.get::<_, i16>(0))?;
         board.banks[bank] = Some(Signature {
             town: row.get(1),
+            bench: Vec3::new(row.get(3), row.get(4), row.get(5)),
             receipt: row.get::<_, &str>(2).parse()?,
         });
     }
@@ -98,12 +101,13 @@ pub(super) fn apply(
         return Ok(Status::Closed);
     };
     let grant = grant.to_string();
-    // The transaction timestamp is shared with the board read, so a consent
-    // cannot expire halfway through activating a route.
+    // The board locked each signer's own survey and checked expiry under
+    // the river writer guard. Retire only receipts excluded from that view.
+    let valid: Vec<_> = b.banks.iter().flatten().map(|s| s.receipt.to_string()).collect();
     tx.execute(
         "DELETE FROM orun_spring_signature WHERE campaign=$1 AND live_wheel IS NULL
-         AND (grant_id<>$2::text::uuid OR expires_at<=transaction_timestamp())",
-        &[&id, &grant],
+         AND operation::text<>ALL($2::text[])",
+        &[&id, &valid],
     )?;
     let mut seats = [const { None }; 3];
     for row in tx.query(

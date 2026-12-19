@@ -152,6 +152,7 @@ impl Bank {
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct Signature {
     pub town: i32,
+    pub bench: Vec3<i32>,
     pub receipt: Uuid,
 }
 

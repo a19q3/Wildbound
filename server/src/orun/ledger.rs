@@ -842,12 +842,15 @@ impl Ledger {
         };
         let shared_work = match (&self.home, request.intent) {
             (Some(h), Intent::Work(edit)) => {
-                refit.is_none_or(|op| h.workshop(actor).is_some_and(|w| op.permits(w)))
-                    && reclaim.is_none_or(|e| h.workshop(actor).is_some_and(|w| w.permits(e)))
-                    && h.can_build(&mut tx, id, actor, edit)?
-                    && !(edit.tile == orun::work::Tile::Cut && !h.workshop(actor).is_some_and(|s| s.timber)
-                        && matches!(works::installed(&mut tx, id, edit.pos)?, Some(orun::work::Tile::Deck | orun::work::Tile::Kiln)))
-                    && !(edit.tile == orun::work::Tile::Sleeve && works::installed(&mut tx, id, edit.pos)? == Some(orun::work::Tile::Kiln))
+                let installed = match edit.tile {
+                    orun::work::Tile::Cut | orun::work::Tile::Sleeve => works::installed(&mut tx, id, edit.pos)?,
+                    _ => None,
+                };
+                h.verified_workshop(&mut tx, id, actor, |site| {
+                    site.permits_change(edit, installed)
+                        && refit.is_none_or(|op| op.permits(site))
+                        && reclaim.is_none_or(|e| site.permits(e))
+                })?.is_some()
             },
             _ => false,
         };
@@ -905,7 +908,7 @@ impl Ledger {
                 else { drawing::apply(&mut tx, id, actor_id, actor == owner, self.home.as_ref(), req, &mut ack)? };
         } else if let Intent::Production(req) = request.intent {
             let workshop = match self.home.as_ref().filter(|_| actor != owner) {
-                Some(h) => h.verified_workshop(&mut tx, id, actor_id)?,
+                Some(h) => h.verified_workshop(&mut tx, id, actor_id, |w| w.covers(req.pos))?,
                 None => None,
             };
             ack.outcome = if actor != owner && workshop.is_none() { Outcome::HostOnly }
@@ -922,8 +925,8 @@ impl Ledger {
                     orun::tank::Op::Place(p) => Some(p),
                     _ => snapshot(&mut tx, id)?.tank.map(|t| t.plan),
                 };
-                plan.zip(home.verified_workshop(&mut tx, id, actor_id)?)
-                    .is_some_and(|(p, site)| p.permitted(site))
+                home.verified_workshop(&mut tx, id, actor_id, |w| plan.is_some_and(|p| p.permitted(w)))?
+                    .is_some()
             } else {
                 false
             };

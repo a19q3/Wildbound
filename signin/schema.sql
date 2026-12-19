@@ -100,13 +100,25 @@ CREATE TABLE IF NOT EXISTS wb_world_resident (
 
 -- Optional public earthworks. Ordinary enrollment grants no edit rights
 -- outside the operator's advertised work volume.
+-- A singleton text range gives GiST exact world equality without an extension.
+-- The two other ranges reserve the entire footprint, including during moves.
+DO $$ BEGIN
+    CREATE TYPE wb_world_range AS RANGE (subtype = text, collation = "C");
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
 CREATE TABLE IF NOT EXISTS wb_workshop (
-    campaign text PRIMARY KEY REFERENCES wb_world ON DELETE CASCADE,
+    campaign text NOT NULL REFERENCES wb_world ON DELETE CASCADE,
     east integer NOT NULL CHECK (east BETWEEN -160 AND 1887),
     south integer NOT NULL CHECK (south BETWEEN -1376 AND 671),
     level integer NOT NULL CHECK (level BETWEEN -1164 AND 3955),
     timber boolean NOT NULL DEFAULT false,
-    grant_id uuid NOT NULL DEFAULT gen_random_uuid()
+    grant_id uuid NOT NULL UNIQUE DEFAULT gen_random_uuid(),
+    PRIMARY KEY (campaign,east,south,level),
+    EXCLUDE USING gist (
+        wb_world_range(campaign,campaign,'[]') WITH &&,
+        int4range(east-5,east+5,'[]') WITH &&,
+        int4range(south-5,south+5,'[]') WITH &&
+    )
 );
 -- Old offers must not become valid again after a withdrawal and regrant.
 CREATE OR REPLACE FUNCTION wb_refresh_workshop_grant() RETURNS trigger LANGUAGE plpgsql AS $$

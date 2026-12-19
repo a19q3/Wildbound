@@ -170,12 +170,10 @@ impl Session {
                 _ => continue,
             };
             let p = e.pos;
-            if j.workshop.is_some()
-                && !self
-                    .home
-                    .as_ref()
-                    .and_then(|h| h.workshop(j.actor))
-                    .is_some_and(|site| site.permits_station(p, product))
+            if let Some(origin) = j.workshop
+                && !self.home.as_ref().is_some_and(|h| h.permits(j.actor, |site| {
+                    site.same_plot(origin) && site.permits_station(p, product)
+                }))
             {
                 continue;
             }

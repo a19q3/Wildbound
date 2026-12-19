@@ -387,3 +387,36 @@ fn one_holder_per_site_at_32_64_and_128_connections() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+#[ignore = "needs a disposable ORUN_TEST_DATABASE"]
+fn parcel_expansion_uses_the_nearest_survey_to_the_recorded_centre() -> Result<()> {
+    let (mut f, _wire, mut t) = public_workshop()?;
+    let p = meadow(&mut t, 208);
+    let id = &f.profile.campaign;
+    let c = orun::local(p.xy());
+    let level = p.z - orun::SEA;
+    let pending = look(&mut t, true, p);
+    assert_eq!(pending.status, S::Available);
+    f.db.execute(
+        "INSERT INTO wb_workshop VALUES ($1,$2,$3,$4),($1,$5,$3,$4)",
+        &[id, &(c.x + 8), &c.y, &level, &(c.x - 10)],
+    )?;
+    act(&mut t, true, p, pending, Task::Claim, S::Protected);
+    // Moving the eastern sign by one opens just enough space for the
+    // initial footprint and lane. The first expansion would hit the sign.
+    f.db.execute(
+        "UPDATE wb_workshop SET east=east+1 WHERE campaign=$1 AND east=$2",
+        &[id, &(c.x + 8)],
+    )?;
+    let view = look(&mut t, true, p);
+    assert_eq!(view.status, S::Available);
+    let mine = act(&mut t, true, p, view, Task::Claim, S::Claimed);
+    let edge = p - Vec3::unit_x() * 2;
+    let west = look(&mut t, true, edge);
+    assert_eq!(west.common, Some(p + Vec3::unit_x() * 9));
+    act(&mut t, true, edge, west, Task::Extend(mine.area, false), S::Protected);
+    assert_eq!(look(&mut t, true, p).area, mine.area);
+    t.stop();
+    Ok(())
+}

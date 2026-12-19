@@ -17,7 +17,7 @@ impl Client {
     pub fn tank_preview(&self, p: Plan) -> Result<(), Outcome> {
         use Outcome::*;
         let s = self.orun.ok_or(Unavailable)?;
-        if !self.orun_is_host && !self.orun_workshop.is_some_and(|w| p.permitted(w)) {
+        if !self.orun_is_host && !self.orun_workshops.iter().copied().any(|w| p.permitted(w)) {
             return Err(HostOnly);
         }
         if s.tank.is_some() {
@@ -64,7 +64,7 @@ impl Client {
             return;
         };
         if !self.orun_is_host && !s.tank.map(|t| t.plan).or(plan)
-            .zip(self.orun_workshop).is_some_and(|(p, site)| p.permitted(site))
+            .is_some_and(|p| self.orun_workshops.iter().any(|&site| p.permitted(site)))
         {
             return;
         }

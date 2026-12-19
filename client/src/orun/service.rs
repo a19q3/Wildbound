@@ -252,7 +252,7 @@ impl Client {
         }
         let plan = if let Some(tank) = room.tank {
             if tank.water != 0 || tank.can != 0
-                || (!self.orun_is_host && !self.orun_workshop.is_some_and(|w| tank.plan.permitted(w)))
+                || (!self.orun_is_host && !self.orun_workshops.iter().copied().any(|w| tank.plan.permitted(w)))
             {
                 return None;
             }

@@ -186,8 +186,7 @@ impl Session {
             || self
                 .home
                 .as_ref()
-                .and_then(|h| h.workshop(actor))
-                .is_some_and(|site| site.permits_crew(&self.state, actor, order));
+                .is_some_and(|h| h.permits(actor, |site| site.permits_crew(&self.state, actor, order)));
         match order {
             Order::Grant(Some(guest)) if !self.guests.contains(guest) => Some(Outcome::HostOnly),
             Order::Pitch(pos) => self
@@ -482,11 +481,10 @@ impl Session {
             || self
                 .home
                 .as_ref()
-                .and_then(|h| h.workshop(j.actor))
-                .is_some_and(|site| {
+                .is_some_and(|h| h.permits(j.actor, |site| {
                     site.permits_flag(y.source)
                         && site.permits_job(j, self.state.joinery.drawing.as_ref())
-                })
+                }))
             || (y.grant.is_some_and(|g| g.builder == j.actor)
                 && self.guests.contains(j.actor)
                 && visitors.contains(&j.actor));

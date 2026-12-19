@@ -937,7 +937,7 @@ pub(super) fn work_card(
         let animal = local(trail.xy());
         let bench = q.grove.map(|g| local(g.bench.xy())).unwrap_or_default();
         let [source, wheel_town, farm] = river.unwrap_or_default().banks.map(|s|
-            s.map_or_else(|| "—".to_owned(), |p| p.town.to_string()));
+            s.map_or_else(|| "-".to_owned(), |p| p.town.to_string()));
         let args = i18n::fluent_args! {
             "east" => bench.x, "south" => bench.y,
             "source" => source.as_str(), "wheel_town" => wheel_town.as_str(), "farm" => farm.as_str(),
@@ -1000,7 +1000,10 @@ pub(super) fn work_card(
             } else { "orun-depot-meter" };
             (title,"orun-depot-count",rack,binding,gauge,"orun-depot-controls")
         };
-        let height = if market.is_some() || river.is_some() { 200. } else { 176. };
+        let stops = river.iter().flat_map(|b| b.banks.iter().flatten()).filter(|s| s.town != q.town);
+        let height = if market.is_some() || river.is_some() {
+            200. + 19. * stops.clone().count() as f64
+        } else { 176. };
         Rectangle::fill([462., height]).rgba(0.96,0.92,0.81,0.98)
             .mid_top_with_margin_on(ui.window,24.).set(ids.orchard_paper,ui);
         Rectangle::fill([5.,height]).color(accent).top_left_of(ids.orchard_paper)
@@ -1013,9 +1016,17 @@ pub(super) fn work_card(
                 _ => "orun-market-stock",
             }).or_else(|| river.map(|_| "orun-pact-banks"));
         if let Some(label) = footer {
-            let text = i18n.get_msg_ctx(label, &args);
-            Text::new(text.as_ref()).font_id(fonts.cyri.conrod_id).font_size(fonts.cyri.scale(13))
-                .color(ink).top_left_with_margins_on(ids.orchard_paper,171.,16.)
+            let mut text = i18n.get_msg_ctx(label, &args).to_string();
+            for stop in stops {
+                let p = local(stop.bench.xy());
+                text.push('\n');
+                text.push_str(&i18n.get_msg_ctx("orun-pact-stop", &i18n::fluent_args! {
+                    "town" => stop.town, "east" => p.x, "south" => p.y,
+                    "level" => stop.bench.z - common::orun::SEA,
+                }));
+            }
+            Text::new(&text).font_id(fonts.cyri.conrod_id).font_size(fonts.cyri.scale(13))
+                .line_spacing(5.).color(ink).top_left_with_margins_on(ids.orchard_paper,171.,16.)
                 .graphics_for(ids.orchard_paper).set(ids.orchard_gauge,ui);
         }
         for (id,label,y,size,color) in [
@@ -1240,7 +1251,8 @@ pub(super) fn work_card(
         Tile::Sleeve => "orun-fire-pressure",
         Tile::Bench => "orun-join-feed",
         Tile::DryingRack => "orun-loft-guide",
-        Tile::Coppice if processing && workshop.is_some_and(|w| w.timber) => "orun-grove-link",
+        Tile::Coppice if processing && workshop.is_some_and(|w| w.timber
+            && preview.is_some_and(|(edit, _)| w.permits(edit))) => "orun-grove-link",
         Tile::Coppice | Tile::ReedBed => "orun-join-regrow",
         Tile::SplitBlock | Tile::Twister => "orun-mason-use",
         Tile::Post | Tile::Panel => "orun-join-support",
@@ -2031,7 +2043,7 @@ pub(super) fn tank_card(
         "orun-tank-bearing"
     });
     let read_only = !client.orun_is_host && plan.is_some_and(|p|
-        !client.orun_workshop.is_some_and(|w| p.permitted(w)));
+        !client.orun_workshops.iter().copied().any(|w| p.permitted(w)));
     let hint = msg(if read_only {
         "orun-tank-survey"
     } else if t.is_none() {
@@ -2282,9 +2294,12 @@ fn town_orders_fit_the_chalk_card() {
                 "paid" => logs, "bid" => logs, "last" => "-", "available" => 254,
                 "timber" => 112, "stored" => 314, "missing" => 2, "intake" => 123,
                 "middle" => 124, "batch" => "#93B46A57",
+                "town" => 12345, "east" => 511, "south" => 498,
+                "source" => "12345", "wheel_town" => "34567", "farm" => "56789",
                 "level" => 128, "cart_east" => 512, "cart_south" => 512, "farms" => 123,
             };
             for suffix in [
+                "pact-stop", "pact-banks",
                 "depot-store-pair", "depot-donate-pair", "depot-pack-pair", "depot-packed-pair",
                 "depot-stored-pair", "depot-donated-pair", "depot-missing-pair",
                 "depot-public-boards", "depot-public-log", "depot-first-harvest", "depot-short-boards",

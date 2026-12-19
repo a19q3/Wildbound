@@ -1772,7 +1772,7 @@ impl Hud {
                     } else {
                         orun::work_card(ui_widgets, &self.ids, &self.fonts, i18n, stock, tile,
                             self.chalk_target.map(|edit| (edit, client.work_preview(edit))),
-                            client.orun_workshop,
+                            client.nearest_workshop(self.chalk_target.map(|e| e.pos)),
                             client.dewgullet().is_some_and(|d| d.cistern.is_some()),
                             self.chalk_target.and_then(|e| client.work_cycle(e)),
                             self.chalk_target.and_then(|e| client.installed_work(e.pos)),

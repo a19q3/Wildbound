@@ -368,12 +368,12 @@ pub struct Receipt {
     pub replay: bool,
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Update {
     pub state: Snapshot,
     pub is_host: bool,
     pub land_registry: bool,
     pub coverage: crate::terrain::exploration::Coverage,
-    pub workshop: Option<work::Workshop>,
+    pub workshops: Vec<work::Workshop>,
     pub receipt: Option<Receipt>,
 }

@@ -31,7 +31,7 @@ pub(super) fn apply(
     let old = s.joinery.drawing;
     // A resident can reuse the drawing while its author is away. The
     // active workshop grant must cover every part below, including lift.
-    if !owner && home.and_then(|h| h.workshop(actor)).is_none() {
+    if !owner && home.is_none_or(|h| h.workshops(actor).is_empty()) {
         return Ok(Outcome::HostOnly);
     }
     let (sheet, site, result) = match req {
@@ -80,10 +80,8 @@ pub(super) fn apply(
         let Some(lease) = home else {
             return Ok(Outcome::HostOnly);
         };
-        for edit in sheet.edits(site) {
-            if !lease.can_build(tx, id, actor, edit)? {
-                return Ok(Outcome::HostOnly);
-            }
+        if lease.verified_workshop(tx, id, actor, |w| sheet.edits(site).all(|e| w.permits(e)))?.is_none() {
+            return Ok(Outcome::HostOnly);
         }
     }
     ack.revision = record_edit(

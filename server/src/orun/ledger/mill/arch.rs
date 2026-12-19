@@ -27,7 +27,7 @@ fn crossing(tx: &mut Transaction<'_>, id: &str) -> Result<i64> {
 }
 
 pub(super) fn offer(tx: &mut Transaction<'_>, id: &str, v: Visit) -> Result<Option<ArchOffer>> {
-    let Some((site, grant)) = grove::workshop(tx, id)? else {
+    let Some((site, grant)) = grove::workshop(tx, id, v.request.pos)? else {
         return Ok(None);
     };
     if !site.timber || !site.permits_flag(v.request.pos) {

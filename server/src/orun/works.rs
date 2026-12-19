@@ -180,8 +180,7 @@ impl Session {
         &self, actor: common::uuid::Uuid, op: work::Refit, grid: &TerrainGrid,
         feet: Vec3<f32>, keepers: &[Vec3<f32>],
     ) -> Option<Outcome> {
-        if actor != self.host && !self.home.as_ref().and_then(|h| h.workshop(actor))
-            .is_some_and(|w| op.permits(w))
+        if actor != self.host && !self.home.as_ref().is_some_and(|h| h.permits(actor, |w| op.permits(w)))
         {
             return Some(Outcome::HostOnly);
         }

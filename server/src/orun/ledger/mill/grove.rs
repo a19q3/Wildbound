@@ -14,12 +14,16 @@ fn yield_logs() -> Result<i16> {
     Ok(i16::try_from(logs)?.max(0))
 }
 
-pub(super) fn workshop(tx: &mut Transaction<'_>, id: &str) -> Result<Option<(Workshop, Uuid)>> {
+pub(super) fn workshop(
+    tx: &mut Transaction<'_>, id: &str, pos: Vec3<i32>,
+) -> Result<Option<(Workshop, Uuid)>> {
+    let p = common::orun::local(pos.xy());
     Ok(tx
         .query_opt(
-            "SELECT east,south,level,timber,grant_id::text FROM wb_workshop WHERE campaign=$1 FOR \
-             SHARE",
-            &[&id],
+            "SELECT east,south,level,timber,grant_id::text FROM wb_workshop WHERE campaign=$1
+             AND east BETWEEN $2::integer-5 AND $2+5 AND south BETWEEN $3::integer-5 AND $3+5
+             AND $4::integer BETWEEN level-3 AND level+8 FOR SHARE",
+            &[&id, &p.x, &p.y, &(pos.z - common::orun::SEA)],
         )?
         .map(|r| -> Result<_> {
             Ok((
@@ -60,7 +64,7 @@ fn built(
 
 fn offer(tx: &mut Transaction<'_>, id: &str, v: Visit) -> Result<Option<Quote>> {
     let p = v.request.pos;
-    let Some((w, grant)) = workshop(tx, id)? else {
+    let Some((w, grant)) = workshop(tx, id, p)? else {
         return Ok(None);
     };
     if !w.timber
@@ -199,14 +203,14 @@ fn quote(tx: &mut Transaction<'_>, id: &str, v: Visit, bench: Vec3<i32>) -> Resu
     )?;
     // Withdrawing the public survey pauses fresh harvests. Paid jobs,
     // destination bins and access to the rack survive.
-    q.open &= workshop(tx, id)?.is_some_and(|(w, grant)| {
+    q.open &= workshop(tx, id, bench)?.is_some_and(|(w, grant)| {
         q.stamp.grant = Some(grant);
         w.timber && (w.east, w.south, w.level) == (tree.get(0), tree.get(1), tree.get(2))
     });
     q.grove = Some(Grove {
         bench,
         steward: tree.get::<_, &str>(3) == v.actor.to_string(),
-        river: pact::board(tx, id, q.stamp.grant)?,
+        river: pact::board(tx, id)?,
         private_once: q.open
             && q.stamp
                 .grant

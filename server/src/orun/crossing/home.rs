@@ -234,7 +234,8 @@ fn open_workshop_at(f: &mut Home, wire: &mut Wire, east: i32) -> Result<Trial> {
     sync(&mut room, &state, "active");
     for peer in [&mut a, &mut b] {
         peer.synced(&room);
-        assert!(peer.events.borrow().iter().any(|e| e["update"]["workshop"]["east"] == east));
+        assert!(peer.events.borrow().iter().any(|e| e["update"]["workshops"].as_array()
+            .is_some_and(|rows| rows.iter().any(|w| w["east"] == east))));
     }
     Ok(Trial {state, room, a, b})
 }
@@ -286,7 +287,7 @@ fn two_official_residents_share_a_press_without_host_powers() -> Result<()> {
     // Observe both publications before retrying with the restored grant.
     super::joinery::advance(&mut t,crew,1)?;
     assert!(!t.room.0.as_ref().unwrap().home.as_ref().unwrap()
-        .workshop(f.guest).unwrap().permits(Edit { pos: anchor+up, tile: Press }));
+        .permits(f.guest, |site| site.permits(Edit { pos: anchor+up, tile: Press })));
     f.db.execute("UPDATE wb_workshop SET east=128 WHERE campaign=$1",&[&id])?;
     super::joinery::advance(&mut t,crew,1)?;
     t.submit(false, machine, Outcome::Built);

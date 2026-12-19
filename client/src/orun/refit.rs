@@ -49,7 +49,7 @@ impl Client {
         if draft.revision != room.revision {
             return Err(Outcome::Stale);
         }
-        if !self.orun_is_host && !self.orun_workshop.is_some_and(|w| op.permits(w)) {
+        if !self.orun_is_host && !self.orun_workshops.iter().copied().any(|w| op.permits(w)) {
             return Err(Outcome::HostOnly);
         }
         if op.reserved(room) {

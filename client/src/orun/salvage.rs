@@ -119,8 +119,8 @@ impl Tool {
         if edit.tile == Tile::Cut
             && !client.orun_is_host
             && !client
-                .orun_workshop
-                .is_some_and(|w| w.permits(self.parts()[0]))
+                .orun_workshops.iter()
+                .any(|w| w.permits(self.parts()[0]))
         {
             return Err(Outcome::HostOnly);
         }

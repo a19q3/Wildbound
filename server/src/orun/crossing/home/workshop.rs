@@ -265,3 +265,44 @@ fn listed_world_runs_a_workshop_across_an_empty_night() -> Result<()> {
     back.disconnect(&mut state);
     Ok(())
 }
+
+#[test]
+#[ignore = "needs a disposable ORUN_TEST_DATABASE"]
+fn adjacent_surveys_separate_drawings_and_each_debit_for_one_resident() -> Result<()> {
+    let mut f = registered_workshop(&[])?;
+    f.db.execute("INSERT INTO wb_workshop VALUES($1,128,396,24,true)", &[&f.profile.campaign])?;
+    let mut wire = Wire::listen()?;
+    let mut t = open_workshop(&mut f, &mut wire)?;
+    let crew = [f.resident, f.guest];
+    prepare(&mut t, crew, 0)?;
+    let first = point(124, 390);
+    let last = point(124, 391);
+    t.stand(true, first + Vec3::unit_x());
+    t.stand(false, last + Vec3::unit_x());
+    for bench in [first, last] {
+        t.submit(true, work(bench, Bench), Built);
+    }
+    // Each bench is legal. Neither grant covers the combined drawing.
+    t.submit(true, Intent::Drawing(plan::Request::Trace { first, last }), HostOnly);
+    assert!(t.snapshot().joinery.drawing.is_none());
+    for bench in [first, last] {
+        t.submit(true, saw(bench, Action::KeepFour), Stocking);
+    }
+    assert_eq!(t.snapshot().logs, 1);
+    f.db.execute(
+        "UPDATE wb_workshop SET timber=false WHERE campaign=$1 AND south=385",
+        &[&f.profile.campaign],
+    )?;
+    advance(&mut t, crew, 31)?;
+    t.sync();
+    let order = |bench| t.a.works.iter().find_map(|p| p.cycle(bench)).unwrap().order.unwrap();
+    let (north, south) = (order(first), order(last));
+    assert_eq!((north.ready, north.running), (2, false));
+    assert_eq!((south.ready, south.running), (0, true));
+    assert_eq!(t.snapshot().logs, 0);
+    t.submit(false, saw(first, Action::Collect), HostOnly);
+    advance(&mut t, crew, 31)?;
+    t.submit(false, saw(last, Action::Collect), Collected);
+    t.stop();
+    Ok(())
+}
