@@ -29,7 +29,7 @@ const LOG: &str = "common.items.log.wood";
 const FOOD: &str = "common.items.food.cheese";
 const FIRST: InvSlotId = InvSlotId::new(0, 0);
 
-struct Store(Arc<RwLock<DatabaseSettings>>);
+pub(super) struct Store(Arc<RwLock<DatabaseSettings>>);
 impl Store {
     fn new() -> Self {
         let db = DatabaseSettings {
@@ -90,6 +90,9 @@ fn setup(t: &mut Trial, updater: &mut CharacterUpdater) -> [Uid; 2] {
         bag.push(item).unwrap();
         ecs.write_storage::<Inventory>()
             .insert(entity, bag)
+            .unwrap();
+        ecs.write_storage::<comp::Energy>()
+            .insert(entity, comp::Energy::new(comp::Body::Humanoid(body)))
             .unwrap();
         ecs.write_storage::<comp::Health>()
             .insert(entity, comp::Health::new(comp::Body::Humanoid(body)))
@@ -153,7 +156,7 @@ fn amounts(bag: &Inventory) -> [u32; 2] {
             .sum()
     })
 }
-fn totals(t: &Trial) -> [[u32; 2]; 2] {
+pub(super) fn totals(t: &Trial) -> [[u32; 2]; 2] {
     let bags = t.state.ecs().read_storage::<Inventory>();
     [t.a.entity, t.b.entity].map(|e| amounts(bags.get(e).unwrap()))
 }
@@ -167,11 +170,11 @@ fn quote(t: &Trial, a: bool, n: u32) -> Action {
     Action::Offer(Terms::new(FIRST, item, n).unwrap())
 }
 
-struct Driver {
+pub(super) struct Driver {
     book: Book,
     now: Instant,
     other: Uid,
-    updater: CharacterUpdater,
+    pub(super) updater: CharacterUpdater,
     saves: usize,
     accept: bool,
 }
@@ -250,14 +253,7 @@ fn official_barter_reopens_both_bags_on_a_new_machine() -> Result<()> { exchange
 fn exchange_and_reopen(official: bool) -> Result<()> {
     let (_home, _wire, mut t) = public_workshop()?;
     let store = Store::new();
-    let writer = official.then(|| {
-        t.room
-            .keeper_scope()
-            .unwrap()
-            .open(&store.0.read().unwrap())
-            .unwrap()
-            .0
-    });
+    let writer = official.then(|| t.room.keeper_scope().unwrap().open().unwrap().0);
     let mut d = Driver::open(&mut t, &store, writer);
     let key = d.ready(&mut t);
     d.send(&t, true, Request::Act(key, Action::Confirm));
@@ -298,11 +294,7 @@ fn exchange_and_reopen(official: bool) -> Result<()> {
     drop(d);
     let other = Store::new();
     let reader = if official {
-        let (_, db) = t
-            .room
-            .keeper_scope()
-            .unwrap()
-            .open(&other.0.read().unwrap())?;
+        let (_, db) = t.room.keeper_scope().unwrap().open()?;
         CharacterLoader::with_store(other.0.clone(), Some(db))?
     } else {
         CharacterLoader::new(store.0.clone())?
@@ -455,54 +447,24 @@ fn failed_second_character_write_rolls_back_the_first_and_never_announces_succes
 
 #[test]
 #[ignore = "needs a disposable ORUN_TEST_DATABASE"]
-fn import_keeps_rows_and_stamps_and_blocks_the_old_writer() -> Result<()> {
+fn a_fresh_register_ignores_local_files_and_blocks_the_old_writer() -> Result<()> {
     let (mut f, _wire, mut t) = public_workshop()?;
     let store = Store::new();
-    let local = Driver::new(&mut t, &store);
-    drop(local);
-    let source = store.0.read().unwrap();
-    let file = source.db_dir.join("db.sqlite");
-    let sqlite = rusqlite::Connection::open(&file)?;
+    // A populated local reference save has no authority on the public world.
+    drop(Driver::new(&mut t, &store));
     let account = f.resident.to_string();
-    let (id, form) = sqlite.query_row(
-        "SELECT character_id,application FROM freeport_register WHERE player_uuid=?1",
-        [&account],
-        |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)),
-    )?;
-    let id = common::character::CharacterId(id);
-    let form: Application = serde_json::from_str(&form)?;
-    let originals = sqlite
-        .prepare(
-            "SELECT item_id,parent_container_item_id,position,stack_size
-        FROM item WHERE item_definition_id NOT LIKE 'wildbound.core.pseudo_containers.%' ORDER BY \
-             item_id",
-        )?
-        .query_map([], |r| {
-            Ok((
-                r.get::<_, i64>(0)?,
-                r.get::<_, i64>(1)?,
-                r.get::<_, String>(2)?,
-                r.get::<_, i64>(3)?,
-            ))
-        })?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    drop(sqlite);
-    assert!(!originals.is_empty());
-    let before = std::fs::read(&file)?;
-    let scope = t.room.keeper_scope().unwrap();
-    let (mut writer, mut reader) = scope.clone().open(&source)?;
-    assert_eq!(writer.create(&account, form.clone())?.0, id);
+    let form = Application {
+        request: Uuid::new_v4(),
+        name: "Ash".into(),
+        body: comp::humanoid::Body::random_with(&mut rand::rng(), &comp::humanoid::Species::Human),
+        entry: Default::default(),
+    };
     let campaign = &f.profile.campaign;
-    let migrated: Vec<_> =
-        f.db.query(
-            "SELECT item_id,parent_container_item_id,position,stack_size
-        FROM wb_keeper_item WHERE campaign=$1 ORDER BY item_id",
-            &[campaign],
-        )?
-        .iter()
-        .map(|r| (r.get(0), r.get(1), r.get(2), r.get(3)))
-        .collect();
-    assert_eq!(originals, migrated);
+    let scope = t.room.keeper_scope().unwrap();
+    let (mut writer, mut reader) = scope.clone().open()?;
+    assert!(reader.list(&account)?.is_empty());
+    let id = writer.create(&account, form.clone())?.0;
+    assert_eq!(writer.create(&account, form.clone())?.0, id);
     assert!(reader.load(&f.guest.to_string(), id).is_err());
     let (saved, _) = reader.load(&account, id)?;
     assert_eq!(amounts(&saved.inventory), [0, 1]);
@@ -510,9 +472,8 @@ fn import_keeps_rows_and_stamps_and_blocks_the_old_writer() -> Result<()> {
         .edit(&account, id, Some("Cedar".into()), (saved.body,), None)?
         .1;
     assert!(edited[0].keeper.as_ref().unwrap().starter);
-    let (_, mut second) = scope.open(&source)?;
+    let (_, mut second) = scope.open()?;
     assert_eq!(second.list(&account)?[0].character.alias, "Cedar");
-    assert_eq!(std::fs::read(file)?, before);
     let next =
         f.db.query_one(
             "UPDATE wb_home SET generation=generation+1
@@ -532,7 +493,7 @@ fn import_keeps_rows_and_stamps_and_blocks_the_old_writer() -> Result<()> {
         t.room.instance().unwrap().0,
         next,
     );
-    let (mut writer, mut reader) = takeover.clone().open(&source)?;
+    let (mut writer, mut reader) = takeover.clone().open()?;
     assert_eq!(reader.list(&account)?[0].character.alias, "Cedar");
     let mut other = form.clone();
     other.request = Uuid::new_v4();
@@ -549,7 +510,7 @@ fn import_keeps_rows_and_stamps_and_blocks_the_old_writer() -> Result<()> {
     ));
     drop(updater);
     assert!(reader.list(&account)?.is_empty());
-    (writer, _) = takeover.open(&source)?;
+    (writer, _) = takeover.open()?;
     assert!(writer.create(&account, form).is_err());
     let (new, list) = writer.create(&account, other)?;
     assert_ne!(id, new);
@@ -562,11 +523,7 @@ fn import_keeps_rows_and_stamps_and_blocks_the_old_writer() -> Result<()> {
 fn a_retired_recipient_aborts_the_whole_official_exchange() -> Result<()> {
     let (mut f, _wire, mut t) = public_workshop()?;
     let store = Store::new();
-    let (writer, mut reader) = t
-        .room
-        .keeper_scope()
-        .unwrap()
-        .open(&store.0.read().unwrap())?;
+    let (writer, mut reader) = t.room.keeper_scope().unwrap().open()?;
     let mut d = Driver::open(&mut t, &store, Some(writer));
     let key = d.ready(&mut t);
     d.send(&t, true, Request::Act(key, Action::Confirm));
@@ -601,4 +558,64 @@ fn a_retired_recipient_aborts_the_whole_official_exchange() -> Result<()> {
         .get(0);
     assert_eq!(revision, 0);
     Ok(())
+}
+
+pub(super) fn provision(t: &mut Trial) -> Result<(Store, Driver, [i64; 2])> {
+    let store = Store::new();
+    let (writer, mut reader) = t.room.keeper_scope().unwrap().open()?;
+    let driver = Driver::open(t, &store, Some(writer));
+    // Replace the barter fixture's goods with the issued native kits.
+    let ecs = t.state.ecs();
+    let ids = [t.a.entity, t.b.entity].map(|e| {
+        let id = ecs
+            .read_storage::<Presence>()
+            .get(e)
+            .unwrap()
+            .kind
+            .character_id()
+            .unwrap();
+        let player = ecs
+            .read_storage::<Player>()
+            .get(e)
+            .unwrap()
+            .uuid()
+            .to_string();
+        let bag = reader.load(&player, id).unwrap().0.inventory;
+        ecs.write_storage::<Inventory>().insert(e, bag).unwrap();
+        id.0
+    });
+    Ok((store, driver, ids))
+}
+
+impl Driver {
+    pub(super) fn sell_log(&mut self, t: &mut Trial) {
+        self.send(t, true, Request::Invite(self.other));
+        let key = both(t).key;
+        self.send(t, false, Request::Act(key, Action::Join));
+        for (a, e, asset) in [(true, t.a.entity, LOG), (false, t.b.entity, FOOD)] {
+            let key = both(t).key;
+            let bags = t.state.ecs().read_storage::<Inventory>();
+            let bag = bags.get(e).unwrap();
+            let slot = bag
+                .get_slot_of_item(&Item::new_from_asset_expect(asset))
+                .unwrap();
+            let terms = Terms::new(slot, bag.get(slot).unwrap(), 1).unwrap();
+            drop(bags);
+            self.send(t, a, Request::Act(key, Action::Offer(terms)));
+        }
+        let key = both(t).key;
+        self.send(t, true, Request::Act(key, Action::Confirm));
+        both(t);
+        self.send(t, false, Request::Act(key, Action::Confirm));
+        let Message::DatabaseBatchCompletion {
+            batch_id,
+            committed,
+        } = wait_for("commit exchange", || self.updater.messages().next())
+        else {
+            panic!()
+        };
+        assert!(committed);
+        self.book.saved(t.state.ecs(), batch_id, committed);
+        closed(t, End::Completed);
+    }
 }

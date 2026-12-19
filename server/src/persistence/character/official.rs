@@ -1,17 +1,14 @@
 //! One durable character writer per official world. Reuse the native
 //! conversion routines and keep item identities in the same transaction
-//! domain as work orders. SQLite is read only during a first import.
+//! domain as work orders. Official worlds start with a fresh register.
 use super::*;
-use crate::persistence::{
-    DatabaseSettings,
-    character_updater::{CharacterUpdateData, DatabaseActionKind},
-};
+use crate::persistence::character_updater::{CharacterUpdateData, DatabaseActionKind};
 use common::{
     character::register::{Application, Stamp},
     uuid::Uuid,
 };
 use postgres::{Client, NoTls, Transaction as Tx};
-use std::{collections::HashMap, path::Path, time::Duration};
+use std::{collections::HashMap, time::Duration};
 
 type Result<T> = std::result::Result<T, PersistenceError>;
 use PersistenceError::CharacterDataError as Invalid;
@@ -60,29 +57,19 @@ impl Scope {
     }
 
     // Boot happens before either persistence thread starts accepting writes.
-    // A different machine may have no SQLite file at all after cutover.
-    pub(crate) fn open(self, settings: &DatabaseSettings) -> Result<(Store, Store)> {
-        let source = settings.db_dir.join("db.sqlite");
+    pub(crate) fn open(self) -> Result<(Store, Store)> {
         std::thread::Builder::new()
-            .name("keeper-import".into())
+            .name("keeper-store".into())
             .spawn(move || {
                 let mut writer = self.connect()?;
                 let reader = self.connect()?;
                 let mut tx = writer.transaction()?;
                 self.fence(&mut tx)?;
-                let created = tx.execute(
+                tx.execute(
                     "INSERT INTO wb_keeper_store(campaign,next_entity)
                 VALUES ($1,2) ON CONFLICT DO NOTHING",
                     &[&self.campaign],
                 )?;
-                if created == 1
-                    && source
-                        .try_exists()
-                        .map_err(|e| PersistenceError::OtherError(e.to_string()))?
-                {
-                    import(&mut tx, &self, &source)?;
-                }
-                self.fence(&mut tx)?;
                 tx.commit()?;
                 Ok((
                     Store {
@@ -99,80 +86,6 @@ impl Scope {
             .join()
             .map_err(|_| Invalid)?
     }
-}
-
-fn import(tx: &mut Tx<'_>, scope: &Scope, path: &Path) -> Result<()> {
-    let campaign = &scope.campaign;
-    let mut source = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-    let src = source.transaction()?;
-    let version: i32 = src.query_row(
-        "SELECT max(version) FROM refinery_schema_history",
-        [],
-        |r| r.get(0),
-    )?;
-    if version != 73 {
-        return Err(PersistenceError::OtherError(format!(
-            "Expected a migrated v73 character source, found v{version}. Migrate a copy before \
-             import."
-        )));
-    }
-    let next: i64 = src.query_row(
-        "SELECT seq+1 FROM sqlite_sequence WHERE name='entity'",
-        [],
-        |r| r.get(0),
-    )?;
-    tx.execute(
-        "UPDATE wb_keeper_store SET next_entity=$2,source_version=$3 WHERE campaign=$1",
-        &[campaign, &next, &version],
-    )?;
-    let mut prior = src.prepare("SELECT DISTINCT player_uuid FROM freeport_previous_issue")?;
-    for player in prior.query_map([], |r| r.get::<_, String>(0))? {
-        tx.execute("INSERT INTO wb_keeper_prior VALUES ($1,$2::text::uuid)", &[
-            campaign, &player?,
-        ])?;
-    }
-    let mut reg = src.prepare(
-        "SELECT player_uuid,request,character_id,application,starter FROM freeport_register",
-    )?;
-    for row in reg.query_map([], |r| {
-        Ok((
-            r.get::<_, String>(0)?,
-            r.get::<_, String>(1)?,
-            r.get::<_, i64>(2)?,
-            r.get::<_, String>(3)?,
-            r.get::<_, bool>(4)?,
-        ))
-    })? {
-        let (player, request, id, application, starter) = row?;
-        let form: Application = serde_json::from_str(&application)?;
-        if form.request.to_string() != request || id >= next {
-            return Err(Invalid);
-        }
-        register(tx, campaign, &player, id, &form, starter)?;
-    }
-    let mut chars =
-        src.prepare("SELECT player_uuid,character_id FROM character ORDER BY character_id")?;
-    for row in chars.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))? {
-        let (player, id) = row?;
-        let data = read_record(player.clone(), CharacterId(id), &src)?;
-        let items: Vec<_> = data.items.into_iter().flatten().collect();
-        if id >= next || items.iter().any(|item| item.item_id >= next) {
-            return Err(Invalid);
-        }
-        insert(tx, scope, &data.header, &items)?;
-        let count = items.len() as i64;
-        let units = items.iter().map(|i| i.stack_size).sum::<i64>();
-        tx.query_one(
-            "INSERT INTO wb_keeper_import
-            SELECT $1::text,$2::bigint,$3::text::uuid,count(*),coalesce(sum(stack_size),0)::bigint
-            FROM wb_keeper_item WHERE campaign=$1 AND character_id=$2
-            HAVING count(*)=$4 AND coalesce(sum(stack_size),0)::bigint=$5 RETURNING character_id",
-            &[campaign, &id, &player, &count, &units],
-        )?;
-        // Abort the entire cutover on an unreadable equipment tree.
-        let _ = read(tx, campaign, &player, id)?.restore()?;
-    }
-    Ok(())
 }
 
 fn register(
@@ -465,8 +378,6 @@ impl Store {
                     && !tx
                         .query_one(
                             "SELECT EXISTS (
-                    SELECT FROM wb_keeper_prior WHERE campaign=$1 AND player=$2::text::uuid UNION \
-                             ALL
                     SELECT FROM wb_keeper_register WHERE campaign=$1 AND player=$2::text::uuid)",
                             &[campaign, &player],
                         )?
@@ -534,6 +445,36 @@ impl Store {
             }
             revise(tx, s, &h)?;
             Ok((id, list(tx, &s.campaign, player)?))
+        })
+    }
+
+    pub(crate) fn freight(
+        &mut self,
+        transfer: &mut crate::orun::freight::Transfer,
+    ) -> Result<common_net::msg::orun::mill::Reply> {
+        self.transaction(true, |tx, s, next| {
+            let (reply, update) = transfer
+                .visit(
+                    tx,
+                    &s.campaign,
+                    s.instance.parse().map_err(|_| Invalid)?,
+                    s.generation,
+                )
+                .map_err(|err| PersistenceError::OtherError(err.to_string()))?;
+            if let Some(data) = update {
+                let id = transfer.character();
+                if data.0 != id || reply.replay {
+                    return Err(Invalid);
+                }
+                tx.query_one(
+                    "SELECT 1 FROM wb_keeper WHERE campaign=$1 AND character_id=$2 AND \
+                     player=$3::text::uuid
+                    FOR UPDATE",
+                    &[&s.campaign, &id.0, &transfer.actor().to_string()],
+                )?;
+                save(tx, s, next, *data)?;
+            }
+            Ok(reply)
         })
     }
 

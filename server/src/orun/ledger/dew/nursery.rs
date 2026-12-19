@@ -22,17 +22,11 @@ pub(super) struct Nest {
     rhythm: [u8; 2],
     shaded: bool,
     pub(super) pods: u8,
-    #[serde(default)]
     pub(super) plot: common_net::msg::orun::pollen::Plot,
-    #[serde(default)]
     pub(super) shoal: common_net::msg::orun::wild::Shoal,
-    #[serde(default)]
     pub(super) grove: common_net::msg::orun::wing::Grove,
-    #[serde(default)]
     pub(super) kiln: common_net::msg::orun::temper::Kiln,
-    #[serde(default)]
     pub(super) survey: common_net::msg::orun::spring::Survey,
-    #[serde(default)]
     pub(super) lane: Lane,
     egg: Option<Egg>,
     young: Option<Shift>,
@@ -66,11 +60,9 @@ impl Default for Nest {
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 struct Shift {
     birth: Birth,
-    #[serde(default)]
     relay: Relay,
-    // Older rooms only recorded the original breeder.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    caretaker: Option<Uuid>,
+    // Live custody is explicit even when the original breeder still cares for the child.
+    caretaker: Uuid,
     taught: bool,
     assigned: bool,
     action: Action,
@@ -83,7 +75,7 @@ struct Shift {
 }
 
 impl Shift {
-    fn keeper(&self) -> Uuid { self.caretaker.unwrap_or(self.birth.owner) }
+    fn keeper(&self) -> Uuid { self.caretaker }
 
     fn exchange(&mut self, carrier: &mut Carrier) {
         use std::mem::swap;
@@ -661,7 +653,7 @@ impl Carrier {
                     n.egg = None;
                     n.young = Some(Shift {
                         birth,
-                        caretaker: None,
+                        caretaker: birth.owner,
                         relay: Relay::default(),
                         taught: false,
                         assigned: false,

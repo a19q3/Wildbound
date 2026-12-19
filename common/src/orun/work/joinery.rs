@@ -10,7 +10,6 @@ use vek::Vec3;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 pub struct Joinery {
-    #[serde(default)]
     pub mined: u64,
     pub ore: Option<i64>,
     pub blanks: Option<i64>,
@@ -23,9 +22,7 @@ pub struct Joinery {
     pub coal: Option<i64>,
     pub gutters: Option<i64>,
     pub sleeves: Option<i64>,
-    #[serde(default)]
     pub reserves: super::orders::Reserves,
-    #[serde(default)]
     pub drawing: Option<super::plan::Sheet>,
 }
 
@@ -39,10 +36,8 @@ impl Joinery {
 
 #[derive(Deserialize)]
 pub struct Recipe {
-    #[serde(default)]
     pub input: Bill,
     pub output: Bill,
-    #[serde(default)]
     duration_ms: i64,
 }
 
@@ -197,11 +192,9 @@ pub struct Cycle {
     pub sheltered: bool,
     /// Orientation of a charged wheel on this cut. Its metering box
     /// belongs to the bench, so packing the tank cannot refund its water.
-    #[serde(default)]
     pub mill: Option<u8>,
     pub fire: Option<Fire>,
     pub blocked: bool,
-    #[serde(default)]
     pub order: Option<Order>,
 }
 

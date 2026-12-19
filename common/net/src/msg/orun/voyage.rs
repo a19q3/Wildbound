@@ -19,55 +19,13 @@ pub const PACKET: i64 = 30_000;
 pub const CENTRE: Vec2<i32> = Vec2::new(496, 496);
 pub const RADIUS: i32 = 64;
 
-// An expedition accepted by the original delta build must still be able
-// to disembark and take the packet after an upgrade.
-pub const ORIGINAL: [u8; 32] = [
-    0x92, 0x9e, 0x25, 0x17, 0x49, 0xe8, 0x00, 0x5f, 0xbb, 0x2e, 0xf1, 0x59, 0x76, 0x5f, 0x4f, 0xa1,
-    0x70, 0x62, 0x57, 0xb3, 0x7a, 0xfa, 0xd3, 0xd0, 0x9d, 0xc6, 0xf5, 0xe4, 0xd9, 0x8e, 0x04, 0xc7,
-];
-
-// The deck build has no intake, even on its later dry crossings.
-pub const TREAD: [u8; 32] = [
-    0xbf, 0x0d, 0x4d, 0x2a, 0x92, 0x8e, 0x31, 0xc1, 0x7e, 0xf5, 0x23, 0x09, 0x94, 0x7a, 0x0d, 0xe4,
-    0xdf, 0xbc, 0xf6, 0x98, 0x33, 0xd8, 0x29, 0xb8, 0x8d, 0x17, 0x90, 0x22, 0x10, 0xfa, 0xf6, 0xb2,
-];
-
-/// Twin arches predate the east pull. Keep the intake available until return.
-pub const ARCHES: [u8; 32] = [
-    0x42, 0x79, 0x9d, 0x53, 0xd8, 0x3b, 0xf7, 0x98, 0x89, 0xa3, 0x08, 0xcf, 0x0e, 0x92, 0x56, 0x80,
-    0xdb, 0xc4, 0xd2, 0xfb, 0xf8, 0x24, 0x5d, 0x91, 0x70, 0x58, 0xc8, 0xf1, 0xbe, 0xf9, 0x8d, 0x00,
-];
-
-/// The previous landing included the ink crossing but no salt study.
-pub const INK: [u8; 32] = [
-    0x15, 0x7a, 0x1c, 0xab, 0x08, 0x01, 0x6e, 0x35, 0x15, 0x5c, 0xd6, 0xb0, 0xb8, 0x98, 0x8a, 0xce,
-    0x47, 0xf8, 0xce, 0x63, 0xe7, 0x32, 0xff, 0xf9, 0xb5, 0x7b, 0x80, 0xe6, 0x4d, 0x72, 0xbd, 0x6a,
-];
-
-/// Version 36 includes the salt flats and the east pull.
-pub const SALT: [u8; 32] = [
-    0x61, 0xcd, 0x17, 0x33, 0xc4, 0xa6, 0x36, 0x06, 0x00, 0x1b, 0x14, 0x87, 0x0e, 0xc2, 0x6b, 0x2e,
-    0x31, 0xb3, 0x5a, 0x13, 0xee, 0x78, 0x57, 0xb6, 0x18, 0xb9, 0xf5, 0xff, 0x22, 0x9e, 0xd2, 0x4c,
-];
-
-// Protocol 51 hashed this module into both destinations. Keep both
-// landings available for crews and their historical receipts.
-pub const DELTA_51: [u8; 32] = [
-    0x76, 0x1e, 0xda, 0x87, 0xee, 0x0e, 0xd5, 0x6e, 0x8e, 0xbb, 0xfe, 0xb6, 0x8f, 0x1d, 0x04, 0x1f,
-    0xdc, 0xc7, 0x29, 0x85, 0x24, 0xa3, 0x38, 0x22, 0x86, 0xe0, 0xf7, 0xc6, 0xfb, 0x90, 0x52, 0x4c,
-];
-pub const CALDERA_51: [u8; 32] = [
-    0xe3, 0x3a, 0xcb, 0x5c, 0x93, 0x43, 0x9d, 0x12, 0x94, 0xee, 0xf9, 0xb4, 0xc9, 0xcb, 0xf4, 0x95,
-    0x85, 0x5c, 0x1b, 0x7d, 0xf2, 0x06, 0x88, 0x21, 0x64, 0xdc, 0x87, 0x79, 0xaf, 0xdc, 0x44, 0x68,
-];
-
 pub mod span;
 pub use span::Crossing;
 pub mod furnace;
 use furnace::{CALDERA, Choice, Strike, Tools, furnace};
 
 pub fn supported(package_id: [u8; 32]) -> bool {
-    matches!(package_id, ORIGINAL | TREAD | ARCHES | INK | SALT | DELTA_51 | CALDERA_51) || package_id == package() || package_id == furnace::package()
+    package_id == package() || package_id == furnace::package()
 }
 
 pub const RINSE_MS: i64 = 30_000;
@@ -312,27 +270,25 @@ pub struct Seat {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Passage {
     pub id: Uuid,
     pub encounter: i64,
     pub opens: i64,
     pub packages: [[u8; 32]; 2],
     pub crew: Vec<Seat>,
-    #[serde(default)]
     pub flooded: bool,
-    #[serde(default)]
     pub deck: Option<TreadPlan>,
-    #[serde(default)]
     pub span: Option<Crossing>,
 }
 
 impl Passage {
     fn has_salt(&self) -> bool {
-        matches!(self.packages[1], SALT | DELTA_51) || self.packages[1] == package()
+        self.packages[1] == package()
     }
 
     pub fn destination(&self) -> Port {
-        if self.packages[1] == CALDERA_51 || self.packages[1] == furnace::package() { Port::Mordane } else { Port::Pelagos }
+        if self.packages[1] == furnace::package() { Port::Mordane } else { Port::Pelagos }
     }
 
     pub fn seat(&self, actor: Uuid) -> Option<&Seat> {
@@ -352,6 +308,7 @@ impl Passage {
 }
 
 #[derive(Clone, Default, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Chart {
     pub sequence: i64,
     pub first: Option<i64>,
@@ -364,26 +321,16 @@ pub struct Chart {
     /// Serial of the case holding the reed cutting.
     pub sample: Option<Uuid>,
     pub filter: bool,
-    #[serde(default)]
     pub first_landing: Option<i64>,
-    #[serde(default)]
     pub plan: Option<TreadPlan>,
-    #[serde(default)]
     pub site: Site,
-    #[serde(default)]
     pub screen: Option<Screen>,
-    #[serde(default)]
     pub sounding: Option<Sounding>,
-    #[serde(default)]
     pub ink: Option<Ink>,
     /// The last tide mark and the first study delivered with a live cutting.
-    #[serde(default)]
     pub salt: Option<SaltMark>,
-    #[serde(default)]
     pub lesson: Option<SaltMark>,
-    #[serde(default)]
     pub strike: Option<Strike>,
-    #[serde(default)]
     pub tools: Tools,
 }
 
@@ -402,7 +349,7 @@ impl Chart {
         let Some(t) = self.passage.as_ref() else {
             return Intake::Hidden;
         };
-        if self.port != Port::Pelagos || (!matches!(t.packages[1], ARCHES | INK) && !t.has_salt()) || !self.ebb(t.encounter) {
+        if self.port != Port::Pelagos || !t.has_salt() || !self.ebb(t.encounter) {
             return Intake::Hidden;
         }
         match self.sounding.filter(|s| s.encounter == t.encounter) {
@@ -413,7 +360,7 @@ impl Chart {
 
     pub fn shore(&self, now: i64) -> Option<Shore> {
         let t = self.passage.as_ref()?;
-        if self.port != Port::Pelagos || !t.flooded || (t.packages[1] != INK && !t.has_salt())
+        if self.port != Port::Pelagos || !t.flooded || !t.has_salt()
             || !(t.opens..t.closes()).contains(&now) {
             return None;
         }
@@ -464,7 +411,7 @@ impl Chart {
 
     pub fn walk(&self) -> Walk {
         match &self.passage {
-            Some(t) if self.port == Port::Pelagos && t.packages[1] != ORIGINAL => {
+            Some(t) if self.port == Port::Pelagos && t.has_salt() => {
                 if !t.flooded {
                     Walk::Dry
                 } else if self.site == Site::Installed {

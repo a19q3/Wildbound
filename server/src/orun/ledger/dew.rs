@@ -24,6 +24,7 @@ use world::orun::{self as district, Overlay, terrace};
 const MOISTURE: f32 = 210.;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(in crate::orun) struct Carrier {
     #[serde(skip)]
     lane: common_net::msg::orun::spray::Lane,
@@ -32,7 +33,6 @@ pub(in crate::orun) struct Carrier {
     individual: Uuid,
     species: species::Id,
     appearance: u16,
-    #[serde(default)]
     nest: Option<nursery::Nest>,
     // The first daytime animal is the founder.
     parents: Option<[Uuid; 2]>,
@@ -41,16 +41,13 @@ pub(in crate::orun) struct Carrier {
     learned_irrigation: bool,
     action: Action,
     // A saved cursor is meaningful only on the exact route it travelled.
-    #[serde(default)]
     routes: route::Routes,
     cursor: f32,
     cleared: bool,
     elapsed: f32,
     wet: f32,
-    #[serde(default)]
     water_round: u64,
     // A branch can wet the first row before the first carrier bonds.
-    #[serde(default)]
     branch_wet: bool,
     night: bool,
     pouch: u8,
@@ -61,23 +58,14 @@ pub(in crate::orun) struct Carrier {
     sequence: i64,
     // Autonomous events use one durable stream per campaign. It survives
     // schedule changes, new keepers and replacement of either animal.
-    #[serde(default)]
     next_event: u64,
-    #[serde(default)]
     pump: jobs::Pump,
-    #[serde(default)]
     pub(super) passage: Option<Uuid>,
-    #[serde(default)]
     pub(super) reed_filter: bool,
-    #[serde(default)]
     crust: bool,
-    #[serde(default)]
     sun: Option<away::Sun>,
-    #[serde(default)]
     away_fraction: u16,
-    #[serde(default)]
     clock: schedule::Clock,
-    #[serde(default)]
     pub(super) cistern: Option<u8>,
 }
 
@@ -414,7 +402,7 @@ impl Carrier {
         if (self.branch_wet || self.owner.is_some() || self.second_action().is_some() || self.cistern.is_some()
             || s.tank.is_some() || self.has_runners() || self.action == Pour) && s.jug.watered > 0
         {
-            // Keep the legacy seconds representation, but subtract whole
+            // Store seconds and subtract whole
             // ticks on the native clock so an idle interval can be skipped
             // without changing the exact drying step.
             if dt == 1. / 30. {

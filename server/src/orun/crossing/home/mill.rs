@@ -2,6 +2,7 @@
 //! timber.
 mod arch;
 mod commission;
+mod cargo;
 mod parcel;
 mod river;
 use super::*;
@@ -143,16 +144,6 @@ fn two_towns_cut_while_one_store_is_locked_and_two_saws_race_its_last_log() -> R
     assert_eq!(t.snapshot().logs, before.logs);
     let load = accept(a, quote(&mut t, true, a), Stock);
     let qa = run(&mut t, true, load, Status::Stocked).quote.unwrap();
-    // A reply lost while upgrading from protocol 61 must not import again.
-    assert_eq!(
-        f.db.execute(
-            "UPDATE orun_mill_receipt
-        SET request=request #- '{accepted,survey}' #- '{accepted,grant}'
-        WHERE campaign=$1 AND command_id=$2::text::uuid",
-            &[&id, &load.id.to_string()]
-        )?,
-        1
-    );
     assert!(run(&mut t, true, load, Status::Stocked).replay);
     run(
         &mut t,

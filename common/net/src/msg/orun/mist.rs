@@ -100,7 +100,7 @@ impl Task {
 }
 
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default, deny_unknown_fields)]
+#[serde(deny_unknown_fields)]
 pub struct Lane {
     pub pool: bool,
     pub saddle: bool,

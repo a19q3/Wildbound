@@ -29,34 +29,13 @@ pub struct Profile {
     pub package: [u8; 32],
 }
 
-/// Original terrain and gallery before the copper veins were marked.
-pub const V6_PACKAGE: [u8; 32] = [
-    210, 59, 253, 99, 17, 116, 150, 114,
-    189, 162, 254, 123, 149, 62, 130, 190,
-    121, 200, 41, 180, 207, 149, 76, 39,
-    152, 179, 132, 146, 113, 23, 116, 187,
-];
-
-// Builds 2d40154dbd through 29fc6958cf hashed the two silt overlay functions
-// alongside the unmodified V6 generator. Only saved data may carry this tag.
-pub const V6_SILT_PACKAGE: [u8; 32] = [
-    14, 166, 167, 200, 112, 7, 244, 143,
-    213, 176, 157, 7, 241, 161, 65, 20,
-    248, 211, 179, 0, 249, 172, 102, 37,
-    141, 44, 154, 127, 60, 2, 5, 76,
-];
-
-pub fn accepts_save(current: [u8; 32], saved: [u8; 32]) -> bool {
-    saved == current || (current == V6_PACKAGE && saved == V6_SILT_PACKAGE)
-}
-
 impl Profile {
     pub fn new(campaign: String) -> Self {
         let mut hash = Sha256::new();
+        hash.update(b"wildbound/orun");
+        hash.update(PROTOCOL.to_le_bytes());
         for part in [
-            b"ce3c52083a26a566dd252e30536ed70b21930aee".as_slice(),
-            b"779fb670d464ba1344c4f715f8c46d6dc2ebd47c",
-            include_bytes!("orun/district.rs"),
+            &include_bytes!("orun/district.rs")[..],
             include_bytes!("orun/jug.rs"),
             include_bytes!("orun/gallery.rs"),
             include_bytes!("../../world/src/orun/gallery.rs"),
@@ -74,33 +53,11 @@ impl Profile {
             hash.update((part.len() as u64).to_le_bytes());
             hash.update(part);
         }
-        // Protocol 14 included both the district definition and the wire
-        // types in a single source file. Give the unchanged v6 terrain its
-        // original identity. A different generator, layout or asset still
-        // produces a different package and requires an explicit migration.
-        const V6_TERRAIN: [u8; 32] = [
-            136, 205, 135, 98, 217, 210, 153, 26,
-            65, 30, 41, 193, 155, 182, 75, 119,
-            191, 249, 81, 248, 167, 252, 139, 27,
-            48, 222, 239, 167, 31, 145, 151, 206,
-        ];
-        // The copper survey only tints six existing gallery cells. Their
-        // positions, collision and backfill are identical. Recognise this
-        // exact source fingerprint and retain the same campaign identity.
-        const V6_COPPER: [u8; 32] = [
-            194, 252, 71, 90, 94, 56, 69, 216,
-            45, 10, 160, 107, 220, 169, 206, 25,
-            143, 12, 113, 121, 175, 89, 23, 64,
-            204, 246, 43, 95, 35, 69, 217, 213,
-        ];
         let terrain: [u8; 32] = hash.finalize().into();
         Self {
             campaign,
             protocol: PROTOCOL,
-            package: match terrain {
-                V6_TERRAIN | V6_COPPER => V6_PACKAGE,
-                _ => terrain,
-            },
+            package: terrain,
         }
     }
 }
@@ -257,31 +214,23 @@ impl ArchCredit {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Snapshot {
     pub epoch: i64,
     pub revision: i64,
     pub felled: bool,
     pub logs: i64,
-    #[serde(default)]
     pub fill: i64,
     // A store row first appears on production. An empty bin stays available
     // to the chalk palette after the last unit is spent.
-    #[serde(default)]
     pub bricks: Option<i64>,
-    #[serde(default)]
     pub shingles: Option<i64>,
-    #[serde(default)]
     pub joinery: work::Joinery,
-    #[serde(default)]
     pub yard: Option<crew::Yard>,
-    #[serde(default)]
     pub tank: Option<tank::Tank>,
     pub planked: bool,
-    #[serde(default)]
     pub arch: Option<ArchCredit>,
-    #[serde(default)]
     pub first_arch: Option<ArchCredit>,
-    #[serde(default)]
     pub arch_run: Option<crew::ArchRun>,
     pub gallery: u64,
     pub jug: jug::Jug,

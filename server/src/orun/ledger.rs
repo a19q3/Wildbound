@@ -304,7 +304,7 @@ fn record_edit(
 // Do it once per schema change, in a short transaction before taking any
 // instance or campaign lock. A second room can then start during a replay.
 pub(super) fn ensure_room_schema(db: &mut Client) -> Result<()> {
-    ensure_schema(db, "room", concat!(include_str!("schema.sql"), "\n", include_str!("retire_cues.sql"), "\n", include_str!("../persistence/character/official.sql")))
+    ensure_schema(db, "room", concat!(include_str!("schema.sql"), "\n", include_str!("../persistence/character/official.sql")))
 }
 
 pub(super) fn ensure_schema(db: &mut Client, component: &str, sql: &str) -> Result<()> {
@@ -315,14 +315,23 @@ pub(super) fn ensure_schema(db: &mut Client, component: &str, sql: &str) -> Resu
              component text PRIMARY KEY, digest bytea NOT NULL
          )",
     )?;
-    let changed = tx.execute(
-        "INSERT INTO orun_applied_schema(component,digest)
-         VALUES($1,sha256(convert_to($2,'UTF8')))
-         ON CONFLICT(component) DO UPDATE SET digest=excluded.digest
-         WHERE orun_applied_schema.digest<>excluded.digest",
+    let digest = tx.query_opt(
+        "SELECT digest=sha256(convert_to($2,'UTF8')) FROM orun_applied_schema WHERE component=$1",
         &[&component, &sql],
     )?;
-    if changed != 0 { tx.batch_execute(sql)?; }
+    match digest {
+        Some(row) if !row.get::<_, bool>(0) => {
+            return Err(format!("unexpected {component} schema, use a fresh database").into());
+        },
+        Some(_) => {},
+        None => {
+            tx.batch_execute(sql)?;
+            tx.execute(
+                "INSERT INTO orun_applied_schema(component,digest) VALUES($1,sha256(convert_to($2,'UTF8')))",
+                &[&component, &sql],
+            )?;
+        },
+    }
     tx.commit()?;
     Ok(())
 }
@@ -364,6 +373,9 @@ impl Ledger {
         previous: Option<Uuid>,
         instance: Option<Uuid>,
     ) -> Result<(Self, Snapshot)> {
+        if *profile != Profile::new(profile.campaign.clone()) {
+            return Err("unexpected Orun protocol or package".into());
+        }
         if instance.is_some() != profile.campaign.starts_with(home::PREFIX) {
             return Err("wrong home trust domain".into());
         }
@@ -406,14 +418,13 @@ impl Ledger {
         )?;
         let saved_package: [u8; 32] = row.get::<_, &[u8]>(1).try_into()?;
         if row.get::<_, String>(0) != orun::DISTRICT
-            || !orun::accepts_save(profile.package, saved_package)
+            || saved_package != profile.package
             || row.get::<_, String>(2) != host
             || row.get::<_, bool>(4) != home.is_some()
         {
-            return Err("saved package or host mismatch, migration required".into());
+            return Err("saved package or host mismatch".into());
         }
-        let request = if previous.is_none() { frontier::requested(&id)? } else { None };
-        let coverage = frontier::resolve(&mut tx, &id, &saved_package, created, request)?;
+        let coverage = frontier::resolve(&mut tx, &id, &saved_package, created)?;
         let saved = tx.query_one(
             "SELECT dew,carrier_manifest,habitat,spring_sill,director FROM orun_rooms WHERE campaign=$1",
             &[&id],
@@ -432,9 +443,8 @@ impl Ledger {
                 first
             },
             (Some(raw), Some(digest)) if digest == registry.digest => serde_json::from_str(raw)?,
-            _ => return Err("incompatible carrier manifest, migration required".into()),
+            _ => return Err("incompatible carrier manifest".into()),
         };
-        dew.import_routes()?;
         dew.validate(registry)?;
         let writer = publisher.to_string();
         if previous.is_some() {
@@ -1346,39 +1356,6 @@ mod tests {
 
     #[test]
     #[ignore = "requires ORUN_TEST_DATABASE for an isolated wildbound_test database"]
-    fn silt_overlay_saves_keep_their_origin_and_stock() -> Result<()> {
-        for package in [orun::V6_SILT_PACKAGE, orun::V6_PACKAGE] {
-            reopen_legacy_stock(package)?;
-        }
-        Ok(())
-    }
-
-    fn reopen_legacy_stock(package: [u8; 32]) -> Result<()> {
-        let dsn = std::env::var("ORUN_TEST_DATABASE")?;
-        assert!(dsn.parse::<postgres::Config>()?.get_dbname()
-            .is_some_and(|name| name.starts_with("wildbound_test")));
-        let host = Uuid::new_v4();
-        let profile = Profile::new(format!("silt-{host}"));
-        let mut original = profile.clone();
-        original.package = package;
-        let (mut db, s) = Ledger::open(&dsn, &original, host)?;
-        let (epoch, _) = db.heartbeat(true, 1)?;
-        let cut = Command { id: Uuid::new_v4(), expected: s.revision, intent: Intent::FellOrchardTree };
-        let (before, _) = db.execute(host, epoch, cut, None)?;
-        db.close(2)?;
-        drop(db);
-        let (mut db, after) = Ledger::open(&dsn, &profile, host)?;
-        assert_eq!((after.revision, after.logs), (before.revision, 1));
-        assert_eq!(after.joinery.mined, 0);
-        assert_eq!(after.joinery.free_elbows(false, false), 1);
-        let row = db.db.query_one("SELECT package FROM orun_rooms WHERE campaign=$1", &[&profile.campaign])?;
-        assert_eq!(row.get::<_, &[u8]>(0), original.package);
-        db.close(3)?;
-        Ok(())
-    }
-
-    #[test]
-    #[ignore = "requires ORUN_TEST_DATABASE for an isolated wildbound_test database"]
     fn competing_cuts_and_lost_ack_survive_reopen() -> Result<()> {
         let dsn = std::env::var("ORUN_TEST_DATABASE")?;
         let config = dsn.parse::<postgres::Config>()?;
@@ -1430,16 +1407,14 @@ mod tests {
         drop(ledger);
         assert!(Ledger::open(&dsn, &profile, visitor).is_err());
         let mut incompatible = profile.clone();
-        // Version 4 at 5e600dc249, before the Ancient relief was introduced.
-        incompatible.package = [
-            0xd1, 0xd1, 0xe2, 0x47, 0x63, 0x54, 0xc5, 0xd4, 0x52, 0xe6, 0x1e, 0xca, 0x09, 0xde,
-            0xc2, 0xd6, 0x93, 0xa7, 0xf1, 0x69, 0x9e, 0xbb, 0xa1, 0x25, 0xc2, 0xd0, 0xe0, 0x04,
-            0xf7, 0xfa, 0x9c, 0x35,
-        ];
+        incompatible.protocol += 1;
+        assert!(Ledger::open(&dsn, &incompatible, host).is_err());
+        incompatible.protocol = profile.protocol;
+        incompatible.package[0] ^= 1;
         let Err(err) = Ledger::open(&dsn, &incompatible, host) else {
             panic!("mismatched package admitted");
         };
-        assert!(err.to_string().contains("migration required"));
+        assert!(err.to_string().contains("unexpected Orun protocol or package"));
         let (mut ledger, restored) = Ledger::open(&dsn, &profile, host)?;
         assert_eq!(restored, committed);
         assert!(ledger.execute(host, epoch, competing, None).is_err());

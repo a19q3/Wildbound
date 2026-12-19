@@ -293,47 +293,16 @@ fn a_waiting_dig_does_not_occupy_the_other_district_writer() -> Result<()> {
 
 #[test]
 #[ignore = "needs a disposable ORUN_TEST_DATABASE and loopback TCP"]
-fn a_pre_split_coppice_keeps_its_clock_then_local_air_masks_it_after_another_restart() -> Result<()>
-{
+fn removing_a_recovered_coppice_cancels_its_parcel_clock_across_restart() -> Result<()> {
     let (mut f, mut wire, mut t) = public_workshop()?;
     let p = meadow(&mut t, 144);
-    let q = look(&mut t, true, p);
-    act(&mut t, true, p, q, Task::Claim, S::Claimed);
     let tree = p + Vec3::unit_z();
+    let q = look(&mut t, true, p);
+    let q = act(&mut t, true, p, q, Task::Claim, S::Claimed);
+    let revision = t.snapshot().revision;
+    let q = place(&mut t, true, p - Vec3::unit_y(), q, Tile::Cut, Outcome::Excavated);
+    place(&mut t, true, tree, q, Tile::Coppice, Outcome::Built);
     t.stop();
-    // This is the pre-67 projection of a paid coppice. Keep both original
-    // journal rows through an upgrade and a subsequent private removal.
-    let id = f.profile.campaign.clone();
-    let mut tx = f.db.transaction()?;
-    let revision: i64 = tx
-        .query_one(
-            "UPDATE orun_rooms SET revision=revision+1 WHERE campaign=$1 RETURNING revision",
-            &[&id],
-        )?
-        .get(0);
-    tx.execute(
-        "INSERT INTO orun_edits(campaign,revision,resource,actor,command_id,epoch)
-        SELECT campaign,revision,'orun.parcel.v1',$2,$3,epoch FROM orun_rooms WHERE campaign=$1",
-        &[&id, &f.resident.to_string(), &Uuid::new_v4().to_string()],
-    )?;
-    tx.execute(
-        "INSERT INTO orun_work(campaign,revision,x,y,z,tile,fill_delta,log_delta,bill,recipe)
-        VALUES($1,$2,$3,$4,$5,$6,-1,0,jsonb_build_object('fill',-1),'coppice.v1')",
-        &[
-            &id,
-            &revision,
-            &tree.x,
-            &tree.y,
-            &tree.z,
-            &(Tile::Coppice as i16),
-        ],
-    )?;
-    tx.execute(
-        "INSERT INTO orun_cycle(campaign,x,y,z,revision,recipe,at_ms,units,sheltered)
-        VALUES($1,$2,$3,$4,$5,'coppice.v1',0,0,false)",
-        &[&id, &tree.x, &tree.y, &tree.z, &revision],
-    )?;
-    tx.commit()?;
     let mut t = open_workshop(&mut f, &mut wire)?;
     t.load(tree.xy().wpos_to_cpos());
     let q = look(&mut t, true, tree);
@@ -350,11 +319,6 @@ fn a_pre_split_coppice_keeps_its_clock_then_local_air_masks_it_after_another_res
     assert_eq!(seen(&t.a, tree), Some(Tile::Cut));
     assert_eq!(t.state.terrain().get(tree).unwrap(), &Block::empty());
     assert!(t.a.works.iter().all(|b| b.cycle(tree).is_none()));
-    assert_eq!(
-        f.db.query_one("SELECT count(*) FROM orun_work WHERE campaign=$1", &[&id])?
-            .get::<_, i64>(0),
-        1
-    );
     t.stop();
     Ok(())
 }

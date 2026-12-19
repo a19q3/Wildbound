@@ -82,7 +82,6 @@ pub struct Reserves {
     timber: bool,
     pipes: bool,
     metal: bool,
-    #[serde(default)]
     reeds: bool,
 }
 
@@ -135,24 +134,19 @@ pub enum Mode {
 pub struct Order {
     /// Resident who requested future spending and the survey at issue time.
     /// Existing operator orders have no resident grant.
-    #[serde(default)]
     pub requested_by: Option<(crate::uuid::Uuid, super::Workshop)>,
     pub product: Product,
     pub mode: Mode,
     pub ready: u8,
     pub running: bool,
     /// Only the next unfunded pair can jump the queue.
-    #[serde(default)]
     pub rush: bool,
     /// Active world time of entry or last service, independent of the
     /// saw's shelter and the kiln's changing ventilation.
-    #[serde(default)]
     pub turn: i64,
     /// The slats belong to this cord order. Legacy racks start open.
-    #[serde(default)]
     pub shuttered: bool,
     /// Current rain at this rack, sampled on the server's workshop beat.
-    #[serde(default)]
     pub spray: bool,
 }
 
@@ -599,11 +593,10 @@ mod tests {
     }
 
     #[test]
-    fn old_orders_start_open_and_other_stations_cannot_acquire_slats() {
-        let old: Order = serde_json::from_str(
+    fn incomplete_orders_and_shutters_on_a_saw_are_rejected() {
+        assert!(serde_json::from_str::<Order>(
             r#"{"product":"Cord","mode":"Two","ready":0,"running":false}"#
-        ).unwrap();
-        assert!(!old.shuttered && !old.spray);
+        ).is_err());
         let mut c = request(Boards, MakeTwo).apply(None, 0, false, Bill::default()).unwrap().1.cycle.unwrap();
         assert_eq!(c.weather(1, true), c);
         assert_eq!(request(Boards, CloseShutters).apply(Some(c), 1, true, Bill::default()), Err(Outcome::Stale));

@@ -1,4 +1,4 @@
-use crate::comp;
+use crate::{comp, orun::freight::Transfer};
 use common::{
     character::{CharacterId, register::Application},
     event::PermanentChange,
@@ -38,6 +38,7 @@ pub type PetPersistenceData = (comp::Pet, comp::Body, comp::Stats);
 
 #[expect(clippy::large_enum_variant)]
 enum CharacterUpdaterAction {
+    Freight(Transfer),
     BatchUpdate {
         batch_id: u64,
         updates: Vec<DatabaseActionKind>,
@@ -101,6 +102,9 @@ pub struct CharacterUpdater {
     /// set to true
     disconnect_all_clients_requested: Arc<AtomicBool>,
     last_pending_database_event_id: u64,
+    // Invalidate a waiting bag snapshot if a native save for the same
+    // keeper has already entered the queue behind it.
+    freight: HashMap<CharacterId, bool>,
 }
 
 impl CharacterUpdater {
@@ -124,6 +128,27 @@ impl CharacterUpdater {
                 let mut conn = Backend::open(&settings, ConnectionMode::ReadWrite, official);
                 while let Ok(action) = update_rx.recv() {
                     match action {
+                        CharacterUpdaterAction::Freight(mut transfer) => {
+                            let mut reply = None;
+                            if !disconnect_all_clients_requested_clone.load(Ordering::Relaxed)
+                                && let Backend::Official(db) = &mut conn
+                            {
+                                match db.freight(&mut transfer) {
+                                    Ok(done) => reply = Some(done),
+                                    Err(e) if transfer.staged => {
+                                        error!(
+                                            ?e,
+                                            "Bag handoff failed after staging, discarding \
+                                             volatile character changes"
+                                        );
+                                        disconnect_all_clients_requested_clone
+                                            .store(true, Ordering::Relaxed);
+                                    },
+                                    Err(e) => debug!(?e, "Bag handoff deferred"),
+                                }
+                            }
+                            transfer.finish(reply);
+                        },
                         CharacterUpdaterAction::BatchUpdate { batch_id, updates } => {
                             if disconnect_all_clients_requested_clone.load(Ordering::Relaxed) {
                                 debug!(
@@ -280,6 +305,7 @@ impl CharacterUpdater {
             pending_database_actions: HashMap::new(),
             disconnect_all_clients_requested,
             last_pending_database_event_id: 0,
+            freight: HashMap::new(),
         })
     }
 
@@ -404,6 +430,38 @@ impl CharacterUpdater {
         );
     }
 
+    pub(crate) fn queue_freight(&mut self, id: CharacterId, transfer: Transfer) -> bool {
+        if self.disconnect_all_clients_requested()
+            || self.has_pending_database_action(id)
+            || self.freight.contains_key(&id)
+            || self.freight.len() >= 64
+        {
+            return false;
+        }
+        let Some(out) = &self.update_tx else {
+            return false;
+        };
+        if out.send(CharacterUpdaterAction::Freight(transfer)).is_err() {
+            return false;
+        }
+        self.freight.insert(id, true);
+        true
+    }
+
+    pub(crate) fn freight_current(&self, id: CharacterId) -> bool {
+        !self.disconnect_all_clients_requested()
+            && !self.has_pending_database_action(id)
+            && self.freight.get(&id) == Some(&true)
+    }
+
+    pub(crate) fn finish_freight(&mut self, id: CharacterId) { self.freight.remove(&id); }
+
+    fn supersede_freight(&mut self, id: CharacterId) {
+        if let Some(active) = self.freight.get_mut(&id) {
+            *active = false;
+        }
+    }
+
     /// Keep the two post-trade inventories in a single FIFO batch, ahead
     /// of either character's next logout or periodic save.
     pub(crate) fn queue_exchange(&mut self, pair: [CharacterUpdateData; 2]) -> Option<u64> {
@@ -416,6 +474,9 @@ impl CharacterUpdater {
             return None;
         }
         let batch_id = self.next_pending_database_event_id();
+        for data in &pair {
+            self.supersede_freight(data.0);
+        }
         let updates = pair
             .into_iter()
             .map(|data| DatabaseActionKind::UpdateCharacter(Box::new(data)))
@@ -444,6 +505,12 @@ impl CharacterUpdater {
             .chain(updates.map(|update| DatabaseActionKind::UpdateCharacter(Box::new(update))))
             .collect::<Vec<DatabaseActionKind>>();
 
+        for action in &pending_actions {
+            self.supersede_freight(match action {
+                DatabaseActionKind::UpdateCharacter(data) => data.0,
+                DatabaseActionKind::DeleteCharacter { character_id, .. } => *character_id,
+            });
+        }
         if !pending_actions.is_empty() {
             debug!(
                 "Sending persistence update batch ID {} containing {} updates",

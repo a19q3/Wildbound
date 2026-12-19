@@ -186,7 +186,6 @@ impl Runner {
 
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Shoal {
-    #[serde(default)]
     pub wheel: super::spray::Wheel,
     pub signals: [Signal; COUNT],
     pub roost: [Option<Runner>; COUNT],

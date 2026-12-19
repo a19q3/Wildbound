@@ -699,13 +699,12 @@ mod tests {
         c.sample = Some(who);
         assert_eq!(card(&c, 1, true).action, None);
         c.sample = None;
-        c.passage.as_mut().unwrap().packages[1] = voyage::SALT;
         assert_eq!(card(&c, 999, true).action, Some(Action::Scrape(SaltUse::Study)));
-        c.passage.as_mut().unwrap().packages[1] = voyage::INK;
+        c.passage.as_mut().unwrap().packages[1] = [0; 32];
         assert_eq!(card(&c, 1, true).station, None);
         assert_eq!(card(&c, 1, true).action, None);
         c.passage.as_mut().unwrap().flooded = true;
-        assert_eq!(c.shore(2), Some(Shore::West));
+        assert_eq!(c.shore(2), None);
     }
 
     #[test]
@@ -721,7 +720,7 @@ mod tests {
                 id: Uuid::new_v4(),
                 encounter: 2,
                 opens: 0,
-                packages: [[0; 32]; 2],
+                packages: [[0; 32], voyage::package()],
                 flooded: true,
                 span: None,
                 deck: None,
@@ -770,7 +769,7 @@ mod tests {
         let order = tool(&chart, Station::Pier, 0, 0, true);
         assert_eq!(order.action, Some(Action::FitDeck(true)));
         assert_eq!(order.target.unwrap().0.pos, TreadPlan::pier());
-        assert_eq!(tool(&chart, Station::Pier, 0, 0, false).action, None);
+        assert_eq!(tool(&chart, Station::Pier, 0, 0, false).action, Some(Action::FollowInk));
         chart.site = Site::Installed;
         assert_eq!(
             tool(&chart, Station::Pier, 0, 0, true).action,
@@ -819,13 +818,6 @@ mod tests {
         assert_eq!(card(&c, Station::East, 9000).action, None);
         assert_eq!(card(&c, Station::Nursery, 9000).action, Some(Action::Sample));
         assert_eq!(card(&c, Station::East, voyage::CONTACT).action, None);
-        let trip = c.passage.as_mut().unwrap();
-        trip.packages[1] = voyage::ARCHES;
-        assert_eq!(card(&c, Station::East, 54000).action, None);
-        let trip = c.passage.as_mut().unwrap();
-        trip.flooded = false;
-        trip.encounter = 3;
-        assert_eq!(c.intake(), Intake::Exposed);
     }
 
     #[test]
@@ -838,7 +830,7 @@ mod tests {
                 id: Uuid::new_v4(),
                 encounter: 3,
                 opens: 0,
-                packages: [[0; 32], voyage::TREAD],
+                packages: [[0; 32], [0; 32]],
                 flooded: false,
                 span: None,
                 deck: None,
@@ -917,7 +909,7 @@ mod tests {
             id: Uuid::new_v4(),
             encounter: 1,
             opens: 1000,
-            packages: [[0; 32]; 2],
+            packages: [[0; 32], voyage::package()],
             flooded: false,
             span: None,
             deck: None,

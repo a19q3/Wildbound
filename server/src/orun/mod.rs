@@ -7,6 +7,7 @@ mod crew;
 #[cfg(test)] mod crossing;
 mod home;
 mod footing;
+pub(crate) mod freight;
 mod irrigation;
 mod ledger;
 mod mill;

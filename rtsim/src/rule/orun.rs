@@ -41,6 +41,7 @@ pub struct Transit {
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
 pub struct Colony {
     pub rules: u8,
     pub beat: i64,

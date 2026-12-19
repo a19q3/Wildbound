@@ -276,19 +276,10 @@ pub(super) fn restore(
         return Err("inconsistent district checkpoint".into());
     }
     let mut fleet = read_fleet(tx, id, listed, chart.sequence)?;
-    // Import an existing crossing in the same transaction as clearing the
-    // singleton. Never replay the outbound fare or rewrite a sealed manifest.
-    if listed && let Some(t) = chart.passage.as_ref() {
-        if !fleet.boats.is_empty() || t.crew.is_empty() || t.crew.len() > 4 {
-            return Err("ambiguous legacy expedition".into());
-        }
-        let coast = t.destination();
-        let seq = chart.sequence;
-        fleet.split(&mut chart, coast, seq);
-        write_boat(tx, id, fleet.boat(coast).unwrap())?;
-        persist(tx, id, &mut chart, dew)?;
-    }
     if listed {
+        if chart.passage.is_some() {
+            return Err("listed expedition missing fleet ownership".into());
+        }
         let pets: Vec<_> = fleet.boats.iter().filter(|b| b.trip.pet().is_some()).map(|b| b.trip.id).collect();
         if pets.len() > 1 || pets.first().copied() != dew.passage {
             return Err("inconsistent expedition passenger".into());
@@ -314,8 +305,7 @@ pub(super) fn restore(
     }
     let pelagos = fleet.coast(&chart, Port::Pelagos);
     let mordane = fleet.coast(&chart, Port::Mordane);
-    // Upgrade historical chart JSON from committed legs, without treating
-    // an abandoned invitation as the first visit.
+    // Only an actual departure can establish the first visit.
     let first = tx
         .query_one(
             "SELECT min(encounter) FROM orun_passages WHERE campaign=$1 AND origin='orun' AND destination='pelagos'",
@@ -351,8 +341,8 @@ pub(super) fn restore(
             Ok(s)
         })
         .transpose()?;
-    if chart.first_landing.is_some() && chart.first_landing != first
-        || chart.screen.is_some() && chart.screen != screen
+    if chart.first_landing != first
+        || chart.screen != screen
         || chart.filter != screen.is_some()
         || chart.sounding != sounding
         || chart.ink != shore(tx, id, &pelagos)?
@@ -362,12 +352,6 @@ pub(super) fn restore(
     {
         return Err("voyage journal mismatch".into());
     }
-    if chart.first_landing != first || chart.screen != screen {
-        chart.first_landing = first;
-        chart.screen = screen;
-        persist(tx, id, &mut chart, dew)?;
-    }
-    let pelagos = fleet.coast(&chart, Port::Pelagos);
     let loaded = pelagos.port == Port::Pelagos && pelagos.passage.as_ref().is_some_and(Passage::packed);
     let reserved = if loaded {
         pelagos.passage.as_ref().and_then(Passage::cargo_bill).ok_or("invalid deck cargo")?.fill
@@ -425,11 +409,10 @@ fn verify_trip(tx: &mut Transaction<'_>, id: &str, package: [u8; 32], dew: &mut 
         },
         Port::Pelagos | Port::Mordane => {
             let loaded = chart.port == Port::Pelagos && trip.packed();
-            let legacy = trip.packages == [package, voyage::ORIGINAL];
             if trip.packages[0] != package || !voyage::supported(trip.packages[1])
                 || chart.port != trip.destination()
                 || chart.port == Port::Mordane && trip.packed()
-                || trip.flooded != (chart.port == Port::Pelagos && !legacy && chart.high_tide(trip.encounter))
+                || trip.flooded != (chart.port == Port::Pelagos && chart.high_tide(trip.encounter))
                 || (loaded && (!trip.flooded || trip.deck.is_some() && trip.deck != chart.plan))
                 || !trip.ready()
                 || chart

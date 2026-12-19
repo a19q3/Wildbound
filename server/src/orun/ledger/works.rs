@@ -538,8 +538,7 @@ fn refit_bills_match_the_database_in_both_directions() -> Result<()> {
     let dsn = std::env::var("ORUN_TEST_DATABASE")?;
     assert!(dsn.parse::<postgres::Config>()?.get_dbname().is_some_and(|s| s.starts_with("wildbound_test")));
     let mut db = postgres::Client::connect(&dsn, postgres::NoTls)?;
-    super::ensure_schema(&mut db, "room",
-        concat!(include_str!("../schema.sql"), "\n", include_str!("../retire_cues.sql")))?;
+    super::ensure_room_schema(&mut db)?;
     let mut tx = db.transaction()?;
     // Exercise the production insert and CHECK with no fake room or inventory.
     tx.batch_execute("CREATE TEMP TABLE orun_work (LIKE orun_work INCLUDING CONSTRAINTS) ON COMMIT DROP")?;

@@ -90,10 +90,7 @@ fn grant_haul_pause_rejoin_and_race_the_last_log() -> Result<()> {
     t.step();
     assert!(t.yard().job.unwrap().carrying);
     // A saved construction job from before rack deliveries has no cargo field.
-    let mut legacy = serde_json::to_value(t.yard())?;
-    legacy["job"].as_object_mut().unwrap().remove("freight");
-    legacy["job"].as_object_mut().unwrap().remove("assembly");
-    assert_eq!(serde_json::from_value::<Yard>(legacy)?, t.yard());
+    assert_eq!(serde_json::from_value::<Yard>(serde_json::to_value(t.yard())?)?, t.yard());
     let cancel = t.order(true, Order::Cancel);
     t.send(true, cancel);
     replies(&mut t.room, &t.state, 10, cancel.id);

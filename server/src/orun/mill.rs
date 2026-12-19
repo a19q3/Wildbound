@@ -33,6 +33,7 @@ enum Task {
 }
 
 pub(super) struct Pool {
+    pub(super) freight: super::freight::Desk,
     jobs: Option<mpsc::SyncSender<Task>>,
     results: Mutex<mpsc::Receiver<(Delivery, Option<Surface>)>>,
     workers: Vec<thread::JoinHandle<()>>,
@@ -108,6 +109,7 @@ impl Pool {
             );
         }
         Ok(Self {
+            freight: Default::default(),
             jobs: Some(jobs),
             results: Mutex::new(results),
             workers,
@@ -297,7 +299,9 @@ impl Room {
             denial,
             sheltered,
         };
-        let busy = if request.action.uses_common_store() || request.action.arch() {
+        let busy = if request.action.character().is_some() {
+            !pool.freight.submit(entity, visit)
+        } else if request.action.uses_common_store() || request.action.arch() {
             r.jobs.try_send(Job::Mill(entity, visit, stations)).is_err()
         } else {
             pool.jobs

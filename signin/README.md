@@ -47,7 +47,7 @@ Pin the [worker](#home-worker) to the returned campaign using `WILDBOUND_HOME_SL
 
 After JoyID authentication, `POST /v1/worlds` lists published titles and IDs. `POST /v1/enter` takes a campaign, enrolls a resident once, and returns the shared lease and endpoint. A first visit gets an enrollment number under the world lock. The listener confirms the last number it has loaded. Until then, only the arriving player sees `starting`, and the issuer withholds tickets for that player. Existing residents can keep working. Revoking access still changes the roster that fences pending writes. The client waits for a joinable instance before requesting a single-use ticket. Existing private seats do not grant entry. Set `listed=false` during maintenance to stop new admissions. Keep the directory row in place. An issuer and network with no directory rows still supports the private development harness.
 
-For an existing installation, apply `schema.sql` before starting the new native listener. The issuer applies it automatically on startup. Existing residents use enrollment zero. Upgrade the listener before reopening the directory so it can confirm subsequent enrollments. See [the generated account test](../wildbound/Orun.md#hosted-home-recovery) for the local run.
+Start the issuer against an empty database. It creates the tables from `schema.sql`. The native listener confirms enrollment before admission. See [the generated account test](../wildbound/Orun.md#hosted-home-recovery) for the local run.
 
 ### Public workshop
 
@@ -66,11 +66,12 @@ To let residents place or salvage decks and operate chopping blocks and joiner's
 
 [Resident parcels](../wildbound/Orun.md#survey-a-home-parcel) work on listed worlds even without a workshop. The dedicated server installs the land tables in its world database. The server also migrates private station orders, the due-time index, batch receipts and in-transit timber. Keep the public workshop clear of existing parcels and their perimeter. Its grant cannot override registered land.
 
-Start the issuer with the updated schema before upgrading the dedicated server and client to protocol 74. Each workshop update changes its grant ID. A withdrawal followed by a new grant cannot revive an old survey or harvest request.
+Initialize the current issuer schema in a fresh database. Start a matching dedicated server and client on protocol 75. Each workshop update changes its grant ID. A withdrawal followed by a new grant cannot revive an old survey or harvest request.
 
 At saws with commissioning, collection and contribution enabled together, the [local counter](../wildbound/Orun.md#settlement-saws) can exchange a private delivery against a surplus in the town bin. Disable contribution to withdraw these orders. Existing paid cuts retain their ownership. Public and private stocks are still separate from district import allowances.
 
-The game schema imports each old town number once, including bins provisioned before a station existed. The old lot ID remains the origin for single-piece deliveries. Spent lots, paid cuts, rack deadlines and allowances keep their existing values. Reapplying the schema preserves the assigned settlement UUIDs.
+Settlement IDs are scoped to a campaign. A paid lot retains its origin and piece number after a transfer. On a listed world, a resident can unload ordinary wood into a personal locker with zero import allowance. A public deposit requires an open saw with contribution enabled. The character writer commits the bag, stock and command receipt in one transaction.
+
 
 In a workshop with timber rights, a resident can [survey their own coppice and adjacent bench](../wildbound/Orun.md#survey-a-timber-plot) with chalk. No manual site or locker insert is needed. Registration assigns an address and a common bin. The first permitted personal harvest opens the keeper's locker with no common stock allowance. A harvest goes to a single destination and closes any outstanding private offer. The original roof, lane and water rules still govern the saw. Set `wb_workshop.timber=false` to pause harvesting on plots that originated there. Use the individual station grants below to stop new cuts.
 
@@ -122,11 +123,7 @@ The spillway must actually point to this sheltered bench. The wheel may spend at
 
 ## Official character store
 
-On the first boot of a registered world, the worker opens its own `server/saves/db.sqlite` read-only if present. Start that first worker with the existing campaign directory under `WILDBOUND_HOME_ROOT` and stop the old writer before switching binaries. Keep a backup including the WAL. A missing file starts an empty register. The importer expects schema 73. For an older save run the old migrations on a copy first. Local saves and unregistered homes retain their native SQLite path.
-
-The PostgreSQL transaction imports native owner and entity IDs, bag and equipment trees, overflow, recipes, skills, appearance, abilities, pets, location and starter receipts. A failed import leaves no cutover marker. Inspect `wb_keeper_store` for the source version and next entity ID, `wb_keeper_import` for the original owner and item totals and `wb_keeper_item` for current stacks. The original file is never replayed after that marker commits. The registration receipts survive retirement. Restoring a worker requires the current PostgreSQL world and its keeper tables together. Restoring only the original SQLite file would discard later trades.
-
-Both character workers check the world instance and generation. Only the character updater writes. Equipment swaps and both sides of a bag exchange commit before the player receives confirmation. The account registry, Stable and Freeport continue to own their separate records.
+Official worlds start with an empty PostgreSQL register. They never read a local save. The home instance and generation fence both persistence workers. Only the character updater writes. Each barter commits both equipment and bag trees before either participant receives confirmation. The registration receipt survives retirement. The Stable and Freeport own separate records.
 
 ## Home worker
 
@@ -139,7 +136,7 @@ export WILDBOUND_SIGNIN_ORIGIN=https://signin.example.org
 node signin/worker.js
 ```
 
-Run this command at the checkout root. The launcher polls for pending wakes, reserves one request and starts a native process. One slot serves one home at a time. Set `WILDBOUND_HOME_SLOT` to a specific campaign to pin that slot. The sample listens on loopback TCP 24114 with local server metrics on 24115. Keep each campaign on storage containing its character saves and simulation state. The launcher creates the campaign directory and first-run settings there. This checkout has no public address broker or cross-machine migration for those files.
+Run this command at the checkout root. The launcher polls for pending wakes, reserves one request and starts a native process. One slot serves one home at a time. Set `WILDBOUND_HOME_SLOT` to a specific campaign to pin that slot. The sample listens on loopback TCP 24114 with local server metrics on 24115. Keep the simulation files on durable storage. The official character register and native bag contents live in PostgreSQL. The launcher creates the campaign directory and first-run settings there. This checkout has no public address broker or cross-machine migration for those files.
 
 A pinned launcher starts its listed world even without a wake. The foreground process keeps renewing and running when the last resident leaves. On restart an idle or expired lease admits one new generation. An existing wake keeps its original deadline. Unpinned launchers only pick up pending foreground requests. Keep one dedicated slot for each published world. Unlist before stopping the launcher for maintenance.
 

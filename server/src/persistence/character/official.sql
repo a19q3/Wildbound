@@ -3,21 +3,7 @@
 CREATE TABLE IF NOT EXISTS wb_keeper_store (
     campaign text PRIMARY KEY REFERENCES orun_rooms,
     next_entity bigint NOT NULL CHECK (next_entity > 1),
-    source_version integer,
-    imported_at timestamptz NOT NULL DEFAULT clock_timestamp()
-);
-CREATE TABLE IF NOT EXISTS wb_keeper_import (
-    campaign text REFERENCES wb_keeper_store,
-    character_id bigint NOT NULL,
-    player uuid NOT NULL,
-    item_count bigint NOT NULL,
-    units bigint NOT NULL,
-    PRIMARY KEY (campaign, character_id)
-);
-CREATE TABLE IF NOT EXISTS wb_keeper_prior (
-    campaign text REFERENCES wb_keeper_store,
-    player uuid NOT NULL,
-    PRIMARY KEY (campaign, player)
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
 -- Registration and issue receipts survive retirement.
 CREATE TABLE IF NOT EXISTS wb_keeper_register (

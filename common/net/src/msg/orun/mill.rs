@@ -20,6 +20,9 @@ pub enum Action {
     Repair(ArchOffer),
     RecallArch(Uuid),
     RiverCut,
+    /// One ordinary wood log from this character, or back into its bag.
+    Stow(i64),
+    Pack(i64),
 }
 
 /// Re-enrolment, a new builder or a replaced step invalidates an old offer.
@@ -62,6 +65,13 @@ impl Action {
         )
     }
 
+    pub fn character(self) -> Option<i64> {
+        match self {
+            Self::Stow(id) | Self::Pack(id) => Some(id),
+            _ => None,
+        }
+    }
+
     pub fn arch(self) -> bool { matches!(self, Self::Repair(_) | Self::RecallArch(_)) }
 
     pub fn uses_common_store(self) -> bool {
@@ -93,9 +103,7 @@ pub struct Stamp {
     pub bin: i64,
     pub outlet: Option<Uuid>,
     pub sheltered: bool,
-    #[serde(default)]
     pub survey: Option<Survey>,
-    #[serde(default)]
     pub grant: Option<Uuid>,
 }
 
@@ -185,6 +193,10 @@ pub enum Result {
     Dispatched,
     Recalled,
     Flowing,
+    Stowed,
+    Packed,
+    EmptyBag,
+    FullBag,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]

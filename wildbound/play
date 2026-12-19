@@ -43,9 +43,6 @@ data = (out / "survey.json").read_text().replace("<", r"\u003c")
 (out / "index.html").write_text(template.replace("/*SURVEY*/[]", data))
 print(out / "index.html")
 PY
-    if [[ -n "${ORUN_EXPANSION_COPY:-}" ]]; then
-      cargo test --locked -p wildbound-server --lib rehearse_saved_campaigns_on_a_copy -- --ignored --nocapture
-    fi
     if [[ -n "${ORUN_TEST_DATABASE:-}" ]]; then
       cargo test --locked -p wildbound-server --lib a_sealed_log_crosses -- --ignored --nocapture
     fi ;;

@@ -292,7 +292,7 @@ impl Server {
         let saves = common_base::startup::phase("native_saves");
         report_stage(ServerInitStage::DbMigrations);
         let (writer, reader) = if let Some(scope) = room.keeper_scope() {
-            let (writer, reader) = scope.open(&database_settings)?;
+            let (writer, reader) = scope.open()?;
             (Some(writer), Some(reader))
         } else {
             persistence::run_migrations(&database_settings);
@@ -1098,6 +1098,8 @@ impl Server {
         let character_loader = self.state.ecs().read_resource::<CharacterLoader>();
 
         let mut character_updater = self.state.ecs().write_resource::<CharacterUpdater>();
+        self.state.ecs().read_resource::<orun::Room>()
+            .handle_freight(self.state.ecs(), &mut character_updater);
         let updater_messages: Vec<CharacterUpdaterMessage> = character_updater.messages().collect();
 
         // Get character-related database responses and notify the requesting client

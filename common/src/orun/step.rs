@@ -36,7 +36,6 @@ pub struct Wait {
 #[derive(Default, Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Step {
-    #[serde(default)]
     pub branch: branch::Branch,
     pub last: Option<Wait>,
     pub cleared: bool,

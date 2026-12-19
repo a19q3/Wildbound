@@ -313,10 +313,9 @@ mod tests {
         shoal.wheel.learned = true;
         assert_eq!(preview(shoal, true).hint, "orun-boot-screen");
         let saved = serde_json::to_value(shoal).unwrap();
-        let mut old = saved;
-        old.as_object_mut().unwrap().remove("wheel");
-        shoal.wheel = Default::default();
-        assert_eq!(serde_json::from_value::<Shoal>(old).unwrap(), shoal);
+        let mut partial = saved;
+        partial.as_object_mut().unwrap().remove("wheel");
+        assert!(serde_json::from_value::<Shoal>(partial).is_err());
     }
 
     #[test]

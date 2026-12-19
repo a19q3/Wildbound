@@ -84,9 +84,7 @@ pub struct Sheet {
     pub author: Uuid,
     parts: [Option<Part>; LIMIT],
     pub pin: Option<Site>,
-    #[serde(default)]
     pub span: Option<Span>,
-    #[serde(default)]
     pub landing: Option<Landing>,
 }
 
@@ -193,7 +191,7 @@ impl Sheet {
                 return false;
             }
             // The pivot and the opposite corner must reproduce a box
-            // that tracing could select, even after a save upgrade.
+            // that tracing could select.
             for (axis, delta) in part.offset.into_array().into_iter().enumerate() {
                 if delta == 0 {
                     continue;

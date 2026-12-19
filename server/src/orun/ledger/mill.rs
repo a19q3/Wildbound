@@ -240,6 +240,7 @@ impl Site {
         op: &str,
         held: bool,
         cost: &mut Change,
+        bag: Option<&mut dyn FnMut() -> Result<Status>>,
     ) -> Result<Status> {
         use Action::*;
         let req = v.request;
@@ -255,6 +256,28 @@ impl Site {
             Repair(permit) => self.dispatch(tx, id, v, q, permit, op, cost)?,
             RecallArch(order) => return self.recall(tx, id, v, order),
             Register | Harvest | ToggleShare | Land(_) => return Ok(Status::Changed),
+            Stow(_) | Pack(_) => {
+                let pack = matches!(req.action, Pack(_));
+                if pack && (!req.private || !q.collect) || !pack && (!q.open || !req.private && !q.contribute) {
+                    return Ok(Status::Closed);
+                }
+                if pack && q.logs == 0 {return Ok(Status::NeedLog);}
+                if !req.private && q.stamp.bin < 0 {return Ok(Status::Closed);}
+                let status = bag.ok_or("bag request outside character transaction")?()?;
+                if !matches!(status, Status::Packed | Status::Stowed) {return Ok(status);}
+                if pack {
+                    cost.lot = Some(self.spend(tx,id,op,false)?);
+                    cost.log = -1;
+                } else {
+                    if q.stamp.bin < 0 {
+                        tx.execute("INSERT INTO orun_mill_bin(campaign,town,keeper)
+                            VALUES ($1,$2,$3::text::uuid) ON CONFLICT DO NOTHING", &[&id,&self.town,&self.keeper])?;
+                    }
+                    cost.lot = Some(op.to_owned());
+                    cost.log = 1;
+                }
+                status
+            },
             Stock => {
                 if !q.open {
                     return Ok(Status::Closed);
@@ -452,14 +475,29 @@ pub(in crate::orun) fn execute(
     held: bool,
     survey: &crate::orun::works::StationSurvey,
 ) -> Result<Response> {
+    let mut tx = db.transaction()?;
+    let response = in_transaction(&mut tx,id,instance,epoch,v,held,survey,None)?;
+    tx.commit()?;
+    Ok(response)
+}
+
+pub(in crate::orun) fn in_transaction(
+    tx: &mut Transaction<'_>,
+    id: &str,
+    instance: Uuid,
+    epoch: i64,
+    v: Visit,
+    held: bool,
+    survey: &crate::orun::works::StationSurvey,
+    bag: Option<&mut dyn FnMut() -> Result<Status>>,
+) -> Result<Response> {
     let req = v.request;
     let actor = v.actor.to_string();
     let key = req.id.to_string();
     let mut reply = req.reply(Status::Unavailable);
-    if req.id.is_nil() || v.actor.is_nil() {
+    if req.id.is_nil() || v.actor.is_nil() || req.action.character().is_some() != bag.is_some() {
         return Ok((reply, None, None));
     }
-    let mut tx = db.transaction()?;
     tx.batch_execute("SET LOCAL lock_timeout = '650ms'")?;
     let mut guard = "SELECT 1 FROM wb_home h JOIN wb_world w USING(campaign)
         JOIN wb_world_resident r USING(campaign)
@@ -484,7 +522,7 @@ pub(in crate::orun) fn execute(
             &format!("{id}/{actor}/{key}"),
         ])?;
         if let Some(row) = tx.query_opt(
-            "SELECT jsonb_strip_nulls(request)=jsonb_strip_nulls($4::text::jsonb),result::text
+            "SELECT request=$4::text::jsonb,result::text
              FROM orun_mill_receipt
             WHERE campaign=$1 AND actor=$2::text::uuid AND command_id=$3::text::uuid",
             &[&id, &actor, &key, &encoded],
@@ -495,7 +533,7 @@ pub(in crate::orun) fn execute(
             } else {
                 reply.result = Status::Conflict;
             }
-            let patch = projection(&mut tx, id, req, &reply)?;
+            let patch = projection(tx, id, req, &reply)?;
             return Ok((reply, None, patch));
         }
         if tx
@@ -511,17 +549,19 @@ pub(in crate::orun) fn execute(
     let mut cost = Change::default();
     let op = Uuid::new_v4().to_string();
     if let Action::Land(task) = req.action {
-        reply = land::visit(&mut tx, id, v, task, &op, survey)?;
+        reply = land::visit(tx, id, v, task, &op, survey)?;
     } else if let Some(reason) = v.denial {
         reply.result = reason;
-    } else if intersects(&mut tx, id, req.pos, 0)? {
+    } else if intersects(tx, id, req.pos, 0)? {
         reply.result = Status::Reserved;
+    } else if bag.is_some() && v.tile != Tile::Bench {
+        reply.result = Status::Unlisted;
     } else if v.tile == Tile::Coppice {
-        reply = grove::visit(&mut tx, id, v, &op, &mut cost)?;
-    } else if let Some(site) = Site::read(&mut tx, id, v)? {
+        reply = grove::visit(tx, id, v, &op, &mut cost)?;
+    } else if let Some(site) = Site::read(tx, id, v)? {
         let p = req.pos;
-        if works::installed(&mut tx, id, p)? != Some(Tile::Bench)
-            || !works::orders(&mut tx, id, p, 0)?.is_empty()
+        if works::installed(tx, id, p)? != Some(Tile::Bench)
+            || !works::orders(tx, id, p, 0)?.is_empty()
         {
             reply.result = Status::Unlisted;
         } else {
@@ -529,19 +569,19 @@ pub(in crate::orun) fn execute(
             // but before this worker obtained its lease guard.
             let mut v = v;
             if v.sheltered && matches!(req.action, Action::Cut | Action::Power) {
-                let tiles = works::nearby(&mut tx, id, p, 2)?;
+                let tiles = works::nearby(tx, id, p, 2)?;
                 v.sheltered = common::orun::work::sheltered(p, |cell| tiles.get(&cell).copied());
             }
-            let quote = site.quote(&mut tx, id, v)?;
+            let quote = site.quote(tx, id, v)?;
             reply.quote = Some(quote);
             reply.result = if req.action != Action::Inspect && req.accepted != Some(quote.stamp) {
                 Status::Changed
             } else {
-                site.execute(&mut tx, id, v, quote, &op, held, &mut cost)?
+                site.execute(tx, id, v, quote, &op, held, &mut cost, bag)?
             };
             if cost.board != 0 || cost.log != 0 || matches!(reply.result, Status::NoHead | Status::Recalled) {
-                let new = Site::read(&mut tx, id, v)?.ok_or("missing mill")?;
-                reply.quote = Some(new.quote(&mut tx, id, v)?);
+                let new = Site::read(tx, id, v)?.ok_or("missing mill")?;
+                reply.quote = Some(new.quote(tx, id, v)?);
             }
         }
     } else {
@@ -577,11 +617,10 @@ pub(in crate::orun) fn execute(
         )?;
     }
     let updated = if cost.common.is_some() || matches!(reply.result, Status::Dispatched | Status::Recalled) {
-        Some(snapshot(&mut tx, id)?)
+        Some(snapshot(tx, id)?)
     } else {
         None
     };
-    let patch = projection(&mut tx, id, req, &reply)?;
-    tx.commit()?;
+    let patch = projection(tx, id, req, &reply)?;
     Ok((reply, updated, patch))
 }

@@ -51,13 +51,9 @@ pub struct OrunTread {
     pub builder: Option<common::uuid::Uuid>,
 }
 
-/// The room wire version can change independently of the terrain package,
-/// stored receipts and the digest of a pending command.
+/// Saves, commands and the wire share a single current build identity.
 pub fn orun_profile(campaign: String) -> common::orun::Profile {
-    common::orun::Profile {
-        protocol: 74,
-        ..common::orun::Profile::new(campaign)
-    }
+    common::orun::Profile::new(campaign)
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

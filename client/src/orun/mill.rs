@@ -45,7 +45,7 @@ impl Journal {
             Err(e) => return Err(e),
         };
         let (package, req): ([u8; 32], Request) = serde_json::from_slice(&bytes)?;
-        if !orun::accepts_save(self.package, package)
+        if self.package != package
             || req.id.is_nil()
             || req.action.inspect()
             || req.accepted.is_none()
@@ -193,6 +193,7 @@ impl Client {
         let Some((quote, locker, selected, _)) = self.mill_card(e) else {
             return false;
         };
+        let character = self.presence().and_then(|p| p.character_id()).map(|id| id.0);
         let arch = if private { None } else { self.arch_order(e.pos, quote) };
         let j = self.orun_journal.as_mut().unwrap();
         if j.mill.pending.is_some() || private != locker || self.orun_status != OrunStatus::Active {
@@ -219,6 +220,7 @@ impl Client {
                 return true;
             },
             Button::Apply if selected.arch() && arch != Some(selected) => return true,
+            Button::Apply if selected.character().is_some() && selected.character() != character => return true,
             Button::Apply => selected,
             Button::Change => {
                 j.mill.selection = Some(match selected {
@@ -229,7 +231,9 @@ impl Client {
                     Action::Fulfil(_) => Action::Power,
                     Action::Power if quote.reach.is_some_and(|r| r.wheel) => Action::RiverCut,
                     Action::Power | Action::RiverCut => Action::Contribute,
-                    Action::Contribute => arch.unwrap_or(Action::Stock),
+                    Action::Contribute => character.map(Action::Stow).or(arch).unwrap_or(Action::Stock),
+                    Action::Stow(id) if private => Action::Pack(id),
+                    Action::Stow(_) => arch.unwrap_or(Action::Stock),
                     _ => Action::Stock,
                 });
                 return true;
@@ -334,13 +338,6 @@ mod tests {
         };
         let mut journal = open(payer);
         journal.save_mill(request, now).unwrap();
-        // A protocol 61 journal does not contain the new plot fields.
-        let path = journal.path.with_extension("mill.pending");
-        let mut old: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-        let stamp = old[1]["accepted"].as_object_mut().unwrap();
-        stamp.remove("survey");
-        stamp.remove("grant");
-        fs::write(path, serde_json::to_vec(&old).unwrap()).unwrap();
         assert!(open(Uuid::new_v4()).mill.pending.is_none());
         let mut retry = open(payer);
         assert_eq!(retry.mill.pending.unwrap().0, request);

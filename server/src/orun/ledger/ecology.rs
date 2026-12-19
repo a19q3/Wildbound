@@ -139,16 +139,12 @@ mod tests {
     }
 
     #[test]
-    fn a_legacy_route_does_not_change_a_colony_or_survive_resaving() -> Result<()> {
+    fn unknown_habitat_state_cannot_be_loaded() -> Result<()> {
         let colony = Colony::new(0);
         let mut old = serde_json::to_value(colony)?;
         old["routes"] = serde_json::json!([{"cue":0,"strength":3},null]);
         old["last_arrival"] = serde_json::json!(1);
-        let restored = read(Some(&old.to_string()), 0)?;
-        assert_eq!(restored, colony);
-        let saved = serde_json::to_value(restored)?;
-        assert!(saved.get("routes").is_none());
-        assert!(saved.get("last_arrival").is_none());
+        assert!(read(Some(&old.to_string()), 0).is_err());
         Ok(())
     }
 

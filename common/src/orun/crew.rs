@@ -134,7 +134,6 @@ pub struct Assembly {
     pub load: Option<Tile>,
     /// Opt in to finished pairs only. Each run has a separate freight receipt
     /// while the drawing keeps the same job ID from assignment to return.
-    #[serde(default)]
     pub supply: Option<Uuid>,
 }
 
@@ -181,7 +180,6 @@ pub struct Freight {
     pub trips: u8,
     /// A single pair goes straight into this beam. Zero trips means walking
     /// home.
-    #[serde(default)]
     pub beam: Option<Vec3<i32>>,
 }
 
@@ -190,7 +188,6 @@ pub struct Haul {
     pub id: Uuid,
     pub actor: Uuid,
     /// Resident jobs stay inside the survey where the worker was dispatched.
-    #[serde(default)]
     pub workshop: Option<work::Workshop>,
     pub target: Vec3<i32>,
     pub epoch: i64,
@@ -199,9 +196,7 @@ pub struct Haul {
     pub carrying: bool,
     pub taps: u8,
     pub pause: Option<Pause>,
-    #[serde(default)]
     pub freight: Option<Freight>,
-    #[serde(default)]
     pub assembly: Option<Assembly>,
 }
 

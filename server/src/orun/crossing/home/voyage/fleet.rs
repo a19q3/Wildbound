@@ -268,27 +268,32 @@ fn list_home(h: &mut Home) -> Result<()> {
 
 #[test]
 #[ignore = "needs disposable ORUN_TEST_DATABASE"]
-fn import_a_sealed_manifest_once_and_keep_the_late_packet_and_sling() -> Result<()> {
+fn recover_a_sealed_fleet_manifest_and_keep_the_late_packet_and_sling() -> Result<()> {
     let mut h = Home::new()?;
-    let (mut db, mut s, dew) = stable::founder(&mut h)?;
-    let crew = [h.admin, h.resident, h.guest];
+    let (mut db, _, dew) = stable::founder(&mut h)?;
+    db.close(2)?;
+    drop(db);
+    list_home(&mut h)?;
+    let (mut db, _) = resume(&mut h)?;
+    let crew = [h.resident, h.guest];
     let now = Instant::now();
     for (actor, action) in [
-        (h.admin, Open),
-        (h.admin, Pack(Kit::Pot)),
+        (h.resident, Open),
+        (h.guest, Open),
+        (h.resident, Pack(Kit::Pot)),
         (h.guest, Pack(Kit::Sling(dew.individual))),
-        (h.resident, Pack(Kit::Bank)),
     ] {
-        assert!(op(&mut db, &mut s, &crew, actor, now, action)?);
+        let req = request(&db, actor, action);
+        assert!(db.sail(actor, &crew, now, Some(req))?.is_some(), "{action:?}");
     }
     let at = now + Duration::from_secs(61);
     db.heartbeat_at(true, 2, at)?;
-    assert!(op(&mut db, &mut s, &crew, h.admin, at, Depart)?);
-    let sealed = db.chart.passage.clone().unwrap();
+    let req = request(&db, h.resident, Depart);
+    assert!(db.sail(h.resident, &crew, at, Some(req))?.is_some());
+    let sealed = db.fleet.view(&db.chart, h.guest).passage.clone().unwrap();
     db.close(3)?;
     drop(db);
-    list_home(&mut h)?;
-    // Two consecutive recoveries must not import a second copy.
+    // Reopening the world cannot duplicate the departure or its cargo.
     for _ in 0..2 {
         let (mut db, s) = resume(&mut h)?;
         assert_eq!(s.fill, 0);
@@ -299,7 +304,7 @@ fn import_a_sealed_manifest_once_and_keep_the_late_packet_and_sling() -> Result<
             Some(&sealed)
         );
         assert!(db.fleet.carrier_away());
-        assert_eq!(db.fleet.position(&db.chart, h.resident).0, Port::Orun);
+        assert_eq!(db.fleet.position(&db.chart, h.resident).0, Port::Pelagos);
         assert_eq!(cases(&mut h)?, (2, 0, 2));
         db.close(4)?;
     }
@@ -308,7 +313,7 @@ fn import_a_sealed_manifest_once_and_keep_the_late_packet_and_sling() -> Result<
     db.heartbeat_at(true, 5, late)?;
     let ret = request(&db, h.guest, Return);
     let (s, _) = db
-        .sail(h.guest, &[h.guest, h.resident], late, Some(ret))?
+        .sail(h.guest, &[h.guest], late, Some(ret))?
         .unwrap();
     assert_eq!(s.fill, 0);
     assert!(db.fleet.boats.is_empty() && !db.fleet.carrier_away());

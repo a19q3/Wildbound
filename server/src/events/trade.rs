@@ -381,6 +381,48 @@ fn snapshot(ecs: &World, r: Resident, inv: &Inventory) -> Option<CharacterUpdate
     ))
 }
 
+/// Stage a single fungible log on a copy, using the same resident checks
+/// and native pet, inventory and gear snapshot as a face-to-face trade.
+pub(crate) fn stage_log(
+    ecs: &World,
+    entity: Entity,
+    actor: Uuid,
+    character: CharacterId,
+    pack: bool,
+) -> Result<(Inventory, CharacterUpdateData), common_net::msg::orun::mill::Result> {
+    use common_net::msg::orun::mill::Result as Status;
+    let resident = Resident::at(ecs, entity)
+        .filter(|r| r.account == actor && r.character == character)
+        .ok_or(Status::Changed)?;
+    let mut bag = ecs
+        .read_storage::<Inventory>()
+        .get(entity)
+        .cloned()
+        .ok_or(Status::Changed)?;
+    let log = comp::Item::new_from_asset_expect("common.items.log.wood");
+    if pack {
+        bag.push(log).map_err(|_| Status::FullBag)?;
+    } else {
+        let slot = bag
+            .slots_with_id()
+            .find_map(|(slot, it)| {
+                it.as_ref()
+                    .is_some_and(|i| i.can_merge(&log))
+                    .then_some(slot)
+            })
+            .ok_or(Status::EmptyBag)?;
+        bag.take_amount(
+            slot,
+            std::num::NonZeroU32::MIN,
+            &ecs.read_resource(),
+            &ecs.read_resource(),
+        )
+        .ok_or(Status::EmptyBag)?;
+    }
+    let data = snapshot(ecs, resident, &bag).ok_or(Status::Changed)?;
+    Ok((bag, data))
+}
+
 fn swap(
     bags: &mut [Inventory; 2],
     trade: &Trade,

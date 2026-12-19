@@ -197,7 +197,6 @@ impl Birth {
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Young {
     pub birth: Birth,
-    #[serde(default)]
     pub relay: super::firstlight::Relay,
     /// Current caretaker. The birth certificate always names the original breeder.
     pub keeper: Uuid,
@@ -217,17 +216,11 @@ pub struct Family {
     pub keeper: Option<Uuid>,
     pub shaded: bool,
     pub pods: u8,
-    #[serde(default)]
     pub plot: super::pollen::Plot,
-    #[serde(default)]
     pub survey: super::spring::Survey,
-    #[serde(default)]
     pub shoal: super::wild::Shoal,
-    #[serde(default)]
     pub grove: super::wing::Grove,
-    #[serde(default)]
     pub kiln: super::temper::Kiln,
-    #[serde(default)]
     pub lane: super::mist::Lane,
     pub night: bool,
     pub egg: Option<Egg>,

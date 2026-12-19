@@ -153,8 +153,7 @@ pub fn load_character_data(
     read_record(requesting_player_uuid, char_id, connection)?.restore()
 }
 
-// Import the persisted rows themselves. Constructing a live bag first
-// would lose its native item identities, overflow order and raw skill hashes.
+// Both stores use the same native inventory and skill conversion routines.
 struct Record {
     header: Header,
     items: [Vec<Item>; 4],

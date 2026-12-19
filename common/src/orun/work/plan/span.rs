@@ -196,11 +196,10 @@ mod tests {
         sheet.parts.swap(0, 1);
         sheet.parts[0].as_mut().unwrap().tile = Tile::Bench;
         assert!(!sheet.valid());
-        let old = Sheet::trace(author, site.anchor, site.anchor, |_| Some(Tile::Post)).unwrap();
-        let mut wire = serde_json::to_value(old).unwrap();
-        wire.as_object_mut().unwrap().remove("span");
+        let plain = Sheet::trace(author, site.anchor, site.anchor, |_| Some(Tile::Post)).unwrap();
+        let wire = serde_json::to_value(plain).unwrap();
         let restored: Sheet = serde_json::from_value(wire).unwrap();
-        assert_eq!(restored, old);
+        assert_eq!(restored, plain);
         assert!(restored.valid());
     }
 }

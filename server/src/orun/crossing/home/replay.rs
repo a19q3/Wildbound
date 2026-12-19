@@ -65,6 +65,7 @@ impl CopyOfHome {
             "wb_home",
             "wb_member",
             "orun_rooms",
+            "orun_publication",
             "orun_edits",
             "orun_stock",
             "orun_chunks",

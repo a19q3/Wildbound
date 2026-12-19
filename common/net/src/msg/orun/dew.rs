@@ -31,17 +31,12 @@ pub struct Dew {
     pub sequence: i64,
     pub dry_in: u16,
     /// One kit at the herb beds. None means it is still packed.
-    #[serde(default)]
     pub cistern: Option<u8>,
     /// A physical crust on the reed screen, independent of the crew's knowledge.
-    #[serde(default)]
     pub crust: bool,
-    #[serde(default)]
     pub family: Option<super::nursery::Family>,
     /// No dry, supported path for the current shift. Cargo stays on the animal.
-    #[serde(default)]
     pub route_blocked: bool,
-    #[serde(default)]
     pub service: Option<Service>,
 }
 
@@ -108,9 +103,7 @@ pub struct Talk {
     pub epoch: i64,
     pub sequence: i64,
     /// An explicit desired state prevents two retries from toggling the kit.
-    #[serde(default)]
     pub install: Option<bool>,
-    #[serde(default)]
     pub care: Option<super::nursery::Care>,
 }
 

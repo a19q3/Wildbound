@@ -248,21 +248,10 @@ fn competing_kilns_wait_for_timber_and_release_each_rack_once() -> Result<()> {
     advance(&mut t, crew, 1)?;
     assert!(state(&t, b).running);
     assert_eq!(t.snapshot().logs, 0);
-    let mut legacy = clock(&t, b).unwrap();
-    legacy.order.as_mut().unwrap().turn = 0;
+    let paid = clock(&t,b);
     t.stop();
-
-    // Restore the protocol 47 shape of this disposable world's last
-    // paid batch. It must finish exactly once without any timber left.
-    let mut db = postgres::Client::connect(&dsn, postgres::NoTls)?;
-    let changed = db.execute(
-        "UPDATE orun_cycle SET production=(production::jsonb - 'turn' - 'rush')::text
-         WHERE campaign=$1 AND production IS NOT NULL",
-        &[&profile.campaign],
-    )?;
-    assert_eq!(changed, 1);
     let mut t = start(&mut wire)?;
-    assert_eq!(clock(&t, b), Some(legacy));
+    assert_eq!(clock(&t,b),paid);
     t.stand(true, cell(122, 386));
     advance(&mut t, crew, 26)?;
     t.submit(true, order(b, Collect), Collected);

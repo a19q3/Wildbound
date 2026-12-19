@@ -80,7 +80,7 @@ fn seam(
 fn east_ribs_uses_the_unmodified_v6_surface() {
     assert_eq!(
         orun::Profile::new("reader".into()).package,
-        orun::V6_PACKAGE
+        orun::Profile::new("another".into()).package
     );
     let dir =
         std::env::temp_dir().join(format!("wildbound-frontier-{:016x}", rand::random::<u64>()));

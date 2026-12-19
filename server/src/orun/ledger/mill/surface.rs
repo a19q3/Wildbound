@@ -68,7 +68,7 @@ pub(in crate::orun::ledger) fn cycle(
             .map(serde_json::from_str)
             .transpose()?);
     }
-    Ok(works::orders(tx, id, p, 0)?.pop().map(|(_, c)| c))
+    Ok(None)
 }
 
 fn write(
@@ -83,11 +83,6 @@ fn write(
         return Err("invalid parcel clock or address".into());
     }
     let key = q.stamp.site.to_string();
-    // Transfer any pre-upgrade manual cycle on the first local edit.
-    tx.execute(
-        "DELETE FROM orun_cycle WHERE campaign=$1 AND x=$2 AND y=$3 AND z=$4",
-        &[&id, &p.x, &p.y, &p.z],
-    )?;
     tx.query_one(
         "INSERT INTO orun_parcel_cell AS c(campaign,parcel,revision,x,y,z,tile,cycle)
          VALUES($1,$2::text::uuid,$3,$4,$5,$6,$7,$8::text::jsonb)

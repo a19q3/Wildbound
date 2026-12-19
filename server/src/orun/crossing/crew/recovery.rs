@@ -205,6 +205,7 @@ impl Fixture {
                 "{table}"
             );
         }
+        crate::orun::ledger::frontier::resolve(&mut tx, &profile.campaign, &profile.package, true)?;
         tx.commit()?;
         Ok(profile)
     }

@@ -271,11 +271,8 @@ pub struct Tank {
     pub used: u64,
     pub drained: u64,
     pub spill: u64,
-    #[serde(default)]
     pub fired: u64,
-    #[serde(default)]
     pub milled: u64,
-    #[serde(default)]
     pub line: Line,
 }
 

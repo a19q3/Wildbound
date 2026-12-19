@@ -51,7 +51,6 @@ pub enum Cue {
 #[serde(deny_unknown_fields)]
 pub struct Trial {
     pub cut: Cut,
-    #[serde(default)]
     pub rack: super::sounding::Rack,
     pub knock: Knock,
     pub last_ms: i64,

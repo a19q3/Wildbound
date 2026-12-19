@@ -137,7 +137,7 @@ impl Carrier {
                 n.young = Some(Shift {
                     birth,
                     relay: Relay { leg: 0, fatigue, rows: morning_rows },
-                    caretaker: (claim.keeper != birth.owner).then_some(claim.keeper),
+                    caretaker: claim.keeper,
                     taught,
                     deliveries,
                     spills,

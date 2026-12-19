@@ -325,21 +325,15 @@ mod tests {
     }
 
     #[test]
-    fn prior_landings_keep_their_stations_but_cannot_claim_new_cargo() {
+    fn unsupported_landings_cannot_claim_cargo() {
         let (mut c, span) = crossing();
-        c.port = Port::Pelagos;
-        c.passage.as_mut().unwrap().packages[1] = voyage::DELTA_51;
-        assert!(voyage::supported(voyage::DELTA_51));
-        assert_eq!(c.at(Station::Salt.pos()), Some(Station::Salt));
-        assert!(c.jaw(1).is_some() && c.shore(1).is_some());
         let t = c.passage.as_mut().unwrap();
+        t.packages[1] = [0; 32];
+        assert!(!voyage::supported(t.packages[1]));
         t.span = Some(span);
         assert!(t.cargo_bill().is_none());
         t.packages[1] = voyage::package();
         t.deck = c.plan;
         assert!(t.cargo_bill().is_none());
-        t.packages[1] = voyage::CALDERA_51;
-        assert!(voyage::supported(t.packages[1]));
-        assert_eq!(t.destination(), Port::Mordane);
     }
 }

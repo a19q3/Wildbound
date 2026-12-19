@@ -30,7 +30,7 @@ pub enum Fatigue {
 }
 
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default, deny_unknown_fields)]
+#[serde(deny_unknown_fields)]
 pub struct Relay {
     pub leg: u16,
     pub fatigue: Fatigue,

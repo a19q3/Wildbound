@@ -22,10 +22,8 @@ enum Portable {
     Mist,
     Young {
         birth: Birth,
-        #[serde(default)]
-        fatigue: Fatigue,
-        #[serde(default)]
-        morning_rows: u32,
+            fatigue: Fatigue,
+            morning_rows: u32,
         taught: bool,
         deliveries: u32,
         spills: u32,
@@ -134,8 +132,7 @@ impl Claim {
         }
     }
 
-    // Upgrade an older hosted checkpoint only if the original action
-    // proves the issuer and owner. Never derive ownership from the host.
+    // Each new claim needs the recorded action of the actual keeper.
     fn evidence(&self, tx: &mut Transaction<'_>, id: &str) -> Result<String> {
         let key = self.asset.to_string();
         let keeper = self.keeper.to_string();
@@ -268,23 +265,8 @@ impl Claim {
                 if self.keeper != birth.owner {
                     return Err("missing original nursery entitlement".into());
                 }
-                // Pre-registry homes can already contain a hatched child.
-                // Prove its original egg before consuming the reservation.
+                // Hatching consumes an existing incubation assignment.
                 let job = birth.egg.job.to_string();
-                if tx
-                    .query_opt("SELECT 1 FROM wb_origin WHERE asset=$1::text::uuid", &[
-                        &job,
-                    ])?
-                    .is_none()
-                {
-                    Claim {
-                        asset: birth.egg.job,
-                        keeper: self.keeper,
-                        purpose: "incubation",
-                        body: Portable::Egg(birth.egg),
-                    }
-                    .persist(tx, id, epoch, revision)?;
-                }
                 tx.query_one(
                     "UPDATE wb_assignment SET world=NULL,epoch=NULL,purpose='hatched',
                     generation=generation+1,revision=revision+1,receipt=$3

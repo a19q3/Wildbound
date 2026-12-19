@@ -174,10 +174,8 @@ impl Screen {
 #[derive(Debug, Default, Clone, Copy, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Plot {
-    #[serde(default)]
     pub screen: Screen,
     /// The flight still names the requested bed for recalls and hood clearance.
-    #[serde(default)]
     pub detour: bool,
     pub last: Option<Bloom>,
     pub flight: Option<(Bloom, u8)>,
@@ -185,7 +183,6 @@ pub struct Plot {
     pub donor: Option<Bloom>,
     pub seed: Option<Seed>,
     pub crop: Option<(Seed, u8)>,
-    #[serde(default)]
     pub terrace: super::terrace::Terrace,
 }
 

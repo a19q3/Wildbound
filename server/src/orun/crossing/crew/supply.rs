@@ -81,12 +81,7 @@ fn one_drawing_fetches_two_pairs_and_keeps_its_cargo_across_restart() -> Result<
     advance(&mut t, crew, 31)?;
     assert_eq!(ready(&t, bench), 4);
     t.order(true, Order::Assemble);
-    let mut legacy = serde_json::to_value(t.yard())?;
-    legacy["job"]["assembly"]
-        .as_object_mut()
-        .unwrap()
-        .remove("supply");
-    assert_eq!(serde_json::from_value::<Yard>(legacy)?, t.yard());
+    assert_eq!(serde_json::from_value::<Yard>(serde_json::to_value(t.yard())?)?, t.yard());
     for _ in 0..180 {
         t.step();
         let j = t.yard().job.unwrap();

@@ -109,18 +109,12 @@ pub struct Pulse {
     pub notes: i32,
     pub plate: Plate,
     pub colony: Observation,
-    #[serde(default)]
     pub joint: Joint,
-    #[serde(default)]
     pub river_saw: Option<RiverSaw>,
-    #[serde(default)]
     pub watch: orun::watch::Watch,
     /// Shared instrument readings survive a dry garden and a stopped wheel.
-    #[serde(default)]
     pub sight: Option<i64>,
-    #[serde(default)]
     pub irrigated: bool,
-    #[serde(default)]
     pub survey: survey::Survey,
 }
 
@@ -159,13 +153,9 @@ pub struct Joint {
     pub supplied: u64,
     pub rinsed_units: u64,
     pub vented: u64,
-    #[serde(default)]
     pub bank: orun::sill::Bank,
-    #[serde(default)]
     pub step: orun::step::Step,
-    #[serde(default)]
     pub trial: orun::warning::Trial,
-    #[serde(default)]
     pub clutch: orun::clutch::Clutch,
 }
 

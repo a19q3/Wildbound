@@ -1,6 +1,5 @@
 //! Feet are native world cells. Start at the intake bank and finish at the
 //! beds. All intermediate cells come from the campaign's collision surface.
-mod v1;
 use super::{Carrier, Ledger, Overlay, Result, Road, Snapshot, district, jug, orun};
 use common::{
     terrain::{Block, BlockKind, CoordinateConversions, SpriteKind, TerrainChunk, TerrainGrid},
@@ -326,20 +325,6 @@ impl Routes {
 }
 
 impl Carrier {
-    pub(in crate::orun::ledger) fn import_routes(&mut self) -> Result<()> {
-        if self.simulation == 1 {
-            let active = [Some(self.cleared), self.child_leg().map(|(_, c, _)| c)];
-            for (shift, cleared) in active.into_iter().enumerate() {
-                if let Some(felled) = cleared {
-                    self.routes.legs[shift] =
-                        Some(Arc::new(Road::saved_v1(felled).ok_or("invalid v1 road")?));
-                }
-            }
-            self.simulation = 2;
-        }
-        Ok(())
-    }
-
     fn redirect(&mut self, field: &mut Field<'_>) -> Result<()> {
         self.settle()?;
         self.clock.input = None;
@@ -409,7 +394,6 @@ impl Carrier {
 mod tests {
     use super::*;
     use common::{orun::work::Tile, terrain::MapSizeLg, vol::WriteVol};
-    use common_net::msg::orun::species;
 
     fn hauling(road: &Road) -> Carrier {
         let i = road
@@ -427,34 +411,6 @@ mod tests {
 
     fn pose(c: &Carrier) -> Vec3<f32> {
         c.routes.get(0, c.cleared).unwrap().pose(c.cursor, false).0
-    }
-
-    #[test]
-    fn v1_save_rebases_the_stride_instead_of_the_index() -> Result<()> {
-        let old = Road::saved_v1(false).unwrap();
-        let c = hauling(&old);
-        let initial = old.pose(c.cursor, false).0;
-        let mut value = serde_json::to_value(&c)?;
-        value["simulation"] = 1.into();
-        value.as_object_mut().unwrap().remove("routes");
-        let mut loaded: Carrier = serde_json::from_value(value)?;
-        loaded.import_routes()?;
-        loaded.validate(species::registry().unwrap())?;
-        assert_eq!(pose(&loaded), initial);
-        loaded.redirect(&mut Field::new(None, Overlay::default(), HashMap::new()))?;
-        assert!(!loaded.routes.blocked(0));
-        assert_eq!(
-            (loaded.individual, loaded.pouch, pose(&loaded)),
-            (c.individual, 2, initial)
-        );
-        let mut reopened: Carrier = serde_json::from_slice(&serde_json::to_vec(&loaded)?)?;
-        reopened.import_routes()?;
-        reopened.validate(species::registry().unwrap())?;
-        assert_eq!(pose(&reopened), initial);
-        assert_eq!(reopened.simulation, 2);
-        reopened.cursor = reopened.routes.get(0, false).unwrap().0.len() as f32;
-        assert!(reopened.validate(species::registry().unwrap()).is_err());
-        Ok(())
     }
 
     #[test]

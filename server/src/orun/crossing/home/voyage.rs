@@ -409,7 +409,7 @@ fn a_missed_boat_settles_only_the_cargo_actually_recovered() -> Result<()> {
 
 #[test]
 #[ignore = "needs disposable ORUN_TEST_DATABASE"]
-fn an_original_manifest_keeps_its_old_landing_until_return() -> Result<()> {
+fn an_unknown_landing_cannot_resume() -> Result<()> {
     let mut h = Home::new()?;
     let (mut db, mut s, _) = stable::founder(&mut h)?;
     let host = h.admin;
@@ -423,14 +423,8 @@ fn an_original_manifest_keeps_its_old_landing_until_return() -> Result<()> {
     let mut old = db.chart.clone();
     db.close(3)?;
     drop(db);
-    old.passage.as_mut().unwrap().packages[1] = voyage::ORIGINAL;
-    let mut data = serde_json::to_value(old)?;
-    for key in ["plan", "first_landing", "site", "screen", "salt", "lesson"] {
-        data.as_object_mut().unwrap().remove(key);
-    }
-    for key in ["deck", "flooded"] {
-        data["passage"].as_object_mut().unwrap().remove(key);
-    }
+    old.passage.as_mut().unwrap().packages[1] = [0;32];
+    let data = serde_json::to_value(old)?;
     h.db.execute("UPDATE orun_rooms SET chart=$2 WHERE campaign=$1", &[
         &h.profile.campaign,
         &data.to_string(),
@@ -439,13 +433,8 @@ fn an_original_manifest_keeps_its_old_landing_until_return() -> Result<()> {
         &h.profile.campaign,
         &data["passage"].to_string(),
     ])?;
-    let (mut db, mut s) = resume(&mut h)?;
-    assert_eq!(db.chart.walk(), Walk::Original);
-    assert_eq!(db.chart.first_landing, Some(1));
-    let now = Instant::now();
-    assert!(op(&mut db, &mut s, &[host], host, now, Return)?);
-    assert_eq!(db.chart.screen.unwrap().encounter, 1);
-    db.close(2)
+    assert!(resume(&mut h).is_err());
+    Ok(())
 }
 
 #[test]

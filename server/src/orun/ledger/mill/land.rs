@@ -417,7 +417,7 @@ fn act(
                 return Ok(S::Refused(outcome));
             }
             // Public site placement and claim changes take the exclusive
-            // lease guard. A plain read also covers pre-registry footprints.
+            // lease guard. Check the actual yard and tank footprints here.
             let row = tx.query_one(
                 "SELECT yard,(SELECT balance FROM orun_tanks WHERE campaign=$1 AND NOT packed)
                 FROM orun_rooms WHERE campaign=$1",

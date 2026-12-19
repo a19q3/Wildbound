@@ -152,7 +152,8 @@ pub(crate) struct Journal {
 impl Journal {
     fn account_path(root: &Path, profile: &Profile, actor: Uuid) -> io::Result<PathBuf> {
         let campaign = &profile.campaign;
-        if campaign.is_empty()
+        if *profile != Profile::new(campaign.clone())
+            || campaign.is_empty()
             || campaign.len() > 64
             || !campaign
                 .bytes()
@@ -161,7 +162,7 @@ impl Journal {
         {
             return Err(io::Error::other("Invalid Orun account or campaign"));
         }
-        Ok(root.join(format!("orun-{campaign}-{actor}.pending")))
+        Ok(root.join(format!("orun-{}-{campaign}-{actor}.pending", profile.protocol)))
     }
 
     fn open(root: &Path, profile: &Profile, actor: Uuid, now: Instant) -> io::Result<Self> {
@@ -193,7 +194,7 @@ impl Journal {
             Err(e) => return Err(e),
         };
         let (package, talk): ([u8; 32], Talk) = serde_json::from_slice(&bytes)?;
-        if !orun::accepts_save(self.package, package)
+        if self.package != package
             || talk.id.is_nil()
             || talk.individual.is_nil()
             || talk.sequence < 0
@@ -245,7 +246,7 @@ impl Journal {
             Err(e) => return Err(e),
         };
         let (package, command): ([u8; 32], Command) = serde_json::from_slice(&bytes)?;
-        if !orun::accepts_save(self.package, package) || command.id.is_nil() || command.expected < 0 {
+        if self.package != package || command.id.is_nil() || command.expected < 0 {
             return Err(io::Error::other("Incompatible pending Orun action"));
         }
         Ok(Some(command))
@@ -1101,59 +1102,17 @@ mod tests {
     }
 
     #[test]
-    fn silt_build_pending_files_recover_but_do_not_change_login_scope() {
+    fn mismatched_pending_files_cannot_be_replayed() {
         let root = tempfile::tempdir().unwrap();
         let actor = Uuid::new_v4();
-        let room = orun_profile("garden".into());
-        let mut old = room.clone();
-        old.package = orun::V6_SILT_PACKAGE;
-        assert!(check_profile(Some(&old), "garden", None).is_err());
+        let profile = orun_profile("garden".into());
+        let mut other = profile.clone();
+        other.package[0] ^= 1;
         let now = Instant::now();
-        let open = |p: &Profile| Journal::open(root.path(), p, actor, now);
-        let mut first = open(&old).unwrap();
-        first.stage(Intent::DrawWater, 7, now).unwrap();
-        let cmd = first.read().unwrap().unwrap();
-        assert_eq!(open(&room).unwrap().read().unwrap(), Some(cmd));
-        old.package[0] ^= 1;
-        assert!(open(&old).is_err());
-
-        let other = Uuid::new_v4();
-        let open = |p: &Profile| Journal::open(root.path(), p, other, now);
-        let talk = Talk {
-            care: None, install: None, individual: Uuid::new_v4(),
-            id: Uuid::new_v4(), epoch: 3, sequence: 12,
-        };
-        old.package = orun::V6_SILT_PACKAGE;
-        open(&old).unwrap().stage_carrier(talk, now).unwrap();
-        assert_eq!(open(&room).unwrap().carrier.unwrap().0, talk);
-        old.package[0] ^= 1;
-        assert!(open(&old).is_err());
-    }
-
-    #[test]
-    fn a_pending_pipe_from_before_copper_keeps_its_receipt_but_requires_a_current_peer() {
-        let dir = tempfile::tempdir().unwrap();
-        let actor = Uuid::new_v4();
-        let now = Instant::now();
-        let current = orun_profile("foundry".into());
-        let old = Profile {
-            campaign: "foundry".into(),
-            protocol: 43,
-            package: orun::V6_PACKAGE,
-        };
-        assert!(check_profile(Some(&old), "foundry", None).is_err());
-        let mut journal = Journal::open(dir.path(), &old, actor, now).unwrap();
-        let pipe = Intent::Work(orun::work::Edit {
-            pos: orun::tank::header() + Vec3::unit_y() + Vec3::unit_z(),
-            tile: orun::work::Tile::Sleeve,
-        });
-        journal.stage(pipe, 31, now).unwrap();
-        let sent = journal.read().unwrap().unwrap();
-        drop(journal);
-        let reopened = Journal::open(dir.path(), &current, actor, now).unwrap();
-        let replay = reopened.read().unwrap().unwrap();
-        assert_eq!(replay, sent);
-        assert_eq!(replay.digest(), sent.digest());
+        let mut journal = Journal::open(root.path(), &profile, actor, now).unwrap();
+        journal.stage(Intent::DrawWater, 7, now).unwrap();
+        assert!(Journal::open(root.path(), &other, actor, now).is_err());
+        assert!(Journal::open(root.path(), &profile, actor, now).is_ok());
     }
 
     #[test]
@@ -1202,8 +1161,8 @@ mod tests {
     fn room_protocol_and_ticket_scope_are_checked_before_sign_in() {
         let profile = orun_profile("pool".into());
         let mut old = Profile::new("pool".into());
-        // Campaign and pending action identity from the last protocol 14 build.
-        let original = "d23bfd6311749672bda2fe7b953e82be79c829b4cf954c2798b38492711774bb";
+        // Pin the current protocol and reject an old build even with the right package.
+        let original = "0f8e571b1334b429c848ba0ff1d24bc776fbc10a56871925fc1ea66c4b6f32a4";
         assert_eq!(profile.package.map(|b| format!("{b:02x}")).concat(), original);
         old.protocol = 14;
         assert_eq!(old.package, profile.package);
@@ -1277,15 +1236,11 @@ mod tests {
     }
 
     #[test]
-    fn protocol_five_watering_journal_recovers_only_player_actions() {
+    fn watering_journal_recovers_only_player_actions() {
         assert!(serde_json::to_vec(&Intent::Spill).is_err());
         assert!(serde_json::from_str::<Intent>(r#""Spill""#).is_err());
         let dir = tempfile::tempdir().unwrap();
         let profile = orun_profile("upper".into());
-        let previous = Profile {
-            protocol: 5,
-            ..profile.clone()
-        };
         let actor = Uuid::new_v4();
         let now = Instant::now();
         let open = || Journal::open(dir.path(), &profile, actor, now).unwrap();
@@ -1293,7 +1248,7 @@ mod tests {
             (Intent::DrawWater, Outcome::Filled),
             (Intent::WaterHerbs, Outcome::Watered),
         ] {
-            let mut journal = Journal::open(dir.path(), &previous, actor, now).unwrap();
+            let mut journal = Journal::open(dir.path(), &profile, actor, now).unwrap();
             journal.stage(intent, 3, now).unwrap();
             let cmd = journal.read().unwrap().unwrap();
             assert_eq!(cmd.intent, intent);

@@ -67,8 +67,11 @@ pub(super) fn load(tx: &mut postgres::Transaction<'_>, id: &str) -> Result<Pulse
         },
     };
     if pulse.since < 0 || pulse.ms < pulse.since || pulse.notes < 0
-        || pulse.survey.sight_ms.is_some_and(|t| pulse.sight.is_none() || t > pulse.ms)
-        || pulse.survey.answer_ms.is_some_and(|t| !pulse.answered() || t > pulse.ms)
+        || pulse.survey.sight_ms.is_some() != pulse.sight.is_some()
+        || pulse.survey.observer.is_some() != pulse.sight.is_some()
+        || pulse.survey.answer_ms.is_some() != pulse.answered()
+        || [pulse.survey.sight_ms, pulse.survey.answer_ms].into_iter().flatten()
+            .any(|t| !(0..=pulse.ms).contains(&t))
         || pulse.survey.wake.is_some_and(|w| !(0..=pulse.ms).contains(&w.ms)) {
         return Err("invalid pump reading".into());
     }
@@ -319,17 +322,13 @@ mod tests {
             assert!(db.pump.can_fit_vane());
             assert!(db.pump.answered());
 
-            // A pre-compass save has the original edit but neither timestamp.
+            // Reject an incomplete survey instead of inventing its timeline.
             let mut tx = db.db.transaction()?;
             tx.execute(
                 "UPDATE orun_rooms SET sight_ms=NULL,answer_ms=NULL WHERE campaign=$1",
                 &[&db.id],
             )?;
-            let legacy = load(&mut tx, &db.id)?;
-            assert_eq!(legacy.sight, mark);
-            assert_eq!(legacy.survey.observer, Some(host));
-            assert_eq!((legacy.survey.sight_ms, legacy.survey.answer_ms), (None, None));
-            assert!(legacy.answered() && legacy.can_fit_vane());
+            assert!(load(&mut tx, &db.id).is_err());
             tx.rollback()?;
         }
         Ok(())
