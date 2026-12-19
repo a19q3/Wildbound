@@ -227,6 +227,34 @@ impl Command {
     }
 }
 
+/// The edit which installed the tread currently crossing Broken Arch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArchCredit {
+    pub keeper: Uuid,
+    pub revision: i64,
+    // Match the issuer's 32-byte UTF-8 limit. Keep snapshots bounded and Copy.
+    name: [u8; 32],
+}
+
+impl ArchCredit {
+    pub fn new(keeper: Uuid, revision: i64, display: Option<&str>) -> Self {
+        let mut name = [0; 32];
+        if let Some(s) = display.filter(|s| s.len() <= name.len() && !s.contains(char::is_control)) {
+            name[..s.len()].copy_from_slice(s.as_bytes());
+        }
+        Self { keeper, revision, name }
+    }
+
+    pub fn byline(&self) -> String {
+        let name = std::str::from_utf8(&self.name).unwrap_or_default().trim_end_matches('\0');
+        if name.is_empty() {
+            format!("Keeper-{}", &self.keeper.simple().to_string()[..8])
+        } else {
+            name.to_owned()
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Snapshot {
     pub epoch: i64,
@@ -248,6 +276,8 @@ pub struct Snapshot {
     #[serde(default)]
     pub tank: Option<tank::Tank>,
     pub planked: bool,
+    #[serde(default)]
+    pub arch: Option<ArchCredit>,
     pub gallery: u64,
     pub jug: jug::Jug,
     pub diverted: bool,
@@ -370,6 +400,7 @@ pub enum Outcome {
     SawPowered,
     NeedSpillway,
     NeedDrySaw,
+    TreadDenied,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]

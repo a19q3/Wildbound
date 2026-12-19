@@ -108,6 +108,7 @@ pub struct Card<'a> {
     pub trails: [Ink; 5],
     pub guide: Option<Trail>,
     pub lines: [Ink; 6],
+    pub carpenter: Option<orun::ArchCredit>,
     pub stamp: Option<Stamp>,
     pub lead: Option<Keepsake>,
     pub next: Option<Stop>,
@@ -354,13 +355,18 @@ impl Client {
             },
             delta: self.field_bearing(Page::Pleatwing)?,
         };
+        let observer = (!self.orun_is_host).then_some(if self.orun_land_registry {
+            "shared"
+        } else {
+            "guest"
+        });
         let mut lines = [
             boot,
             arch,
             beds,
             garden,
-            ink(pulse.notes > 0, "pulse", pump::trough()),
-            ink(pulse.sight.is_some(), "roof", pump::ring()),
+            ink(pulse.notes > 0, observer.unwrap_or("pulse"), pump::trough()),
+            ink(pulse.sight.is_some(), observer.unwrap_or("roof"), pump::ring()),
         ];
         let stamp = self.keeper_stamp();
         let lead = stamp.and_then(|s| margin.lead(s));
@@ -440,7 +446,7 @@ impl Client {
             paw(pulse.joint, state.gallery, pos),
             ink(
                 pulse.notes > 0,
-                if self.orun_is_host { "pulse" } else { "guest" },
+                observer.unwrap_or("pulse"),
                 pump::trough(),
             ),
         ];
@@ -453,6 +459,7 @@ impl Client {
                     && (pulse.answered() || pulse.stage == pump::Stage::Running),
             ),
             lines,
+            carpenter: state.arch,
             stamp,
             lead,
             next,
@@ -461,7 +468,7 @@ impl Client {
             quiet: margin.quiet,
             runner,
             count,
-            guest: !self.orun_is_host,
+            guest: !self.orun_is_host && !self.orun_land_registry,
         })
     }
 

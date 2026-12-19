@@ -570,13 +570,23 @@ impl Client {
         self.in_reach(edit.target()?).then_some(edit)
     }
 
-    /// The room only discloses the reservation to the owner and its builder.
+    /// Listed worlds share this one public repair. A private reservation
+    /// still belongs to its assigned builder.
     pub fn can_fit_tread(&self) -> bool {
         match self.orun_builder {
-            None => self.orun_is_host,
+            None => self.orun_land_registry || self.orun_is_host,
             Some(builder) => self.uid().and_then(|uid| self.player_list.get(&uid))
                 .is_some_and(|player| player.uuid == builder),
         }
+    }
+
+    pub fn can_salvage_tread(&self) -> bool {
+        if !self.orun_land_registry {
+            return self.orun_is_host;
+        }
+        let Some(credit) = self.orun.and_then(|s| s.arch) else { return false };
+        self.uid().and_then(|uid| self.player_list.get(&uid))
+            .is_some_and(|p| p.uuid == credit.keeper)
     }
 
     pub fn work_cycle(&self, edit: orun::work::Edit) -> Option<(i64, orun::work::Cycle)> {
@@ -890,7 +900,7 @@ impl Client {
             // Deliberate salvage. An extra tap of Interact after fitting
             // must not remove the new crossing.
             let ready = if snapshot.planked {
-                self.orun_is_host && self.current::<CharacterState>()
+                self.can_salvage_tread() && self.current::<CharacterState>()
                     .is_some_and(|s| s.is_stealthy())
             } else {
                 self.can_fit_tread() && snapshot.logs > 0

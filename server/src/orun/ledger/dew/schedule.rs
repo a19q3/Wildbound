@@ -229,6 +229,7 @@ mod tests {
             shingles: None,
             joinery: Default::default(),
             logs: 0,
+            arch: None,
             planked: false,
             gallery: 0,
             jug: jug::Jug::default(),

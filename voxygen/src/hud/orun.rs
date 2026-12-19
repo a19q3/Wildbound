@@ -144,6 +144,7 @@ fn outcome(result: Outcome, replay: bool) -> &'static str {
         Outcome::Stale => "orun-stale",
         Outcome::IdConflict => "orun-conflict",
         Outcome::HostOnly => "orun-edit-host",
+        Outcome::TreadDenied => "orun-plank-denied",
         Outcome::Fitted | Outcome::Salvaged if replay => "orun-plank-confirmed",
         Outcome::Fitted => "orun-plank-fitted",
         Outcome::Salvaged => "orun-plank-salvaged",

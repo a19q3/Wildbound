@@ -1,5 +1,6 @@
 //! Real ledger sessions and native connections after JoyID admission.
 //! The issuer tests race the authenticated calls that create reservations.
+mod arch;
 mod stable;
 mod jobs;
 mod workshop;
@@ -266,10 +267,18 @@ fn two_official_residents_share_a_press_without_host_powers() -> Result<()> {
     let part = |pos,tile| Intent::FitPart(Edit {pos,tile});
     t.submit(true, part(anchor, Footing), Outcome::Founded);
     let machine = part(anchor+up, Press);
-    f.db.execute("UPDATE wb_workshop SET timber=false WHERE campaign=$1",&[&id])?;
+    // A press is an earthwork. Moving the plot withdraws the actual right
+    // even if a heartbeat observes the change before the in-flight edit.
+    let crew = [f.resident, f.guest];
+    f.db.execute("UPDATE wb_workshop SET east=148 WHERE campaign=$1",&[&id])?;
     t.submit(false, machine, Outcome::HostOnly);
     assert_eq!(t.snapshot().fill, 2);
-    f.db.execute("UPDATE wb_workshop SET timber=true WHERE campaign=$1",&[&id])?;
+    // Observe both publications before retrying with the restored grant.
+    super::joinery::advance(&mut t,crew,1)?;
+    assert!(!t.room.0.as_ref().unwrap().home.as_ref().unwrap()
+        .workshop(f.guest).unwrap().permits(Edit { pos: anchor+up, tile: Press }));
+    f.db.execute("UPDATE wb_workshop SET east=128 WHERE campaign=$1",&[&id])?;
+    super::joinery::advance(&mut t,crew,1)?;
     t.submit(false, machine, Outcome::Built);
     assert_eq!((t.snapshot().fill,t.snapshot().bricks), (0,Some(4)));
     t.submit(false, Intent::Drawing(Request::Lift), Outcome::PlanLifted);
@@ -304,7 +313,6 @@ fn two_official_residents_share_a_press_without_host_powers() -> Result<()> {
     t.stand(true,cell(122,387));
     t.submit(true,split,Outcome::Built);
     t.submit(false,plant,Outcome::Built);
-    let crew = [f.resident, f.guest];
     super::joinery::advance(&mut t,crew,46)?;
     t.submit(false,plant,Outcome::HarvestLogs);
     t.submit(true,split,Outcome::Sawing);

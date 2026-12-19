@@ -157,12 +157,12 @@ pub(super) enum Phase {
 
 fn snapshot(db: &mut impl GenericClient, id: &str) -> Result<Snapshot> {
     let row = db.query_one(
-        "SELECT epoch,r.revision,
+        "SELECT r.epoch,r.revision,
       EXISTS(SELECT FROM orun_edits WHERE campaign=$1 AND resource=$2),
       COALESCE((SELECT quantity FROM orun_stock WHERE campaign=$1 AND item='log'),0),
       COALESCE((SELECT diverted FROM orun_water WHERE campaign=$1),false),
       COALESCE((SELECT crops FROM orun_water WHERE campaign=$1),0),
-      EXISTS(SELECT FROM orun_plank WHERE campaign=$1),
+      p.revision IS NOT NULL,
       j.carried, j.watered, j.spilled,
       COALESCE((SELECT openings FROM orun_gallery WHERE campaign=$1),0),
       COALESCE((SELECT quantity FROM orun_stock WHERE campaign=$1 AND item='fill'),0),r.yard,
@@ -179,10 +179,27 @@ fn snapshot(db: &mut impl GenericClient, id: &str) -> Result<Snapshot> {
       (SELECT quantity FROM orun_stock WHERE campaign=$1 AND item='ore'),
       (SELECT quantity FROM orun_stock WHERE campaign=$1 AND item='blank'),
       (SELECT quantity FROM orun_stock WHERE campaign=$1 AND item='elbow'),
-      COALESCE((SELECT mined FROM orun_gallery WHERE campaign=$1),0),r.hand_reserves,r.drawing
-      FROM orun_rooms r LEFT JOIN orun_jug j USING (campaign) WHERE campaign=$1",
+      COALESCE((SELECT mined FROM orun_gallery WHERE campaign=$1),0),r.hand_reserves,r.drawing,
+      p.revision,e.actor
+      FROM orun_rooms r LEFT JOIN orun_jug j USING (campaign)
+      LEFT JOIN orun_plank p USING (campaign)
+      LEFT JOIN orun_edits e ON e.campaign=p.campaign AND e.revision=p.revision
+      WHERE r.campaign=$1",
         &[&id, &TREE_ID],
     )?;
+    // A returning keeper can read a neighbour's work while they are offline.
+    // The identity directory exists only in the hosted database.
+    let arch = match (row.get::<_, Option<i64>>(29), row.get::<_, Option<&str>>(30)) {
+        (Some(revision), Some(actor)) if let Ok(keeper) = actor.parse() => {
+            let player = if id.starts_with(home::PREFIX) {
+                db.query_opt("SELECT display_name FROM wb_player WHERE id=$1::text::uuid", &[&actor])?
+            } else {
+                None
+            };
+            Some(orun::ArchCredit::new(keeper, revision, player.as_ref().and_then(|p| p.get(0))))
+        },
+        _ => None,
+    };
     Ok(Snapshot {
         epoch: row.get(0),
         revision: row.get(1),
@@ -203,6 +220,7 @@ fn snapshot(db: &mut impl GenericClient, id: &str) -> Result<Snapshot> {
         diverted: row.get(4),
         crop_flow: row.get(5),
         planked: row.get(6),
+        arch,
         gallery: row.get::<_, i64>(10) as u64,
         jug: jug::Jug {
             carried: row.get::<_, Option<i16>>(7).unwrap_or_default(),
@@ -770,6 +788,8 @@ impl Ledger {
             },
             _ => false,
         };
+        let public_tread = matches!(request.intent, Intent::SetPlank { .. })
+            && self.home.as_ref().is_some_and(|h| h.always_on);
         let assigned = fitting && self.builder == Some(actor);
         let actor = actor.to_string();
         let key = request.id.to_string();
@@ -835,7 +855,9 @@ impl Ledger {
             ack.outcome = crew::order(&mut tx, id, actor_id, owner, self.home.as_ref(), request, denial, &mut ack, now)?;
         } else if matches!(request.intent, Intent::Work(_)) && request.expected != current {
             ack.outcome = Outcome::Stale;
-        } else if request.intent != Intent::FellOrchardTree && actor != owner && !assigned && !shared_work
+        } else if public_tread && !home::can_change_tread(&mut tx, id, &actor, fitting)? {
+            ack.outcome = Outcome::TreadDenied;
+        } else if !public_tread && request.intent != Intent::FellOrchardTree && actor != owner && !assigned && !shared_work
             && !matches!(request.intent, Intent::TendSill { task, .. } if task.carry())
             && !matches!(request.intent, Intent::Work(e)
                 if refit.is_none() && snapshot(&mut tx,id)?.yard.is_some_and(|y|y.permits(actor_id,e)))

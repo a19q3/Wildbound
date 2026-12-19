@@ -1,6 +1,6 @@
 //! A loose maintenance slip. The keeper can ignore it or come back to it.
 use super::{Event, FieldView, INK, JADE, LEAF, PAPER, RUST, bearing_within};
-use client::orun::nell::{Card, Pencil, STOPS, TITLE_AT, rinse::Print};
+use client::orun::nell::{Card, Pencil, STOPS, Stop, TITLE_AT, rinse::Print};
 use common::uuid::Uuid;
 use conrod_core::{
     Borderable, Color, Colorable, Labelable, Positionable, Sizeable, UiCell, Widget,
@@ -230,6 +230,16 @@ impl Page<'_> {
                 color,
                 &bearing(lang, row.delta),
             );
+            let clue = match (stop, &card.carpenter) {
+                (Stop::Arch, Some(credit)) => lang.get_msg_ctx(
+                    "orun-nell-carpenter",
+                    &i18n::fluent_args! {
+                        "keeper" => credit.byline(),
+                        "revision" => credit.revision.to_string(),
+                    },
+                ).into_owned(),
+                _ => label(row.clue),
+            };
             text(
                 ui,
                 38 + i * 3,
@@ -238,7 +248,7 @@ impl Page<'_> {
                 605.,
                 16,
                 INK,
-                &label(row.clue),
+                &clue,
             );
         }
         let footer = if card.answered {
@@ -337,17 +347,7 @@ pub(in crate::hud) fn hint(
                 lang.get_msg(&format!("orun-nell-row-{i}")),
                 bearing(lang, line.delta)
             ),
-            if card.guest
-                && matches!(
-                    s,
-                    client::orun::nell::Stop::Ring | client::orun::nell::Stop::Bowl
-                )
-            {
-                lang.get_msg("orun-nell-guest").into_owned()
-            } else {
-                lang.get_msg(&format!("orun-nell-{}", line.clue))
-                    .into_owned()
-            },
+            lang.get_msg(&format!("orun-nell-{}", line.clue)).into_owned(),
         )
     } else {
         (

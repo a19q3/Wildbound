@@ -38,6 +38,23 @@ pub(super) fn administrator(dsn: &str, id: &str, instance: Uuid) -> Result<Uuid>
     Ok(row.get::<_, &str>(0).parse()?)
 }
 
+/// Broken Arch is a public crossing outside the workshop plots. The caller
+/// holds the campaign writer lock. Recheck the live directory and, for a
+/// refund, bind the actor to the edit that consumed this particular log.
+pub(super) fn can_change_tread(
+    tx: &mut Transaction<'_>, id: &str, actor: &str, fitting: bool,
+) -> Result<bool> {
+    Ok(tx.query_opt(
+        "SELECT 1 FROM wb_world w JOIN wb_world_resident r USING(campaign)
+         WHERE campaign=$1 AND w.listed AND r.player=$2::text::uuid
+           AND ($3 OR EXISTS (
+               SELECT FROM orun_plank p JOIN orun_edits e USING(campaign,revision)
+               WHERE p.campaign=$1 AND e.actor=$2))
+         FOR SHARE OF w,r",
+        &[&id, &actor, &fitting],
+    )?.is_some())
+}
+
 fn read(tx: &mut Transaction<'_>, id: &str, instance: Uuid) -> Result<Lease> {
     let row = tx.query_one(
         "SELECT generation,roster,resident_seq,resident_ready,

@@ -346,6 +346,7 @@ mod tests {
             shingles: None,
             joinery: Default::default(),
             logs: 0,
+            arch: None,
             planked: true,
             diverted: false,
             crop_flow: 0,

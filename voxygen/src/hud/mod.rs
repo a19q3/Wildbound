@@ -2159,10 +2159,10 @@ impl Hud {
                     } else if client.at_plank() {
                         Some(if !stock.planked && client.orun_builder.is_some() && client.orun_is_host {
                             "orun-work-held"
-                        } else if !client.orun_is_host && (stock.planked || !client.can_fit_tread()) {
-                            if stock.planked { "orun-plank-ready" } else { "orun-plank-host" }
                         } else if stock.planked {
-                            "orun-plank-remove"
+                            if client.can_salvage_tread() { "orun-plank-remove" } else { "orun-plank-ready" }
+                        } else if !client.can_fit_tread() {
+                            "orun-plank-host"
                         } else if stock.logs > 0 {
                             "orun-plank-fit"
                         } else {

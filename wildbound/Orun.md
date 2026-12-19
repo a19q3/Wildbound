@@ -41,7 +41,7 @@ This uses ordinary inventory ingredients, consumables and equipment. Unequip a t
 
 The server rechecks identity, coast, range, line of sight, item kind, components, quantity and wear. Leaving, disconnecting, changing an offered stack or running out of space ends the attempt without exchanging goods. Nothing sits in escrow. The server stages both bags and queues both character snapshots in one native SQLite transaction before publishing the live swap. Only a successful database commit releases the completion notice. A crash before commit can roll the pair back. Pending invitations and offers end on restart.
 
-Room protocol 71 requires matching builds on both sides. Run `./wildbound/play barter` with a disposable `ORUN_TEST_DATABASE` for the post-admission TCP and save tests.
+Room protocol 72 requires matching builds on both sides. Run `./wildbound/play barter` with a disposable `ORUN_TEST_DATABASE` for the post-admission TCP and save tests.
 
 ## Nell's repairs
 
@@ -99,7 +99,7 @@ RTSim reads the active home on each heartbeat. One sign is visible at a time. A 
 
 ## East Ribs
 
-Walk north or east past the inlet on a new world. The new limit applies to everyone. The pump remains at (1136, 1137) and the seven landmarks retain their addresses. The simulation spans 32,768 m per side. Protocol 70 publishes chunks 27 through 282 on each axis, or 8,192 m per side including water. Neither a voyage nor a new character is required. The two expedition landings stay on their original charts.
+Walk north or east past the inlet on a new world. The new limit applies to everyone. The pump remains at (1136, 1137) and the seven landmarks retain their addresses. The simulation spans 32,768 m per side. East Ribs covers chunks 27 through 282 on each axis, or 8,192 m per side including water. An existing character can reach it on foot once the region opens. The two expedition landings stay on their original charts.
 
 An existing v6 world without a publication keeps the old inlet. To publish East Ribs, retain a backup of the world, character store and terrain cache. At the next writer handover set `ORUN_EXPANSION=<campaign>@<uuid>` on the game server for that one world, using a fresh nonzero UUID. Remove the setting after startup. Publication records the old epoch, edit revision and tick with the generator inputs in the lease transaction. The same request is safe to repeat. A different ID, changed definition or mismatched package stops opening that world. Removing the setting cannot shrink a published map. Keep both ends on the matching build. Restoring an earlier build against expanded saves is unsupported.
 
@@ -910,7 +910,13 @@ Run `./wildbound/play channel` with X11 and Vulkan to write a study to `target/o
 
 ## Broken Arch
 
-After a harvest, the host can use Network → Invite a visitor to find and admit a builder. Select **Assign step at B** beside the invitation after confirming the player. Repeating the search for an admitted visitor uses the same slot. The name identifies the search result. The room binds the job to that player’s permanent ID. The host can revoke it from the same panel, including after starting another search.
+**On a listed world**, bring a common log to the broken step. Any current resident can fell the orchard tree and a different resident can fit the tread. Stand beside the sockets and press **Interact**. The crossing lies on public land outside the workshop plot. It needs no workshop assignment. Check **P → Nell’s repairs → Broken Arch** to see who fitted the current step and the revision on the receipt. The name comes from the public directory even when that keeper is away. An unnamed keeper appears under the same short label as at sign-in.
+
+Only the current installer can reclaim the log on a listed world. Wait for everyone to step off, then use **Sneak + Interact**. The timber returns to the common store and the name leaves the card. The underlying edits remain on file. A replacement earns its own credit. Retrying an earlier fit or refund leaves that credit and the common stock unchanged.
+
+Run `./wildbound/play crossing` with a disposable `ORUN_TEST_DATABASE` for two native connections after admission. The public test races the same log, reloads the crossing, checks both names, withdraws membership while the worker still holds the old roster, and retries old receipts against a replacement. Dewgullet leaves the pool with two units before the tread is removed. The same individual completes the trip after the replacement, delivering both units to the beds without a spill.
+
+**In a legacy private save**, after a harvest, the host can use Network → Invite a visitor to find and admit a builder. Select **Assign step at B** beside the invitation after confirming the player. Repeating the search for an admitted visitor uses the same slot. The name identifies the search result. The room binds the job to that player’s permanent ID. The host can revoke it from the same panel, including after starting another search.
 
 The store shows total timber. One reserved log remains in the store until the designated visitor presses Interact beside the three sockets. The reservation covers just this installation. Salvage, hand watering, excavation and the stop board stay with the host. Losing the host connection, recovering the ledger or ending the session releases unused timber. A completed step stays in the save. Retrying an acknowledged job returns the original receipt even after the reservation ends.
 

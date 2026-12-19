@@ -316,6 +316,7 @@ fn client_checks_cover_regeneration_and_detect_incomplete_native_updates() {
             logs: i64::from(overlay.felled && !overlay.planked),
             felled: overlay.felled,
             diverted: overlay.diverted,
+            arch: None,
             planked: overlay.planked,
             gallery: overlay.gallery,
             jug: overlay.jug,

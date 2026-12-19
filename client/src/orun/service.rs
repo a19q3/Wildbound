@@ -313,6 +313,7 @@ mod tests {
             joinery: Default::default(),
             yard: None,
             tank: Some(tank),
+            arch: None,
             planked: false,
             gallery: 0,
             jug: Default::default(),

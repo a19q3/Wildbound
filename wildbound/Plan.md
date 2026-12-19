@@ -18,9 +18,21 @@ The [architecture](https://app.notion.com/4392a9ae85ee81c39e5ac51abe3c6e1a) uses
 | Identity and character continuity (§§2, 18) | Keep JoyID and the official directory. Separate the first character, permanent player identity and optional display name. Preserve PvE through reconnect. | Import native character records and dependent inventory from SQLite into PostgreSQL once with an owner mapping, fenced writer and pending commands. Use ledger-owned materials until then. |
 | Freeport and training (§§6, 20) | Keep local goods outside Freeport. Bind official training to a fixed beneficiary and official co-signer. Apply custody before issuing a work assignment. | Use one order revision in the journal and every port. Reconcile confirmed delivery, revoked authority, cargo and Stable assignment offline and after restart. Reserve free public capacity. Keep optional devnet service jobs isolated. |
 
-**Implementation sequence.** First connect the native renderer to measurable light and figure changes, then follow the bridge receipt through clearance, delivery and the public journal. In parallel, extend the regional economy from new saw orders, preserve occupied worlds during expansion, and reconcile assignment changes with custody. Reuse these paths for the next catchment. Run targeted recovery, concurrency and render checks with each change.
+### Next deliveries
+
+1. **Commission the span.** Put the mill's funded missing beam in a named carrier's custody. Use the site revision and the carpenter's grant at installation. Interrupt the trip by changing the route, replacing the writer or transferring the carrier. Complete the delivery once or return the same lot to its custodian. Move this work off the common room lock.
+2. **Raise the brace.** Read the installed clearance at the channel. Show the resulting waterline, accessible bank and change in delivery time. Charge a replacement once. Apply downstream effects once per affected object even if publication restarts between the stock debit and the next simulation tick. Let a later traveller see who fixed it and learn the joint.
+3. **Connect the inland mill.** Test a blocked freight road against a walkable detour and a town with finite reserves. Change the town's order, move news with a real traveller, and show the new conditions to a returning player. Rehearse the next publication with active journeys and private buildings on both sides of the old boundary.
+
+In parallel, use the installed cells for V2 water and V3 district meshes. Drive the V4 shadow and the accessible ramp from one passage clock. Keep the official identity migration and the fixed-beneficiary training channel independent of local construction. Run focused recovery, concurrency and render checks as each part lands.
 
 **Later work.** P1 covers temporal stability after motion-vector and disocclusion support, survey exchange, gliding, air routes, reputation and consent-based combat. P2 covers competitive voyages and guild competition. The open world remains PvE. No new login method, public discovery service or runtime plugin is required.
+
+### The first public repair
+
+The [Broken Arch tread](Orun.md#broken-arch) is open to residents on listed worlds. The public log, installation edit, occupied cells and room receipt share one transaction. The active installation points to the responsible edit. Nell reads the installer and revision on both sides of a restart. A resident can only reclaim their own current installation. The change uses transport 72 and the existing terrain and ledger formats.
+
+This first repair uses the common store and hand placement. Connect it next to a commissioned beam, a named carrier and a brace whose clearance affects real downstream flow. Use the worker's existing custody record and the district's committed revision for recovery. The hand-fitted tread does not yet implement that full span.
 
 ### Visual baseline for the crossing
 
@@ -162,9 +174,9 @@ Follow the construction and working settlement sections of the architecture, §1
 | Crew production · in progress | Work flag, ordered bench and a reachable support | One reserved pair, a visible working face and an empty return walk. [Build a shared walkway](Orun.md#build-a-walkway-together) from a flag, one load at a time. [Supply a pinned drawing](Orun.md#supply-a-drawing-from-workshop-racks) from a bench or loft inside the yard. Choose a single finished pair by round-trip distance after usable stock runs out. Linked bins, worker shifts and delegation across sites remain open. |
 | Shared plans · in progress | An existing assembly or a bank within reach | [Trace, rotate and share one drawing](Orun.md#shared-workshop-drawing) or [draft a timber span](Orun.md#fit-a-span-to-the-banks). Adjust length, rise, support spacing and the base material before pinning. Reuse matching parts and fund each new piece independently. Assign the missing structure to Wedgeknuckle and split the work with another keeper. Machines and water lines still need hand fitting. Estimates use hand-twisted cord, loose stock and one claimed delivery. Station queues, remote supply and route times remain outside the quote. Crews can [cut a copy for one high-water site on Pelagos](Orun.md#take-a-workshop-span-to-pelagos) and recover the materials. Multi-design libraries, other destinations and transactional relocation remain open. |
 
-## Implementation order
+## Social RPG implementation order
 
-**Bring back the social RPG loop first.** Keep mature native systems by default and integrate their mechanics into the shared world. This changes the earlier blanket decision to remove trading. Wildbound still owns identity, setting, content and authoritative settlement rules.
+**Start with the settlement’s needs.** Keep mature native systems by default and integrate their mechanics into the shared world. This changes the earlier blanket decision to remove trading. Wildbound still owns identity, setting, content and authoritative settlement rules.
 
 | Track | Reuse | Adaptation order |
 | --- | --- | --- |
@@ -191,6 +203,7 @@ Keep JoyID admission, official clocks and revocable work rights. Leave private h
 
 ## Evidence
 
+- Run [`./wildbound/play crossing`](Orun.md#broken-arch) against a disposable PostgreSQL database for the two-resident repair, stale-claim replay, named replacement, loaded water carrier and private-save compatibility.
 - Run [`./wildbound/play land`](Orun.md#run-a-parcel-workshop) with a disposable PostgreSQL database. The empty-world case disconnects both TCP peers and waits for one real 30-second cut before either can inspect a station. The other cases advance workshop clocks to test reserve competition, revocation and takeover. Check the resident's remaining log, the receiving plot's two boards and the single batch debit. The 32/64/128-peer cases exercise concurrent claims after admission.
 - Use [`./wildbound/play spore-growth-registry --dispute`](spore/README.md#paid-handover-between-two-homes) to settle a trained hatchling with the registry offline. Omit `--dispute` for cooperative close. Use `spore-growth-film` to render the disputed replay.
 - Use `./wildbound/play spore-film` after a matching registry run to render the English Voxygen replay. Keep the MP4 outside source control.

@@ -862,7 +862,7 @@ impl Room {
             Intent::FellOrchardTree => orun::trunk(),
             Intent::Spill => return reject(Outcome::Unavailable),
             // Replays must reach the saved receipt even after the grant is spent.
-            Intent::SetPlank { fitted: true } => orun::plank_rim(),
+            Intent::SetPlank { .. } => orun::plank_rim(),
             Intent::Work(edit) | Intent::FitPart(edit) | Intent::Reclaim(edit) => edit.target(),
             Intent::Drawing(_) => eye,
             Intent::Refit(op) => op.edit.target(),
@@ -895,7 +895,6 @@ impl Room {
             Intent::DrawWater => orun::jug::pool(),
             Intent::WaterHerbs => orun::jug::bed(),
             Intent::SetSluice { .. } => orun::board(),
-            Intent::SetPlank { .. } => orun::plank_rim(),
             Intent::Gallery(edit) => {
                 let Some(p) = edit.target() else { return reject(Outcome::Obstructed) };
                 p
