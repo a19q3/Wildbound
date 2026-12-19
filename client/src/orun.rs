@@ -28,6 +28,7 @@ pub use voyage::VoyageCard;
 pub(crate) use voyage::CutList;
 pub use care::{FlowerCard, NightPlan, NurseryCard, PumpCard, TerraceCard};
 mod terrain;
+pub mod mill;
 use crate::{Client, joyid};
 use common::{
     comp::{CharacterState, PresenceKind},
@@ -141,6 +142,7 @@ pub(crate) struct Journal {
     path: PathBuf,
     package: [u8; 32],
     pending: Option<Pending>,
+    mill: mill::Counter,
     carrier: Option<(Talk,Instant)>,
     confirmed: Option<Command>,
     feedback: Option<(Instant, Feedback)>,
@@ -171,6 +173,7 @@ impl Journal {
             package: profile.package,
             pending: None,
             carrier: None,
+            mill: Default::default(),
             confirmed: None,
             feedback: None,
             trace: std::env::var_os("ORUN_TRACE").is_some(),
@@ -178,6 +181,7 @@ impl Journal {
         if let Some(command) = journal.read()? {
             journal.pending = Some(Pending::new(command, now, true));
         }
+        journal.restore_mill(now)?;
         journal.carrier = journal.read_carrier()?.map(|talk| (talk, now));
         Ok(journal)
     }
@@ -997,6 +1001,14 @@ impl Client {
                     return Ok(());
                 },
             }
+        }
+        if self.orun_status == OrunStatus::Active
+            && let Some((req,due))=self.orun_journal.as_mut().and_then(|j|j.mill.pending.as_mut())
+            && *due <= now
+        {
+            *due = now + Duration::from_secs(2);
+            let message=ClientGeneral::OrunMill(*req);
+            self.send_msg_err(message)?;
         }
         self.inspect_crossing();
         if self.orun_status == OrunStatus::Active

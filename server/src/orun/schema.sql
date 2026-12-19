@@ -508,3 +508,85 @@ CREATE TABLE IF NOT EXISTS orun_salt (
     PRIMARY KEY(campaign, encounter),
     FOREIGN KEY(campaign, revision) REFERENCES orun_edits ON DELETE CASCADE
 );
+
+-- Registered saws occupy a particular installed bench. A district may
+-- operate multiple sites drawing on the same town depot. No registration
+-- creates goods. The nil owner is the common bin for this settlement.
+CREATE TABLE IF NOT EXISTS orun_mill_site (
+    campaign text NOT NULL REFERENCES orun_rooms,
+    site uuid NOT NULL DEFAULT gen_random_uuid(),
+    town integer NOT NULL CHECK (town > 0),
+    x integer NOT NULL, y integer NOT NULL, z integer NOT NULL,
+    revision bigint NOT NULL DEFAULT 0,
+    commissioning boolean NOT NULL DEFAULT true,
+    collection boolean NOT NULL DEFAULT true,
+    contribution boolean NOT NULL DEFAULT false,
+    outlet uuid,
+    draws integer NOT NULL DEFAULT 0 CHECK (draws >= 0),
+    reserve integer NOT NULL DEFAULT 1 CHECK (reserve >= 0),
+    PRIMARY KEY(campaign,site),
+    UNIQUE(campaign,x,y,z)
+);
+ALTER TABLE orun_mill_site ADD COLUMN IF NOT EXISTS draw_until timestamptz;
+CREATE TABLE IF NOT EXISTS orun_mill_bin (
+    campaign text NOT NULL REFERENCES orun_rooms,
+    town integer NOT NULL CHECK (town > 0),
+    keeper uuid NOT NULL DEFAULT '00000000-0000-0000-0000-000000000000',
+    revision bigint NOT NULL DEFAULT 0,
+    allowance integer NOT NULL DEFAULT 0 CHECK (allowance >= 0),
+    PRIMARY KEY(campaign,town,keeper)
+);
+-- A changed grant must invalidate outstanding quotes, even if a later
+-- operator edit restores the same values.
+CREATE OR REPLACE FUNCTION orun_mill_revision() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF NEW.campaign <> OLD.campaign OR NEW.town <> OLD.town THEN
+        RAISE EXCEPTION 'A registered mill cannot move between settlements';
+    END IF;
+    IF TG_TABLE_NAME = 'orun_mill_site' THEN
+        IF (NEW.site,NEW.x,NEW.y,NEW.z) IS DISTINCT FROM (OLD.site,OLD.x,OLD.y,OLD.z) THEN
+            RAISE EXCEPTION 'A registered mill has a fixed address';
+        END IF;
+    ELSIF NEW.keeper <> OLD.keeper THEN
+        RAISE EXCEPTION 'A mill bin cannot change owner';
+    END IF;
+    NEW.revision := OLD.revision + 1;
+    RETURN NEW;
+END $$;
+CREATE OR REPLACE TRIGGER orun_mill_site_revision BEFORE UPDATE ON orun_mill_site
+    FOR EACH ROW EXECUTE FUNCTION orun_mill_revision();
+CREATE OR REPLACE TRIGGER orun_mill_bin_revision BEFORE UPDATE ON orun_mill_bin
+    FOR EACH ROW EXECUTE FUNCTION orun_mill_revision();
+CREATE TABLE IF NOT EXISTS orun_mill_receipt (
+    campaign text NOT NULL,
+    actor uuid NOT NULL, command_id uuid NOT NULL,
+    operation uuid NOT NULL DEFAULT gen_random_uuid(),
+    generation bigint NOT NULL, request jsonb NOT NULL, result jsonb NOT NULL,
+    lot uuid, log_delta smallint NOT NULL, board_delta smallint NOT NULL,
+    water_delta smallint NOT NULL, common_revision bigint,
+    committed_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    PRIMARY KEY(campaign,actor,command_id),
+    UNIQUE(campaign,operation),
+    FOREIGN KEY(campaign,common_revision) REFERENCES orun_edits
+);
+-- Logs and finished pairs each have a single provenance and spend.
+CREATE TABLE IF NOT EXISTS orun_mill_lot (
+    campaign text NOT NULL, town integer NOT NULL, keeper uuid NOT NULL,
+    lot uuid NOT NULL, boards boolean NOT NULL, spent_by uuid,
+    PRIMARY KEY(campaign,lot),
+    FOREIGN KEY(campaign,town,keeper) REFERENCES orun_mill_bin,
+    FOREIGN KEY(campaign,lot) REFERENCES orun_mill_receipt(campaign,operation) DEFERRABLE INITIALLY DEFERRED,
+    FOREIGN KEY(campaign,spent_by) REFERENCES orun_mill_receipt(campaign,operation) DEFERRABLE INITIALLY DEFERRED
+);
+CREATE INDEX IF NOT EXISTS orun_mill_available ON orun_mill_lot(campaign,town,keeper,boards,lot)
+    WHERE spent_by IS NULL;
+-- A paid cut reserves the rack and destination through restart. Its
+-- deadline is absolute. No per-observer simulation or second debit.
+CREATE TABLE IF NOT EXISTS orun_mill_cut (
+    campaign text NOT NULL, site uuid NOT NULL, town integer NOT NULL,
+    keeper uuid NOT NULL, operation uuid NOT NULL, ready_at timestamptz NOT NULL,
+    PRIMARY KEY(campaign,site),
+    FOREIGN KEY(campaign,site) REFERENCES orun_mill_site,
+    FOREIGN KEY(campaign,town,keeper) REFERENCES orun_mill_bin,
+    FOREIGN KEY(campaign,operation) REFERENCES orun_mill_receipt(campaign,operation) DEFERRABLE INITIALLY DEFERRED
+);

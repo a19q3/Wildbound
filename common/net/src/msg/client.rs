@@ -91,6 +91,7 @@ pub enum ClientGeneral {
     ControlAction(comp::ControlAction),
     SetViewDistance(ViewDistances),
     Orun(common::orun::Command),
+    OrunMill(super::orun::mill::Request),
     BreakBlock(Vec3<i32>),
     PlaceBlock(Vec3<i32>, Block),
     ExitInGame,
@@ -164,6 +165,7 @@ impl ClientMsg {
                         | ClientGeneral::ControlAction(_)
                         | ClientGeneral::SetViewDistance(_)
                         | ClientGeneral::Orun(_)
+                        | ClientGeneral::OrunMill(_)
                         | ClientGeneral::OrunInvite(_)
                         | ClientGeneral::OrunTread(_)
                         | ClientGeneral::OrunVoyage(_)

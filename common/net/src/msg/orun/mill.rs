@@ -1,0 +1,108 @@
+//! A mill quotes its own station, policy and bin. The server resolves
+//! the selected locker against the authenticated keeper.
+use common::uuid::Uuid;
+use serde::{Deserialize, Serialize};
+use vek::Vec3;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub enum Action {
+    Inspect,
+    Stock,
+    Cut,
+    Power,
+    Collect,
+    Contribute,
+}
+
+impl Action {
+    pub fn uses_common_store(self) -> bool {
+        matches!(self, Self::Stock | Self::Power | Self::Contribute)
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct Stamp {
+    pub site: Uuid,
+    pub revision: i64,
+    pub bin: i64,
+    pub outlet: Option<Uuid>,
+    pub sheltered: bool,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct Request {
+    pub id: Uuid,
+    pub pos: Vec3<i32>,
+    pub private: bool,
+    pub action: Action,
+    pub accepted: Option<Stamp>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub enum Rack {
+    Empty,
+    Cutting(i64),
+    Ready,
+    Reserved,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct Quote {
+    pub stamp: Stamp,
+    pub town: i32,
+    pub logs: i64,
+    pub boards: i64,
+    pub allowance: i32,
+    pub water: i32,
+    pub floor: i32,
+    pub rack: Rack,
+    pub open: bool,
+    pub collect: bool,
+    pub contribute: bool,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub enum Result {
+    Quoted,
+    Unlisted,
+    Unavailable,
+    OutOfReach,
+    Changed,
+    Closed,
+    NoAllowance,
+    NeedLog,
+    NeedBoards,
+    NoHead,
+    Reserved,
+    Working,
+    Stocked,
+    Started,
+    Powered,
+    Delivered,
+    Contributed,
+    Conflict,
+    Busy,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct Reply {
+    pub id: Uuid,
+    pub pos: Vec3<i32>,
+    pub private: bool,
+    pub quote: Option<Quote>,
+    pub result: Result,
+    pub replay: bool,
+}
+
+impl Request {
+    pub fn reply(self, result: Result) -> Reply {
+        Reply {
+            id: self.id,
+            pos: self.pos,
+            private: self.private,
+            quote: None,
+            result,
+            replay: false,
+        }
+    }
+}

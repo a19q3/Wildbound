@@ -1,0 +1,475 @@
+//! Settlement jobs use a shared writer guard, one site and one bin.
+//! Only imports, contributions and a metered draw touch the common ledger.
+use super::{Ledger, Result, record_edit, snapshot, tank, works};
+use common::{
+    orun::{
+        Snapshot,
+        work::{Bill, Cycle, Tile},
+    },
+    uuid::Uuid,
+};
+use common_net::msg::orun::mill::{Action, Quote, Rack, Reply, Request, Result as Status, Stamp};
+use postgres::{Client, Transaction};
+use vek::Vec3;
+
+#[derive(Clone, Copy)]
+pub(in crate::orun) struct Visit {
+    pub actor: Uuid,
+    pub request: Request,
+    pub sheltered: bool,
+    pub denial: Option<Status>,
+}
+
+pub(in crate::orun) type Response = (Reply, Option<Snapshot>);
+
+pub(super) fn registered(tx: &mut Transaction<'_>, id: &str, p: Vec3<i32>) -> Result<bool> {
+    Ok(tx
+        .query_opt(
+            "SELECT 1 FROM orun_mill_site s WHERE campaign=$1 AND x=$2 AND y=$3 AND z=$4
+         AND NOT EXISTS (SELECT FROM orun_cycle WHERE campaign=$1 AND x=$2 AND y=$3 AND z=$4)
+         FOR SHARE OF s",
+            &[&id, &p.x, &p.y, &p.z],
+        )?
+        .is_some())
+}
+
+impl Ledger {
+    pub(in crate::orun) fn mill(&mut self, visit: Visit) -> Result<Response> {
+        let Some(h) = self.home.as_ref().filter(|h| h.always_on) else {
+            return Ok((visit.request.reply(Status::Unavailable), None));
+        };
+        apply(
+            &mut self.db,
+            &self.id,
+            h.instance,
+            h.generation,
+            visit,
+            self.builder.is_some(),
+        )
+    }
+}
+
+struct Site {
+    site: String,
+    town: i32,
+    keeper: String,
+    outlet: Option<Uuid>,
+    revision: i64,
+    open: bool,
+    collect: bool,
+    contribute: bool,
+    draws: i32,
+    floor: i32,
+}
+
+impl Site {
+    fn read(tx: &mut Transaction<'_>, id: &str, v: Visit) -> Result<Option<Self>> {
+        let p = v.request.pos;
+        let select = "SELECT site::text,town,revision,commissioning,collection,contribution,
+            outlet::text,CASE WHEN draw_until <= clock_timestamp() THEN 0 ELSE draws END,
+            reserve FROM orun_mill_site
+            WHERE campaign=$1 AND x=$2 AND y=$3 AND z=$4";
+        let sql = if v.request.action == Action::Inspect {
+            select.to_string()
+        } else {
+            format!("{select} FOR UPDATE")
+        };
+        let Some(row) = tx.query_opt(&sql, &[&id, &p.x, &p.y, &p.z])? else {
+            return Ok(None);
+        };
+        Ok(Some(Self {
+            site: row.get(0),
+            town: row.get(1),
+            revision: row.get(2),
+            open: row.get(3),
+            collect: row.get(4),
+            contribute: row.get(5),
+            outlet: row.get::<_, Option<&str>>(6).map(str::parse).transpose()?,
+            draws: row.get(7),
+            floor: row.get(8),
+            keeper: if v.request.private {
+                v.actor
+            } else {
+                Uuid::nil()
+            }
+            .to_string(),
+        }))
+    }
+
+    fn quote(&self, tx: &mut Transaction<'_>, id: &str, v: Visit) -> Result<Quote> {
+        let args: &[&(dyn postgres::types::ToSql + Sync)] = &[&id, &self.town, &self.keeper];
+        let mut bin = "SELECT revision,allowance FROM orun_mill_bin
+            WHERE campaign=$1 AND town=$2 AND keeper=$3::text::uuid"
+            .to_owned();
+        if v.request.action != Action::Inspect {
+            bin.push_str(" FOR UPDATE");
+        }
+        let grant = tx.query_opt(&bin, args)?;
+        let stock = tx.query_one(
+            "SELECT count(*) FILTER(WHERE NOT boards), count(*) FILTER(WHERE boards)
+             FROM orun_mill_lot WHERE campaign=$1 AND town=$2 AND keeper=$3::text::uuid AND \
+             spent_by IS NULL",
+            args,
+        )?;
+        let cut = tx.query_opt(
+            "SELECT keeper::text,ceil(extract(epoch FROM ready_at-clock_timestamp())*1000)::bigint
+             FROM orun_mill_cut WHERE campaign=$1 AND site=$2::text::uuid",
+            &[&id, &self.site],
+        )?;
+        let rack = match cut {
+            None => Rack::Empty,
+            Some(row) if row.get::<_, &str>(0) != self.keeper => Rack::Reserved,
+            Some(row) => match row.get::<_, i64>(1) {
+                ms if ms > 0 => Rack::Cutting(ms),
+                _ => Rack::Ready,
+            },
+        };
+        Ok(Quote {
+            stamp: Stamp {
+                site: self.site.parse()?,
+                revision: self.revision,
+                bin: grant.as_ref().map_or(-1, |r| r.get(0)),
+                outlet: self.outlet,
+                sheltered: v.sheltered,
+            },
+            town: self.town,
+            logs: stock.get(0),
+            boards: 2 * stock.get::<_, i64>(1),
+            allowance: grant.map_or(0, |r| r.get(1)),
+            water: self.draws,
+            floor: self.floor,
+            rack,
+            open: self.open,
+            collect: self.collect,
+            contribute: self.contribute,
+        })
+    }
+}
+
+#[derive(Default)]
+struct Change {
+    lot: Option<String>,
+    log: i16,
+    board: i16,
+    water: i16,
+    common: Option<i64>,
+}
+
+impl Site {
+    fn spend(&self, tx: &mut Transaction<'_>, id: &str, op: &str, boards: bool) -> Result<String> {
+        let row = tx.query_one(
+            "UPDATE orun_mill_lot SET spent_by=$5::text::uuid WHERE campaign=$1 AND lot=(
+            SELECT lot FROM orun_mill_lot WHERE campaign=$1 AND town=$2 AND keeper=$3::text::uuid
+              AND boards=$4 AND spent_by IS NULL ORDER BY lot LIMIT 1 FOR UPDATE)
+            AND spent_by IS NULL RETURNING lot::text",
+            &[&id, &self.town, &self.keeper, &boards, &op],
+        )?;
+        Ok(row.get(0))
+    }
+
+    fn execute(
+        &self,
+        tx: &mut Transaction<'_>,
+        id: &str,
+        v: Visit,
+        q: Quote,
+        op: &str,
+        held: bool,
+        cost: &mut Change,
+    ) -> Result<Status> {
+        use Action::*;
+        let req = v.request;
+        let common = if req.action.uses_common_store() {
+            Some(snapshot(tx, id)?)
+        } else {
+            None
+        };
+        let mut water = None;
+        let result = match req.action {
+            Inspect => return Ok(Status::Quoted),
+            Stock => {
+                if !q.open {
+                    return Ok(Status::Closed);
+                }
+                if q.allowance < 1 {
+                    return Ok(Status::NoAllowance);
+                }
+                let s = common.unwrap();
+                if s.joinery.reserves.spendable(Bill::available(s, held)).logs < 1 {
+                    return Ok(Status::NeedLog);
+                }
+                cost.log = 1;
+                Status::Stocked
+            },
+            Cut | Power => {
+                if !q.open {
+                    return Ok(Status::Closed);
+                }
+                if q.rack != Rack::Empty {
+                    return Ok(Status::Reserved);
+                }
+                if q.logs < 1 {
+                    return Ok(Status::NeedLog);
+                }
+                let mut cycle = Cycle::start(Tile::Bench, 0, v.sheltered);
+                if req.action == Power {
+                    let Some(mut t) = common.unwrap().tank.filter(|t| {
+                        Some(t.id) == self.outlet
+                            && t.plan.saw() == req.pos
+                            && v.sheltered
+                            && self.draws > 0
+                            && i32::from(t.water) > self.floor
+                    }) else {
+                        return Ok(Status::NoHead);
+                    };
+                    // The draw may expire while waiting on a busy bin. Claim
+                    // it only after all locks and before spending a log.
+                    if tx.execute(
+                        "UPDATE orun_mill_site SET draws=draws-1 WHERE campaign=$1
+                         AND site=$2::text::uuid AND draws>0
+                         AND (draw_until IS NULL OR draw_until>clock_timestamp())",
+                        &[&id, &self.site],
+                    )? != 1
+                    {
+                        return Ok(Status::NoHead);
+                    }
+                    t.water -= 1;
+                    t.milled = t.milled.checked_add(1).ok_or("mill meter exhausted")?;
+                    cycle.mill = Some(t.plan.turn);
+                    water = Some(t);
+                    cost.water = -1;
+                }
+                cost.lot = Some(self.spend(tx, id, op, false)?);
+                cost.log = -1;
+                tx.execute(
+                    "INSERT INTO orun_mill_cut(campaign,site,town,keeper,operation,ready_at)
+                    VALUES($1,$2::text::uuid,$3,$4::text::uuid,$5::text::uuid,
+                    clock_timestamp()+$6::bigint*interval '1 millisecond')",
+                    &[
+                        &id,
+                        &self.site,
+                        &self.town,
+                        &self.keeper,
+                        &op,
+                        &cycle.left_ms(0),
+                    ],
+                )?;
+                if water.is_some() {
+                    Status::Powered
+                } else {
+                    Status::Started
+                }
+            },
+            Collect => {
+                if !q.collect {
+                    return Ok(Status::Closed);
+                }
+                match q.rack {
+                    Rack::Cutting(_) => return Ok(Status::Working),
+                    Rack::Reserved => return Ok(Status::Reserved),
+                    Rack::Empty => return Ok(Status::Changed),
+                    Rack::Ready => {},
+                }
+                let row = tx.query_one(
+                    "DELETE FROM orun_mill_cut WHERE campaign=$1 AND site=$2::text::uuid
+                    AND town=$3 AND keeper=$4::text::uuid AND ready_at<=clock_timestamp()
+                    RETURNING operation::text",
+                    &[&id, &self.site, &self.town, &self.keeper],
+                )?;
+                cost.lot = Some(row.get(0));
+                cost.board = 2;
+                Status::Delivered
+            },
+            Contribute => {
+                if !q.contribute {
+                    return Ok(Status::Closed);
+                }
+                if q.boards < 2 {
+                    return Ok(Status::NeedBoards);
+                }
+                cost.lot = Some(self.spend(tx, id, op, true)?);
+                cost.board = -2;
+                Status::Contributed
+            },
+        };
+        if cost.log > 0 || cost.board > 0 {
+            tx.execute(
+                "INSERT INTO orun_mill_lot(campaign,town,keeper,lot,boards)
+                VALUES($1,$2,$3::text::uuid,$4::text::uuid,$5)",
+                &[&id, &self.town, &self.keeper, &op, &(cost.board > 0)],
+            )?;
+        }
+        tx.query_one(
+            "UPDATE orun_mill_bin SET allowance=allowance-$4 WHERE campaign=$1
+            AND town=$2 AND keeper=$3::text::uuid RETURNING revision",
+            &[
+                &id,
+                &self.town,
+                &self.keeper,
+                &i32::from(req.action == Stock),
+            ],
+        )?;
+        if cost.water == 0 {
+            tx.query_one(
+                "UPDATE orun_mill_site SET revision=revision+1 WHERE campaign=$1
+                AND site=$2::text::uuid RETURNING revision",
+                &[&id, &self.site],
+            )?;
+        }
+        if let Some(s) = common {
+            let rev = record_edit(
+                tx,
+                id,
+                &v.actor.to_string(),
+                s.epoch,
+                s.revision,
+                "orun.mill.v1",
+                &req.id.to_string(),
+            )?;
+            if let Some(t) = water {
+                tank::write(tx, id, t, rev, false)?;
+            } else {
+                works::apply(tx, id, Bill {
+                    logs: -i64::from(cost.log),
+                    boards: -i64::from(cost.board),
+                    ..Default::default()
+                })?;
+            }
+            cost.common = Some(rev);
+        }
+        Ok(result)
+    }
+}
+
+pub(in crate::orun) fn apply(
+    db: &mut Client,
+    id: &str,
+    instance: Uuid,
+    epoch: i64,
+    v: Visit,
+    held: bool,
+) -> Result<Response> {
+    let req = v.request;
+    let actor = v.actor.to_string();
+    let key = req.id.to_string();
+    let mut reply = req.reply(Status::Unavailable);
+    if req.id.is_nil() || v.actor.is_nil() {
+        return Ok((reply, None));
+    }
+    let mut tx = db.transaction()?;
+    tx.batch_execute("SET LOCAL lock_timeout = '650ms'")?;
+    let mut guard = "SELECT 1 FROM wb_home h JOIN wb_world w USING(campaign)
+        JOIN wb_world_resident r USING(campaign)
+        WHERE campaign=$1 AND h.instance=$2::text::uuid AND h.generation=$3 AND h.phase='active'
+        AND h.lease_until>clock_timestamp() AND NOT h.settling AND w.listed AND \
+                     r.player=$4::text::uuid"
+        .to_owned();
+    if req.action.uses_common_store() {
+        guard.push_str(" FOR UPDATE OF h FOR SHARE OF w,r");
+    } else {
+        guard.push_str(" FOR SHARE OF h,w,r");
+    }
+    if tx
+        .query_opt(&guard, &[&id, &instance.to_string(), &epoch, &actor])?
+        .is_none()
+    {
+        return Ok((reply, None));
+    }
+    let encoded = serde_json::to_string(&req)?;
+    if req.action != Action::Inspect {
+        tx.query_one("SELECT pg_advisory_xact_lock(hashtextextended($1,2))", &[
+            &format!("{id}/{actor}/{key}"),
+        ])?;
+        if let Some(row) = tx.query_opt(
+            "SELECT request=$4::text::jsonb,result::text FROM orun_mill_receipt
+            WHERE campaign=$1 AND actor=$2::text::uuid AND command_id=$3::text::uuid",
+            &[&id, &actor, &key, &encoded],
+        )? {
+            if row.get(0) {
+                reply.result = serde_json::from_str(row.get(1))?;
+                reply.replay = true;
+            } else {
+                reply.result = Status::Conflict;
+            }
+            return Ok((reply, None));
+        }
+        if tx
+            .query_opt(
+                "SELECT 1 FROM orun_receipts WHERE campaign=$1 AND actor=$2 AND command_id=$3",
+                &[&id, &actor, &key],
+            )?
+            .is_some()
+        {
+            return Ok((req.reply(Status::Conflict), None));
+        }
+    }
+    let mut cost = Change::default();
+    let op = Uuid::new_v4().to_string();
+    if let Some(reason) = v.denial {
+        reply.result = reason;
+    } else if let Some(site) = Site::read(&mut tx, id, v)? {
+        let p = req.pos;
+        if works::installed(&mut tx, id, p)? != Some(Tile::Bench)
+            || !works::orders(&mut tx, id, p, 0)?.is_empty()
+        {
+            reply.result = Status::Unlisted;
+        } else {
+            // A roof or feed lane may have changed after the terrain survey
+            // but before this worker obtained its lease guard.
+            let mut v = v;
+            if v.sheltered && matches!(req.action, Action::Cut | Action::Power) {
+                let tiles = works::nearby(&mut tx, id, p, 2)?;
+                v.sheltered = common::orun::work::sheltered(p, |cell| tiles.get(&cell).copied());
+            }
+            let quote = site.quote(&mut tx, id, v)?;
+            reply.quote = Some(quote);
+            reply.result = if req.action != Action::Inspect && req.accepted != Some(quote.stamp) {
+                Status::Changed
+            } else {
+                site.execute(&mut tx, id, v, quote, &op, held, &mut cost)?
+            };
+            if cost.board != 0 || cost.log != 0 || reply.result == Status::NoHead {
+                let new = Site::read(&mut tx, id, v)?.ok_or("missing mill")?;
+                reply.quote = Some(new.quote(&mut tx, id, v)?);
+            }
+        }
+    } else {
+        reply.result = Status::Unlisted;
+    }
+    if req.action != Action::Inspect {
+        tx.execute(
+            "INSERT INTO orun_mill_receipt
+            \
+             (campaign,actor,command_id,operation,generation,request,result,lot,log_delta,\
+             board_delta,water_delta,common_revision)
+            VALUES \
+             ($1,$2::text::uuid,$3::text::uuid,$4::text::uuid,$5,$6::text::jsonb,$7::text::jsonb,
+              $8::text::uuid,$9,$10,$11,$12)",
+            &[
+                &id,
+                &actor,
+                &key,
+                &op,
+                &epoch,
+                &encoded,
+                &serde_json::to_string(&reply.result)?,
+                &cost.lot,
+                &cost.log,
+                &cost.board,
+                &cost.water,
+                &cost.common,
+            ],
+        )?;
+        tx.query_one(
+            "SELECT 1 FROM wb_home WHERE campaign=$1 AND lease_until>clock_timestamp()",
+            &[&id],
+        )?;
+    }
+    let updated = if cost.common.is_some() {
+        Some(snapshot(&mut tx, id)?)
+    } else {
+        None
+    };
+    tx.commit()?;
+    Ok((reply, updated))
+}

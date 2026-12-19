@@ -820,6 +820,8 @@ impl PlayState for SessionState {
                 }
             }
 
+            self.client.borrow_mut().inspect_mill(hand, self.inputs_state.contains(&GameInput::Sneak));
+
             // Set break_block_pos based on currently selected block
             self.inputs.break_block_pos = if self.hud.chalk.is_some() {
                 if let Some(card) = self.client.borrow().voyage_chalk() {
@@ -961,6 +963,16 @@ impl PlayState for SessionState {
                                         };
                                         tool.input(&mut self.client.borrow_mut(), press);
                                     },
+                                    GameInput::Interact | GameInput::Roll | GameInput::Primary
+                                        if self.hud.tank_turn.is_none() && chalk_edit(tile).is_some_and(|edit| {
+                                            use client::orun::mill::Button;
+                                            let button = match input {
+                                                GameInput::Interact => Button::Order,
+                                                GameInput::Roll => Button::Change,
+                                                _ => Button::Apply,
+                                            };
+                                            self.client.borrow_mut().use_mill(edit, self.inputs_state.contains(&GameInput::Sneak), button)
+                                        }) => {},
                                     GameInput::Secondary if self.hud.tank_turn.is_some() => {
                                         self.hud.tank_turn = None;
                                         self.hud.chalk = Some(common::orun::work::Tile::Press);

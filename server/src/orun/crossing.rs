@@ -250,9 +250,12 @@ impl Peer {
     }
 
     fn next(&mut self) {
-        match wait_for("game stream", || {
-            self.game.try_recv::<ServerGeneral>().unwrap()
-        }) {
+        let msg = wait_for("game stream", || self.game.try_recv::<ServerGeneral>().unwrap());
+        self.receive(msg);
+    }
+
+    fn receive(&mut self, msg: ServerGeneral) {
+        match msg {
             ServerGeneral::OrunChecks(checks) => {
                 assert!(valid_plan(&checks));
                 self.checks = checks;

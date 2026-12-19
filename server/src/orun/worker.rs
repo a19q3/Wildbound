@@ -32,6 +32,7 @@ type Change = (common::orun::work::Edit, Clocks);
 pub(super) enum Job {
     Range(i64, super::range::Batch),
     ResidentsReady(i64),
+    Mill(Entity, super::ledger::mill::Visit),
     Heartbeat {
         feet: common::orun::step::Feet,
         weather: Option<common::weather::WeatherGrid>,
@@ -58,6 +59,7 @@ pub(super) enum Job {
     Stop(i64),
 }
 pub(super) enum Completion {
+    Mill(Entity, Uuid, common_net::msg::orun::mill::Reply, Option<Snapshot>),
     Range(i64, common_net::msg::orun::voyage::Port, Vec<super::range::Reading>),
     Lease {
         epoch: i64,
@@ -258,6 +260,13 @@ impl Worker {
                 } else { vec![] };
                 Ok(Some(Completion::Range(epoch, port, updates)))
             },
+            Job::Mill(entity, visit) => {
+                if self.active_epoch.is_none() || self.last_pulse.is_none_or(|t| t.elapsed() >= LEASE) {
+                    return Ok(None);
+                }
+                let (reply, update) = self.store.as_mut().unwrap().mill(visit)?;
+                Ok(Some(Completion::Mill(entity, visit.actor, reply, update)))
+            },
             Job::ResidentsReady(seen) => {
                 if let Some(store) = self.store.as_mut() {
                     store.publish_residents(seen)?;
@@ -416,7 +425,7 @@ impl Worker {
                         self.committed = nursery.map(|(s, _)| s).or(*restored).unwrap_or(self.committed);
                         self.committed.epoch = *epoch;
                     },
-                    Some(Completion::Voyage(s, ..) | Completion::Step(Some((s, _))) | Completion::Dew(s, _) | Completion::Pump(s, _)
+                    Some(Completion::Mill(_, _, _, Some(s)) | Completion::Voyage(s, ..) | Completion::Step(Some((s, _))) | Completion::Dew(s, _) | Completion::Pump(s, _)
                         | Completion::Builder(s, _, _) | Completion::Action(_, _, s, _, _, _)
                         | Completion::Talk(_, _, _, Some((s, _)), _, _)) => self.committed = *s,
                     _ => {},

@@ -62,6 +62,44 @@ Registered residents share soil, masonry, planting beds, cord, boards and salvag
 
 To let residents place or salvage decks and operate chopping blocks and joiner's benches, set `timber=true` on the workshop row. This gives them access to all unreserved logs in the world store, including the orchard log. Existing sites start with this permission off. A resident can collect another resident's boards. Finish outstanding cuts before withdrawing timber access or have the operator collect them. Set `timber=false` to revoke the timber grant or delete the row to withdraw the whole site. The ledger rechecks enrollment, site and timber permission before each new production debit and each crew step. Restore the original survey to resume paused work. Terrain reservations, support and exit checks still apply.
 
+### Settlement saws
+
+A registered saw is a separate facility grant on a listed world. The settlement number groups bins within that world. All its registered residents can use the town bin, even without construction rights. A personal bin is selected by the authenticated player's UUID. Neither registration nor a quota transfers materials. Only grant common log imports when the shared store can spare them.
+
+After the server has installed the game schema, use `psql` on the same database. Set `campaign` to the directory ID and `town` to a positive integer. Find a built bench and set `x`, `y`, `z` to its **native** coordinates from this query. Avoid sites held by a crew or a tank footprint.
+
+```sql
+WITH latest AS (
+  SELECT DISTINCT ON (x,y,z) x,y,z,tile FROM orun_work
+  WHERE campaign=:'campaign' ORDER BY x,y,z,revision DESC
+)
+SELECT x,y,z FROM latest WHERE tile=15;
+
+BEGIN;
+INSERT INTO orun_mill_site(campaign,town,x,y,z,contribution)
+VALUES (:'campaign',:town,:x,:y,:z,true);
+INSERT INTO orun_mill_bin(campaign,town,allowance)
+VALUES (:'campaign',:town,2) ON CONFLICT DO NOTHING;
+COMMIT;
+```
+
+Repeat for another bench with the same town to share its bin, or a different town for a separate bin. An outstanding workshop cycle must finish before registration takes effect. A registered station cannot be dismantled by a normal work command. Leave existing cuts in place when changing rights.
+
+To allow one personal import, set `player` to a permanent resident UUID. To grant two metered draws, set `unit` to the active tank's unit ID from `orun_tanks`. These two grants are optional and independent.
+
+```sql
+INSERT INTO orun_mill_bin(campaign,town,keeper,allowance)
+SELECT campaign,:town,player,1 FROM wb_world_resident
+WHERE campaign=:'campaign' AND player=:'player'::uuid
+ON CONFLICT DO NOTHING;
+
+UPDATE orun_mill_site SET outlet=:'unit'::uuid,draws=2,reserve=1,
+    draw_until=now()+interval '1 hour'
+WHERE campaign=:'campaign' AND x=:x AND y=:y AND z=:z;
+```
+
+The spillway must actually point to this sheltered bench. The wheel may spend at most one measure per cut and must leave the reserve in the tank. This example expires in one hour. A null `draw_until` has no time limit. Set `draws=0` to withdraw water or `commissioning=false` to stop imports and new cuts. Keep `collection=true` to deliver paid pairs. Set `contribution=false` to stop transfers back to common building stock. Change `allowance` on the specific bin to adjust future imports. Each grant update invalidates outstanding offers. These grants are independent of `wb_workshop.timber`. Revoke both when closing a yard.
+
 ## Home worker
 
 Run the control service first to install the home and membership tables. The operator worker connects to the same PostgreSQL database as the issuer. Keep that database separate from local Orun saves and keep its connection details on the operator machine. The operator needs the built game checkout, Node dependencies and a persistent home directory. The example uses a local PostgreSQL socket with peer authentication.

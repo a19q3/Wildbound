@@ -6,6 +6,10 @@ Develop and push on `main`. Spend at least 60% of development effort on gameplay
 
 **Environmental memory is retired.** This supersedes the shared habits in architecture v0.37 §12.7. An Ancient responds to present contact, water, loads and damage. Do not infer routines from individual keepers or aggregate them across the population. Steps cannot anticipate arrivals, past use cannot prime an intake, and previous landings cannot score a migration route. Keep physical consequences, explicit orders and creature training. Past journal entries cannot restore tracks or raise the brass strip at the pump door. The [save upgrade](Orun.md#the-step-that-waits) also covers dormant worlds.
 
+**World migration (v0.38 §18.7).** The first independent production path is a [registered saw](Orun.md#settlement-saws). A listed world can run several saws per settlement. Each uses its own rack and either a settlement bin or the authenticated keeper's locker. A funded cut has an absolute delivery time. Local cuts and collections share a generation guard and do not advance the room revision. Imports from shared stock, contributions back to builders and metered water still use the common writer. Existing stations with outstanding orders finish through the original ledger.
+
+Continue with direct deposits from harvesting, parcel grants, other facilities and carrier reservations. Keep funded work and its destination through restarts and permission changes. Then separate district leases, travel parties and locations. A town number on a saw does not partition the world simulation, land, travel or the remaining campaign inventory.
+
 | Area | Working path | Boundary |
 | --- | --- | --- |
 | Admission | JoyID, permanent player IDs and an [operator directory](../signin/README.md#official-worlds) with automatic residency, listener confirmation and scoped instance tickets | Publication needs a provisioned worker. Private launches remain in the development harness. Login and payment are separate. |

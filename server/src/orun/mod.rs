@@ -9,6 +9,7 @@ mod home;
 mod footing;
 mod irrigation;
 mod ledger;
+mod mill;
 mod pollen;
 pub(crate) mod range;
 mod roster;
@@ -112,6 +113,8 @@ struct Session {
     state: Snapshot,
     sent: HashMap<Entity, Published>,
     carrier_replies: Vec<(Entity, Uuid, Reply)>,
+    mills: Option<mill::Pool>,
+    mill_replies: Vec<mill::Delivery>,
     acknowledgements: Vec<(Entity, Uuid, Receipt)>,
     connection: Option<Entity>,
     builder: Option<Uuid>,
@@ -173,6 +176,8 @@ impl Session {
             state,
             sent: HashMap::new(),
             carrier_replies: vec![],
+            mills: None,
+            mill_replies: vec![],
             acknowledgements: vec![],
             connection: None,
             builder: None,
@@ -522,6 +527,7 @@ impl Room {
         let (init, ready) = mpsc::sync_channel(1);
         let ledger = common_base::startup::phase("ledger_open");
         let copy = profile.clone();
+        let mill_dsn = dsn.clone();
         let worker = thread::Builder::new()
             .name("orun-ledger".to_string())
             .spawn(move || worker::run(dsn, copy, host, instance, rx, tx, init))
@@ -543,6 +549,10 @@ impl Room {
         session.chart = chart;
         session.worker = Some(worker);
         if let Some(h) = home {
+            if h.always_on {
+                session.mills = Some(mill::Pool::new(mill_dsn, session.profile.campaign.clone(), &h)
+                    .map_err(|e| Other(e.to_string()))?);
+            }
             session.guests = roster::Guests::new(h.members.clone());
             session.home = Some(h);
         }
@@ -1026,6 +1036,12 @@ impl Room {
         }
         loop {
             match r.done.get_mut().try_recv() {
+                Ok(Completion::Mill(entity,actor,reply,update)) => {
+                    if let Some(snapshot) = update && snapshot.epoch == r.state.epoch {
+                        r.project(snapshot,state,tick);
+                    }
+                    r.mill_replies.push((entity,actor,reply));
+                },
                 Ok(Completion::Range(epoch, port, readings)) => {
                     r.ranges.receive(epoch, port, readings);
                 },
@@ -1446,6 +1462,18 @@ impl Room {
         if status == OrunStatus::Recovering {
             return;
         }
+        if let Some(pool) = &mut r.mills {
+            pool.drain(&mut r.mill_replies);
+        }
+        for (entity, actor, reply) in r.mill_replies.drain(..) {
+            if let Some(client) = clients.get(entity)
+                && players.get(entity).is_some_and(|p| p.uuid() == actor)
+                && presences.contains(entity)
+                && r.home.as_ref().is_some_and(|h| h.always_on && h.residents.contains(&actor))
+            {
+                let _ = client.send(ServerGeneral::OrunMill(reply));
+            }
+        }
         for (entity, actor, ack) in r.carrier_replies.drain(..) {
             if let Some(client) = clients.get(entity)
                 && players.get(entity).is_some_and(|p| p.uuid() == actor)
@@ -1479,8 +1507,9 @@ impl Room {
     pub fn stop(&mut self, tick: u64) {
         if let Some(r) = self.0.take() {
             let Session {
-                jobs, done, worker, ..
+                jobs, done, worker, mills, ..
             } = r;
+            drop(mills);
             // A full completion queue can stall the worker before it frees
             // space for Stop. Keep draining while the job queue is full.
             let done = done.into_inner();

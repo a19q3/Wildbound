@@ -229,6 +229,7 @@ pub enum ServerGeneral {
     Gizmos(Vec<Gizmos>),
     OrunInvite(super::OrunInvite, super::OrunInviteResult),
     OrunStatus(super::OrunStatus),
+    OrunMill(super::orun::mill::Reply),
     OrunChecks(Vec<super::orun::Check>),
     OrunWork(super::orun::work::Patch),
     OrunBuilder(Option<common::uuid::Uuid>),
@@ -369,6 +370,7 @@ impl ServerMsg {
                         | ServerGeneral::Orun(_)
                         | ServerGeneral::OrunInvite(_, _)
                         | ServerGeneral::OrunStatus(_)
+                        | ServerGeneral::OrunMill(_)
                         | ServerGeneral::OrunBuilder(_)
                         | ServerGeneral::OrunChart(_)
                         | ServerGeneral::OrunPulse(_)

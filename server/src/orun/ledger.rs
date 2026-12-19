@@ -1,5 +1,5 @@
-//! Exclusively owned by the room's blocking worker. Each command holds one
-//! campaign row lock until both the settlement credit and receipt are durable.
+//! Common works use the campaign writer. Local mill cuts and deliveries
+//! share the world lease and lock only the affected site and bin.
 pub(super) mod dew;
 mod ecology;
 pub(super) mod range;
@@ -9,6 +9,7 @@ mod voyage;
 mod wash;
 mod works;
 mod production;
+pub(super) mod mill;
 mod drawing;
 mod freight;
 mod tank;
@@ -787,6 +788,11 @@ impl Ledger {
                     .find_map(|&(name, outcome)| (name == result).then_some(outcome))
                     .ok_or("invalid saved receipt")?;
             }
+        } else if self.home.as_ref().is_some_and(|h| h.always_on)
+            && tx.query_opt("SELECT 1 FROM orun_mill_receipt WHERE campaign=$1
+                AND actor=$2::text::uuid AND command_id=$3::text::uuid", &[id,&actor,&key])?.is_some()
+        {
+            ack.outcome = Outcome::IdConflict;
         } else if let Intent::Drawing(req) = request.intent {
             ack.outcome = if request.expected != current || request.id.is_nil() { Outcome::Stale }
                 else if let Some(reason) = denial { reason }
@@ -799,6 +805,7 @@ impl Ledger {
             ack.outcome = if actor != owner && workshop.is_none() { Outcome::HostOnly }
                 else if request.expected != current || request.id.is_nil() { Outcome::Stale }
                 else if let Some(reason) = denial { reason }
+                else if mill::registered(&mut tx, id, req.pos)? { Outcome::Reserved }
                 else { production::act(&mut tx, id, actor_id, workshop, req, &mut ack, now, self.builder.is_some(), self.weather.as_ref(),
                     survey.get(&req.pos).copied().unwrap_or(false))? };
         } else if matches!(request.intent, Intent::Tank { .. }) {
@@ -858,6 +865,11 @@ impl Ledger {
                 },
                 Intent::Work(e) if previous.yard.is_some_and(|y| y.held(e.pos)) => {
                     ack.outcome = Outcome::Stale;
+                    None
+                },
+                Intent::Work(edit) if works::installed(&mut tx,id,edit.pos)? == Some(orun::work::Tile::Bench)
+                    && mill::registered(&mut tx,id,edit.pos)? => {
+                    ack.outcome = Outcome::Reserved;
                     None
                 },
                 Intent::Work(edit) if request.expected == current => {

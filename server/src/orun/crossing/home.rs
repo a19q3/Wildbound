@@ -4,6 +4,7 @@ mod stable;
 mod jobs;
 mod workshop;
 mod crowd;
+mod mill;
 mod pollen;
 mod range;
 mod spring;

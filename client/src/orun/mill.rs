@@ -1,0 +1,239 @@
+//! One durable, price-bound request at a time. Inspections never write a file.
+use super::{Client, ClientGeneral, Journal, OrunStatus, Uuid};
+use common::orun::{
+    self,
+    work::{Edit, Tile},
+};
+pub use common_net::msg::orun::mill::{Action, Quote, Rack, Reply, Request, Result as Status};
+use std::{
+    fs, io,
+    time::{Duration, Instant},
+};
+use vek::Vec3;
+
+#[derive(Clone, Copy)]
+pub enum Button {
+    Order,
+    Change,
+    Apply,
+}
+
+#[derive(Default)]
+pub(super) struct Counter {
+    target: Option<(Vec3<i32>, bool)>,
+    check: Option<(Uuid, Instant)>,
+    visible: Option<Quote>,
+    selection: Option<Action>,
+    pub(super) pending: Option<(Request, Instant)>,
+    last: Option<(Status, Instant)>,
+}
+
+impl Journal {
+    pub(super) fn restore_mill(&mut self, now: Instant) -> io::Result<()> {
+        let bytes = match fs::read(self.path.with_extension("mill.pending")) {
+            Ok(b) => b,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(e),
+        };
+        let (package, req): ([u8; 32], Request) = serde_json::from_slice(&bytes)?;
+        if !orun::accepts_save(self.package, package)
+            || req.id.is_nil()
+            || req.action == Action::Inspect
+            || req.accepted.is_none()
+            || !orun::work::in_bounds(req.pos)
+        {
+            return Err(io::Error::other("Incompatible mill request"));
+        }
+        self.mill.pending = Some((req, now));
+        Ok(())
+    }
+
+    fn save_mill(&mut self, req: Request, now: Instant) -> io::Result<()> {
+        let mut file = tempfile::NamedTempFile::new_in(self.path.parent().unwrap())?;
+        serde_json::to_writer(&mut file, &(self.package, req))?;
+        file.as_file().sync_data()?;
+        file.persist_noclobber(self.path.with_extension("mill.pending"))
+            .map_err(|e| e.error)?;
+        self.mill.pending = Some((req, now));
+        self.mill.check = None;
+        Ok(())
+    }
+
+    fn reply_mill(&mut self, r: Reply, now: Instant) -> io::Result<()> {
+        let m = &mut self.mill;
+        let paid = m.pending.is_some_and(|(req, _)| req.id == r.id);
+        if !paid && m.check.is_none_or(|(id, _)| id != r.id) {
+            return Ok(());
+        }
+        if paid {
+            if matches!(r.result, Status::Busy | Status::Unavailable) {
+                return Ok(());
+            }
+            fs::remove_file(self.path.with_extension("mill.pending"))?;
+            m.pending = None;
+        }
+        if m.target == Some((r.pos, r.private)) {
+            m.visible = r.quote;
+            if paid {
+                m.last = Some((r.result, now));
+                m.check = None;
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Client {
+    pub fn inspect_mill(&mut self, edit: Option<Edit>, private: bool) {
+        let target = edit
+            .filter(|e| {
+                e.tile == Tile::Bench
+                    && self.installed_work(e.pos) == Some(Tile::Bench)
+                    && self.in_reach(e.target())
+            })
+            .map(|e| (e.pos, private));
+        let Some(j) = &mut self.orun_journal else {
+            return;
+        };
+        let m = &mut j.mill;
+        if target != m.target {
+            m.visible = None;
+            m.target = target;
+            m.check = None;
+            m.selection = None;
+            m.last = None;
+        }
+        let Some((pos, private)) = target else { return };
+        if m.pending.is_some()
+            || self.orun_status != OrunStatus::Active
+            || m.check
+                .is_some_and(|(_, at)| at.elapsed() < Duration::from_secs(1))
+        {
+            return;
+        }
+        let id = Uuid::new_v4();
+        m.check = Some((id, Instant::now()));
+        self.send_msg(ClientGeneral::OrunMill(Request {
+            id,
+            pos,
+            private,
+            action: Action::Inspect,
+            accepted: None,
+        }));
+    }
+
+    pub fn mill_card(&self, e: Edit) -> Option<(Quote, bool, Action, Option<Status>)> {
+        let m = &self.orun_journal.as_ref()?.mill;
+        let (p, private) = m.target?;
+        if e.pos != p || e.tile != Tile::Bench {
+            return None;
+        }
+        let feedback = if m.pending.is_some() {
+            Some(Status::Busy)
+        } else {
+            m.last
+                .filter(|(_, at)| at.elapsed() < Duration::from_secs(3))
+                .map(|(s, _)| s)
+        };
+        Some((
+            m.visible?,
+            private,
+            m.selection.unwrap_or(Action::Stock),
+            feedback,
+        ))
+    }
+
+    pub fn use_mill(&mut self, e: Edit, private: bool, button: Button) -> bool {
+        let Some((quote, locker, selected, _)) = self.mill_card(e) else {
+            return false;
+        };
+        let j = self.orun_journal.as_mut().unwrap();
+        if j.mill.pending.is_some() || private != locker || self.orun_status != OrunStatus::Active {
+            return true;
+        }
+        let action = match button {
+            Button::Order => {
+                if quote.rack == Rack::Empty {
+                    Action::Cut
+                } else {
+                    Action::Collect
+                }
+            },
+            Button::Apply => selected,
+            Button::Change => {
+                j.mill.selection = Some(match selected {
+                    Action::Stock => Action::Power,
+                    Action::Power => Action::Contribute,
+                    _ => Action::Stock,
+                });
+                return true;
+            },
+        };
+        let now = Instant::now();
+        let req = Request {
+            id: Uuid::new_v4(),
+            pos: e.pos,
+            action,
+            private,
+            accepted: Some(quote.stamp),
+        };
+        if let Err(e) = j.save_mill(req, now) {
+            self.storage_error(e, now);
+        }
+        true
+    }
+
+    pub(crate) fn receive_mill(&mut self, r: Reply) {
+        let now = Instant::now();
+        if let Some(j) = &mut self.orun_journal
+            && let Err(e) = j.reply_mill(r, now)
+        {
+            self.storage_error(e, now);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use common_net::msg::{orun::mill::Stamp, orun_profile};
+
+    #[test]
+    fn a_lost_wheel_reply_preserves_the_payer_price_and_request_on_restart() {
+        let root = tempfile::tempdir().unwrap();
+        let world = orun_profile("sawmill".into());
+        let payer = Uuid::new_v4();
+        let now = Instant::now();
+        let open = |who| Journal::open(root.path(), &world, who, now).unwrap();
+        let request = Request {
+            id: Uuid::new_v4(),
+            pos: orun::world(vek::Vec2::new(124, 384)).with_z(orun::SEA + 24),
+            private: true,
+            action: Action::Power,
+            accepted: Some(Stamp {
+                site: Uuid::new_v4(),
+                revision: 21,
+                bin: 5,
+                outlet: Some(Uuid::new_v4()),
+                sheltered: true,
+            }),
+        };
+        open(payer).save_mill(request, now).unwrap();
+        assert!(open(Uuid::new_v4()).mill.pending.is_none());
+        let mut retry = open(payer);
+        assert_eq!(retry.mill.pending.unwrap().0, request);
+        retry.reply_mill(request.reply(Status::Busy), now).unwrap();
+        let mut again = open(payer);
+        assert_eq!(again.mill.pending.unwrap().0, request);
+        again
+            .reply_mill(
+                Reply {
+                    replay: true,
+                    ..request.reply(Status::Powered)
+                },
+                now,
+            )
+            .unwrap();
+        assert!(open(payer).mill.pending.is_none());
+    }
+}

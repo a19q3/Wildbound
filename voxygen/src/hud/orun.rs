@@ -676,6 +676,78 @@ pub(super) fn work_card(
     };
     use common::orun::work::Fire;
     use common::orun::work::orders::{Product, Mode, CAPACITY};
+    if let Some((q,private,selected,result)) = preview.and_then(|(e,_)| client.mill_card(e)) {
+        use client::orun::mill::{Action as Plan, Rack, Status};
+        let binding = match selected {
+            Plan::Power if !q.open => "orun-depot-closed",
+            Plan::Power if q.water == 0 || !q.stamp.sheltered || q.stamp.outlet.is_none() => "orun-depot-head",
+            Plan::Power => "orun-depot-power",
+            Plan::Contribute if q.contribute => "orun-depot-send",
+            Plan::Contribute => "orun-depot-closed",
+            _ if !q.open => "orun-depot-closed",
+            _ if q.allowance == 0 => "orun-depot-limit",
+            _ => "orun-depot-stock",
+        };
+        let rack = match q.rack {
+            Rack::Empty if !q.open => "orun-depot-closed",
+            Rack::Empty => "orun-depot-cut",
+            Rack::Cutting(_) => "orun-depot-time",
+            Rack::Reserved => "orun-depot-reserved",
+            Rack::Ready if !q.collect => "orun-depot-closed",
+            Rack::Ready => "orun-depot-take",
+        };
+        let feedback = match result {
+            Some(Status::Changed) => "orun-depot-change",
+            Some(Status::Stocked) => "orun-depot-stocked",
+            Some(Status::Started) => "orun-depot-started",
+            Some(Status::Powered) => "orun-depot-powered",
+            Some(Status::Contributed) => "orun-depot-sent",
+            Some(Status::Delivered) => "orun-depot-delivered",
+            Some(Status::NoHead) => "orun-depot-head",
+            Some(Status::Busy) => "orun-depot-busy",
+            Some(Status::NoAllowance) => "orun-depot-limit",
+            Some(Status::NeedLog) => "orun-depot-log",
+            Some(Status::NeedBoards) => "orun-depot-pair",
+            Some(Status::Working) => "orun-depot-working",
+            Some(Status::Closed) => "orun-depot-closed",
+            Some(Status::Reserved) => "orun-depot-reserved",
+            Some(Status::Conflict) => "orun-depot-conflict",
+            _ => "orun-depot-source",
+        };
+        use common::orun::work::{Cycle, Tile as Station};
+        let dry = Cycle::start(Station::Bench, 0, q.stamp.sheltered);
+        let mut powered = Cycle::start(Station::Bench, 0, true);
+        powered.mill = Some(0);
+        let args = i18n::fluent_args! {
+            "dry" => dry.left_ms(0) / 1000, "wheel" => powered.left_ms(0) / 1000,
+            "town" => q.town, "logs" => q.logs, "boards" => q.boards,
+            "allowance" => q.allowance, "water" => q.water, "floor" => q.floor,
+            "seconds" => match q.rack { Rack::Cutting(ms) => (ms+999)/1000, _ => 0 },
+            "order" => key(GameInput::Interact), "apply" => key(GameInput::Primary),
+            "next" => key(GameInput::Roll), "locker" => key(GameInput::Sneak),
+        };
+        let accent = Color::Rgba(0.03, 0.38, 0.33, 1.);
+        let title = if private {"orun-depot-locker"} else {"orun-depot-town"};
+        Rectangle::fill([462., 176.]).rgba(0.96,0.92,0.81,0.98)
+            .mid_top_with_margin_on(ui.window,24.).set(ids.orchard_paper,ui);
+        Rectangle::fill([5.,176.]).color(accent).top_left_of(ids.orchard_paper)
+            .graphics_for(ids.orchard_paper).set(ids.orchard_tab,ui);
+        for (id,label,y,size,color) in [
+            (ids.orchard_stock,title,8.,16,ink),
+            (ids.orchard_route,"orun-depot-count",33.,14,ink),
+            (ids.orchard_water,rack,56.,14,accent),
+            (ids.orchard_prompt,binding,79.,14,ink),
+            (ids.work_service,"orun-depot-meter",102.,13,ink),
+            (ids.pump_action,"orun-depot-controls",125.,13,ink),
+            (ids.orchard_feedback,feedback,148.,13,accent),
+        ] {
+            let text = i18n.get_msg_ctx(label,&args);
+            Text::new(text.as_ref()).font_id(fonts.cyri.conrod_id).font_size(fonts.cyri.scale(size))
+                .color(color).top_left_with_margins_on(ids.orchard_paper,y,16.)
+                .graphics_for(ids.orchard_paper).set(id,ui);
+        }
+        return;
+    }
     let processing = tile.processes(site);
     let station = site.and_then(|s| Product::select(tile, s));
     let order = station.and_then(|_| time?.1.order);

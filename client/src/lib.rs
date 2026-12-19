@@ -1118,6 +1118,7 @@ impl Client {
                     | ClientGeneral::ControlAction(_)
                     | ClientGeneral::SetViewDistance(_)
                     | ClientGeneral::Orun(_)
+                    | ClientGeneral::OrunMill(_)
                     | ClientGeneral::OrunInvite(_)
                     | ClientGeneral::OrunTread(_)
                     | ClientGeneral::OrunVoyage(_)
@@ -2895,6 +2896,7 @@ impl Client {
                 }
                 self.orun_sync.install(checks)?;
             },
+            ServerGeneral::OrunMill(reply) => self.receive_mill(reply),
             ServerGeneral::OrunWork(patch) => self.orun_sync.install_work(patch)?,
             ServerGeneral::Orun(update) => {
                 if update.state.yard.is_some_and(|y| !y.valid())

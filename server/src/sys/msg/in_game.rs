@@ -203,6 +203,15 @@ impl Sys {
                     client.send(ServerGeneral::OrunInvite(request, result))?;
                 }
             },
+            ClientGeneral::OrunMill(request) => {
+                if presence.kind.controlling_char()
+                    && let (Some(actor), Some(pos)) = (actor, position)
+                {
+                    let fit = healths.get(entity).is_some_and(|h| !h.is_dead)
+                        && stamina.is_some_and(|e| e.current() >= 1.);
+                    orun.mill(entity,actor.uuid(),client,pos.0,fit,terrain,request);
+                }
+            },
             ClientGeneral::Orun(request) => {
                 if presence.kind.controlling_char()
                     && let (Some(actor), Some(pos)) = (actor, position)

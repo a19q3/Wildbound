@@ -157,19 +157,7 @@ fn burst(peers: &mut [Peer], room: &mut Room, state: &State, cell: Vec3<i32>) {
     );
 }
 
-#[test]
-#[ignore = "needs a disposable ORUN_TEST_DATABASE and loopback TCP"]
-fn simultaneous_workshop_edits_converge_at_32_64_and_128_connections() -> Result<()> {
-    let (
-        mut f,
-        mut wire,
-        Trial {
-            mut room,
-            mut state,
-            a,
-            b,
-        },
-    ) = public_workshop()?;
+pub(super) fn enroll(f: &mut Home, room: &mut Room, state: &State) -> Result<Vec<Uuid>> {
     let ids: Vec<Uuid> =
         f.db.query(
             "WITH entrants AS (INSERT INTO wb_player(network,account_lock)
@@ -192,17 +180,34 @@ fn simultaneous_workshop_edits_converge_at_32_64_and_128_connections() -> Result
     crate::orun::home::write(&mut f.db, &f.profile.campaign, Some(lease))?.commit()?;
     room.0.as_mut().unwrap().pulse = Instant::now() - Duration::from_secs(2);
     wait_for("resident roster", || {
-        room.drain(&state, 40);
+        room.drain(state, 40);
         let lease = room.0.as_ref()?.home.as_ref()?;
         (lease.residents.len() == 128).then_some(())
     });
     assert!(ids.iter().all(|&actor| room.admitted(actor)));
-    flush(&mut room, &state);
+    flush(room, state);
     let observed =
         f.db.query_one("SELECT resident_ready FROM wb_home WHERE campaign=$1", &[
             &f.profile.campaign,
         ])?;
     assert_eq!(observed.get::<_, i64>(0), 126);
+    Ok(ids)
+}
+
+#[test]
+#[ignore = "needs a disposable ORUN_TEST_DATABASE and loopback TCP"]
+fn simultaneous_workshop_edits_converge_at_32_64_and_128_connections() -> Result<()> {
+    let (
+        mut f,
+        mut wire,
+        Trial {
+            mut room,
+            mut state,
+            a,
+            b,
+        },
+    ) = public_workshop()?;
+    let ids = enroll(&mut f, &mut room, &state)?;
     let mut limits = crate::settings::Settings::default();
     assert_eq!(room.player_limit(&limits), 32);
     let mut peers = vec![a, b];

@@ -15,6 +15,7 @@ pub mod spray;
 pub mod temper;
 pub mod wing;
 pub mod work;
+pub mod mill;
 pub mod voyage;
 use common::{
     orun::{self, Snapshot, gallery, jug},
