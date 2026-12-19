@@ -12,7 +12,7 @@ use rtsim::rule::orun::seam::Seam;
 #[derive(Clone, Copy)]
 pub(super) struct Gauge {
     pub reach: Reach,
-    pub purchase: Option<Uuid>,
+    pub purchase: Option<common_net::msg::orun::mill::Demand>,
     meter: i64,
 }
 
@@ -145,10 +145,11 @@ fn read(
     } else if let Some(price) = market.bid
         && row.get(16)
     {
-        Some(FarmNotice::Purchase {
-            price,
-            missing: u8::try_from(market.shortfall())?,
-            mill_pair: market.mill_pair,
+        let missing = u8::try_from(market.shortfall())?;
+        Some(match market.arch {
+            Some(common_net::msg::orun::mill::ArchStock::Refill(fitted)) =>
+                FarmNotice::Restock { fitted, price, missing },
+            _ => FarmNotice::Purchase { price, missing, mill_pair: market.mill_pair },
         })
     } else {
         None

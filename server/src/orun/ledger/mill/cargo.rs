@@ -127,11 +127,18 @@ pub(super) fn waybill(
     lot: &str,
     dispatch: Uuid,
 ) -> Result<Waybill> {
+    // The supplier receives payment at the turn. A named payment log can
+    // already have become a plank by the time the animal gets back. Count
+    // the board leg only on delivery, and neither leg on an unpaid recall.
     let row = tx.query_one(
         "SELECT COALESCE(log.entered,l.entered), CASE WHEN l.cut_from IS NOT NULL THEN l.entered \
          END,
          l.town, (SELECT count(*) FROM orun_mill_shipment s WHERE s.campaign=l.campaign
                    AND s.lot IN (l.lot,l.cut_from) AND s.arrival IS NOT NULL)
+             + (SELECT count(*) FROM orun_spring_freight f
+                WHERE f.campaign=l.campaign AND f.traded_ms IS NOT NULL
+                  AND ((f.boards=l.lot AND f.closed_ms IS NOT NULL)
+                       OR COALESCE(l.cut_from,l.lot) IN (f.log_a,f.log_b,f.log_c)))
          FROM orun_mill_lot l LEFT JOIN orun_mill_lot log
          ON log.campaign=l.campaign AND log.lot=l.cut_from
          WHERE l.campaign=$1 AND l.lot=$2::text::uuid",

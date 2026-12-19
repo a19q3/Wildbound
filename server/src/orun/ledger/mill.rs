@@ -193,13 +193,15 @@ impl Site {
                     && run.leg == common::orun::crew::caravan::Leg::Payment)
             })
         });
-        let farm = gauge.filter(|g| self.town == g.reach.farms && g.reach.market.bid.is_some());
+        let farm = gauge.filter(|g| self.town == g.reach.farms &&
+            (g.reach.market.bid.is_some() || matches!(g.reach.market.arch,
+                Some(common_net::msg::orun::mill::ArchStock::Hauling))));
         let urgent = farm.and_then(|g| market::request(g.reach, g.purchase));
         if trading && !v.request.private && let Some(g) = &mut gauge
-            && let Some(common_net::msg::orun::mill::Need::RiverBoards { cut, price }) = urgent
+            && let Some(common_net::msg::orun::mill::Need::RiverBoards { demand, price }) = urgent
             && (g.reach.market.mill_pair.is_some() || g.reach.market.intake_pairs > 0)
         {
-            g.reach.offer = caravan::offer(tx, id, g.reach, cut, price, v.request.pos)?;
+            g.reach.offer = caravan::offer(tx, id, g.reach, demand, price, v.request.pos)?;
         }
         let commission = if !trading || inbound || (farm.is_some() && urgent.is_none()) {
             None

@@ -30,12 +30,28 @@ pub enum Action {
     Pack(i64, Timber),
 }
 
+/// Both sellers must quote the same cause. Refitting a salvaged pair changes
+/// the installation revision but cannot earn a second sale for that purchase.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub enum Demand {
+    Cut(Uuid),
+    Arch { purchase: Uuid, revision: i64 },
+}
+
+impl Demand {
+    pub fn receipt(self) -> Uuid {
+        match self {
+            Self::Cut(id) | Self::Arch { purchase: id, .. } => id,
+        }
+    }
+}
+
 /// The accepting farm and its bin are pinned by the normal saw stamp.
 /// The price cannot change between acceptance and either handoff.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct Offer {
     pub price: Price,
-    pub cut: Uuid,
+    pub demand: Demand,
     pub source: Uuid,
     pub boards: Uuid,
     pub source_revision: i64,
@@ -65,7 +81,7 @@ pub enum Need {
         crossing: i64,
     },
     RiverBoards {
-        cut: Uuid,
+        demand: Demand,
         price: Price,
     },
 }
@@ -279,7 +295,16 @@ impl Quote {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub enum ArchStock {
+    /// A crew has the farm's last pair. A recall can still return it.
+    Hauling,
+    /// The purchased pair at the sockets has left the farm short.
+    Refill(Uuid),
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct Market {
+    pub arch: Option<ArchStock>,
     /// Free public stock. Reserved and travelling units are excluded.
     pub intake_pairs: i64,
     pub farm_logs: i64,
@@ -293,9 +318,13 @@ pub struct Market {
 }
 
 impl Market {
+    pub fn reserve(self) -> i64 {
+        i64::from(self.mill_pair.is_some() || matches!(self.arch, Some(ArchStock::Refill(_))))
+    }
+
     pub fn shortfall(self) -> i64 {
         self.bid.map_or(0, |p| {
-            (i64::from(p.logs()) + i64::from(self.mill_pair.is_some()) - self.farm_logs).max(0)
+            (i64::from(p.logs()) + self.reserve() - self.farm_logs).max(0)
         })
     }
 }

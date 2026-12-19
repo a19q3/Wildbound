@@ -289,7 +289,7 @@ impl Job {
             ON CONFLICT(campaign,x,y) DO UPDATE SET revision=excluded.revision",
             &[&id, &p.x, &p.y, &rev],
         )?;
-        tx.query_one("UPDATE orun_arch_freight SET installed=$3 WHERE campaign=$1 AND
+        tx.query_one("UPDATE orun_arch_freight SET installed=$3,fitted_at=clock_timestamp() WHERE campaign=$1 AND
             operation=$2::text::uuid AND installed IS NULL AND refunded IS NULL RETURNING installed",&[&id,&op,&rev])?;
         self.home();
         Ok(true)

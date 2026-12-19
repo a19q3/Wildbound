@@ -243,6 +243,7 @@ impl Page<'_> {
                         "town" => seal.from.to_string(),
                         "lot" => crate::hud::util::lot_mark(seal.lot),
                         "origin" => seal.origin.to_string(),
+                        "deliveries" => seal.deliveries.to_string(),
                         "revision" => credit.revision.to_string(),
                     },
                 ).into_owned(),

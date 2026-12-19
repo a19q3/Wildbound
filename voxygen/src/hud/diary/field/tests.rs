@@ -36,7 +36,7 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
         use common_net::msg::orun::voyage::{
             self, Branch, Chart, Passage, Port, Site, Sounding, Walk, Yield,
         };
-        for (i, current) in PAGES.into_iter().chain([Page::Pleatwing; 50]).enumerate() {
+        for (i, current) in PAGES.into_iter().chain([Page::Pleatwing; 52]).enumerate() {
             let mode = i.saturating_sub(PAGES.len() - 1);
             let turn = mode == 44;
             let bulletin = mode.checked_sub(45);
@@ -337,7 +337,7 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
                                 let farm = Vec3::new(1148, 1149, 164);
                                 let intake = farm + Vec3::unit_y() * 34;
                                 common_net::msg::orun::pump::RiverSaw {
-                                    hand: bulletin.filter(|&i| i >= 4).map(|i| common_net::msg::orun::pump::HandDrive {
+                                    hand: bulletin.filter(|&i| (4..=5).contains(&i)).map(|i| common_net::msg::orun::pump::HandDrive {
                                         quarter: 3,
                                         seconds: if i == 4 { 23 } else { 15 },
                                         sheltered: i == 5,
@@ -349,6 +349,13 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
                                         use common::orun::crew::caravan::Price;
                                         use common_net::msg::orun::pump::FarmNotice;
                                         if i == 0 { FarmNotice::Collect }
+                                        else if i >= 6 {
+                                            FarmNotice::Restock {
+                                                fitted: common::uuid::Uuid::from_u128(0x93b46a57 << 96),
+                                                price: if i == 6 { Price::Three } else { Price::One },
+                                                missing: if i == 6 { 0 } else { 2 },
+                                            }
+                                        }
                                         else if i >= 4 { FarmNotice::HandSaw }
                                         else {
                                             FarmNotice::Purchase {
@@ -558,7 +565,7 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
             if mode > 0 {
                 if let Some(dir) = std::env::var_os("ORUN_FIELD_DIR") {
                     image
-                        .save(std::path::Path::new(&dir).join(format!("{}-{mode}-{locale}.png", if let Some(i) = bulletin { ["ready", "offer", "short", "rush", "hand-open", "hand-dry"][i] } else if turn {"watch-turn"} else if mode>=42 {"log"} else if mode>=35 {"watch"} else if mode>=25 {"vane"} else if mode>=17 {"nell"} else if (6..=14).contains(&mode) { "watch" } else { "log" })))
+                        .save(std::path::Path::new(&dir).join(format!("{}-{mode}-{locale}.png", if let Some(i) = bulletin { ["ready", "offer", "short", "rush", "hand-open", "hand-dry", "refill", "refill-short"][i] } else if turn {"watch-turn"} else if mode>=42 {"log"} else if mode>=35 {"watch"} else if mode>=25 {"vane"} else if mode>=17 {"nell"} else if (6..=14).contains(&mode) { "watch" } else { "log" })))
                         .unwrap();
                 }
             }

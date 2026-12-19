@@ -41,7 +41,7 @@ This uses ordinary inventory ingredients, consumables and equipment. Unequip a t
 
 The server rechecks identity, coast, range, line of sight, item kind, components, quantity and wear. Leaving, disconnecting, changing an offered stack or running out of space ends the attempt without exchanging goods. Nothing sits in escrow. The server stages both bags and queues both character snapshots in one PostgreSQL transaction on official worlds or one SQLite transaction on local worlds before publishing the live swap. Only a successful database commit releases the completion notice. A crash before commit can roll the pair back. Pending invitations and offers end on restart.
 
-Room protocol 93 requires matching builds, a fresh database and a new campaign. Use a separate local data directory. No previous save or pending command is imported. Run `./wildbound/play barter` with a disposable `ORUN_TEST_DATABASE` for the post-admission TCP and save tests.
+Room protocol 94 requires matching builds, a fresh database and a new campaign. Use a separate local data directory. No previous save or pending command is imported. Run `./wildbound/play barter` with a disposable `ORUN_TEST_DATABASE` for the post-admission TCP and save tests.
 
 ## Nell's repairs
 
@@ -291,7 +291,7 @@ On a listed world, find a [registered joiner's bench](../signin/README.md#settle
 
 **Carry timber to another town.** Hold **Sneak** at the saw. Use **Roll** to choose **Pack 2 locker boards** or **Carry 1 locker log**, then press **Primary**. Two boards travel together as one Sawn Board Bundle. You can offer bundles or logs in [face-to-face barter](#barter-face-to-face). A bundle cannot substitute for raw wood in a recipe.
 
-Each packed lot occupies one slot. Check the short lot number beside the item name when offering or accepting a trade. Its bag description shows the first town to stock it, the town that sawed it when known, the last shipping town and completed bag deliveries. Each time a sealed lot reaches a locker or a public bin, the count increases by one, even in the same town. A board pair includes the deliveries of its source log. Trading the item directly to a neighbour leaves the count unchanged.
+Each packed lot occupies one slot. Check the short lot number beside the item name when offering or accepting a trade. Its bag description shows the first town to stock it, the town that sawed it when known, the last shipping town and completed deliveries. Each time a sealed lot reaches a locker or a public bin, the count increases by one, even in the same town. The pack animal delivers the logs when it picks up the boards. The boards count when they reach the farm. A recall adds no trip. A board pair includes the deliveries of its source log. Trading the item directly to a neighbour leaves the count unchanged.
 
 At a saw, use **Roll** to choose an individual lot or loose stock. Confirm the number and destination before pressing **Primary**. A new journey keeps the lot number but replaces the previous waybill. Loose timber stacks separately. A native recipe can consume a carried log. Its product does not inherit the shipping record.
 
@@ -1074,6 +1074,15 @@ A stopped public cut gives you a choice. Pay for an [emergency shipment](#send-a
 
 Before exchange, recall at the dispatch bench to recover the same loads. A new donation, another saw or a change in price cannot replace goods already in transit. If a quote changed before confirmation, cycle to read it again.
 
+### Replace the farm boards at Broken Arch
+
+1. Bring a pair [from the watermill](#bring-watermill-boards-to-the-farms) or [upstream](#send-a-pack-animal-upstream). At a farm saw near Broken Arch, leave the latest pair in the public bin. Pitch the crew flag nearby. The crossing must still need a tread.
+2. Release **Sneak**, cycle to the [public repair](#broken-arch) with **Roll** and confirm with **Primary**. When the crew takes the last pair, watch the message on the saw. The farm waits while the boards are on the road. Recall before the final stroke to put them back.
+3. When the new step holds, compare the lot on **Nell's repairs** with **Water watch**. If no mill order takes priority, the empty farm asks for two spare boards. A fresh installation raises the bid by one log for ten minutes. The farm needs the quoted payment and **one extra log**. For example, with two boards upstream, a bid of three needs four logs in the farm bin.
+4. Hold **Sneak** to sell two boards from your farm locker, or release it to charter a carrier for an upstream pair. Cycle and confirm at the farm saw. Either delivery fills the same order. The purchased spare stays in the public bin for the next job.
+
+Dismantling the step returns the fitted lot and withdraws an open bid. Refitting it preserves the original price window. A charter already accepted keeps its cargo and price. A later purchase on the route replaces the earlier one as the source of demand.
+
 ### Send a pack animal upstream
 
 When the middle wheel stops with an unfinished **public river cut** and the farm has no boards, inspect any of the three [settlement saws](#settlement-saws). The bottom line shows available upstream boards, unreserved farm logs, the last price paid and the current bid. Each price is the number of logs the farm will pay for **two boards**. The farm must have those logs before it can buy. Donate missing logs at the farm saw or restore flow to get the mill moving again.
@@ -1083,7 +1092,7 @@ When the middle wheel stops with an unfinished **public river cut** and the farm
 | 0 or 2 | 2 logs | 3 logs |
 | 4 or more | 1 log | 2 logs |
 
-The higher bid applies for ten minutes after a farm purchase goes into common construction through **Contribute**. Only that exact pair counts. Waiting at the saw, dispatching a carrier and moving unrelated boards do not raise the price. A dredger can still claim an unreserved log before the order is taken.
+The higher bid applies for ten minutes after a farm purchase goes into common construction through **Contribute** or the latest pair is [fitted at Broken Arch](#replace-the-farm-boards-at-broken-arch). Only that exact pair counts. Waiting at the saw, dispatching a carrier and moving unrelated boards do not raise the price. A dredger can still claim an unreserved log before the order is taken.
 
 **Deliver locally.** At the farm saw hold **Sneak** to use your private locker. Cycle with **Roll** and confirm with **Primary**. Your pair goes to the farm and its logs go straight to your locker. You can supply boards even when the upstream town is empty. If the price changes, select the order again. A local delivery and a caravan compete for the same purchase.
 
@@ -1116,11 +1125,11 @@ If the floor is back but the load still cannot turn, the reserved repair log ret
 
 A single missing public tread can get a paid repair. The journal points to the gap and the saw card shows its east, south and height coordinates. The middle mill sets aside **one real log** if available. A donation can fund an unpaid gap while the trip is waiting. Check the offer before working.
 
-A resident other than the one who dug the hole can use normal chalk tools to fill it or place a footing, deck, floor or stair. The first change at that cell must restore a complete route. The log goes directly into the repairer's private locker at the middle mill, even if someone still stands in the way. Only one repair earns pay per interrupted cut. Self-repair, a bypass or recall releases the reservation. Unpaid work can still get the animal moving.
+A resident other than the one who dug the hole can use normal chalk tools to fill it or place a footing, deck, floor or stair. The first change at that cell must restore a complete route. The log goes directly into the repairer's private locker at the middle mill, even if someone still stands in the way. Only one repair earns pay per interrupted order, even after recall and reissue. Self-repair, a bypass or recall releases the reservation. Unpaid work can still get the animal moving.
 
 ## Broken Arch
 
-A pair sawn at a settlement receives its own lot number and keeps a link to the source log. Once the pair is fitted, Nell's repair slip shows the lot, the town of first entry and the town that supplied the job. Taking down the step returns that exact pair to its public bin. The first repair keeps its original credit.
+A pair sawn at a settlement receives its own lot number and keeps a link to the source log. Once the pair is fitted, Nell's repair slip shows the lot, the town of first entry, the town that supplied the job and the number of completed deliveries. Taking down the step returns that exact pair to its public bin. The first repair keeps its original credit.
 
 For a public delivery, check Nell's repair slip if the worker stops. A low turn points to the ceiling block. Leave enough space to swing the boards toward the sockets. A resident standing on a socket only needs to step aside. The same pair stays on the order while you work.
 

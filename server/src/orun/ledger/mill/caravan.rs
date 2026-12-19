@@ -6,7 +6,7 @@ use common::orun::crew::{
     LoadAxis, at_rack,
     caravan::{Leg, Price, Run, Trail},
 };
-use common_net::msg::orun::{mill::{Offer, Reach}, pump::PackRoad};
+use common_net::msg::orun::{mill::{Demand, Offer, Reach}, pump::PackRoad};
 use rtsim::rule::orun::caravan::{Proposal, Step, served};
 
 mod road;
@@ -17,7 +17,7 @@ pub(super) fn offer(
     tx: &mut Transaction<'_>,
     id: &str,
     reach: Reach,
-    cut: Uuid,
+    demand: Demand,
     price: Price,
     farm: Vec3<i32>,
 ) -> Result<Option<Offer>> {
@@ -40,13 +40,13 @@ pub(super) fn offer(
            AND s.collection AND s.commissioning AND s.contribution
            AND ($8::text IS NULL OR s.site=r.wheel)
            AND NOT EXISTS (SELECT FROM orun_spring_sale WHERE campaign=$1
-              AND cut=$4::text::uuid)
+              AND demand=$4::text::uuid)
          ORDER BY abs(s.x-$5)+abs(s.y-$6)+abs(s.z-$7),s.site",
         &[
             &id,
             &supplier,
             &Uuid::nil().to_string(),
-            &cut.to_string(),
+            &demand.receipt().to_string(),
             &farm.x,
             &farm.y,
             &farm.z,
@@ -59,7 +59,7 @@ pub(super) fn offer(
             continue;
         }
         return Ok(Some(Offer {
-            cut,
+            demand,
             price,
             source: r.get::<_, &str>(0).parse()?,
             boards: r.get::<_, &str>(6).parse()?,
@@ -98,7 +98,7 @@ impl Site {
         let supplier = if from_wheel { reach.mill } else { reach.intake };
         if v.request.private
             || self.town != reach.farms
-            || q.logs < i64::from(logs) + i64::from(from_wheel)
+            || q.logs < i64::from(logs) + reach.market.reserve()
             || q.boards != 0
         {
             return Ok(Status::Changed);
@@ -158,7 +158,7 @@ impl Site {
         )?;
         tx.execute(
             "INSERT INTO orun_spring_freight
-            (campaign,operation,cut,wheel,intake,farms,source,destination,
+            (campaign,operation,demand,wheel,intake,farms,source,destination,
              log_a,log_b,log_c,boards,journey,booked_ms,step_ms,supplier) VALUES
             ($1,$2::text::uuid,$3::text::uuid,$4::text::uuid,$5,$6,$7::text::uuid,$8::text::uuid,
              \
@@ -167,7 +167,7 @@ impl Site {
             &[
                 &id,
                 &op,
-                &accepted.cut.to_string(),
+                &accepted.demand.receipt().to_string(),
                 &r.get::<_, &str>(4),
                 &reach.intake,
                 &self.town,
@@ -251,7 +251,7 @@ pub(in crate::orun::ledger) fn advance(
     let Some(row) = tx.query_opt(
         "SELECT f.journey::text, f.supplier,f.farms,f.booked_ms,
            a.commissioning AND a.collection AND a.contribution AND
-           b.commissioning AND b.collection AND b.contribution,f.cut::text,f.boards::text
+           b.commissioning AND b.collection AND b.contribution,f.demand::text,f.boards::text
          FROM orun_spring_freight f
          JOIN orun_mill_site a ON a.campaign=f.campaign AND a.site=f.source
          JOIN orun_mill_site b ON b.campaign=f.campaign AND b.site=f.destination

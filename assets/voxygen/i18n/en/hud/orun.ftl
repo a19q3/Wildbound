@@ -1838,7 +1838,7 @@ orun-nell-freight-home = Wedgeknuckle is returning to the flag.
 orun-nell-freight-turn = Raise the marked corner to three blocks or open a straight path.
 orun-nell-freight-held = Clear the path and step off the sockets.
 orun-nell-arch-first = Broken Arch · First built by { $keeper }
-orun-nell-mill-credit = Sent by { $keeper } · Repair { $revision } · { $lot } · Entry { $origin } · From { $town }
+orun-nell-mill-credit = { $keeper } · Repair { $revision } · { $lot } · Entry { $origin } · From { $town } · Trips { $deliveries }
 orun-river-gauge = Spring { $intake } → Mill { $middle } → Farms { $farms }   ·   Flow { $through }/3   ·   Scale { $mineral }/6
 orun-river-dry = No flow. Restore the Spring Cut wash or use a dry cut.
 orun-river-start = { $apply }   River cut · 1 log → 2 boards after 12 flow units
@@ -1932,6 +1932,8 @@ orun-watch-mill-urgent = A choice at the sluice
 orun-watch-mill-urgent-detail = Restore flow, finish by hand at the mill or buy upstream. The farm pays once for this order.
 orun-watch-mill-finished = Boards ready at the mill
 orun-watch-mill-finished-detail = Collect the boards at the watermill. A farm short of timber can send its pack animal to buy them.
+orun-watch-mill-refill = A new tread at Broken Arch
+orun-watch-mill-refill-detail = The farm fitted its last boards. Supply a spare pair. One log stays in reserve.
 orun-watch-mill-trade = Boards for the farms
 orun-watch-mill-trade-detail = Payment can supply the next cut. The farm keeps one log in reserve when it buys this pair.
 orun-watch-mill-road = A delivery on the river road
@@ -1947,6 +1949,10 @@ orun-watch-mill-sale = Mill { $batch } · Farm offers { $price ->
     [1] 1 log
    *[other] { $price } logs
     }
+orun-watch-mill-fitted = Fitted { $batch } · Farm offers { $price ->
+    [1] 1 log
+   *[other] { $price } logs
+    }
 orun-watch-mill-stopped = Wheel stopped · Farm offers { $price ->
     [1] 1 log
    *[other] { $price } logs
@@ -1958,6 +1964,8 @@ orun-watch-mill-short = Donate { $missing ->
 orun-watch-mill-supply = Check the farm saw to send a carrier or sell two boards.
 orun-watch-pack-intake = Upstream saw
 orun-watch-pack-farm = Farm saw
+orun-market-haul = Last pair bound for Broken Arch · Awaiting installation
+orun-market-refill = Arch { $fitted } · Farm logs { $timber } · Keep 1 · Bid { $bid }
 orun-market-stock = Upstream boards { $available } · Farm { $timber } logs / { $stored } boards · Last { $last }
 orun-market-bid = Upstream boards { $available } · Farm logs { $timber } · Last { $last } · Bid { $bid }
 orun-market-repeat = Upstream boards { $available } · Farm logs { $timber } · Last { $last } · Rush bid { $bid }

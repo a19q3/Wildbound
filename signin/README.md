@@ -82,7 +82,7 @@ To let residents place or salvage decks and operate chopping blocks and joiner's
 
 [Resident parcels](../wildbound/Orun.md#survey-a-home-parcel) work on listed worlds even without a workshop. The dedicated server installs the land tables in its world database. The server also migrates private station orders, the due-time index, batch receipts and in-transit timber. Keep the public workshop clear of existing parcels and their perimeter. Its grant cannot override registered land.
 
-Initialize the current issuer schema in a fresh database. Start a matching dedicated server and client on protocol 93. Each workshop update changes its grant ID. A withdrawal followed by a new grant cannot revive an old survey or harvest request.
+Initialize the current issuer schema in a fresh database. Start a matching dedicated server and client on protocol 94. Each workshop update changes its grant ID. A withdrawal followed by a new grant cannot revive an old survey or harvest request.
 
 At saws with commissioning, collection and contribution enabled together, the [local counter](../wildbound/Orun.md#settlement-saws) can exchange a private delivery against a surplus in the town bin. Disable contribution to withdraw these orders. Existing paid cuts retain their ownership. Public and private stocks are still separate from district import allowances.
 
@@ -133,7 +133,7 @@ For [emergency freight](../wildbound/Orun.md#send-a-pack-animal-upstream), enabl
 
 For [routine wheel deliveries](../wildbound/Orun.md#bring-watermill-boards-to-the-farms), enable those same three rights at the watermill and the outfall. Keep the farm within the same carrying range of the wheel. Collection of a public river cut, including one finished by hand, records its reach and lot in `orun_spring_batch`. A routine purchase requires one log beyond the quoted payment. The source receives the real payment at pickup.
 
-A farm purchase covers one pair across both routes. Enable the same rights on the farm saw for a private supplier. Both supply paths use the posted rate of one to three logs. No price grant adds material. The current schema records completed purchases in `orun_spring_sale` with the cut, the receiving town, the original pair and the settled price. Only a committed contribution of that pair affects the next ten minutes of demand. Use the database clock for this window.
+A farm purchase covers one pair across both routes. Enable the same rights on the farm saw for a private supplier. Both supply paths use the posted rate of one to three logs. No price grant adds material. In `orun_spring_sale`, `demand` identifies either the cut receipt or the purchase receipt of the pair fitted at Broken Arch. Freight and trail repair use the same key. Use a fresh schema. The bridge requires a timber workshop with a crew flag in range of the farm saw. [Replacing its boards](../wildbound/Orun.md#replace-the-farm-boards-at-broken-arch) keeps one log in the farm bin. The database clocks the ten-minute premium from a contribution or the first installation of the purchased pair.
 
 To allow one personal import, set `player` to a permanent resident UUID. To grant two metered draws, set `unit` to the active tank's unit ID from `orun_tanks`. These two grants are optional and independent.
 

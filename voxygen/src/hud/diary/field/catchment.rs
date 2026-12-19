@@ -240,6 +240,7 @@ impl Reading {
                     Some(p) => match p.river_saw {
                         Some(s) if s.caravan.is_some() => "mill-road",
                         Some(s) => match s.notice {
+                            Some(FarmNotice::Restock { .. }) => "mill-refill",
                             Some(FarmNotice::HandSaw) => "mill-hand",
                             Some(FarmNotice::Collect) => "mill-finished",
                             Some(FarmNotice::Purchase { mill_pair: None, .. }) => "mill-urgent",
@@ -373,13 +374,17 @@ impl Reading {
                 FarmNotice::Collect => (
                     "pack-mill", saw.pos, msg("mill-ready"), msg("mill-collect"),
                 ),
-                FarmNotice::Purchase { price, missing, mill_pair } => {
-                    let batch = mill_pair.map(crate::hud::util::lot_mark).unwrap_or_default();
+                FarmNotice::Purchase { price, missing, .. } | FarmNotice::Restock { price, missing, .. } => {
+                    let (headline, lot) = match notice {
+                        FarmNotice::Restock { fitted, .. } => ("mill-fitted", Some(fitted)),
+                        FarmNotice::Purchase { mill_pair: Some(pair), .. } => ("mill-sale", Some(pair)),
+                        _ => ("mill-stopped", None),
+                    };
+                    let batch = lot.map(crate::hud::util::lot_mark).unwrap_or_default();
                     let args = i18n::fluent_args! {
                         "price" => i32::from(price.logs()), "batch" => batch.as_str(),
                         "missing" => i32::from(missing),
                     };
-                    let headline = if mill_pair.is_some() { "mill-sale" } else { "mill-stopped" };
                     let action = if missing > 0 { "mill-short" } else { "mill-supply" };
                     let note = |s: &str| lang.get_msg_ctx(&format!("orun-watch-{s}"), &args).into_owned();
                     ("pack-farm", saw.outfall, note(headline), note(action))

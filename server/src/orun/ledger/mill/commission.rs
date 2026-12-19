@@ -127,11 +127,11 @@ impl Site {
             AND keeper=$3::text::uuid AND revision=$4 RETURNING revision",
             &[&id, &self.town, &public, &accepted.revision],
         )?;
-        if let Need::RiverBoards { cut, price } = accepted.need {
+        if let Need::RiverBoards { demand, price } = accepted.need {
             super::market::deliver(
                 tx,
                 id,
-                &cut.to_string(),
+                &demand.receipt().to_string(),
                 op,
                 cost.lot.as_deref().ok_or("missing delivered pair")?,
                 price,

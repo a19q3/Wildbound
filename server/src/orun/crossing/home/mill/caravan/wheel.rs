@@ -2,11 +2,11 @@
 use super::*;
 use common::orun::crew::caravan::Price;
 use common_net::msg::orun::{
-    mill::{Market, Need},
+    mill::{Demand, Market, Need},
     pump::FarmNotice,
 };
 
-fn report(t: &mut Trial, expected: Option<FarmNotice>) {
+pub(super) fn report(t: &mut Trial, expected: Option<FarmNotice>) {
     let saw = t.room.0.as_ref().unwrap().pump.river_saw.unwrap();
     assert_eq!(saw.notice, expected);
     for peer in [&mut t.a, &mut t.b] {
@@ -27,7 +27,7 @@ fn market(t: &mut Trial) -> Market {
     farm
 }
 
-fn restore(f: &Home, t: &mut Trial) -> Result<Request> {
+pub(super) fn restore(f: &Home, t: &mut Trial) -> Result<Request> {
     t.stand(false, district::water::native(orun::SITES[3].1));
     t.submit(
         false,
@@ -91,7 +91,7 @@ fn restored_flow_ships_the_public_wheel_pair_and_pays_for_its_next_cut() -> Resu
     let Charter(ref mut offer) = other.action else {
         unreachable!()
     };
-    assert_eq!((offer.boards, offer.cut), (pair, rush.cut));
+    assert_eq!((offer.boards, offer.demand), (pair, rush.demand));
     assert_ne!(offer.source, rush.source);
     offer.boards = rush.boards;
     run(&mut t, false, other, Status::Changed);
@@ -199,7 +199,7 @@ fn recalled_wheel_load_returns_to_its_source_and_a_local_sale_closes_the_same_cu
     let q = quote(&mut t, true, private);
     let payment = q.commission.unwrap();
     assert_eq!(payment.need, Need::RiverBoards {
-        cut: offer.cut,
+        demand: offer.demand,
         price: Price::One
     });
     let local = accept(private, q, Fulfil(payment));
@@ -261,7 +261,7 @@ fn buying_upstream_then_restarting_the_wheel_never_sells_the_same_cut_twice() ->
     assert_eq!(market(&mut t), public);
     let n = f.db.query_one(
         "SELECT count(*) FROM orun_spring_batch b JOIN orun_spring_sale s
-         USING(campaign,cut) WHERE b.campaign=$1 AND b.boards<>s.boards",
+         ON s.campaign=b.campaign AND s.demand=b.cut WHERE b.campaign=$1 AND b.boards<>s.boards",
         &[&f.profile.campaign],
     )?;
     assert_eq!(n.get::<_, i64>(0), 1);
@@ -290,7 +290,7 @@ fn a_partly_driven_cut_finishes_by_hand_and_trades_as_the_original_batch() -> Re
     record(&t);
     let paused = quote(&mut t, true, mid);
     let hand = paused.hand_cut().unwrap();
-    assert_eq!(hand.cut, offer.cut);
+    assert_eq!(Demand::Cut(hand.cut), offer.demand);
     assert_eq!(hand.left, 9);
     let wrong = inspect(385, true);
     let other = quote(&mut t, false, wrong);
@@ -365,7 +365,7 @@ fn a_partly_driven_cut_finishes_by_hand_and_trades_as_the_original_batch() -> Re
     let Charter(local) = bid.action else {
         unreachable!()
     };
-    assert_eq!(local.cut, offer.cut);
+    assert_eq!(local.demand, offer.demand);
     assert_eq!(local.price, Price::One);
     run(&mut t, true, bid, Status::Chartered);
     travel(&f, &mut t, |r| r.is_none())?;
@@ -376,8 +376,8 @@ fn a_partly_driven_cut_finishes_by_hand_and_trades_as_the_original_batch() -> Re
     let bill = f.db.query_one(
         "SELECT COUNT(*) FROM orun_spring_sale s JOIN orun_mill_lot b
          ON b.campaign=s.campaign AND b.lot=s.boards JOIN orun_mill_receipt r
-         ON r.campaign=b.campaign AND r.lot=b.cut_from AND r.operation=s.cut
-         WHERE s.campaign=$1 AND r.log_delta=-1 AND s.cut=$2::text::uuid",
+         ON r.campaign=b.campaign AND r.lot=b.cut_from AND r.operation=s.demand
+         WHERE s.campaign=$1 AND r.log_delta=-1 AND s.demand=$2::text::uuid",
         &[&f.profile.campaign, &hand.cut.to_string()],
     )?;
     assert_eq!(bill.get::<_, i64>(0), 1);
@@ -399,7 +399,7 @@ fn a_hand_finish_honours_a_caravan_already_on_the_road() -> Result<()> {
     run(&mut t, true, rush, Status::Chartered);
     let q = quote(&mut t, false, mid);
     let hand = q.hand_cut().unwrap();
-    assert_eq!(hand.cut, offer.cut);
+    assert_eq!(Demand::Cut(hand.cut), offer.demand);
     run(
         &mut t,
         false,
@@ -423,11 +423,11 @@ fn a_hand_finish_honours_a_caravan_already_on_the_road() -> Result<()> {
     assert!(after.mill_pair.is_none() && after.bid.is_none());
     assert_eq!(
         f.db.query_one(
-            "SELECT count(*) FROM orun_spring_sale WHERE campaign=$1 AND cut=$2::text::uuid AND \
+            "SELECT count(*) FROM orun_spring_sale WHERE campaign=$1 AND demand=$2::text::uuid AND \
              boards=$3::text::uuid",
             &[
                 &f.profile.campaign,
-                &offer.cut.to_string(),
+                &offer.demand.receipt().to_string(),
                 &offer.boards.to_string()
             ],
         )?

@@ -124,6 +124,11 @@ pub struct Pulse {
 /// current stock, rights and a quote before dispatching an animal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum FarmNotice {
+    Restock {
+        fitted: common::uuid::Uuid,
+        price: orun::crew::caravan::Price,
+        missing: u8,
+    },
     HandSaw,
     Collect,
     Purchase {

@@ -36,17 +36,17 @@ fn interruption(tx: &mut Transaction<'_>, id: &str, p: &Proposal) -> Result<Opti
     Ok(None)
 }
 
-fn reserve(tx: &mut Transaction<'_>, id: &str, run: Run, cut: &str) -> Result<Option<Uuid>> {
+fn reserve(tx: &mut Transaction<'_>, id: &str, run: Run, demand: &str) -> Result<Option<Uuid>> {
     let Some(row) = tx.query_opt(
         "UPDATE orun_mill_lot SET spent_by=$2::text::uuid WHERE campaign=$1 AND spent_by IS NULL
          AND lot=(SELECT l.lot FROM orun_spring_route r
            JOIN orun_mill_lot l ON l.campaign=r.campaign AND l.town=r.mill
            WHERE r.campaign=$1 AND l.keeper=$3::text::uuid AND NOT l.boards
              AND l.spent_by IS NULL AND NOT EXISTS(SELECT FROM orun_spring_repair
-                WHERE campaign=$1 AND cut=$4::text::uuid)
+                WHERE campaign=$1 AND demand=$4::text::uuid)
            ORDER BY l.lot LIMIT 1 FOR UPDATE OF l)
          RETURNING lot::text,town",
-        &[&id, &run.order.to_string(), &Uuid::nil().to_string(), &cut],
+        &[&id, &run.order.to_string(), &Uuid::nil().to_string(), &demand],
     )?
     else {
         return Ok(None);
@@ -120,8 +120,8 @@ fn release(
         )?;
         tx.execute(
             "INSERT INTO \
-             orun_spring_repair(campaign,operation,cut,damage,revision,keeper,town,lot)
-             SELECT campaign,operation,cut,$3,$4,$5::text::uuid,$6,$7::text::uuid
+             orun_spring_repair(campaign,operation,demand,damage,revision,keeper,town,lot)
+             SELECT campaign,operation,demand,$3,$4,$5::text::uuid,$6,$7::text::uuid
              FROM orun_spring_freight WHERE campaign=$1 AND operation=$2::text::uuid",
             &[&id, &op, &gap.damage, revision, keeper, &town, &lot],
         )?;
@@ -152,7 +152,7 @@ pub(super) fn observe(
     id: &str,
     run: &mut Run,
     p: &Proposal,
-    cut: &str,
+    demand: &str,
 ) -> Result<()> {
     if let Step::Turn(ceiling) = p.step {
         // A restored floor alone has not reopened the route.
@@ -178,7 +178,7 @@ pub(super) fn observe(
                 release(tx, id, run.order, gap, None)?;
             } else {
                 if gap.log.is_none() {
-                    gap.log = reserve(tx, id, *run, cut)?;
+                    gap.log = reserve(tx, id, *run, demand)?;
                 }
                 run.trail = Trail::Gap(gap);
             }

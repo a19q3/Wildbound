@@ -700,6 +700,9 @@ fn river_work(r: common_net::msg::orun::mill::Reach, town: i32, logs: i64) -> Op
         return None;
     }
     if town == r.farms {
+        if r.market.arch == Some(common_net::msg::orun::mill::ArchStock::Hauling) {
+            return None;
+        }
         return match (m.farm_pairs, m.bid, m.farm_logs) {
             (1.., _, _) => Some("orun-pact-use"),
             (0, None, 0..=1) => Some("orun-pact-save"),
@@ -724,7 +727,7 @@ fn public_river_prompts_follow_the_available_stock_and_water() {
         intake: 1, mill: 2, farms: 3, wheel: false, through: 3, mineral: 0, remaining: 0,
         bounty: false, offer: None, caravan: None,
         market: Market {
-            intake_pairs: 0, farm_logs: 0, farm_pairs: 0, recent_use: false, last: None,
+            arch: None, intake_pairs: 0, farm_logs: 0, farm_pairs: 0, recent_use: false, last: None,
             mill_pair: None, bid: None,
         },
     };
@@ -733,6 +736,9 @@ fn public_river_prompts_follow_the_available_stock_and_water() {
     r.market.intake_pairs = 1;
     assert_eq!(river_work(r, 1, 1), None);
     assert_eq!(river_work(r, 3, 0), Some("orun-pact-save"));
+    r.market.arch = Some(common_net::msg::orun::mill::ArchStock::Hauling);
+    assert_eq!(river_work(r, 3, 0), None);
+    r.market.arch = None;
     r.market.farm_pairs = 1;
     assert_eq!(river_work(r, 3, 0), Some("orun-pact-use"));
     r.wheel = true;
@@ -777,6 +783,11 @@ pub(super) fn work_card(
         let market = q.reach.filter(|_| q.grove.is_none()).map(|r| r.market);
         let price = trip.map(|r| r.price).or_else(|| market?.bid);
         let missing = market.map_or(0, |m| m.shortfall());
+        use common_net::msg::orun::mill::ArchStock;
+        let fitted = match market.and_then(|m| m.arch) {
+            Some(ArchStock::Refill(lot)) => super::util::lot_mark(lot),
+            _ => String::new(),
+        };
         let wheel_pair = market.and_then(|m| m.mill_pair);
         let batch = trip.map(|run| run.boards)
             .or(wheel_pair)
@@ -948,7 +959,7 @@ pub(super) fn work_card(
             "level" => trail.z - common::orun::SEA, "cart_east" => animal.x, "cart_south" => animal.y,
             "bid" => i32::from(price.map_or(0, |p| p.logs())),
             "ask" => q.commission.map_or(0, |c| i32::from(c.need.price().logs())),
-            "paid" => paid, "missing" => missing, "last" => last.as_str(), "batch" => batch.as_str(),
+            "paid" => paid, "missing" => missing, "last" => last.as_str(), "batch" => batch.as_str(), "fitted" => fitted.as_str(),
             "available" => market.map_or(0, |m| m.intake_pairs * 2),
             "timber" => market.map_or(0, |m| m.farm_logs),
             "stored" => market.map_or(0, |m| m.farm_pairs * 2),
@@ -1010,6 +1021,8 @@ pub(super) fn work_card(
             .graphics_for(ids.orchard_paper).set(ids.orchard_tab,ui);
         let footer = market.map(|m| match (trip, m.bid, m.recent_use) {
                 (Some(_), ..) => "orun-market-locked",
+                _ if m.arch == Some(ArchStock::Hauling) => "orun-market-haul",
+                (_, Some(_), _) if matches!(m.arch, Some(ArchStock::Refill(_))) => "orun-market-refill",
                 (_, Some(_), _) if m.mill_pair.is_some() => "orun-market-mill",
                 (_, Some(_), true) => "orun-market-repeat",
                 (_, Some(_), false) => "orun-market-bid",
@@ -2293,7 +2306,7 @@ fn town_orders_fit_the_chalk_card() {
                 "apply" => "Mouse 1", "locker" => "Left Ctrl", "ask" => logs,
                 "paid" => logs, "bid" => logs, "last" => "-", "available" => 254,
                 "timber" => 112, "stored" => 314, "missing" => 2, "intake" => 123,
-                "middle" => 124, "batch" => "#93B46A57",
+                "middle" => 124, "batch" => "#93B46A57", "fitted" => "#93B46A57",
                 "town" => 12345, "east" => 511, "south" => 498,
                 "source" => "12345", "wheel_town" => "34567", "farm" => "56789",
                 "level" => 128, "cart_east" => 512, "cart_south" => 512, "farms" => 123,
@@ -2306,7 +2319,7 @@ fn town_orders_fit_the_chalk_card() {
                 "depot-short-logs", "depot-sell-boards", "depot-sell-log", "depot-requote",
                 "depot-paid-logs", "depot-paid-boards", "market-locked", "market-repeat",
                 "market-bid", "market-stock", "market-unfunded", "caravan-charter", "caravan-cancel",
-                "market-mill", "caravan-mill", "caravan-wheel-out",
+                "market-mill", "market-haul", "market-refill", "caravan-mill", "caravan-wheel-out",
                 "caravan-sealed", "caravan-home", "caravan-out", "caravan-boards",
                 "caravan-blocked", "caravan-offer", "caravan-gap", "caravan-broken", "caravan-repair",
             ] {
