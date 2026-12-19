@@ -21,6 +21,8 @@ pub enum PersistenceError {
     OtherError(String),
 }
 
+impl std::error::Error for PersistenceError {}
+
 impl fmt::Display for PersistenceError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}", match self {
@@ -33,6 +35,13 @@ impl fmt::Display for PersistenceError {
             Self::ConversionError(error) => error.to_string(),
             Self::OtherError(error) => error.to_string(),
         })
+    }
+}
+
+impl From<postgres::Error> for PersistenceError {
+    fn from(error: postgres::Error) -> Self {
+        tracing::error!(?error, "Official keeper storage failed");
+        Self::OtherError("Official keeper storage unavailable".into())
     }
 }
 

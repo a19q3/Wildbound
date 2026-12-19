@@ -41,6 +41,7 @@ use tracing::{debug, error, trace, warn};
 /// general, these have many invariants that need to be maintained when they're
 /// called--do not assume it's safe to make these public!
 mod conversions;
+pub(crate) mod official;
 pub(super) mod register;
 
 pub(crate) type EntityId = i64;
@@ -57,7 +58,7 @@ const OVERFLOW_ITEMS_PSEUDO_CONTAINER_POSITION: &str = "overflow_items";
 const RECIPE_BOOK_PSEUDO_CONTAINER_POSITION: &str = "recipe_book";
 const WORLD_PSEUDO_CONTAINER_ID: EntityId = 1;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
 struct CharacterContainers {
     inventory_container_id: EntityId,
     loadout_container_id: EntityId,
@@ -117,8 +118,7 @@ pub fn load_items(connection: &Connection, root: i64) -> Result<Vec<Item>, Persi
                 properties: row.get(5)?,
             })
         })?
-        .filter_map(Result::ok)
-        .collect::<Vec<Item>>();
+        .collect::<rusqlite::Result<Vec<Item>>>()?;
 
     Ok(items)
 }
@@ -150,6 +150,31 @@ pub fn load_character_data(
     char_id: CharacterId,
     connection: &Connection,
 ) -> CharacterDataResult {
+    read_record(requesting_player_uuid, char_id, connection)?.restore()
+}
+
+// Import the persisted rows themselves. Constructing a live bag first
+// would lose its native item identities, overflow order and raw skill hashes.
+struct Record {
+    header: Header,
+    items: [Vec<Item>; 4],
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Header {
+    character: Character,
+    body: Body,
+    containers: CharacterContainers,
+    skills: Vec<SkillGroup>,
+    abilities: AbilitySets,
+    pets: Vec<Pet>,
+}
+
+fn read_record(
+    requesting_player_uuid: String,
+    char_id: CharacterId,
+    connection: &Connection,
+) -> Result<Record, PersistenceError> {
     let character_containers = get_pseudo_containers(connection, char_id)?;
     let inventory_items = load_items(connection, character_containers.inventory_container_id)?;
     let loadout_items = load_items(connection, character_containers.loadout_container_id)?;
@@ -192,9 +217,6 @@ pub fn load_character_data(
         },
     )?;
 
-    let (char_waypoint, char_map_marker) =
-        convert_waypoint_or_warn(character_data.waypoint.as_deref(), char_id);
-
     let mut stmt = connection.prepare_cached(
         "
         SELECT  skill_group_kind,
@@ -217,8 +239,7 @@ pub fn load_character_data(
                 hash_val: row.get(4)?,
             })
         })?
-        .filter_map(Result::ok)
-        .collect::<Vec<SkillGroup>>();
+        .collect::<rusqlite::Result<Vec<SkillGroup>>>()?;
 
     #[rustfmt::skip]
     let mut stmt = connection.prepare_cached("
@@ -240,39 +261,7 @@ pub fn load_character_data(
                 body_data: row.get(3)?,
             })
         })?
-        .filter_map(Result::ok)
-        .collect::<Vec<Pet>>();
-
-    // Re-construct the pet components for the player's pets, including
-    // de-serializing the pets' bodies and creating their Pet and Stats
-    // components
-    let pets = db_pets
-        .iter()
-        .filter_map(|db_pet| {
-            if let Ok(pet_body) =
-                convert_body_from_database(&db_pet.body_variant, &db_pet.body_data)
-            {
-                let pet = comp::Pet::new_from_database(
-                    NonZeroU64::new(db_pet.database_id as u64).unwrap(),
-                );
-                let npc_names = NPC_NAMES.read();
-                // TODO: use proper name here when pet names will be added
-                let pet_stats = comp::Stats::new(
-                    npc_names
-                        .get_default_name(&pet_body)
-                        .unwrap_or(Content::Plain("".to_owned())),
-                    pet_body,
-                );
-                Some((pet, pet_body, pet_stats))
-            } else {
-                warn!(
-                    "Failed to deserialize pet_id: {} for character_id {}",
-                    db_pet.database_id, char_id.0
-                );
-                None
-            }
-        })
-        .collect::<Vec<(comp::Pet, comp::Body, comp::Stats)>>();
+        .collect::<rusqlite::Result<Vec<Pet>>>()?;
 
     let mut stmt = connection.prepare_cached(
         "
@@ -288,34 +277,104 @@ pub fn load_character_data(
         })
     })?;
 
-    let (skill_set, skill_set_persistence_load_error) =
-        convert_skill_set_from_database(&skill_group_data);
-    let body = convert_body_from_database(&body_data.variant, &body_data.body_data)?;
-    let hardcore = convert_hardcore_from_database(character_data.hardcore)?;
-    Ok((
-        PersistedComponents {
-            body,
-            hardcore,
-            stats: convert_stats_from_database(character_data.alias, body),
-            skill_set,
-            inventory: convert_inventory_from_database_items(
-                character_containers.inventory_container_id,
-                &inventory_items,
-                character_containers.loadout_container_id,
-                &loadout_items,
-                character_containers.overflow_items_container_id,
-                &overflow_items_items,
-                &recipe_book_items,
-            )?,
-            waypoint: char_waypoint,
-            pets,
-            active_abilities: convert_active_abilities_from_database(&ability_set_data),
-            map_marker: char_map_marker,
+    Ok(Record {
+        header: Header {
+            character: character_data,
+            body: body_data,
+            containers: character_containers,
+            skills: skill_group_data,
+            abilities: ability_set_data,
+            pets: db_pets,
         },
-        UpdateCharacterMetadata {
-            skill_set_persistence_load_error,
-        },
-    ))
+        items: [
+            inventory_items,
+            loadout_items,
+            overflow_items_items,
+            recipe_book_items,
+        ],
+    })
+}
+
+impl Record {
+    fn restore(self) -> CharacterDataResult {
+        let Header {
+            character: character_data,
+            body: body_data,
+            containers: character_containers,
+            skills: skill_group_data,
+            abilities: ability_set_data,
+            pets: db_pets,
+        } = self.header;
+        let [
+            inventory_items,
+            loadout_items,
+            overflow_items_items,
+            recipe_book_items,
+        ] = self.items;
+        let char_id = CharacterId(character_data.character_id);
+        let (char_waypoint, char_map_marker) =
+            convert_waypoint_or_warn(character_data.waypoint.as_deref(), char_id);
+
+        // Re-construct the pet components for the player's pets, including
+        // de-serializing the pets' bodies and creating their Pet and Stats
+        // components
+        let pets = db_pets
+            .iter()
+            .filter_map(|db_pet| {
+                if let Ok(pet_body) =
+                    convert_body_from_database(&db_pet.body_variant, &db_pet.body_data)
+                {
+                    let pet = comp::Pet::new_from_database(
+                        NonZeroU64::new(db_pet.database_id as u64).unwrap(),
+                    );
+                    let npc_names = NPC_NAMES.read();
+                    // TODO: use proper name here when pet names will be added
+                    let pet_stats = comp::Stats::new(
+                        npc_names
+                            .get_default_name(&pet_body)
+                            .unwrap_or(Content::Plain("".to_owned())),
+                        pet_body,
+                    );
+                    Some((pet, pet_body, pet_stats))
+                } else {
+                    warn!(
+                        "Failed to deserialize pet_id: {} for character_id {}",
+                        db_pet.database_id, char_id.0
+                    );
+                    None
+                }
+            })
+            .collect::<Vec<(comp::Pet, comp::Body, comp::Stats)>>();
+
+        let (skill_set, skill_set_persistence_load_error) =
+            convert_skill_set_from_database(&skill_group_data);
+        let body = convert_body_from_database(&body_data.variant, &body_data.body_data)?;
+        let hardcore = convert_hardcore_from_database(character_data.hardcore)?;
+        Ok((
+            PersistedComponents {
+                body,
+                hardcore,
+                stats: convert_stats_from_database(character_data.alias, body),
+                skill_set,
+                inventory: convert_inventory_from_database_items(
+                    character_containers.inventory_container_id,
+                    &inventory_items,
+                    character_containers.loadout_container_id,
+                    &loadout_items,
+                    character_containers.overflow_items_container_id,
+                    &overflow_items_items,
+                    &recipe_book_items,
+                )?,
+                waypoint: char_waypoint,
+                pets,
+                active_abilities: convert_active_abilities_from_database(&ability_set_data),
+                map_marker: char_map_marker,
+            },
+            UpdateCharacterMetadata {
+                skill_set_persistence_load_error,
+            },
+        ))
+    }
 }
 
 /// Loads a list of characters belonging to the player. This data is a small
@@ -633,16 +692,12 @@ fn create_character(
     Ok(CharacterId(character_id))
 }
 
-pub fn edit_character(
-    editable_components: EditableComponents,
-    trusted_change: Option<PermanentChange>,
-    transaction: &mut Transaction,
+fn check_edit(
+    list: &[CharacterItem<vek::Vec3<f32>>],
     character_id: CharacterId,
-    uuid: &str,
-    character_alias: Option<&str>,
-) -> CharacterCreationResult {
-    let (body,) = editable_components;
-    let list = load_character_list(uuid, transaction)?;
+    body: comp::Body,
+    trusted_change: Option<PermanentChange>,
+) -> Result<(), PersistenceError> {
     let Some(current) = list.iter().find(|c| c.character.id == Some(character_id)) else {
         return Err(PersistenceError::CharacterDataError);
     };
@@ -658,6 +713,20 @@ pub fn edit_character(
         return Err(PersistenceError::CharacterDataError);
     }
 
+    Ok(())
+}
+
+pub fn edit_character(
+    editable_components: EditableComponents,
+    trusted_change: Option<PermanentChange>,
+    transaction: &mut Transaction,
+    character_id: CharacterId,
+    uuid: &str,
+    character_alias: Option<&str>,
+) -> CharacterCreationResult {
+    let (body,) = editable_components;
+    let list = load_character_list(uuid, transaction)?;
+    check_edit(&list, character_id, body, trusted_change)?;
     let mut stmt = transaction
         .prepare_cached("UPDATE body SET variant = ?1, body_data = ?2 WHERE body_id = ?3")?;
 

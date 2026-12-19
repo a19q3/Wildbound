@@ -39,7 +39,7 @@ Use **<** and **>** to browse eligible bag slots. Pick a quantity with the minus
 
 This uses ordinary inventory ingredients, consumables and equipment. Unequip a tool before offering it. Containers, quest items, recipes and debug gear are excluded. Timber reserved at the saw, plot rights, creatures, character ownership and CKB never enter the bag exchange. Workshop timber and bag logs have separate ledgers.
 
-The server rechecks identity, coast, range, line of sight, item kind, components, quantity and wear. Leaving, disconnecting, changing an offered stack or running out of space ends the attempt without exchanging goods. Nothing sits in escrow. The server stages both bags and queues both character snapshots in one native SQLite transaction before publishing the live swap. Only a successful database commit releases the completion notice. A crash before commit can roll the pair back. Pending invitations and offers end on restart.
+The server rechecks identity, coast, range, line of sight, item kind, components, quantity and wear. Leaving, disconnecting, changing an offered stack or running out of space ends the attempt without exchanging goods. Nothing sits in escrow. The server stages both bags and queues both character snapshots in one PostgreSQL transaction on official worlds or one SQLite transaction on local worlds before publishing the live swap. Only a successful database commit releases the completion notice. A crash before commit can roll the pair back. Pending invitations and offers end on restart.
 
 Room protocol 74 requires matching builds on both sides. Run `./wildbound/play barter` with a disposable `ORUN_TEST_DATABASE` for the post-admission TCP and save tests.
 

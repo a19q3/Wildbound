@@ -304,7 +304,7 @@ fn record_edit(
 // Do it once per schema change, in a short transaction before taking any
 // instance or campaign lock. A second room can then start during a replay.
 pub(super) fn ensure_room_schema(db: &mut Client) -> Result<()> {
-    ensure_schema(db, "room", concat!(include_str!("schema.sql"), "\n", include_str!("retire_cues.sql")))
+    ensure_schema(db, "room", concat!(include_str!("schema.sql"), "\n", include_str!("retire_cues.sql"), "\n", include_str!("../persistence/character/official.sql")))
 }
 
 pub(super) fn ensure_schema(db: &mut Client, component: &str, sql: &str) -> Result<()> {

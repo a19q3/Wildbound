@@ -5,6 +5,7 @@
 // nya~
 
 pub(in crate::persistence) mod character;
+pub(crate) use character::official::Scope;
 pub mod character_loader;
 pub mod character_updater;
 mod diesel_to_rusqlite;
@@ -49,6 +50,26 @@ pub type EditableComponents = (comp::Body,);
 mod embedded {
     use refinery::embed_migrations;
     embed_migrations!("./src/migrations");
+}
+
+pub(crate) use character::official::Store as OfficialStore;
+
+enum Backend {
+    Local(WildboundConnection),
+    Official(OfficialStore),
+}
+
+impl Backend {
+    fn open(
+        settings: &Arc<RwLock<DatabaseSettings>>,
+        mode: ConnectionMode,
+        official: Option<OfficialStore>,
+    ) -> Self {
+        match official {
+            Some(db) => Self::Official(db),
+            None => Self::Local(establish_connection(&settings.read().unwrap(), mode)),
+        }
+    }
 }
 
 /// A database connection blessed by Wildbound.

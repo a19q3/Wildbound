@@ -1,4 +1,4 @@
--- Separate database from native character saves. Never mint native inventory.
+-- Listed worlds share the native character transaction domain.
 CREATE TABLE IF NOT EXISTS orun_rooms (
     campaign text PRIMARY KEY,
     district text NOT NULL,

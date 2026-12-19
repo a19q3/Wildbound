@@ -176,8 +176,10 @@ struct Driver {
     accept: bool,
 }
 impl Driver {
-    fn new(t: &mut Trial, store: &Store) -> Self {
-        let mut updater = CharacterUpdater::new(store.0.clone()).unwrap();
+    fn new(t: &mut Trial, store: &Store) -> Self { Self::open(t, store, None) }
+
+    fn open(t: &mut Trial, store: &Store, writer: Option<persistence::OfficialStore>) -> Self {
+        let mut updater = CharacterUpdater::with_store(store.0.clone(), writer).unwrap();
         let [_, other] = setup(t, &mut updater);
         Self {
             book: Book::default(),
@@ -239,10 +241,24 @@ impl Driver {
 
 #[test]
 #[ignore = "needs a disposable ORUN_TEST_DATABASE"]
-fn both_confirm_the_same_quote_and_both_bags_reopen() -> Result<()> {
+fn both_confirm_the_same_quote_and_both_bags_reopen() -> Result<()> { exchange_and_reopen(false) }
+
+#[test]
+#[ignore = "needs a disposable ORUN_TEST_DATABASE"]
+fn official_barter_reopens_both_bags_on_a_new_machine() -> Result<()> { exchange_and_reopen(true) }
+
+fn exchange_and_reopen(official: bool) -> Result<()> {
     let (_home, _wire, mut t) = public_workshop()?;
     let store = Store::new();
-    let mut d = Driver::new(&mut t, &store);
+    let writer = official.then(|| {
+        t.room
+            .keeper_scope()
+            .unwrap()
+            .open(&store.0.read().unwrap())
+            .unwrap()
+            .0
+    });
+    let mut d = Driver::open(&mut t, &store, writer);
     let key = d.ready(&mut t);
     d.send(&t, true, Request::Act(key, Action::Confirm));
     assert_eq!(both(&mut t).confirmed, [true, false]);
@@ -260,7 +276,7 @@ fn both_confirm_the_same_quote_and_both_bags_reopen() -> Result<()> {
     assert_eq!(both(&mut t).confirmed, [false, true]);
     assert_eq!(totals(&t), [[5, 0], [0, 5]]);
     d.send(&t, true, approve);
-    // Replayed confirmations while SQLite is writing cannot enqueue a second batch.
+    // Replayed confirmations during a save cannot enqueue a second batch.
     d.send(&t, true, approve);
     d.send(&t, false, approve);
     assert_eq!(d.saves, 1);
@@ -280,7 +296,17 @@ fn both_confirm_the_same_quote_and_both_bags_reopen() -> Result<()> {
     assert_eq!(d.saves, 1);
     assert!(!d.updater.disconnect_all_clients_requested());
     drop(d);
-    let reader = CharacterLoader::new(store.0.clone()).unwrap();
+    let other = Store::new();
+    let reader = if official {
+        let (_, db) = t
+            .room
+            .keeper_scope()
+            .unwrap()
+            .open(&other.0.read().unwrap())?;
+        CharacterLoader::with_store(other.0.clone(), Some(db))?
+    } else {
+        CharacterLoader::new(store.0.clone())?
+    };
     let ecs = t.state.ecs();
     for (entity, goods) in [t.a.entity, t.b.entity].into_iter().zip(expected) {
         let account = ecs.read_storage::<Player>().get(entity).unwrap().uuid();
@@ -424,5 +450,155 @@ fn failed_second_character_write_rolls_back_the_first_and_never_announces_succes
     d.book.saved(t.state.ecs(), batch_id, committed);
     closed(&mut t, End::Unavailable);
     assert_eq!(count(), before);
+    Ok(())
+}
+
+#[test]
+#[ignore = "needs a disposable ORUN_TEST_DATABASE"]
+fn import_keeps_rows_and_stamps_and_blocks_the_old_writer() -> Result<()> {
+    let (mut f, _wire, mut t) = public_workshop()?;
+    let store = Store::new();
+    let local = Driver::new(&mut t, &store);
+    drop(local);
+    let source = store.0.read().unwrap();
+    let file = source.db_dir.join("db.sqlite");
+    let sqlite = rusqlite::Connection::open(&file)?;
+    let account = f.resident.to_string();
+    let (id, form) = sqlite.query_row(
+        "SELECT character_id,application FROM freeport_register WHERE player_uuid=?1",
+        [&account],
+        |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)),
+    )?;
+    let id = common::character::CharacterId(id);
+    let form: Application = serde_json::from_str(&form)?;
+    let originals = sqlite
+        .prepare(
+            "SELECT item_id,parent_container_item_id,position,stack_size
+        FROM item WHERE item_definition_id NOT LIKE 'wildbound.core.pseudo_containers.%' ORDER BY \
+             item_id",
+        )?
+        .query_map([], |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, i64>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, i64>(3)?,
+            ))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    drop(sqlite);
+    assert!(!originals.is_empty());
+    let before = std::fs::read(&file)?;
+    let scope = t.room.keeper_scope().unwrap();
+    let (mut writer, mut reader) = scope.clone().open(&source)?;
+    assert_eq!(writer.create(&account, form.clone())?.0, id);
+    let campaign = &f.profile.campaign;
+    let migrated: Vec<_> =
+        f.db.query(
+            "SELECT item_id,parent_container_item_id,position,stack_size
+        FROM wb_keeper_item WHERE campaign=$1 ORDER BY item_id",
+            &[campaign],
+        )?
+        .iter()
+        .map(|r| (r.get(0), r.get(1), r.get(2), r.get(3)))
+        .collect();
+    assert_eq!(originals, migrated);
+    assert!(reader.load(&f.guest.to_string(), id).is_err());
+    let (saved, _) = reader.load(&account, id)?;
+    assert_eq!(amounts(&saved.inventory), [0, 1]);
+    let edited = writer
+        .edit(&account, id, Some("Cedar".into()), (saved.body,), None)?
+        .1;
+    assert!(edited[0].keeper.as_ref().unwrap().starter);
+    let (_, mut second) = scope.open(&source)?;
+    assert_eq!(second.list(&account)?[0].character.alias, "Cedar");
+    assert_eq!(std::fs::read(file)?, before);
+    let next =
+        f.db.query_one(
+            "UPDATE wb_home SET generation=generation+1
+        WHERE campaign=$1 RETURNING generation",
+            &[campaign],
+        )?
+        .get::<_, i64>(0);
+    assert!(
+        writer
+            .edit(&account, id, Some("Stale".into()), (saved.body,), None)
+            .is_err()
+    );
+    assert!(reader.load(&account, id).is_err());
+    let takeover = persistence::Scope::new(
+        f.dsn.clone(),
+        campaign.clone(),
+        t.room.instance().unwrap().0,
+        next,
+    );
+    let (mut writer, mut reader) = takeover.clone().open(&source)?;
+    assert_eq!(reader.list(&account)?[0].character.alias, "Cedar");
+    let mut other = form.clone();
+    other.request = Uuid::new_v4();
+    other.name = "Pine".into();
+    let mut updater = CharacterUpdater::with_store(store.0.clone(), Some(writer))?;
+    updater.queue_character_deletion(account.clone(), id);
+    updater.batch_update(std::iter::empty());
+    assert!(matches!(
+        wait_for("retire", || updater.messages().next()),
+        Message::DatabaseBatchCompletion {
+            committed: true,
+            ..
+        }
+    ));
+    drop(updater);
+    assert!(reader.list(&account)?.is_empty());
+    (writer, _) = takeover.open(&source)?;
+    assert!(writer.create(&account, form).is_err());
+    let (new, list) = writer.create(&account, other)?;
+    assert_ne!(id, new);
+    assert!(!list[0].keeper.as_ref().unwrap().starter);
+    Ok(())
+}
+
+#[test]
+#[ignore = "needs a disposable ORUN_TEST_DATABASE"]
+fn a_retired_recipient_aborts_the_whole_official_exchange() -> Result<()> {
+    let (mut f, _wire, mut t) = public_workshop()?;
+    let store = Store::new();
+    let (writer, mut reader) = t
+        .room
+        .keeper_scope()
+        .unwrap()
+        .open(&store.0.read().unwrap())?;
+    let mut d = Driver::open(&mut t, &store, Some(writer));
+    let key = d.ready(&mut t);
+    d.send(&t, true, Request::Act(key, Action::Confirm));
+    both(&mut t);
+    let campaign = &f.profile.campaign;
+    let original = reader.list(&f.resident.to_string())?[0]
+        .character
+        .id
+        .unwrap();
+    f.db.query_one(
+        "DELETE FROM wb_keeper WHERE campaign=$1 AND player=$2::text::uuid RETURNING character_id",
+        &[campaign, &f.guest.to_string()],
+    )?;
+    d.send(&t, false, Request::Act(key, Action::Confirm));
+    let Message::DatabaseBatchCompletion {
+        batch_id,
+        committed,
+    } = wait_for("rollback", || d.updater.messages().next())
+    else {
+        panic!()
+    };
+    assert!(!committed && d.updater.disconnect_all_clients_requested());
+    d.book.saved(t.state.ecs(), batch_id, committed);
+    closed(&mut t, End::Unavailable);
+    let (saved, _) = reader.load(&f.resident.to_string(), original)?;
+    assert_eq!(amounts(&saved.inventory), [0, 1]);
+    let revision: i64 =
+        f.db.query_one(
+            "SELECT revision FROM wb_keeper WHERE campaign=$1 AND character_id=$2",
+            &[campaign, &original.0],
+        )?
+        .get(0);
+    assert_eq!(revision, 0);
     Ok(())
 }

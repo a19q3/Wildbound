@@ -120,6 +120,14 @@ WHERE campaign=:'campaign' AND x=:x AND y=:y AND z=:z;
 
 The spillway must actually point to this sheltered bench. The wheel may spend at most one measure per cut and must leave the reserve in the tank. This example expires in one hour. A null `draw_until` has no time limit. Set `draws=0` to withdraw water or `commissioning=false` to stop imports and new cuts. Keep `collection=true` to deliver paid pairs. Set `contribution=false` to stop transfers back to common building stock. Change `allowance` on the specific bin to adjust future imports. Each grant update invalidates outstanding offers. These grants are independent of `wb_workshop.timber`. Revoke both when closing a yard.
 
+## Official character store
+
+On the first boot of a registered world, the worker opens its own `server/saves/db.sqlite` read-only if present. Start that first worker with the existing campaign directory under `WILDBOUND_HOME_ROOT` and stop the old writer before switching binaries. Keep a backup including the WAL. A missing file starts an empty register. The importer expects schema 73. For an older save run the old migrations on a copy first. Local saves and unregistered homes retain their native SQLite path.
+
+The PostgreSQL transaction imports native owner and entity IDs, bag and equipment trees, overflow, recipes, skills, appearance, abilities, pets, location and starter receipts. A failed import leaves no cutover marker. Inspect `wb_keeper_store` for the source version and next entity ID, `wb_keeper_import` for the original owner and item totals and `wb_keeper_item` for current stacks. The original file is never replayed after that marker commits. The registration receipts survive retirement. Restoring a worker requires the current PostgreSQL world and its keeper tables together. Restoring only the original SQLite file would discard later trades.
+
+Both character workers check the world instance and generation. Only the character updater writes. Equipment swaps and both sides of a bag exchange commit before the player receives confirmation. The account registry, Stable and Freeport continue to own their separate records.
+
 ## Home worker
 
 Run the control service first to install the home and membership tables. The operator worker connects to the same PostgreSQL database as the issuer. Keep that database separate from local Orun saves and keep its connection details on the operator machine. The operator needs the built game checkout, Node dependencies and a persistent home directory. The example uses a local PostgreSQL socket with peer authentication.

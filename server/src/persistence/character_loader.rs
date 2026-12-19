@@ -1,15 +1,13 @@
 use crate::persistence::{
-    ConnectionMode, DatabaseSettings, PersistedComponents,
+    Backend, ConnectionMode, DatabaseSettings, OfficialStore, PersistedComponents,
     character::{load_character_data, load_character_list},
     error::PersistenceError,
-    establish_connection,
 };
 use common::{
     character::{CharacterId, CharacterItem},
     event::UpdateCharacterMetadata,
 };
 use crossbeam_channel::{self, TryIter};
-use rusqlite::Connection;
 use std::sync::{Arc, RwLock};
 use tracing::{debug, error};
 use vek::Vec3;
@@ -86,24 +84,25 @@ pub struct CharacterLoader {
 
 impl CharacterLoader {
     pub fn new(settings: Arc<RwLock<DatabaseSettings>>) -> Result<Self, PersistenceError> {
+        Self::with_store(settings, None)
+    }
+
+    pub(crate) fn with_store(
+        settings: Arc<RwLock<DatabaseSettings>>,
+        official: Option<OfficialStore>,
+    ) -> Result<Self, PersistenceError> {
         let (update_tx, internal_rx) = crossbeam_channel::unbounded::<CharacterLoaderRequest>();
         let (internal_tx, update_rx) = crossbeam_channel::unbounded::<CharacterUpdaterMessage>();
 
         let builder = std::thread::Builder::new().name("persistence_loader".into());
         builder
             .spawn(move || {
-                // Unwrap here is safe as there is no code that can panic when the write lock is
-                // taken that could cause the RwLock to become poisoned.
-                //
-                // This connection -must- remain read-only to avoid lock contention with the
-                // CharacterUpdater thread.
-                let mut conn =
-                    establish_connection(&settings.read().unwrap(), ConnectionMode::ReadOnly);
-
+                let mut conn = Backend::open(&settings, ConnectionMode::ReadOnly, official);
                 for request in internal_rx {
-                    conn.update_log_mode(&settings);
-
-                    let response = CharacterLoader::process_request(request, &conn);
+                    if let Backend::Local(db) = &mut conn {
+                        db.update_log_mode(&settings);
+                    }
+                    let response = CharacterLoader::process_request(request, &mut conn);
                     debug!("Processing complete");
                     if let Err(e) = internal_tx.send(response) {
                         error!(?e, "Could not send character loader response");
@@ -124,7 +123,7 @@ impl CharacterLoader {
     // CharacterScreenResponse::is_err()
     fn process_request(
         request: CharacterLoaderRequest,
-        connection: &Connection,
+        connection: &mut Backend,
     ) -> CharacterUpdaterMessage {
         let (entity, kind) = request;
         CharacterUpdaterMessage::CharacterScreenResponse(CharacterScreenResponse {
@@ -133,10 +132,10 @@ impl CharacterLoader {
                 CharacterLoaderRequestKind::LoadCharacterList { player_uuid } => {
                     debug!(?player_uuid, "Loading character list");
                     let _timer = common_base::startup::phase("character_list");
-                    CharacterScreenResponseKind::CharacterList(load_character_list(
-                        &player_uuid,
-                        connection,
-                    ))
+                    CharacterScreenResponseKind::CharacterList(match connection {
+                        Backend::Local(db) => load_character_list(&player_uuid, db),
+                        Backend::Official(db) => db.list(&player_uuid),
+                    })
                 },
                 CharacterLoaderRequestKind::LoadCharacterData {
                     player_uuid,
@@ -144,7 +143,10 @@ impl CharacterLoader {
                 } => {
                     debug!(?player_uuid, ?character_id, "Loading character data");
                     let _timer = common_base::startup::phase("character_restore");
-                    let result = load_character_data(player_uuid, character_id, connection);
+                    let result = match connection {
+                        Backend::Local(db) => load_character_data(player_uuid, character_id, db),
+                        Backend::Official(db) => db.load(&player_uuid, character_id),
+                    };
                     if result.is_err() {
                         error!(
                             ?result,

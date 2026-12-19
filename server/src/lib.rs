@@ -291,14 +291,15 @@ impl Server {
         settings.apply_orun_rules();
         let saves = common_base::startup::phase("native_saves");
         report_stage(ServerInitStage::DbMigrations);
-        // Run pending DB migrations (if any)
-        debug!("Running DB migrations...");
-        persistence::run_migrations(&database_settings);
-
-        report_stage(ServerInitStage::DbVacuum);
-        // Vacuum database
-        debug!("Vacuuming database...");
-        persistence::vacuum_database(&database_settings);
+        let (writer, reader) = if let Some(scope) = room.keeper_scope() {
+            let (writer, reader) = scope.open(&database_settings)?;
+            (Some(writer), Some(reader))
+        } else {
+            persistence::run_migrations(&database_settings);
+            report_stage(ServerInitStage::DbVacuum);
+            persistence::vacuum_database(&database_settings);
+            (None, None)
+        };
         drop(saves);
 
         let database_settings = Arc::new(RwLock::new(database_settings));
@@ -460,8 +461,9 @@ impl Server {
             state.ecs_mut().insert(receiver);
         }
 
-        state.ecs_mut().insert(CharacterUpdater::new(
+        state.ecs_mut().insert(CharacterUpdater::with_store(
             Arc::<RwLock<DatabaseSettings>>::clone(&database_settings),
+            writer,
         )?);
 
         let ability_map = comp::item::tool::AbilityMap::<comp::AbilityItem>::load_expect_cloned(
@@ -475,8 +477,9 @@ impl Server {
         let rbm = common::recipe::RecipeBookManifest::load().cloned();
         state.ecs_mut().insert(rbm);
 
-        state.ecs_mut().insert(CharacterLoader::new(
+        state.ecs_mut().insert(CharacterLoader::with_store(
             Arc::<RwLock<DatabaseSettings>>::clone(&database_settings),
+            reader,
         )?);
 
         // System schedulers to control execution of systems

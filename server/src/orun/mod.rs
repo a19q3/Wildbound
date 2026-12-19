@@ -101,6 +101,7 @@ struct Session {
     coverage: common::terrain::exploration::Coverage,
     host: Uuid,
     home: Option<home::Lease>,
+    keepers: Option<crate::persistence::Scope>,
     present: Vec<Uuid>,
     chart: common_net::msg::orun::voyage::Chart,
     fleet: fleet::Fleet,
@@ -166,6 +167,7 @@ impl Session {
         Self {
             host,
             home: None,
+            keepers: None,
             present: Vec::new(),
             chart: Default::default(),
             fleet: Default::default(),
@@ -568,6 +570,11 @@ impl Room {
         session.coverage = coverage;
         session.worker = Some(worker);
         if let Some(h) = home {
+            if h.world {
+                session.keepers = Some(crate::persistence::Scope::new(
+                    mill_dsn.clone(), session.profile.campaign.clone(), h.instance, h.generation,
+                ));
+            }
             if h.always_on {
                 session.mills = Some(mill::Pool::new(mill_dsn, session.profile.campaign.clone(), &h)
                     .map_err(|e| Other(e.to_string()))?);
@@ -576,6 +583,10 @@ impl Room {
             session.home = Some(h);
         }
         Ok(Self(Some(session)))
+    }
+
+    pub(crate) fn keeper_scope(&self) -> Option<crate::persistence::Scope> {
+        self.0.as_ref()?.keepers.clone()
     }
 
     pub(crate) fn instance(&self) -> Option<(Uuid, i64)> {

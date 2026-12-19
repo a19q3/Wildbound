@@ -5,12 +5,12 @@ use common::{
 };
 
 use crate::persistence::{
-    ConnectionMode, DatabaseSettings, EditableComponents, WildboundConnection,
+    Backend, ConnectionMode, DatabaseSettings, EditableComponents, OfficialStore,
+    WildboundConnection,
     character_loader::{
         CharacterScreenResponse, CharacterScreenResponseKind, CharacterUpdaterMessage,
     },
     error::PersistenceError,
-    establish_connection,
 };
 use crossbeam_channel::TryIter;
 use rusqlite::DropBehavior;
@@ -77,7 +77,7 @@ impl DatabaseAction {
 }
 
 #[derive(Clone)]
-enum DatabaseActionKind {
+pub(super) enum DatabaseActionKind {
     UpdateCharacter(Box<CharacterUpdateData>),
     DeleteCharacter {
         requesting_player_uuid: String,
@@ -105,6 +105,13 @@ pub struct CharacterUpdater {
 
 impl CharacterUpdater {
     pub fn new(settings: Arc<RwLock<DatabaseSettings>>) -> rusqlite::Result<Self> {
+        Self::with_store(settings, None)
+    }
+
+    pub(crate) fn with_store(
+        settings: Arc<RwLock<DatabaseSettings>>,
+        official: Option<OfficialStore>,
+    ) -> rusqlite::Result<Self> {
         let (update_tx, update_rx) = crossbeam_channel::unbounded::<CharacterUpdaterAction>();
         let (response_tx, response_rx) = crossbeam_channel::unbounded::<CharacterUpdaterMessage>();
 
@@ -114,10 +121,7 @@ impl CharacterUpdater {
         let builder = std::thread::Builder::new().name("persistence_updater".into());
         let handle = builder
             .spawn(move || {
-                // Unwrap here is safe as there is no code that can panic when the write lock is
-                // taken that could cause the RwLock to become poisoned.
-                let mut conn =
-                    establish_connection(&settings.read().unwrap(), ConnectionMode::ReadWrite);
+                let mut conn = Backend::open(&settings, ConnectionMode::ReadWrite, official);
                 while let Ok(action) = update_rx.recv() {
                     match action {
                         CharacterUpdaterAction::BatchUpdate { batch_id, updates } => {
@@ -126,14 +130,21 @@ impl CharacterUpdater {
                                     "Skipping persistence due to pending disconnection of all \
                                      clients"
                                 );
-                                let _ = response_tx.send(CharacterUpdaterMessage::DatabaseBatchCompletion {
-                                    batch_id, committed: false,
-                                });
+                                let _ = response_tx.send(
+                                    CharacterUpdaterMessage::DatabaseBatchCompletion {
+                                        batch_id,
+                                        committed: false,
+                                    },
+                                );
                                 continue;
                             }
-                            conn.update_log_mode(&settings);
-
-                            let result = execute_batch_update(updates.into_iter(), &mut conn);
+                            let result = match &mut conn {
+                                Backend::Local(db) => {
+                                    db.update_log_mode(&settings);
+                                    execute_batch_update(updates.into_iter(), db)
+                                },
+                                Backend::Official(db) => db.batch(updates),
+                            };
                             let committed = result.is_ok();
                             if let Err(e) = result {
                                 error!(
@@ -145,8 +156,11 @@ impl CharacterUpdater {
                                     .store(true, Ordering::Relaxed);
                             };
 
-                            if let Err(e) = response_tx
-                                .send(CharacterUpdaterMessage::DatabaseBatchCompletion { batch_id, committed })
+                            if let Err(e) =
+                                response_tx.send(CharacterUpdaterMessage::DatabaseBatchCompletion {
+                                    batch_id,
+                                    committed,
+                                })
                             {
                                 error!(?e, "Could not send DatabaseBatchCompletion message");
                             } else {
@@ -161,7 +175,23 @@ impl CharacterUpdater {
                             form,
                             player_uuid,
                         } => {
-                            match execute_character_create(entity, form, &player_uuid, &mut conn) {
+                            let result = match &mut conn {
+                                Backend::Local(db) => {
+                                    execute_character_create(entity, form, &player_uuid, db)
+                                },
+                                Backend::Official(db) => {
+                                    Ok(CharacterUpdaterMessage::CharacterScreenResponse(
+                                        CharacterScreenResponse {
+                                            target_entity: entity,
+                                            response_kind:
+                                                CharacterScreenResponseKind::CharacterCreation(
+                                                    db.create(&player_uuid, form),
+                                                ),
+                                        },
+                                    ))
+                                },
+                            };
+                            match result {
                                 Ok(response) => {
                                     if let Err(e) = response_tx.send(response) {
                                         error!(?e, "Could not send character creation response");
@@ -186,15 +216,33 @@ impl CharacterUpdater {
                             editable_components,
                             trusted_change,
                         } => {
-                            match execute_character_edit(
-                                entity,
-                                character_id,
-                                character_alias,
-                                &player_uuid,
-                                editable_components,
-                                trusted_change,
-                                &mut conn,
-                            ) {
+                            let result = match &mut conn {
+                                Backend::Local(db) => execute_character_edit(
+                                    entity,
+                                    character_id,
+                                    character_alias,
+                                    &player_uuid,
+                                    editable_components,
+                                    trusted_change,
+                                    db,
+                                ),
+                                Backend::Official(db) => {
+                                    Ok(CharacterUpdaterMessage::CharacterScreenResponse(
+                                        CharacterScreenResponse {
+                                            target_entity: entity,
+                                            response_kind:
+                                                CharacterScreenResponseKind::CharacterEdit(db.edit(
+                                                    &player_uuid,
+                                                    character_id,
+                                                    character_alias,
+                                                    editable_components,
+                                                    trusted_change,
+                                                )),
+                                        },
+                                    ))
+                                },
+                            };
+                            match result {
                                 Ok(response) => {
                                     if let Err(e) = response_tx.send(response) {
                                         error!(?e, "Could not send character edit response");
@@ -361,15 +409,19 @@ impl CharacterUpdater {
     pub(crate) fn queue_exchange(&mut self, pair: [CharacterUpdateData; 2]) -> Option<u64> {
         if self.disconnect_all_clients_requested()
             || pair[0].0 == pair[1].0
-            || pair.iter().any(|data| self.has_pending_database_action(data.0))
+            || pair
+                .iter()
+                .any(|data| self.has_pending_database_action(data.0))
         {
             return None;
         }
         let batch_id = self.next_pending_database_event_id();
-        let updates = pair.into_iter()
+        let updates = pair
+            .into_iter()
             .map(|data| DatabaseActionKind::UpdateCharacter(Box::new(data)))
             .collect();
-        self.update_tx.as_ref()?
+        self.update_tx
+            .as_ref()?
             .send(CharacterUpdaterAction::BatchUpdate { batch_id, updates })
             .ok()?;
         Some(batch_id)
