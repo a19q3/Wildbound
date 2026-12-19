@@ -87,6 +87,12 @@ impl Session {
             grid,
             actors: keepers,
         };
+        let dispatcher = actor == self.host
+            || self
+                .home
+                .as_ref()
+                .and_then(|h| h.workshop(actor))
+                .is_some_and(|site| site.permits_crew(&self.state, actor, order));
         match order {
             Order::Grant(Some(guest)) if !self.guests.contains(guest) => Some(Outcome::HostOnly),
             Order::Pitch(pos) => self
@@ -102,7 +108,7 @@ impl Session {
                 )
                 .or_else(|| (!ground.stands(pos)).then_some(Outcome::NoApproach)),
             Order::Frame { rack, beam } => {
-                if actor != self.host {
+                if !dispatcher {
                     return Some(Outcome::HostOnly);
                 }
                 let Some(y) = self
@@ -129,7 +135,7 @@ impl Session {
                 )
             },
             Order::Supply { rack, product } => {
-                if actor != self.host {
+                if !dispatcher {
                     return Some(Outcome::HostOnly);
                 }
                 let Some(y) = self.state.yard.filter(|y| y.contains(rack)) else {
@@ -178,7 +184,7 @@ impl Session {
                     pos,
                     tile: Tile::Footing,
                 };
-                if actor != self.host && !y.permits(actor, edit) {
+                if !dispatcher && !y.permits(actor, edit) {
                     return Some(Outcome::HostOnly);
                 }
                 if y.job.is_some() {
@@ -216,7 +222,12 @@ impl Session {
             };
             if !j.carrying {
                 let stock = work::Bill::available(self.state, self.builder.is_some());
-                if !self.state.joinery.drawing.is_some_and(|d| a.needs(&d, stock, f.product)) {
+                if !self
+                    .state
+                    .joinery
+                    .drawing
+                    .is_some_and(|d| a.needs(&d, stock, f.product))
+                {
                     return Step::ReleaseRack;
                 }
             }
@@ -392,6 +403,14 @@ impl Session {
         }
         self.crew_time = Duration::ZERO;
         let authorised = j.actor == self.host
+            || self
+                .home
+                .as_ref()
+                .and_then(|h| h.workshop(j.actor))
+                .is_some_and(|site| {
+                    site.permits_flag(y.source)
+                        && site.permits_job(j, self.state.joinery.drawing.as_ref())
+                })
             || (y.grant.is_some_and(|g| g.builder == j.actor)
                 && self.guests.contains(j.actor)
                 && visitors.contains(&j.actor));

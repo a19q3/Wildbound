@@ -64,7 +64,8 @@ fn spray(weather: Option<&WeatherGrid>, pos: vek::Vec3<i32>) -> bool {
 pub(super) fn act(
     tx: &mut Transaction<'_>,
     id: &str,
-    actor: &str,
+    actor_id: common::uuid::Uuid,
+    workshop: Option<work::Workshop>,
     req: Request,
     ack: &mut Receipt,
     now: i64,
@@ -72,7 +73,13 @@ pub(super) fn act(
     weather: Option<&WeatherGrid>,
     service_ready: bool,
 ) -> Result<Outcome> {
+    let player = actor_id.to_string();
+    let actor = player.as_str();
     let s = snapshot(tx, id)?;
+    let prior = works::orders(tx, id, req.pos, 0)?.pop().map(|(_, c)| c);
+    if workshop.is_some_and(|site| !req.permitted(site, actor_id, prior.and_then(|c| c.order))) {
+        return Ok(Outcome::HostOnly);
+    }
     if work::reserved(req.pos) || works::installed(tx, id, req.pos)? != Some(req.site().tile) {
         return Ok(Outcome::Stale);
     }
@@ -102,7 +109,6 @@ pub(super) fn act(
         )?;
         return Ok(Outcome::ReservesChanged);
     }
-    let prior = works::orders(tx, id, req.pos, 0)?.pop().map(|(_, c)| c);
     if req.action == Action::RunSaw {
         // The timber debit (if any), the water withdrawal and the new
         // rate share one revision, including when the wheel starts mid-cut.
@@ -133,7 +139,13 @@ pub(super) fn act(
     }
     match req.apply_in_weather(prior, now, service_ready, free, spray(weather, req.pos)) {
         Err(reason) => Ok(reason),
-        Ok((result, change)) => {
+        Ok((result, mut change)) => {
+            if matches!(req.action, Action::MakeTwo | Action::KeepFour)
+                && let Some(site) = workshop
+            {
+                change.cycle.as_mut().and_then(|c| c.order.as_mut())
+                    .ok_or("new production order missing")?.requested_by = Some((actor_id, site));
+            }
             ack.revision = commit(tx, id, s, req.site(), change, actor, &ack.id.to_string())?;
             Ok(result)
         },
@@ -149,6 +161,7 @@ pub(super) fn tick(
     now: i64,
     held: bool,
     weather: Option<&WeatherGrid>,
+    home: Option<&crate::orun::home::Lease>,
 ) -> Result<crate::orun::worker::Clocks> {
     let mut clocks = vec![];
     let rows = tx.query(
@@ -175,8 +188,24 @@ pub(super) fn tick(
         orders.push((rank, pos, c, tile));
     }
     orders.sort_unstable_by_key(|entry| entry.0);
+    let mut verified = std::collections::HashMap::new();
     for (_, pos, c, tile) in orders {
-        let free = s.joinery.reserves.spendable(Bill::available(*s, held));
+        let mut free = s.joinery.reserves.spendable(Bill::available(*s, held));
+        // Paid work finishes. Neither a new batch nor the next turn of a
+        // repeat order can debit the stores on a withdrawn survey.
+        let order = c.order.unwrap();
+        if let Some((player, origin)) = order.requested_by {
+            let grant = match verified.entry(player) {
+                std::collections::hash_map::Entry::Occupied(entry) => *entry.get(),
+                std::collections::hash_map::Entry::Vacant(entry) => *entry.insert(match home {
+                    Some(h) => h.verified_workshop(tx, id, player)?,
+                    None => None,
+                }),
+            };
+            if !grant.is_some_and(|site| site.same_plot(origin) && site.permits_station(pos, order.product)) {
+                free = Bill::default();
+            }
+        }
         let next = if tile == work::Tile::DryingRack { c.weather(now, spray(weather, pos)) } else { c };
         // Publish a rate change even when no pair is due. Unchanged
         // weather on a paused rack produces no revision.

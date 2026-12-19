@@ -99,6 +99,15 @@ impl Patch {
                     order.spray as u8,
                 ]);
                 h.update(order.turn.to_le_bytes());
+                if let Some((actor, plot)) = order.requested_by {
+                    h.update([1, plot.timber as u8]);
+                    h.update(actor.as_bytes());
+                    h.update(plot.east.to_le_bytes());
+                    h.update(plot.south.to_le_bytes());
+                    h.update(plot.level.to_le_bytes());
+                } else {
+                    h.update([0]);
+                }
             } else {
                 h.update([0]);
             }
@@ -164,7 +173,7 @@ mod tests {
         let c = waiting.cycle.unwrap();
         patch.update_cycle(order.pos, c, 4);
         assert!(patch.valid());
-        for action in 0..6 {
+        for action in 0..7 {
             let mut changed = patch.clone();
             let cycle = changed.cycles.get_mut(&order.pos.into_array()).unwrap();
             let state = cycle.order.as_mut().unwrap();
@@ -174,6 +183,8 @@ mod tests {
                 2 => state.product = Product::Charcoal,
                 3 => state.rush = true,
                 4 => state.turn += 1,
+                5 => state.requested_by = Some((common::uuid::Uuid::from_u128(7),
+                    orun::work::Workshop {east:124,south:383,level:24,timber:true})),
                 _ => cycle.order = None,
             }
             assert!(cycle.valid(Tile::Kiln));

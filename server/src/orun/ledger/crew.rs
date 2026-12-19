@@ -115,6 +115,7 @@ pub(super) fn order(
     id: &str,
     actor: Uuid,
     owner: &str,
+    home: Option<&crate::orun::home::Lease>,
     request: Command,
     denial: Option<Outcome>,
     ack: &mut Receipt,
@@ -128,7 +129,14 @@ pub(super) fn order(
         return Ok(Outcome::Stale);
     }
     let host = actor.to_string() == owner;
-    if !host && !matches!(order, Order::Brace(_) | Order::Cancel) {
+    let workshop = match home.filter(|_| !host) {
+        Some(h) => h
+            .verified_workshop(tx, id, actor)?
+            .filter(|site| site.permits_crew(&s, actor, order)),
+        None => None,
+    };
+    let dispatcher = host || workshop.is_some();
+    if !dispatcher && !matches!(order, Order::Brace(_) | Order::Cancel) {
         return Ok(Outcome::HostOnly);
     }
     if let Some(reason) = denial {
@@ -153,7 +161,11 @@ pub(super) fn order(
                 grant: None,
                 job: None,
             });
-            "pitch"
+            if workshop.is_some() {
+                "public_pitch"
+            } else {
+                "pitch"
+            }
         },
         (Order::Pack, Some(y)) if y.job.is_none() => {
             yard = None;
@@ -182,9 +194,15 @@ pub(super) fn order(
             "grant"
         },
         (Order::Assemble | Order::AssembleFromRacks, Some(y)) if y.job.is_none() => {
-            if let Some(reason) =
-                assembly::assign(tx, id, s, y, actor, order == Order::AssembleFromRacks)?
-            {
+            if let Some(reason) = assembly::assign(
+                tx,
+                id,
+                s,
+                y,
+                actor,
+                workshop,
+                order == Order::AssembleFromRacks,
+            )? {
                 return Ok(reason);
             }
             "assemble"
@@ -202,7 +220,7 @@ pub(super) fn order(
             if y.held(pos) {
                 return Ok(Outcome::WorkOccupied);
             }
-            if !host {
+            if !dispatcher {
                 if !y.permits(actor, edit) {
                     return Ok(Outcome::HostOnly);
                 }
@@ -215,6 +233,7 @@ pub(super) fn order(
             let j = Haul {
                 id: Uuid::new_v4(),
                 actor,
+                workshop,
                 target: pos,
                 epoch,
                 route_revision: s.revision,
@@ -262,6 +281,7 @@ pub(super) fn order(
             y.job = Some(Haul {
                 id: Uuid::new_v4(),
                 actor,
+                workshop,
                 target: rack,
                 epoch,
                 route_revision: s.revision,
@@ -278,7 +298,7 @@ pub(super) fn order(
             if y.job
                 .is_some_and(|j| j.assembly.is_some() && j.freight.is_none()) =>
         {
-            if !host {
+            if !dispatcher {
                 return Ok(Outcome::HostOnly);
             }
             let mut j = y.job.take().unwrap();
@@ -306,7 +326,7 @@ pub(super) fn order(
         (Order::Cancel | Order::Receive { .. }, Some(y))
             if y.job.is_some_and(|j| j.freight.is_some()) =>
         {
-            if !host {
+            if !dispatcher {
                 return Ok(Outcome::HostOnly);
             }
             let j = y.job.take().unwrap();
@@ -322,7 +342,7 @@ pub(super) fn order(
         },
         (Order::Cancel, Some(y)) if y.job.is_some() => {
             let j = y.job.take().unwrap();
-            if !host && (actor != j.actor || y.grant.is_none_or(|g| g.builder != actor)) {
+            if !dispatcher && (actor != j.actor || y.grant.is_none_or(|g| g.builder != actor)) {
                 return Ok(Outcome::HostOnly);
             }
             if works::accepts_soil(tx, id, 2)? {
@@ -344,6 +364,7 @@ pub(super) fn order(
         (Order::Adopt, Some(y)) if y.job.is_some_and(|j| j.actor != actor) => {
             let j = y.job.as_mut().unwrap();
             j.actor = actor;
+            j.workshop = None;
             j.epoch = epoch;
             if j.pause != Some(Pause::StoreFull) {
                 j.pause = None;
@@ -457,11 +478,36 @@ impl Ledger {
         if j.pause == Some(Pause::StoreFull) {
             return Ok(None);
         }
-        if j.actor.to_string() != row.get::<_, &str>(0)
-            && (j.assembly.is_some() || y.grant.is_none_or(|g| g.builder != j.actor))
-        {
-            return Ok(None);
-        }
+        // An operator can move or withdraw the survey between the path
+        // check and this transaction. Pause in place, retaining paid cargo.
+        let step = if j.workshop.is_some() {
+            let current = match &self.home {
+                Some(h) => h.verified_workshop(&mut tx, id, j.actor)?,
+                None => None,
+            };
+            if current.is_some_and(|site| {
+                site.permits_flag(y.source)
+                    && site.permits_job(j, s.joinery.drawing.as_ref())
+                    && match step {
+                        Step::Fetch(rack, product) => site.permits_station(rack, product),
+                        Step::Load(edit) => site.permits(edit),
+                        _ => true,
+                    }
+            }) {
+                step
+            } else if j.pause == Some(Pause::Permission) {
+                return Ok(None);
+            } else {
+                Step::Wait(Pause::Permission)
+            }
+        } else {
+            if j.actor.to_string() != row.get::<_, &str>(0)
+                && (j.assembly.is_some() || y.grant.is_none_or(|g| g.builder != j.actor))
+            {
+                return Ok(None);
+            }
+            step
+        };
         j.epoch = s.epoch;
         j.route_revision = s.revision;
         j.pause = None;

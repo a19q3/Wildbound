@@ -2,6 +2,7 @@
 //! The issuer tests race the authenticated calls that create reservations.
 mod stable;
 mod jobs;
+mod workshop;
 mod pollen;
 mod range;
 mod spring;
@@ -168,10 +169,7 @@ fn official_workshop_grant_stops_at_the_survey_marks_and_revokes_in_flight() -> 
     Ok(())
 }
 
-#[test]
-#[ignore = "needs a disposable ORUN_TEST_DATABASE"]
-fn two_official_residents_share_a_press_without_host_powers() -> Result<()> {
-    use common::orun::work::Tile::*;
+fn public_workshop() -> Result<(Home, Wire, Trial)> {
     let mut f = Home::new()?;
     let id = f.profile.campaign.clone();
     f.db.execute(
@@ -206,7 +204,15 @@ fn two_official_residents_share_a_press_without_host_powers() -> Result<()> {
         peer.synced(&room);
         assert!(peer.events.borrow().iter().any(|e| e["update"]["workshop"]["east"] == 128));
     }
-    let mut t = Trial { state, room, a, b };
+    Ok((f, wire, Trial {state, room, a, b}))
+}
+
+#[test]
+#[ignore = "needs a disposable ORUN_TEST_DATABASE"]
+fn two_official_residents_share_a_press_without_host_powers() -> Result<()> {
+    use common::orun::work::Tile::*;
+    let (mut f, _wire, mut t) = public_workshop()?;
+    let id = f.profile.campaign.clone();
     let cell = |x, y| orun::world(Vec2::new(x, y)).with_z(orun::SEA + 24);
     let up = Vec3::unit_z();
     for x in [124, 123] {

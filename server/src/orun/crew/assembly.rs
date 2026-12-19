@@ -61,9 +61,6 @@ impl Session {
     }
 
     pub(super) fn assemble(&self, y: Yard, j: Haul, a: Assembly, ground: &Ground<'_>) -> Step {
-        if j.actor != self.host {
-            return Step::Wait(Pause::Permission);
-        }
         // After each installation walk all the way back. A recall also
         // brings the exact unspent kit back, even if the site is blocked.
         if a.remaining == 0 || (!j.carrying && y.feet != y.source) {
@@ -120,12 +117,12 @@ impl Session {
         // Exhaust runnable kits first. Take only one finished pair, then
         // quote the drawing again at the flag, including any hand work.
         if missing.boards > 0 || missing.cord > 0 {
-            return self.supply_run(y, ground, missing);
+            return self.supply_run(y, j, ground, missing);
         }
         waiting.map_or(Step::Home, Step::Wait)
     }
 
-    fn supply_run(&self, y: Yard, ground: &Ground<'_>, missing: work::Bill) -> Step {
+    fn supply_run(&self, y: Yard, j: Haul, ground: &Ground<'_>, missing: work::Bill) -> Step {
         let mut pause = Pause::Supplies;
         let mut best = None;
         for e in self.yard_edits(y) {
@@ -135,6 +132,15 @@ impl Session {
                 _ => continue,
             };
             let p = e.pos;
+            if j.workshop.is_some()
+                && !self
+                    .home
+                    .as_ref()
+                    .and_then(|h| h.workshop(j.actor))
+                    .is_some_and(|site| site.permits_station(p, product))
+            {
+                continue;
+            }
             if y.held(p)
                 || self.state.tank.is_some_and(|t| t.plan.holds(p))
                 || !self

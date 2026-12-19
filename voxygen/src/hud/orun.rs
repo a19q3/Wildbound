@@ -662,7 +662,7 @@ pub(super) fn work_card(
     site: Option<common::orun::work::Tile>,
     loft: Option<common::orun::work::loft::Air>,
     dry_saw: bool,
-    free: Option<common::orun::work::Bill>,
+    client: &client::Client,
     crew_hint: &'static str,
     feedback: Option<Feedback>, key: impl Fn(super::GameInput) -> String,
 ) {
@@ -679,10 +679,18 @@ pub(super) fn work_card(
     let processing = tile.processes(site);
     let station = site.and_then(|s| Product::select(tile, s));
     let order = station.and_then(|_| time?.1.order);
+    let allowed = |action| preview.zip(order.map(|o|o.product).or(station)).is_some_and(|((e,_),product)|
+        client.can_operate(common::orun::work::orders::Request {pos:e.pos, product, action}));
+    use common::orun::work::orders::Action;
+    let manage = allowed(Action::Stop);
+    let free = (client.orun_is_host || allowed(Action::Collect))
+        .then(|| common::orun::work::Bill::available(room, client.orun_builder.is_some()));
     let dispatch = room.yard.and_then(|y| y.job).filter(|j| j.freight.is_some());
     let assigned = dispatch.filter(|j| j.freight.is_some_and(|f| f.trips > 0)
         && preview.is_some_and(|(e, _)| e.pos == j.target));
-    let can_send = free.is_some() && order.is_some() && room.yard.is_some_and(|y| {
+    let can_send = free.is_some() && order.zip(preview).is_some_and(|(o,(e,_))|
+        client.can_dispatch(common::orun::crew::Order::Supply {rack:e.pos,product:o.product}))
+        && room.yard.is_some_and(|y| {
         y.job.is_none() && preview.is_some_and(|(e, result)| y.contains(e.pos)
             && matches!(result, Ok(()) | Err(Outcome::OrderActive)))
     });
@@ -826,7 +834,7 @@ pub(super) fn work_card(
         None if tile == Tile::Cut && site.is_some_and(|t| t != Tile::Cut) => "orun-salvage-enter",
         None => "orun-chalk-keys",
     };
-    let pick = i18n.get_msg(match order.filter(|o| o.can_rush() && free.is_some()) {
+    let pick = i18n.get_msg(match order.filter(|o| o.can_rush() && manage) {
         Some(o) if o.rush => "orun-order-normal",
         Some(_) => "orun-order-rush",
         None => "orun-order-pick",
@@ -845,19 +853,20 @@ pub(super) fn work_card(
         "order" => key(GameInput::Interact), "sneak" => key(GameInput::Sneak)
     };
     let hint = i18n.get_msg_ctx(match tile {
-        _ if assigned.is_some() && free.is_none() => "orun-order-owner",
+        _ if assigned.is_some_and(|j| !client.can_dispatch(j.recall())) => "orun-crew-watch",
         _ if assigned.is_some_and(|j|j.carrying) => "orun-haul-receive",
         _ if assigned.is_some() => "orun-haul-recall",
-        _ if can_send && order.is_some_and(|o| o.mode==Mode::Finish) => "orun-haul-send",
+        _ if can_send && (!manage || order.is_some_and(|o| o.mode==Mode::Finish)) => "orun-haul-send",
         _ if can_send => "orun-haul-choice",
         _ if order.is_some() && free.is_none() => "orun-order-owner",
+        _ if order.is_some() && !manage => "orun-order-shared",
         _ if order.is_some_and(|o| o.mode == Mode::Finish) => "orun-order-last",
         _ if order.is_some_and(|o| !o.running) => "orun-order-cancel",
         _ if order.is_some() => "orun-order-end",
         Tile::DryingRack if offer => "orun-loft-offer",
         _ if offer => "orun-order-offer",
         Tile::Cut | Tile::Fill | Tile::Footing | Tile::Deck if dispatch.is_some() => crew_hint,
-        Tile::Cut | Tile::Fill | Tile::Footing | Tile::Deck if workshop.is_some() => "orun-mason-public-hint",
+        Tile::Cut | Tile::Fill | Tile::Footing | Tile::Deck if workshop.is_some() && crew_hint == "orun-crew-no-yard" => "orun-mason-public-hint",
         Tile::Valve if site == Some(Tile::Bench) => "orun-copper-both",
         Tile::Valve if matches!(site, Some(Tile::Valve | Tile::ShutValve | Tile::Sleeve)) => "orun-copper-bypass",
         Tile::Valve => "orun-copper-guide",
@@ -876,7 +885,7 @@ pub(super) fn work_card(
         Tile::Roof => "orun-mason-eaves",
         _ => crew_hint,
     }, &args);
-    let site = workshop.filter(|_| dispatch.is_none()).map(|w| {
+    let site = workshop.filter(|_| room.yard.is_none_or(|y| y.job.is_none())).map(|w| {
         i18n.get_msg_ctx("orun-mason-public", &i18n::fluent_args! {
             "east" => w.east, "south" => w.south, "low" => w.level - 3, "high" => w.level + 8,
         }).to_string()
@@ -932,7 +941,7 @@ pub(super) fn work_card(
         };
         i18n.get_msg_ctx(status, &args).to_string()
     })).unwrap_or_default();
-    let reserve = station.filter(|_| free.is_some()).map(|product| {
+    let reserve = station.filter(|_| client.orun_is_host).map(|product| {
         let materials = i18n.get_msg(match product {
             Product::Boards | Product::Charcoal => "orun-order-timber-kit",
             Product::Sleeves => "orun-order-pipe-kit",
@@ -956,7 +965,7 @@ pub(super) fn work_card(
         let at = local(p.xy());
         let label = if !processing || preview.is_none_or(|(e, _)| e.pos != p) { "orun-mill-find" }
             else if !dry_saw { "orun-mill-dry" }
-            else if free.is_none() { "orun-order-owner" }
+            else if !client.orun_is_host { "orun-order-owner" }
             else if time.is_some_and(|(ms, _)| ms == 0) { "orun-mill-idle" }
             else if tank.water == 0 { "orun-mill-empty" }
             else if time.is_some() { "orun-mill-boost" }
@@ -966,7 +975,7 @@ pub(super) fn work_card(
             "water" => i32::from(tank.water),
             "east" => at.x, "south" => at.y, "level" => p.z - common::orun::SEA,
         }).to_string()
-    } else if let Some(o) = order.filter(|o| free.is_some() && o.shutters().is_some()) {
+    } else if let Some(o) = order.filter(|o| manage && o.shutters().is_some()) {
         let label = if !o.shuttered { "orun-loft-close-key" }
             else if o.spray { "orun-loft-rain-key" }
             else { "orun-loft-open-key" };

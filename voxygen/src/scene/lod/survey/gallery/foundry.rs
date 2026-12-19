@@ -70,6 +70,7 @@ impl Stage {
                     job: (work || product.is_some()).then_some(Haul {
                         id: Uuid::nil(),
                         actor: Uuid::nil(),
+                        workshop: None,
                         target: feet + facing,
                         epoch: 1,
                         route_revision: 1,

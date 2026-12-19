@@ -156,6 +156,9 @@ pub struct Freight {
 pub struct Haul {
     pub id: Uuid,
     pub actor: Uuid,
+    /// Resident jobs stay inside the survey where the worker was dispatched.
+    #[serde(default)]
+    pub workshop: Option<work::Workshop>,
     pub target: Vec3<i32>,
     pub epoch: i64,
     pub route_revision: i64,
@@ -291,5 +294,77 @@ impl Yard {
                         },
                     }
             })
+    }
+}
+
+impl work::Workshop {
+    pub fn permits_flag(self, pos: Vec3<i32>) -> bool {
+        self.permits(Edit {
+            pos,
+            tile: Tile::Footing,
+        })
+    }
+
+    /// A yard extends past the survey marks. Check each endpoint, including
+    /// the far supports of a drawing and any rack chosen after dispatch.
+    pub fn permits_crew(self, s: &super::Snapshot, actor: Uuid, order: Order) -> bool {
+        if let Order::Pitch(p) = order {
+            return s.yard.is_none() && self.permits_flag(p);
+        }
+        let Some(y) = s
+            .yard
+            .filter(|y| y.grant.is_none() && self.permits_flag(y.source))
+        else {
+            return false;
+        };
+        match order {
+            Order::Grant(_) | Order::Adopt | Order::Pitch(_) => false,
+            Order::Pack => y.job.is_none(),
+            Order::Cancel | Order::Receive { .. } => y.job.is_some_and(|j| {
+                j.actor == actor && self.permits_job(j, s.joinery.drawing.as_ref())
+            }),
+            Order::Brace(p) => self.permits_flag(p),
+            Order::Supply { rack, product } => self.permits_station(rack, product),
+            Order::Frame { rack, beam } => {
+                self.permits_station(rack, Product::Boards)
+                    && self.permits(Edit {
+                        pos: beam,
+                        tile: Tile::Beam,
+                    })
+            },
+            Order::Assemble | Order::AssembleFromRacks => s
+                .joinery
+                .drawing
+                .filter(|d| d.pin.is_some())
+                .is_some_and(|d| d.edits(d.pin.unwrap()).all(|e| self.permits(e))),
+        }
+    }
+
+    pub fn permits_job(self, j: Haul, sheet: Option<&work::plan::Sheet>) -> bool {
+        if !j.workshop.is_some_and(|site| site.same_plot(self)) {
+            return false;
+        }
+        if let Some(f) = j.freight {
+            if !self.permits_station(j.target, f.product)
+                || f.beam.is_some_and(|pos| {
+                    !self.permits(Edit {
+                        pos,
+                        tile: Tile::Beam,
+                    })
+                })
+            {
+                return false;
+            }
+        } else if j.assembly.is_none() {
+            return self.permits_flag(j.target);
+        }
+        j.assembly.is_none_or(|a| {
+            a.load.is_none_or(|tile| {
+                self.permits(Edit {
+                    pos: j.target,
+                    tile,
+                })
+            }) && sheet.is_some_and(|d| d.pin.is_some() && a.parts(d).all(|(_, e)| self.permits(e)))
+        })
     }
 }

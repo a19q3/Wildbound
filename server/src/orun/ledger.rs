@@ -534,7 +534,7 @@ impl Ledger {
                     delivered = true;
                 }
             }
-            progress = production::tick(&mut tx, &self.id, &mut s, ms, self.builder.is_some(), self.weather.as_ref())?;
+            progress = production::tick(&mut tx, &self.id, &mut s, ms, self.builder.is_some(), self.weather.as_ref(), self.home.as_ref())?;
             delivered |= !progress.is_empty();
             if let Some(d) = pending.as_ref().unwrap_or(&self.dew).view(s) {
                 watch::observe(&mut director, ms, s, d, wash::view(sill), colony, ecology::supply(self.pump.plate)?);
@@ -790,17 +790,21 @@ impl Ledger {
                 else if let Some(reason) = denial { reason }
                 else { drawing::apply(&mut tx, id, actor_id, actor == owner, self.home.as_ref(), req, &mut ack)? };
         } else if let Intent::Production(req) = request.intent {
-            ack.outcome = if actor != owner { Outcome::HostOnly }
+            let workshop = match self.home.as_ref().filter(|_| actor != owner) {
+                Some(h) => h.verified_workshop(&mut tx, id, actor_id)?,
+                None => None,
+            };
+            ack.outcome = if actor != owner && workshop.is_none() { Outcome::HostOnly }
                 else if request.expected != current || request.id.is_nil() { Outcome::Stale }
                 else if let Some(reason) = denial { reason }
-                else { production::act(&mut tx, id, &actor, req, &mut ack, now, self.builder.is_some(), self.weather.as_ref(),
+                else { production::act(&mut tx, id, actor_id, workshop, req, &mut ack, now, self.builder.is_some(), self.weather.as_ref(),
                     survey.get(&req.pos).copied().unwrap_or(false))? };
         } else if matches!(request.intent, Intent::Tank { .. }) {
             ack.outcome = if actor != owner { Outcome::HostOnly }
                 else if let Some(reason) = denial { reason }
                 else { tank::act(&mut tx, id, actor_id, request, &mut ack, self.builder.is_some(), self.dew.cistern.is_some(), now, survey)? };
         } else if matches!(request.intent, Intent::Crew { .. }) {
-            ack.outcome = crew::order(&mut tx, id, actor_id, owner, request, denial, &mut ack, now)?;
+            ack.outcome = crew::order(&mut tx, id, actor_id, owner, self.home.as_ref(), request, denial, &mut ack, now)?;
         } else if matches!(request.intent, Intent::Work(_)) && request.expected != current {
             ack.outcome = Outcome::Stale;
         } else if request.intent != Intent::FellOrchardTree && actor != owner && !assigned && !shared_work

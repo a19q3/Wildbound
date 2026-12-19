@@ -20,6 +20,7 @@ pub(super) fn assign(
     s: Snapshot,
     y: &mut Yard,
     actor: Uuid,
+    workshop: Option<work::Workshop>,
     from_racks: bool,
 ) -> Result<Option<Outcome>> {
     let Some(sheet) = s.joinery.drawing.filter(|d| d.pin.is_some()) else {
@@ -45,6 +46,7 @@ pub(super) fn assign(
     y.job = Some(Haul {
         id: Uuid::new_v4(),
         actor,
+        workshop,
         target: y.source,
         epoch: s.epoch,
         route_revision: s.revision,

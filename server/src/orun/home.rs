@@ -133,9 +133,13 @@ impl Lease {
     pub(super) fn can_build(
         &self, tx: &mut Transaction<'_>, id: &str, actor: Uuid, edit: common::orun::work::Edit,
     ) -> Result<bool> {
-        let Some(site) = self.workshop(actor).filter(|site| site.permits(edit)) else {
-            return Ok(false);
-        };
+        Ok(self.verified_workshop(tx, id, actor)?.is_some_and(|site| site.permits(edit)))
+    }
+
+    pub(super) fn verified_workshop(
+        &self, tx: &mut Transaction<'_>, id: &str, actor: Uuid,
+    ) -> Result<Option<Workshop>> {
+        let Some(site) = self.workshop(actor) else { return Ok(None) };
         Ok(tx.query_opt(
             "SELECT 1 FROM wb_workshop s JOIN wb_world w USING(campaign)
              JOIN wb_world_resident r USING(campaign)
@@ -143,7 +147,7 @@ impl Lease {
                AND (s.east,s.south,s.level,s.timber)=($3,$4,$5,$6)
              FOR SHARE OF s,w,r",
             &[&id, &actor.to_string(), &site.east, &site.south, &site.level, &site.timber],
-        )?.is_some())
+        )?.is_some().then_some(site))
     }
 
     pub(super) fn renew(&self, tx: &mut Transaction<'_>, id: &str, phase: Phase) -> Result<bool> {

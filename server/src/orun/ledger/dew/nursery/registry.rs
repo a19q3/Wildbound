@@ -209,9 +209,15 @@ impl Claim {
             },
             Portable::Builder => {
                 let row = tx.query_one(
-                    "SELECT min(revision) FROM orun_edits WHERE campaign=$1
-                    AND actor=$2 AND resource='orun.002.pitch' HAVING count(*)>0",
-                    &[&id, &keeper],
+                    "SELECT min(e.revision) FROM orun_edits e WHERE e.campaign=$1
+                     AND ((e.actor=$2 AND e.resource='orun.002.pitch')
+                       OR (e.resource='orun.002.public_pitch' AND EXISTS (
+                            SELECT 1 FROM wb_world w JOIN wb_home h USING(campaign)
+                            JOIN orun_rooms r USING(campaign)
+                            WHERE w.campaign=e.campaign AND r.official AND r.wedge_id=$3
+                              AND h.administrator::text=$2 AND r.host=$2)))
+                     HAVING count(*)>0",
+                    &[&id, &keeper, &key],
                 )?;
                 Ok(format!("yard:{}", row.get::<_, i64>(0)))
             },

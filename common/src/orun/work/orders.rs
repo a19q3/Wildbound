@@ -133,6 +133,10 @@ pub enum Mode {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct Order {
+    /// Resident who requested future spending and the survey at issue time.
+    /// Existing operator orders have no resident grant.
+    #[serde(default)]
+    pub requested_by: Option<(crate::uuid::Uuid, super::Workshop)>,
     pub product: Product,
     pub mode: Mode,
     pub ready: u8,
@@ -176,6 +180,7 @@ impl Order {
 
     pub(super) fn valid(self, tile: Tile, c: Cycle) -> bool {
         self.product.station() == tile
+            && self.requested_by.is_none_or(|(actor, _)| !actor.is_nil())
             && (self.product == Product::Cord || (!self.shuttered && !self.spray))
             && self.turn >= 0
             && (!self.rush || self.can_rush())
@@ -230,6 +235,19 @@ pub struct Change {
 }
 
 impl Request {
+    pub fn permitted(self, site: super::Workshop, actor: crate::uuid::Uuid, prior: Option<Order>) -> bool {
+        if !site.permits_station(self.pos, self.product) {
+            return false;
+        }
+        match self.action {
+            Action::RunSaw | Action::SetAside => false,
+            Action::MakeTwo | Action::KeepFour | Action::Collect => true,
+            Action::Rush | Action::Stop | Action::CloseShutters | Action::OpenShutters =>
+                prior.and_then(|o| o.requested_by)
+                    .is_some_and(|(keeper, origin)| keeper == actor && origin.same_plot(site)),
+        }
+    }
+
     pub fn site(self) -> Edit {
         Edit {
             pos: self.pos,
@@ -353,6 +371,7 @@ impl Request {
                 order: None,
             });
             c.order = Some(Order {
+                requested_by: None,
                 product,
                 mode: if repeat { Mode::Four } else { Mode::Two },
                 ready: 0,

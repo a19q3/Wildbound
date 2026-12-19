@@ -315,14 +315,14 @@ impl Tool {
                     let job = room.yard.and_then(|y| y.job);
                     if let Some(j) = job.filter(|j| j.assembly.is_some()) {
                         v.manage = false;
-                        v.order = client.orun_is_host.then(|| j.recall());
+                        v.order = client.can_dispatch(j.recall()).then(|| j.recall());
                         if let Some(a) = j.assembly.filter(|a| a.remaining != 0) {
                             v.assigned = a.load.map(|tile| Edit {
                                 pos: j.target,
                                 tile,
                             });
                         }
-                    } else if client.orun_is_host
+                    } else if client.can_dispatch(Order::Assemble)
                         && job.is_none()
                         && room.yard.is_some()
                         && edits
@@ -345,7 +345,9 @@ impl Tool {
                             use common::orun::work::orders::Product;
                             let mut counts = (0, 0);
                             for (p, product, n) in client.orun_sync.racks(y) {
-                                if room.tank.is_some_and(|t| t.plan.holds(p)) {
+                                if !client.can_dispatch(Order::Supply { rack: p, product })
+                                    || room.tank.is_some_and(|t| t.plan.holds(p))
+                                {
                                     continue;
                                 }
                                 match product {

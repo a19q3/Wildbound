@@ -65,14 +65,17 @@ impl Chalk {
                     };
                     (rack, false, Some(beam))
                 } else {
-                    if !client.orun_is_host || !y.contains(p) {
+                    if !y.contains(p) {
                         return None;
                     }
                     let tile = client.sample_work(p);
                     if !matches!(tile, Tile::Kiln | Tile::Bench | Tile::DryingRack) {
                         return None;
                     }
-                    client.work_cycle(Edit { pos: p, tile })?.1.order?;
+                    let product = client.work_cycle(Edit { pos: p, tile })?.1.order?.product;
+                    if !client.can_dispatch(common::orun::crew::Order::Supply {rack:p,product}) {
+                        return None;
+                    }
                     (p, false, None)
                 };
                 let terrain = scene.state.terrain();

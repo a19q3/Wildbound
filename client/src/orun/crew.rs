@@ -10,8 +10,13 @@ impl Client {
         self.player_list.get(&self.uid()?).map(|p| p.uuid)
     }
 
+    pub fn can_dispatch(&self, order: Order) -> bool {
+        self.orun_is_host || self.orun_workshop.zip(self.crew_player()).is_some_and(|(site, actor)|
+            self.orun.as_ref().is_some_and(|s| site.permits_crew(s, actor, order)))
+    }
+
     pub fn crew_member(&self) -> bool {
-        self.orun_is_host
+        self.orun_is_host || self.orun_workshop.is_some()
             || self
                 .orun
                 .and_then(|s| s.yard?.grant)
@@ -39,7 +44,7 @@ impl Client {
         let room = self.orun?;
         let yard = room.yard?;
         let beam = edit.pos;
-        if !self.orun_is_host || edit.tile != Tile::Beam || !yard.contains(beam)
+        if edit.tile != Tile::Beam || !yard.contains(beam)
             || yard.job.is_some() || !matches!(self.work_preview(edit), Ok(()) | Err(Outcome::NeedBoards))
         {
             return None;
@@ -48,6 +53,7 @@ impl Client {
         let ground = Ground { grid: &grid, actors: &[] };
         self.orun_sync.racks(yard)
             .filter_map(|(p, product, n)| (product == common::orun::work::orders::Product::Boards).then_some((p, n > 0)))
+            .filter(|&(rack, _)| self.can_dispatch(Order::Frame {rack,beam}))
             .filter(|(p, _)| !room.tank.is_some_and(|t| t.plan.holds(*p)))
             .min_by_key(|&(rack, ready)| {
                 let steps = ground.frame(yard, rack, beam, false, false)
@@ -64,7 +70,7 @@ impl Client {
             .current::<CharacterState>()
             .is_some_and(|s| s.is_stealthy());
         let Some(y) = self.orun.and_then(|s| s.yard) else {
-            return if host && tile == Tile::Cut {
+            return if (host || self.orun_workshop.is_some()) && tile == Tile::Cut {
                 (
                     "orun-crew-pitch",
                     edit.and_then(|e| {
@@ -72,6 +78,7 @@ impl Client {
                             .z
                             .checked_add(1)
                             .map(|z| Order::Pitch(e.pos.with_z(z)))
+                            .filter(|&order| self.can_dispatch(order))
                     }),
                 )
             } else {
@@ -84,7 +91,7 @@ impl Client {
         if let Some(j) = y.job {
             let mine = Some(j.actor) == self.crew_player();
             if j.assembly.is_some() {
-                if !host { return ("orun-crew-watch", None); }
+                if !self.can_dispatch(j.recall()) { return ("orun-crew-watch", None); }
                 let hint = if matches!(j.recall(), Order::Receive { .. }) {
                     "orun-haul-receive"
                 } else { "orun-crew-cancel" };
@@ -93,7 +100,7 @@ impl Client {
             if j.pause == Some(common::orun::crew::Pause::StoreFull) && (host || mine) {
                 return ("orun-crew-return", Some(Order::Cancel));
             }
-            if host && j.freight.is_some() {
+            if j.freight.is_some() && self.can_dispatch(j.recall()) {
                 let hint = if j.carrying { "orun-haul-receive" }
                     else if j.freight.is_some_and(|f| f.trips == 0) { "orun-frame-release" }
                     else { "orun-haul-recall" };
@@ -110,7 +117,7 @@ impl Client {
             }
             return ("orun-crew-watch", None);
         }
-        if host && sneak {
+        if sneak && self.can_dispatch(Order::Pack) {
             return ("orun-crew-pack", Some(Order::Pack));
         }
         if !host
@@ -129,7 +136,7 @@ impl Client {
         if matches!(tile, Tile::Footing | Tile::Beam) && edit.is_some_and(|e| !y.contains(e.pos)) {
             return ("orun-crew-limits", None);
         }
-        if host && tile == Tile::Beam {
+        if (host || self.orun_workshop.is_some()) && tile == Tile::Beam {
             let order = edit.and_then(|e| self.frame_order(e));
             return (if order.is_some() { "orun-frame-send" } else { "orun-frame-setup" }, order);
         }

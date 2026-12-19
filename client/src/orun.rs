@@ -571,13 +571,21 @@ impl Client {
 
     // An order can remain unfunded. Interaction only requires access to the
     // actual station. The ordinary hand tool still requires a payable bill.
+    pub fn can_operate(&self, req: orun::work::orders::Request) -> bool {
+        self.orun_is_host || self.orun_workshop.zip(self.crew_player()).is_some_and(|(site, actor)| {
+            let prior = self.orun_sync.patch(req.pos).and_then(|p| p.cycle(req.pos)).and_then(|c| c.order);
+            req.permitted(site, actor, prior)
+        })
+    }
+
     pub fn order_station(&mut self, edit: orun::work::Edit, adjust: bool) -> bool {
         use orun::work::orders::{Action, Mode, Product, Request};
         let Some(room) = self.orun else { return false };
         let Some(product) = self.orun_sync.tile(edit.pos)
             .and_then(|t| Product::select(edit.tile, t)) else { return false };
         let cycle = self.orun_sync.patch(edit.pos).and_then(|p| p.cycle(edit.pos));
-        if !self.orun_is_host || !matches!(self.orun_feedback(), None | Some(Feedback::Result(_)))
+        if (!self.orun_is_host && !self.orun_workshop.is_some_and(|site| site.permits_station(edit.pos, product)))
+            || !matches!(self.orun_feedback(), None | Some(Feedback::Result(_)))
             || room.tank.is_some_and(|t| t.plan.holds(edit.pos))
         { return !adjust; }
         let sneak = self.current::<CharacterState>().is_some_and(|s| s.is_stealthy());
@@ -592,14 +600,15 @@ impl Client {
         } else if let Some(j) = room.yard.and_then(|y| y.job)
             && j.target == edit.pos && j.freight.is_some_and(|f| f.trips > 0)
         {
-            if sneak { self.order_crew(j.recall()); }
+            if sneak && self.can_dispatch(j.recall()) { self.order_crew(j.recall()); }
             return true;
         } else if room.yard.is_some_and(|y| y.held(edit.pos)) {
             return true;
         } else if let Some(order) = order {
             if sneak {
                 if room.yard.is_some_and(|y| y.job.is_none() && y.contains(edit.pos)) {
-                    self.order_crew(orun::crew::Order::Supply {rack:edit.pos, product:order.product});
+                    let cmd = orun::crew::Order::Supply {rack:edit.pos, product:order.product};
+                    if self.can_dispatch(cmd) { self.order_crew(cmd); }
                 }
                 return true;
             }
@@ -613,6 +622,7 @@ impl Client {
             (product, Action::MakeTwo)
         };
         let req = Request {pos:edit.pos, product, action};
+        if !self.can_operate(req) { return !adjust; }
         if let Some(feet) = self.position()
             && req.check(&self.state().terrain(), feet, cycle,
                 |p| self.orun_sync.tile(p), |p| self.orun_sync.protected(p)).is_ok()
@@ -627,7 +637,7 @@ impl Client {
         let selected = Product::select(edit.tile, self.orun_sync.tile(edit.pos)?)?;
         let cycle = self.orun_sync.patch(edit.pos)?.cycle(edit.pos);
         let active = cycle.and_then(|c| c.order);
-        if selected == Product::Boards
+        if self.orun_is_host && selected == Product::Boards
             && self.orun?.tank.is_some()
             && self.current::<CharacterState>().is_some_and(|s| s.is_stealthy())
         {
@@ -674,7 +684,7 @@ impl Client {
         }
         let cycle = self.orun_sync.patch(edit.pos).and_then(|p| p.cycle(edit.pos));
         if let Some(req) = request {
-            if !self.orun_is_host { return Err(Outcome::HostOnly); }
+            if !self.can_operate(req) { return Err(Outcome::HostOnly); }
             req.check(&self.state().terrain(), self.position().ok_or(Outcome::Unavailable)?,
                 cycle, |p| self.orun_sync.tile(p), |p| self.orun_sync.protected(p))?;
             if req.action == orun::work::orders::Action::RunSaw {

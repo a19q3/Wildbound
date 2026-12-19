@@ -343,6 +343,16 @@ pub struct Workshop {
 }
 
 impl Workshop {
+    pub fn same_plot(self, other: Self) -> bool {
+        (self.east, self.south, self.level) == (other.east, other.south, other.level)
+    }
+
+    /// The survey covers production on the marked surface. Running the wheel,
+    /// drawing water and changing world-wide reserves require separate rights.
+    pub fn permits_station(self, pos: Vec3<i32>, product: orders::Product) -> bool {
+        product.recipe().input.can == 0 && self.permits(Edit {pos, tile: product.station()})
+    }
+
     pub fn permits(self, edit: Edit) -> bool {
         if (!self.timber && (matches!(edit.tile, Tile::Deck | Tile::Kiln) || edit.tile.saw()))
             || reserved(edit.pos)

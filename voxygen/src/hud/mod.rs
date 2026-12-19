@@ -1775,7 +1775,7 @@ impl Hud {
                             self.chalk_target.is_some_and(|e| e.tile == common::orun::work::Tile::Bench
                                 && stock.tank.is_some_and(|t| t.plan.saw() == e.pos)
                                 && client.bench_dry(e.pos)),
-                            client.orun_is_host.then(|| common::orun::work::Bill::available(stock, client.orun_builder.is_some())),
+                            client,
                             client.crew_control(tile, self.chalk_target).0,
                             client.orun_feedback(), binding);
                     }
