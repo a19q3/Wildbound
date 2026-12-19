@@ -178,8 +178,8 @@ impl Fire {
     }
 }
 
-// A dry bench advances three units per millisecond. All other jobs
-// advance two. Store whole units so repeated changes never round up.
+// A dry bench advances three units per millisecond, a shuttered rack one,
+// and other jobs two. Whole units keep repeated changes from rounding up.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct Cycle {
     pub at: i64,
@@ -265,12 +265,20 @@ impl Cycle {
         c
     }
 
-    fn rate(self) -> i64 { if self.sheltered { 3 } else { 2 } }
+    fn rate(self) -> i64 {
+        if self.sheltered {
+            3
+        } else if self.order.is_some_and(|o| o.shuttered) {
+            1
+        } else {
+            2
+        }
+    }
 
     pub fn advance(self, now: i64, sheltered: bool) -> Self {
         let at = now.max(self.at);
         // Stored kiln heat cools even when the vent is plugged.
-        let elapsed = if self.blocked && !self.warm() {
+        let elapsed = if (self.blocked && !self.warm()) || self.order.is_some_and(Order::exposed) {
             0
         } else {
             at.saturating_sub(self.at).saturating_mul(self.rate())

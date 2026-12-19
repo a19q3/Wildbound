@@ -8,6 +8,7 @@ pub(super) fn advance(t: &mut Trial, crew: [Uuid; 2], seconds: u64) -> Result<()
     r.pulse = r.pulse.max(Instant::now()) + Duration::from_secs(seconds);
     let (tx, rx) = std::sync::mpsc::sync_channel(1);
     r.jobs.send(Job::Heartbeat {
+        weather: Some((*t.state.ecs().read_resource::<common::weather::WeatherGrid>()).clone()),
         feet: Default::default(),
         crew: crew.to_vec(),
         connection: r.connection,
@@ -345,6 +346,123 @@ fn a_shaded_loft_stops_in_still_air_and_delivers_two_real_pairs() -> Result<()> 
     if let Some(dir) = std::env::var_os("ORUN_LOFT_DIR") {
         std::fs::create_dir_all(&dir)?;
         std::fs::write(std::path::Path::new(&dir).join("loft.ron"), ron::to_string(&frames)?)?;
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires a disposable ORUN_TEST_DATABASE"]
+fn a_shaded_loft_keeps_its_paid_reeds_through_rain_and_a_shuttered_restart() -> Result<()> {
+    use Outcome::*;
+    use common::weather::WeatherGrid;
+    use orun::work::orders::{Action::*, Product::Cord, Request};
+
+    let dsn = std::env::var("ORUN_TEST_DATABASE")?;
+    assert!(dsn.parse::<postgres::Config>()?.get_dbname()
+        .is_some_and(|s| s.starts_with("wildbound_test")));
+    let crew = [Uuid::new_v4(), Uuid::new_v4()];
+    let profile = common_net::msg::orun_profile(format!("slats-{}", crew[0]));
+    let mut wire = Wire::listen()?;
+    let start = |wire: &mut Wire| Trial::start(wire, &profile, &dsn, crew[0], crew[1]);
+    let mut t = start(&mut wire)?;
+    let rain = |t: &mut Trial, amount: f32| {
+        let mut grid = WeatherGrid::new(Vec2::broadcast(4));
+        for (_, cell) in grid.iter_mut() {
+            cell.rain = amount;
+        }
+        *t.state.weather_grid_mut() = grid;
+    };
+    let cell = |x, y| orun::world(Vec2::new(x, y)).with_z(orun::SEA + 24);
+    let up = Vec3::unit_z();
+    let rack = cell(124, 385) + up;
+    let job = |action| Intent::Production(Request { pos: rack, product: Cord, action });
+    let frame = |t: &Trial| (
+        t.snapshot(),
+        t.a.works.iter().flat_map(|p| p.edits()).collect::<Vec<_>>(),
+        cycle(t, rack),
+    );
+    prepare(&mut t, crew, 2)?;
+    t.stand(true, cell(122, 386));
+    for dz in 0..=2 {
+        t.submit(true, work(cell(124, 386) + up * dz, Post), Built);
+    }
+    t.stand(true, cell(122, 385));
+    t.stand(false, cell(126, 385));
+    t.submit(true, work(rack - up, Floor), Built);
+    t.submit(true, work(rack, DryingRack), Built);
+    t.submit(true, work(rack + up * 2, Panel), Built);
+    rain(&mut t, 0.6);
+    advance(&mut t, crew, 1)?;
+    t.submit(true, job(KeepFour), Stocking);
+    let waiting = cycle(&t, rack).order.unwrap();
+    assert!(waiting.exposed() && !waiting.running);
+    t.submit(false, job(CloseShutters), HostOnly);
+    advance(&mut t, crew, 32)?;
+    assert_eq!(t.snapshot().joinery.reeds, Some(6));
+    rain(&mut t, 0.01);
+    advance(&mut t, crew, 1)?;
+    let mut frames = vec![frame(&t)];
+    assert_eq!(t.snapshot().joinery.reeds, Some(3));
+    rain(&mut t, 0.7);
+    advance(&mut t, crew, 8)?;
+    let wet = cycle(&t, rack);
+    assert!(wet.order.unwrap().exposed() && !wet.blocked);
+    assert_eq!(wet.left_ms(wet.at), 12_000);
+    advance(&mut t, crew, 45)?;
+    assert_eq!(cycle(&t, rack), wet);
+    frames.push(frame(&t));
+    let shut = t.submit(true, job(CloseShutters), ShuttersClosed);
+    t.tank_retry(shut, ShuttersClosed);
+    t.submit(true, job(CloseShutters), Stale);
+    let slow = cycle(&t, rack);
+    assert_eq!(slow.left_ms(slow.at), 24_000);
+    assert!(slow.order.unwrap().shuttered);
+    frames.push(frame(&t));
+    advance(&mut t, crew, 6)?;
+    assert_eq!(t.snapshot().joinery.reeds, Some(3));
+    t.stop();
+
+    let mut t = start(&mut wire)?;
+    t.stand(true, cell(122, 385));
+    let restored = cycle(&t, rack);
+    assert!(restored.order.unwrap().shuttered);
+    t.tank_retry(shut, ShuttersClosed);
+    rain(&mut t, 0.0);
+    advance(&mut t, crew, 1)?;
+    let open = t.submit(true, job(OpenShutters), ShuttersOpen);
+    t.tank_retry(open, ShuttersOpen);
+    let fast = cycle(&t, rack);
+    assert!(!fast.order.unwrap().spray && !fast.order.unwrap().shuttered);
+    assert!((8_000..=9_000).contains(&fast.left_ms(fast.at)));
+    advance(&mut t, crew, 8)?;
+    assert_eq!(cycle(&t, rack).order.unwrap().ready, 0);
+    advance(&mut t, crew, 1)?;
+    assert_eq!(cycle(&t, rack).order.unwrap().ready, 2);
+    assert_eq!(t.snapshot().joinery.reeds, Some(0));
+    frames.push(frame(&t));
+
+    // A keeper can still adjust the second pair behind a carrier claim,
+    // without taking the first pair from under the worker.
+    use orun::crew::Order;
+    t.order(true, Order::Pitch(cell(121, 385)));
+    t.order(true, Order::Supply { rack, product: Cord });
+    let claim = t.snapshot().yard.unwrap().job.unwrap();
+    t.submit(true, job(Collect), Reserved);
+    t.submit(true, job(CloseShutters), ShuttersClosed);
+    assert_eq!(cycle(&t, rack).order.unwrap().ready, 2);
+    t.submit(true, job(OpenShutters), ShuttersOpen);
+    assert_eq!(t.snapshot().yard.unwrap().job, Some(claim));
+    t.submit(true, job(Collect), Reserved);
+    t.order(true, Order::Cancel);
+    t.submit(true, job(Stop), Stopped);
+    advance(&mut t, crew, 20)?;
+    assert_eq!(cycle(&t, rack).order.unwrap().ready, 4);
+    t.submit(true, job(Collect), Collected);
+    assert_eq!(t.snapshot().joinery.cord, Some(5));
+    t.stop();
+    if let Some(dir) = std::env::var_os("ORUN_LOFT_DIR") {
+        std::fs::create_dir_all(&dir)?;
+        std::fs::write(std::path::Path::new(&dir).join("shutters.ron"), ron::to_string(&frames)?)?;
     }
     Ok(())
 }

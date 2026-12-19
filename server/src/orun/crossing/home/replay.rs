@@ -288,6 +288,7 @@ impl Run {
             r.pulse += Duration::from_secs(1);
             r.jobs
                 .send(Job::Heartbeat {
+                    weather: None,
                     feet: Default::default(),
                     crew: r.present.clone(),
                     connection: r.connection,

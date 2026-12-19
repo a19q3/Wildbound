@@ -570,6 +570,7 @@ fn socket_trial(count: usize, choice: Option<voyage::furnace::Choice>, workshop:
                     Duration::from_millis((2300 - r.pump.ms).rem_euclid(3000) as u64)
                 };
                 r.jobs.send(crate::orun::worker::Job::Heartbeat {
+                    weather: None,
                     feet: Default::default(),
                     crew: crew.to_vec(), connection: r.connection, present: Vec::new(), tick: 10, sent: r.pulse,
                 }).unwrap();
@@ -620,6 +621,7 @@ fn socket_trial(count: usize, choice: Option<voyage::furnace::Choice>, workshop:
             let (tx, rx) = std::sync::mpsc::sync_channel(1);
             r.pulse = Instant::now() + Duration::from_millis(voyage::TRAIL_MS as u64 + 500);
             r.jobs.send(crate::orun::worker::Job::Heartbeat {
+                weather: None,
                 feet: Default::default(),
                 crew: crew.to_vec(), connection: r.connection, present: Vec::new(), tick: 10, sent: r.pulse,
             }).unwrap();

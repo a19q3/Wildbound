@@ -925,6 +925,27 @@ fn photograph_loft() {
     let look = Vec3::new(-1.10, 0.46, 0.86);
     views.extend(["loft-08", "loft-09", "loft-10", "loft-11"]
         .map(|name| (name, 0, false, eye, look, None)));
+    let rain: Vec<(orun::Snapshot, Vec<Edit>, Cycle)> =
+        ron::from_str(&fs::read_to_string(dir.join("shutters.ron")).unwrap()).unwrap();
+    assert_eq!(rain.len(), 4);
+    for (i, (s, edits, c)) in rain.into_iter().enumerate() {
+        let air = work::loft::inspect(p, |q| edits.iter().find(|e| e.pos == q).map(|e| e.tile));
+        assert!(air.ready() && !c.blocked && c.valid(Tile::DryingRack));
+        let o = c.order.unwrap();
+        assert!(o.running);
+        assert_eq!(o.spray, matches!(i, 1 | 2));
+        assert_eq!(o.shuttered, i == 2);
+        assert_eq!(o.ready, if i == 3 { 2 } else { 0 });
+        assert_eq!(s.joinery.reeds, Some(if i == 3 { 0 } else { 3 }));
+        assert_eq!(c.left_ms(c.at), [20_000, 12_000, 24_000, 20_000][i]);
+        tanks.push((s, edits, None));
+        models.push(Rack { pos: p, air, cycle: Some(c) });
+        chalk.push(vec![]);
+    }
+    let eye = Vec3::new(-0.83, 2.84, 1.62);
+    let look = Vec3::new(0.5, 0.5, 1.20);
+    views.extend(["loft-12", "loft-13", "loft-14", "loft-15"]
+        .map(|name| (name, 0, false, eye, look, None)));
     study(&dir, p.xy().wpos_to_cpos(), p.as_(), &views, Subjects {
         tanks: &tanks, lofts: &models, service: &chalk, ..Default::default()
     });

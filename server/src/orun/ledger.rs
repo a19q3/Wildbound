@@ -73,6 +73,8 @@ const RECEIPTS: &[(&str, Outcome)] = &[
     ("need_roof_seat", Outcome::NeedRoofSeat),
     ("need_base", Outcome::NeedBase),
     ("need_loft", Outcome::NeedLoft),
+    ("shutters_closed", Outcome::ShuttersClosed),
+    ("shutters_open", Outcome::ShuttersOpen),
     ("harvest_logs", Outcome::HarvestLogs),
     ("harvest_reeds", Outcome::HarvestReeds),
     ("twisted", Outcome::Twisted),
@@ -126,6 +128,7 @@ pub struct Ledger {
     // The sole publisher serializes every spend. Keep one log earmarked
     // until fitting. Losing this connection releases it without a refund.
     pub(super) builder: Option<Uuid>,
+    pub(super) weather: Option<common::weather::WeatherGrid>,
     pub(super) pump: Pulse,
     director: rtsim::rule::orun::director::Director,
     pub(super) chart: common_net::msg::orun::voyage::Chart,
@@ -447,6 +450,7 @@ impl Ledger {
                 id,
                 epoch: state.epoch,
                 builder: None,
+                weather: None,
                 pump,
                 director,
                 chart,
@@ -527,7 +531,7 @@ impl Ledger {
                     delivered = true;
                 }
             }
-            progress = production::tick(&mut tx, &self.id, &mut s, ms, self.builder.is_some())?;
+            progress = production::tick(&mut tx, &self.id, &mut s, ms, self.builder.is_some(), self.weather.as_ref())?;
             delivered |= !progress.is_empty();
             if let Some(d) = pending.as_ref().unwrap_or(&self.dew).view(s) {
                 watch::observe(&mut director, ms, s, d, wash::view(sill), colony, ecology::supply(self.pump.plate)?);
@@ -786,7 +790,7 @@ impl Ledger {
             ack.outcome = if actor != owner { Outcome::HostOnly }
                 else if request.expected != current || request.id.is_nil() { Outcome::Stale }
                 else if let Some(reason) = denial { reason }
-                else { production::act(&mut tx, id, &actor, req, &mut ack, now, self.builder.is_some(),
+                else { production::act(&mut tx, id, &actor, req, &mut ack, now, self.builder.is_some(), self.weather.as_ref(),
                     survey.get(&req.pos).copied().unwrap_or(false))? };
         } else if matches!(request.intent, Intent::Tank { .. }) {
             ack.outcome = if actor != owner { Outcome::HostOnly }

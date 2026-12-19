@@ -627,7 +627,12 @@ impl Client {
         let selected = Product::select(edit.tile, self.orun_sync.tile(edit.pos)?)?;
         let active = self.orun_sync.patch(edit.pos)?.cycle(edit.pos).and_then(|c| c.order);
         let (product, action) = match active {
-            Some(o) => (o.product, Action::Collect),
+            Some(o) => {
+                let adjustment = o.shutters().filter(|_| {
+                    self.current::<CharacterState>().is_some_and(|s| s.is_stealthy())
+                });
+                (o.product, adjustment.unwrap_or(Action::Collect))
+            },
             None if selected == Product::Cord => (selected, Action::MakeTwo),
             None => return None,
         };
@@ -650,8 +655,10 @@ impl Client {
                 return Err(Outcome::HostOnly);
             }
         }
+        let request = self.rack(edit);
         if room.tank.is_some_and(|t| t.plan.holds(edit.pos))
-            || room.yard.is_some_and(|y| y.held(edit.pos))
+            || (room.yard.is_some_and(|y| y.held(edit.pos))
+                && !request.is_some_and(|req| req.action.adjusts()))
         {
             return Err(Outcome::Reserved);
         }
@@ -659,11 +666,11 @@ impl Client {
             return Err(Outcome::Busy);
         }
         let cycle = self.orun_sync.patch(edit.pos).and_then(|p| p.cycle(edit.pos));
-        if let Some(req) = self.rack(edit) {
+        if let Some(req) = request {
             if !self.orun_is_host { return Err(Outcome::HostOnly); }
             req.check(&self.state().terrain(), self.position().ok_or(Outcome::Unavailable)?,
                 cycle, |p| self.orun_sync.tile(p), |p| self.orun_sync.protected(p))?;
-            return if req.action == orun::work::orders::Action::MakeTwo
+            return if req.action.adjusts() || req.action == orun::work::orders::Action::MakeTwo
                 || cycle.and_then(|c| c.order).is_some_and(|o| o.ready > 0) {
                 Ok(())
             } else { Err(Outcome::OrderActive) };

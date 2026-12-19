@@ -10,6 +10,7 @@ use common::{
         },
     },
     terrain::CoordinateConversions,
+    weather::WeatherGrid,
 };
 use postgres::Transaction;
 
@@ -54,6 +55,12 @@ pub(super) fn commit(
     Ok(rev)
 }
 
+// Sample at the world-space centre of each rack, including remote
+// workshops. The worker sees the same threshold as the wildlife survey.
+fn spray(weather: Option<&WeatherGrid>, pos: vek::Vec3<i32>) -> bool {
+    weather.is_some_and(|grid| grid.get_interpolated(pos.xy().as_::<f32>() + 0.5).rain >= 0.1)
+}
+
 pub(super) fn act(
     tx: &mut Transaction<'_>,
     id: &str,
@@ -62,16 +69,17 @@ pub(super) fn act(
     ack: &mut Receipt,
     now: i64,
     held: bool,
+    weather: Option<&WeatherGrid>,
     service_ready: bool,
 ) -> Result<Outcome> {
     let s = snapshot(tx, id)?;
     if work::reserved(req.pos) || works::installed(tx, id, req.pos)? != Some(req.site().tile) {
         return Ok(Outcome::Stale);
     }
-    // Neither control moves a piece or changes the carrier's claim. A
+    // Adjustments leave the carrier's claim intact. A
     // keeper can unblock a waiting delivery without cancelling its trip.
     if s.tank.is_some_and(|t| t.plan.holds(req.pos))
-        || (!matches!(req.action, Action::Rush | Action::SetAside)
+        || (!req.action.adjusts()
             && s.yard.is_some_and(|y| y.held(req.pos)))
     {
         return Ok(Outcome::Reserved);
@@ -110,7 +118,7 @@ pub(super) fn act(
     {
         free = Bill::default();
     }
-    match req.apply(prior, now, service_ready, free) {
+    match req.apply_in_weather(prior, now, service_ready, free, spray(weather, req.pos)) {
         Err(reason) => Ok(reason),
         Ok((result, change)) => {
             ack.revision = commit(tx, id, s, req.site(), change, actor, &ack.id.to_string())?;
@@ -127,6 +135,7 @@ pub(super) fn tick(
     s: &mut Snapshot,
     now: i64,
     held: bool,
+    weather: Option<&WeatherGrid>,
 ) -> Result<crate::orun::worker::Clocks> {
     let mut clocks = vec![];
     let rows = tx.query(
@@ -155,7 +164,13 @@ pub(super) fn tick(
     orders.sort_unstable_by_key(|entry| entry.0);
     for (_, pos, c, tile) in orders {
         let free = s.joinery.reserves.spendable(Bill::available(*s, held));
-        let Some(change) = c.produce(now, free) else {
+        let next = if tile == work::Tile::DryingRack { c.weather(now, spray(weather, pos)) } else { c };
+        // Publish a rate change even when no pair is due. Unchanged
+        // weather on a paused rack produces no revision.
+        let Some(change) = next.produce(now, free).or_else(|| (next != c).then_some(Change {
+            cycle: Some(next),
+            bill: Bill::default(),
+        })) else {
             continue;
         };
         if works::installed(tx, id, pos)? != Some(tile) {

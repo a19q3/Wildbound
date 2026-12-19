@@ -365,6 +365,8 @@ pub enum Outcome {
     PlanNoFrame,
     Refitted,
     NeedLoft,
+    ShuttersClosed,
+    ShuttersOpen,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]

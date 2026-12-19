@@ -144,9 +144,22 @@ pub struct Order {
     /// saw's shelter and the kiln's changing ventilation.
     #[serde(default)]
     pub turn: i64,
+    /// The slats belong to this cord order. Legacy racks start open.
+    #[serde(default)]
+    pub shuttered: bool,
+    /// Current rain at this rack, sampled on the server's workshop beat.
+    #[serde(default)]
+    pub spray: bool,
 }
 
 impl Order {
+    pub fn exposed(self) -> bool { self.spray && !self.shuttered }
+
+    pub fn shutters(self) -> Option<Action> {
+        (self.product == Product::Cord && (self.running || self.mode != Mode::Finish))
+            .then_some(if self.shuttered { Action::OpenShutters } else { Action::CloseShutters })
+    }
+
     /// A keeper dispatches at most two pairs. A finishing order can
     /// promise only the items already on the rack or paid for.
     pub fn trips(self) -> u8 {
@@ -163,6 +176,7 @@ impl Order {
 
     pub(super) fn valid(self, tile: Tile, c: Cycle) -> bool {
         self.product.station() == tile
+            && (self.product == Product::Cord || (!self.shuttered && !self.spray))
             && self.turn >= 0
             && (!self.rush || self.can_rush())
             && matches!(self.ready, 0 | 2 | 4)
@@ -190,6 +204,15 @@ pub enum Action {
     Collect,
     Rush,
     SetAside,
+    CloseShutters,
+    OpenShutters,
+}
+
+impl Action {
+    /// These controls do not move the carrier's reserved output.
+    pub fn adjusts(self) -> bool {
+        matches!(self, Self::Rush | Self::SetAside | Self::OpenShutters | Self::CloseShutters)
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -235,7 +258,18 @@ impl Request {
         service_ready: bool,
         free: Bill,
     ) -> Result<(Outcome, Change), Outcome> {
-        self.change(prior, now, service_ready, free, CAPACITY)
+        self.apply_in_weather(prior, now, service_ready, free, prior.and_then(|c| c.order).is_some_and(|o| o.spray))
+    }
+
+    pub fn apply_in_weather(
+        self,
+        prior: Option<Cycle>,
+        now: i64,
+        service_ready: bool,
+        free: Bill,
+        spray: bool,
+    ) -> Result<(Outcome, Change), Outcome> {
+        self.change(prior.map(|c| c.weather(now, spray)), now, service_ready, free, CAPACITY, spray)
     }
 
     /// Withhold the credit until the carrier reaches the flag or a keeper.
@@ -243,7 +277,7 @@ impl Request {
         if self.action != Action::Collect {
             return Err(Outcome::Stale);
         }
-        let (_, change) = self.change(Some(prior), now, false, Bill::default(), BATCH)?;
+        let (_, change) = self.change(Some(prior), now, false, Bill::default(), BATCH, false)?;
         if change.bill != self.product.pair() {
             return Err(Outcome::Stale);
         }
@@ -260,6 +294,7 @@ impl Request {
         service_ready: bool,
         free: Bill,
         limit: u8,
+        spray: bool,
     ) -> Result<(Outcome, Change), Outcome> {
         let product = self.product;
         if prior.is_some_and(|c| !c.valid(product.station())) {
@@ -288,6 +323,8 @@ impl Request {
                 running: false,
                 rush: false,
                 turn: now,
+                shuttered: false,
+                spray: product == Product::Cord && spray,
             });
             let change = c.produce(now, free).unwrap_or(Change {
                 cycle: Some(c),
@@ -308,6 +345,14 @@ impl Request {
             .filter(|o| o.product == product)
             .ok_or(Outcome::Stale)?;
         let (result, bill) = match self.action {
+            action if order.shutters() == Some(action) => {
+                // Settle the old rate before changing the slats. A stale
+                // close cannot reopen a rack another keeper just closed.
+                c = c.advance(now, false);
+                order.shuttered = action == Action::CloseShutters;
+                let result = if order.shuttered { Outcome::ShuttersClosed } else { Outcome::ShuttersOpen };
+                (result, Bill::default())
+            },
             Action::Collect if order.ready != 0 => {
                 let qty = order.ready.min(limit);
                 let bill = product.output(qty);
@@ -344,6 +389,17 @@ impl Request {
 }
 
 impl Cycle {
+    pub fn weather(self, now: i64, spray: bool) -> Self {
+        let Some(mut order) = self.order else { return self };
+        if order.product != Product::Cord || order.spray == spray || order.shutters().is_none() {
+            return self;
+        }
+        let mut c = self.advance(now, false);
+        order.spray = spray;
+        c.order = Some(order);
+        c
+    }
+
     /// A completed batch lands before a subsequent debit. No backdating
     /// production through a period where stock may have been unavailable.
     pub fn produce(mut self, now: i64, free: Bill) -> Option<Change> {
@@ -366,6 +422,7 @@ impl Cycle {
         }
         if !order.running
             && !self.blocked
+            && !order.exposed()
             && order.ready <= CAPACITY - BATCH
             && order.mode != Mode::Finish
             && order.product.missing(free).is_none()
@@ -401,6 +458,54 @@ mod tests {
             product,
             action,
         }
+    }
+
+    #[test]
+    fn rain_and_slats_settle_only_elapsed_work_and_never_refund_a_batch() {
+        let free = Cord.recipe().input;
+        let change = |action, prior, at, rain| {
+            request(Cord, action).apply_in_weather(prior, at, true, free, rain)
+        };
+        let waiting = change(KeepFour, None, 0, true).unwrap().1;
+        assert_eq!(waiting.bill, Bill::default());
+        let wet = waiting.cycle.unwrap();
+        assert!(wet.produce(10_000, free).is_none());
+        let paid = wet.weather(10_000, false).produce(10_000, free).unwrap();
+        assert_eq!(paid.bill, -free);
+        let c = paid.cycle.unwrap().weather(15_000, true);
+        assert_eq!(c.weather(20_000, true), c);
+        assert_eq!(c.left_ms(55_000), 15_000);
+        let shut = change(CloseShutters, Some(c), 55_000, true).unwrap().1;
+        assert_eq!(shut.bill, Bill::default());
+        let c = shut.cycle.unwrap();
+        assert_eq!(c.left_ms(55_000), 30_000);
+        assert_eq!(change(CloseShutters, Some(c), 56_000, true), Err(Outcome::Stale));
+        let c = c.vent(60_000, true).weather(70_000, false);
+        assert_eq!(c.left_ms(80_000), 25_000);
+        let c = c.vent(80_000, false);
+        let c = change(OpenShutters, Some(c), 81_000, false).unwrap().1.cycle.unwrap();
+        assert_eq!(c.left_ms(81_000), 12_000);
+        assert!(c.produce(92_999, free).is_none());
+        let last = c.weather(93_000, true).produce(93_000, free).unwrap();
+        assert_eq!(last.bill, Bill::default());
+        assert_eq!(last.cycle.unwrap().order.unwrap().ready, 2);
+        assert_eq!(change(Collect, last.cycle, 93_100, true).unwrap().1.bill, Cord.pair());
+    }
+
+    #[test]
+    fn old_orders_start_open_and_other_stations_cannot_acquire_slats() {
+        let old: Order = serde_json::from_str(
+            r#"{"product":"Cord","mode":"Two","ready":0,"running":false}"#
+        ).unwrap();
+        assert!(!old.shuttered && !old.spray);
+        let mut c = request(Boards, MakeTwo).apply(None, 0, false, Bill::default()).unwrap().1.cycle.unwrap();
+        assert_eq!(c.weather(1, true), c);
+        assert_eq!(request(Boards, CloseShutters).apply(Some(c), 1, true, Bill::default()), Err(Outcome::Stale));
+        c.order.as_mut().unwrap().shuttered = true;
+        assert!(!c.valid(Tile::Bench));
+        c.order.as_mut().unwrap().shuttered = false;
+        c.order.as_mut().unwrap().spray = true;
+        assert!(!c.valid(Tile::Bench));
     }
 
     #[test]

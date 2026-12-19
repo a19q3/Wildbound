@@ -1,4 +1,4 @@
-"""One oiled frame, a wind pennant, a wet reed curtain and two pairs of coils."""
+"""Oiled reed frame, two hooks, a pennant and rain shutters."""
 from pathlib import Path
 import sys
 
@@ -6,7 +6,8 @@ from figure import encode
 from wedgeknuckle import LOADS, coil
 
 PALETTE = dict(LOADS, reed="697738", tips="eabb57", leaf="9cb749",
-               flag="df5232", stripe="fff4ca", iron="284453")
+               flag="df5232", stripe="fff4ca", iron="284453",
+               teal="18726f", jade="42a590", rain="49cbef", glint="ccffff")
 
 
 def paint(u, y, z):
@@ -47,6 +48,29 @@ def paint(u, y, z):
     if x < .34 and abs(y) < .061 and .59 < z < .64:
         yield 2, "twine"
 
+    # Paired louvres slide behind the coil hooks. The two copper runners
+    # and a rolled header stay visible with the shutters raised.
+    side = abs(y)
+    if .13 < side < .18 and .18 < z < .82:
+        if .35 < x < .43:
+            yield 0, "copper" if .24 < z < .74 else "bright"
+        elif x < .35 and z > .70:
+            yield 0, "teal" if z < .76 else "enamel"
+        elif x < .35:
+            row = int(z*24)
+            if row in (4, 5):
+                yield 6, "edge" if x < .12 else "copper"
+            elif row % 3 != 0:
+                yield 6, "jade" if row % 3 == 1 else "teal"
+    # Short streaks fall just outside each face. Two staggered groups
+    # keep droplets inside the same metre of headroom.
+    if .18 < side < .23:
+        for i, centre in enumerate([-.42, -.29, -.08, .04, .22, .38]):
+            if abs(u-centre) < .021:
+                height = (.51, .78, .58, .88, .68, .82)[i]
+                if height-.12 < z < height:
+                    yield 7 + i % 2, "rain" if z > height-.08 else "glint"
+
     # A pair on each hook. Keep each coil clear of the ground.
     for i in range(2):
         shade = coil((x - .216)*1.18, (y-.26)*1.16, (z - .225 - .39*i)*1.18)
@@ -58,7 +82,7 @@ def paint(u, y, z):
 
 if __name__ == "__main__":
     path = Path(__file__).resolve().parents[2] / "assets/voxygen/voxel/orun/loft.vox"
-    data = encode(48, paint, PALETTE, 6)
+    data = encode(48, paint, PALETTE, 9)
     if "--check" in sys.argv:
         if path.read_bytes() != data:
             raise SystemExit(f"Stale model {path}")

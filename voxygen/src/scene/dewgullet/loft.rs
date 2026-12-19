@@ -18,7 +18,7 @@ impl Lofts {
         self.visible = 0;
         for rack in racks.iter().filter(|s| s.air.overhead) {
             if self.models.len() <= self.visible {
-                self.models.push(pollen::build(r, "loft", 6));
+                self.models.push(pollen::build(r, "loft", 9));
             }
             let c = rack.cycle;
             let order = c.and_then(|state| state.order);
@@ -41,10 +41,20 @@ impl Lofts {
                 }
                 * Mat4::<f32>::translation_3d(-pivot);
             if let Some(o) = order {
+                if o.shuttered {
+                    parts[6] = Mat4::identity();
+                }
+                if o.spray && o.shutters().is_some() {
+                    for i in 0..2 {
+                        let phase = (seconds * 3.4 + i as f32 * 0.5).fract();
+                        parts[7 + i] = Mat4::translation_3d(Vec3::new(0., 0., -0.37 * phase));
+                    }
+                }
                 if o.running {
                     let hinge = Vec3::unit_z() * 0.74;
                     parts[2] = Mat4::<f32>::translation_3d(hinge)
-                        * Mat4::rotation_x(if open { 0.065 * swing } else { 0. })
+                        * Mat4::rotation_x(if !open || o.exposed() { 0. }
+                            else if o.shuttered { 0.023 * swing } else { 0.065 * swing })
                         * Mat4::<f32>::translation_3d(-hinge);
                 }
                 for i in 0..usize::from(o.ready / 2).min(2) {

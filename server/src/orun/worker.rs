@@ -33,6 +33,7 @@ pub(super) enum Job {
     Range(i64, super::range::Batch),
     Heartbeat {
         feet: common::orun::step::Feet,
+        weather: Option<common::weather::WeatherGrid>,
         connection: Option<Entity>,
         present: Vec<Uuid>,
         crew: Vec<Uuid>,
@@ -146,6 +147,7 @@ impl Worker {
         match job {
             Job::Heartbeat {
                 feet,
+                weather,
                 connection,
                 present,
                 crew,
@@ -170,6 +172,7 @@ impl Worker {
                     return Err("stale recovery heartbeat".into());
                 }
                 let store = self.store.as_mut().unwrap();
+                store.weather = weather;
                 let changed = store.refresh_members()?;
                 if changed || (store.home.is_some() && restored.is_some()) || self.connection != connection {
                     if let Some(expired) = store.expire_grant(self.host)? {
@@ -346,6 +349,7 @@ impl Worker {
                         Some(op.edit),
                     common::orun::Intent::Production(req) if !ack.replay && matches!(ack.outcome,
                         Outcome::Queued | Outcome::Stocking | Outcome::Collected | Outcome::Stopped | Outcome::PriorityChanged
+                        | Outcome::ShuttersClosed | Outcome::ShuttersOpen
                     ) => Some(req.site()),
                     common::orun::Intent::Work(edit) | common::orun::Intent::FitPart(edit) if !ack.replay && matches!(ack.outcome,
                         Outcome::Excavated | Outcome::Packed | Outcome::Founded |
@@ -529,6 +533,7 @@ mod tests {
         assert_eq!(route(false), Some(31796));
         let (mut worker, baseline) = Worker::open(dsn, profile.clone(), host)?;
         let pulse = |online: bool, tick| Job::Heartbeat {
+            weather: None,
             feet: Default::default(),
             crew: vec![],
             connection: online.then_some(entity),

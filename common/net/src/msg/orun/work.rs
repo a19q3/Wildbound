@@ -94,6 +94,8 @@ impl Patch {
                     order.ready,
                     order.running as u8,
                     order.rush as u8,
+                    order.shuttered as u8,
+                    order.spray as u8,
                 ]);
                 h.update(order.turn.to_le_bytes());
             } else {
@@ -175,6 +177,29 @@ mod tests {
             }
             assert!(cycle.valid(Tile::Kiln));
             assert!(!changed.valid());
+        }
+    }
+
+    #[test]
+    fn rack_spray_and_slats_are_verified_without_a_terrain_edit() {
+        use orun::work::{Bill, orders::{Request, Action, Product}};
+        let req = Request {
+            pos: orun::world(Vec2::new(124, 385)).with_z(25),
+            product: Product::Cord,
+            action: Action::MakeTwo,
+        };
+        let mut patch = Patch::new(req.site(), 1);
+        let c = req.apply(None, 1, true, Bill::default()).unwrap().1.cycle.unwrap();
+        patch.update_cycle(req.pos, c, 2);
+        assert!(patch.valid());
+        for closed in [false, true] {
+            let mut tampered = patch.clone();
+            let cycle = tampered.cycles.get_mut(&req.pos.into_array()).unwrap();
+            let o = cycle.order.as_mut().unwrap();
+            o.shuttered = closed;
+            o.spray = !closed;
+            assert!(cycle.valid(Tile::DryingRack));
+            assert!(!tampered.valid());
         }
     }
 

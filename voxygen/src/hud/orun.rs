@@ -56,6 +56,7 @@ fn outcome(result: Outcome, replay: bool) -> &'static str {
             | Outcome::Smelting | Outcome::Smelted | Outcome::BentElbow | Outcome::FittedValve
             | Outcome::Queued | Outcome::Stocking | Outcome::Stopped | Outcome::Collected
             | Outcome::PriorityChanged | Outcome::ReservesChanged
+            | Outcome::ShuttersClosed | Outcome::ShuttersOpen
             | Outcome::OpenedValve | Outcome::ClosedValve if replay => "orun-chalk-confirmed",
         Outcome::PlanEmpty => "orun-plan-empty",
         Outcome::PlanLimit => "orun-plan-limit",
@@ -65,6 +66,8 @@ fn outcome(result: Outcome, replay: bool) -> &'static str {
         Outcome::PlanLifted => "orun-plan-lifted",
         Outcome::PlanNoFrame => "orun-plan-no-frame",
         Outcome::Refitted => "orun-refit-done",
+        Outcome::ShuttersClosed => "orun-loft-shut",
+        Outcome::ShuttersOpen => "orun-loft-open",
         Outcome::PriorityChanged => "orun-order-priority",
         Outcome::ReservesChanged => "orun-order-protection",
         Outcome::Queued => "orun-order-queued",
@@ -791,11 +794,13 @@ pub(super) fn work_card(
                 loft.filter(|a| !a.ready()).map(draft).unwrap_or("orun-loft-paused")
             }
             else if c.blocked { "orun-order-vent" }
+            else if o.exposed() { "orun-loft-wet" }
+            else if o.running && o.shuttered { "orun-loft-slow" }
             else if o.running && c.sheltered { "orun-join-dry" }
             else if o.running { "orun-order-running" }
             else { order_supply(o.product, free, reserves) };
         let secs = (ms + 999) / 1000;
-        let status = if c.blocked && o.product == Product::Cord && o.running && secs > 0 {
+        let status = if (c.blocked || o.exposed()) && o.product == Product::Cord && o.running && secs > 0 {
             let reason = i18n.get_msg(state);
             i18n.get_msg_ctx("orun-loft-hold", &i18n::fluent_args! {
                 "reason" => reason.as_ref(), "secs" => secs,
@@ -935,7 +940,16 @@ pub(super) fn work_card(
             "kit" => materials.as_ref(),
         }).to_string()
     }).unwrap_or_default();
-    let site_y = if reserve.is_empty() {120.} else {142.};
+    let shutter = order.filter(|o| free.is_some() && o.shutters().is_some()).map(|o| {
+        let label = if !o.shuttered { "orun-loft-close-key" }
+            else if o.spray { "orun-loft-rain-key" }
+            else { "orun-loft-open-key" };
+        i18n.get_msg_ctx(label, &i18n::fluent_args! {
+            "sneak" => key(GameInput::Sneak), "apply" => key(GameInput::Primary),
+        }).to_string()
+    }).unwrap_or_default();
+    let shutter_y = if reserve.is_empty() {120.} else {142.};
+    let site_y = shutter_y + if shutter.is_empty() {0.} else {22.};
     let end = site_y + if site.is_empty() {3.} else {25.};
     let h = end + if reply.is_empty() { 0. } else { 22. };
     Rectangle::fill([452., h]).rgba(0.96, 0.92, 0.81, 0.98)
@@ -949,6 +963,7 @@ pub(super) fn work_card(
         (ids.orchard_prompt, controls.as_ref(), 76., 13, ink),
         (ids.pump_action, hint.as_ref(), 98., 14, ink),
         (ids.work_reserve, &reserve, 120., 13, ink),
+        (ids.work_shutters, &shutter, shutter_y, 13, ink),
         (ids.pump_reading, &site, site_y, 14, Color::Rgba(0.03,0.38,0.33,1.)),
         (ids.orchard_feedback, &reply, end - 3., 13, ink),
     ] {
