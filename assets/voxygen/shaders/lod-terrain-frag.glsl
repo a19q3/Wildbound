@@ -59,7 +59,8 @@ void main() {
 #elif (SHADOW_MODE == SHADOW_MODE_NONE)
     float sun_shade_frac = 1.0;
 #endif
-    float moon_shade_frac = 1.0;
+    sun_shade_frac *= bell_light(f_pos, sun_dir.xyz);
+    float moon_shade_frac = bell_light(f_pos, moon_dir.xyz);
 
     vec3 f_col = f_col_raw;
     
@@ -124,6 +125,26 @@ void main() {
             surf_alpha = 0.9;
             surf_color = get_sky_color(reflect_ray, f_pos, vec3(-100000), 0.125, true, 1.0, true, sun_shade_frac);
         #endif
+        // At the copper ring the eye is almost level with the inlet.
+        // Broad ocean swell breaks up grazing reflections. Keep coloured
+        // light below the surface when the reflected ray hits the sky.
+        if (tide_bell.w > 0.0) {
+            vec2 sea = f_pos.xy + focus_off.xy;
+            float t = tick.x;
+            float chop = sin(dot(sea, vec2(0.031,0.049)) + t * 1.6)
+                       + 0.52 * sin(dot(sea, vec2(0.077,0.066)) - t * 1.2)
+                       + 0.28 * sin(dot(sea, vec2(0.017,0.021)) + t);
+            float breaker = smoothstep(1.22,1.75,chop);
+            float day = smoothstep(-0.05,0.32,-sun_dir.z);
+            float skylight = mix(0.08,1.0,day);
+            float direct = mix(0.44,1.0,sun_shade_frac);
+            float rain = clamp(rain_density_at(sea) * 3.0, 0.0, 1.0);
+            vec3 swell = mix(vec3(0.045,0.26,0.39),vec3(0.12,0.23,0.30),rain);
+            swell *= 1.0 + 0.085 * chop;
+            swell += vec3(0.21,0.32,0.31) * breaker;
+            surf_color = mix(surf_color, swell * skylight * direct, 0.61);
+            surf_alpha *= (0.33 - 0.18 * breaker) * (1.0 - 0.45 * rain);
+        }
     } else {
         mat = MAT_LOD;
         surf_color = illuminate(max_light, view_dir, f_col * emitted_light, f_col * reflected_light);

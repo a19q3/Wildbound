@@ -80,6 +80,7 @@ pub struct Globals {
     sill_pos: [f32; 4],
     sill_flow: [f32; 4],
     sill_state: [f32; 4],
+    tide_bell: [f32; 4],
 }
 /// Make sure Globals is 16-byte-aligned.
 const _: () = assert!(core::mem::size_of::<Globals>().is_multiple_of(16));
@@ -115,6 +116,11 @@ impl Globals {
     /// only the phase of a committed beat, never the flow or pose.
     pub(crate) fn with_sill(mut self, pulse: Option<common_net::msg::orun::pump::Pulse>) -> Self {
         if let Some(p) = pulse {
+            let (body, lift) = crate::scene::shadow_pose(p);
+            self.tide_bell = [
+                body.x - self.focus_off[0], body.y - self.focus_off[1],
+                body.z - self.focus_off[2], 1. + lift,
+            ];
             let s = p.joint;
             let wash = s.wash();
             let origin = common::orun::gallery::cell(common::orun::sill::SILL)
@@ -249,6 +255,7 @@ impl Globals {
             sill_pos: [0.; 4],
             sill_flow: [0.; 4],
             sill_state: [0.; 4],
+            tide_bell: [0.; 4],
         }
     }
 }

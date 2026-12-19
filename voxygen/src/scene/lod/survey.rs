@@ -163,6 +163,11 @@ fn studio() -> (
         Arc::new(window),
         RenderMode {
             cloud: CloudMode::Flat,
+            fluid: match std::env::var("ORUN_SURVEY_FLUID").as_deref() {
+                Ok("low") => crate::render::FluidMode::Low,
+                Ok("high") => crate::render::FluidMode::High,
+                _ => crate::render::FluidMode::default(),
+            },
             experimental_shaders: [ExperimentalShader::NoLodVoxels].into_iter().collect(),
             shadow: ShadowMode::Cheap,
             ..RenderMode::default()

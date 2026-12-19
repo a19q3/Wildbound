@@ -36,6 +36,12 @@ fn smooth(value: f32) -> f32 {
 
 // Lower the neck during the first three taps, hold still through the
 // silence, then rise with the answer. A paused page holds the same pose.
+pub(crate) fn shadow_pose(p: Pulse) -> (Vec3<f32>, f32) {
+    // Replaying a journal cue is local. The cast shadow always follows the
+    // district's crossing and head lift, including on reduced-motion clients.
+    (course(p.ms), posture(age(p), None))
+}
+
 fn posture(seconds: f32, listen: Option<f32>) -> f32 {
     let nod = listen.map_or(1., |t| {
         1. - smooth((t - 1.6) / 2.6) + smooth((t - 5.9) / 2.8)
@@ -141,12 +147,15 @@ fn a_rejoining_observer_sees_the_current_crossing_without_a_second_rise() {
         ..Pulse::default()
     };
     assert_eq!(posture(age(p), None), 1.);
+    assert_eq!(shadow_pose(p), (course(p.ms), 1.));
     p.survey.answer_ms = Some(p.ms);
     assert_eq!(age(p), 0.);
     p.ms += 1400;
     assert_eq!(posture(age(p), None), 0.5);
+    assert_eq!(shadow_pose(p), (course(p.ms), 0.5));
     p.ms += survey::WATCH;
     assert_eq!(posture(age(p), None), 1.);
+    assert_eq!(shadow_pose(p), (course(p.ms), 1.));
     assert_eq!(
         course(survey::WATCH) - course(3 * survey::WATCH),
         Vec3::unit_x() * 96.

@@ -175,7 +175,7 @@ vec3 get_sky_color() {
         mix(
             (SKY_DUSK_TOP + SKY_DUSK_MID) / 2 * magnetosphere_tint(),
             (SKY_NIGHT_TOP + SKY_NIGHT_MID) / 2,
-            max(sun_dir.z, 0)
+            tide_bell.w > 0.0 ? smoothstep(0.0, 0.42, sun_dir.z) : max(sun_dir.z, 0)
         ),
         (SKY_DAY_TOP + SKY_DAY_MID) / 2,
         max(-sun_dir.z, 0)
@@ -489,6 +489,15 @@ vec3 get_sky_light(vec3 dir, bool with_stars, float is_moon) {
         max(dir.z, 0)
     );
 
+    // Twilight ends once the sun is well below Orun's horizon. Keep the
+    // upper sky darker than the waterline and preserve stellar contrast.
+    if (tide_bell.w > 0.0) {
+        float night = smoothstep(0.04, 0.43, sun_dir.z);
+        vec3 night_zenith = vec3(0.002,0.004,0.015);
+        vec3 night_horizon = vec3(0.014,0.039,0.089);
+        vec3 dusk = mix(night_horizon, night_zenith + star, smoothstep(0.0, 0.82, dir.z));
+        sky_color = mix(sky_color, dusk, night);
+    }
     return sky_color * magnetosphere_tint();
 }
 

@@ -37,7 +37,65 @@ layout(std140, set = 0, binding = 0) uniform u_globals {
     vec4 sill_pos;
     vec4 sill_flow;
     vec4 sill_state;
+    vec4 tide_bell;
 };
+
+// Project the tidal bell in its model space. The sea, land and figures
+// share the same receivers even when the full figure is beyond the frustum.
+float bell_lobe(vec3 origin, vec3 ray, vec3 centre, vec3 axes) {
+    vec3 p = (origin - centre) / axes;
+    vec3 v = ray / axes;
+    float t = -dot(p, v) / max(0.0001, dot(v, v));
+    vec3 offset = p + max(t, 0.0) * v;
+    return smoothstep(0.0, 0.12, t) * (1.0 - smoothstep(0.72, 1.18, dot(offset, offset)));
+}
+
+float bell_light(vec3 pos, vec3 direction) {
+    if (tide_bell.w == 0.0 || direction.z >= -0.025) return 1.0;
+    vec3 p = (pos - tide_bell.xyz) / 450.0;
+    if (p.z > 1.25 || dot(p, p) > 36.0) return 1.0;
+    // Inverse of the figure's -0.88 radian bearing and vertical offset.
+    mat2 local = mat2(0.637151, 0.770739, -0.770739, 0.637151);
+    p = vec3(local * p.xy, p.z + 0.125);
+    vec3 v = vec3(local * -direction.xy, -direction.z);
+    float turn = -0.32 + 0.77 * (tide_bell.w - 1.0);
+    vec3 jaw = vec3(-0.15 - 0.46*cos(turn), 0.0, 0.33 + 0.46*sin(turn));
+    float shelf = bell_lobe(p, v, vec3(0.37,0.0,0.23), vec3(0.69,0.69,0.29));
+    float ridge = bell_lobe(p, v, vec3(0.47,-0.11,0.61), vec3(0.45,0.42,0.50));
+    float head = bell_lobe(p, v, jaw, vec3(0.45,0.37,0.25));
+    float dusk = smoothstep(0.025, 0.16, v.z);
+    float range = 1.0 - smoothstep(20.0, 35.0, dot(p,p));
+    return 1.0 - 0.76 * max(max(shelf, ridge), head) * dusk * range;
+}
+
+// The four connected water cells are one voxel below the D lip. Surface
+// streaks split between the open channel and side vent. No fake water is
+// drawn after diversion, and mineral tint never reaches unrelated pools.
+vec4 wash_surface(vec4 water, vec3 pos, float up, float rain) {
+    if (sill_pos.w == 0.0 || up < 0.5) return water;
+    vec3 d = pos - sill_pos.xyz;
+    vec2 uv = d.xy + vec2(0.5, -1.5);
+    float edge = 1.0 - max(abs(uv.x), abs(uv.y));
+    if (edge <= 0.0 || abs(d.z) > 0.45) return water;
+    float head = sill_flow.x / 3.0;
+    float vent = sill_flow.y / 3.0;
+    float scale = sill_flow.z / 6.0;
+    float beat = (sill_pos.w - 1.0) * 6.2831853;
+    float bend = 0.7 * sin(uv.x*12.0 + uv.y*5.0 + beat);
+    float wave = head * sin(15.0 * uv.y + bend + beat * sill_flow.x)
+               + vent * sin(13.0 * uv.x - bend - beat * sill_flow.y);
+    float bank = 1.0 - smoothstep(0.015, 0.21, edge + 0.036 * wave);
+    float light = smoothstep(-0.03, 0.36, -sun_dir.z);
+    vec3 tint = mix(vec3(0.48,1.04,1.09), vec3(1.20,0.83,0.54), scale);
+    float turbulence = 0.30 * head + 0.68 * vent;
+    float foam = bank * (0.32 + turbulence + 0.24 * wave)
+               + 0.22 * head * smoothstep(0.72, 1.0, wave);
+    vec3 glint = mix(vec3(0.09,0.16,0.21),vec3(0.76,0.93,0.94),light);
+    water.rgb *= mix(tint, vec3(1.0), bank * 0.5);
+    water.rgb = mix(water.rgb, glint, clamp(foam + rain * 0.14, 0.0, 0.82));
+    water.a = max(water.a, 0.16 + 0.24 * smoothstep(0.0,0.7,edge) + 0.35 * foam);
+    return water;
+}
 
 float distance_divider = 2.0;
 float shadow_dithering = 0.5;

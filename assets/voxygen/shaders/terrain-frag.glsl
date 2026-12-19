@@ -187,7 +187,8 @@ void main() {
 #elif (SHADOW_MODE == SHADOW_MODE_NONE)
     float sun_shade_frac = 1.0;
 #endif
-    float moon_shade_frac = 1.0;
+    sun_shade_frac *= bell_light(f_pos, sun_dir.xyz);
+    float moon_shade_frac = bell_light(f_pos, moon_dir.xyz);
 
     DirectionalLight sun_info = get_sun_info(sun_dir, sun_shade_frac, /*sun_pos*/f_pos);
     DirectionalLight moon_info = get_moon_info(moon_dir, moon_shade_frac/*, light_pos*/);

@@ -38,6 +38,10 @@ A [three-town route](Orun.md#spring-cut-and-three-settlements) now binds an exis
 
 ### Visual baseline for the crossing
 
+Both water paths trace the Spring Cut pocket from joint flow, spill and scale. The exposed bank responds to rain and incident daylight. The offshore shelf, crown and jaw cast a soft, approximate shadow from the current course and head lift. Local journal replays leave the shared shadow alone. The far sea keeps its own colour under grazing reflections. The harbour ramp and lights still need a passage connection.
+
+Use `ORUN_SURVEY_HOUR=8` or `21` on the same offline study to compare lighting. `ORUN_SURVEY_FLUID=low`, `medium` and `high` select the water path. Run each Vulkan study in its own process.
+
 The linear scene pass now compresses highlights with a log-exposure sigmoid. The live camera samples opaque roof blocks and adapts by at most 0.3 stops. Fixed lighting mode skips that adjustment. The seven First Light Vulkan frames exercise the tone curve on a fixed studio exposure. Live doorways, cloud coverage and the harbour still need separate coverage.
 
 The carrier atlas stores three native ranges for both visible and shadow draws. Dewgullet uses 2,616 / 1,082 / 436 quads and Wedgeknuckle including cargo uses 3,716 / 1,464 / 509. Frame-time measurements remain open. Reuse compatible family meshes, retain close interactions, and apply separate thresholds when approaching and leaving. Pose cadence, distant building invalidation, shared material lookup and the full passage shadow remain open.

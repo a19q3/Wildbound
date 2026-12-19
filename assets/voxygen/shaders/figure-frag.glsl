@@ -113,7 +113,9 @@ void main() {
 #elif (SHADOW_MODE == SHADOW_MODE_NONE)
     float sun_shade_frac = 1.0;
 #endif
-    float moon_shade_frac = 1.0;
+    bool offshore = tide_bell.w > 0.0 && distance(model_pos - focus_off.xyz, tide_bell.xyz) < 0.1;
+    if (!offshore) sun_shade_frac *= bell_light(f_pos, sun_dir.xyz);
+    float moon_shade_frac = offshore ? 1.0 : bell_light(f_pos, moon_dir.xyz);
 
     DirectionalLight sun_info = get_sun_info(sun_dir, sun_shade_frac, /*sun_pos*/f_pos);
     DirectionalLight moon_info = get_moon_info(moon_dir, moon_shade_frac/*, light_pos*/);
@@ -215,6 +217,15 @@ void main() {
 
     surf_color = illuminate(max_light, view_dir, mix(surf_color * emitted_light, reflect_color, reflectance), mix(surf_color * reflected_light, reflect_color, reflectance)) * highlight_col.rgb;
 
+    if (offshore) {
+        // Skylight on the basalt ledges and a warm iris. The eyelid is
+        // geometry, so a blink still covers the coloured voxels.
+        float night = smoothstep(0.02, 0.44, sun_dir.z);
+        float fill = 0.12 + 0.21 * max(f_norm.z, 0.0);
+        float amber = smoothstep(0.25, 0.65, f_col.r - f_col.b) * smoothstep(0.25, 0.75, f_col.r);
+        surf_color += night * (fill * f_col * vec3(0.28,0.62,1.0)
+                             + amber * vec3(1.30,0.56,0.10));
+    }
     tgt_color = vec4(surf_color, render_alpha);
     tgt_mat = uvec4(uvec3((f_norm + 1.0) * 127.0), render_mat);
 #endif

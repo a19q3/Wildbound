@@ -95,7 +95,8 @@ void main() {
 #elif (SHADOW_MODE == SHADOW_MODE_NONE)
     float sun_shade_frac = 1.0;
 #endif
-    float moon_shade_frac = 1.0;
+    sun_shade_frac *= bell_light(f_pos, sun_dir.xyz);
+    float moon_shade_frac = bell_light(f_pos, moon_dir.xyz);
 
     DirectionalLight sun_info = get_sun_info(sun_dir, sun_shade_frac, /*sun_pos*/f_pos);
     DirectionalLight moon_info = get_moon_info(moon_dir, moon_shade_frac/*, light_pos*/);
@@ -165,6 +166,15 @@ void main() {
     vec4 color = vec4(surf_color, opacity);
 
     tgt_color = color;
+    if (sill_pos.w > 0.0 && medium.x != MEDIUM_WATER) {
+        float spray = 0.0;
+#ifdef RAIN_ENABLED
+        if (rain_density > 0.0 && distance(f_pos, sill_pos.xyz) < 4.0) {
+            spray = clamp(4.0 * rain_density, 0.0, 1.0) * rain_occlusion_at(f_pos);
+        }
+#endif
+        tgt_color = wash_surface(tgt_color, f_pos, f_norm.z, spray);
+    }
     tgt_mat = uvec4(uvec3((f_norm + 1.0) * 127.0), MAT_WATER);
 #endif
 }

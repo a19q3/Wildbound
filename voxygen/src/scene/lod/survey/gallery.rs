@@ -1415,6 +1415,11 @@ fn study(
     Subjects { animals, colonies, work, crew, freight, drawing, refits, tanks, service, lofts, mills, plots, groves, surveys, distant, crossings }: Subjects<'_>,
 ) {
     fs::create_dir_all(dir).unwrap();
+    let fixed_hour = std::env::var("ORUN_SURVEY_HOUR").ok().map(|s| {
+        let hour = s.parse::<f64>().expect("survey hour");
+        assert!((0.0..24.0).contains(&hour));
+        hour * 3600.0
+    });
     let (_events, _runtime, mut renderer, mut data) = studio();
     let r = &mut renderer;
     let size = r.resolution();
@@ -2006,7 +2011,7 @@ fn study(
             if skyline.is_some() {36.} else {80.},
             detail,
             heights,
-            if !mills.is_empty() { 9.0 * 3600. } else if !lofts.is_empty() { 15.5 * 3600. } else if reading.is_some_and(|(_, night)| night) { 21. * 3600. } else { frame.map_or(11.0 * 3600., |f| f.hour) },
+            fixed_hour.unwrap_or_else(|| if !mills.is_empty() { 9.0 * 3600. } else if !lofts.is_empty() { 15.5 * 3600. } else if reading.is_some_and(|(_, night)| night) { 21. * 3600. } else { frame.map_or(11.0 * 3600., |f| f.hour) }),
             15.,
             15.,
             size.as_(),
@@ -2032,7 +2037,7 @@ fn study(
             target.map(|(edit, result)| (edit.tile != Tile::Cut, *result != Outcome::Bearing))
                 .or(preview.map(|_| (true, true))),
             preview.map(|p| p.turn),
-        ).with_sill(pulse.filter(|_| key == gallery::key()))]);
+        ).with_sill(pulse.filter(|_| key == gallery::key()).or_else(|| distant.get(i).copied()))]);
         photograph(r, &bindings, &dir.join(format!("{name}.png")), |r| {
             let mut frame = r.start_recording_frame(&bindings).unwrap().unwrap();
             frame.clear_shadows();

@@ -1,6 +1,7 @@
 pub mod camera;
 pub mod debug;
 mod dewgullet;
+pub(crate) use dewgullet::coast::shadow_pose;
 mod exposure;
 pub(crate) use dewgullet::{post_impact, field_portrait, portrait as dewgullet_portrait};
 pub mod figure;

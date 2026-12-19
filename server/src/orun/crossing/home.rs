@@ -159,7 +159,9 @@ fn official_workshop_grant_stops_at_the_survey_marks_and_revokes_in_flight() -> 
     }), Outcome::HostOnly)?;
     apply(p, work(cell(124,385,25), Deck), Outcome::HostOnly)?;
     apply(p, work(cell(124,385,24), SplitBlock), Outcome::HostOnly)?;
-    apply(p, Intent::SetSluice { diverted: true }, Outcome::HostOnly)?;
+    // The public sluice follows residency, independently of the workshop.
+    apply(f.resident, Intent::SetSluice { diverted: true }, Outcome::HostOnly)?;
+    apply(p, Intent::SetSluice { diverted: true }, Outcome::Opened)?;
     for x in 125..131 {
         apply(p, work(cell(x,385,23), Cut), Outcome::Excavated)?;
     }
@@ -168,6 +170,10 @@ fn official_workshop_grant_stops_at_the_survey_marks_and_revokes_in_flight() -> 
     apply(p, batch, Outcome::Built)?;
     f.db.execute("DELETE FROM wb_workshop WHERE campaign=$1", &[&id])?;
     apply(p, batch, Outcome::HostOnly)?;
+    apply(p, Intent::SetSluice { diverted: false }, Outcome::Closed)?;
+    f.db.execute("DELETE FROM wb_world_resident WHERE campaign=$1 AND player=$2::text::uuid",
+        &[&id, &p.to_string()])?;
+    apply(p, Intent::SetSluice { diverted: true }, Outcome::HostOnly)?;
     assert_eq!((s.fill, s.bricks), (2, None));
     db.close(2)?;
     Ok(())
