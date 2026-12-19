@@ -1053,7 +1053,7 @@ impl Scene {
                 )
             })
             .collect::<Vec<_>>();
-        if let Some(y) = scene_data.client.orun.and_then(|s| s.yard) {
+        if let Some(y) = scene_data.client.orun.and_then(dewgullet::Builder::pose) {
             let p = common::orun::crew::centre(y.feet);
             if p.distance(viewpoint_pos) < SHADOW_MAX_DIST {
                 shadows.push(Shadow::new(p, 1.1));
@@ -1249,7 +1249,7 @@ impl Scene {
             self.dew_visible = true;
         }
         self.colony.hide();
-        let yard = scene_data.client.orun.and_then(|s| s.yard).filter(|y| {
+        let yard = scene_data.client.orun.and_then(dewgullet::Builder::pose).filter(|y| {
             common::orun::crew::centre(y.feet).distance(self.camera.get_focus_pos()) <= 125.
                 && scene_data.state.get_block(y.feet - Vec3::unit_z()).is_some()
         });

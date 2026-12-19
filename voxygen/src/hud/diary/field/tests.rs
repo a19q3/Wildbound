@@ -194,6 +194,9 @@ fn twelve_bilingual_pages_click_through_and_show_real_glyphs() {
                             _ => FieldView::Nell,
                         },
                         card: Card {
+                            founder: (mode == 17).then(|| common::orun::ArchCredit::new(
+                                common::uuid::Uuid::nil(), 22, Some("Mariner"),
+                            )),
                             carpenter: (mode == 21).then(|| common::orun::ArchCredit::new(
                                 common::uuid::Uuid::nil(), 437, Some("Mariner"),
                             )),

@@ -13,6 +13,34 @@ pub struct Builder {
 }
 
 impl Builder {
+    /// Draw the public trip instead of a second, idle copy at the flag.
+    pub(crate) fn pose(state: common::orun::Snapshot) -> Option<Yard> {
+        use crew::ArchLeg;
+        let mut yard = state.yard?;
+        if let Some(run) = state.arch_run {
+            yard.feet = run.feet;
+            yard.job = Some(crew::Haul {
+                id: run.order,
+                actor: run.actor,
+                workshop: None,
+                target: run.bench,
+                epoch: state.epoch,
+                route_revision: state.revision,
+                cursor: run.cursor,
+                carrying: run.leg == ArchLeg::Loaded,
+                taps: run.taps,
+                pause: run.stalled.then_some(crew::Pause::Obstacle),
+                freight: Some(crew::Freight {
+                    product: common::orun::work::orders::Product::Boards,
+                    trips: u8::from(run.leg != ArchLeg::Home),
+                    beam: Some(common::orun::plank_cells()[1]),
+                }),
+                assembly: None,
+            });
+        }
+        Some(yard)
+    }
+
     pub(crate) fn select_detail(&mut self, view: View) {
         if let Some(model) = &mut self.cached {
             model.select_detail(view);

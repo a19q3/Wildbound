@@ -314,6 +314,8 @@ mod tests {
             yard: None,
             tank: Some(tank),
             arch: None,
+            first_arch: None,
+            arch_run: None,
             planked: false,
             gallery: 0,
             jug: Default::default(),

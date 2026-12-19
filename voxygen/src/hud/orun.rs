@@ -145,9 +145,11 @@ fn outcome(result: Outcome, replay: bool) -> &'static str {
         Outcome::IdConflict => "orun-conflict",
         Outcome::HostOnly => "orun-edit-host",
         Outcome::TreadDenied => "orun-plank-denied",
-        Outcome::Fitted | Outcome::Salvaged if replay => "orun-plank-confirmed",
+        Outcome::TreadBooked => "orun-arch-booked",
+        Outcome::Fitted | Outcome::Salvaged | Outcome::ReturnedPair if replay => "orun-plank-confirmed",
         Outcome::Fitted => "orun-plank-fitted",
         Outcome::Salvaged => "orun-plank-salvaged",
+        Outcome::ReturnedPair => "orun-arch-returned",
         Outcome::NeedTimber => "orun-need-timber",
         Outcome::Occupied => "orun-plank-occupied",
         Outcome::OutOfReach => "orun-too-far",
@@ -683,7 +685,11 @@ pub(super) fn work_card(
     }
     if let Some((q,private,selected,result)) = preview.and_then(|(e,_)| client.mill_card(e)) {
         use client::orun::mill::{Action as Plan, Need, Rack, Status};
+        let arch = preview.and_then(|(e, _)| client.arch_order(e.pos, q));
         let binding = match selected {
+            plan if plan.arch() && Some(plan) != arch => "orun-depot-requote",
+            Plan::Repair(_) => "orun-depot-repair",
+            Plan::RecallArch(_) => "orun-depot-recall",
             Plan::Fulfil(old) if q.commission != Some(old) => "orun-depot-requote",
             Plan::Fulfil(order) if order.need == Need::Boards => "orun-depot-sell-boards",
             Plan::Fulfil(_) => "orun-depot-sell-log",
@@ -715,6 +721,8 @@ pub(super) fn work_card(
             Some(Status::SurveyChanged) => "orun-grove-stale",
             Some(Status::Supplied { extra: Some(_), .. }) => "orun-depot-paid-logs",
             Some(Status::Supplied { .. }) => "orun-depot-paid-boards",
+            Some(Status::Dispatched) => "orun-arch-booked",
+            Some(Status::Recalled) => "orun-arch-returned",
             Some(Status::Stocked) => "orun-depot-stocked",
             Some(Status::Started) => "orun-depot-started",
             Some(Status::Powered) => "orun-depot-powered",
@@ -731,6 +739,9 @@ pub(super) fn work_card(
             Some(Status::Conflict) => "orun-depot-conflict",
             _ if q.stamp.survey.is_some() => "orun-grove-scope",
             _ if q.grove.is_some() => "orun-grove-hint",
+            _ if !private && let Some(run) = room.arch_run => run.hint(),
+            _ if !private && q.arch.is_some() => "orun-depot-arch-open",
+            _ if !private && !room.planked && room.yard.is_none() && q.contribute => "orun-depot-flag",
             _ if q.commission.is_some() && private && q.stamp.bin < 0 => "orun-depot-first-harvest",
             _ if !private && q.commission.is_some_and(|c| c.need == Need::Boards) => "orun-depot-public-boards",
             _ if !private && q.commission.is_some() => "orun-depot-public-log",

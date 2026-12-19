@@ -17,6 +17,18 @@ pub enum Action {
     ToggleShare,
     Land(super::parcel::Action),
     Fulfil(Commission),
+    Repair(ArchOffer),
+    RecallArch(Uuid),
+}
+
+/// Re-enrolment, a new builder or a replaced step invalidates an old offer.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct ArchOffer {
+    pub grant: Uuid,
+    pub enrollment: i64,
+    pub worker: Uuid,
+    pub generation: i64,
+    pub crossing: i64,
 }
 
 /// A log and a finished pair are indivisible lots. These two prices
@@ -42,6 +54,8 @@ impl Action {
             Self::Inspect | Self::Land(super::parcel::Action::Look)
         )
     }
+
+    pub fn arch(self) -> bool { matches!(self, Self::Repair(_) | Self::RecallArch(_)) }
 
     pub fn uses_common_store(self) -> bool {
         matches!(self, Self::Stock | Self::Power | Self::Contribute)
@@ -110,6 +124,7 @@ pub struct Quote {
     pub contribute: bool,
     pub grove: Option<Grove>,
     pub commission: Option<Commission>,
+    pub arch: Option<ArchOffer>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -142,6 +157,8 @@ pub enum Result {
     SurveyChanged,
     Land(super::parcel::Status),
     Supplied { paid: Uuid, extra: Option<Uuid> },
+    Dispatched,
+    Recalled,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]

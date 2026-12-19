@@ -20,19 +20,17 @@ The [architecture](https://app.notion.com/4392a9ae85ee81c39e5ac51abe3c6e1a) uses
 
 ### Next deliveries
 
-1. **Commission the span.** Put the mill's funded missing beam in a named carrier's custody. Use the site revision and the carpenter's grant at installation. Interrupt the trip by changing the route, replacing the writer or transferring the carrier. Complete the delivery once or return the same lot to its custodian. Move this work off the common room lock.
-2. **Raise the brace.** Read the installed clearance at the channel. Show the resulting waterline, accessible bank and change in delivery time. Charge a replacement once. Apply downstream effects once per affected object even if publication restarts between the stock debit and the next simulation tick. Let a later traveller see who fixed it and learn the joint.
-3. **Connect the inland mill.** Test a blocked freight road against a walkable detour and a town with finite reserves. Change the town's order, move news with a real traveller, and show the new conditions to a returning player. Rehearse the next publication with active journeys and private buildings on both sides of the old boundary.
+Keep the current 67.11 km² open. Use the existing Spring Cut, mill and lower farms to test one connected economy before extending the frontier.
 
-In parallel, use the installed cells for V2 water and V3 district meshes. Drive the V4 shadow and the accessible ramp from one passage clock. Keep the official identity migration and the fixed-beneficiary training channel independent of local construction. Run focused recovery, concurrency and render checks as each part lands.
+1. **Follow the water.** Read sediment, head and bypass flow from the live joint. A constrained reach should change wheel work, demand for a dry cut or dredging, and the downstream nursery. Keep stored water separate from instantaneous flow. Show lost head and recovery at the saw and in the channel.
+2. **Follow the materials.** Take one identified lot from harvest to processing, carriage, public consumption and recovery. Bind procurement to the missing part and to available payment. Connect ordinary inventory through a recoverable handoff between the character save and the town ledger. Give merchants a real route, finite cargo and a reason to detour. Keep Freeport separate.
+3. **Follow recovery.** A raised brace changes measured clearance. Use effective relief for local health, migration and a public recovery event. Track each affected object once across replay. Share the passage clock across V4 shadows, harbour lights and ramp access. Keep weather and time of day legible on the same V2 surfaces.
 
 **Later work.** P1 covers temporal stability after motion-vector and disocclusion support, survey exchange, gliding, air routes, reputation and consent-based combat. P2 covers competitive voyages and guild competition. The open world remains PvE. No new login method, public discovery service or runtime plugin is required.
 
 ### The first public repair
 
-The [Broken Arch tread](Orun.md#broken-arch) is open to residents on listed worlds. The public log, installation edit, occupied cells and room receipt share one transaction. The active installation points to the responsible edit. Nell reads the installer and revision on both sides of a restart. A resident can only reclaim their own current installation. The change uses transport 72 and the existing terrain and ledger formats.
-
-This first repair uses the common store and hand placement. Connect it next to a commissioned beam, a named carrier and a brace whose clearance affects real downstream flow. Use the worker's existing custody record and the district's committed revision for recovery. The hand-fitted tread does not yet implement that full span.
+The [Broken Arch tread](Orun.md#broken-arch) has two funding sources. The hand route consumes one common log. A timber workshop can dispatch a named Wedgeknuckle with a paid pair of town boards. The trip has its own durable cursor and worker assignment. It follows actual walkable ground and tests the occupied cells again at the crossing. Only installation changes the terrain revision. A different resident can dismantle or replace the tread. Credit comes from the first and current installation edits. Salvage follows the original source. Protocol 73 carries the two bylines and trip. The terrain version stays unchanged.
 
 ### Visual baseline for the crossing
 

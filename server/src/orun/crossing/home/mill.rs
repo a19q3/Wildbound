@@ -1,5 +1,6 @@
 //! Native peers commission installed saws. No operator or test path mints
 //! timber.
+mod arch;
 mod commission;
 mod parcel;
 use super::*;

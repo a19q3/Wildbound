@@ -121,6 +121,8 @@ const RECEIPTS: &[(&str, Outcome)] = &[
     ("spilled", Outcome::Spilled),
     ("fitted", Outcome::Fitted),
     ("salvaged", Outcome::Salvaged),
+    ("arch_booked", Outcome::TreadBooked),
+    ("pair_returned", Outcome::ReturnedPair),
     ("need_timber", Outcome::NeedTimber),
 ];
 
@@ -180,25 +182,43 @@ fn snapshot(db: &mut impl GenericClient, id: &str) -> Result<Snapshot> {
       (SELECT quantity FROM orun_stock WHERE campaign=$1 AND item='blank'),
       (SELECT quantity FROM orun_stock WHERE campaign=$1 AND item='elbow'),
       COALESCE((SELECT mined FROM orun_gallery WHERE campaign=$1),0),r.hand_reserves,r.drawing,
-      p.revision,e.actor
+      p.revision,e.actor,f.trip,paid.town,first_fit.revision,first_fit.actor,source.town
       FROM orun_rooms r LEFT JOIN orun_jug j USING (campaign)
       LEFT JOIN orun_plank p USING (campaign)
       LEFT JOIN orun_edits e ON e.campaign=p.campaign AND e.revision=p.revision
+      LEFT JOIN orun_arch_freight f ON f.campaign=r.campaign AND NOT f.finished
+      LEFT JOIN orun_arch_freight paid ON paid.campaign=p.campaign AND paid.installed=p.revision
+      LEFT JOIN LATERAL (
+          SELECT revision,actor FROM orun_edits
+          WHERE campaign=r.campaign AND resource=$3 ORDER BY revision LIMIT 1
+      ) first_fit ON true
+      LEFT JOIN orun_arch_freight source ON source.campaign=r.campaign AND source.installed=first_fit.revision
       WHERE r.campaign=$1",
-        &[&id, &TREE_ID],
+        &[&id, &TREE_ID, &PLANK_ID],
     )?;
     // A returning keeper can read a neighbour's work while they are offline.
     // The identity directory exists only in the hosted database.
-    let arch = match (row.get::<_, Option<i64>>(29), row.get::<_, Option<&str>>(30)) {
-        (Some(revision), Some(actor)) if let Ok(keeper) = actor.parse() => {
-            let player = if id.starts_with(home::PREFIX) {
-                db.query_opt("SELECT display_name FROM wb_player WHERE id=$1::text::uuid", &[&actor])?
-            } else {
-                None
-            };
-            Some(orun::ArchCredit::new(keeper, revision, player.as_ref().and_then(|p| p.get(0))))
-        },
-        _ => None,
+    // The first change to an empty socket is always an installation. Every
+    // subsequent installation and dismantling remains in the edit journal.
+    let mut byline = |base: usize, source: usize| -> Result<Option<orun::ArchCredit>> {
+        let (Some(revision), Some(actor)) = (row.get::<_, Option<i64>>(base), row.get::<_, Option<&str>>(base+1)) else {
+            return Ok(None);
+        };
+        let Ok(keeper) = actor.parse() else { return Ok(None) };
+        let player = if id.starts_with(home::PREFIX) {
+            db.query_opt("SELECT display_name FROM wb_player WHERE id=$1::text::uuid", &[&actor])?
+        } else {
+            None
+        };
+        let mut credit = orun::ArchCredit::new(keeper, revision, player.as_ref().and_then(|p| p.get(0)));
+        credit.mill = row.get(source);
+        Ok(Some(credit))
+    };
+    let arch = byline(29, 32)?;
+    let first_arch = if row.get::<_, Option<i64>>(29) == row.get::<_, Option<i64>>(33) {
+        arch
+    } else {
+        byline(33, 35)?
     };
     Ok(Snapshot {
         epoch: row.get(0),
@@ -221,6 +241,8 @@ fn snapshot(db: &mut impl GenericClient, id: &str) -> Result<Snapshot> {
         crop_flow: row.get(5),
         planked: row.get(6),
         arch,
+        first_arch,
+        arch_run: row.get::<_, Option<&str>>(31).map(serde_json::from_str).transpose()?,
         gallery: row.get::<_, i64>(10) as u64,
         jug: jug::Jug {
             carried: row.get::<_, Option<i16>>(7).unwrap_or_default(),
@@ -440,6 +462,9 @@ impl Ledger {
             WHERE campaign=$1 AND state='grace' AND grace_end<=clock_timestamp()",
             &[&id],
         )?;
+        if home.is_some() {
+            mill::arch::recover(&mut tx, &id)?;
+        }
         let mut state = snapshot(&mut tx, &id)?;
         if state.joinery.free_elbows(state.tank.is_some(), dew.cistern.is_some()) < 0 {
             return Err("installed water fittings exceed forged stock".into());
@@ -855,7 +880,9 @@ impl Ledger {
             ack.outcome = crew::order(&mut tx, id, actor_id, owner, self.home.as_ref(), request, denial, &mut ack, now)?;
         } else if matches!(request.intent, Intent::Work(_)) && request.expected != current {
             ack.outcome = Outcome::Stale;
-        } else if public_tread && !home::can_change_tread(&mut tx, id, &actor, fitting)? {
+        } else if public_tread && fitting && mill::arch::booked(&mut tx, id)? {
+            ack.outcome = Outcome::TreadBooked;
+        } else if public_tread && !home::may_maintain_arch(&mut tx, id, &actor)? {
             ack.outcome = Outcome::TreadDenied;
         } else if !public_tread && request.intent != Intent::FellOrchardTree && actor != owner && !assigned && !shared_work
             && !matches!(request.intent, Intent::TendSill { task, .. } if task.carry())
@@ -1009,7 +1036,8 @@ impl Ledger {
                     Some((PLANK_ID, Outcome::Fitted))
                 },
                 Intent::SetPlank { fitted: false } if previous.planked => {
-                    Some((PLANK_ID, Outcome::Salvaged))
+                    let funded = previous.arch.is_some_and(|a| a.mill.is_some());
+                    Some((PLANK_ID, if funded { Outcome::ReturnedPair } else { Outcome::Salvaged }))
                 },
                 _ => None,
             };
@@ -1122,11 +1150,17 @@ impl Ledger {
                                     &[id],
                                 )?
                                 .get(0);
-                            tx.query_one(
-                                "UPDATE orun_stock SET quantity=quantity+$2
-                                 WHERE campaign=$1 AND item='log' RETURNING quantity",
-                                &[id, &paid],
-                            )?;
+                            if outcome == Outcome::ReturnedPair {
+                                if paid != 0 { return Err("inconsistent plank shipment".into()); }
+                                mill::arch::salvage(&mut tx, id, previous.arch.ok_or("missing installer")?.revision)?;
+                            } else {
+                                if paid != 1 { return Err("missing plank shipment".into()); }
+                                tx.query_one(
+                                    "UPDATE orun_stock SET quantity=quantity+$2
+                                     WHERE campaign=$1 AND item='log' RETURNING quantity",
+                                    &[id, &paid],
+                                )?;
+                            }
                         }
                         &arch_chunks[..]
                     },
@@ -1215,7 +1249,7 @@ impl Ledger {
         self.pump.joint = wash::view(sill);
         if !ack.replay && matches!(ack.outcome,
             Outcome::TankBuilt | Outcome::TankPacked | Outcome::Refitted | Outcome::Excavated | Outcome::Packed | Outcome::Founded | Outcome::Decked | Outcome::Built | Outcome::Reclaimed |
-            Outcome::Felled | Outcome::Fitted | Outcome::Salvaged | Outcome::Dug | Outcome::Backfilled |
+            Outcome::Felled | Outcome::Fitted | Outcome::Salvaged | Outcome::ReturnedPair | Outcome::Dug | Outcome::Backfilled |
             Outcome::Opened | Outcome::Closed)
         {
             self.route_dirty = true;

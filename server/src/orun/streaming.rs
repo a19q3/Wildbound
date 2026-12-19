@@ -317,6 +317,8 @@ fn client_checks_cover_regeneration_and_detect_incomplete_native_updates() {
             felled: overlay.felled,
             diverted: overlay.diverted,
             arch: None,
+            first_arch: None,
+            arch_run: None,
             planked: overlay.planked,
             gallery: overlay.gallery,
             jug: overlay.jug,

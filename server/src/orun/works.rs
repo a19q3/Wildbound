@@ -29,6 +29,7 @@ impl Session {
             }
             // The patch's common revision still orders tank retirement.
             // Its own sequence orders consecutive changes within the band.
+            self.crew_chunks.remove(&address(edit.pos).0);
             self.put_work(edit, 1, None);
             if let Some(state) = state && state.terrain().contains_key_real(address(edit.pos).0) {
                 // The last delivery can restore the value still in the

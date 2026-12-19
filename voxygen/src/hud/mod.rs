@@ -2159,8 +2159,12 @@ impl Hud {
                     } else if client.at_plank() {
                         Some(if !stock.planked && client.orun_builder.is_some() && client.orun_is_host {
                             "orun-work-held"
+                        } else if stock.planked && client.can_salvage_tread() && stock.arch.is_some_and(|a| a.mill.is_some()) {
+                            "orun-arch-reclaim"
                         } else if stock.planked {
                             if client.can_salvage_tread() { "orun-plank-remove" } else { "orun-plank-ready" }
+                        } else if let Some(run) = stock.arch_run {
+                            run.hint()
                         } else if !client.can_fit_tread() {
                             "orun-plank-host"
                         } else if stock.logs > 0 {

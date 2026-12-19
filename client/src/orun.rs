@@ -573,6 +573,7 @@ impl Client {
     /// Listed worlds share this one public repair. A private reservation
     /// still belongs to its assigned builder.
     pub fn can_fit_tread(&self) -> bool {
+        if self.orun.is_some_and(|s| s.arch_run.is_some()) { return false; }
         match self.orun_builder {
             None => self.orun_land_registry || self.orun_is_host,
             Some(builder) => self.uid().and_then(|uid| self.player_list.get(&uid))
@@ -581,12 +582,7 @@ impl Client {
     }
 
     pub fn can_salvage_tread(&self) -> bool {
-        if !self.orun_land_registry {
-            return self.orun_is_host;
-        }
-        let Some(credit) = self.orun.and_then(|s| s.arch) else { return false };
-        self.uid().and_then(|uid| self.player_list.get(&uid))
-            .is_some_and(|p| p.uuid == credit.keeper)
+        (self.orun_land_registry || self.orun_is_host) && self.orun.is_some_and(|s| s.planked)
     }
 
     pub fn work_cycle(&self, edit: orun::work::Edit) -> Option<(i64, orun::work::Cycle)> {

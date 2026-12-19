@@ -2,6 +2,7 @@
 //! Parcel work publishes its own projection independently of the public stock.
 pub(super) mod surface;
 pub(in crate::orun) use surface::Surface;
+pub(in crate::orun::ledger) mod arch;
 mod commission;
 mod grove;
 mod land;
@@ -187,6 +188,11 @@ impl Site {
             contribute: self.contribute,
             grove: None,
             commission,
+            arch: if !v.request.private && self.open && self.contribute && v.tile == Tile::Bench {
+                arch::offer(tx, id, v)?
+            } else {
+                None
+            },
         })
     }
 }
@@ -233,6 +239,8 @@ impl Site {
         let result = match req.action {
             Inspect => return Ok(Status::Quoted),
             Fulfil(order) => self.supply(tx, id, q, order, cost)?,
+            Repair(permit) => self.dispatch(tx, id, v, q, permit, op, cost)?,
+            RecallArch(order) => return self.recall(tx, id, v, order),
             Register | Harvest | ToggleShare | Land(_) => return Ok(Status::Changed),
             Stock => {
                 if !q.open {
@@ -504,7 +512,7 @@ pub(in crate::orun) fn execute(
             } else {
                 site.execute(&mut tx, id, v, quote, &op, held, &mut cost)?
             };
-            if cost.board != 0 || cost.log != 0 || reply.result == Status::NoHead {
+            if cost.board != 0 || cost.log != 0 || matches!(reply.result, Status::NoHead | Status::Recalled) {
                 let new = Site::read(&mut tx, id, v)?.ok_or("missing mill")?;
                 reply.quote = Some(new.quote(&mut tx, id, v)?);
             }
@@ -541,7 +549,7 @@ pub(in crate::orun) fn execute(
             &[&id],
         )?;
     }
-    let updated = if cost.common.is_some() {
+    let updated = if cost.common.is_some() || matches!(reply.result, Status::Dispatched | Status::Recalled) {
         Some(snapshot(&mut tx, id)?)
     } else {
         None

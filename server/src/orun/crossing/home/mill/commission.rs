@@ -7,7 +7,7 @@ fn trade(t: &mut Trial, a: bool, req: Request) -> Request {
     accept(req, q, Fulfil(q.commission.unwrap()))
 }
 
-fn saw(f: &mut Home, t: &mut Trial, actor: bool, bin: Request) -> Result<()> {
+pub(super) fn saw(f: &mut Home, t: &mut Trial, actor: bool, bin: Request) -> Result<()> {
     let start = accept(bin, quote(t, actor, bin), Cut);
     run(t, actor, start, Status::Started);
     f.db.execute(

@@ -12,6 +12,39 @@ pub const HEIGHT: i32 = 3;
 pub const STEP_MS: u64 = 360;
 pub const TAPS: u8 = 3;
 
+/// One public trip between the registered mill, Broken Arch and the flag.
+/// Its cargo remains the town's property even when the dispatcher leaves.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ArchLeg {
+    Fetch,
+    Loaded,
+    Home,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArchRun {
+    pub order: Uuid,
+    pub actor: Uuid,
+    pub worker: Uuid,
+    pub bench: Vec3<i32>,
+    pub feet: Vec3<i32>,
+    pub leg: ArchLeg,
+    pub cursor: u32,
+    pub taps: u8,
+    pub stalled: bool,
+}
+
+impl ArchRun {
+    pub fn hint(self) -> &'static str {
+        match self.leg {
+            _ if self.stalled => "orun-nell-freight-held",
+            ArchLeg::Fetch => "orun-nell-freight-fetch",
+            ArchLeg::Loaded => "orun-nell-freight-loaded",
+            ArchLeg::Home => "orun-nell-freight-home",
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Order {
     Pitch(Vec3<i32>),
@@ -198,6 +231,20 @@ pub struct Yard {
     pub feet: Vec3<i32>,
     pub grant: Option<Grant>,
     pub job: Option<Haul>,
+}
+
+/// The first public route joins a workshop in the authored district to
+/// the lower bank. Keep its collision survey inside the recoverable map.
+pub fn arch_service(source: Vec3<i32>, bench: Vec3<i32>) -> bool {
+    let arch = super::plank_cells()[1];
+    [source, bench].into_iter().all(|p| {
+        p.x.abs_diff(arch.x) <= 96 && p.y.abs_diff(arch.y) <= 96
+            && p.z.abs_diff(arch.z) <= 16
+    })
+}
+
+pub fn at_arch(p: Vec3<i32>) -> bool {
+    super::plank_cells().contains(&(p - Vec3::unit_x()))
 }
 
 pub fn centre(p: Vec3<i32>) -> Vec3<f32> { p.as_::<f32>() + Vec3::new(0.5, 0.5, 0.) }

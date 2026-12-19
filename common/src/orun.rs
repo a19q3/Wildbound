@@ -232,6 +232,7 @@ impl Command {
 pub struct ArchCredit {
     pub keeper: Uuid,
     pub revision: i64,
+    pub mill: Option<i32>,
     // Match the issuer's 32-byte UTF-8 limit. Keep snapshots bounded and Copy.
     name: [u8; 32],
 }
@@ -242,7 +243,7 @@ impl ArchCredit {
         if let Some(s) = display.filter(|s| s.len() <= name.len() && !s.contains(char::is_control)) {
             name[..s.len()].copy_from_slice(s.as_bytes());
         }
-        Self { keeper, revision, name }
+        Self { keeper, revision, name, mill: None }
     }
 
     pub fn byline(&self) -> String {
@@ -278,6 +279,10 @@ pub struct Snapshot {
     pub planked: bool,
     #[serde(default)]
     pub arch: Option<ArchCredit>,
+    #[serde(default)]
+    pub first_arch: Option<ArchCredit>,
+    #[serde(default)]
+    pub arch_run: Option<crew::ArchRun>,
     pub gallery: u64,
     pub jug: jug::Jug,
     pub diverted: bool,
@@ -401,6 +406,8 @@ pub enum Outcome {
     NeedSpillway,
     NeedDrySaw,
     TreadDenied,
+    TreadBooked,
+    ReturnedPair,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]

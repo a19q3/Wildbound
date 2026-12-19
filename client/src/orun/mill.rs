@@ -180,10 +180,20 @@ impl Client {
         ))
     }
 
+    pub fn arch_order(&self, pos: Vec3<i32>, q: Quote) -> Option<Action> {
+        let state = self.orun?;
+        if let Some(run) = state.arch_run {
+            return (run.bench == pos && run.leg != orun::crew::ArchLeg::Home
+                && Some(run.actor) == self.crew_player()).then_some(Action::RecallArch(run.order));
+        }
+        q.arch.map(Action::Repair)
+    }
+
     pub fn use_mill(&mut self, e: Edit, private: bool, button: Button) -> bool {
         let Some((quote, locker, selected, _)) = self.mill_card(e) else {
             return false;
         };
+        let arch = if private { None } else { self.arch_order(e.pos, quote) };
         let j = self.orun_journal.as_mut().unwrap();
         if j.mill.pending.is_some() || private != locker || self.orun_status != OrunStatus::Active {
             return true;
@@ -208,6 +218,7 @@ impl Client {
             Button::Apply if matches!(selected, Action::Fulfil(old) if Some(old) != quote.commission) => {
                 return true;
             },
+            Button::Apply if selected.arch() && arch != Some(selected) => return true,
             Button::Apply => selected,
             Button::Change => {
                 j.mill.selection = Some(match selected {
@@ -217,6 +228,7 @@ impl Client {
                     Action::Stock => Action::Power,
                     Action::Fulfil(_) => Action::Power,
                     Action::Power => Action::Contribute,
+                    Action::Contribute => arch.unwrap_or(Action::Stock),
                     _ => Action::Stock,
                 });
                 return true;

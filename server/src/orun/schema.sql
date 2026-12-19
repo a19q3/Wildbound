@@ -97,6 +97,7 @@ CREATE TABLE IF NOT EXISTS orun_absence_events (
 ALTER TABLE orun_edits ADD COLUMN IF NOT EXISTS carrier_request text;
 -- An autonomous receipt follows the campaign even if a different
 -- keeper owns the next shift. Existing UUID receipts remain valid.
+CREATE INDEX IF NOT EXISTS orun_resource_history ON orun_edits(campaign,resource,revision);
 CREATE UNIQUE INDEX IF NOT EXISTS orun_carrier_event ON orun_edits(campaign,command_id)
     WHERE command_id LIKE 'carrier:%';
 CREATE TABLE IF NOT EXISTS orun_chunks (
@@ -127,7 +128,7 @@ CREATE TABLE IF NOT EXISTS orun_receipts (
     command_id text NOT NULL,
     digest bytea NOT NULL,
     revision bigint NOT NULL,
-    result text NOT NULL CHECK (result IN ('felled','stale','opened','closed','fitted','salvaged','need_timber','filled','spilled','watered','dug','backfilled','excavated','packed','founded','decked','built','pressed','split_tiles','harvest_logs','harvest_reeds','twisted','sawing','boards_ready','need_boards','need_cord','need_reeds','need_post','need_stair','working','collect_first','made_gutters','pressed_clay','charring','firing','charred','fired','need_gutter','need_sleeve','need_coal','need_clay','need_can','need_vent','open_top','smelting','smelted','bent_elbow','fitted_valve','opened_valve','closed_valve','need_ore','need_blank','need_elbow','queued','stocking','stopped','collected','order_active','priority_changed','reserves_changed','shutters_closed','shutters_open','need_spillway','need_dry_saw','saw_powered','plan_saved','plan_pinned','plan_lifted','refitted','need_brick','need_shingle','need_pier','need_span','need_roof_seat','need_base','need_loft','reclaimed','need_fill','ordered','store_full','tank_built','tank_lifted','tank_filled','tank_watered','tank_drained','tank_packed','sill_cleared','sill_tended')),
+    result text NOT NULL CHECK (result IN ('felled','stale','opened','closed','fitted','salvaged','pair_returned','arch_booked','need_timber','filled','spilled','watered','dug','backfilled','excavated','packed','founded','decked','built','pressed','split_tiles','harvest_logs','harvest_reeds','twisted','sawing','boards_ready','need_boards','need_cord','need_reeds','need_post','need_stair','working','collect_first','made_gutters','pressed_clay','charring','firing','charred','fired','need_gutter','need_sleeve','need_coal','need_clay','need_can','need_vent','open_top','smelting','smelted','bent_elbow','fitted_valve','opened_valve','closed_valve','need_ore','need_blank','need_elbow','queued','stocking','stopped','collected','order_active','priority_changed','reserves_changed','shutters_closed','shutters_open','need_spillway','need_dry_saw','saw_powered','plan_saved','plan_pinned','plan_lifted','refitted','need_brick','need_shingle','need_pier','need_span','need_roof_seat','need_base','need_loft','reclaimed','need_fill','ordered','store_full','tank_built','tank_lifted','tank_filled','tank_watered','tank_drained','tank_packed','sill_cleared','sill_tended')),
     PRIMARY KEY (campaign, actor, command_id)
 );
 
@@ -135,9 +136,9 @@ CREATE TABLE IF NOT EXISTS orun_receipts (
 DO $$ BEGIN
     IF EXISTS (SELECT FROM pg_constraint WHERE conrelid='orun_receipts'::regclass
           AND conname='orun_receipts_result_check'
-          AND position('saw_powered' in pg_get_constraintdef(oid))=0) THEN
+          AND position('arch_booked' in pg_get_constraintdef(oid))=0) THEN
         ALTER TABLE orun_receipts DROP CONSTRAINT orun_receipts_result_check,
-            ADD CONSTRAINT orun_receipts_result_check CHECK (result IN ('felled','stale','opened','closed','fitted','salvaged','need_timber','filled','spilled','watered','dug','backfilled','excavated','packed','founded','decked','built','pressed','split_tiles','harvest_logs','harvest_reeds','twisted','sawing','boards_ready','need_boards','need_cord','need_reeds','need_post','need_stair','working','collect_first','made_gutters','pressed_clay','charring','firing','charred','fired','need_gutter','need_sleeve','need_coal','need_clay','need_can','need_vent','open_top','smelting','smelted','bent_elbow','fitted_valve','opened_valve','closed_valve','need_ore','need_blank','need_elbow','queued','stocking','stopped','collected','order_active','priority_changed','reserves_changed','shutters_closed','shutters_open','need_spillway','need_dry_saw','saw_powered','plan_saved','plan_pinned','plan_lifted','refitted','need_brick','need_shingle','need_pier','need_span','need_roof_seat','need_base','need_loft','reclaimed','need_fill','ordered','store_full','tank_built','tank_lifted','tank_filled','tank_watered','tank_drained','tank_packed','sill_cleared','sill_tended'));
+            ADD CONSTRAINT orun_receipts_result_check CHECK (result IN ('felled','stale','opened','closed','fitted','salvaged','pair_returned','arch_booked','need_timber','filled','spilled','watered','dug','backfilled','excavated','packed','founded','decked','built','pressed','split_tiles','harvest_logs','harvest_reeds','twisted','sawing','boards_ready','need_boards','need_cord','need_reeds','need_post','need_stair','working','collect_first','made_gutters','pressed_clay','charring','firing','charred','fired','need_gutter','need_sleeve','need_coal','need_clay','need_can','need_vent','open_top','smelting','smelted','bent_elbow','fitted_valve','opened_valve','closed_valve','need_ore','need_blank','need_elbow','queued','stocking','stopped','collected','order_active','priority_changed','reserves_changed','shutters_closed','shutters_open','need_spillway','need_dry_saw','saw_powered','plan_saved','plan_pinned','plan_lifted','refitted','need_brick','need_shingle','need_pier','need_span','need_roof_seat','need_base','need_loft','reclaimed','need_fill','ordered','store_full','tank_built','tank_lifted','tank_filled','tank_watered','tank_drained','tank_packed','sill_cleared','sill_tended'));
     END IF;
 END $$;
 
@@ -155,7 +156,8 @@ CREATE TABLE IF NOT EXISTS orun_water (
     FOREIGN KEY (campaign,revision) REFERENCES orun_edits
 );
 
--- Only a fitted module has recoverable timber. Salvage consumes this row.
+-- Salvage consumes this row. The freight migration below distinguishes
+-- a hand installation from a shipped pair on both new and existing worlds.
 CREATE TABLE IF NOT EXISTS orun_plank (
     campaign text PRIMARY KEY,
     revision bigint NOT NULL,
@@ -803,3 +805,37 @@ CREATE TABLE IF NOT EXISTS orun_publication (
     published_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     PRIMARY KEY (campaign,body,revision)
 );
+
+-- One public tread, one transport slot. A finished trip retains the source
+-- lot and installation revision so later salvage can return that exact pair.
+CREATE TABLE IF NOT EXISTS orun_arch_freight (
+    campaign text NOT NULL, operation uuid NOT NULL,
+    site uuid NOT NULL, town integer NOT NULL, lot uuid NOT NULL,
+    permit text NOT NULL, trip text NOT NULL,
+    installed bigint, refunded text CHECK(refunded IN ('recall','permit','assignment','salvage')),
+    finished boolean NOT NULL DEFAULT false,
+    PRIMARY KEY (campaign,operation),
+    UNIQUE (campaign,installed),
+    FOREIGN KEY (campaign,operation) REFERENCES orun_mill_receipt(campaign,operation)
+        DEFERRABLE INITIALLY DEFERRED,
+    FOREIGN KEY (campaign,lot) REFERENCES orun_mill_lot(campaign,lot),
+    FOREIGN KEY (campaign,site) REFERENCES orun_mill_site(campaign,site),
+    FOREIGN KEY (campaign,installed) REFERENCES orun_edits(campaign,revision),
+    CHECK (NOT finished OR installed IS NOT NULL OR refunded IS NOT NULL),
+    CHECK (refunded IS NULL OR (refunded='salvage')=(installed IS NOT NULL))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS orun_arch_trip ON orun_arch_freight(campaign) WHERE NOT finished;
+
+-- Historical installations cost one common log. New ones may instead
+-- reference one settlement shipment, with zero common timber recoverable.
+DO $$ BEGIN
+    IF NOT EXISTS (SELECT FROM pg_constraint WHERE conrelid='orun_plank'::regclass
+                   AND conname='orun_arch_material') THEN
+        ALTER TABLE orun_plank ADD COLUMN shipment uuid,
+            DROP CONSTRAINT orun_plank_timber_check,
+            ADD CONSTRAINT orun_arch_material CHECK (
+                (shipment IS NULL AND timber=1) OR (shipment IS NOT NULL AND timber=0)
+            ),
+            ADD FOREIGN KEY (campaign,shipment) REFERENCES orun_arch_freight(campaign,operation);
+    END IF;
+END $$;

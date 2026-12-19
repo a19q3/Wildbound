@@ -85,6 +85,9 @@ impl Client {
                 ("orun-crew-no-yard", None)
             };
         };
+        if let Some(run) = self.orun.and_then(|s| s.arch_run) {
+            return (run.hint(), None);
+        }
         if !self.crew_member() {
             return ("orun-crew-watch", None);
         }

@@ -361,6 +361,9 @@ impl Session {
         if snapshot.revision != self.state.revision || snapshot.epoch != self.state.epoch {
             self.crew_chunks.clear();
         }
+        if snapshot.revision == self.state.revision && snapshot.epoch == self.state.epoch {
+            self.state.arch_run = snapshot.arch_run;
+        }
         if snapshot.revision > self.state.revision {
             if let Some(old) = self.state.tank
                 && !snapshot.tank.is_some_and(|t| t.plan == old.plan)
@@ -673,7 +676,7 @@ impl Room {
             r.crew_time = Duration::ZERO;
             return;
         }
-        if r.state.yard.is_some_and(|y| y.job.is_some()) {
+        if r.state.arch_run.is_some() || r.state.yard.is_some_and(|y| y.job.is_some()) {
             r.crew_time = (r.crew_time + dt.min(Duration::from_millis(200)))
                 .min(Duration::from_millis(orun::crew::STEP_MS));
         } else {
@@ -1409,7 +1412,7 @@ impl Room {
         {
             r.ground_sent = Some(key);
         }
-        if r.state.yard.is_some_and(|y|y.job.is_some()) && r.crew_time >= Duration::from_millis(orun::crew::STEP_MS) {
+        if (r.state.arch_run.is_some() || r.state.yard.is_some_and(|y|y.job.is_some())) && r.crew_time >= Duration::from_millis(orun::crew::STEP_MS) {
             let (feet, actors): (Vec<_>, Vec<_>) = (&clients, &presences, &positions, &players)
                 .join().map(|(_, _, p, player)| (p.0, player.uuid())).unzip();
             r.advance_crew(&terrain, &feet, &actors);

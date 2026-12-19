@@ -297,7 +297,7 @@ impl Room {
             denial,
             sheltered,
         };
-        let busy = if request.action.uses_common_store() {
+        let busy = if request.action.uses_common_store() || request.action.arch() {
             r.jobs.try_send(Job::Mill(entity, visit, stations)).is_err()
         } else {
             pool.jobs

@@ -347,6 +347,8 @@ mod tests {
             joinery: Default::default(),
             logs: 0,
             arch: None,
+            first_arch: None,
+            arch_run: None,
             planked: true,
             diverted: false,
             crop_flow: 0,

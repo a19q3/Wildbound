@@ -1,5 +1,6 @@
 //! The game thread owns collision and occupancy. Resolve one edge from
 //! the last committed feet every time, including after a map edit.
+mod arch;
 mod assembly;
 use super::{Job, Room, Session, district};
 use common::{
@@ -394,6 +395,10 @@ impl Session {
         visitors: &[Uuid],
     ) {
         let Some(y) = self.state.yard else { return };
+        if let Some(trip) = self.state.arch_run {
+            self.walk_arch(grid, keepers, y, trip);
+            return;
+        }
         let Some(j) = y.job else { return };
         if j.pause == Some(Pause::StoreFull) {
             return;

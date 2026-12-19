@@ -50,16 +50,27 @@ impl Ground<'_> {
         goal: impl Fn(Cell) -> bool,
         avoid: impl Fn(Cell) -> bool,
     ) -> Option<Vec<Cell>> {
-        if !self.stands(y.feet) {
+        self.walk(y.feet, goal, |q| y.contains(q) && !avoid(q))
+    }
+
+    /// Reuse the same headroom, stair and occupancy rules beyond a flag's
+    /// radius. The caller supplies the surveyed limits of the work route.
+    pub fn walk(
+        &self,
+        start: Cell,
+        goal: impl Fn(Cell) -> bool,
+        within: impl Fn(Cell) -> bool,
+    ) -> Option<Vec<Cell>> {
+        if !self.stands(start) {
             return None;
         }
-        let mut from = HashMap::from([(y.feet, y.feet)]);
-        let mut queue = VecDeque::from([y.feet]);
+        let mut from = HashMap::from([(start, start)]);
+        let mut queue = VecDeque::from([start]);
         while let Some(p) = queue.pop_front() {
             if goal(p) {
                 let mut result = vec![p];
                 let mut q = p;
-                while q != y.feet {
+                while q != start {
                     q = from[&q];
                     result.push(q);
                 }
@@ -74,9 +85,8 @@ impl Ground<'_> {
             ] {
                 for rise in [0, 1, -1] {
                     let q = p + axis + Vec3::unit_z() * rise;
-                    if !y.contains(q)
-                        || from.contains_key(&q)
-                        || avoid(q)
+                    if from.contains_key(&q)
+                        || !within(q)
                         || self.taken(q)
                         || !self.stands(q)
                     {

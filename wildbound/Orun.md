@@ -41,7 +41,7 @@ This uses ordinary inventory ingredients, consumables and equipment. Unequip a t
 
 The server rechecks identity, coast, range, line of sight, item kind, components, quantity and wear. Leaving, disconnecting, changing an offered stack or running out of space ends the attempt without exchanging goods. Nothing sits in escrow. The server stages both bags and queues both character snapshots in one native SQLite transaction before publishing the live swap. Only a successful database commit releases the completion notice. A crash before commit can roll the pair back. Pending invitations and offers end on restart.
 
-Room protocol 72 requires matching builds on both sides. Run `./wildbound/play barter` with a disposable `ORUN_TEST_DATABASE` for the post-admission TCP and save tests.
+Room protocol 73 requires matching builds on both sides. Run `./wildbound/play barter` with a disposable `ORUN_TEST_DATABASE` for the post-admission TCP and save tests.
 
 ## Nell's repairs
 
@@ -912,7 +912,9 @@ Run `./wildbound/play channel` with X11 and Vulkan to write a study to `target/o
 
 **On a listed world**, bring a common log to the broken step. Any current resident can fell the orchard tree and a different resident can fit the tread. Stand beside the sockets and press **Interact**. The crossing lies on public land outside the workshop plot. It needs no workshop assignment. Check **P → Nell’s repairs → Broken Arch** to see who fitted the current step and the revision on the receipt. The name comes from the public directory even when that keeper is away. An unnamed keeper appears under the same short label as at sign-in.
 
-Only the current installer can reclaim the log on a listed world. Wait for everyone to step off, then use **Sneak + Interact**. The timber returns to the common store and the name leaves the card. The underlying edits remain on file. A replacement earns its own credit. Retrying an earlier fit or refund leaves that credit and the common stock unchanged.
+Any current resident can maintain the public crossing. Wait for everyone to step off, then use **Sneak + Interact**. A hand-fitted log returns to common stock. A mill shipment returns the original pair of boards to its town. The person dismantling the step receives neither. Nell keeps the first builder on the page even when the step is missing, and credits the current installation separately. The permanent edit history records every change.
+
+**Send a repair crew.** Place a crew flag within reach of a registered public saw in a timber workshop near the crossing. Cut a public log and collect the pair, or buy the boards through the town order. Cycle through saw actions to the repair and confirm. The named Wedgeknuckle picks up that pair, walks to the sockets, fits the step and returns to its flag. Follow the marker on Nell's page. Clear blocked landings or stand aside if work stops. The worker keeps its cargo through a server handover. Before the last stroke, the dispatcher can recall it at that saw. Withdrawing the grant or reassigning the worker also releases the boards. A dispatched pair cannot be sold or sent to another job.
 
 Run `./wildbound/play crossing` with a disposable `ORUN_TEST_DATABASE` for two native connections after admission. The public test races the same log, reloads the crossing, checks both names, withdraws membership while the worker still holds the old roster, and retries old receipts against a replacement. Dewgullet leaves the pool with two units before the tread is removed. The same individual completes the trip after the replacement, delivering both units to the beds without a spill.
 

@@ -128,6 +128,7 @@ pub(super) fn order(
     if epoch != s.epoch || request.expected != s.revision || request.id.is_nil() {
         return Ok(Outcome::Stale);
     }
+    if s.arch_run.is_some() { return Ok(Outcome::TreadBooked); }
     let host = actor.to_string() == owner;
     let workshop = match home.filter(|_| !host) {
         Some(h) => h
@@ -148,6 +149,12 @@ pub(super) fn order(
     let mut handoff = None;
     let resource = match (order, &mut yard) {
         (Order::Pitch(source), None) if !work::reserved(source) => {
+            if home.is_some() && tx.query_opt(
+                "SELECT FROM orun_rooms r JOIN wb_assignment a ON a.asset=r.wedge_id::uuid
+                 WHERE campaign=$1 AND (a.principal<>r.host::uuid OR a.world IS DISTINCT FROM r.campaign
+                   OR a.purpose<>'home')", &[&id])?.is_some() {
+                return Ok(Outcome::Reserved);
+            }
             let worker = tx
                 .query_one("SELECT wedge_id FROM orun_rooms WHERE campaign=$1", &[&id])?
                 .get::<_, Option<&str>>(0)
@@ -454,6 +461,9 @@ impl Ledger {
         step: Step,
         survey: &crate::orun::works::StationSurvey,
     ) -> Result<Option<(Snapshot, Option<Edit>)>> {
+        if expected.arch_run.is_some() {
+            return self.advance_arch(expected, step).map(|state| state.map(|s| (s, None)));
+        }
         let now = self.pump_time(std::time::Instant::now());
         let mut tx = crate::orun::home::write(&mut self.db, &self.id, self.home.as_ref())?;
         let id = &self.id;

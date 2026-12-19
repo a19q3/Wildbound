@@ -108,6 +108,7 @@ pub struct Card<'a> {
     pub trails: [Ink; 5],
     pub guide: Option<Trail>,
     pub lines: [Ink; 6],
+    pub founder: Option<orun::ArchCredit>,
     pub carpenter: Option<orun::ArchCredit>,
     pub stamp: Option<Stamp>,
     pub lead: Option<Keepsake>,
@@ -329,7 +330,9 @@ impl Client {
         } else {
             ink(wheel.learned || count > 0, "boot", spray::mark())
         };
-        let arch = if !state.planked && state.logs == 0 && !state.felled && !pulse.irrigated {
+        let arch = if let Some(run) = state.arch_run.filter(|_| !state.planked) {
+            ink(false, run.hint().trim_start_matches("orun-nell-"), orun::crew::centre(run.feet))
+        } else if !state.planked && state.logs == 0 && !state.felled && !pulse.irrigated {
             ink(false, "tree", orun::trunk())
         } else {
             ink(state.planked || pulse.irrigated, "step", orun::plank_rim())
@@ -388,7 +391,7 @@ impl Client {
                 match lead {
                     Some(Keepsake::Hammer) if !arch.done => {
                         let rim = orun::plank_rim();
-                        if !inspected && !state.felled && state.logs == 0 {
+                        if !inspected && !state.felled && state.logs == 0 && state.arch_run.is_none() {
                             lines[Arch as usize] = ink(false, "footing", rim);
                         }
                         Some(Arch)
@@ -409,7 +412,7 @@ impl Client {
                         }
                     },
                     Some(Keepsake::Sword)
-                        if !arch.done && !dew.sleeping && !state.felled && state.logs == 0 =>
+                        if !arch.done && !dew.sleeping && !state.felled && state.logs == 0 && state.arch_run.is_none() =>
                     {
                         if !inspected {
                             lines[Arch as usize] = ink(false, "escort", dew.pos);
@@ -459,6 +462,7 @@ impl Client {
                     && (pulse.answered() || pulse.stage == pump::Stage::Running),
             ),
             lines,
+            founder: state.first_arch,
             carpenter: state.arch,
             stamp,
             lead,

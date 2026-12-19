@@ -83,12 +83,11 @@ fn residents_share_one_repair_and_keep_the_current_builders_credit() -> Result<(
     check(&t, 0, original);
     assert_eq!(t.b.snapshot.unwrap().arch.unwrap().byline(), name);
     replay(&mut t, false, b, Outcome::Stale);
-    t.submit(false, remove, Outcome::TreadDenied);
-    check(&t, 0, original);
     // Change the crossing while this individual is out carrying water.
     let departing = advance_until(&mut t, Action::Haul);
     assert_eq!(departing.pouch, 2);
-    let refund = t.submit(true, remove, Outcome::Salvaged);
+    let refund = t.submit(false, remove, Outcome::Salvaged);
+    assert_eq!(t.snapshot().first_arch.unwrap().byline(), name);
     check(&t, 1, None);
 
     // The worker still has a roster. The database no longer grants a repair.
@@ -106,9 +105,9 @@ fn residents_share_one_repair_and_keep_the_current_builders_credit() -> Result<(
     )?;
 
     let replacement = t.submit(false, fit, Outcome::Fitted);
-    replay(&mut t, true, refund, Outcome::Salvaged);
+    replay(&mut t, false, refund, Outcome::Salvaged);
     replay(&mut t, true, a, Outcome::Fitted);
-    t.submit(true, remove, Outcome::TreadDenied);
+    assert_eq!(t.snapshot().first_arch.unwrap().byline(), name);
     check(&t, 0, Some((f.guest, replacement.expected + 1)));
     assert_eq!(
         t.a.snapshot.unwrap().arch.unwrap().byline(),

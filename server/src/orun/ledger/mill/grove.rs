@@ -14,7 +14,7 @@ fn yield_logs() -> Result<i16> {
     Ok(i16::try_from(logs)?.max(0))
 }
 
-fn workshop(tx: &mut Transaction<'_>, id: &str) -> Result<Option<(Workshop, Uuid)>> {
+pub(super) fn workshop(tx: &mut Transaction<'_>, id: &str) -> Result<Option<(Workshop, Uuid)>> {
     Ok(tx
         .query_opt(
             "SELECT east,south,level,timber,grant_id::text FROM wb_workshop WHERE campaign=$1 FOR \
@@ -102,6 +102,7 @@ fn offer(tx: &mut Transaction<'_>, id: &str, v: Visit) -> Result<Option<Quote>> 
             workshop: Vec3::new(w.east, w.south, w.level),
         };
         return Ok(Some(Quote {
+            arch: None,
             stamp: Stamp {
                 site: Uuid::nil(),
                 revision: 0,

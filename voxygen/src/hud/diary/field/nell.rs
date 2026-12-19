@@ -207,6 +207,11 @@ impl Page<'_> {
                     }
                 }
                 label("brush")
+            } else if let (Stop::Arch, Some(founder)) = (stop, card.founder) {
+                lang.get_msg_ctx(
+                    "orun-nell-arch-first",
+                    &i18n::fluent_args! { "keeper" => founder.byline() },
+                ).into_owned()
             } else {
                 label(&format!("row-{i}"))
             };
@@ -231,6 +236,14 @@ impl Page<'_> {
                 &bearing(lang, row.delta),
             );
             let clue = match (stop, &card.carpenter) {
+                (Stop::Arch, Some(credit)) if let Some(town) = credit.mill => lang.get_msg_ctx(
+                    "orun-nell-mill-credit",
+                    &i18n::fluent_args! {
+                        "keeper" => credit.byline(),
+                        "town" => town.to_string(),
+                        "revision" => credit.revision.to_string(),
+                    },
+                ).into_owned(),
                 (Stop::Arch, Some(credit)) => lang.get_msg_ctx(
                     "orun-nell-carpenter",
                     &i18n::fluent_args! {

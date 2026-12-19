@@ -340,7 +340,11 @@ pub(in crate::orun::ledger) fn builder(tx: &mut Transaction<'_>, id: &str) -> Re
     }
     let Some(row) = tx.query_opt(
         "SELECT wedge_id,host,epoch,revision,yard::jsonb->>'job' IS NOT NULL
-        FROM orun_rooms WHERE campaign=$1 AND official AND wedge_id IS NOT NULL",
+           OR EXISTS (SELECT FROM orun_arch_freight WHERE campaign=$1 AND NOT finished)
+        FROM orun_rooms WHERE campaign=$1 AND official AND wedge_id IS NOT NULL
+          AND (yard IS NOT NULL OR NOT EXISTS (
+            SELECT FROM wb_assignment WHERE asset=wedge_id::uuid
+              AND (world IS DISTINCT FROM $1 OR principal::text<>host OR purpose<>'home')))",
         &[&id],
     )?
     else {

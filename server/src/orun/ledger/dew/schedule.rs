@@ -230,6 +230,8 @@ mod tests {
             joinery: Default::default(),
             logs: 0,
             arch: None,
+            first_arch: None,
+            arch_run: None,
             planked: false,
             gallery: 0,
             jug: jug::Jug::default(),

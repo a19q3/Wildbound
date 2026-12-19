@@ -586,7 +586,7 @@ for row in map(json.loads,sys.stdin):
     test_name=two_peers_one_tree_after_lost_ack_unload_and_restart
     if [[ "$1" == crossing ]]; then
       cargo test --locked -p wildbound-server --lib -- --ignored --nocapture --test-threads=1 \
-        orun::crossing::home::arch:: orun::crossing::visitor_fits_reserved_tread_over_two_native_streams \
+        orun::crossing::home::arch:: orun::crossing::home::mill::arch:: orun::crossing::visitor_fits_reserved_tread_over_two_native_streams \
         orun::ledger::tests::one_tread_grant_expires_without_duplicating_the_reserve
     else
       test_name=free_work_across_native_chunks_reopens_and_salvages_once
