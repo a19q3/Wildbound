@@ -1111,36 +1111,14 @@ pub fn permit_pvp(
     let attacker_owner = owner_if_pet(attacker);
     let target_owner = owner_if_pet(target);
 
-    // If both players are in the same ForcePvP aura, allow them to harm eachother
-    if let (Some(attacker_auras), Some(target_auras)) = (
-        entered_auras.get(attacker_owner),
-        entered_auras.get(target_owner),
-    ) && attacker_auras
-        .auras
-        .get(&AuraKindVariant::ForcePvP)
-        .zip(target_auras.auras.get(&AuraKindVariant::ForcePvP))
-        // Only allow forced pvp if both entities are affectd by the same FriendlyFire aura
-        .is_some_and(|(attacker, target)| attacker.intersection(target).next().is_some())
+    // Resolve ownership before any friendly-fire exception. An overlapping
+    // aura is not consent from a player or the keeper of a companion.
+    if let Some((a, t)) = players.get(attacker_owner).zip(players.get(target_owner))
+        && !a.may_harm(t)
     {
-        return true;
+        return false;
     }
-
-    // Prevent PvP between pets, unless friendly fire is enabled
-    //
-    // This code is NOT intended to prevent pet <-> owner combat,
-    // pets and their owners being in the same group should take care of that
-    if attacker_owner == target_owner {
-        return allow_friendly_fire(entered_auras, attacker, target);
-    }
-
-    // Get player components
-    let attacker_info = players.get(attacker_owner);
-    let target_info = players.get(target_owner);
-
-    // Return `true` if not players.
-    attacker_info
-        .zip(target_info)
-        .is_none_or(|(a, t)| a.may_harm(t))
+    attacker_owner != target_owner || allow_friendly_fire(entered_auras, attacker, target)
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -2437,4 +2415,47 @@ pub fn get_equip_slot_by_block_priority(inventory: Option<&Inventory>) -> EquipS
                 (None, None) => EquipSlot::ActiveMainhand,
             },
         )
+}
+
+#[cfg(test)]
+mod orun_battle {
+    use super::*;
+    use crate::{resources::BattleMode, comp::aura::AuraKey};
+    use specs::{Builder, World, WorldExt};
+
+    #[test]
+    fn a_shared_totem_cannot_enrol_keepers_or_companions_in_pvp() {
+        let mut world = World::new();
+        world.register::<Alignment>();
+        world.register::<Player>();
+        world.register::<EnteredAuras>();
+        let mut ids = IdMaps::new();
+        let wild = world.create_entity().build();
+        let totem = ids.allocate(wild);
+        let mut auras = EnteredAuras::default();
+        for kind in [AuraKindVariant::FriendlyFire, AuraKindVariant::ForcePvP] {
+            auras.auras.entry(kind).or_default().insert((totem, AuraKey::default()));
+        }
+        let mut family = |name: &str, mode| {
+            let keeper = world.create_entity()
+                .with(Player::new(name.into(), mode, crate::uuid::Uuid::new_v4(), None))
+                .with(auras.clone()).build();
+            let id = ids.allocate(keeper);
+            let pet = world.create_entity().with(Alignment::Owned(id)).with(auras.clone()).build();
+            [keeper, pet]
+        };
+        let left = family("Nell", BattleMode::PvE);
+        let right = family("Grey", BattleMode::PvP);
+        let may_hit = |a, b| permit_pvp(&world.read_storage(), &world.read_storage(),
+            &world.read_storage(), &ids, Some(a), b);
+        for a in left {
+            for b in right {
+                assert!(!may_hit(a, b));
+                assert!(!may_hit(b, a));
+            }
+            assert!(may_hit(a, wild));
+            assert!(may_hit(wild, a));
+        }
+        assert!(!may_hit(left[0], left[1]));
+    }
 }

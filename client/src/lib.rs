@@ -2175,19 +2175,19 @@ impl Client {
         let Some(uid) = self.uid() else {
             error!("Client entity does not have a Uid component");
 
-            return BattleMode::PvP;
+            return BattleMode::PvE;
         };
 
         let Some(player_info) = self.player_list.get(&uid) else {
             error!("Client does not have PlayerInfo for its Uid");
 
-            return BattleMode::PvP;
+            return BattleMode::PvE;
         };
 
         let Some(ref character_info) = player_info.character else {
             error!("Client does not have CharacterInfo for its PlayerInfo");
 
-            return BattleMode::PvP;
+            return BattleMode::PvE;
         };
 
         character_info.battle_mode

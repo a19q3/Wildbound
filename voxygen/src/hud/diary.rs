@@ -1298,7 +1298,7 @@ impl Widget for Diary<'_> {
                         .get(self.uid)
                         .and_then(|info| info.character.as_ref())
                         .map_or_else(
-                            || ("Unknown".to_string(), None, BattleMode::PvP),
+                            || ("Unknown".to_string(), None, BattleMode::PvE),
                             |character_info| {
                                 (
                                     self.localized_strings.get_content(&character_info.name),

@@ -1722,3 +1722,4 @@ orun-shipment-holding = Claim a plot before requesting a delivery.
 orun-shipment-full = All four slots are taken at this saw.
 orun-shipment-reserve = The last log is reserved for hand work.
 orun-shipment-in-use = Close the supply orders before removing this saw.
+orun-social-pve = Orun is PvE. Players and their companions are protected.

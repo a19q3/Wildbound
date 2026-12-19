@@ -51,7 +51,7 @@ pub enum ServerBattleMode {
 }
 
 impl Default for ServerBattleMode {
-    fn default() -> Self { Self::Global(BattleMode::PvP) }
+    fn default() -> Self { Self::Global(BattleMode::PvE) }
 }
 
 impl ServerBattleMode {
@@ -60,6 +60,15 @@ impl ServerBattleMode {
             ServerBattleMode::Global { .. } => false,
             ServerBattleMode::PerPlayer { .. } => true,
         }
+    }
+
+    pub(crate) fn for_character(self, cached: Option<(BattleMode, common::resources::Time)>)
+        -> (BattleMode, Option<common::resources::Time>)
+    {
+        if self.allow_choosing() && let Some((mode, changed)) = cached {
+            return (mode, Some(changed));
+        }
+        (self.default_mode(), None)
     }
 
     pub fn default_mode(&self) -> BattleMode {
@@ -304,7 +313,17 @@ impl Settings {
         path
     }
 
+    // Older saves can explicitly contain Global(PvP). Open-world play
+    // has no arena admission or consent record, even on a listed world.
+    pub(crate) fn apply_orun_rules(&mut self) {
+        if self.orun && !matches!(self.gameplay.battle_mode, ServerBattleMode::Global(BattleMode::PvE)) {
+            warn!("Orun uses global PvE. Ignoring a legacy battle mode.");
+            self.gameplay.battle_mode = ServerBattleMode::Global(BattleMode::PvE);
+        }
+    }
+
     fn validate(&mut self) {
+        self.apply_orun_rules();
         const INVALID_SETTING_MSG: &str =
             "Invalid value for setting in userdata/server/server_config/settings.ron.";
 
@@ -388,5 +407,28 @@ impl EditableSettings {
             admins,
             ..load
         }
+    }
+}
+
+#[cfg(test)]
+mod orun_battle {
+    use super::*;
+    use common::resources::Time;
+
+    #[test]
+    fn old_global_modes_and_cached_characters_cannot_enable_world_pvp() {
+        for mode in ["", "gameplay:(battle_mode:Global(PvP)),",
+            "gameplay:(battle_mode:PerPlayer(default:PvP)),",
+            "gameplay:(battle_mode:Global(PvE)),"] {
+            let mut settings: Settings = ron::from_str(&format!("(orun:true,{mode})")).unwrap();
+            settings.validate();
+            let policy = settings.gameplay.battle_mode;
+            assert!(!policy.allow_choosing());
+            assert_eq!(policy.default_mode(), BattleMode::PvE);
+            let (mode, cooldown) = policy.for_character(Some((BattleMode::PvP, Time(45.0))));
+            assert_eq!(mode, BattleMode::PvE);
+            assert!(cooldown.is_none());
+        }
+        assert_eq!(Settings::default().gameplay.battle_mode.default_mode(), BattleMode::PvE);
     }
 }

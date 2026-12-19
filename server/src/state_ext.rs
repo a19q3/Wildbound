@@ -798,12 +798,8 @@ impl StateExt for State {
                 error!("Player has no pos, cannot load {} pets", pets.len());
             }
 
-            let mut char_battle_mode = self
-                .ecs()
-                .read_resource::<Settings>()
-                .gameplay
-                .battle_mode
-                .default_mode();
+            let policy = self.ecs().read_resource::<Settings>().gameplay.battle_mode;
+            let mut char_battle_mode = policy.default_mode();
             let presence_kind = self
                 .ecs()
                 .read_storage::<Presence>()
@@ -813,24 +809,10 @@ impl StateExt for State {
                 if let Some(mut player_info) =
                     self.ecs().write_storage::<comp::Player>().get_mut(entity)
                 {
-                    if let Some((mode, change)) =
-                        self.ecs().fetch::<BattleModeBuffer>().get(&char_id)
-                    {
-                        char_battle_mode = *mode;
-                        player_info.last_battlemode_change = Some(*change);
-                    } else {
-                        // TODO: this sounds related to handle_exit_ingame? Actually, sounds like
-                        // trying to place character specific info on the `Player` component. TODO
-                        // document component better.
-                        // FIXME:
-                        // ???
-                        //
-                        // This probably shouldn't exist,
-                        // but without this code, character gets battle_mode from
-                        // another character on this account.
-                        player_info.last_battlemode_change = None;
-                    }
-
+                    let cached = self.ecs().fetch::<BattleModeBuffer>().get(&char_id).copied();
+                    let (mode, changed) = policy.for_character(cached);
+                    char_battle_mode = mode;
+                    player_info.last_battlemode_change = changed;
                     player_info.battle_mode = char_battle_mode;
                 }
 

@@ -555,6 +555,19 @@ impl Widget for Social<'_> {
 
         // PvP Toggle Button
         match battle_mode {
+            BattleMode::PvE if self.client.orun.is_some() => {
+                Image::new(self.imgs.pvp_off)
+                    .w_h(26.0, 26.0)
+                    .bottom_right_with_margins_on(state.ids.frame, 9.0, 7.0)
+                    .with_tooltip(
+                        self.tooltip_manager,
+                        "",
+                        &self.localized_strings.get_msg("orun-social-pve"),
+                        &pvp_tooltip,
+                        TEXT_COLOR,
+                    )
+                    .set(state.ids.pvp_button_off, ui);
+            },
             BattleMode::PvE => {
                 if Button::image(self.imgs.pvp_off)
                     .w_h(26.0, 26.0)

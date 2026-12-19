@@ -1722,3 +1722,4 @@ orun-shipment-holding = 请先认领一块地再申请供料。
 orun-shipment-full = 这座锯台的四个供料位已满。
 orun-shipment-reserve = 最后一根原木已预留给手工作业。
 orun-shipment-in-use = 请先处理供料单再拆除锯台。
+orun-social-pve = 奥伦采用 PvE 规则，玩家和伙伴受到保护。

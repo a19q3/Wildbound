@@ -279,7 +279,7 @@ impl Server {
     }
 
     fn with_room(
-        settings: Settings,
+        mut settings: Settings,
         editable_settings: EditableSettings,
         database_settings: DatabaseSettings,
         data_dir: &std::path::Path,
@@ -287,6 +287,7 @@ impl Server {
         runtime: Arc<Runtime>,
         room: orun::Room,
     ) -> Result<Self, Error> {
+        settings.apply_orun_rules();
         let saves = common_base::startup::phase("native_saves");
         report_stage(ServerInitStage::DbMigrations);
         // Run pending DB migrations (if any)
