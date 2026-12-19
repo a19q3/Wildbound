@@ -271,6 +271,8 @@ pub struct Client {
     presence: Option<PresenceKind>,
     runtime: Arc<Runtime>,
     server_info: ServerInfo,
+    pub barter: Option<Box<common::trade::Trade>>,
+    pub barter_notice: Option<(common::trade::Outcome, Instant)>,
     pub orun: Option<common::orun::Snapshot>,
     pub orun_is_host: bool,
     pub orun_land_registry: bool,
@@ -924,6 +926,8 @@ impl Client {
             presence: None,
             runtime,
             server_info,
+            barter: None,
+            barter_notice: None,
             orun: None,
             orun_is_host: false,
             orun_land_registry: false,
@@ -1123,6 +1127,7 @@ impl Client {
                     | ClientGeneral::SetViewDistance(_)
                     | ClientGeneral::Orun(_)
                     | ClientGeneral::OrunMill(_)
+                    | ClientGeneral::Barter(_)
                     | ClientGeneral::OrunInvite(_)
                     | ClientGeneral::OrunTread(_)
                     | ClientGeneral::OrunVoyage(_)
@@ -1689,6 +1694,10 @@ impl Client {
     pub fn group_members(&self) -> &HashMap<Uid, group::Role> { &self.group_members }
 
     pub fn pending_invites(&self) -> &HashSet<Uid> { &self.pending_invites }
+
+    pub fn barter_request(&mut self, request: common::trade::Request) {
+        self.send_msg(ClientGeneral::Barter(request));
+    }
 
     pub fn send_invite(&mut self, invitee: Uid, kind: InviteKind) {
         self.send_msg(ClientGeneral::ControlEvent(ControlEvent::InitiateInvite(
@@ -2901,6 +2910,16 @@ impl Client {
                 self.orun_sync.install(checks)?;
             },
             ServerGeneral::OrunMill(reply) => self.receive_mill(reply),
+            ServerGeneral::Barter(update) => match update {
+                common::trade::Update::Open(trade) => {
+                    self.barter_notice = None;
+                    self.barter = Some(trade);
+                },
+                common::trade::Update::Closed(result) => {
+                    self.barter = None;
+                    self.barter_notice = Some((result, Instant::now()));
+                },
+            },
             ServerGeneral::OrunWork(patch) => self.orun_sync.install_work(patch)?,
             ServerGeneral::Orun(update) => {
                 if update.state.yard.is_some_and(|y| !y.valid())
@@ -3283,6 +3302,8 @@ impl Client {
         self.flower_visit = None;
         self.orun_sync = Default::default();
         self.orun_journal = None;
+        self.barter = None;
+        self.barter_notice = None;
         self.orun_invitation = orun::Invitation::Idle;
         self.orun_status = Default::default();
         self.orun_storage_error = None;

@@ -1,5 +1,5 @@
 pub use common::event::{
-    ArcingEvent, AuraEvent, BonkEvent, BuffEvent, ChangeAbilityEvent, ChangeBodyEvent,
+    ArcingEvent, AuraEvent, BarterEvent, BonkEvent, BuffEvent, ChangeAbilityEvent, ChangeBodyEvent,
     ChangeStanceEvent, ChatEvent, ClientDisconnectEvent, ClientDisconnectWithoutPersistenceEvent,
     ComboChangeEvent, CommandEvent, CreateAuraEntityEvent, CreateItemDropEvent, CreateNpcEvent,
     CreateNpcGroupEvent, CreateObjectEvent, CreatePoolEvent, CreateShipEvent,
@@ -85,6 +85,7 @@ macro_rules! server_events {
             StartInteractionEvent
             CreateAuraEntityEvent
             RegrowHeadEvent
+            BarterEvent
             SetBattleModeEvent
             SummonBeamPillarsEvent
             ArcingEvent

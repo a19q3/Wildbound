@@ -1,3 +1,4 @@
+pub(super) mod barter;
 use super::{
     Show, TEXT_COLOR, TEXT_COLOR_3, UI_HIGHLIGHT_0, UI_MAIN,
     img_ids::{Imgs, ImgsRot},
@@ -37,6 +38,8 @@ widget_ids! {
         online_txt,
         online_no,
         invite_button,
+        barter, peer, tip, give, take, candidate, previous, next,
+        less, more, stack, amount, offer, confirm, cancel, join, ready,
         player_search_icon,
         player_search_input,
         player_search_input_bg,
@@ -50,6 +53,7 @@ pub struct State {
     ids: Ids,
     // Holds the time when selection is made since this selection can be overridden
     // by selecting an entity in-game
+    choice: barter::Choice,
     selected_uid: Option<(Uid, Instant)>,
 }
 
@@ -60,6 +64,7 @@ pub struct Social<'a> {
     imgs: &'a Imgs,
     fonts: &'a Fonts,
     localized_strings: &'a Localization,
+    item_i18n: &'a common::comp::inventory::item::ItemI18n,
     selected_entity: Option<(specs::Entity, Instant)>,
     rot_imgs: &'a ImgsRot,
     tooltip_manager: &'a mut TooltipManager,
@@ -76,6 +81,7 @@ impl<'a> Social<'a> {
         imgs: &'a Imgs,
         fonts: &'a Fonts,
         localized_strings: &'a Localization,
+        item_i18n: &'a common::comp::inventory::item::ItemI18n,
         selected_entity: Option<(specs::Entity, Instant)>,
         rot_imgs: &'a ImgsRot,
         tooltip_manager: &'a mut TooltipManager,
@@ -88,6 +94,7 @@ impl<'a> Social<'a> {
             rot_imgs,
             fonts,
             localized_strings,
+            item_i18n,
             tooltip_manager,
             selected_entity,
             common: widget::CommonBuilder::default(),
@@ -101,6 +108,7 @@ pub enum Event {
     Invite(Uid),
     Focus(widget::Id),
     SearchPlayers(Option<String>),
+    Barter(common::trade::Request),
     SetBattleMode(BattleMode),
     MoveSocial(Vec2<f64>),
 }
@@ -113,6 +121,7 @@ impl Widget for Social<'_> {
     fn init_state(&self, id_gen: widget::id::Generator) -> Self::State {
         Self::State {
             ids: Ids::new(id_gen),
+            choice: Default::default(),
             selected_uid: None,
         }
     }
@@ -187,6 +196,14 @@ impl Widget for Social<'_> {
             .color(TEXT_COLOR)
             .set(state.ids.title, ui);
 
+        if let Some(trade) = self.client.barter.as_deref() {
+            let choice = barter::draw(&self, state, ui, trade, &mut events);
+            if choice != state.choice {
+                state.update(|s| s.choice = choice);
+            }
+            return events;
+        }
+
         let players = self
             .client
             .player_list()
@@ -204,19 +221,39 @@ impl Widget for Social<'_> {
             .color(Color::Rgba(0.79, 1.09, 1.09, 0.0))
             .set(state.ids.scrollbar, ui);
 
-        // Online Text
-        Text::new(&self.localized_strings.get_msg("hud-social-online"))
-            .bottom_left_with_margins_on(state.ids.frame, 18.0, 10.0)
-            .font_id(self.fonts.cyri.conrod_id)
-            .font_size(self.fonts.cyri.scale(14))
-            .color(TEXT_COLOR)
-            .set(state.ids.online_txt, ui);
-        Text::new(&player_count.to_string())
-            .right_from(state.ids.online_txt, 5.0)
-            .font_id(self.fonts.cyri.conrod_id)
-            .font_size(self.fonts.cyri.scale(14))
-            .color(TEXT_COLOR)
-            .set(state.ids.online_no, ui);
+        let selected = state.selected_uid.map(|(uid, _)| uid)
+            .or_else(|| self.selected_entity.and_then(|s| self.client.state().read_component_copied(s.0)))
+            .filter(|uid| Some(*uid) != self.client.uid() && self.client.player_list().get(uid)
+                .is_some_and(|p| p.is_online && p.character.is_some()));
+        if self.client.orun_land_registry && let Some(uid) = selected {
+            if Button::image(self.imgs.button)
+                .hover_image(self.imgs.button_hover)
+                .press_image(self.imgs.button_press)
+                .w_h(115.0, 26.0)
+                .bottom_left_with_margins_on(state.ids.frame, 9.0, 9.0)
+                .label(&self.localized_strings.get_msg("orun-barter"))
+                .label_color(TEXT_COLOR)
+                .label_font_size(self.fonts.cyri.scale(15))
+                .label_font_id(self.fonts.cyri.conrod_id)
+                .set(state.ids.barter, ui).was_clicked()
+            {
+                events.push(Event::Barter(common::trade::Request::Invite(uid)));
+            }
+        } else {
+            // Online Text
+            Text::new(&self.localized_strings.get_msg("hud-social-online"))
+                .bottom_left_with_margins_on(state.ids.frame, 18.0, 10.0)
+                .font_id(self.fonts.cyri.conrod_id)
+                .font_size(self.fonts.cyri.scale(14))
+                .color(TEXT_COLOR)
+                .set(state.ids.online_txt, ui);
+            Text::new(&player_count.to_string())
+                .right_from(state.ids.online_txt, 5.0)
+                .font_id(self.fonts.cyri.conrod_id)
+                .font_size(self.fonts.cyri.scale(14))
+                .color(TEXT_COLOR)
+                .set(state.ids.online_no, ui);
+        }
         // Adjust widget_id struct vec length to player count
         if state.ids.player_names.len() < player_count {
             state.update(|s| {
@@ -416,30 +453,9 @@ impl Widget for Social<'_> {
         let current_invites = self.client.pending_invites().len();
         let max_members = self.client.max_group_size() as usize;
         let group_not_full = current_members + current_invites < max_members;
-        let selected_to_invite = (is_leader_or_not_in_group && group_not_full)
-            .then(|| {
-                state
-                    .selected_uid
-                    .as_ref()
-                    .map(|(s, _)| *s)
-                    .filter(|selected| {
-                        self.client
-                            .player_list()
-                            .get(selected)
-                            .is_some_and(|selected_player| {
-                                selected_player.is_online && selected_player.character.is_some()
-                            })
-                    })
-                    .or_else(|| {
-                        self.selected_entity
-                            .and_then(|s| self.client.state().read_component_copied(s.0))
-                    })
-                    .filter(|selected| {
-                        // Prevent inviting entities already in the same group
-                        !self.client.group_members().contains_key(selected)
-                    })
-            })
-            .flatten();
+        let selected_to_invite = selected.filter(|uid| {
+            is_leader_or_not_in_group && group_not_full && !self.client.group_members().contains_key(uid)
+        });
 
         let invite_text = self.localized_strings.get_msg("hud-group-invite");
         let invite_button = Button::image(self.imgs.button)

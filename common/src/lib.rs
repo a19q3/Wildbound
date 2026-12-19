@@ -55,6 +55,7 @@ pub mod spot;
 pub mod states;
 pub mod store;
 pub mod terrain;
+pub mod trade;
 pub mod tether;
 pub mod time;
 pub mod util;

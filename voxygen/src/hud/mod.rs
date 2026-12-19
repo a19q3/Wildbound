@@ -363,6 +363,7 @@ widget_ids! {
         esc_menu,
         pause_overlay,
         social_window,
+        barter_notice,
         conversation_window,
         crafting_window,
         settings_window,
@@ -775,6 +776,7 @@ pub enum Event {
     AcknowledgePersistenceLoadError,
     MapMarkerEvent(MapMarkerChange),
     Dialogue(EcsEntity, rtsim::Dialogue),
+    Barter(common::trade::Request),
     SetBattleMode(BattleMode),
 }
 
@@ -4371,6 +4373,17 @@ impl Hud {
             }));
         }
 
+        if let Some(key) = social::barter::notice(client, self.show.social) {
+            let binding = global_state.settings.controls.get_binding(GameInput::Social)
+                .filter(|_| client.barter.is_some())
+                .map(|key| format!("[{}] ", key.display_string())).unwrap_or_default();
+            let text = format!("{binding}{}", i18n.get_msg(key));
+            Text::new(&text).font_id(self.fonts.cyri.conrod_id)
+                .font_size(self.fonts.cyri.scale(18)).color(TEXT_COLOR)
+                .mid_top_with_margin_on(ui_widgets.window, 94.0)
+                .set(self.ids.barter_notice, ui_widgets);
+        }
+
         // Social Window
         if self.show.social {
             let ecs = client.state().ecs();
@@ -4381,6 +4394,7 @@ impl Hud {
                 &self.imgs,
                 &self.fonts,
                 i18n,
+                &self.item_i18n,
                 info.selected_entity,
                 &self.rot_imgs,
                 tooltip_manager,
@@ -4405,6 +4419,7 @@ impl Hud {
                     social::Event::SearchPlayers(search_key) => {
                         self.show.search_social_players(search_key)
                     },
+                    social::Event::Barter(request) => events.push(Event::Barter(request)),
                     social::Event::SetBattleMode(mode) => {
                         events.push(Event::SetBattleMode(mode));
                     },

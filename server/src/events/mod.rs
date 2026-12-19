@@ -38,6 +38,7 @@ mod inventory_manip;
 mod invite;
 mod mounting;
 mod player;
+pub(crate) mod trade;
 
 pub(crate) use event_types::register_event_busses;
 /// Shared utilities used by other code **in this crate**
@@ -198,6 +199,8 @@ impl Server {
         self.handle_serial_events(handle_mount);
         self.handle_serial_events(handle_tame_pet);
         self.handle_serial_events(handle_set_battle_mode);
+        self.handle_serial_events(trade::handle);
+        self.barter.expire(self.state.ecs());
     }
 
     pub fn handle_events(&mut self) -> Vec<Event> {

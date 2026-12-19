@@ -612,6 +612,13 @@ impl Room {
         })
     }
 
+    pub(crate) fn may_barter(&self, a: Uuid, b: Uuid) -> bool {
+        self.0.as_ref().is_some_and(|r| {
+            r.fleet.listed && r.live() && a != b && self.admitted(a) && self.admitted(b)
+                && r.fleet.position(&r.chart, a).0 == r.fleet.position(&r.chart, b).0
+        })
+    }
+
     pub fn admitted(&self, actor: Uuid) -> bool {
         self.0.as_ref().is_none_or(|r| {
             if !r.fleet.listed && !r.chart.allowed(actor) { return false; }

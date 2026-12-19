@@ -250,6 +250,7 @@ pub struct Server {
     disconnect_all_clients_requested: bool,
 
     event_dispatcher: SendDispatcher<'static>,
+    barter: events::trade::Book,
 }
 
 impl Server {
@@ -701,6 +702,7 @@ impl Server {
             disconnect_all_clients_requested: false,
 
             event_dispatcher: Self::create_event_dispatcher(pools),
+            barter: Default::default(),
         };
 
         debug!(?settings, "created wildbound server with");
@@ -1094,11 +1096,10 @@ impl Server {
         let updater_messages: Vec<CharacterUpdaterMessage> = character_updater.messages().collect();
 
         // Get character-related database responses and notify the requesting client
-        character_loader
-            .messages()
-            .chain(updater_messages)
-            .for_each(|message| match message {
-                CharacterUpdaterMessage::DatabaseBatchCompletion(batch_id) => {
+        for message in character_loader.messages().chain(updater_messages) {
+            match message {
+                CharacterUpdaterMessage::DatabaseBatchCompletion { batch_id, committed } => {
+                    self.barter.saved(self.state.ecs(), batch_id, committed);
                     character_updater.process_batch_completion(batch_id);
                 },
                 CharacterUpdaterMessage::CharacterScreenResponse(response) => {
@@ -1202,7 +1203,8 @@ impl Server {
                         },
                     }
                 },
-            });
+            }
+        }
 
         drop(character_loader);
         drop(character_updater);

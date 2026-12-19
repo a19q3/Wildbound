@@ -269,6 +269,11 @@ pub struct TeleportToPositionEvent {
     pub position: Vec3<f32>,
 }
 
+pub struct BarterEvent {
+    pub entity: EcsEntity,
+    pub request: crate::trade::Request,
+}
+
 pub struct SetBattleModeEvent {
     pub entity: EcsEntity,
     pub battle_mode: BattleMode,

@@ -126,11 +126,16 @@ impl CharacterUpdater {
                                     "Skipping persistence due to pending disconnection of all \
                                      clients"
                                 );
+                                let _ = response_tx.send(CharacterUpdaterMessage::DatabaseBatchCompletion {
+                                    batch_id, committed: false,
+                                });
                                 continue;
                             }
                             conn.update_log_mode(&settings);
 
-                            if let Err(e) = execute_batch_update(updates.into_iter(), &mut conn) {
+                            let result = execute_batch_update(updates.into_iter(), &mut conn);
+                            let committed = result.is_ok();
+                            if let Err(e) = result {
                                 error!(
                                     ?e,
                                     "Error during character batch update, disconnecting all \
@@ -141,7 +146,7 @@ impl CharacterUpdater {
                             };
 
                             if let Err(e) = response_tx
-                                .send(CharacterUpdaterMessage::DatabaseBatchCompletion(batch_id))
+                                .send(CharacterUpdaterMessage::DatabaseBatchCompletion { batch_id, committed })
                             {
                                 error!(?e, "Could not send DatabaseBatchCompletion message");
                             } else {
@@ -349,6 +354,25 @@ impl CharacterUpdater {
                 character_id,
             }),
         );
+    }
+
+    /// Keep the two post-trade inventories in a single FIFO batch, ahead
+    /// of either character's next logout or periodic save.
+    pub(crate) fn queue_exchange(&mut self, pair: [CharacterUpdateData; 2]) -> Option<u64> {
+        if self.disconnect_all_clients_requested()
+            || pair[0].0 == pair[1].0
+            || pair.iter().any(|data| self.has_pending_database_action(data.0))
+        {
+            return None;
+        }
+        let batch_id = self.next_pending_database_event_id();
+        let updates = pair.into_iter()
+            .map(|data| DatabaseActionKind::UpdateCharacter(Box::new(data)))
+            .collect();
+        self.update_tx.as_ref()?
+            .send(CharacterUpdaterAction::BatchUpdate { batch_id, updates })
+            .ok()?;
+        Some(batch_id)
     }
 
     /// Updates a collection of characters based on their id and components

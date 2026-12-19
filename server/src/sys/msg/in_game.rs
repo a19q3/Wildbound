@@ -49,6 +49,7 @@ event_emitters! {
         exit_ingame: event::ExitIngameEvent,
         update_map_marker: event::UpdateMapMarkerEvent,
         client_disconnect: event::ClientDisconnectEvent,
+        barter: event::BarterEvent,
         set_battle_mode: event::SetBattleModeEvent,
     }
 }
@@ -202,6 +203,9 @@ impl Sys {
                     let result = orun.invite(actor.uuid(), request);
                     client.send(ServerGeneral::OrunInvite(request, result))?;
                 }
+            },
+            ClientGeneral::Barter(request) => {
+                emitters.emit(event::BarterEvent { entity, request });
             },
             ClientGeneral::OrunMill(request) => {
                 if presence.kind.controlling_char()

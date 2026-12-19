@@ -140,7 +140,7 @@ Follow the construction and working settlement sections of the architecture, §1
 
 | Track | Reuse | Adaptation order |
 | --- | --- | --- |
-| Everyday exchange | [Native inventory](../common/src/comp/inventory/mod.rs), item definitions, durability, crafting, skills | Nearby barter of ordinary goods first. Keep character rights, bonded creatures and payments in Freeport. |
+| Everyday exchange | [Native inventory](../common/src/comp/inventory/mod.rs), item definitions, durability, crafting, skills | [Two-party barter](Orun.md#barter-face-to-face) uses bag items on the current coast. Keep character rights, bonded creatures and payments in Freeport. |
 | Local supply | [Settlement inputs](../world/src/civ), [economic model](../world/src/site/economy), workshop reservations | Turn a specific shortage into a limited purchase order. Reserve both payment and cargo in PostgreSQL. Account for deliveries, route closures and transport cost before changing prices. Never refill merchant bags on spawn. |
 | Working settlements | [Professions](../rtsim/src/rule/npc_ai), [reports](../rtsim/src/rule/report.rs), [sites](../world/src/site) | Give farmers, guards, miners and artisans actual stock and destinations. Carry news of a shortage, a damaged road or a sighting between ports and mining towns. Derive commissions from open orders and incidents. |
 | Shared projects | [Groups](../common/src/comp/group.rs), plot and depot ledgers | Persist guild membership, treasury, warehouse permissions, contributions and tax decisions independently of party lifetime. Pay for bridges, pack trains and escorts from reserved funds. |

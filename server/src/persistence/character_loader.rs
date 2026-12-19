@@ -36,7 +36,7 @@ enum CharacterLoaderRequestKind {
 #[derive(Debug)]
 pub enum CharacterUpdaterMessage {
     CharacterScreenResponse(CharacterScreenResponse),
-    DatabaseBatchCompletion(u64),
+    DatabaseBatchCompletion { batch_id: u64, committed: bool },
 }
 
 /// An event emitted from CharacterUpdater in response to a request made from

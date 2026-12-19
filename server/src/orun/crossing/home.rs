@@ -5,6 +5,7 @@ mod jobs;
 mod workshop;
 mod crowd;
 mod mill;
+mod barter;
 mod pollen;
 mod range;
 mod spring;
