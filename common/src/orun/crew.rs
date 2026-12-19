@@ -116,6 +116,8 @@ pub struct Grant {
 pub enum Pause {
     /// A loaded animal hesitates for one beat at an unavoidable drip.
     Drip(Vec3<i32>),
+    /// A board pair cannot be tipped upright at this ceiling block.
+    Turn(Vec3<i32>),
     Permission,
     Unloaded,
     Obstacle,
@@ -176,14 +178,44 @@ impl Assembly {
     }
 }
 
+/// The last straight run of a strapped pair. Reversing along the same
+/// line does not swing the ends. Loose loads can change axis anywhere.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum LoadAxis {
+    Free,
+    X,
+    Y,
+}
+
+impl LoadAxis {
+    pub fn along(from: Vec3<i32>, to: Vec3<i32>) -> Self {
+        if from.x == to.x { Self::Y } else { Self::X }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Freight {
+    pub axis: LoadAxis,
     pub product: Product,
     /// Includes the current trip. Each trip carries one pair.
     pub trips: u8,
     /// A single pair goes straight into this beam. Zero trips means walking
     /// home.
     pub beam: Option<Vec3<i32>>,
+}
+
+impl Freight {
+    pub fn pair(product: Product, beam: Option<Vec3<i32>>) -> Self {
+        Self { axis: LoadAxis::Free, product, trips: 1, beam }
+    }
+
+    pub fn pickup_axis(self, rack: Vec3<i32>, feet: Vec3<i32>) -> LoadAxis {
+        if self.product == Product::Boards {
+            LoadAxis::along(rack, feet)
+        } else {
+            LoadAxis::Free
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -299,6 +331,9 @@ impl Yard {
                     && !matches!(j.pause, Some(Pause::Drip(p)) if !j.carrying || !self.contains(p)
                         || self.feet.z.abs_diff(p.z) > 1
                         || self.feet.x.abs_diff(p.x) + self.feet.y.abs_diff(p.y) != 1)
+                    && !matches!(j.pause, Some(Pause::Turn(p))
+                        if !j.freight.is_some_and(|f| f.product == Product::Boards && f.trips > 0)
+                        || p.z.checked_sub(2).is_none_or(|z| !self.contains(p.with_z(z))))
                     && j.assembly.is_none_or(|a| {
                         if a.supply.is_some_and(|id| id.is_nil() || id == j.id) {
                             return false;
@@ -323,7 +358,8 @@ impl Yard {
                     && match j.freight {
                         None => j.pause != Some(Pause::Rack),
                         Some(f) => {
-                            j.pause != Some(Pause::StoreFull)
+                            (f.axis != LoadAxis::Free) == (j.carrying && f.product == Product::Boards)
+                                && j.pause != Some(Pause::StoreFull)
                                 && !(j.carrying && j.pause == Some(Pause::Rack))
                                 && match f.beam {
                                     None => j.taps == 0 && (1..=2).contains(&f.trips),

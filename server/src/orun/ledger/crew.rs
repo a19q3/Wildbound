@@ -8,7 +8,7 @@ use super::{
 use crate::orun::crew::Step;
 use common::{
     orun::{
-        crew::{Grant, Haul, Order, Pause, TAPS, Yard},
+        crew::{Grant, Haul, LoadAxis, Order, Pause, TAPS, Yard},
         work::{self, Edit, Tile},
     },
     terrain::CoordinateConversions,
@@ -530,6 +530,9 @@ impl Ledger {
                     && (y.feet - p).xy().map(i32::abs).sum() == 1
                     && y.feet.z.abs_diff(p.z) <= 1 =>
             {
+                if j.carrying && let Some(f) = &mut j.freight && f.axis != LoadAxis::Free {
+                    f.axis = LoadAxis::along(y.feet, p);
+                }
                 y.feet = p;
                 j.cursor = j.cursor.checked_add(1).ok_or("work cursor exhausted")?;
                 j.taps = 0;
@@ -600,6 +603,8 @@ impl Ledger {
                     return Ok(None);
                 };
                 installed = Some(site);
+                let load = j.freight.as_mut().unwrap();
+                load.axis = load.pickup_axis(j.target, y.feet);
                 j.carrying = true;
             },
             Step::Home
@@ -638,7 +643,9 @@ impl Ledger {
                     j.target = y.source;
                     j.freight = None;
                 } else if load.trips > 1 {
-                    j.freight.as_mut().unwrap().trips -= 1;
+                    let load = j.freight.as_mut().unwrap();
+                    load.trips -= 1;
+                    load.axis = LoadAxis::Free;
                 } else {
                     completed = true;
                 }
@@ -718,7 +725,9 @@ impl Ledger {
                         j.taps = 0;
                     } else if j.freight.is_some() {
                         freight::arrive(&mut tx, id, y, j, rev)?;
-                        j.freight.as_mut().unwrap().trips = 0;
+                        let load = j.freight.as_mut().unwrap();
+                        load.trips = 0;
+                        load.axis = LoadAxis::Free;
                         j.carrying = false;
                         j.taps = 0;
                     } else {

@@ -78,7 +78,11 @@ impl Stage {
                         carrying: true,
                         taps: u8::from(work),
                         assembly: None,
-                        freight: product.map(|product| crew::Freight { product, trips: 1, beam: None }),
+                        freight: product.map(|product| {
+                            let mut f = crew::Freight::pair(product, None);
+                            f.axis = f.pickup_axis(feet + facing, feet);
+                            f
+                        }),
                         pause: None,
                     }),
                 };

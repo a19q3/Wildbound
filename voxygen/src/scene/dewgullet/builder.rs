@@ -14,6 +14,56 @@ pub struct Builder {
     from: Vec3<f32>,
     moved: f32,
     hit: Option<f32>,
+    turn_since: Option<f32>,
+    lift: Option<(f32, f32, SetDown)>,
+}
+
+/// One failed turn, followed by a quiet wait. A new observer sees the
+/// resting pose, never a second attempt. The load stays on the same receipt.
+#[derive(Clone, Copy, Default)]
+struct SetDown {
+    down: f32,
+    crouch: f32,
+    shuffle: f32,
+    step: f32,
+    look: f32,
+}
+
+impl SetDown {
+    fn sample(t: f32) -> Self {
+        let ease = |start: f32, end: f32| {
+            let x = ((t - start) / (end - start)).clamp(0., 1.);
+            x * x * (3. - 2. * x)
+        };
+        let back = ease(0.65, 1.13);
+        Self {
+            down: ease(0.08, 0.49),
+            crouch: ease(0., 0.34) - ease(0.48, 0.76),
+            shuffle: 0.055 * ease(0.21, 0.56) - 0.085 * back + 0.06 * ease(1.19, 1.54),
+            step: -(back * std::f32::consts::TAU).sin(),
+            look: ease(0.43, 0.74) - ease(1.15, 1.63),
+        }
+    }
+
+    fn lifting(self, t: f32) -> Self {
+        let remaining = 1. - (t / 0.34).clamp(0., 1.);
+        Self {
+            down: self.down * remaining,
+            shuffle: self.shuffle * remaining,
+            look: self.look * remaining,
+            crouch: self.crouch * remaining + self.down * 0.8 * (remaining * std::f32::consts::PI).sin(),
+            step: 0.,
+        }
+    }
+
+    fn ceiling(y: Yard) -> Option<Vec3<i32>> {
+        let j = y.job?;
+        if j.carrying && j.taps == 0 && let Some(crew::Pause::Turn(block)) = j.pause {
+            Some(block)
+        } else {
+            None
+        }
+    }
 }
 
 impl Builder {
@@ -51,6 +101,7 @@ impl Builder {
                 taps: run.taps,
                 pause: run.stalled.then_some(crew::Pause::Obstacle),
                 freight: Some(crew::Freight {
+                    axis: crew::LoadAxis::Free,
                     product: common::orun::work::orders::Product::Boards,
                     trips: u8::from(run.leg != ArchLeg::Home),
                     beam: Some(common::orun::plank_cells()[1]),
@@ -98,6 +149,8 @@ impl Builder {
         let Some(y) = yard else {
             self.sample = None;
             self.hit = None;
+            self.turn_since = None;
+            self.lift = None;
             return;
         };
         let model = self.cached.get_or_insert_with(|| {
@@ -114,6 +167,27 @@ impl Builder {
             .sample
             .replace(y)
             .filter(|s| s.worker == y.worker && s.source == y.source);
+        let ceiling = SetDown::ceiling(y);
+        let same = old.is_some_and(|prev| {
+            prev.job.map(|j| j.id) == y.job.map(|j| j.id)
+                && prev.job.is_some_and(|j| j.carrying)
+        });
+        if !same || ceiling.is_some() || !y.job.is_some_and(|j| j.carrying) {
+            self.lift = None;
+        } else if let Some(start) = self.turn_since {
+            self.lift = Some((time, model.yaw, SetDown::sample(time - start)));
+        }
+        let mut gesture = if let Some(block) = ceiling {
+            if !same {
+                self.turn_since = Some(time - 2.);
+            } else if old.and_then(SetDown::ceiling) != Some(block) {
+                self.turn_since = Some(time);
+            }
+            SetDown::sample(time - self.turn_since.unwrap_or(time))
+        } else {
+            self.turn_since = None;
+            SetDown::default()
+        };
         let dest = centre(y.feet);
         if old.is_none_or(|s| s.feet != y.feet) {
             self.from = old
@@ -126,7 +200,17 @@ impl Builder {
         } else {
             STEP_MS as f32 * 0.001
         };
-        let t = ((time - self.moved) / interval).clamp(0., 1.);
+        let mut t = ((time - self.moved) / interval).clamp(0., 1.);
+        // Take the same load back up before rotating it through the new
+        // opening. Finish at the next server beat, even on a slow frame.
+        if let Some((start, _, placed)) = self.lift {
+            let phase = ((time - start) / interval).clamp(0., 1.);
+            gesture = placed.lifting(phase);
+            t = ((t - 0.34) / 0.66).max(0.);
+            if phase >= 1. {
+                self.lift = None;
+            }
+        }
         let delta = dest - self.from;
         let pos = self.from + delta * t;
         model.framing = Some((pos, 1.5));
@@ -150,7 +234,7 @@ impl Builder {
             let u = ((time - start) / interval).clamp(0., 1.);
             (u * std::f32::consts::PI).sin().powi(2)
         });
-        let face = if t < 1. && delta != Vec3::zero() {
+        let mut face = if t < 1. && delta != Vec3::zero() {
             delta
         } else if let Some(run) = run {
             centre(run.destination()) - pos
@@ -167,41 +251,60 @@ impl Builder {
         } else {
             Vec3::unit_y()
         };
+        // Keep a loaded pair square to its last committed stride, even
+        // when the flag lies diagonally across a low passage.
+        if let Some(f) = y.job.filter(|j| j.carrying && j.taps == 0).and_then(|j| j.freight) {
+            let sign = |v: f32| if v < 0. { -1. } else { 1. };
+            face = match f.axis {
+                crew::LoadAxis::Free => face,
+                crew::LoadAxis::X => Vec3::unit_x() * sign(if delta.x != 0. { delta.x } else { face.x }),
+                crew::LoadAxis::Y => Vec3::unit_y() * sign(if delta.y != 0. { delta.y } else { face.y }),
+            };
+        }
         if face.xy() != Vec2::zero() {
-            model.yaw = (-face.x).atan2(face.y);
+            let yaw = (-face.x).atan2(face.y);
+            model.yaw = if let Some((start, old, _)) = self.lift {
+                let turn = (yaw - old).sin().atan2((yaw - old).cos());
+                old + turn * (((time - start) / interval - 0.34) / 0.32).clamp(0., 1.)
+            } else {
+                yaw
+            };
         }
         let root = Mat4::<f32>::rotation_z(model.yaw);
         let tr = Mat4::<f32>::translation_3d;
         let pivot = |at: Vec3<f32>, m: Mat4<f32>| tr(at) * m * tr(-at);
         let breath = (time * 3.8).sin();
+        let stance = root * tr(Vec3::unit_y() * gesture.shuffle)
+            * Mat4::rotation_z(-0.48 * gesture.down);
         let torso =
-            root * tr(Vec3::new(
+            stance * tr(Vec3::new(
                 0.,
                 0.,
-                0.012 * breath + 0.044 * stride.abs() - 0.052 * swing,
+                0.012 * breath + 0.044 * stride.abs() - 0.052 * swing - 0.13 * gesture.crouch,
             )) * pivot(
                 Vec3::new(0., 0., 0.48),
-                Mat4::rotation_y(0.068 * stride) * Mat4::rotation_x(-0.17 * swing),
+                Mat4::rotation_y(0.068 * stride) * Mat4::rotation_x(-0.17 * swing + 0.19 * gesture.crouch),
             );
         let mut bones = [Mat4::scaling_3d(Vec3::broadcast(0.00001)); 16];
         bones[0] = torso;
         bones[1] = torso
             * pivot(
                 Vec3::new(0., 0.1, 0.83),
-                Mat4::rotation_x(0.05 * breath - 0.12 * swing),
+                Mat4::rotation_z(-0.56 * gesture.look)
+                    * Mat4::rotation_x(0.05 * breath - 0.12 * swing + 0.24 * gesture.look),
             );
         if time.rem_euclid(3.89) > 0.12 {
             bones[7] = bones[1];
         }
         for (i, sign) in [-1., 1.].into_iter().enumerate() {
-            let wave = stride * sign;
-            bones[2 + i] = root * tr(Vec3::new(0., 0.15 * wave, 0.134 * wave.max(0.)));
+            let wave = (stride + 0.63 * gesture.step) * sign;
+            bones[2 + i] = stance * tr(Vec3::new(0., 0.15 * wave, 0.134 * wave.max(0.)));
             let strike = if i == 1 { swing } else { 0. };
             bones[4 + i] = torso
                 * tr(Vec3::new(-0.145 * strike, 0.105 * strike, 0.))
                 * pivot(
                     Vec3::new(sign * 0.42, 0., 0.65),
-                    Mat4::rotation_x(1.15 * strike - 0.23 * wave),
+                    Mat4::rotation_x(1.15 * strike - 0.23 * wave - 0.68 * gesture.crouch),
                 );
         }
         let pile = tr(centre(y.source) - pos);
@@ -237,6 +340,9 @@ impl Builder {
                         let lift = 0.08 * f32::from(crew::TAPS - j.taps);
                         tr(centre(p) - pos + Vec3::unit_z() * lift)
                             * Mat4::scaling_3d(Vec3::new(0.81, 1.36, 1.0))
+                    } else if gesture.down > 0. {
+                        // Contact is fixed in the cell while the boots shuffle.
+                        root * tr(Vec3::new(0., -0.456 + 0.10 * gesture.down, 0.53 * (1. - gesture.down)))
                     } else {
                         torso * tr(Vec3::new(0., -0.456, 0.53))
                     };
@@ -270,4 +376,20 @@ impl Builder {
         )]);
         renderer.update_consts(&mut model.locals.1, &data);
     }
+}
+
+#[test]
+fn a_failed_turn_sets_the_pair_down_once_and_lifts_before_the_next_stride() {
+    let t = SetDown::sample;
+    assert_eq!(t(0.).down, 0.);
+    assert!(t(0.34).crouch > 0.99);
+    let waiting = t(2.);
+    assert_eq!(waiting.down, 1.);
+    assert!(t(0.55).shuffle > t(1.13).shuffle);
+    assert_eq!(waiting.shuffle, t(29.).shuffle);
+    assert_eq!(waiting.down, t(29.).down);
+    assert_eq!(waiting.look, 0.);
+    assert_eq!(waiting.lifting(0.).down, 1.);
+    assert!((waiting.lifting(0.17).down - 0.5).abs() < 0.001);
+    assert_eq!(waiting.lifting(0.34).down, 0.);
 }

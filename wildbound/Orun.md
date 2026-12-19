@@ -41,7 +41,7 @@ This uses ordinary inventory ingredients, consumables and equipment. Unequip a t
 
 The server rechecks identity, coast, range, line of sight, item kind, components, quantity and wear. Leaving, disconnecting, changing an offered stack or running out of space ends the attempt without exchanging goods. Nothing sits in escrow. The server stages both bags and queues both character snapshots in one PostgreSQL transaction on official worlds or one SQLite transaction on local worlds before publishing the live swap. Only a successful database commit releases the completion notice. A crash before commit can roll the pair back. Pending invitations and offers end on restart.
 
-Room protocol 83 requires matching builds, a fresh database and a new campaign. Use a separate local data directory. No previous save or pending command is imported. Run `./wildbound/play barter` with a disposable `ORUN_TEST_DATABASE` for the post-admission TCP and save tests.
+Room protocol 84 requires matching builds, a fresh database and a new campaign. Use a separate local data directory. No previous save or pending command is imported. Run `./wildbound/play barter` with a disposable `ORUN_TEST_DATABASE` for the post-admission TCP and save tests.
 
 ## Nell's repairs
 
@@ -481,12 +481,27 @@ Run `./wildbound/play supply` with a disposable `ORUN_TEST_DATABASE` and Vulkan.
 
 1. Take out the chalk with **Z**. In Dig mode, aim at firm ground and press **E** to pitch the supply pile. Try east 121, south 382. Wedgeknuckle works within eight cells of the flag on each horizontal axis and three vertically.
 2. Use the station tool to order cord, boards, charcoal, sealed pipes or copper blanks. Aim at the station again and press **Sneak + E** while the order is active. An authorised dispatcher can send the worker even before the ingredients arrive. An existing footing job must finish or be cancelled first.
-3. Look down with chalk out. Blue arrows lead to the rack. Amber arrows lead home. Give the worker two clear cells of height, dry footing and steps no higher than one cell. A red cross marks a blockage or the worker when no route can be identified. Clear both the rack and the flag.
+3. Look down with chalk out. Blue arrows lead to the rack. Amber arrows lead home. Give the worker two clear cells of height and steps no higher than one cell. Leave a third clear cell where a [board pair has to turn](#open-a-turn-by-the-saw). A red cross marks a blockage or the worker when no route can be identified. Clear both the rack and the flag.
 4. Wedgeknuckle checks the round trip before lifting a pair. The rack loses two pieces at pickup. Shared stock increases only when the worker reaches the flag or hands the load to you. A two-piece order sends the worker once. A four-piece order sends it twice, then the station keeps restocking. A stopped order can send only its remaining finished and paid pairs.
 
 The rack is reserved during the job. To end a delivery, aim at the ground in Dig mode and press **Sneak + E**. Before pickup this releases the rack and leaves production alone. After pickup stand alongside Wedgeknuckle on solid ground, at most one step above or below it, to take the pair into shared stock. A handoff ends the remaining trips. The original station order can still be stopped separately.
 
 Run `./wildbound/play freight` with a disposable `ORUN_TEST_DATABASE` to exercise the cross-chunk kiln route with two peers. The test seals the way home, blocks the flag, restarts in transit, interrupts a delivery before commit and retries a handoff. Voxygen replays five snapshots through Vulkan in `target/orun-evidence/orun/freight`.
+
+### Open a turn by the saw
+
+Two boards ride crosswise on Wedgeknuckle. It can reverse through a two-metre opening. At a right angle it tips the pair up and needs three metres. A bench can load from either axis. The worker looks for another accessible side before it takes a pair. These rules cover workshop deliveries to the flag, orders from a pinned drawing and direct beam deliveries. Cord, charcoal, sealed pipes and blanks fit the ordinary opening.
+
+Try it in the starter clearing with eight boards, two cord, three soil and one log. Use a fresh layout at **24 m**.
+
+1. Pitch the flag at **120 east, 385 south**. Set a bench at **124 east, 385 south**. Queue two boards.
+2. Put two posts one above the other at **122 east, 385 south**. Project a reed panel toward the bench at **123 east, 385 south, 26 m**.
+3. Pack one soil block against each of the north, east and south faces of the bench. Leave the west side open. After the bench finishes, stand on the south block so you can see the bench. Aim at it and press **Sneak + E**. There is room to stand at the west face but no room to swing a pair. The boards stay on the rack.
+4. Move to **126 east, 384 south** and reclaim the north block at **124 east, 384 south**. Watch the blue approach change. The worker can now take the same order from the north. Keep clear until it delivers.
+
+If someone closes the last turn **after pickup**, Wedgeknuckle sets down the pair, tries a backward step and waits. The red outline identifies the low block. With the chalk out, try lifting the panel to **27 m** on a third post, or clear a straight lane. The preview checks the proposed edit against the current order. The worker keeps custody throughout, even after a restart. Stand beside it and take the pair by hand if you prefer.
+
+Run `./wildbound/play turn` with a disposable `ORUN_TEST_DATABASE` and Vulkan. The two-peer trial remodels a bay in transit and verifies a single pickup and delivery across a restart. Inspect the seven poses and routes in `target/orun-evidence/orun/turn/`.
 
 ## Extend a timber span
 

@@ -1153,7 +1153,11 @@ pub(super) fn work_card(
     }).or_else(|| room.yard.map(|y| {
         use common::orun::crew::Pause;
         let p = local(y.source.xy());
-        let dst = local(y.job.map_or(y.feet, |j| j.target).xy());
+        let target = y.job.map_or(y.feet, |j| match j.pause {
+            Some(Pause::Turn(p)) => p,
+            _ => j.target,
+        });
+        let dst = local(target.xy());
         let cargo = dispatch.and_then(|j| j.freight);
         let frame = cargo.and_then(|f| f.beam).map(|b| local(b.xy()));
         let status = match y.job {
@@ -1161,6 +1165,7 @@ pub(super) fn work_card(
                 Some(Pause::Supplies) => drawing::status(j),
                 Some(Pause::Rack) => "orun-haul-wait",
                 Some(Pause::Drip(_)) => "orun-haul-drip",
+                Some(Pause::Turn(_)) => "orun-haul-turn",
                 Some(Pause::Bearing) if frame.is_some() => "orun-frame-post",
                 Some(Pause::Obstacle) if frame.is_some() => "orun-frame-path",
                 Some(Pause::Obstacle) if j.freight.is_some() => "orun-haul-obstacle",
@@ -1194,7 +1199,7 @@ pub(super) fn work_card(
         })).unwrap_or_default();
         let args = i18n::fluent_args! {
             "x" => p.x, "y" => p.y, "east" => dst.x, "south" => dst.y,
-            "item" => item.as_ref(),
+            "item" => item.as_ref(), "level" => target.z - common::orun::SEA,
             "bx" => frame.unwrap_or(dst).x, "by" => frame.unwrap_or(dst).y,
             "loads" => i32::from(cargo.map_or(0, |f| f.trips)),
             "taps" => i32::from(y.job.map_or(0, |j|j.taps)),
@@ -1244,6 +1249,10 @@ pub(super) fn work_card(
         i18n.get_msg_ctx(label, &i18n::fluent_args! {
             "sneak" => key(GameInput::Sneak), "apply" => key(GameInput::Primary),
         }).to_string()
+    } else if let Some((edit, Ok(()))) = preview
+        && let Some(open) = client.board_turn_preview(edit)
+    {
+        i18n.get_msg(if open { "orun-turn-open" } else { "orun-turn-shut" }).to_string()
     } else if let Some((edit, Ok(()))) = preview
         && let Some((before, after)) = client.eave_preview(edit)
     {

@@ -1,5 +1,5 @@
 //! Contact, clearance and stair traversal shared by the room and chalk overlay.
-use super::{Yard, work};
+use super::{Freight, LoadAxis, Pause, Yard, work};
 use crate::{
     terrain::{CoordinateConversions, TerrainGrid},
     vol::ReadVol,
@@ -54,9 +54,7 @@ impl Ground<'_> {
         self.walk(y.feet, goal, |q| y.contains(q) && !avoid(q))
     }
 
-    pub fn wet(&self, p: Cell) -> bool {
-        self.drips.iter().any(|d| d.feet == p)
-    }
+    pub fn wet(&self, p: Cell) -> bool { self.drips.iter().any(|d| d.feet == p) }
 
     /// Take a dry detour with a load. A storm alone must never turn
     /// a passable road into a paid repair or strand the last delivery.
@@ -66,47 +64,76 @@ impl Ground<'_> {
         goal: impl Fn(Cell) -> bool,
         within: impl Fn(Cell) -> bool,
     ) -> Option<Vec<Cell>> {
+        self.laden(start, LoadAxis::Free, goal, within)
+    }
+
+    fn laden(
+        &self,
+        start: Cell,
+        axis: LoadAxis,
+        goal: impl Fn(Cell) -> bool,
+        within: impl Fn(Cell) -> bool,
+    ) -> Option<Vec<Cell>> {
         if !self.drips.is_empty()
-            && let Some(dry) = self.walk(start, &goal, |p| within(p) && !self.wet(p))
+            && let Some(dry) = self.search(start, axis, &goal, |p| within(p) && !self.wet(p))
         {
             return Some(dry);
         }
-        self.walk(start, goal, within)
+        self.search(start, axis, goal, within)
     }
 
-    /// Reuse the same headroom, stair and occupancy rules beyond a flag's
-    /// radius. The caller supplies the surveyed limits of the work route.
     pub fn walk(
         &self,
         start: Cell,
         goal: impl Fn(Cell) -> bool,
         within: impl Fn(Cell) -> bool,
     ) -> Option<Vec<Cell>> {
+        self.search(start, LoadAxis::Free, goal, within)
+    }
+
+    // The same corner can be reached with either end of a board facing
+    // the opening. Visiting a cell on one axis must not close the other.
+    fn search(
+        &self,
+        start: Cell,
+        axis: LoadAxis,
+        goal: impl Fn(Cell) -> bool,
+        within: impl Fn(Cell) -> bool,
+    ) -> Option<Vec<Cell>> {
         if !self.stands(start) {
             return None;
         }
+        let start = (start, axis);
         let mut from = HashMap::from([(start, start)]);
         let mut queue = VecDeque::from([start]);
-        while let Some(p) = queue.pop_front() {
+        while let Some(state @ (p, prev)) = queue.pop_front() {
             if goal(p) {
                 let mut result = vec![p];
-                let mut q = p;
+                let mut q = state;
                 while q != start {
                     q = from[&q];
-                    result.push(q);
+                    result.push(q.0);
                 }
                 result.reverse();
                 return Some(result);
             }
-            for axis in [
-                Vec3::unit_x(),
-                Vec3::unit_y(),
-                -Vec3::unit_x(),
-                -Vec3::unit_y(),
+            for dir in [
+                Cell::unit_x(),
+                Cell::unit_y(),
+                -Cell::unit_x(),
+                -Cell::unit_y(),
             ] {
+                let next = if prev == LoadAxis::Free {
+                    prev
+                } else {
+                    LoadAxis::along(p, p + dir)
+                };
+                if prev != next && !self.clear(p + Cell::unit_z() * 2) {
+                    continue;
+                }
                 for rise in [0, 1, -1] {
-                    let q = p + axis + Vec3::unit_z() * rise;
-                    if from.contains_key(&q)
+                    let q = p + dir + Cell::unit_z() * rise;
+                    if from.contains_key(&(q, next))
                         || !within(q)
                         || self.taken(q)
                         || !self.stands(q)
@@ -114,18 +141,24 @@ impl Ground<'_> {
                         continue;
                     }
                     let lower = if rise < 0 { q } else { p };
-                    if rise != 0 && !self.clear(lower + Vec3::unit_z() * 2) {
+                    if rise != 0 && !self.clear(lower + Cell::unit_z() * 2) {
                         continue;
                     }
-                    from.insert(q, p);
-                    queue.push_back(q);
+                    from.insert((q, next), state);
+                    queue.push_back((q, next));
                 }
             }
         }
         None
     }
 
-    pub fn path(&self, y: Yard, goal: impl Fn(Cell) -> bool, target: Cell, loaded: bool) -> Option<Cell> {
+    pub fn path(
+        &self,
+        y: Yard,
+        goal: impl Fn(Cell) -> bool,
+        target: Cell,
+        loaded: bool,
+    ) -> Option<Cell> {
         let within = |q| y.contains(q) && q != target;
         let route = if loaded {
             self.haul(y.feet, goal, within)?
@@ -161,62 +194,103 @@ impl Ground<'_> {
         })
     }
 
-    // Keep the beam column clear on every leg, even before construction.
-    // This keeps the selected working face connected to the flag after the
-    // final tap. Live occupancy and support are rechecked by the room.
-    pub fn frame(
-        &self,
-        y: Yard,
-        rack: Cell,
-        beam: Cell,
-        carrying: bool,
-        returning: bool,
-    ) -> Option<Trail> {
-        let avoid = |q: Cell| q.xy() == rack.xy() || q.xy() == beam.xy();
-        if avoid(y.feet) || self.taken(y.feet) {
-            return None;
+    /// The same probe drives route selection, chalk and the next paid step.
+    /// A moving actor or a broken floor must not trigger a turn gesture.
+    pub fn freight(&self, y: Yard, rack: Cell, f: Freight, carrying: bool) -> Result<Trail, Pause> {
+        if self.taken(y.feet) {
+            return Err(Pause::Occupied);
         }
-        let approach = if carrying || returning {
-            vec![y.feet]
-        } else {
-            self.find(y, |p| at_rack(p, rack), avoid)?
+        if let Some(trail) = self.plan(y, rack, f, carrying, true) {
+            return Ok(trail);
+        }
+        let clear = Ground {
+            actors: &[],
+            grid: self.grid,
+            drips: self.drips,
         };
-        let pickup = *approach.last()?;
-        let loaded = if returning {
-            vec![pickup]
-        } else {
-            self.haul(pickup, |p| at_rack(p, beam), |q| y.contains(q) && !avoid(q))?
-        };
-        let home = self.find(
-            Yard {
-                feet: *loaded.last()?,
-                ..y
-            },
-            |p| p == y.source,
-            avoid,
-        )?;
-        Some(Trail {
-            approach,
-            loaded,
-            home,
-        })
+        if !self.actors.is_empty() && clear.plan(y, rack, f, carrying, true).is_some() {
+            return Err(Pause::Occupied);
+        }
+        // Relax only the overhead sweep. A full ordinary route is a
+        // witness that raising a particular ceiling can help.
+        if f.trips > 0
+            && f.product == work::orders::Product::Boards
+            && let Some(trail) = clear.plan(y, rack, f, carrying, false)
+        {
+            let mut axis = if carrying {
+                f.axis
+            } else {
+                f.pickup_axis(rack, trail.loaded[0])
+            };
+            for edge in trail.loaded.windows(2) {
+                let next = LoadAxis::along(edge[0], edge[1]);
+                let ceiling = edge[0] + Cell::unit_z() * 2;
+                if axis != next && !self.clear(ceiling) {
+                    return Err(Pause::Turn(ceiling));
+                }
+                axis = next;
+            }
+        }
+        Err(Pause::Obstacle)
     }
 
-    // Never use the hot work surface as a tread. The same two-cell clearance
-    // applies to the empty and loaded animal. Every edge is reversible.
-    pub fn delivery(&self, y: Yard, rack: Cell, carrying: bool) -> Option<Trail> {
-        let avoid = |q: Cell| q.xy() == rack.xy();
-        let approach = if carrying {
-            vec![y.feet]
-        } else {
-            self.find(y, |p| at_rack(p, rack), avoid)?
-        };
-        let face = *approach.last()?;
-        let loaded = self.haul(face, |q| q == y.source, |q| y.contains(q) && !avoid(q))?;
-        Some(Trail {
-            approach,
-            loaded,
-            home: Vec::new(),
-        })
+    fn plan(&self, y: Yard, rack: Cell, f: Freight, carrying: bool, sweep: bool) -> Option<Trail> {
+        let avoid = |q: Cell| q.xy() == rack.xy() || f.beam.is_some_and(|b| q.xy() == b.xy());
+        if avoid(y.feet) {
+            return None;
+        }
+        let returning = f.trips == 0;
+        let mut tried = Vec::new();
+        loop {
+            // Try another accessible rack face before declaring the saw
+            // blocked. A paid load can never choose a new pickup location.
+            let approach = if carrying || returning {
+                vec![y.feet]
+            } else {
+                self.find(y, |p| at_rack(p, rack) && !tried.contains(&p), avoid)?
+            };
+            let pickup = *approach.last()?;
+            let axis = if !sweep {
+                LoadAxis::Free
+            } else if carrying {
+                f.axis
+            } else {
+                f.pickup_axis(rack, pickup)
+            };
+            let route = if returning {
+                Some(vec![pickup])
+            } else {
+                self.laden(
+                    pickup,
+                    axis,
+                    |p| f.beam.map_or(p == y.source, |b| at_rack(p, b)),
+                    |q| y.contains(q) && !avoid(q),
+                )
+            };
+            let Some(loaded) = route else {
+                if carrying || axis == LoadAxis::Free {
+                    return None;
+                }
+                tried.push(pickup);
+                continue;
+            };
+            let home = if f.beam.is_some() {
+                self.find(
+                    Yard {
+                        feet: *loaded.last()?,
+                        ..y
+                    },
+                    |q| q == y.source,
+                    avoid,
+                )?
+            } else {
+                Vec::new()
+            };
+            return Some(Trail {
+                approach,
+                loaded,
+                home,
+            });
+        }
     }
 }

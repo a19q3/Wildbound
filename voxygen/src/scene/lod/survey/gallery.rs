@@ -831,6 +831,33 @@ fn photograph_frame() {
 }
 
 #[test]
+#[ignore = "requires Vulkan and the loaded turn trace"]
+fn photograph_turn() {
+    use common::orun::crew::{Pause, centre};
+    let dir = std::path::PathBuf::from(std::env::var_os("ORUN_TURN_DIR").unwrap());
+    let frames: WorkshopTrace =
+        ron::from_str(&fs::read_to_string(dir.join("turn.ron")).unwrap()).unwrap();
+    assert_eq!(frames.len(), 4);
+    let yard = |i: usize| frames[i].0.yard.unwrap();
+    let job = |i| yard(i).job.unwrap();
+    let feet = yard(0).feet;
+    let focus = centre(feet);
+    let ceiling = feet + Vec3::unit_z() * 2;
+    for i in 0..4 {
+        assert!(job(i).carrying && job(i).id == job(0).id);
+        assert_eq!(job(i).pause, (i == 2).then_some(Pause::Turn(ceiling)));
+    }
+    let trace = [0, 1, 2, 2, 2, 3, 3].into_iter().map(|i| frames[i].clone()).collect();
+    let views = ["01-straight", "02-around", "03-kneel", "04-back", "05-wait", "06-lift", "07-raised"]
+        .map(|name| (name, 0, false, Vec3::new(0.35, 6.4, 3.9), Vec3::new(-0.86, 0., 1.72), None));
+    study(&dir, feet.xy().wpos_to_cpos(), focus, &views, Subjects {
+        freight: Some(&trace),
+        turn: &[0., 0., 0.33, 0.88, 1.99, 0.064, 0.42],
+        ..Default::default()
+    });
+}
+
+#[test]
 #[ignore = "requires Vulkan and the two-peer rain trace"]
 fn photograph_eaves() {
     let dir = std::path::PathBuf::from(std::env::var_os("ORUN_EAVE_DIR").unwrap());
@@ -1599,6 +1626,7 @@ struct Subjects<'a> {
     crew: Option<&'a CrewTrace>,
     freight: Option<&'a WorkshopTrace>,
     eaves: bool,
+    turn: &'a [f32],
     drawing: Option<&'a WorkshopTrace>,
     refits: Option<&'a WorkshopTrace>,
     tanks: &'a [TankFrame],
@@ -1615,7 +1643,7 @@ fn study(
     key: Vec2<i32>,
     focus: Vec3<f32>,
     views: &[View],
-    Subjects { refuge, animals, colonies, work, crew, freight, eaves, drawing, refits, tanks, service, lofts, mills, plots, groves, surveys, distant, crossings }: Subjects<'_>,
+    Subjects { refuge, animals, colonies, work, crew, freight, eaves, turn, drawing, refits, tanks, service, lofts, mills, plots, groves, surveys, distant, crossings }: Subjects<'_>,
 ) {
     fs::create_dir_all(dir).unwrap();
     let fixed_hour = std::env::var("ORUN_SURVEY_HOUR").ok().map(|s| {
@@ -1686,7 +1714,7 @@ fn study(
             .unwrap_or((key, focus));
         // Player trails are separate campaigns. Never carry a previous
         // campaign's changes across frames that share the arch chunk.
-        if loaded != Some(key) || basin.is_some() || frame.is_some_and(|f| !f.edits.is_empty()) {
+        if loaded != Some(key) || !turn.is_empty() || basin.is_some() || frame.is_some_and(|f| !f.edits.is_empty()) {
             for y in -2..=2 {
                 for x in -2..=2 {
                     let k = key + Vec2::new(x, y);
@@ -2140,12 +2168,15 @@ fn study(
                 }
                 let ground = Ground { drips: &drips, grid: &grid, actors: actors.as_slice() };
                 let mut chalk = crate::scene::freight::Chalk::default();
-                let route = chalk.trace(y, j.target, j.carrying, j.freight.unwrap().beam, ground);
+                let route = chalk.trace(y, j.target, j.carrying, j.freight, ground);
                 if eaves {
                     let lane = y.source + Vec3::unit_x() * 2;
                     assert_eq!(route.trail.as_ref().unwrap().loaded.contains(&lane), i == 2);
                 }
-                if actors.is_some() {
+                if let Some(Pause::Turn(block)) = j.pause {
+                    assert_eq!(route.trail, Err(block));
+                    assert_eq!(block, y.feet + Vec3::unit_z() * 2);
+                } else if actors.is_some() {
                     assert_eq!(route.trail, Err(y.source));
                 } else {
                     assert!(route.trail.is_ok());
@@ -2158,8 +2189,15 @@ fn study(
                     builder.update(r, Some(previous), 1.66);
                 }
             }
-            builder.update(r, Some(y), 1.67);
-            builder.update(r, Some(y), 1.85);
+            if let Some(&elapsed) = turn.get(i).filter(|&&t| t > 0.) {
+                let prev = if y.job.unwrap().pause.is_some() { 1 } else { 2 };
+                builder.update(r, samples[prev].0.yard, 0.);
+                builder.update(r, Some(y), 1.);
+                builder.update(r, Some(y), 1. + elapsed);
+            } else {
+                builder.update(r, Some(y), 1.67);
+                builder.update(r, Some(y), 1.85);
+            }
             r.update_consts(&mut data.shadows, &[Shadow::new(centre(y.feet), 1.1)]);
             shadows = 1;
         }

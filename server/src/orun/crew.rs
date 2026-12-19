@@ -340,28 +340,12 @@ impl Session {
                     return Step::Wait(Pause::Rack);
                 }
             }
-            if ground.taken(y.feet) {
-                return Step::Wait(Pause::Occupied);
-            }
+            let path = match ground.freight(y, target, freight, j.carrying) {
+                Ok(path) => path,
+                Err(reason) => return Step::Wait(reason),
+            };
             if let Some(beam) = freight.beam {
                 let returning = freight.trips == 0;
-                let Some(path) = ground.frame(y, target, beam, j.carrying, returning) else {
-                    let empty = Ground {
-                        drips: ground.drips,
-                        grid: ground.grid,
-                        actors: &[],
-                    };
-                    return Step::Wait(
-                        if empty
-                            .frame(y, target, beam, j.carrying, returning)
-                            .is_some()
-                        {
-                            Pause::Occupied
-                        } else {
-                            Pause::Obstacle
-                        },
-                    );
-                };
                 if returning {
                     return path.home.get(1).copied().map_or(Step::Home, Step::Walk);
                 }
@@ -395,18 +379,7 @@ impl Session {
                     path.approach.get(1).copied().map_or(Step::Pick, Step::Walk)
                 };
             }
-            let Some(route) = ground.delivery(y, target, j.carrying) else {
-                let empty = Ground {
-                    drips: ground.drips,
-                    grid: ground.grid,
-                    actors: &[],
-                };
-                return Step::Wait(if empty.delivery(y, target, j.carrying).is_some() {
-                    Pause::Occupied
-                } else {
-                    Pause::Obstacle
-                });
-            };
+            let route = path;
             if j.carrying {
                 return route
                     .loaded

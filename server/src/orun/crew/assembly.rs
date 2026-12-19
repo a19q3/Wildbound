@@ -2,7 +2,7 @@
 //! support must not stall a different part the carrier can build now.
 use super::*;
 use common::orun::{
-    crew::{Assembly, Trail},
+    crew::{Assembly, Freight, Trail},
     work::orders::Product,
 };
 
@@ -151,7 +151,7 @@ impl Session {
             {
                 continue;
             }
-            let Some(path) = ground.delivery(y, p, false) else {
+            let Ok(path) = ground.freight(y, p, Freight::pair(product, None), false) else {
                 pause = Pause::Obstacle;
                 continue;
             };

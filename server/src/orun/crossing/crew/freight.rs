@@ -584,3 +584,235 @@ fn wet_return(flag_under_drip: bool) -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+#[ignore = "requires a disposable ORUN_TEST_DATABASE"]
+fn a_low_saw_turn_keeps_the_same_boards_until_the_ceiling_is_lifted() -> Result<()> {
+    saw_turn(false)
+}
+
+#[test]
+#[ignore = "requires a disposable ORUN_TEST_DATABASE"]
+fn opening_a_second_pickup_face_releases_the_waiting_pair_without_rebuilding() -> Result<()> {
+    saw_turn(true)
+}
+
+fn saw_turn(built_before_dispatch: bool) -> Result<()> {
+    use crate::orun::crossing::joinery::{prepare, rain};
+    use common::orun::crew::LoadAxis;
+    let dsn = std::env::var("ORUN_TEST_DATABASE")?;
+    assert!(dsn.parse::<postgres::Config>()?.get_dbname().is_some_and(|s| s.starts_with("wildbound_test")));
+    let crew = [Uuid::new_v4(), Uuid::new_v4()];
+    let profile = common_net::msg::orun_profile(format!("turn-{}", crew[0]));
+    let mut wire = Wire::listen()?;
+    let start = |wire: &mut Wire| Trial::start(wire, &profile, &dsn, crew[0], crew[1]);
+    let mut t = start(&mut wire)?;
+    prepare(&mut t, crew, 0)?;
+    let up = Vec3::unit_z();
+    let flag = point(120, 385);
+    let post = point(122, 385);
+    let face = point(123, 385);
+    let rack = point(124, 385);
+    let ceiling = face + up * 2;
+    t.stand(true, point(122, 386));
+    t.submit(true, work(rack, Bench), Built);
+    t.submit(true, Intent::Production(Request {
+        pos: rack, product: Product::Boards, action: Action::MakeTwo,
+    }), Queued);
+    advance(&mut t, crew, 32)?;
+    rain(&mut t, 0.);
+    t.stand(true, point(120, 384));
+    t.order(true, Order::Pitch(flag));
+    let worker = t.yard().worker;
+    let north = point(124, 384);
+    if built_before_dispatch {
+        t.stand(true, point(122, 386));
+        t.submit(true, work(post, Post), Built);
+        t.submit(true, work(post + up, Post), Built);
+        t.submit(true, work(ceiling, Panel), Built);
+        t.stand(true, point(126, 386));
+        for side in [north, point(125, 385), point(124, 386)] {
+            t.submit(true, work(side, Fill), Packed);
+        }
+        // Give the keeper a clear sightline over the new bank.
+        t.stand(true, point(124, 386) + up);
+    } else {
+        t.stand(true, point(124, 387));
+    }
+    t.order(true, Order::Supply { rack, product: Product::Boards });
+    if built_before_dispatch {
+        let before = t.snapshot().joinery.boards.unwrap();
+        let id = t.yard().job.unwrap().id;
+        t.step();
+        let held = t.yard().job.unwrap();
+        assert_eq!(held.pause, Some(Pause::Turn(ceiling)));
+        assert_eq!(held.freight.unwrap().axis, LoadAxis::Free);
+        assert!(!held.carrying && t.yard().feet == flag);
+        let mut db = postgres::Client::connect(&dsn, postgres::NoTls)?;
+        let receipts = |db: &mut postgres::Client| -> Result<i64> {
+            Ok(db.query_one(
+                "SELECT count(*) FROM orun_freight WHERE campaign=$1 AND job=$2::text::uuid",
+                &[&profile.campaign, &id.to_string()],
+            )?.get(0))
+        };
+        assert_eq!(receipts(&mut db)?, 0);
+        let ready = |t: &Trial| t.a.works.iter().find_map(|p| p.cycle(rack))
+            .and_then(|c| c.order).map_or(0, |o| o.ready);
+        assert_eq!(ready(&t), 2);
+        t.stand(true, point(126, 384));
+        t.submit(true, work(north, Cut), Reclaimed);
+        t.stand(true, point(124, 387));
+        walk_until(&mut t, |y| y.job.unwrap().carrying);
+        assert_eq!(t.yard().feet, north);
+        assert_eq!(t.yard().job.unwrap().id, id);
+        assert_eq!(t.yard().job.unwrap().freight.unwrap().axis, LoadAxis::Y);
+        assert_eq!(receipts(&mut db)?, 1);
+        assert_eq!(ready(&t), 0);
+        walk_until(&mut t, |y| y.job.is_none());
+        assert_eq!(t.snapshot().joinery.boards, Some(before + 2));
+        assert_eq!(receipts(&mut db)?, 1);
+        t.stop();
+        return Ok(());
+    }
+    walk_until(&mut t, |y| y.job.unwrap().carrying);
+    let job = t.yard().job.unwrap();
+    assert_eq!(t.yard().feet, face);
+    assert_eq!(job.freight.unwrap().axis, LoadAxis::X);
+    let capture = |t: &Trial| (
+        t.snapshot(),
+        t.a.works.iter().flat_map(|p| p.edits()).collect::<Vec<_>>(),
+    );
+    let mut frames = vec![capture(&t)];
+    // The two-high post closes the straight route. A side step remains.
+    t.stand(true, point(122, 386));
+    t.submit(true, work(post, Post), Built);
+    t.submit(true, work(post + up, Post), Built);
+    frames.push(capture(&t));
+    t.submit(true, work(ceiling, Panel), Built);
+    t.stand(true, point(124, 387));
+    t.step();
+    let stalled = t.yard().job.unwrap();
+    assert_eq!(stalled.pause, Some(Pause::Turn(ceiling)));
+    assert!(stalled.carrying && stalled.id == job.id);
+    assert_eq!(t.yard().feet, face);
+    frames.push(capture(&t));
+    let stock = t.snapshot().joinery.boards;
+    t.step();
+    assert_eq!(t.yard().job.unwrap(), stalled);
+    t.stop();
+
+    let mut t = start(&mut wire)?;
+    rain(&mut t, 0.);
+    t.stand(true, point(124, 387));
+    t.step();
+    let saved = t.yard().job.unwrap();
+    assert_eq!(saved.pause, stalled.pause);
+    assert_eq!(saved.freight, stalled.freight);
+    assert_eq!(saved.cursor, stalled.cursor);
+    assert_eq!(t.snapshot().joinery.boards, stock);
+    t.stand(true, point(122, 386));
+    t.submit(true, work(ceiling, Cut), Reclaimed);
+    // Refit at the next socket without demolishing the post.
+    t.submit(true, work(post + up * 2, Post), Built);
+    t.submit(true, work(ceiling + up, Panel), Built);
+    let before = t.snapshot().joinery.boards.unwrap();
+    t.stand(true, point(124, 387));
+    t.step();
+    let moved = t.yard().job.unwrap();
+    assert_eq!(moved.id, stalled.id);
+    assert_eq!(moved.pause, None);
+    assert_eq!(moved.freight.unwrap().axis, LoadAxis::Y);
+    assert_eq!(moved.cursor, saved.cursor + 1);
+    assert_eq!(t.yard().feet.x, face.x);
+    frames.push(capture(&t));
+    walk_until(&mut t, |y| y.job.is_none());
+    assert_eq!(t.yard().worker, worker);
+    assert_eq!(t.yard().feet, flag);
+    assert_eq!(t.snapshot().joinery.boards, Some(before + 2));
+    let mut db = postgres::Client::connect(&dsn, postgres::NoTls)?;
+    let row = db.query_one(
+        "SELECT count(*), count(delivered) FROM orun_freight WHERE campaign=$1 AND job=$2::text::uuid",
+        &[&profile.campaign, &job.id.to_string()],
+    )?;
+    assert_eq!((row.get::<_, i64>(0), row.get::<_, i64>(1)), (1, 1));
+    t.stop();
+    if let Some(dir) = std::env::var_os("ORUN_TURN_DIR") {
+        let dir = std::path::PathBuf::from(dir);
+        std::fs::create_dir_all(&dir)?;
+        std::fs::write(dir.join("turn.ron"), ron::to_string(&frames)?)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn a_straight_pass_another_face_and_another_axis_can_each_save_a_low_turn() {
+    use common::{
+        orun::crew::{Freight, Ground, LoadAxis, centre},
+        terrain::{CoordinateConversions, MapSizeLg, TerrainChunk, TerrainGrid},
+        vol::WriteVol,
+    };
+    use std::sync::Arc;
+    let start = point(123, 385);
+    let up = Vec3::unit_z();
+    let x = Vec3::unit_x();
+    let y = Vec3::unit_y();
+    let shelf = |floor: &[Vec3<i32>], low: Vec3<i32>| {
+        let mut grid = TerrainGrid::new(
+            MapSizeLg::new(Vec2::new(7, 7)).unwrap(),
+            Arc::new(TerrainChunk::water(orun::SEA)),
+        ).unwrap();
+        for &p in floor {
+            let key = p.xy().wpos_to_cpos();
+            if !grid.contains_key_real(key) {
+                grid.insert(key, Arc::new(TerrainChunk::water(orun::SEA)));
+            }
+            grid.set(p - up, Footing.block()).unwrap();
+        }
+        grid.set(low + up * 2, Panel.block()).unwrap();
+        grid
+    };
+    let board = Freight::pair(Product::Boards, None);
+    let yard = Yard {
+        source: start + y * 2, feet: start, worker: Uuid::new_v4(), job: None, grant: None,
+    };
+    let rack = start + x;
+    let grid = shelf(&[start, start + y, yard.source], start);
+    let ground = Ground { grid: &grid, actors: &[], drips: &[] };
+    let horizontal = Freight { axis: LoadAxis::X, ..board };
+    let vertical = Freight { axis: LoadAxis::Y, ..board };
+    assert_eq!(ground.freight(yard, rack, board, false), Err(Pause::Turn(start + up * 2)));
+    assert_eq!(ground.freight(yard, rack, horizontal, true), Err(Pause::Turn(start + up * 2)));
+    assert_eq!(ground.freight(yard, rack, vertical, true).unwrap().loaded.len(), 3);
+    for product in [Product::Cord, Product::Charcoal, Product::Sleeves, Product::Copper] {
+        let soft = Freight::pair(product, None);
+        assert!(ground.freight(yard, rack, soft, true).is_ok());
+    }
+    let occupied = Ground { actors: &[centre(start + y)], ..ground };
+    assert_eq!(occupied.freight(yard, rack, vertical, true), Err(Pause::Occupied));
+    let broken = shelf(&[start, yard.source], start);
+    let hole = Ground { grid: &broken, ..ground };
+    assert_eq!(hole.freight(yard, rack, horizontal, true), Err(Pause::Obstacle));
+
+    // The east-facing pickup is impossible. Move around to lift from
+    // the north, unless the receipt has already left the rack.
+    let far = shelf(&[start, start + y, yard.source, rack + y], start);
+    let spare = Ground { grid: &far, ..ground };
+    let trial = spare.freight(yard, rack, board, false).unwrap();
+    assert_eq!(trial.approach.last(), Some(&(rack + y)));
+    assert_eq!(trial.loaded.first(), trial.approach.last());
+    assert_eq!(spare.freight(yard, rack, horizontal, true), Err(Pause::Turn(start + up * 2)));
+
+    // The shortest branch explored first reaches the elbow along Y.
+    // A cell-only visited set would throw away the viable X approach.
+    let elbow = start + x + y;
+    let end = elbow + x;
+    let fork = shelf(&[start, start + x, start + y, elbow, end], elbow);
+    let ground = Ground { grid: &fork, ..ground };
+    let yard = Yard { source: end, ..yard };
+    let route = ground.freight(yard, start - x, horizontal, true).unwrap();
+    assert_eq!(route.loaded, [start, start + y, elbow, end]);
+    let direct = Freight { beam: Some(end + x), ..horizontal };
+    let path = ground.freight(yard, start - x, direct, true).unwrap();
+    assert_eq!(path.loaded, route.loaded);
+    assert_eq!(path.home, [end]);
+}

@@ -4,7 +4,7 @@ use super::{Debug, DebugShape, DebugShapeId, SceneData};
 use common::{
     comp::{Player, Pos},
     orun::{
-        crew::{Ground, Trail, centre},
+        crew::{Freight, Ground, Pause, Trail, centre},
         work::{Edit, Tile},
     },
 };
@@ -28,6 +28,7 @@ pub(super) struct Route {
     flag: Cell,
     rack: Cell,
     beam: Option<Cell>,
+    turn: Option<Cell>,
     drips: Vec<common::orun::work::eaves::Drip>,
     pub(super) trail: Result<Trail, Cell>,
 }
@@ -57,10 +58,10 @@ impl Chalk {
             .and_then(|p| {
                 let client = scene.client;
                 let y = client.orun?.yard?;
-                let (rack, loaded, beam) = if let Some(j) = active.filter(|j| j.freight.is_none()) {
+                let (rack, loaded, freight) = if let Some(j) = active.filter(|j| j.freight.is_none()) {
                     (y.source, j.carrying, None)
                 } else if let Some(j) = y.job {
-                    (j.target, j.carrying, j.freight?.beam)
+                    (j.target, j.carrying, Some(j.freight?))
                 } else if frame {
                     let common::orun::crew::Order::Frame { rack, beam } =
                         client.frame_order(Edit {
@@ -70,7 +71,7 @@ impl Chalk {
                     else {
                         return None;
                     };
-                    (rack, false, Some(beam))
+                    (rack, false, Some(Freight::pair(common::orun::work::orders::Product::Boards, Some(beam))))
                 } else {
                     if !y.contains(p) {
                         return None;
@@ -83,7 +84,7 @@ impl Chalk {
                     if !client.can_dispatch(common::orun::crew::Order::Supply {rack:p,product}) {
                         return None;
                     }
-                    (p, false, None)
+                    (p, false, Some(Freight::pair(product, None)))
                 };
                 let terrain = scene.state.terrain();
                 let positions = scene.state.ecs().read_storage::<Pos>();
@@ -101,7 +102,7 @@ impl Chalk {
                     grid: &terrain,
                     actors: &actors,
                 };
-                Some(self.trace(y, rack, loaded, beam, ground))
+                Some(self.trace(y, rack, loaded, freight, ground))
             });
         self.draw(debug, next);
     }
@@ -111,7 +112,7 @@ impl Chalk {
         y: common::orun::crew::Yard,
         rack: Cell,
         loaded: bool,
-        beam: Option<Cell>,
+        freight: Option<Freight>,
         ground: Ground<'_>,
     ) -> Route {
         if let Some(j) = y.job.filter(|j| j.assembly.is_some() && j.freight.is_none()) {
@@ -125,16 +126,15 @@ impl Chalk {
                 flag: y.source,
                 rack: y.source,
                 beam: None,
+                turn: None,
                 drips: ground.drips.to_vec(),
                 trail,
             };
         }
-        let returning = y.job.and_then(|j| j.freight).is_some_and(|f| f.trips == 0);
-        let route = |g: &Ground<'_>| match beam {
-            Some(p) => g.frame(y, rack, p, loaded, returning),
-            None => g.delivery(y, rack, loaded).filter(|_| !g.taken(y.feet)),
-        };
-        let site = beam.filter(|_| !returning);
+        let f = freight.or_else(|| y.job?.freight).expect("freight trip or assembly");
+        let route = |g: &Ground<'_>| g.freight(y, rack, f, loaded);
+        let site = f.beam.filter(|_| f.trips > 0);
+        let mut turn = None;
         let trail = if let Some(p) = site.filter(|p| {
             ground.taken(*p)
                 || !ground.clear(*p)
@@ -143,17 +143,21 @@ impl Chalk {
         }) {
             Err(p)
         } else {
-            route(&ground).ok_or_else(|| {
+            route(&ground).map_err(|reason| {
+                if let Pause::Turn(p) = reason {
+                    turn = Some(p);
+                    return p;
+                }
                 let empty = Ground {
                     drips: ground.drips,
                     grid: ground.grid,
                     actors: &[],
                 };
-                let detour = route(&empty);
+                let detour = route(&empty).ok();
                 let previous = self
                     .route
                     .as_ref()
-                    .filter(|r| r.flag == y.source && r.rack == rack && r.beam == site);
+                    .filter(|r| r.flag == y.source && r.rack == rack && r.beam == site && r.turn.is_none());
                 let blocked = |p: Cell| !ground.stands(p) || ground.taken(p);
                 if let Some(Err(p)) = previous.map(|r| &r.trail)
                     && blocked(*p)
@@ -178,6 +182,7 @@ impl Chalk {
             flag: y.source,
             rack,
             beam: site,
+            turn,
             drips: ground.drips.to_vec(),
             trail,
         }
@@ -195,6 +200,7 @@ impl Chalk {
             flag,
             rack,
             beam,
+            turn,
             drips,
             trail,
         }) = &self.route
@@ -217,24 +223,34 @@ impl Chalk {
                 mark([base + a, base + b], blue);
             }
         }
-        if let Some(p) = beam {
-            let mid = centre(*p) + Vec3::unit_z() * 0.50;
+        if let Some(p) = turn.or(*beam) {
+            let mid = centre(p) + Vec3::unit_z() * 0.50;
+            let half = if turn.is_some() { 0.53 } else { 0.49 };
             let color = if trail.is_ok() { BACK } else { STOP };
             for (axis, a, b) in [(0, 1, 2), (1, 2, 0), (2, 0, 1)] {
-                for i in [-0.49, 0.49] {
-                    for j in [-0.49, 0.49] {
+                for i in [-half, half] {
+                    for j in [-half, half] {
                         let mut v = mid;
                         v[a] += i;
                         v[b] += j;
                         let mut edge = Vec3::zero();
-                        edge[axis] = 0.49;
+                        edge[axis] = half;
                         mark([v - edge, v + edge], color);
                     }
                 }
             }
         }
         if let Err(block) = trail {
-            let p = centre(*block) + z;
+            let mut p = centre(*block) + z;
+            if turn.is_some() {
+                // Keep the witness above the ears. Leave room for the
+                // set-down gesture between the ceiling and floor cross.
+                p.z -= 2.;
+                let tip = p + Vec3::unit_z() * 1.78;
+                for side in [x, -x, y, -y] {
+                    mark([tip, tip + side * 0.75 - Vec3::unit_z() * 0.22], STOP);
+                }
+            }
             for d in [x + y, x - y] {
                 mark([p - d, p + d], STOP);
             }

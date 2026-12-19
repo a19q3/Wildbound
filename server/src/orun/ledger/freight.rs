@@ -39,9 +39,8 @@ pub(super) fn dispatch(
         return Err("invalid freight source".into());
     }
     Ok(Ok(Freight {
-        product,
         trips: order.trips(),
-        beam: None,
+        ..Freight::pair(product, None)
     }))
 }
 
