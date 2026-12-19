@@ -30,6 +30,7 @@ mod ride;
 pub(crate) use ride::Rides;
 mod builder;
 pub(crate) mod loft;
+pub(crate) mod mill;
 mod warning;
 mod spray;
 pub use warning::Drummer;

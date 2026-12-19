@@ -305,6 +305,7 @@ pub(super) fn read_order(row: &postgres::Row) -> Result<(Vec3<i32>, Cycle)> {
         sheltered: row.get(5),
         fire,
         blocked: row.get(7),
+        mill: row.get::<_, Option<i16>>(9).map(u8::try_from).transpose()?,
         order: row
             .get::<_, Option<&str>>(8)
             .map(serde_json::from_str)
@@ -319,7 +320,7 @@ pub(super) fn orders(
     radius: i32,
 ) -> Result<Vec<(Vec3<i32>, Cycle)>> {
     tx.query(
-        "SELECT x,y,z,at_ms,units,sheltered,recipe,blocked,production FROM orun_cycle WHERE \
+        "SELECT x,y,z,at_ms,units,sheltered,recipe,blocked,production,mill FROM orun_cycle WHERE \
          campaign=$1
            AND x BETWEEN $2::integer-$5::integer AND $2::integer+$5
            AND y BETWEEN $3::integer-$5 AND $3::integer+$5
@@ -338,7 +339,7 @@ impl Ledger {
     ) -> Result<Vec<(Vec3<i32>, Cycle, i64)>> {
         self.db
             .query(
-                "SELECT x,y,z,at_ms,units,sheltered,recipe,blocked,production,COALESCE(service_revision,revision) FROM \
+                "SELECT x,y,z,at_ms,units,sheltered,recipe,blocked,production,mill,COALESCE(service_revision,revision) FROM \
                  orun_cycle
              WHERE campaign=$1 AND ($2::bigint IS NULL OR COALESCE(service_revision,revision)=$2)",
                 &[&self.id, &revision],
@@ -346,7 +347,7 @@ impl Ledger {
             .iter()
             .map(|row| {
                 let (p, c) = read_order(row)?;
-                Ok((p, c, row.get(9)))
+                Ok((p, c, row.get(10)))
             })
             .collect()
     }
@@ -387,9 +388,9 @@ pub(super) fn after_tank(
             return Err("invalid station clock beside cistern".into());
         }
         tx.execute(
-            "UPDATE orun_cycle SET service_revision=$5,at_ms=$6,units=$7,sheltered=$8,blocked=$9
+            "UPDATE orun_cycle SET service_revision=$5,at_ms=$6,units=$7,sheltered=$8,blocked=$9,mill=$10
              WHERE campaign=$1 AND x=$2 AND y=$3 AND z=$4",
-            &[&id, &p.x, &p.y, &p.z, &revision, &c.at, &c.units, &c.sheltered, &c.blocked],
+            &[&id, &p.x, &p.y, &p.z, &revision, &c.at, &c.units, &c.sheltered, &c.blocked, &c.mill.map(i16::from)],
         )?;
     }
     Ok(())
@@ -486,12 +487,12 @@ pub(super) fn store_cycle(
     };
     tx.execute(
         "INSERT INTO \
-         orun_cycle(campaign,x,y,z,revision,recipe,at_ms,units,sheltered,blocked,production)
-             VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+         orun_cycle(campaign,x,y,z,revision,recipe,at_ms,units,sheltered,blocked,production,mill)
+             VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
              ON CONFLICT(campaign,x,y,z) DO UPDATE SET
              \
          revision=excluded.revision,service_revision=NULL,at_ms=excluded.at_ms,units=excluded.units,sheltered=excluded.\
-         sheltered,blocked=excluded.blocked,recipe=excluded.recipe,production=excluded.production",
+         sheltered,blocked=excluded.blocked,recipe=excluded.recipe,production=excluded.production,mill=excluded.mill",
         &[
             &id,
             &q.x,
@@ -504,6 +505,7 @@ pub(super) fn store_cycle(
             &c.sheltered,
             &c.blocked,
             &c.order.map(|o| serde_json::to_string(&o)).transpose()?,
+            &c.mill.map(i16::from),
         ],
     )?;
     Ok(())

@@ -569,6 +569,217 @@ fn a_cistern_wall_stops_a_paid_pair_until_the_kit_is_packed() -> Result<()> {
 
 #[test]
 #[ignore = "requires a disposable ORUN_TEST_DATABASE"]
+fn a_mill_below_the_spillway_charges_one_cut_and_keeps_the_next_measure_for_the_keeper() -> Result<()> {
+    use Outcome::*;
+    use orun::{
+        tank::{Op, Plan},
+        work::orders::{Action::*, Product::Boards, Request},
+    };
+    let dsn = std::env::var("ORUN_TEST_DATABASE")?;
+    assert!(dsn.parse::<postgres::Config>()?.get_dbname()
+        .is_some_and(|s| s.starts_with("wildbound_test")));
+    let crew = [Uuid::new_v4(), Uuid::new_v4()];
+    let profile = common_net::msg::orun_profile(format!("mill-{}", crew[0]));
+    let mut wire = Wire::listen()?;
+    let start = |wire: &mut Wire| Trial::start(wire, &profile, &dsn, crew[0], crew[1]);
+    let mut t = start(&mut wire)?;
+    let cell = |x, y| orun::world(Vec2::new(x, y)).with_z(orun::SEA + 24);
+    let up = Vec3::unit_z();
+    let plan = Plan::new(cell(123, 386) + up, 1);
+    let bench = plan.saw();
+    assert_eq!(bench, cell(124, 384));
+    let roof = bench + up * 2;
+    let tool = work(bench, Bench);
+    let job = |action| Intent::Production(Request { pos: bench, product: Boards, action });
+    let frame = |t: &Trial| (
+        t.snapshot(),
+        t.a.works.iter().flat_map(|p| p.edits()).collect::<Vec<_>>(),
+        cycle(t, bench),
+    );
+    prepare(&mut t, crew, 0)?;
+    t.gather_soil(19);
+    t.stand(true, cell(125, 384));
+    let tree = work(cell(126, 384), Coppice);
+    t.submit(true, tree, Built);
+    advance(&mut t, crew, 46)?;
+    t.submit(true, tree, HarvestLogs);
+    t.submit(true, work(cell(126, 384), Cut), Reclaimed);
+    for y in 384..=387 {
+        for x in 120..=123 {
+            t.stand(true, cell(x, y + 1));
+            t.submit(true, work(cell(x, y), Fill), Packed);
+        }
+    }
+    t.stand(true, cell(125, 383));
+    t.submit(true, work(cell(124, 383) - up, Fill), Packed);
+    t.stand(true, cell(125, 384));
+    for h in 0..=1 {
+        t.submit(true, work(cell(124, 383) + up * h, Post), Built);
+    }
+    t.submit(true, tool, Built);
+    t.submit(true, job(RunSaw), NeedSpillway);
+    t.stand(true, plan.approach() - up);
+    t.stand(false, cell(126, 384));
+    let unit = t.tank_op(Op::Place(plan), TankBuilt).id;
+    t.stand(true, cell(125, 384));
+    t.submit(true, job(RunSaw), NeedDrySaw);
+    t.submit(true, work(roof, Panel), Built);
+    t.submit(true, job(RunSaw), TankEmpty);
+    assert_eq!(t.snapshot().logs, 3);
+    t.load(district::terrace::pool_key());
+    t.stand(true, cell(258, 329) - up * 3);
+    t.tank_op(Op::Fetch(unit), TankLifted);
+    t.stand(true, plan.approach() - up);
+    t.tank_op(Op::Fill(unit), TankFilled);
+    t.stand(true, cell(125, 384));
+    t.submit(false, job(RunSaw), HostOnly);
+    let start_cut = t.submit(true, job(RunSaw), SawPowered);
+    t.tank_retry(start_cut, SawPowered);
+    t.submit(true, job(RunSaw), Stale);
+    let loaded = t.inspect_tank();
+    assert_eq!((loaded.milled, loaded.water, t.snapshot().logs), (1, 1, 2));
+    let cut = cycle(&t, bench);
+    assert_eq!(cut.left_ms(cut.at), 15_000);
+    let mut frames = vec![frame(&t)];
+    advance(&mut t, crew, 5)?;
+    t.submit(true, work(roof, Cut), Reclaimed);
+    let wet = cycle(&t, bench);
+    assert_eq!(wet.left_ms(wet.at), 20_000);
+    assert!(!wet.sheltered && wet.mill == Some(plan.turn));
+    frames.push(frame(&t));
+    t.stop();
+
+    let mut t = start(&mut wire)?;
+    t.stand(true, cell(125, 384));
+    t.tank_retry(start_cut, SawPowered);
+    assert_eq!(cycle(&t, bench), wet);
+    assert_eq!(t.inspect_tank(), loaded);
+    advance(&mut t, crew, 6)?;
+    t.submit(true, work(roof, Panel), Built);
+    let dry = cycle(&t, bench);
+    assert!((6_900..=7_000).contains(&dry.left_ms(dry.at)));
+    frames.push(frame(&t));
+    advance(&mut t, crew, 6)?;
+    t.submit(true, tool, Working);
+    advance(&mut t, crew, 1)?;
+    t.submit(true, tool, BoardsReady);
+    t.submit(true, job(KeepFour), Stocking);
+    let ordinary = cycle(&t, bench);
+    assert_eq!(ordinary.left_ms(ordinary.at), 20_000);
+    assert_eq!(t.inspect_tank(), loaded);
+    frames.push(frame(&t));
+    advance(&mut t, crew, 4)?;
+    let mid = t.submit(true, job(RunSaw), SawPowered);
+    t.tank_retry(mid, SawPowered);
+    let boosted = cycle(&t, bench);
+    assert_eq!(boosted.left_ms(boosted.at), 12_000);
+    let used = t.inspect_tank();
+    assert_eq!((used.water, used.milled, t.snapshot().logs), (0, 2, 1));
+    frames.push(frame(&t));
+    advance(&mut t, crew, 12)?;
+    let next = cycle(&t, bench);
+    assert_eq!(next.order.unwrap().ready, 2);
+    assert_eq!((next.mill, next.left_ms(next.at)), (None, 20_000));
+    t.submit(true, job(RunSaw), TankEmpty);
+    t.submit(true, job(Stop), Stopped);
+    advance(&mut t, crew, 20)?;
+    t.submit(true, job(Collect), Collected);
+    assert_eq!(t.snapshot().logs, 0);
+    assert_eq!(t.snapshot().joinery.boards, Some(9));
+    assert_eq!(t.inspect_tank(), used);
+    t.stop();
+    if let Some(dir) = std::env::var_os("ORUN_MILL_DIR") {
+        std::fs::create_dir_all(&dir)?;
+        std::fs::write(std::path::Path::new(&dir).join("mill.ron"), ron::to_string(&frames)?)?;
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires a disposable ORUN_TEST_DATABASE"]
+fn a_mill_and_a_live_gutter_share_two_measures_without_an_extra_draw() -> Result<()> {
+    use Outcome::*;
+    use orun::{
+        tank::{Line, Op, Plan},
+        work::orders::{Action::RunSaw, Product::Boards, Request},
+    };
+    let dsn = std::env::var("ORUN_TEST_DATABASE")?;
+    assert!(dsn.parse::<postgres::Config>()?.get_dbname()
+        .is_some_and(|s| s.starts_with("wildbound_test")));
+    let crew = [Uuid::new_v4(), Uuid::new_v4()];
+    let profile = common_net::msg::orun_profile(format!("mill-row-{}", crew[0]));
+    let mut wire = Wire::listen()?;
+    let mut t = Trial::start(&mut wire, &profile, &dsn, crew[0], crew[1])?;
+    let cell = |x, y| orun::world(Vec2::new(x, y)).with_z(orun::SEA + 24);
+    let up = Vec3::unit_z();
+    let plan = Plan::new(cell(121, 385) + up, 0);
+    let bench = plan.saw();
+    assert_eq!(bench, cell(123, 386));
+    prepare(&mut t, crew, 0)?;
+    t.gather_soil(20);
+    // The hand workshop dug out two cells beneath the next foundation.
+    for y in 382..=383 {
+        t.stand(true, cell(124, y));
+        t.submit(true, work(cell(123, y) - up, Fill), Packed);
+    }
+    for y in 382..=385 {
+        for x in 120..=123 {
+            t.stand(true, cell(x, y + 1));
+            t.submit(true, work(cell(x, y), Fill), Packed);
+        }
+    }
+    let face = plan.approach() - up;
+    t.stand(true, face);
+    let unit = t.tank_op(Op::Place(plan), TankBuilt).id;
+    t.submit(true, work(bench, Bench), Built);
+    t.submit(true, work(bench, Gutter), MadeGutters);
+    t.submit(true, work(cell(121, 386), Gutter), Built);
+    t.stand(true, cell(122, 387));
+    t.submit(true, work(cell(121, 387), Gutter), Built);
+    let line = Line::Joined { sections: 2, open: 2, rows: 1 };
+    assert_eq!(t.inspect_tank().line, line);
+    t.stand(true, cell(124, 387));
+    for h in 0..=1 {
+        t.submit(true, work(cell(124, 386) + up * h, Post), Built);
+    }
+    t.stand(true, face);
+    t.submit(true, work(bench + up * 2, Panel), Built);
+    t.load(district::terrace::pool_key());
+    t.stand(true, cell(258, 329) - up * 3);
+    t.tank_op(Op::Fetch(unit), TankLifted);
+    t.stand(true, face);
+    let saw = Intent::Production(Request { pos: bench, product: Boards, action: RunSaw });
+    t.submit(true, saw, TankEmpty);
+    assert_eq!(t.inspect_tank().can, 2);
+    t.tank_op(Op::Fill(unit), TankFilled);
+    let cmd = t.submit(true, saw, SawPowered);
+    let cut = cycle(&t, bench);
+    assert_eq!(cut.left_ms(cut.at), 15_000);
+    assert_eq!(t.inspect_tank().water, 1);
+    t.tank_op(Op::Water(unit), TankWatered);
+    t.tank_retry(cmd, SawPowered);
+    let used = t.inspect_tank();
+    assert_eq!(used.line, line);
+    assert_eq!((used.water, used.milled, used.used, used.lifted), (0, 1, 1, 2));
+    assert_eq!(t.snapshot().jug.watered, 1);
+    assert_eq!(cycle(&t, bench), cut);
+    t.tank_op(Op::Water(unit), TankEmpty);
+    // The chamber has already received its water. Packing the empty
+    // source cannot reclaim it or duplicate the cut on a lost receipt.
+    let pack = t.tank_op(Op::Pack(unit), TankPacked);
+    t.tank_retry(pack, TankPacked);
+    t.tank_retry(cmd, SawPowered);
+    assert_eq!(cycle(&t, bench), cut);
+    advance(&mut t, crew, 15)?;
+    t.submit(true, work(bench, Bench), BoardsReady);
+    assert_eq!(t.snapshot().joinery.boards, Some(3));
+    assert!(t.snapshot().tank.is_none());
+    t.stop();
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires a disposable ORUN_TEST_DATABASE"]
 fn a_cistern_in_the_turning_lane_slows_only_the_remaining_cut() -> Result<()> {
     use Outcome::*;
     use orun::tank::{Op, Plan};

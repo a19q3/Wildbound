@@ -85,6 +85,7 @@ impl Patch {
                 cycle.sheltered as u8,
                 cycle.fire.map_or(0, |f| f as u8),
                 cycle.blocked as u8,
+                cycle.mill.unwrap_or(u8::MAX),
             ]);
             if let Some(order) = cycle.order {
                 h.update([
@@ -177,6 +178,21 @@ mod tests {
             }
             assert!(cycle.valid(Tile::Kiln));
             assert!(!changed.valid());
+        }
+    }
+
+    #[test]
+    fn a_metered_wheel_cannot_be_added_or_turned_on_a_received_clock() {
+        let edit = Edit { pos: orun::world(Vec2::new(124, 386)).with_z(orun::SEA + 24), tile: Tile::Bench };
+        let mut patch = Patch::new(edit, 1);
+        let mut cut = Cycle::start(Tile::Bench, 1, true);
+        cut.mill = Some(2);
+        patch.update_cycle(edit.pos, cut, 2);
+        assert!(patch.valid());
+        for turn in [None, Some(0), Some(3)] {
+            let mut altered = patch.clone();
+            altered.cycles.get_mut(&edit.pos.into_array()).unwrap().mill = turn;
+            assert!(!altered.valid());
         }
     }
 

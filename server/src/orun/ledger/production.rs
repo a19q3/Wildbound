@@ -103,6 +103,19 @@ pub(super) fn act(
         return Ok(Outcome::ReservesChanged);
     }
     let prior = works::orders(tx, id, req.pos, 0)?.pop().map(|(_, c)| c);
+    if req.action == Action::RunSaw {
+        // The timber debit (if any), the water withdrawal and the new
+        // rate share one revision, including when the wheel starts mid-cut.
+        let (change, after) = match req.run_saw(
+            prior, now, service_ready, Bill::available(s, held), s.tank,
+        ) {
+            Ok(v) => v,
+            Err(reason) => return Ok(reason),
+        };
+        ack.revision = commit(tx, id, s, req.site(), change, actor, &ack.id.to_string())?;
+        tank::write(tx, id, after, ack.revision, false)?;
+        return Ok(Outcome::SawPowered);
+    }
     let mut free = s.joinery.reserves.spendable(Bill::available(s, held));
     // A lone station can start immediately. Once another order exists,
     // let the same beat arbitrate every claim, including a new order
@@ -139,7 +152,7 @@ pub(super) fn tick(
 ) -> Result<crate::orun::worker::Clocks> {
     let mut clocks = vec![];
     let rows = tx.query(
-        "SELECT x,y,z,at_ms,units,sheltered,recipe,blocked,production
+        "SELECT x,y,z,at_ms,units,sheltered,recipe,blocked,production,mill
         FROM orun_cycle WHERE campaign=$1 AND production IS NOT NULL",
         &[&id],
     )?;

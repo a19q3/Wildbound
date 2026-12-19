@@ -349,7 +349,7 @@ impl Worker {
                         Some(op.edit),
                     common::orun::Intent::Production(req) if !ack.replay && matches!(ack.outcome,
                         Outcome::Queued | Outcome::Stocking | Outcome::Collected | Outcome::Stopped | Outcome::PriorityChanged
-                        | Outcome::ShuttersClosed | Outcome::ShuttersOpen
+                        | Outcome::ShuttersClosed | Outcome::ShuttersOpen | Outcome::SawPowered
                     ) => Some(req.site()),
                     common::orun::Intent::Work(edit) | common::orun::Intent::FitPart(edit) if !ack.replay && matches!(ack.outcome,
                         Outcome::Excavated | Outcome::Packed | Outcome::Founded |

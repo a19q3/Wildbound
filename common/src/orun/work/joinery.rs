@@ -178,13 +178,17 @@ impl Fire {
     }
 }
 
-// A dry bench advances three units per millisecond, a shuttered rack one,
-// and other jobs two. Whole units keep repeated changes from rounding up.
+// Work per millisecond ranges from one (closed slats) to four (water
+// wheel). Whole units keep repeated changes from rounding up.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct Cycle {
     pub at: i64,
     pub units: i64,
     pub sheltered: bool,
+    /// Orientation of a charged wheel on this cut. Its metering box
+    /// belongs to the bench, so packing the tank cannot refund its water.
+    #[serde(default)]
+    pub mill: Option<u8>,
     pub fire: Option<Fire>,
     pub blocked: bool,
     #[serde(default)]
@@ -197,6 +201,7 @@ impl Cycle {
             at,
             units: tile.recipe().unwrap().1.duration_ms * 2,
             sheltered,
+            mill: None,
             fire: None,
             blocked: false,
             order: None,
@@ -229,12 +234,17 @@ impl Cycle {
             blocked: false,
             order: None,
             sheltered: false,
+            mill: None,
         }
     }
 
     pub fn valid(self, tile: Tile) -> bool {
         self.units >= 0
             && self.at >= 0
+            && self.mill.is_none_or(|turn| {
+                turn < 4 && tile == Tile::Bench && self.units > 0
+                    && self.order.is_none_or(|o| o.running)
+            })
             && self.order.is_none_or(|order| order.valid(tile, self))
             && match self.fire {
                 None if tile == Tile::DryingRack => {
@@ -266,7 +276,9 @@ impl Cycle {
     }
 
     fn rate(self) -> i64 {
-        if self.sheltered {
+        if self.sheltered && self.mill.is_some() {
+            4
+        } else if self.sheltered {
             3
         } else if self.order.is_some_and(|o| o.shuttered) {
             1
@@ -283,9 +295,11 @@ impl Cycle {
         } else {
             at.saturating_sub(self.at).saturating_mul(self.rate())
         };
+        let units = self.units.saturating_sub(elapsed).max(0);
         Self {
             at,
-            units: self.units.saturating_sub(elapsed).max(0),
+            units,
+            mill: self.mill.filter(|_| units > 0),
             sheltered,
             ..self
         }

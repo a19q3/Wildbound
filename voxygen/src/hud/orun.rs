@@ -56,7 +56,7 @@ fn outcome(result: Outcome, replay: bool) -> &'static str {
             | Outcome::Smelting | Outcome::Smelted | Outcome::BentElbow | Outcome::FittedValve
             | Outcome::Queued | Outcome::Stocking | Outcome::Stopped | Outcome::Collected
             | Outcome::PriorityChanged | Outcome::ReservesChanged
-            | Outcome::ShuttersClosed | Outcome::ShuttersOpen
+            | Outcome::ShuttersClosed | Outcome::ShuttersOpen | Outcome::SawPowered
             | Outcome::OpenedValve | Outcome::ClosedValve if replay => "orun-chalk-confirmed",
         Outcome::PlanEmpty => "orun-plan-empty",
         Outcome::PlanLimit => "orun-plan-limit",
@@ -66,6 +66,9 @@ fn outcome(result: Outcome, replay: bool) -> &'static str {
         Outcome::PlanLifted => "orun-plan-lifted",
         Outcome::PlanNoFrame => "orun-plan-no-frame",
         Outcome::Refitted => "orun-refit-done",
+        Outcome::SawPowered => "orun-mill-paid",
+        Outcome::NeedSpillway => "orun-mill-site",
+        Outcome::NeedDrySaw => "orun-mill-dry",
         Outcome::ShuttersClosed => "orun-loft-shut",
         Outcome::ShuttersOpen => "orun-loft-open",
         Outcome::PriorityChanged => "orun-order-priority",
@@ -658,6 +661,7 @@ pub(super) fn work_card(
     time: Option<(i64, common::orun::work::Cycle)>,
     site: Option<common::orun::work::Tile>,
     loft: Option<common::orun::work::loft::Air>,
+    dry_saw: bool,
     free: Option<common::orun::work::Bill>,
     crew_hint: &'static str,
     feedback: Option<Feedback>, key: impl Fn(super::GameInput) -> String,
@@ -693,6 +697,7 @@ pub(super) fn work_card(
     };
     let tool = i18n.get_msg(match tile {
         Tile::DryingRack if processing => "orun-loft-pair",
+        Tile::Bench if processing && time.is_some_and(|(ms, _)| ms > 0) => "orun-mill-cut",
         Tile::Bench if order.is_some() => "orun-join-split",
         Tile::Kiln if order.is_some() => "orun-fire-char",
         Tile::Sleeve if order.is_some() => "orun-fire-bake",
@@ -763,6 +768,7 @@ pub(super) fn work_card(
             let ms = time.map_or(0, |(ms, _)| ms);
             let k = if tile.growing() { "orun-join-growing" }
                 else if time.is_some_and(|(_, c)| c.burning()) { "orun-fire-burning" }
+                else if time.is_some_and(|(_, c)| c.sheltered && c.mill.is_some()) { "orun-mill-turning" }
                 else if time.is_some_and(|(_, c)| c.sheltered) { "orun-join-dry" }
                 else { "orun-join-hand" };
             i18n.get_msg_ctx(k, &i18n::fluent_args! { "secs" => (ms + 999)/1000 }).to_string()
@@ -796,6 +802,7 @@ pub(super) fn work_card(
             else if c.blocked { "orun-order-vent" }
             else if o.exposed() { "orun-loft-wet" }
             else if o.running && o.shuttered { "orun-loft-slow" }
+            else if o.running && c.sheltered && c.mill.is_some() { "orun-mill-turning" }
             else if o.running && c.sheltered { "orun-join-dry" }
             else if o.running { "orun-order-running" }
             else { order_supply(o.product, free, reserves) };
@@ -940,16 +947,35 @@ pub(super) fn work_card(
             "kit" => materials.as_ref(),
         }).to_string()
     }).unwrap_or_default();
-    let shutter = order.filter(|o| free.is_some() && o.shutters().is_some()).map(|o| {
+    let service = if tile == Tile::Bench && time.is_some_and(|(ms, c)| ms > 0 && c.mill.is_some()) {
+        i18n.get_msg(if time.is_some_and(|(_, c)| c.sheltered) {
+            "orun-mill-metered"
+        } else { "orun-mill-bypass" }).to_string()
+    } else if let Some(tank) = room.tank.filter(|_| tile == Tile::Bench) {
+        let p = tank.plan.saw();
+        let at = local(p.xy());
+        let label = if !processing || preview.is_none_or(|(e, _)| e.pos != p) { "orun-mill-find" }
+            else if !dry_saw { "orun-mill-dry" }
+            else if free.is_none() { "orun-order-owner" }
+            else if time.is_some_and(|(ms, _)| ms == 0) { "orun-mill-idle" }
+            else if tank.water == 0 { "orun-mill-empty" }
+            else if time.is_some() { "orun-mill-boost" }
+            else { "orun-mill-fresh" };
+        i18n.get_msg_ctx(label, &i18n::fluent_args! {
+            "sneak" => key(GameInput::Sneak), "apply" => key(GameInput::Primary),
+            "water" => i32::from(tank.water),
+            "east" => at.x, "south" => at.y, "level" => p.z - common::orun::SEA,
+        }).to_string()
+    } else if let Some(o) = order.filter(|o| free.is_some() && o.shutters().is_some()) {
         let label = if !o.shuttered { "orun-loft-close-key" }
             else if o.spray { "orun-loft-rain-key" }
             else { "orun-loft-open-key" };
         i18n.get_msg_ctx(label, &i18n::fluent_args! {
             "sneak" => key(GameInput::Sneak), "apply" => key(GameInput::Primary),
         }).to_string()
-    }).unwrap_or_default();
-    let shutter_y = if reserve.is_empty() {120.} else {142.};
-    let site_y = shutter_y + if shutter.is_empty() {0.} else {22.};
+    } else { String::new() };
+    let service_y = if reserve.is_empty() {120.} else {142.};
+    let site_y = service_y + if service.is_empty() {0.} else {22.};
     let end = site_y + if site.is_empty() {3.} else {25.};
     let h = end + if reply.is_empty() { 0. } else { 22. };
     Rectangle::fill([452., h]).rgba(0.96, 0.92, 0.81, 0.98)
@@ -963,7 +989,7 @@ pub(super) fn work_card(
         (ids.orchard_prompt, controls.as_ref(), 76., 13, ink),
         (ids.pump_action, hint.as_ref(), 98., 14, ink),
         (ids.work_reserve, &reserve, 120., 13, ink),
-        (ids.work_shutters, &shutter, shutter_y, 13, ink),
+        (ids.work_service, &service, service_y, 13, ink),
         (ids.pump_reading, &site, site_y, 14, Color::Rgba(0.03,0.38,0.33,1.)),
         (ids.orchard_feedback, &reply, end - 3., 13, ink),
     ] {
@@ -1578,6 +1604,7 @@ pub(super) fn tank_card(
         "water" => i32::from(t.map_or(0, |t|t.water)), "can" => i32::from(t.map_or(0, |t|t.can)),
         "used" => t.map_or(0, |t|t.used) as i64, "spill" => t.map_or(0, |t|t.spill) as i64,
         "drained" => t.map_or(0, |t|t.drained) as i64,
+        "milled" => t.map_or(0, |t|t.milled) as i64,
     };
     let msg = |s| i18n.get_msg_ctx(s, &args).to_string();
     let error = preview.and_then(Result::err);
@@ -1637,7 +1664,20 @@ pub(super) fn tank_card(
     } else {
         Color::Rgba(0.03, 0.38, 0.33, 1.)
     };
-    let height = if clearance.is_some() { 180. } else { 155. };
+    let wheel = plan.filter(|p| p.valid() && t.is_none() && room.joinery.cord.is_some()).map(|p| {
+        use client::orun::drawing::Ink;
+        let at = local(p.saw().xy());
+        let label = match client.mill_seat(p) {
+            Ink::Ready => "orun-mill-aligned",
+            Ink::Blocked => "orun-mill-blocked",
+            _ => "orun-mill-find",
+        };
+        i18n.get_msg_ctx(label, &i18n::fluent_args! {
+            "east" => at.x, "south" => at.y, "level" => p.saw().z - common::orun::SEA,
+        }).to_string()
+    });
+    let wheel_y = if clearance.is_some() { 180. } else { 155. };
+    let height = wheel_y + if wheel.is_some() { 24. } else { 0. };
     Rectangle::fill([496., height])
         .rgba(0.96, 0.92, 0.81, 0.98)
         .mid_top_with_margin_on(ui.window, 24.)
@@ -1662,6 +1702,11 @@ pub(super) fn tank_card(
             .top_left_with_margins_on(ids.orchard_paper, y, 16.)
             .graphics_for(ids.orchard_paper)
             .set(id, ui);
+    }
+    if let Some(line) = wheel {
+        Text::new(&line).font_id(fonts.cyri.conrod_id).font_size(fonts.cyri.scale(13))
+            .color(ink).top_left_with_margins_on(ids.orchard_paper, wheel_y, 16.)
+            .graphics_for(ids.orchard_paper).set(ids.work_service, ui);
     }
     if let Some(view) = clearance {
         let key = if t.is_some() { "orun-tank-restore" } else { "orun-tank-obstruct" };

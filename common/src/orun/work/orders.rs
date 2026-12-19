@@ -206,12 +206,13 @@ pub enum Action {
     SetAside,
     CloseShutters,
     OpenShutters,
+    RunSaw,
 }
 
 impl Action {
     /// These controls do not move the carrier's reserved output.
     pub fn adjusts(self) -> bool {
-        matches!(self, Self::Rush | Self::SetAside | Self::OpenShutters | Self::CloseShutters)
+        matches!(self, Self::Rush | Self::SetAside | Self::OpenShutters | Self::CloseShutters | Self::RunSaw)
     }
 }
 
@@ -249,6 +250,40 @@ impl Request {
         }
         self.site()
             .inspect(terrain, feet, super::Action::Order, cycle, installed, protected)
+    }
+
+    /// Charge the bench's wheel once. No draw is implicit in a repeat order.
+    /// An existing cut keeps its log, place in the queue and output claims.
+    pub fn run_saw(
+        self,
+        prior: Option<Cycle>,
+        now: i64,
+        sheltered: bool,
+        free: Bill,
+        tank: Option<crate::orun::tank::Tank>,
+    ) -> Result<(Change, crate::orun::tank::Tank), Outcome> {
+        if self.product != Product::Boards || self.action != Action::RunSaw {
+            return Err(Outcome::Stale);
+        }
+        let mut tank = tank.filter(|t| t.plan.saw() == self.pos).ok_or(Outcome::NeedSpillway)?;
+        if !sheltered {
+            return Err(Outcome::NeedDrySaw);
+        }
+        let (mut cut, bill) = match prior {
+            Some(c) if !c.valid(Tile::Bench) || c.mill.is_some() => return Err(Outcome::Stale),
+            Some(c) if c.order.is_some_and(|o| !o.running) => return Err(Outcome::OrderActive),
+            Some(c) if c.left_ms(now) == 0 => return Err(Outcome::CollectFirst),
+            Some(c) => (c.advance(now, true), Bill::default()),
+            None => {
+                let bill = -self.product.recipe().input;
+                free.covers(bill)?;
+                (Cycle::start(Tile::Bench, now, true), bill)
+            },
+        };
+        tank.water = tank.water.checked_sub(1).ok_or(Outcome::TankEmpty)?;
+        tank.milled = tank.milled.checked_add(1).ok_or(Outcome::Stale)?;
+        cut.mill = Some(tank.plan.turn);
+        Ok((Change { cycle: Some(cut), bill }, tank))
     }
 
     pub fn apply(
@@ -312,6 +347,7 @@ impl Request {
                 at: now,
                 units: 0,
                 sheltered: product == Product::Boards && service_ready,
+                mill: None,
                 fire: product.fire().map(|_| Fire::Warm),
                 blocked: product == Product::Cord && !service_ready,
                 order: None,
@@ -457,6 +493,57 @@ mod tests {
             pos: Vec3::zero(),
             product,
             action,
+        }
+    }
+
+    #[test]
+    fn wheel_needs_the_low_socket_and_charges_one_real_measure_per_cut() {
+        use crate::{orun::{tank::{Plan, Tank}, world, SEA}, uuid::Uuid};
+        for turn in 0..4 {
+            let plan = Plan::new(world(vek::Vec2::new(132, 385)).with_z(SEA + 25), turn);
+            let p = plan.saw();
+            assert_eq!(p.z + 1, plan.outlet.z);
+            assert!(!plan.holds(p));
+            assert_eq!((p + Vec3::unit_z() - plan.approach()).magnitude_squared(), 1);
+            assert_ne!(p.xy(), (plan.outlet + plan.face()).xy());
+            assert!(plan.rim().any(|q| q == p - plan.face() + Vec3::unit_z()));
+            let req = Request { pos: p, ..request(Boards, RunSaw) };
+            let log = Boards.recipe().input;
+            let mut tank = Tank::new(Uuid::new_v4(), plan, false);
+            assert_eq!(req.run_saw(None, 0, true, log, Some(tank)), Err(Outcome::TankEmpty));
+            tank.lifted = 2;
+            tank.store(2);
+            assert!(tank.valid());
+            for delta in [Vec3::unit_z(), -Vec3::unit_z(), plan.face(), -plan.face()] {
+                let wrong = Request {pos: p + delta, ..req};
+                assert_eq!(wrong.run_saw(None, 0, true, log, Some(tank)), Err(Outcome::NeedSpillway));
+            }
+            assert_eq!(req.run_saw(None, 0, false, log, Some(tank)), Err(Outcome::NeedDrySaw));
+            assert_eq!(req.run_saw(None, 0, true, Bill::default(), Some(tank)), Err(Outcome::NeedTimber));
+            let (paid, tank) = req.run_saw(None, 0, true, log, Some(tank)).unwrap();
+            assert_eq!(paid.bill, -log);
+            assert_eq!((tank.water, tank.milled), (1, 1));
+            assert!(tank.valid());
+            let c = paid.cycle.unwrap();
+            assert!(c.valid(Tile::Bench) && !c.valid(Tile::SplitBlock));
+            assert_eq!(c.left_ms(0), 15_000);
+            assert_eq!(req.run_saw(Some(c), 1, true, log, Some(tank)), Err(Outcome::Stale));
+            let hand = c.advance(5_000, false);
+            assert_eq!(hand.left_ms(5_000), 20_000);
+            let dry = hand.advance(11_000, true);
+            assert_eq!(dry.left_ms(11_000), 7_000);
+            assert_eq!(dry.advance(18_000, true).mill, None);
+            let auto = request(Boards, KeepFour).apply(None, 0, true, log).unwrap().1;
+            let (mid, tank) = req.run_saw(auto.cycle, 4_000, true, Bill::default(), Some(tank)).unwrap();
+            assert_eq!(mid.bill, Bill::default());
+            assert!(tank.valid() && tank.water == 0 && tank.milled == 2);
+            let mid = mid.cycle.unwrap();
+            assert_eq!(mid.left_ms(4_000), 12_000);
+            assert!(mid.produce(15_999, log).is_none());
+            let next = mid.produce(16_000, log).unwrap().cycle.unwrap();
+            assert_eq!(next.order.unwrap().ready, 2);
+            assert_eq!(next.mill, None);
+            assert_eq!(next.left_ms(16_000), 20_000);
         }
     }
 

@@ -951,6 +951,45 @@ fn photograph_loft() {
     });
 }
 
+#[test]
+#[ignore = "requires Vulkan and the two-peer mill trial"]
+fn photograph_mill() {
+    use client::orun::loft::{Mill, mill_marks};
+    use common::orun::{self, work::{Cycle, Edit, Tile}};
+    let dir = std::path::PathBuf::from(std::env::var_os("ORUN_MILL_DIR").unwrap());
+    let trace: Vec<(orun::Snapshot, Vec<Edit>, Cycle)> =
+        ron::from_str(&fs::read_to_string(dir.join("mill.ron")).unwrap()).unwrap();
+    assert_eq!(trace.len(), 5);
+    let p = orun::world(Vec2::new(124, 384)).with_z(orun::SEA + 24);
+    let mut tanks = Vec::new();
+    let mut mills = Vec::new();
+    let mut marks = Vec::new();
+    for (i, (s, edits, c)) in trace.into_iter().enumerate() {
+        let tank = s.tank.unwrap();
+        assert_eq!(tank.plan.saw(), p);
+        assert!(tank.valid() && c.valid(Tile::Bench));
+        assert_eq!(tank.water, if i == 4 { 0 } else { 1 });
+        assert_eq!(tank.milled, if i == 4 { 2 } else { 1 });
+        let installed = |q| edits.iter().find(|e| e.pos == q).map(|e| e.tile);
+        assert_eq!(installed(p), Some(Tile::Bench));
+        assert_eq!(installed(p + Vec3::unit_z() * 2) == Some(Tile::Panel), c.sheltered);
+        let mill = Mill::at(p, Some(tank.plan), Some(c), c.at).unwrap();
+        assert_eq!((mill.running, mill.charged, mill.dry), (true, i != 3, i != 1));
+        let seconds = (c.left_ms(c.at) + 999) / 1000;
+        assert_eq!(seconds, [15, 20, 7, 20, 12][i]);
+        mills.push(mill);
+        marks.push(if i == 3 { mill_marks(tank, installed(p), c.sheltered).to_vec() } else { vec![] });
+        tanks.push((s, edits, None));
+    }
+    let eye = Vec3::new(2.48, -2.26, 1.83);
+    let look = Vec3::new(0.35, 0.5, 1.12);
+    let views = ["mill-01", "mill-02", "mill-03", "mill-04", "mill-05"]
+        .map(|name| (name, 0, false, eye, look, None));
+    study(&dir, p.xy().wpos_to_cpos(), p.as_(), &views, Subjects {
+        tanks: &tanks, mills: &mills, service: &marks, ..Default::default()
+    });
+}
+
 type TankFrame = (
     common::orun::Snapshot,
     Vec<common::orun::work::Edit>,
@@ -1319,6 +1358,7 @@ struct Subjects<'a> {
     tanks: &'a [TankFrame],
     service: &'a [Vec<(Vec3<i32>, client::orun::drawing::Ink)>],
     lofts: &'a [client::orun::loft::Rack],
+    mills: &'a [client::orun::loft::Mill],
     groves: &'a [common_net::msg::orun::wing::Grove],
     plots: &'a [(common_net::msg::orun::pollen::Plot, f32)],
     surveys: &'a [(common_net::msg::orun::spring::Survey, bool)],
@@ -1329,7 +1369,7 @@ fn study(
     key: Vec2<i32>,
     focus: Vec3<f32>,
     views: &[View],
-    Subjects { animals, colonies, work, crew, freight, drawing, refits, tanks, service, lofts, plots, groves, surveys, distant, crossings }: Subjects<'_>,
+    Subjects { animals, colonies, work, crew, freight, drawing, refits, tanks, service, lofts, mills, plots, groves, surveys, distant, crossings }: Subjects<'_>,
 ) {
     fs::create_dir_all(dir).unwrap();
     let (_events, _runtime, mut renderer, mut data) = studio();
@@ -1663,6 +1703,10 @@ fn study(
             }
         }
         let mut builder = crate::scene::dewgullet::Builder::default();
+        let mut saws = crate::scene::dewgullet::mill::Mills::default();
+        if let Some(mill) = mills.get(i) {
+            saws.update(r, std::slice::from_ref(mill), 1.67);
+        }
         let mut racks = crate::scene::dewgullet::loft::Lofts::default();
         if let Some(rack) = lofts.get(i) {
             racks.update(r, std::slice::from_ref(rack), 1.67);
@@ -1892,7 +1936,7 @@ fn study(
             if skyline.is_some() {36.} else {80.},
             detail,
             heights,
-            if !lofts.is_empty() { 15.5 * 3600. } else if reading.is_some_and(|(_, night)| night) { 21. * 3600. } else { frame.map_or(11.0 * 3600., |f| f.hour) },
+            if !mills.is_empty() { 9.0 * 3600. } else if !lofts.is_empty() { 15.5 * 3600. } else if reading.is_some_and(|(_, night)| night) { 21. * 3600. } else { frame.map_or(11.0 * 3600., |f| f.hour) },
             15.,
             15.,
             size.as_(),
@@ -1934,7 +1978,7 @@ fn study(
                 if let Some(animal) = animal.as_ref().or(portrait) {
                     animal.draw(&mut pass.draw_figures());
                 }
-                for member in colony.visible().chain(family.visible()).chain(builder.visible()).chain(racks.visible()).chain(channel.visible()).chain(drummer.visible()).chain(bowl.visible()).chain(outlet.visible()).chain(rider.iter().map(|(c, _)| c)).chain(pollinator.visible()).chain(guides.visible()).chain(fish.visible()).chain(shell.visible()).chain(salt.visible()).chain(tempertoe.visible()).chain(coast.visible()) {
+                for member in colony.visible().chain(family.visible()).chain(builder.visible()).chain(racks.visible()).chain(saws.visible()).chain(channel.visible()).chain(drummer.visible()).chain(bowl.visible()).chain(outlet.visible()).chain(rider.iter().map(|(c, _)| c)).chain(pollinator.visible()).chain(guides.visible()).chain(fish.visible()).chain(shell.visible()).chain(salt.visible()).chain(tempertoe.visible()).chain(coast.visible()) {
                     member.draw(&mut pass.draw_figures());
                 }
                 pass.draw_skybox(&sky);

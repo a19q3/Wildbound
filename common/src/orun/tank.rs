@@ -97,6 +97,11 @@ impl Plan {
 
     pub fn inlet(self) -> Cell { self.outlet + self.right() }
 
+    /// The wheel sits one level below the outer corner beside the
+    /// inlet. Its turning bay shares the clear approach, leaving the
+    /// header outlet free for irrigation, even with a covered saw.
+    pub fn saw(self) -> Cell { self.inlet() + self.right() + self.face() - Cell::unit_z() }
+
     pub fn approach(self) -> Cell { self.inlet() + self.face() }
 
     pub fn tap(self) -> Vec3<f32> {
@@ -269,6 +274,8 @@ pub struct Tank {
     #[serde(default)]
     pub fired: u64,
     #[serde(default)]
+    pub milled: u64,
+    #[serde(default)]
     pub line: Line,
 }
 
@@ -286,6 +293,7 @@ impl Tank {
             drained: 0,
             spill: 0,
             fired: 0,
+            milled: 0,
             line: Line::Detached,
         }
     }
@@ -300,6 +308,7 @@ impl Tank {
             && u128::from(self.lifted) + u128::from(self.pumped)
                 == u128::from(self.used)
                     + u128::from(self.fired)
+                    + u128::from(self.milled)
                     + u128::from(self.spill)
                     + u128::from(self.drained)
                     + u128::from(self.water)

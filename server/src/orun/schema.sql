@@ -127,7 +127,7 @@ CREATE TABLE IF NOT EXISTS orun_receipts (
     command_id text NOT NULL,
     digest bytea NOT NULL,
     revision bigint NOT NULL,
-    result text NOT NULL CHECK (result IN ('felled','stale','opened','closed','fitted','salvaged','need_timber','filled','spilled','watered','dug','backfilled','excavated','packed','founded','decked','built','pressed','split_tiles','harvest_logs','harvest_reeds','twisted','sawing','boards_ready','need_boards','need_cord','need_reeds','need_post','need_stair','working','collect_first','made_gutters','pressed_clay','charring','firing','charred','fired','need_gutter','need_sleeve','need_coal','need_clay','need_can','need_vent','open_top','smelting','smelted','bent_elbow','fitted_valve','opened_valve','closed_valve','need_ore','need_blank','need_elbow','queued','stocking','stopped','collected','order_active','priority_changed','reserves_changed','shutters_closed','shutters_open','plan_saved','plan_pinned','plan_lifted','refitted','need_brick','need_shingle','need_pier','need_span','need_roof_seat','need_base','need_loft','reclaimed','need_fill','ordered','store_full','tank_built','tank_lifted','tank_filled','tank_watered','tank_drained','tank_packed','sill_cleared','sill_tended')),
+    result text NOT NULL CHECK (result IN ('felled','stale','opened','closed','fitted','salvaged','need_timber','filled','spilled','watered','dug','backfilled','excavated','packed','founded','decked','built','pressed','split_tiles','harvest_logs','harvest_reeds','twisted','sawing','boards_ready','need_boards','need_cord','need_reeds','need_post','need_stair','working','collect_first','made_gutters','pressed_clay','charring','firing','charred','fired','need_gutter','need_sleeve','need_coal','need_clay','need_can','need_vent','open_top','smelting','smelted','bent_elbow','fitted_valve','opened_valve','closed_valve','need_ore','need_blank','need_elbow','queued','stocking','stopped','collected','order_active','priority_changed','reserves_changed','shutters_closed','shutters_open','need_spillway','need_dry_saw','saw_powered','plan_saved','plan_pinned','plan_lifted','refitted','need_brick','need_shingle','need_pier','need_span','need_roof_seat','need_base','need_loft','reclaimed','need_fill','ordered','store_full','tank_built','tank_lifted','tank_filled','tank_watered','tank_drained','tank_packed','sill_cleared','sill_tended')),
     PRIMARY KEY (campaign, actor, command_id)
 );
 
@@ -135,9 +135,9 @@ CREATE TABLE IF NOT EXISTS orun_receipts (
 DO $$ BEGIN
     IF EXISTS (SELECT FROM pg_constraint WHERE conrelid='orun_receipts'::regclass
           AND conname='orun_receipts_result_check'
-          AND position('shutters_open' in pg_get_constraintdef(oid))=0) THEN
+          AND position('saw_powered' in pg_get_constraintdef(oid))=0) THEN
         ALTER TABLE orun_receipts DROP CONSTRAINT orun_receipts_result_check,
-            ADD CONSTRAINT orun_receipts_result_check CHECK (result IN ('felled','stale','opened','closed','fitted','salvaged','need_timber','filled','spilled','watered','dug','backfilled','excavated','packed','founded','decked','built','pressed','split_tiles','harvest_logs','harvest_reeds','twisted','sawing','boards_ready','need_boards','need_cord','need_reeds','need_post','need_stair','working','collect_first','made_gutters','pressed_clay','charring','firing','charred','fired','need_gutter','need_sleeve','need_coal','need_clay','need_can','need_vent','open_top','smelting','smelted','bent_elbow','fitted_valve','opened_valve','closed_valve','need_ore','need_blank','need_elbow','queued','stocking','stopped','collected','order_active','priority_changed','reserves_changed','shutters_closed','shutters_open','plan_saved','plan_pinned','plan_lifted','refitted','need_brick','need_shingle','need_pier','need_span','need_roof_seat','need_base','need_loft','reclaimed','need_fill','ordered','store_full','tank_built','tank_lifted','tank_filled','tank_watered','tank_drained','tank_packed','sill_cleared','sill_tended'));
+            ADD CONSTRAINT orun_receipts_result_check CHECK (result IN ('felled','stale','opened','closed','fitted','salvaged','need_timber','filled','spilled','watered','dug','backfilled','excavated','packed','founded','decked','built','pressed','split_tiles','harvest_logs','harvest_reeds','twisted','sawing','boards_ready','need_boards','need_cord','need_reeds','need_post','need_stair','working','collect_first','made_gutters','pressed_clay','charring','firing','charred','fired','need_gutter','need_sleeve','need_coal','need_clay','need_can','need_vent','open_top','smelting','smelted','bent_elbow','fitted_valve','opened_valve','closed_valve','need_ore','need_blank','need_elbow','queued','stocking','stopped','collected','order_active','priority_changed','reserves_changed','shutters_closed','shutters_open','need_spillway','need_dry_saw','saw_powered','plan_saved','plan_pinned','plan_lifted','refitted','need_brick','need_shingle','need_pier','need_span','need_roof_seat','need_base','need_loft','reclaimed','need_fill','ordered','store_full','tank_built','tank_lifted','tank_filled','tank_watered','tank_drained','tank_packed','sill_cleared','sill_tended'));
     END IF;
 END $$;
 
@@ -266,6 +266,8 @@ CREATE TABLE IF NOT EXISTS orun_cycle (
 );
 ALTER TABLE orun_cycle ADD COLUMN IF NOT EXISTS blocked boolean NOT NULL DEFAULT false;
 ALTER TABLE orun_cycle ADD COLUMN IF NOT EXISTS production text;
+ALTER TABLE orun_cycle ADD COLUMN IF NOT EXISTS mill smallint
+    CHECK (mill IS NULL OR (mill BETWEEN 0 AND 3 AND recipe='split.v1' AND units>0));
 -- A removable cistern changes nearby clocks without making another
 -- workshop purchase. Keep the paid work reference across these edits.
 DO $$ BEGIN

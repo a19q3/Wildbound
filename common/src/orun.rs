@@ -367,6 +367,9 @@ pub enum Outcome {
     NeedLoft,
     ShuttersClosed,
     ShuttersOpen,
+    SawPowered,
+    NeedSpillway,
+    NeedDrySaw,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]

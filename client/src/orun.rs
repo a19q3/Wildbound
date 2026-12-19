@@ -625,7 +625,14 @@ impl Client {
     fn rack(&self, edit: orun::work::Edit) -> Option<orun::work::orders::Request> {
         use orun::work::orders::{Action, Product, Request};
         let selected = Product::select(edit.tile, self.orun_sync.tile(edit.pos)?)?;
-        let active = self.orun_sync.patch(edit.pos)?.cycle(edit.pos).and_then(|c| c.order);
+        let cycle = self.orun_sync.patch(edit.pos)?.cycle(edit.pos);
+        let active = cycle.and_then(|c| c.order);
+        if selected == Product::Boards
+            && self.orun?.tank.is_some()
+            && self.current::<CharacterState>().is_some_and(|s| s.is_stealthy())
+        {
+            return Some(Request {pos: edit.pos, product: selected, action: Action::RunSaw});
+        }
         let (product, action) = match active {
             Some(o) => {
                 let adjustment = o.shutters().filter(|_| {
@@ -670,6 +677,11 @@ impl Client {
             if !self.orun_is_host { return Err(Outcome::HostOnly); }
             req.check(&self.state().terrain(), self.position().ok_or(Outcome::Unavailable)?,
                 cycle, |p| self.orun_sync.tile(p), |p| self.orun_sync.protected(p))?;
+            if req.action == orun::work::orders::Action::RunSaw {
+                return req.run_saw(cycle, self.orun_pulse().ok_or(Outcome::Unavailable)?.ms,
+                    self.bench_dry(edit.pos), orun::work::Bill::available(room, self.orun_builder.is_some()),
+                    room.tank).map(|_| ());
+            }
             return if req.action.adjusts() || req.action == orun::work::orders::Action::MakeTwo
                 || cycle.and_then(|c| c.order).is_some_and(|o| o.ready > 0) {
                 Ok(())

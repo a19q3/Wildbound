@@ -743,8 +743,23 @@ impl PlayState for SessionState {
                 self.scene.set_drawing(Some(&tool.view.marks));
             } else if self.hud.chalk.is_some() && let Some(card) = client.voyage_chalk() {
                 self.scene.set_drawing((!card.span.marks.is_empty()).then_some(&card.span.marks));
-            } else if let Some(view) = &self.hud.tank_clearance {
-                self.scene.set_drawing(Some(&view.marks));
+            } else if let Some(turn) = self.hud.tank_turn {
+                let mut marks = self.hud.tank_clearance.as_ref().map(|v| v.marks.clone()).unwrap_or_default();
+                if let Some(room) = client.orun && room.tank.is_none() && room.joinery.cord.is_some()
+                    && let Some(edit) = self.hud.chalk_target
+                {
+                    let plan = common::orun::tank::Plan::new(edit.pos, turn);
+                    if plan.valid() && !marks.iter().any(|(pos, _)| *pos == plan.saw()) {
+                        marks.push((plan.saw(), client.mill_seat(plan)));
+                    }
+                }
+                self.scene.set_drawing((!marks.is_empty()).then_some(&marks));
+            } else if hand.is_some_and(|e| e.tile == common::orun::work::Tile::Bench)
+                && let Some(tank) = client.orun.and_then(|s| s.tank)
+            {
+                let p = tank.plan.saw();
+                let marks = client::orun::loft::mill_marks(tank, client.installed_work(p), client.bench_dry(p));
+                self.scene.set_drawing(Some(&marks));
             } else if let Some(edit) = hand.filter(|e| e.tile == common::orun::work::Tile::DryingRack) {
                 let marks = client::orun::loft::marks(edit.pos, client.loft_air(edit.pos));
                 self.scene.set_drawing(Some(&marks));

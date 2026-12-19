@@ -263,7 +263,7 @@ widget_ids! {
         orchard_tick,
         orchard_feedback,
         work_reserve,
-        work_shutters,
+        work_service,
         orchard_prompt,
         dew_back,
         dew_line,
@@ -1769,6 +1769,9 @@ impl Hud {
                             self.chalk_target.and_then(|e| client.installed_work(e.pos)),
                             self.chalk_target.filter(|e| e.tile == common::orun::work::Tile::DryingRack)
                                 .map(|e| client.loft_air(e.pos)),
+                            self.chalk_target.is_some_and(|e| e.tile == common::orun::work::Tile::Bench
+                                && stock.tank.is_some_and(|t| t.plan.saw() == e.pos)
+                                && client.bench_dry(e.pos)),
                             client.orun_is_host.then(|| common::orun::work::Bill::available(stock, client.orun_builder.is_some())),
                             client.crew_control(tile, self.chalk_target).0,
                             client.orun_feedback(), binding);

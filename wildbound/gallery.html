@@ -90,6 +90,13 @@ if(nursery){
   document.querySelector('header small').textContent='ORUN  /  A · F  ·  NURSERY'
   document.querySelector('footer').textContent='PostgreSQL records supply the hatching and delivery poses. Voxygen replays them under fixed lighting without players, HUD or plant sprites.'
 }
+const mill=document.documentElement.dataset.field==='mill'
+if(mill){
+  document.title='Wildbound · The spillway saw'
+  document.querySelector('h1').textContent='The spillway saw'
+  document.querySelector('header small').textContent='ORUN  /  JOINERY  ·  WATER POWER'
+  document.querySelector('footer').textContent='Two clients share the same cut and the same tank. Voxygen renders each confirmed station clock with a fixed camera and fixed lighting.'
+}
 const loft=document.documentElement.dataset.field==='loft'
 if(loft){
   document.title='Wildbound · The reed loft'
@@ -176,6 +183,10 @@ const views=voyage?[
   ['Shellscript',null,'14-shell','','West blue post','On the first flood, put the chalk away and interact beside the violet marks. Shellscript dips its brush feet and sets off.'],
   ['Ink trail',null,'15-ink','','High-water line','Three strokes cross the open water in eight seconds. The banks carry quarter-metre marks. Go round the south loop or have a friend wait on the other bank.'],
   ['East pull',null,'16-reading','','East blue post','Read the line together or alone. Use the eastern pull to open the nursery sluice on this and later floods. The temporary tread leaves the ink lane clear.']
+]:mill?[
+  ['Lift the roof','mill-01','mill-02','Water wheel · 15 s','Hand cut · 20 s left','One log and one measure of water start the cut. Lift the roof five seconds later. The blade slows to hand speed. The metering box holds the unused water.'],
+  ['Save the cut','mill-02','mill-03','Roof off · 20 s left','Dry again · 7 s left','Restart the room, work for six seconds by hand, then refit the panel. The same log goes back under water power. One measure is still in the cistern.'],
+  ['Choose the next draw','mill-04','mill-05','New order · 20 s','Four seconds in · 12 s left','The cyan spillway feeds a bench one level below the tank. A repeat order starts dry. Sneak + Primary sends the last measure to this log. The next pair will take twenty seconds.']
 ]:loft?[
   ['Catch the wind','loft-01','loft-02','No roof · 6 reeds in store','Drying · 3 reeds left','The order waits for shade without taking supplies. A single reed panel above the rack starts the first pair. Watch the pennant rise above the hanging reeds.'],
   ['Open a passage','loft-03','loft-04','East side closed · 12 s left','First pair ready','A post cuts off the draft eight seconds into the job. The wet reeds survive a restart. Recover the post and the pair takes the remaining twelve seconds. Two reeds set aside for hand work keep the next pair waiting.'],
@@ -282,7 +293,7 @@ const buttons=views.map(([title],i)=>{
   }
   const b=document.createElement('button')
   b.textContent=title
-  b.onclick=()=>{show(i);if(voyage||loft)location.hash=views[i][2]}
+  b.onclick=()=>{show(i);if(voyage||loft||mill)location.hash=views[i][2]}
   document.querySelector('nav').append(b)
   return b
 })
@@ -302,7 +313,7 @@ function split(){
   $('right').style.visibility=n>82&&!$('cut').hidden?'hidden':'visible'
 }
 $('cut').oninput=split
-if(voyage||loft){
+if(voyage||loft||mill){
   const openView=()=>show(Math.max(0,views.findIndex(view=>view[2]===location.hash.slice(1))))
   addEventListener('hashchange',openView)
   openView()
