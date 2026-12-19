@@ -17,7 +17,8 @@ pub(in crate::hud) mod nell;
 // as the keeper moves between the repair slip and the original inventory.
 const WATCH: usize = 104;
 const NELL: usize = WATCH + 72;
-const COMPASS: usize = NELL + 1 + 70 + 61;
+const VAULT: usize = 70 + 61;
+const COMPASS: usize = NELL + 1 + VAULT + 13;
 pub(super) const WIDGETS: usize = COMPASS + 40;
 const INK: Color = Color::Rgba(0.11, 0.19, 0.19, 1.);
 const JADE: Color = Color::Rgba(0.06, 0.34, 0.30, 1.);
@@ -93,8 +94,9 @@ pub(super) fn draw(ui: &mut UiCell<'_>, root: Id, ids: &[Id], diary: Diary<'_>) 
             }),
             _ => None,
         },
-        nell: matches!(diary.show.diary_fields.view, FieldView::Nell | FieldView::Rubbing | FieldView::DryCopy).then(||
+        nell: matches!(diary.show.diary_fields.view, FieldView::Nell | FieldView::Rubbing | FieldView::Sunvault | FieldView::DryCopy).then(||
             diary.client.nell(diary.show.diary_fields.paw).map(|card|nell::Page {
+                rubbings: diary.client.vault_rubbings(),
                 card, paw: diary.show.diary_fields.paw, view: diary.show.diary_fields.view,
                 draft: diary.show.diary_fields.draft.as_ref(),
             })).flatten(),

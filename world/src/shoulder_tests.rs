@@ -20,7 +20,7 @@ fn verify(world: &World, index: &IndexOwned, pool: &rayon::ThreadPool, reverse: 
         sweep(world, index, pool);
     }
     let map = world.get_map_data(index.as_index_ref(), pool);
-    assert_eq!(map.sites.len(), orun::SITES.len());
+    assert_eq!(map.sites.len(), orun::SITES.len() + 1);
     assert_eq!(map.dimensions_lg, Vec2::broadcast(10));
     let mut digest = Sha256::new();
     let mut inland = 0;

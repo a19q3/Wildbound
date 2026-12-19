@@ -17,7 +17,7 @@ pub fn public_way(p: Vec2<i32>) -> bool {
     let routes = Overlay { stairs: true, ..Overlay::default() };
     (0..orun::WIDTH).contains(&p.x)
         && (0..orun::WIDTH).contains(&p.y)
-        && (surface(p, routes).1 || water::in_cut(p))
+        && (surface(p, routes).1 || water::in_cut(p) || orun::vault::passage(p))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

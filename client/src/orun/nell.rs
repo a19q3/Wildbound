@@ -2,6 +2,7 @@
 //! grants a companion or makes an interaction depend on reading a page.
 pub mod rinse;
 pub mod vane;
+pub mod vault;
 
 /// The title and its musical answer share the last page’s playback clock.
 pub const TITLE_AT: f32 = 7.55;
@@ -29,6 +30,9 @@ pub(super) struct Margin {
     #[serde(skip)]
     spinning: Option<(Uuid, rinse::Print)>,
     names: BTreeMap<Uuid, String>,
+    vault: BTreeMap<Uuid, u8>,
+    #[serde(skip)]
+    visit: Option<vault::Visit>,
     #[serde(default)]
     leads: BTreeMap<Uuid, Option<Keepsake>>,
     #[serde(default)]
@@ -614,11 +618,7 @@ mod tests {
     fn each_keeper_has_a_private_changeable_pin_and_a_free_choice() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("orun-home-a.pending");
-        fs::write(
-            path.with_extension("nell.json"),
-            br#"{"names":{},"heard":false,"quiet":false}"#,
-        )
-        .unwrap();
+        Margin::default().save(&path).unwrap();
         let mut m = Margin::load(&path);
         let stamp = Stamp {
             request: Uuid::new_v4(),

@@ -6,6 +6,7 @@ pub mod audit;
 pub mod gallery;
 pub(crate) mod shoulder;
 pub mod terrace;
+mod sunvault;
 pub mod water;
 use common::{
     comp::Content,
@@ -45,8 +46,8 @@ fn noise(x: i32, y: i32) -> u32 {
     v ^ (v >> 22)
 }
 
-// Site elevations refer to the top of the last solid cell.
-fn surface(p: Vec2<i32>, overlay: Overlay) -> (i32, bool) {
+// The catchment feeds continental drainage before any local earthworks.
+fn contour(p: Vec2<i32>, overlay: Overlay) -> (f32, bool) {
     let mut best = f32::MAX;
     let mut height = 0.;
     let mut consider = |a: Vec3<i32>, b: Vec3<i32>| {
@@ -91,10 +92,18 @@ fn surface(p: Vec2<i32>, overlay: Overlay) -> (i32, bool) {
     } else {
         water::cut_floor(p, pad)
     };
-    (
-        SEA + shoulder::join(p, pad).round() as i32 - i32::from(water::in_cut(p)),
-        r < 2.4,
-    )
+    (pad, r < 2.4)
+}
+
+fn elevation(p: Vec2<i32>, pad: f32) -> i32 {
+    shoulder::join(p, pad).round() as i32 - i32::from(water::in_cut(p))
+}
+
+// Use the finished trail for voxels, local navigation and the district map.
+fn surface(p: Vec2<i32>, overlay: Overlay) -> (i32, bool) {
+    let (pad, path) = contour(p, overlay);
+    let (pad, trail) = sunvault::grade(p, pad);
+    (SEA + elevation(p, pad), path || trail)
 }
 
 /// The whole crown is part of the same operation as the trunk. The tree
@@ -220,7 +229,8 @@ pub fn generate(key: Vec2<i32>, overlay: Overlay) -> Option<TerrainChunk> {
     let name = SITES
         .iter()
         .find(|(_, p)| orun::world(p.xy()).wpos_to_cpos() == key)
-        .map(|s| s.0);
+        .map(|s| s.0)
+        .or_else(|| (orun::world(orun::vault::CENTRE).wpos_to_cpos() == key).then_some("Sunvault"));
     let meta = TerrainChunkMeta::new(
         name.map(str::to_owned),
         if mid.y < 190 {
@@ -284,6 +294,7 @@ pub fn generate(key: Vec2<i32>, overlay: Overlay) -> Option<TerrainChunk> {
             put(z, paint(K::Water, [0; 3]));
         }
         stamp(p, floor, &mut put);
+        sunvault::stamp(p, floor, &mut put);
     }
     gallery::stamp(key, &mut chunk, overlay.gallery);
     water::stamp(key, &mut chunk, overlay);
@@ -319,6 +330,12 @@ pub fn map(map: &mut WorldMapMsg) {
                 })
         })
         .collect();
+    map.sites.push(
+        Marker::at(orun::feet(orun::vault::GATE).xy())
+            .with_label(Content::localized("orun-vault-title"))
+            .with_id(("orun-vault", 0))
+            .with_kind(MarkerKind::Cave),
+    );
     let start = orun::world(Vec2::new(0, orun::WIDTH - 1)).wpos_to_cpos();
     for y in 0..16 {
         for x in 0..16 {

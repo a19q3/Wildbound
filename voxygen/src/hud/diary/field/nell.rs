@@ -18,6 +18,7 @@ pub(super) fn bearing(lang: &Localization, delta: vek::Vec3<f32>) -> String {
 
 pub(super) struct Page<'a> {
     pub card: Card<'a>,
+    pub rubbings: [bool; 4],
     pub paw: usize,
     pub view: FieldView,
     pub draft: Option<&'a (Uuid, String)>,
@@ -88,6 +89,35 @@ impl Page<'_> {
                 FieldView::Nell
             }));
         }
+        if self.view == FieldView::Sunvault {
+            use client::orun::nell::vault::MARKS;
+            let count = self.rubbings.iter().filter(|&&found| found).count();
+            let title = format!("{}    {count} / 4", lang.get_msg("orun-vault-title"));
+            text(ui, 1, 504., 46., 411., 25, JADE, &title);
+            for (i, mark) in MARKS.into_iter().enumerate() {
+                let y = 120. + i as f64 * 137.;
+                let root_key = format!("orun-vault-{}", mark.name());
+                let head = format!("0{}    {}", i + 1, lang.get_msg(&root_key));
+                let (key, dye) = if self.rubbings[i] {
+                    (format!("{root_key}-note"), JADE)
+                } else {
+                    (format!("orun-vault-next-{}", mark.name()), RUST)
+                };
+                let row = super::VAULT + i * 3;
+                Rectangle::fill_with([620., 2.], LEAF)
+                    .top_left_with_margins_on(root, y - 14., 504.)
+                    .set(ids[row], ui);
+                text(ui, row + 1, 505., y, 616., 20, dye, &head);
+                text(ui, row + 2, 505., y + 34., 616., 18, INK, &lang.get_msg(&key));
+            }
+            if count == MARKS.len() {
+                text(ui, super::VAULT + 12, 505., 693., 616., 20, RUST, &lang.get_msg("orun-vault-next-end"));
+            }
+            return out;
+        }
+        if self.view == FieldView::Nell && button(ui, 69, 788., 40., 142., "vault") {
+            out = Some(Event::View(FieldView::Sunvault));
+        }
         if self.view != FieldView::Nell {
             let original = self.view == FieldView::DryCopy;
             if card.rubbing.print != Print::Dry
@@ -106,9 +136,9 @@ impl Page<'_> {
                     FieldView::DryCopy
                 }));
             }
-            return wax::paint(ui, root, &ids[70..], lang, font, card, original).or(out);
+            return wax::paint(ui, root, &ids[70..super::VAULT], lang, font, card, original).or(out);
         }
-        text(ui, 1, 504., 46., 430., 25, JADE, &label("list"));
+        text(ui, 1, 504., 46., 267., 25, JADE, &label("list"));
         text(ui, 2, 504., 89., 624., 18, INK, &label("note"));
         Rectangle::fill_with([634., 91.], LEAF)
             .top_left_with_margins_on(root, 145., 501.)
@@ -332,6 +362,41 @@ impl Page<'_> {
             out = Some(Event::Listen);
         }
         out
+    }
+}
+
+pub(in crate::hud) fn vault(
+    ui: &mut UiCell<'_>,
+    ids: &crate::hud::Ids,
+    fonts: &crate::hud::Fonts,
+    lang: &Localization,
+    reading: client::orun::nell::vault::Reading,
+) {
+    let root = format!("orun-vault-{}", reading.mark.name());
+    let title = format!(
+        "{}   /   {}     {} / 4",
+        lang.get_msg("orun-vault-title"),
+        lang.get_msg(&root),
+        reading.count,
+    );
+    let text = lang.get_msg(&format!("{root}-note"));
+    let turn = lang.get_msg(&format!("orun-vault-next-{}", reading.next.map_or("end", |m| m.name())));
+    Rectangle::fill_with([426., 128.], PAPER)
+        .top_left_with_margins_on(ui.window, 142., 18.)
+        .set(ids.field_pin, ui);
+    for (id, y, s, color) in [
+        (ids.field_distance, 9., title.as_str(), RUST),
+        (ids.nell_clue, 34., text.as_ref(), INK),
+        (ids.vault_next, 88., turn.as_ref(), JADE),
+    ] {
+        Text::new(s)
+            .w(396.)
+            .font_id(fonts.cyri.conrod_id)
+            .font_size(fonts.cyri.scale(15))
+            .color(color)
+            .top_left_with_margins_on(ids.field_pin, y, 15.)
+            .graphics_for(ids.field_pin)
+            .set(id, ui);
     }
 }
 

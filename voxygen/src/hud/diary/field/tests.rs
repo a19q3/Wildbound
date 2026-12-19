@@ -37,9 +37,11 @@ fn bilingual_pages_click_through_and_show_real_glyphs() {
         use common_net::msg::orun::voyage::{
             self, Branch, Chart, Passage, Port, Site, Sounding, Walk, Yield,
         };
-        for (i, current) in PAGES.into_iter().chain([Page::Pleatwing; 52]).enumerate() {
+        for (i, current) in PAGES.into_iter().chain([Page::Pleatwing; 53]).enumerate() {
             let mode = i.saturating_sub(PAGES.len() - 1);
             let turn = mode == 44;
+            let vault = mode == 53;
+            let mode = if vault { 17 } else { mode };
             let bulletin = mode.checked_sub(45);
             let mode = if turn { 11 } else if bulletin.is_some() { 6 } else { mode };
             let encounter = [1, 1, 3, 4, 4, 5][mode.min(5)];
@@ -208,7 +210,9 @@ fn bilingual_pages_click_through_and_show_real_glyphs() {
                         rinse::{Print, Rubbing, Trail},
                     };
                     nell::Page {
+                        rubbings: [true; 4],
                         view: match mode {
+                            _ if vault => FieldView::Sunvault,
                             24 => FieldView::DryCopy,
                             21..=23 => FieldView::Rubbing,
                             _ => FieldView::Nell,
@@ -569,7 +573,7 @@ fn bilingual_pages_click_through_and_show_real_glyphs() {
             if mode > 0 {
                 if let Some(dir) = std::env::var_os("ORUN_FIELD_DIR") {
                     image
-                        .save(std::path::Path::new(&dir).join(format!("{}-{mode}-{locale}.png", if let Some(i) = bulletin { ["ready", "offer", "short", "rush", "hand-open", "hand-dry", "refill", "refill-short"][i] } else if turn {"watch-turn"} else if mode>=42 {"log"} else if mode>=35 {"watch"} else if mode>=25 {"vane"} else if mode>=17 {"nell"} else if (6..=14).contains(&mode) { "watch" } else { "log" })))
+                        .save(std::path::Path::new(&dir).join(format!("{}-{mode}-{locale}.png", if vault { "vault" } else if let Some(i) = bulletin { ["ready", "offer", "short", "rush", "hand-open", "hand-dry", "refill", "refill-short"][i] } else if turn {"watch-turn"} else if mode>=42 {"log"} else if mode>=35 {"watch"} else if mode>=25 {"vane"} else if mode>=17 {"nell"} else if (6..=14).contains(&mode) { "watch" } else { "log" })))
                         .unwrap();
                 }
             }
@@ -601,6 +605,13 @@ fn bilingual_pages_click_through_and_show_real_glyphs() {
                         }
                     }
                     continue;
+                }
+                if vault {
+                    assert!(matches!(click(1030., 53.), Some(Event::View(FieldView::Nell))));
+                    continue;
+                }
+                if mode == 17 {
+                    assert!(matches!(click(854., 53.), Some(Event::View(FieldView::Sunvault))));
                 }
                 assert!(
                     matches!(click(1030., 53.),Some(Event::View(view)) if view == if mode<21 {FieldView::Rubbing} else {FieldView::Nell})

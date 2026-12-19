@@ -396,7 +396,8 @@ pub fn reserved(p: Vec3<i32>) -> bool {
     // Spawn, the pump and its bearing plates, gallery roof and service
     // pocket, and the two landings of the shared tread. Dynamic verification
     // sets (including the channels) are checked separately by the caller.
-    SITES.iter().any(|(_, s)| at(s.x, s.y, 2))
+    super::vault::passage(q)
+        || SITES.iter().any(|(_, s)| at(s.x, s.y, 2))
         || ((96..=123).contains(&q.x) && (388..=410).contains(&q.y))
         // Keep the start-to-fork route available during recovery.
         || ((107..=117).contains(&q.x) && (369..=387).contains(&q.y))

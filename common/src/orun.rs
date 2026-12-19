@@ -11,6 +11,7 @@ pub mod warning;
 pub mod tank;
 pub mod work;
 pub mod watch;
+pub mod vault;
 mod district;
 pub use district::*;
 
@@ -46,6 +47,8 @@ impl Profile {
             include_bytes!("../../world/src/orun/shoulder.rs"),
             include_bytes!("../../world/src/orun/water.rs"),
             include_bytes!("../../world/src/orun/arch.rs"),
+            include_bytes!("orun/vault.rs"),
+            include_bytes!("../../world/src/orun/sunvault.rs"),
             include_bytes!("../../assets/voxygen/voxel/sprite/orun/tread.vox"),
             include_bytes!("../../assets/voxygen/voxel/sprite/orun/socket.vox"),
             include_bytes!("../../assets/voxygen/voxel/sprite/orun/track.vox"),

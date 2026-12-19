@@ -243,6 +243,7 @@ widget_ids! {
         branch_reading,
         branch_handle,
         nell_clue,
+        vault_next,
         sound_sheet,
         sound_rock,
         sound_walk,
@@ -1695,6 +1696,12 @@ impl Hud {
                         }
                         self.answer.draw(ui_widgets, &self.ids, &self.fonts, i18n);
                     }
+                } else if self.show.field_guide && self.chalk.is_none()
+                    && !self.show.diary && !self.show.bag && !self.show.map && !self.show.esc_menu
+                    && let Some(reading) = client.vault_reading()
+                {
+                    self.show.nell_hint = Some(diary::FieldView::Sunvault);
+                    diary::field::nell::vault(ui_widgets, &self.ids, &self.fonts, i18n, reading);
                 } else if let Some(page) = self.show.tracked
                     && !(self.chalk.is_none() && client.at_takeoff() && client.orun_pulse().is_some())
                     && !self.show.map && !self.show.bag && !self.show.diary

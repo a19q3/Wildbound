@@ -6,6 +6,10 @@ Develop and push on `main`. Use only the current protocol and storage format dur
 
 Crossing Song is on hold. Prioritize field exploration, encounters, bonds and RPG progression across the three accessible shores. Keep timber and hydraulics in maintenance.
 
+1. Start with [companion orders](Orun.md#companion-orders) and predator encounters. Give a keeper distinct reasons to hold a position, intervene, break pursuit and approach a frightened animal. The first field case is [a false trail](Orun.md#a-false-trail).
+2. Build routes with different sight lines, risks and story clues on existing ground. [Sunvault](Orun.md#sunvault) links Broken Arch and the Night Garden. Its low trail carries wild traffic and both stairs reach the survey ring. Keep discoveries personal and the route open to everyone.
+3. Extend the encounter vocabulary to Pelagos and Mordane. Build shore-specific pursuit and retreat around tide shelves and cooling rock, then tie local field reports to these outcomes. Prioritize the player's decisions and companions over more stations or a larger footprint.
+
 The [architecture](https://app.notion.com/4392a9ae85ee81c39e5ac51abe3c6e1a) uses Broken Arch as its shared example in §8. Follow one paid repair from a carpenter's bench to a crossing seen from the other bank. Work on each row can ship independently. A fixture, an offline study and a live server feature are different kinds of evidence.
 
 | P0 work | First delivery | Follow through in the same world |

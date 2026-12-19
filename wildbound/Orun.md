@@ -818,6 +818,16 @@ Open **P**, select **055 Moltbag** and pin it. Look for the curled skins above a
 
 The book keeps a count, the latest sign and all three discovery marks per individual on this device. Rescue and bond notes are private. A skin is a temporary visual cue and has no inventory value. Rebuild the six shared voxel assets with `python3 -B wildbound/foundry/moltbag.py` or check them with `--check`.
 
+## Sunvault
+
+Take the ochre track northeast from the north foot of Broken Arch, or walk south from the Night Garden. Look for the red posts with amber lamps. The cave marker points to the south gate. The five exposed ribs span a feeding ground. Foxes and grazers use the same terrain survey as the rest of the island. Watch for a shed skin before charging across the clearing.
+
+* **Low road.** Pass between the lights at east 211, south 285. Follow the track beneath the suspended ring at east 211, south 250. Look down for three-toed tracks and follow them to the cracked shells at east 211, south 217. The path continues to the garden.
+* **High road.** Just inside the south gate, turn east or west at the cross path. Climb either shoulder and walk to the middle of the high rib. The sight line is 42 metres above the abandoned hammer. Descend the other stair to return to the fork.
+* **Nell's change of plans.** Pause near each mark for a moment. The order is yours. The fourth rubbing reveals the change she made to the work order. Open **P → Nell → Sunvault** on Orun to read your rubbings or find the missing ones. Each keeper's field notes are local to their journal. They grant no item or power, and an unread note never locks a route.
+
+Run `./wildbound/play sunvault` on a Vulkan display for seven fixed views of the generated terrain. Set `ORUN_SURVEY_HOUR=21` for night and `ORUN_VAULT_DIR` for a separate output folder. These terrain views omit actors and HUD. Use `./wildbound/play range` for the wildlife tests and `cargo test --locked -p wildbound-world --lib -- orun::sunvault` for footing and headroom across chunk boundaries.
+
 ## Companion orders
 
 Hold **V** near a bonded range animal and tap one of the first four hotbar bindings. The strip uses your current bindings. Hold the key while your intended companion is nearest. Crossing paths will not change the selected animal mid-command. Release **V** to go back to the hotbar.

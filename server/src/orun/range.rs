@@ -928,6 +928,78 @@ mod tests {
     }
 
     #[test]
+    fn native_names_cover_every_feeding_guild() {
+        let names = common::npc::NPC_NAMES.read();
+        for port in [Port::Orun, Port::Pelagos, Port::Mordane] {
+            for guild in crate::orun::ledger::range::fauna(port) {
+                for body_type in [
+                    quadruped_small::BodyType::Male,
+                    quadruped_small::BodyType::Female,
+                ] {
+                    let body = comp::Body::QuadrupedSmall(quadruped_small::Body {
+                        species: guild.body,
+                        body_type,
+                    });
+                    assert!(names.get_default_name(&body).is_some(), "{body:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn sunvault_has_connected_forage_for_a_wild_hunt_from_either_approach() {
+        use common::orun::{self, vault};
+        let mut grid = TerrainGrid::new(
+            MapSizeLg::new(Vec2::new(7, 7)).unwrap(),
+            Arc::new(TerrainChunk::water(0)),
+        )
+        .unwrap();
+        let key = orun::world(vault::CENTRE).wpos_to_cpos();
+        for x in -2..=2 {
+            for y in -3..=3 {
+                let k = key + Vec2::new(x, y);
+                grid.insert(
+                    k,
+                    Arc::new(world::orun::generate(k, Default::default()).unwrap()),
+                );
+            }
+        }
+        let ground = eaves::Survey {
+            grid: &grid,
+            tile: |_| None,
+        };
+        let weather = WeatherGrid::new(Vec2::broadcast(4));
+        for site in [vault::GATE, vault::HOLLOW, vault::NURSERY] {
+            let beds = discover(&ground, &weather, Port::Orun, orun::feet(site));
+            let herd =
+                Herd::settle(1234, beds, crate::orun::ledger::range::fauna(Port::Orun)).unwrap();
+            let mut survey = Survey {
+                patches: herd.beds.clone(),
+                seen: herd
+                    .animals
+                    .iter()
+                    .map(|a| Sighting {
+                        id: a.id,
+                        at: a.at,
+                        health: 1.,
+                    })
+                    .collect(),
+                ..Default::default()
+            };
+            trace_bank(&mut survey, &grid, None, Port::Orun);
+            let fork = |id| survey.walks.iter().filter(|w| w.0 == id).count() >= 2;
+            for hunter in [true, false] {
+                assert!(
+                    herd.animals
+                        .iter()
+                        .any(|a| a.guild.hunter == hunter && fork(a.id)),
+                    "no reachable fork at {site:?} for hunter={hunter}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn three_native_shores_produce_living_agents_with_one_handle_per_animal() {
         let mut state = State::server(
             State::pools(GameMode::Server),

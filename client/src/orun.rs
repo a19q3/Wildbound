@@ -1015,12 +1015,13 @@ impl Client {
     }
 
     pub(crate) fn tick_orun(&mut self) -> Result<(), crate::Error> {
-        self.tick_rinse(Instant::now());
+        let now = Instant::now();
+        self.tick_rinse(now);
+        self.tick_vault(now);
         if self.orun.is_none() || !matches!(self.presence, Some(PresenceKind::Character(_))) {
             self.flower_visit = None;
             return Ok(());
         }
-        let now = Instant::now();
         self.flower_visit = self.position()
             .filter(|_| self.orun_status == OrunStatus::Active && self.orun_dew.is_some())
             .and_then(|pos| pollen::Approach::sample(self.flower_visit, pos, now));
@@ -1201,7 +1202,7 @@ mod tests {
         let profile = orun_profile("pool".into());
         let mut old = Profile::new("pool".into());
         // Pin the current protocol and reject an old build even with the right package.
-        let original = "c48e43e126e32cd7f2af4486ab1d5fd49efd279acfe16b104f35bd6e00d7ff13";
+        let original = "7fd1af2f10933891386f6374b72f76d5689fead4db00879c508235c75f338dc6";
         assert_eq!(profile.package.map(|b| format!("{b:02x}")).concat(), original);
         old.protocol = 95;
         assert_eq!(old.package, profile.package);

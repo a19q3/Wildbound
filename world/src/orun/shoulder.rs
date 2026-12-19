@@ -36,7 +36,8 @@ pub(crate) fn grade(key: Vec2<i32>, natural: f64) -> f64 {
     let p = orun::local(TerrainChunkSize::center_wpos(key));
     let d = edge(p);
     if d <= 0 {
-        return (surface(p, Overlay::default()).0 - orun::SEA) as f64;
+        let (pad, _) = super::contour(p, Overlay::default());
+        return f64::from(super::elevation(p, pad));
     }
     if d >= 640 {
         return natural;

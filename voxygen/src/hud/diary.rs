@@ -230,6 +230,7 @@ pub enum FieldView {
     Catchment,
     Nell,
     Rubbing,
+    Sunvault,
     DryCopy,
 }
 

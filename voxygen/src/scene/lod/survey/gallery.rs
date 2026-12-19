@@ -21,6 +21,24 @@ use common::{
 use world::orun::{self as district, Overlay};
 
 #[test]
+#[ignore = "requires Vulkan and ORUN_VAULT_DIR"]
+fn photograph_sunvault() {
+    let output = std::env::var_os("ORUN_VAULT_DIR").unwrap();
+    let focus = common::orun::feet(common::orun::vault::HOLLOW).floor();
+    let key = focus.xy().as_::<i32>().wpos_to_cpos();
+    let eye = Vec3::new(0.5, 0.5, 22.);
+    study(Path::new(&output), key, focus, &[
+        ("01-gate", 0, false, Vec3::new(0.5, -37., 1.7), Vec3::new(0.5, 0., 12.), None),
+        ("02-hammer", 0, false, Vec3::new(-1.5, -14., 1.7), Vec3::new(2.5, 0., 7.), None),
+        ("03-brow", 0, false, Vec3::new(0.5, -2., 43.8), Vec3::new(-12., -34., 21.), None),
+        ("04-ring", 0, false, Vec3::new(0.5, -14., 1.7), eye, None),
+        ("05-ribs", 0, false, Vec3::new(-51., -58., 54.), Vec3::new(0., 0., 14.), None),
+        ("06-tracks", 0, false, Vec3::new(-1., 21., 3.2), Vec3::new(0.5, 30., 0.), None),
+        ("07-approach", 0, false, Vec3::new(-13., -52., 4.6), Vec3::new(0., 0., 17.), None),
+    ], Subjects { panorama: true, ..Default::default() });
+}
+
+#[test]
 #[ignore = "requires an X11 Vulkan display and ORUN_GALLERY_DIR"]
 fn photograph_cut() {
     let output = std::env::var_os("ORUN_GALLERY_DIR").unwrap();
@@ -1717,6 +1735,7 @@ fn photograph_tide_span() {
 
 #[derive(Default)]
 struct Subjects<'a> {
+    panorama: bool,
     refuge: &'a [RefugeReading],
     crossings: &'a [common_net::msg::orun::voyage::Chart],
     distant: &'a [Pulse],
@@ -1745,7 +1764,7 @@ fn study(
     key: Vec2<i32>,
     focus: Vec3<f32>,
     views: &[View],
-    Subjects { refuge, animals, colonies, work, crew, freight, public_turns, roads, eaves, turn, drawing, refits, tanks, service, lofts, mills, plots, groves, surveys, distant, crossings }: Subjects<'_>,
+    Subjects { panorama, refuge, animals, colonies, work, crew, freight, public_turns, roads, eaves, turn, drawing, refits, tanks, service, lofts, mills, plots, groves, surveys, distant, crossings }: Subjects<'_>,
 ) {
     fs::create_dir_all(dir).unwrap();
     let fixed_hour = std::env::var("ORUN_SURVEY_HOUR").ok().map(|s| {
@@ -1759,7 +1778,7 @@ fn study(
     let sky = r.create_model(&create_skybox_mesh()).unwrap();
     // Local studies only need the loaded chunks. The observatory looks
     // beyond the inlet, so bind the actual campaign relief and horizon.
-    let (lod, skyline, heights, detail) = if distant.is_empty() {
+    let (lod, skyline, heights, detail) = if distant.is_empty() && !panorama {
         (LodData::dummy(r), None, Vec2::new(100.,230.), 1.)
     } else {
         let pool = rayon::ThreadPoolBuilder::new().num_threads(8).build().unwrap();
@@ -1801,6 +1820,9 @@ fn study(
     let mut shell = crate::scene::dewgullet::Shellscript::default();
     let mut salt = crate::scene::dewgullet::Saltspoon::default();
     let mut tempertoe = crate::scene::dewgullet::Tempertoe::default();
+    // Keep one more ring of chunks for mesh and light sampling.
+    let draw = if panorama { 3 } else { 1 };
+    let load = draw + 1;
     for (i, &(name, mask, diverted, eye, look, pulse)) in views.iter().enumerate() {
         coast.update(r, distant.get(i).copied(),true);
         let reading = pulse.filter(|_| name.contains("-bowl-"));
@@ -1817,8 +1839,8 @@ fn study(
         // Player trails are separate campaigns. Never carry a previous
         // campaign's changes across frames that share the arch chunk.
         if loaded != Some(key) || !public_turns.is_empty() || !turn.is_empty() || basin.is_some() || frame.is_some_and(|f| !f.edits.is_empty()) {
-            for y in -2..=2 {
-                for x in -2..=2 {
+            for y in -load..=load {
+                for x in -load..=load {
                     let k = key + Vec2::new(x, y);
                     let chunk = if world::mordane::contains(k) {
                         world::mordane::generate(k)
@@ -2007,8 +2029,8 @@ fn study(
             ..Overlay::default()
         });
         // Apply each state to the preceding terrain, including backfill.
-        for y in -2..=2 {
-            for x in -2..=2 {
+        for y in -load..=load {
+            for x in -load..=load {
                 let k = key + Vec2::new(x, y);
                 let mut chunk = grid.remove(k).unwrap();
                 if world::mordane::contains(k) {
@@ -2351,8 +2373,8 @@ fn study(
         let target = work.get(i);
         let preview = basin.and_then(|b| b.2);
         let mut models = Vec::new();
-        for y in -1..=1 {
-            for x in -1..=1 {
+        for y in -draw..=draw {
+            for x in -draw..=draw {
                 let k = key + Vec2::new(x, y);
                 let origin = k.cpos_to_wpos();
                 let bounds = Aabr {
@@ -2408,7 +2430,7 @@ fn study(
             proj,
             eye,
             focus,
-            if skyline.is_some() {36.} else {80.},
+            if panorama { 88. } else if skyline.is_some() {36.} else {80.},
             detail,
             heights,
             fixed_hour.unwrap_or_else(|| if !mills.is_empty() { 9.0 * 3600. } else if !lofts.is_empty() { 15.5 * 3600. } else if reading.is_some_and(|(_, night)| night) { 21. * 3600. } else { frame.map_or(11.0 * 3600., |f| f.hour) }),

@@ -805,7 +805,7 @@
             moltbag: (
                 keyword: "moltbag",
                 generic: "name-body-quadruped_small-moltbag"
-            )
+            ),
             mossy_snail: (
                 keyword: "mossy_snail",
                 generic: "name-body-quadruped_small-mossy_snail"
