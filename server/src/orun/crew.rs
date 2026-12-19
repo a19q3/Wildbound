@@ -58,6 +58,8 @@ pub(super) enum Step {
     Walk(Vec3<i32>),
     Pick,
     Load(Edit),
+    Fetch(Vec3<i32>, work::orders::Product),
+    ReleaseRack,
     Tap,
     Deliver,
     Home,
@@ -209,7 +211,15 @@ impl Session {
             return Step::Wait(Pause::Unloaded);
         }
         if let Some(a) = j.assembly {
-            return self.assemble(y, j, a, ground);
+            let Some(f) = j.freight else {
+                return self.assemble(y, j, a, ground);
+            };
+            if !j.carrying {
+                let stock = work::Bill::available(self.state, self.builder.is_some());
+                if !self.state.joinery.drawing.is_some_and(|d| a.needs(&d, stock, f.product)) {
+                    return Step::ReleaseRack;
+                }
+            }
         }
         if let Some(freight) = j.freight {
             if !j.carrying && freight.trips > 0 {

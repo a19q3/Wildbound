@@ -46,7 +46,8 @@ impl Client {
         }
         let grid = self.state().terrain();
         let ground = Ground { grid: &grid, actors: &[] };
-        self.orun_sync.board_racks(yard)
+        self.orun_sync.racks(yard)
+            .filter_map(|(p, product, n)| (product == common::orun::work::orders::Product::Boards).then_some((p, n > 0)))
             .filter(|(p, _)| !room.tank.is_some_and(|t| t.plan.holds(*p)))
             .min_by_key(|&(rack, ready)| {
                 let steps = ground.frame(yard, rack, beam, false, false)

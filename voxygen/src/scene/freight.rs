@@ -50,7 +50,7 @@ impl Chalk {
             .and_then(|p| {
                 let client = scene.client;
                 let y = client.orun?.yard?;
-                let (rack, loaded, beam) = if let Some(j) = active {
+                let (rack, loaded, beam) = if let Some(j) = active.filter(|j| j.freight.is_none()) {
                     (y.source, j.carrying, None)
                 } else if let Some(j) = y.job {
                     (j.target, j.carrying, j.freight?.beam)
@@ -69,7 +69,7 @@ impl Chalk {
                         return None;
                     }
                     let tile = client.sample_work(p);
-                    if !matches!(tile, Tile::Kiln | Tile::Bench) {
+                    if !matches!(tile, Tile::Kiln | Tile::Bench | Tile::DryingRack) {
                         return None;
                     }
                     client.work_cycle(Edit { pos: p, tile })?.1.order?;
@@ -102,7 +102,7 @@ impl Chalk {
         beam: Option<Cell>,
         ground: Ground<'_>,
     ) -> Route {
-        if let Some(j) = y.job.filter(|j| j.assembly.is_some()) {
+        if let Some(j) = y.job.filter(|j| j.assembly.is_some() && j.freight.is_none()) {
             let a = j.assembly.unwrap();
             let site = (a.remaining != 0 && j.carrying).then_some(j.target);
             let trail = ground

@@ -181,14 +181,16 @@ pub(super) fn order(
             }
             "grant"
         },
-        (Order::Assemble, Some(y)) if y.job.is_none() => {
-            if let Some(reason) = assembly::assign(tx, id, s, y, actor)? {
+        (Order::Assemble | Order::AssembleFromRacks, Some(y)) if y.job.is_none() => {
+            if let Some(reason) =
+                assembly::assign(tx, id, s, y, actor, order == Order::AssembleFromRacks)?
+            {
                 return Ok(reason);
             }
             "assemble"
         },
-        (Order::Assemble, None) => return Ok(Outcome::OutsideYard),
-        (Order::Assemble, _) => return Ok(Outcome::Reserved),
+        (Order::Assemble | Order::AssembleFromRacks, None) => return Ok(Outcome::OutsideYard),
+        (Order::Assemble | Order::AssembleFromRacks, _) => return Ok(Outcome::Reserved),
         (Order::Brace(pos), Some(y)) if y.job.is_none() => {
             let edit = Edit {
                 pos,
@@ -273,7 +275,8 @@ pub(super) fn order(
             "dispatch"
         },
         (Order::Cancel | Order::Receive { .. }, Some(y))
-            if y.job.is_some_and(|j| j.assembly.is_some()) =>
+            if y.job
+                .is_some_and(|j| j.assembly.is_some() && j.freight.is_none()) =>
         {
             if !host {
                 return Ok(Outcome::HostOnly);
@@ -475,12 +478,61 @@ impl Ledger {
                 j.cursor = j.cursor.checked_add(1).ok_or("work cursor exhausted")?;
                 j.taps = 0;
             },
-            Step::Load(edit) if j.assembly.is_some() && !j.carrying && y.feet == y.source => {
+            Step::Fetch(rack, product)
+                if j.freight.is_none() && !j.carrying && y.feet == y.source =>
+            {
+                let (Some(a), Some(sheet)) = (j.assembly, s.joinery.drawing) else {
+                    return Ok(None);
+                };
+                if !a.needs(
+                    &sheet,
+                    work::Bill::available(s, self.builder.is_some()),
+                    product,
+                ) || s.tank.is_some_and(|t| t.plan.holds(rack))
+                {
+                    return Ok(None);
+                }
+                let Ok(mut load) = freight::dispatch(&mut tx, id, y, rack, product)? else {
+                    return Ok(None);
+                };
+                record_edit(
+                    &mut tx,
+                    id,
+                    &y.worker.to_string(),
+                    s.epoch,
+                    s.revision,
+                    "orun.002.fetch",
+                    &format!("fetch:{}", j.freight_id()),
+                )?;
+                load.trips = 1;
+                j.freight = Some(load);
+                j.target = rack;
+            },
+            Step::ReleaseRack if j.assembly.is_some() && j.freight.is_some() && !j.carrying => {
+                record_edit(
+                    &mut tx,
+                    id,
+                    &y.worker.to_string(),
+                    s.epoch,
+                    s.revision,
+                    "orun.002.release_rack",
+                    &format!("release:{}", j.freight_id()),
+                )?;
+                j.assembly.as_mut().unwrap().supply = Some(Uuid::new_v4());
+                j.freight = None;
+                j.target = y.source;
+            },
+            Step::Load(edit)
+                if j.assembly.is_some()
+                    && j.freight.is_none()
+                    && !j.carrying
+                    && y.feet == y.source =>
+            {
                 if !assembly::load(&mut tx, id, s, &mut j, edit, self.builder.is_some(), now)? {
                     return Ok(None);
                 }
             },
-            Step::Home if j.assembly.is_some() && y.feet == y.source => {
+            Step::Home if j.assembly.is_some() && j.freight.is_none() && y.feet == y.source => {
                 completed = assembly::home(&mut tx, id, s, &mut j)?;
             },
             Step::Pick
@@ -521,13 +573,18 @@ impl Ledger {
                     s.epoch,
                     s.revision,
                     "orun.002.deliver",
-                    &format!("drop:{}:{}", j.id, load.trips),
+                    &format!("drop:{}:{}", j.freight_id(), load.trips),
                 )?;
                 freight::deliver(&mut tx, id, y, j, rev)?;
-                completed = load.trips == 1;
-                if !completed {
-                    j.carrying = false;
+                j.carrying = false;
+                if let Some(a) = &mut j.assembly {
+                    a.supply = Some(Uuid::new_v4());
+                    j.target = y.source;
+                    j.freight = None;
+                } else if load.trips > 1 {
                     j.freight.as_mut().unwrap().trips -= 1;
+                } else {
+                    completed = true;
                 }
             },
             Step::Pick

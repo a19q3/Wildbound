@@ -103,6 +103,7 @@ mod tests {
                         let crew = Assembly {
                             remaining: u32::MAX,
                             load: None,
+                            supply: None,
                         };
                         assert_eq!(crew.parts(&sheet).count(), sheet.len() - 1);
                         let mut installed = HashMap::new();

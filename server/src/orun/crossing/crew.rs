@@ -3,6 +3,7 @@ mod freight;
 mod landing;
 mod recovery;
 mod span;
+mod supply;
 use super::*;
 use common::orun::{
     crew::{Order, Pause, Yard},

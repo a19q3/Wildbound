@@ -30,6 +30,9 @@ pub(super) fn material(item: &str) -> &'static str {
 
 pub(super) fn status(j: Haul) -> &'static str {
     match j.pause {
+        Some(Pause::Supplies) if j.assembly.is_some_and(|a| a.supply.is_some()) => {
+            "orun-plan-racks"
+        },
         Some(Pause::Supplies) => "orun-plan-supplies",
         Some(Pause::StoreFull) => "orun-crew-held",
         Some(Pause::Occupied) => "orun-crew-occupied",
@@ -38,6 +41,12 @@ pub(super) fn status(j: Haul) -> &'static str {
         Some(Pause::Permission) => "orun-crew-permission",
         Some(Pause::Bearing) => "orun-chalk-bearing",
         Some(_) => "orun-crew-path",
+        None if let Some(f) = j.freight => match (f.product, j.carrying) {
+            (common::orun::work::orders::Product::Cord, false) => "orun-plan-pick-cord",
+            (common::orun::work::orders::Product::Cord, true) => "orun-plan-bring-cord",
+            (_, false) => "orun-plan-pick-boards",
+            (_, true) => "orun-plan-bring-boards",
+        },
         None if j.assembly.is_some_and(|a| a.remaining == 0) && j.carrying => "orun-plan-refund",
         None if j.taps > 0 => "orun-plan-hammer",
         None if j.carrying => "orun-plan-loaded",
@@ -161,6 +170,7 @@ pub(in crate::hud) fn card(
     };
     let keys = i18n.get_msg_ctx(
         match v.phase {
+            Phase::Build if v.racks.is_some() => "orun-plan-assign-racks",
             Phase::Build if v.order == Some(Order::Assemble) => "orun-plan-assign",
             Phase::Build if matches!(v.order, Some(Order::Receive { .. })) => "orun-plan-unload",
             Phase::Build
@@ -202,9 +212,15 @@ pub(in crate::hud) fn card(
         .collect::<Vec<_>>()
         .join("\n");
     let costs_h = 20. * items.len().div_ceil(3) as f64;
-    // Quotes are for manual fitting. Charged cargo and installed pieces
-    // were already removed by the projection before we expand recipes.
-    let quote = Supplies::for_parts(v.bill, hand);
+    // Only the reserved pair affects the forecast. Keep the stock column
+    // unchanged until delivery and do not assume another trip will run.
+    let incoming = assigned.and_then(|j| j.freight).map(|f| f.product.pair());
+    let mut expected = hand;
+    if let Some(pair) = incoming {
+        expected.boards += pair.boards;
+        expected.cord += pair.cord;
+    }
+    let quote = Supplies::for_parts(v.bill, expected);
     let rows = |label: &str, amounts: Bill| {
         let cells = amounts
             .lines()
@@ -224,7 +240,9 @@ pub(in crate::hud) fn card(
             .collect::<Vec<_>>()
             .join("\n")
     };
-    let gather = if quote.gather == Bill::default() && short {
+    let gather = if incoming.is_some() && short && quote == Supplies::default() {
+        i18n.get_msg("orun-plan-inbound").into_owned()
+    } else if quote.gather == Bill::default() && short {
         i18n.get_msg("orun-plan-in-store").into_owned()
     } else {
         rows("orun-plan-gather", quote.gather)
@@ -283,12 +301,17 @@ pub(in crate::hud) fn card(
             "orun-plan-reserve"
         },
         _ if let Some(j) = assigned => status(j),
+        _ if v.racks.is_some() => "orun-plan-ready",
         _ if v.order == Some(Order::Assemble) => "orun-plan-how",
         _ if v.phase == Phase::Build && stock.yard.is_none() && !complete => "orun-plan-flag",
         _ if matches!(v.phase, Phase::Build | Phase::Preview) => "orun-plan-legend",
         _ => "orun-plan-copy",
     };
-    let note = i18n.get_msg(note);
+    let (boards, cord) = v.racks.unwrap_or_default();
+    let note = i18n.get_msg_ctx(
+        note,
+        &i18n::fluent_args! {"boards" => boards, "cord" => cord},
+    );
     let pad = if settings.is_some() { 24. } else { 0. };
     let h = 136. + parts_h + pad;
     Rectangle::fill([478., h])

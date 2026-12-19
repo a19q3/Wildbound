@@ -110,6 +110,9 @@ pub struct View {
     pub total: usize,
     pub done: usize,
     pub bill: Bill,
+    /// Finished boards and cord in this yard. These are separate from hand
+    /// stock.
+    pub racks: Option<(i32, i32)>,
     pub marks: Vec<(Cell, Ink)>,
     pub issue: Option<Outcome>,
     pub next: Option<Edit>,
@@ -134,6 +137,7 @@ pub struct Tool {
 pub enum Press {
     Primary,
     Back,
+    Supply,
     Rotate,
     Lift,
     Landing,
@@ -185,9 +189,17 @@ impl Tool {
                 v.command = None;
                 return;
             },
-            Press::Back if v.phase == Phase::Build => {
+            Press::Back | Press::Supply if v.phase == Phase::Build => {
                 let (Some(order), Some(s)) = (v.order, client.orun) else {
                     return;
+                };
+                let order = if matches!(press, Press::Supply)
+                    && v.racks.is_some()
+                    && order == Order::Assemble
+                {
+                    Order::AssembleFromRacks
+                } else {
+                    order
                 };
                 Intent::Crew {
                     epoch: s.epoch,
@@ -318,6 +330,32 @@ impl Tool {
                             .any(|e| Assembly::structural(e.tile) && at(e.pos) != Some(e.tile))
                     {
                         v.order = Some(Order::Assemble);
+                        if let Some(y) = room.yard
+                            && edits.iter().any(|e| {
+                                matches!(
+                                    e.tile,
+                                    Tile::Post
+                                        | Tile::Stair
+                                        | Tile::Floor
+                                        | Tile::Beam
+                                        | Tile::Panel
+                                ) && at(e.pos) != Some(e.tile)
+                            })
+                        {
+                            use common::orun::work::orders::Product;
+                            let mut counts = (0, 0);
+                            for (p, product, n) in client.orun_sync.racks(y) {
+                                if room.tank.is_some_and(|t| t.plan.holds(p)) {
+                                    continue;
+                                }
+                                match product {
+                                    Product::Boards => counts.0 += i32::from(n),
+                                    Product::Cord => counts.1 += i32::from(n),
+                                    _ => {},
+                                }
+                            }
+                            v.racks = Some(counts);
+                        }
                     }
                 }
                 if v.phase == Phase::Preview {

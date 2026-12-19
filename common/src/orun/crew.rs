@@ -24,6 +24,7 @@ pub enum Order {
     Receive { job: Uuid, cursor: u32 },
     Frame { rack: Vec3<i32>, beam: Vec3<i32> },
     Assemble,
+    AssembleFromRacks,
 }
 
 impl Order {
@@ -41,6 +42,7 @@ impl Order {
             Self::Receive { .. } => 8,
             Self::Frame { .. } => 9,
             Self::Assemble => 10,
+            Self::AssembleFromRacks => 11,
         }]);
         match self {
             Self::Frame { rack, beam } => {
@@ -97,6 +99,10 @@ pub struct Assembly {
     pub remaining: u32,
     /// One paid kit at most. A cancelled kit travels back to the flag.
     pub load: Option<Tile>,
+    /// Opt in to finished pairs only. Each run has a separate freight receipt
+    /// while the drawing keeps the same job ID from assignment to return.
+    #[serde(default)]
+    pub supply: Option<Uuid>,
 }
 
 impl Assembly {
@@ -106,6 +112,19 @@ impl Assembly {
             tile,
             Footing | Deck | Pier | Lintel | Roof | Post | Panel | Beam | Stair | Floor
         )
+    }
+
+    pub fn needs(self, sheet: &work::plan::Sheet, stock: work::Bill, product: Product) -> bool {
+        self.supply.is_some()
+            && self.load.is_none()
+            && self.parts(sheet).any(|(_, e)| {
+                let cost = e.tile.cost();
+                match product {
+                    Product::Boards => cost.boards > stock.boards,
+                    Product::Cord => cost.cord > stock.cord,
+                    _ => false,
+                }
+            })
     }
 
     pub fn parts(self, sheet: &work::plan::Sheet) -> impl Iterator<Item = (u32, Edit)> {
@@ -151,6 +170,8 @@ pub struct Haul {
 }
 
 impl Haul {
+    pub fn freight_id(self) -> Uuid { self.assembly.and_then(|a| a.supply).unwrap_or(self.id) }
+
     // Walking advances the cursor without advancing the room revision.
     // A receipt belongs to the exact step the keeper could reach.
     pub fn recall(self) -> Order {
@@ -204,7 +225,7 @@ impl Yard {
                 if j.pause == Some(Pause::StoreFull) || j.freight.is_some_and(|f| f.trips == 0) {
                     return false;
                 }
-                if let Some(a) = j.assembly {
+                if let Some(a) = j.assembly.filter(|_| j.freight.is_none()) {
                     return j.carrying && a.remaining != 0 && p == j.target;
                 }
                 p == j.target
@@ -228,8 +249,19 @@ impl Yard {
                     && j.taps <= TAPS
                     && (j.carrying || j.taps == 0)
                     && j.assembly.is_none_or(|a| {
-                        j.freight.is_none()
-                            && a.load.is_some() == j.carrying
+                        if a.supply.is_some_and(|id| id.is_nil() || id == j.id) {
+                            return false;
+                        }
+                        if let Some(f) = j.freight {
+                            return a.supply.is_some()
+                                && a.load.is_none()
+                                && j.target != self.source
+                                && f.beam.is_none()
+                                && f.trips == 1
+                                && matches!(f.product, Product::Boards | Product::Cord)
+                                && j.pause != Some(Pause::Supplies);
+                        }
+                        a.load.is_some() == j.carrying
                             && a.load.is_none_or(Assembly::structural)
                             && (j.carrying || j.target == self.source)
                             && (a.remaining != 0 || j.taps == 0)

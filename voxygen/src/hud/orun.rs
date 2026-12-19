@@ -888,7 +888,7 @@ pub(super) fn work_card(
         let frame = cargo.and_then(|f| f.beam).map(|b| local(b.xy()));
         let status = match y.job {
             Some(j) => match j.pause {
-                Some(Pause::Supplies) => "orun-plan-supplies",
+                Some(Pause::Supplies) => drawing::status(j),
                 Some(Pause::Rack) => "orun-haul-wait",
                 Some(Pause::Bearing) if frame.is_some() => "orun-frame-post",
                 Some(Pause::Obstacle) if frame.is_some() => "orun-frame-path",

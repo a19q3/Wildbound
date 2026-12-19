@@ -118,6 +118,13 @@ if(refit){
   document.querySelector('header small').textContent='ORUN  /  WORKSHOP  ·  JOINERY'
   document.querySelector('footer').textContent='Voxygen replays a two-client workshop test, including a rejected change. The camera stays fixed across both terrain chunks.'
 }
+const supply=document.documentElement.dataset.field==='supply'
+if(supply){
+  document.title='Wildbound · Two trips to the saw'
+  document.querySelector('h1').textContent='Two trips to the saw'
+  document.querySelector('header small').textContent='ORUN  /  CREW  ·  SUPPLY RUNS'
+  document.querySelector('footer').textContent='Six Voxygen views use one camera and a two-client workshop trace. The first return starts from a reopened server.'
+}
 const landing=document.documentElement.dataset.field==='landing'
 if(landing){
   document.title='Wildbound · One bench, two roofs'
@@ -217,6 +224,12 @@ const views=voyage?[
   ['Change seats','08-shored','09-held','New support in place','One brick recovered','The centre post takes the load. The old pier comes out without disturbing the beam or floor. Both keepers see the same span after a restart.'],
   ['Take it down','06-load','10-floor','Original assembly','Floor returned','The keeper restores the pier and recovers the temporary post. After removing the floor, the green arrow moves to the beam. Each cut needs its own confirmation.'],
   ['Last support','11-beam','12-clear','Two boards recovered','Two footings left','The last cut returns a brick. The two footings stay in place. The four boards and four bricks can now go into a new frame.']
+]:supply?[
+  ['Open the rack','supply-wait','supply-out','Stock exhausted','One pair claimed','Six boards have gone into the span. Three parts remain. With rack pickup enabled, the crew can collect two of the four boards at the bench.'],
+  ['Return with a pair','supply-out','supply-return','Walk to the bench','After restart','The carrier still has both boards after the room reopens. The pair will enter shared stock at the flag.'],
+  ['Fit a tread','supply-return','supply-fit','Two boards in transit','One board in the kit','After delivery the worker takes one board back out. The highlighted part has a paid kit and a clear approach.'],
+  ['Finish the span','supply-last','supply-done','Second pair','One spare board','The second trip supplies the last tread. One board remains for a future build and the carrier returns to the flag.'],
+  ['Compare the banks','supply-wait','supply-done','Waiting for boards','Open crossing','Both clients see the same nine parts. No extra production order was placed.','supply-compare']
 ]:landing?[
   ['Stock the site','landing-01','landing-02','Empty stores','First post paid','Mark the bench before cutting any timber. Four soil, six logs and six bundles of reeds cover the shed and the two-cell walk. After restart the carrier still has the first post.'],
   ['Use the footing','landing-02','landing-step','First load','Working one metre up','The first footing does two jobs. Wedgeknuckle can climb it to reach the panel over the bench, then return to fit the deck. Blue arrows mark a clear feed lane.'],
@@ -300,7 +313,7 @@ if(voyage && document.documentElement.dataset.inlet==='yes'){
 }
 const $=id=>document.getElementById(id)
 const anchorOf=view=>view[6]??view[2]
-const linked=voyage||loft||mill||landing
+const linked=voyage||loft||mill||landing||supply
 const buttons=views.map(([title],i)=>{
   if(voyage && (title==='Kilnfield'||title==='Landfall')){
     const heading=document.createElement('small')

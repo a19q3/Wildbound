@@ -1,7 +1,10 @@
 //! Resolve each load from current terrain. An unfunded part or a missing
 //! support must not stall a different part the carrier can build now.
 use super::*;
-use common::orun::crew::{Assembly, Trail};
+use common::orun::{
+    crew::{Assembly, Trail},
+    work::orders::Product,
+};
 
 fn pause(reason: Outcome) -> Pause {
     use Outcome::*;
@@ -92,6 +95,7 @@ impl Session {
             .reserves
             .spendable(work::Bill::available(self.state, self.builder.is_some()));
         let mut waiting = None;
+        let mut missing = work::Bill::default();
         for (_, edit) in a.parts(&sheet) {
             if self.work_tile(edit.pos) == Some(edit.tile) {
                 continue;
@@ -100,9 +104,55 @@ impl Session {
                 Ok(_) => return Step::Load(edit),
                 Err(reason) => {
                     waiting.get_or_insert(reason);
+                    // A shortage cannot override a bad seat, blocked face or exit.
+                    if a.supply.is_some() && reason == Pause::Supplies {
+                        let cost = edit.tile.cost();
+                        if (cost.boards > stock.boards || cost.cord > stock.cord)
+                            && self.inspect_part(y, edit, ground, cost).is_ok()
+                        {
+                            missing.boards = missing.boards.max(cost.boards - stock.boards);
+                            missing.cord = missing.cord.max(cost.cord - stock.cord);
+                        }
+                    }
                 },
             }
         }
+        // Exhaust runnable kits first. Take only one finished pair, then
+        // quote the drawing again at the flag, including any hand work.
+        if missing.boards > 0 || missing.cord > 0 {
+            return self.supply_run(y, ground, missing);
+        }
         waiting.map_or(Step::Home, Step::Wait)
+    }
+
+    fn supply_run(&self, y: Yard, ground: &Ground<'_>, missing: work::Bill) -> Step {
+        let mut pause = Pause::Supplies;
+        let mut best = None;
+        for e in self.yard_edits(y) {
+            let product = match e.tile {
+                Tile::Bench if missing.boards > 0 => Product::Boards,
+                Tile::DryingRack if missing.cord > 0 => Product::Cord,
+                _ => continue,
+            };
+            let p = e.pos;
+            if y.held(p)
+                || self.state.tank.is_some_and(|t| t.plan.holds(p))
+                || !self
+                    .work_clock(p)
+                    .and_then(|c| c.order)
+                    .is_some_and(|o| o.product == product && o.ready > 0)
+            {
+                continue;
+            }
+            let Some(path) = ground.delivery(y, p, false) else {
+                pause = Pause::Obstacle;
+                continue;
+            };
+            let rank = (path.approach.len() + path.loaded.len(), p.into_array());
+            if best.is_none_or(|(old, _)| rank < old) {
+                best = Some((rank, Step::Fetch(p, product)));
+            }
+        }
+        best.map_or(Step::Wait(pause), |(_, step)| step)
     }
 }

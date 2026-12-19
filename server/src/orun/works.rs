@@ -80,6 +80,18 @@ impl Session {
         self.works.get(&address(p))?.tile(p)
     }
 
+    pub(super) fn yard_edits(&self, y: common::orun::crew::Yard) -> impl Iterator<Item = Edit> + '_ {
+        use common::orun::crew::{HEIGHT, RADIUS};
+        let extent = Vec3::new(RADIUS, RADIUS, HEIGHT);
+        let (lo, bottom) = address(y.source - extent);
+        let (hi, top) = address(y.source + extent);
+        (lo.x..=hi.x)
+            .flat_map(move |x| (lo.y..=hi.y).map(move |v| Vec2::new(x, v)))
+            .flat_map(move |key| (bottom..=top).filter_map(move |band| self.works.get(&(key, band))))
+            .flat_map(Patch::edits)
+            .filter(move |e| y.contains(e.pos))
+    }
+
     pub(super) fn work_clock(&self, p: Vec3<i32>) -> Option<work::Cycle> {
         self.works.get(&address(p))?.cycle(p)
     }

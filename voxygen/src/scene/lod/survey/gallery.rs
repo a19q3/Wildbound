@@ -585,6 +585,29 @@ fn photograph_landing() {
 }
 
 #[test]
+#[ignore = "requires Vulkan and the two-peer supply trace"]
+fn photograph_supply() {
+    let dir = std::path::PathBuf::from(std::env::var_os("ORUN_SUPPLY_DIR").unwrap());
+    let trace: WorkshopTrace = ron::from_str(&fs::read_to_string(dir.join("supply.ron")).unwrap()).unwrap();
+    assert_eq!(trace.len(), 6);
+    let site = trace[0].0.joinery.drawing.unwrap().pin.unwrap();
+    let job = |i: usize| trace[i].0.yard.unwrap().job.unwrap();
+    assert_eq!(job(0).pause, Some(common::orun::crew::Pause::Supplies));
+    assert!(!job(1).carrying && job(1).freight.is_some());
+    assert!(job(2).carrying && job(2).freight_id() == job(1).freight_id());
+    assert_eq!(job(3).taps, 1);
+    assert!(job(4).carrying && job(4).freight_id() != job(2).freight_id());
+    assert_eq!(job(4).id, job(1).id);
+    assert!(trace[5].0.yard.unwrap().job.is_none());
+    assert_eq!(trace[5].0.joinery.boards, Some(1));
+    let views = ["supply-wait", "supply-out", "supply-return", "supply-fit", "supply-last", "supply-done"]
+        .map(|name| (name, 0, false, Vec3::new(-8.0, -2.7, 6.1), Vec3::new(-1.1, 2.5, 0.80), None));
+    study(&dir, site.anchor.xy().wpos_to_cpos(), site.anchor.as_(), &views, Subjects {
+        drawing: Some(&trace), ..Default::default()
+    });
+}
+
+#[test]
 #[ignore = "requires Vulkan and the two-peer span trace"]
 fn photograph_span() {
     let dir = std::path::PathBuf::from(std::env::var_os("ORUN_SPAN_DIR").unwrap());
@@ -1804,7 +1827,8 @@ fn study(
                         view.assigned = j.assembly.and_then(|a|a.load).map(|tile|
                             common::orun::work::Edit {pos:j.target,tile});
                         let mut chalk = crate::scene::freight::Chalk::default();
-                        let route = chalk.trace(y, y.source, j.carrying, None, Ground {grid:&grid,actors:&[]});
+                        let rack = if j.freight.is_some() { j.target } else { y.source };
+                        let route = chalk.trace(y, rack, j.carrying, None, Ground {grid:&grid,actors:&[]});
                         assert!(route.trail.is_ok());
                         chalk.draw(&mut marks, Some(route));
                         marks.maintain(r);
@@ -1841,6 +1865,10 @@ fn study(
                     assert_eq!(q.gather.fill, [4,0,0,0,0,6,0][i]);
                     assert_eq!(q.gather.logs, if i == 0 {6} else {0});
                     assert_eq!(q.gather.reeds, if i == 0 {6} else {0});
+                } else if samples[1].0.yard.and_then(|y| y.job?.assembly?.supply).is_some() {
+                    assert_eq!(view.done, [6,6,6,6,8,9][i]);
+                    assert_eq!(view.bill.boards, [3,3,3,2,1,0][i]);
+                    assert_eq!(view.assigned.is_some(), i == 3);
                 } else if sheet.span.is_some() {
                     assert_eq!(view.unsupported, i == 0);
                     assert_eq!(view.done, [0,1,1,3,5,7][i]);

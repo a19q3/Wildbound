@@ -949,6 +949,9 @@ impl PlayState for SessionState {
                                         use client::orun::drawing::Press;
                                         let press = match input {
                                             GameInput::Primary => Press::Primary,
+                                            GameInput::Secondary if self.inputs_state.contains(&GameInput::Sneak)
+                                                && tool.view.phase == client::orun::drawing::Phase::Build
+                                                => Press::Supply,
                                             GameInput::Secondary => Press::Back,
                                             GameInput::Roll => Press::Rotate,
                                             GameInput::Interact if self.inputs_state.contains(&GameInput::Sneak)

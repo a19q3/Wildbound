@@ -20,6 +20,7 @@ pub(super) fn assign(
     s: Snapshot,
     y: &mut Yard,
     actor: Uuid,
+    from_racks: bool,
 ) -> Result<Option<Outcome>> {
     let Some(sheet) = s.joinery.drawing.filter(|d| d.pin.is_some()) else {
         return Ok(Some(Outcome::PlanEmpty));
@@ -27,6 +28,7 @@ pub(super) fn assign(
     let mut a = Assembly {
         remaining: u32::MAX,
         load: None,
+        supply: from_racks.then(Uuid::new_v4),
     };
     a.remaining = pending(tx, id, &sheet, a)?;
     if a.remaining == 0 {

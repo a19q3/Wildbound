@@ -135,14 +135,16 @@ impl TerrainSync {
         self.patch(pos)?.tile(pos)
     }
 
-    pub(super) fn board_racks(&self, yard: orun::crew::Yard) -> impl Iterator<Item = (Vec3<i32>, bool)> + '_ {
+    pub(super) fn racks(&self, yard: orun::crew::Yard)
+        -> impl Iterator<Item = (Vec3<i32>, orun::work::orders::Product, u8)> + '_ {
+        use orun::work::Tile;
         self.work_patches().flat_map(move |p| {
             p.edits().filter_map(move |e| {
-                if e.tile != orun::work::Tile::Bench || !yard.contains(e.pos) || yard.held(e.pos) {
+                if !matches!(e.tile, Tile::Bench | Tile::DryingRack) || !yard.contains(e.pos) || yard.held(e.pos) {
                     return None;
                 }
                 let o = p.cycle(e.pos)?.order?;
-                (o.product == orun::work::orders::Product::Boards).then_some((e.pos, o.ready > 0))
+                Some((e.pos, o.product, o.ready))
             })
         })
     }

@@ -31,6 +31,9 @@ pub(super) fn dispatch(
     let Some(order) = cycle.order.filter(|o| o.product == product) else {
         return Ok(Err(Outcome::Stale));
     };
+    if y.job.is_some_and(|j| j.assembly.is_some()) && order.ready == 0 {
+        return Ok(Err(Outcome::Working));
+    }
     if !cycle.valid(product.station()) || works::installed(tx, id, rack)? != Some(product.station())
     {
         return Err("invalid freight source".into());
@@ -78,14 +81,14 @@ pub(super) fn pick(
     if works::installed(tx, id, j.target)? != Some(req.site().tile) {
         return Ok(None);
     }
-    let key = format!("pickup:{}:{}", j.id, f.trips);
+    let key = format!("pickup:{}:{}", j.freight_id(), f.trips);
     let rev = production::commit(tx, id, s, req.site(), change, &y.worker.to_string(), &key)?;
     tx.execute(
         "INSERT INTO orun_freight(campaign,job,worker,trip,item,picked)
         VALUES ($1,$2::text::uuid,$3::text::uuid,$4,$5,$6)",
         &[
             &id,
-            &j.id.to_string(),
+            &j.freight_id().to_string(),
             &y.worker.to_string(),
             &i16::from(f.trips),
             &item(f)?,
@@ -105,7 +108,7 @@ pub(super) fn arrive(tx: &mut Transaction<'_>, id: &str, y: Yard, j: Haul, rev: 
         AND delivered IS NULL RETURNING picked",
         &[
             &id,
-            &j.id.to_string(),
+            &j.freight_id().to_string(),
             &y.worker.to_string(),
             &i16::from(f.trips),
             &item(f)?,
